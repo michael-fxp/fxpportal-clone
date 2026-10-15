@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>Opportunities | Futxperform</title>
+
+  <link rel="icon" href="../assets/favicon.svg">
+  <link rel="stylesheet" href="../styles.css?v=33">
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img
+        src="../assets/futxperform-logo.webp"
+        alt="Futxperform"
+      >
+
+      <div>
+        <strong>Futxperform</strong>
+        <small>Admin portal</small>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <span class="muted" data-session-email></span>
+
+      
+
+      <button
+        class="btn btn-small"
+        type="button"
+        data-logout
+      >
+        Log out
+      </button>
+    </div>
+  </header>
+
+  <div class="portal-layout">
+    <aside class="sidebar">
+      <h3>Admin Portal</h3>
+
+      <nav class="nav">
+        <a href="dashboard.html">Dashboard</a>
+        <a href="partners.html">Partner Portal</a>
+        <a href="players.html">Player Portal</a><a href="payments.html">Payments</a>
+
+        <a
+          class="active"
+          href="opportunities.html"
+          aria-current="page"
+        >
+          Opportunities
+        </a>
+
+        <a href="cv-review.html">CV Review</a>
+        <a href="video-review.html">Video Highlights</a>
+        <a href="shortlist-review.html">Shortlist Review</a><a href="biweekly-checkins.html">Bi-Weekly Check-Ins</a><a href="sixth-week-call.html">6th Week Call</a>
+      <a href="messages.html">Messaging</a><a href="message-automations.html">Message Automations</a></nav>
+
+      <div class="sidebar-footer">
+        Secure portal. Player data is loaded through the Futxperform Cloudflare Worker.
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-head">
+        <div>
+          <h1>Opportunities</h1>
+
+          <p>
+            Post opportunities, manage live opportunities and review
+            player requests.
+          </p>
+        </div>
+      </div>
+
+      <!-- Opportunity category tabs -->
+      <div
+        class="opportunity-tabs"
+        role="tablist"
+        aria-label="Opportunity management"
+      >
+        <button
+          id="postTab"
+          class="btn opportunity-tab active"
+          type="button"
+          role="tab"
+          tabindex="0"
+          aria-selected="true"
+          aria-controls="postPanel"
+          data-opportunity-tab="post"
+        >
+          Post Opportunity
+        </button>
+
+        <button
+          id="liveTab"
+          class="btn opportunity-tab"
+          type="button"
+          role="tab"
+          tabindex="-1"
+          aria-selected="false"
+          aria-controls="livePanel"
+          data-opportunity-tab="live"
+        >
+          Live Opportunities
+        </button>
+
+        <button
+          id="requestsTab"
+          class="btn opportunity-tab"
+          type="button"
+          role="tab"
+          tabindex="-1"
+          aria-selected="false"
+          aria-controls="requestsPanel"
+          data-opportunity-tab="requests"
+        >
+          Opportunity Requests
+
+          <span
+            id="requestTabCount"
+            class="tab-count"
+            aria-label="Pending request count"
+          >
+            0
+          </span>
+        </button>
+      </div>
+
+      <!-- =====================================================
+           TAB 1: POST OPPORTUNITY
+      ====================================================== -->
+      <div
+        id="postPanel"
+        class="opportunity-tab-panel"
+        role="tabpanel"
+        tabindex="0"
+        aria-labelledby="postTab"
+      >
+        <section class="card">
+          <div class="toolbar">
+            <div>
+              <h2>Post a new opportunity</h2>
+
+              <p class="muted">
+                Create a new football opportunity for players to view
+                and request.
+              </p>
+            </div>
+          </div>
+
+          <form
+            id="opportunityForm"
+            class="form-grid"
+          >
+            <div class="field">
+              <label for="opportunityCountry">
+                Country
+              </label>
+
+              <input
+                id="opportunityCountry"
+                name="country"
+                type="text"
+                autocomplete="country-name"
+                required
+              >
+            </div>
+
+            <div class="field">
+              <label for="opportunityDivision">
+                Division
+              </label>
+
+              <input
+                id="opportunityDivision"
+                name="division"
+                type="text"
+                required
+              >
+            </div>
+
+            <div class="field full">
+              <label for="opportunityOffer">
+                Offer
+              </label>
+
+              <textarea
+                id="opportunityOffer"
+                name="offer"
+                required
+              ></textarea>
+            </div>
+
+            <div class="field full">
+              <label for="opportunityRequirements">
+                Requirements
+              </label>
+
+              <textarea
+                id="opportunityRequirements"
+                name="requirements"
+                required
+              ></textarea>
+            </div>
+
+            <div>
+              <button
+                class="btn btn-gold"
+                type="submit"
+              >
+                Add opportunity
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <!-- =====================================================
+           TAB 2: LIVE OPPORTUNITIES
+      ====================================================== -->
+      <div
+        id="livePanel"
+        class="opportunity-tab-panel"
+        role="tabpanel"
+        tabindex="0"
+        aria-labelledby="liveTab"
+        hidden
+      >
+        <section class="card">
+          <div class="toolbar">
+            <div>
+              <h2>Live opportunities</h2>
+
+              <p class="muted">
+                Review, search and manage opportunities currently
+                available to players.
+              </p>
+            </div>
+
+            <div class="search-box">
+              <label
+                class="sr-only"
+                for="adminOpportunitySearch"
+              >
+                Search live opportunities
+              </label>
+
+              <input
+                id="adminOpportunitySearch"
+                type="search"
+                placeholder="Search country, division, offer or requirements"
+                autocomplete="off"
+              >
+
+              <button
+                class="btn btn-gold btn-small"
+                id="adminOpportunitySearchButton"
+                type="button"
+              >
+                Search
+              </button>
+
+              <button
+                class="btn btn-small"
+                id="adminOpportunitySearchClear"
+                type="button"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <!-- opportunities.js should render live opportunities here -->
+          <div
+            id="adminOpportunityList"
+            class="grid grid-2"
+            aria-live="polite"
+          ></div>
+        </section>
+      </div>
+
+      <!-- =====================================================
+           TAB 3: OPPORTUNITY REQUESTS
+      ====================================================== -->
+      <div
+        id="requestsPanel"
+        class="opportunity-tab-panel"
+        role="tabpanel"
+        tabindex="0"
+        aria-labelledby="requestsTab"
+        hidden
+      >
+        <section class="card">
+          <div class="toolbar">
+            <div>
+              <h2>Player opportunity requests</h2>
+
+              <p class="muted">
+                Review players who requested an opportunity and choose
+                the response or status they should receive.
+              </p>
+            </div>
+
+            <a
+              class="btn btn-small"
+              href="dashboard.html"
+            >
+              View dashboard
+            </a>
+          </div>
+
+          <!-- opportunities.js should render requests here -->
+          <div
+            id="adminRequestList"
+            class="grid"
+            aria-live="polite"
+          ></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Existing opportunity data and form functionality -->
+  <script
+    type="module"
+    src="../js/opportunities.js?v=12"
+  ></script>
+
+  <!-- Three-tab navigation functionality -->
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      const tabs = Array.from(
+        document.querySelectorAll("[data-opportunity-tab]")
+      );
+
+      const panels = Array.from(
+        document.querySelectorAll(".opportunity-tab-panel")
+      );
+
+      if (!tabs.length || !panels.length) {
+        return;
+      }
+
+      function activateOpportunityTab(selectedTab, shouldFocus) {
+        const selectedPanelId =
+          selectedTab.getAttribute("aria-controls");
+
+        tabs.forEach(function (tab) {
+          const isSelected = tab === selectedTab;
+
+          tab.classList.toggle("active", isSelected);
+          tab.setAttribute(
+            "aria-selected",
+            String(isSelected)
+          );
+
+          tab.tabIndex = isSelected ? 0 : -1;
+        });
+
+        panels.forEach(function (panel) {
+          const isSelected = panel.id === selectedPanelId;
+
+          panel.hidden = !isSelected;
+          panel.classList.toggle("active", isSelected);
+        });
+
+        try {
+          sessionStorage.setItem(
+            "team-opportunities-active-tab",
+            selectedTab.dataset.opportunityTab
+          );
+        } catch (error) {
+          console.warn(
+            "Unable to remember the selected opportunity tab.",
+            error
+          );
+        }
+
+        if (shouldFocus) {
+          selectedTab.focus();
+        }
+      }
+
+      tabs.forEach(function (tab, tabIndex) {
+        tab.addEventListener("click", function () {
+          activateOpportunityTab(tab, false);
+        });
+
+        tab.addEventListener("keydown", function (event) {
+          let nextTabIndex = tabIndex;
+
+          if (
+            event.key === "ArrowRight" ||
+            event.key === "ArrowDown"
+          ) {
+            nextTabIndex = (tabIndex + 1) % tabs.length;
+          } else if (
+            event.key === "ArrowLeft" ||
+            event.key === "ArrowUp"
+          ) {
+            nextTabIndex =
+              (tabIndex - 1 + tabs.length) % tabs.length;
+          } else if (event.key === "Home") {
+            nextTabIndex = 0;
+          } else if (event.key === "End") {
+            nextTabIndex = tabs.length - 1;
+          } else {
+            return;
+          }
+
+          event.preventDefault();
+
+          activateOpportunityTab(
+            tabs[nextTabIndex],
+            true
+          );
+        });
+      });
+
+      let initialTab = tabs.find(function (tab) {
+        return tab.getAttribute("aria-selected") === "true";
+      });
+
+      try {
+        const storedTab = sessionStorage.getItem(
+          "team-opportunities-active-tab"
+        );
+
+        const matchingTab = tabs.find(function (tab) {
+          return tab.dataset.opportunityTab === storedTab;
+        });
+
+        if (matchingTab) {
+          initialTab = matchingTab;
+        }
+      } catch (error) {
+        console.warn(
+          "Unable to restore the selected opportunity tab.",
+          error
+        );
+      }
+
+      activateOpportunityTab(
+        initialTab || tabs[0],
+        false
+      );
+    });
+  </script>
+  <script src="/shared-messenger.js?v=32" data-fxp-shared-messenger></script>
+</body>
+</html>

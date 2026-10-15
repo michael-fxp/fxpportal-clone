@@ -1,0 +1,323 @@
+--- a/js/team-players.js
++++ b/js/team-players.js
+@@ -41,6 +41,7 @@
+ 
+ const ACTIVE_SEARCH_FIELDS = [
+   { value: "passportCountry", label: "Passport Country", placeholder: "Search passport country" },
++  { value: "partners", label: "Partners", placeholder: "Search partners" },
+   { value: "window", label: "Window", placeholder: "Search Single or Double" },
+   { value: "visa", label: "Visa", placeholder: "Search visa" }
+ ];
+@@ -685,6 +686,7 @@
+ 
+   const onboarding = workflow === "onboarding";
+   const active = workflow === "active";
++  const paused = workflow === "paused";
+ 
+   if (onboarding) {
+     tableHead.innerHTML = `
+@@ -705,7 +707,7 @@
+ 
+   const columns = active
+     ? ["Player name", "Window", "Passport region", "Passport country", "Visa", "Player position", "Partners", "CV", "Video", "TM", "Profile", "Actions"]
+-    : ["Player name", "Passport region", "Passport country", "Visa", "Player position", "Partners", "CV", "Video", "TM", "Profile", "Actions"];
++    : ["Player name", "Passport region", "Passport country", "Visa", "Player position", paused ? "Notes" : "Partners", "CV", "Video", "TM", "Profile", "Actions"];
+   tableHead.innerHTML = `<tr>${columns.map((label) => `<th scope="col">${escapeHtml(label)}</th>`).join("")}</tr>`;
+ }
+ 
+@@ -758,11 +760,13 @@
+           ? [player.videoEditorName || "Unassigned"]
+           : searchField === "passportCountry"
+             ? [player.passportCountry]
+-            : searchField === "window"
+-              ? [player.window, playerWindowLabel(player)]
+-              : searchField === "visa"
+-                ? [player.visa]
+-                : [player.name];
++            : searchField === "partners"
++              ? [player.partners]
++              : searchField === "window"
++                ? [player.window, playerWindowLabel(player)]
++                : searchField === "visa"
++                  ? [player.visa]
++                  : [player.name];
+       const matchesTerm = matchesSearch(searchValues, searchTerm);
+ 
+       return matchesWorkflow && matchesRegion && matchesPosition && matchesAdvanced && matchesTerm;
+@@ -804,7 +808,9 @@
+           <td>${escapeHtml(player.passportCountry || "—")}</td>
+           <td>${escapeHtml(player.visa || "—")}</td>
+           <td>${escapeHtml(formatPositions(player.positions))}</td>
+-          <td class="player-partner-cell">${partnerAssignment(player, partners)}</td>
++          ${workflow === "paused"
++            ? `<td class="paused-player-note">${escapeHtml(player.pauseReason || "—")}</td>`
++            : `<td class="player-partner-cell">${partnerAssignment(player, partners)}</td>`}
+           <td>${playerLinkActions(player.cvUrl, "CV")}</td>
+           <td>${playerLinkActions(player.videoUrl, "Video")}</td>
+           <td>${playerLinkActions(player.tmUrl, "TM")}</td>
+--- a/team/players.html
++++ b/team/players.html
+@@ -17,7 +17,7 @@
+ 
+   <link
+     rel="stylesheet"
+-    href="../styles.css?v=41"
++    href="../styles.css?v=42"
+   >
+ </head>
+ 
+@@ -261,6 +261,7 @@
+               aria-label="Search by"
+             >
+               <option value="passportCountry" selected>Passport Country</option>
++              <option value="partners">Partners</option>
+               <option value="window">Window</option>
+               <option value="visa">Visa</option>
+             </select>
+@@ -383,7 +384,7 @@
+ 
+   <script
+     type="module"
+-src="../js/team-players.js?v=40"
++src="../js/team-players.js?v=41"
+   ></script>
+   <script src="/shared-messenger.js?v=32" data-fxp-shared-messenger></script>
+ </body>
+--- a/js/partner.js
++++ b/js/partner.js
+@@ -9,10 +9,15 @@
+ let region = "all";
+ let searchTerm = "";
+ 
++function isPausedPlayer(player) {
++  return Boolean(player?.programPaused) || String(player?.playerStatus || "").trim().toLowerCase() === "pause";
++}
++
+ function render() {
+   const partner = session.partnerName || "Cedric";
+   const players = loadData().players.filter((player) =>
+-    player.partners.includes(partner) &&
++    !isPausedPlayer(player) &&
++    Array.isArray(player.partners) && player.partners.includes(partner) &&
+     (region === "all" || player.passportRegion === region) &&
+     matchesSearch([
+       player.name,
+--- a/js/partner-player-profile.js
++++ b/js/partner-player-profile.js
+@@ -5,7 +5,13 @@
+ const session = getSession();
+ const root = document.querySelector("#partnerPlayerProfile");
+ const id = new URLSearchParams(window.location.search).get("id") || "";
+-const player = loadData().players.find((item) => item.id === id && Array.isArray(item.partners) && item.partners.includes(session.partnerName));
++const player = loadData().players.find((item) =>
++  item.id === id &&
++  !item.programPaused &&
++  String(item.playerStatus || "").trim().toLowerCase() !== "pause" &&
++  Array.isArray(item.partners) &&
++  item.partners.includes(session.partnerName)
++);
+ if (!player) {
+   root.innerHTML = '<p>Player not found or not assigned to your partner account.</p>';
+ } else {
+--- a/partner/players.html
++++ b/partner/players.html
+@@ -1,4 +1,4 @@
+ <!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Partner Player Directory | Futxperform</title><link rel="icon" href="../assets/favicon.svg"><link rel="stylesheet" href="../styles.css"></head><body>
+ <header class="topbar"><div class="brand"><img src="../assets/futxperform-logo.webp" alt="Futxperform"><div><strong>Futxperform</strong><small>Partner portal</small></div></div><div class="top-actions"><span class="muted" data-session-email></span><button class="btn btn-small" data-logout>Log out</button></div></header>
+ <div class="portal-layout"><aside class="sidebar"><h3>Partner Portal</h3><nav class="nav"><a class="active" href="players.html">Player Directory</a><a href="messages.html">Messages</a></nav><div class="sidebar-footer">Secure portal. Player data is loaded through the Futxperform Cloudflare Worker.</div></aside><main class="content"><div class="content-head"><div><h1>Partner Player Directory</h1><p>These players have expressed interest in the opportunity and have been selected by Futxperform as suitable candidates for your review.</p></div></div><section class="card"><div class="toolbar"><div class="filters"><button class="btn active" data-region="all">All</button><button class="btn" data-region="EU">EU</button><button class="btn" data-region="Non-EU">Non-EU</button></div><div class="search-box"><input id="partnerPlayerSearch" type="search" placeholder="Search player, country, visa, position or availability"><button class="btn btn-gold btn-small" id="partnerPlayerSearchButton" type="button">Search</button><button class="btn btn-small" id="partnerPlayerSearchClear" type="button">Clear</button></div></div><div class="table-wrap"><table><thead><tr><th>Player name</th><th>Passport region</th><th>Passport country</th><th>Visa</th><th>Player position</th><th>CV</th><th>Video</th><th>TM</th><th>Availability</th></tr></thead><tbody id="partnerPlayerTable"></tbody></table></div></section></main></div>
+-<script type="module" src="../js/partner.js"></script></body></html>
+\ No newline at end of file
++<script type="module" src="../js/partner.js?v=2"></script></body></html>
+\ No newline at end of file
+--- a/partner/player-profile.html
++++ b/partner/player-profile.html
+@@ -1,4 +1,4 @@
+ <!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Player Profile | Futxperform</title><link rel="icon" href="../assets/favicon.svg"><link rel="stylesheet" href="../styles.css?v=16"></head><body>
+ <header class="topbar"><div class="brand"><img src="../assets/futxperform-logo.webp" alt="Futxperform"><div><strong>Futxperform</strong><small>Partner portal</small></div></div><div class="top-actions"><span class="muted" data-session-email></span><button class="btn btn-small" data-logout>Log out</button></div></header>
+ <div class="portal-layout"><aside class="sidebar"><h3>Partner Portal</h3><nav class="nav"><a class="active" href="players.html">Player Directory</a><a href="messages.html">Messages</a></nav></aside><main class="content"><div class="content-head"><div><a class="muted" href="players.html">← Back to player directory</a><h1>Player Profile</h1><p>Read-only profile for a player assigned to your partner account.</p></div></div><section class="card" id="partnerPlayerProfile"><p class="muted">Loading profile…</p></section></main></div>
+-<script type="module" src="../js/partner-player-profile.js?v=1"></script></body></html>
+\ No newline at end of file
++<script type="module" src="../js/partner-player-profile.js?v=2"></script></body></html>
+\ No newline at end of file
+--- a/styles.css
++++ b/styles.css
+@@ -2854,6 +2854,14 @@
+   white-space: nowrap;
+ }
+ 
++.paused-player-note {
++  min-width: 220px;
++  max-width: 360px;
++  white-space: normal;
++  overflow-wrap: anywhere;
++  line-height: 1.45;
++}
++
+ .player-partner-dropdown {
+   position: relative;
+   min-width: 150px;
+--- a/tests/smoke.mjs
++++ b/tests/smoke.mjs
+@@ -6,6 +6,8 @@
+ const teamPlayersHtmlRaw = await readFile(new URL("../team/players.html", import.meta.url), "utf8");
+ const teamPaymentsSourceRaw = await readFile(new URL("../js/team-payments.js", import.meta.url), "utf8");
+ const teamPaymentsHtmlRaw = await readFile(new URL("../team/payments.html", import.meta.url), "utf8");
++const partnerPlayersSourceRaw = await readFile(new URL("../js/partner.js", import.meta.url), "utf8");
++const partnerPlayerProfileSourceRaw = await readFile(new URL("../js/partner-player-profile.js", import.meta.url), "utf8");
+ const stylesRaw = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+ const workerSource = workerSourceRaw.replace('import { DurableObject } from "cloudflare:workers";', 'class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }');
+ const { default: worker } = await import(`data:text/javascript;base64,${Buffer.from(workerSource).toString("base64")}`);
+@@ -193,6 +195,19 @@
+ };
+ const ctx = { waitUntil(promise) { return promise; } };
+ 
++async function signTestSession(payload) {
++  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
++  const key = await crypto.subtle.importKey(
++    "raw",
++    new TextEncoder().encode(env.SESSION_SECRET),
++    { name: "HMAC", hash: "SHA-256" },
++    false,
++    ["sign"]
++  );
++  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
++  return `${body}.${Buffer.from(signature).toString("base64url")}`;
++}
++
+ try {
+   const requestResponse = await worker.fetch(new Request("https://portal.example.com/api/auth/player/request", {
+     method: "POST",
+@@ -469,11 +484,13 @@
+   assert.doesNotMatch(teamPlayersSourceRaw, /onboardingColumnFilter/);
+   assert.match(teamPlayersHtmlRaw, /id="teamPlayerSearchField"/);
+   assert.match(teamPlayersHtmlRaw, /value="passportCountry" selected>Passport Country/);
++  assert.match(teamPlayersHtmlRaw, /value="partners">Partners/);
+   assert.match(teamPlayersHtmlRaw, /value="window">Window/);
+   assert.match(teamPlayersHtmlRaw, /value="visa">Visa/);
+   assert.match(teamPlayersSourceRaw, /let searchField = "passportCountry"/);
+   assert.match(teamPlayersSourceRaw, /ACTIVE_SEARCH_FIELDS/);
+   assert.match(teamPlayersSourceRaw, /value: "passportCountry", label: "Passport Country"/);
++  assert.match(teamPlayersSourceRaw, /value: "partners", label: "Partners"/);
+   assert.match(teamPlayersSourceRaw, /value: "window", label: "Window"/);
+   assert.match(teamPlayersSourceRaw, /value: "visa", label: "Visa"/);
+   assert.match(teamPlayersSourceRaw, /DEFAULT_SEARCH_FIELDS/);
+@@ -482,9 +499,16 @@
+   assert.match(teamPlayersSourceRaw, /value: "videoEditor", label: "Video editor"/);
+   assert.match(teamPlayersSourceRaw, /workflow === "active" \? ACTIVE_SEARCH_FIELDS : DEFAULT_SEARCH_FIELDS/);
+   assert.match(teamPlayersSourceRaw, /searchField === "passportCountry"/);
++  assert.match(teamPlayersSourceRaw, /searchField === "partners"/);
+   assert.match(teamPlayersSourceRaw, /searchField === "window"/);
+   assert.match(teamPlayersSourceRaw, /searchField === "visa"/);
+   assert.match(stylesRaw, /team-player-search-field/);
++  assert.match(stylesRaw, /paused-player-note/);
++  assert.match(teamPlayersSourceRaw, /paused \? "Notes" : "Partners"/);
++  assert.match(teamPlayersSourceRaw, /player\.pauseReason \|\| "—"/);
++  assert.match(partnerPlayersSourceRaw, /!isPausedPlayer\(player\)/);
++  assert.match(partnerPlayerProfileSourceRaw, /!item\.programPaused/);
++  assert.match(workerSourceRaw, /isPlayerPausedForPartner/);
+   assert.doesNotMatch(teamPlayersHtmlRaw, /onboardingQuickFilters/);
+   assert.match(teamPlayersSourceRaw, /videoReviewUrl\(player, current\)/);
+   assert.match(teamPlayersSourceRaw, /revisionReviewUrl/);
+@@ -897,6 +921,17 @@
+   assert.equal(paymentsLedger.excludedContactIds.includes("contact-1"), true);
+   assert.equal(paymentsSyncedBootstrap.data.players.some((player) => player.id === "contact-manual"), true);
+ 
++  // Partner access uses the same signed session format as the portal. Cedric is
++  // the existing assigned partner on contact-1, so the player should disappear
++  // from Cedric's bootstrap while paused and return when unpaused.
++  const partnerSession = await signTestSession({
++    role: "partner",
++    sub: "contact-1",
++    email: "cedric@futxperform.com",
++    exp: Math.floor(Date.now() / 1000) + 3600
++  });
++  const partnerCookie = `__Host-fxp_player_session=${partnerSession}`;
++
+   // Active players can be paused with a required reason. The Worker must add
+   // the GHL pause tag and return the state expected by the portal UI.
+   contact.tags = ["shortlist_completed"];
+@@ -916,6 +951,15 @@
+   const pauseOverlay = await kv.get("player:contact-1:overlay", "json");
+   assert.ok(pauseOverlay.pauseStartedAt);
+   assert.equal(pauseOverlay.pauseReason, "Player requested a temporary pause.");
++  assert.deepEqual(contact.customFields.find((field) => field.id === "partner")?.value, ["Cedric"]);
++
++  const pausedPartnerBootstrapResponse = await worker.fetch(new Request("https://portal.example.com/partner/api/bootstrap", {
++    headers: { Cookie: partnerCookie }
++  }), env, ctx);
++  assert.equal(pausedPartnerBootstrapResponse.status, 200);
++  const pausedPartnerBootstrap = await pausedPartnerBootstrapResponse.json();
++  assert.equal(pausedPartnerBootstrap.session.partnerName, "Cedric");
++  assert.equal(pausedPartnerBootstrap.data.players.length, 0);
+ 
+   const unpauseResponse = await worker.fetch(new Request("https://portal.example.com/team/api/player/contact-1/workflow", {
+     method: "POST",
+@@ -928,9 +972,18 @@
+   const resumedOverlay = await kv.get("player:contact-1:overlay", "json");
+   assert.equal(resumedOverlay.pauseStartedAt, "");
+   assert.equal(resumedOverlay.pauseReason, "");
++  assert.deepEqual(contact.customFields.find((field) => field.id === "partner")?.value, ["Cedric"]);
+   assert.equal(resumedOverlay.pauseHistory.length, 1);
+   assert.equal(resumedOverlay.pauseHistory[0].reason, "Player requested a temporary pause.");
+ 
++  const resumedPartnerBootstrapResponse = await worker.fetch(new Request("https://portal.example.com/partner/api/bootstrap", {
++    headers: { Cookie: partnerCookie }
++  }), env, ctx);
++  assert.equal(resumedPartnerBootstrapResponse.status, 200);
++  const resumedPartnerBootstrap = await resumedPartnerBootstrapResponse.json();
++  assert.equal(resumedPartnerBootstrap.data.players.length, 1);
++  assert.equal(resumedPartnerBootstrap.data.players[0].id, "contact-1");
++
+   // Completed players can be renewed from the team portal. Renewal removes
+   // the GHL completion tag so the player returns to the active workflow.
+   contact.tags = ["shortlist_complete", "program_complete"];
+--- a/backend/portal-worker.js
++++ b/backend/portal-worker.js
+@@ -109,7 +109,7 @@
+         return json({ success: false, error: "Cross-origin requests are not allowed." }, 403);
+       }
+ 
+-      if (p === "/api/health") return json({ success: true, service: "Futxperform Portal", release: "ghl-additional-info-assets-20260924", time: new Date().toISOString() });
++      if (p === "/api/health") return json({ success: true, service: "Futxperform Portal", release: "ghl-additional-info-partner-pause-20260924", time: new Date().toISOString() });
+       if (p === "/api/config-check") return configCheck(env);
+       if (p === "/team/hub-login" && request.method === "GET") return hubTeamLogin(request, env, url);
+ 
+@@ -460,7 +460,7 @@
+   }
+ 
+   const partnerName = resolvePartnerName(shared, email, identity.contact);
+-  const visible = allPlayers.filter((p) => Array.isArray(p.partners) && p.partners.some((name) => normalizeStatus(name) === normalizeStatus(partnerName)));
++  const visible = allPlayers.filter((p) => !isPlayerPausedForPartner(p) && Array.isArray(p.partners) && p.partners.some((name) => normalizeStatus(name) === normalizeStatus(partnerName)));
+   const visibleIds = new Set(visible.map((p) => p.id));
+   const data = {
+     partners: [],
+@@ -1975,6 +1975,10 @@
+   return player;
+ }
+ 
++function isPlayerPausedForPartner(player) {
++  return Boolean(player?.programPaused) || normalizeStatus(player?.playerStatus) === "pause";
++}
++
+ function contactDisplayName(contact) {
+   const directName = [contact?.name, contact?.fullName, contact?.contactName]
+     .map((value) => String(value || "").trim())
+@@ -2513,7 +2517,7 @@
+   const players = (await Promise.all(contacts.map((contact) => contactToPlayer(env, contact, defs, {
+     bulk: contacts.length > 50, ownerNames
+   })))).filter(Boolean);
+-  const visible = players.filter((player) => (player.partners || []).some((name) => normalizeStatus(name) === normalizeStatus(partnerName)));
++  const visible = players.filter((player) => !isPlayerPausedForPartner(player) && (player.partners || []).some((name) => normalizeStatus(name) === normalizeStatus(partnerName)));
+   const supportId = partnerSupportParticipantId(partnerName);
+   const rooms = [{
+     id: chatPublicRoomId(supportId, TEAM_CHAT_NAME),
+@@ -2765,6 +2769,9 @@
+   const defs = await getFieldDefinitions(env);
+   if (!contact || !isPlayerEligible(contact, defs, env)) return json({ success: false, error: "Player not found." }, 404);
+   const player = await contactToPlayer(env, contact, defs);
++  if (isPlayerPausedForPartner(player)) {
++    return json({ success: false, error: "This player is currently paused." }, 403);
++  }
+   if (!(player.partners || []).some((name) => normalizeStatus(name) === normalizeStatus(partnerName))) {
+     return json({ success: false, error: "This player is not assigned to your partner account." }, 403);
+   }

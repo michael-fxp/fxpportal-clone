@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  >
+
+  <title>Messaging | Futxperform</title>
+
+  <link
+    rel="icon"
+    href="../assets/favicon.svg"
+  >
+
+  <link
+    rel="stylesheet"
+    href="../styles.css?v=33"
+  >
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img
+        src="../assets/futxperform-logo.webp"
+        alt="Futxperform"
+      >
+
+      <div>
+        <strong>Futxperform</strong>
+        <small>Player portal</small>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <span
+        class="muted"
+        data-session-email
+      ></span>
+
+      <button
+        class="btn btn-small"
+        type="button"
+        data-logout
+      >
+        Log out
+      </button>
+    </div>
+  </header>
+
+  <div class="portal-layout">
+    <aside class="sidebar">
+      <h3>Player Portal</h3>
+
+      <nav class="nav">
+        <a href="dashboard.html">
+          Onboarding Status
+        </a>
+
+        <a href="profile.html">
+          Player Profile
+        </a>
+
+        <a href="opportunities.html">
+          Opportunities
+        </a><a href="check-in.html">Bi-Weekly Check-In</a>
+
+        <a
+          class="active"
+          href="messages.html"
+          aria-current="page"
+        >
+          Messaging
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        Private real-time group chats with the Futxperform Team and your assigned partners.
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-head">
+        <div>
+          <h1>Messaging</h1>
+          <p>Real-time conversations</p>
+        </div>
+
+        <span
+          id="chatConnectionState"
+          class="status"
+        >
+          Connecting…
+        </span>
+      </div>
+
+      <section class="message-admin-layout">
+        <aside class="card message-player-panel">
+          <h2>Group chats</h2>
+
+          <div
+            id="chatRoomList"
+            class="message-player-list"
+          ></div>
+        </aside>
+
+        <section class="card player-message-card">
+          <div class="message-thread-heading">
+            <div>
+              <h2 id="chatRoomTitle">
+                Select a group chat
+              </h2>
+
+              <p
+                id="chatRoomMeta"
+                class="muted"
+              ></p>
+            </div>
+          </div>
+
+          <div
+            id="playerMessageThread"
+            class="message-thread"
+            aria-live="polite"
+          ></div>
+
+          <div
+            id="chatTyping"
+            class="muted chat-typing"
+            aria-live="polite"
+          ></div>
+
+          <form
+            id="playerMessageForm"
+            class="message-compose-form"
+          >
+            <label for="playerMessageText">
+              Message
+            </label>
+
+            <textarea
+              id="playerMessageText"
+              maxlength="4000"
+              placeholder="Write a message..."
+              required
+            ></textarea>
+
+            <div class="message-compose-actions">
+              <button
+                class="btn btn-gold"
+                type="submit"
+              >
+                Send message
+              </button>
+            </div>
+          </form>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script
+    type="module"
+    src="../js/player-messaging.js?v=5"
+  ></script>
+</body>
+</html>

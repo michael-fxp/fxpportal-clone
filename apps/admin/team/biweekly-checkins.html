@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bi-Weekly Check-Ins | Futxperform Admin</title>
+  <link rel="icon" href="../assets/favicon.svg">
+  <link rel="stylesheet" href="../styles.css?v=37">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="../assets/futxperform-logo.webp" alt="Futxperform">
+      <div><strong>Futxperform</strong><small>Admin portal</small></div>
+    </div>
+    <div class="top-actions">
+      <span class="muted" data-session-email></span>
+      <button class="btn btn-small" type="button" data-logout>Log out</button>
+    </div>
+  </header>
+
+  <div class="portal-layout">
+    <aside class="sidebar">
+      <h3>Admin Portal</h3>
+      <nav class="nav">
+        <a href="dashboard.html">Dashboard</a>
+        <a href="partners.html">Partner Portal</a>
+        <a href="players.html">Player Portal</a>
+        <a href="payments.html">Payments</a>
+        <a href="opportunities.html">Opportunities</a>
+        <a href="cv-review.html">CV Review</a>
+        <a href="video-review.html">Video Highlights</a>
+        <a href="shortlist-review.html">Shortlist Review</a>
+        <a class="active" href="biweekly-checkins.html" aria-current="page">Bi-Weekly Check-Ins</a><a href="sixth-week-call.html">6th Week Call</a>
+        <a href="messages.html">Messaging</a>
+        <a href="message-automations.html">Message Automations</a>
+      </nav>
+      <div class="sidebar-footer">Player check-ins with injury or support answers are automatically flagged here.</div>
+    </aside>
+
+    <main class="content">
+      <div class="content-head">
+        <div>
+          <h1>Bi-Weekly Check-Ins</h1>
+          <p>Review player updates and quickly identify injuries, medical issues or players asking for support.</p>
+        </div>
+      </div>
+
+      <section class="checkin-admin-summary" id="checkinSummary" aria-live="polite"></section>
+
+      <section class="card checkin-attention-card">
+        <div class="toolbar">
+          <div>
+            <h2>Needs Attention</h2>
+            <p class="muted">Automatically flagged when a player reports an injury/medical issue or asks the Futxperform team for support.</p>
+          </div>
+        </div>
+        <div id="checkinFlaggedList" class="grid" aria-live="polite"></div>
+      </section>
+
+      <section class="card">
+        <div class="toolbar checkin-admin-toolbar">
+          <div>
+            <h2>All Check-In Submissions</h2>
+            <p class="muted">Newest submissions appear first.</p>
+          </div>
+          <div class="search-box checkin-admin-filters">
+            <label class="sr-only" for="checkinFlagFilter">Filter check-ins</label>
+            <select id="checkinFlagFilter">
+              <option value="all">All check-ins</option>
+              <option value="attention">Needs attention</option>
+              <option value="injury">Injury / medical</option>
+              <option value="support">Needs support</option>
+            </select>
+            <label class="sr-only" for="checkinSearch">Search players</label>
+            <input id="checkinSearch" type="search" placeholder="Search player or update" autocomplete="off">
+            <button class="btn btn-gold btn-small" id="checkinSearchButton" type="button">Search</button>
+            <button class="btn btn-small" id="checkinSearchClear" type="button">Clear</button>
+          </div>
+        </div>
+        <div id="checkinAdminList" class="checkin-admin-list" aria-live="polite"></div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="../js/biweekly-checkins.js?v=1"></script>
+  <script src="/shared-messenger.js?v=32" data-fxp-shared-messenger></script>
+</body>
+</html>

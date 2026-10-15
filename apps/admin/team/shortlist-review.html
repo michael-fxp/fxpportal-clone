@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  >
+
+  <title>Shortlist Review | Futxperform</title>
+
+  <link
+    rel="icon"
+    href="../assets/favicon.svg"
+  >
+
+  <link
+    rel="stylesheet"
+    href="../styles.css?v=33"
+  >
+</head>
+
+<body>
+  <!-- =====================================================
+       TOP BAR
+  ====================================================== -->
+  <header class="topbar">
+    <div class="brand">
+      <img
+        src="../assets/futxperform-logo.webp"
+        alt="Futxperform"
+      >
+
+      <div>
+        <strong>Futxperform</strong>
+        <small>Admin portal</small>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <span
+        class="muted"
+        data-session-email
+      ></span>
+
+      
+
+      <button
+        class="btn btn-small"
+        type="button"
+        data-logout
+      >
+        Log out
+      </button>
+    </div>
+  </header>
+
+  <div class="portal-layout">
+    <!-- =====================================================
+         SIDEBAR
+    ====================================================== -->
+    <aside class="sidebar">
+      <h3>Admin Portal</h3>
+
+      <nav class="nav">
+        <a href="dashboard.html">
+          Dashboard
+        </a>
+
+        <a href="partners.html">
+          Partner Portal
+        </a>
+
+        <a href="players.html">
+          Player Portal
+        </a><a href="payments.html">Payments</a>
+
+        <a href="opportunities.html">
+          Opportunities
+        </a>
+
+        <a href="cv-review.html">
+          CV Review
+        </a>
+
+        <a href="video-review.html">
+          Video Highlights
+        </a>
+
+        <a class="active" href="shortlist-review.html" aria-current="page">Shortlist Review</a><a href="biweekly-checkins.html">Bi-Weekly Check-Ins</a><a href="sixth-week-call.html">6th Week Call</a>
+      <a href="messages.html">Messaging</a><a href="message-automations.html">Message Automations</a></nav>
+
+      <div class="sidebar-footer">
+        Secure portal. Player data is loaded through the Futxperform Cloudflare Worker.
+      </div>
+    </aside>
+
+    <!-- =====================================================
+         MAIN CONTENT
+    ====================================================== -->
+    <main class="content">
+      <div class="content-head">
+        <div>
+          <h1>Shortlist Review</h1>
+
+          <p>
+            Double-check the final player information and approve it
+            for opportunities.
+          </p>
+        </div>
+      </div>
+
+      <section class="card">
+        <!-- =================================================
+             SEARCH TOOLBAR
+        ================================================== -->
+        <div class="toolbar">
+          <div>
+            <h2>Shortlist submissions</h2>
+
+            <p class="muted">
+              View and copy player CV, video and Transfermarkt links.
+            </p>
+          </div>
+
+          <div class="search-box">
+            <label
+              class="sr-only"
+              for="shortlistSearch"
+            >
+              Search shortlist submissions
+            </label>
+
+            <input
+              id="shortlistSearch"
+              type="search"
+              placeholder="Search player, passport, visa or position"
+              autocomplete="off"
+            >
+
+            <button
+              class="btn btn-gold btn-small"
+              id="shortlistSearchButton"
+              type="button"
+            >
+              Search
+            </button>
+
+            <button
+              class="btn btn-small"
+              id="shortlistSearchClear"
+              type="button"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <!-- =================================================
+             SHORTLIST TABLE
+        ================================================== -->
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">
+                  Player
+                </th>
+
+                <th scope="col">
+                  Passport
+                </th>
+
+                <th scope="col">
+                  Visa
+                </th>
+
+                <th scope="col">
+                  Positions
+                </th>
+
+                <th scope="col">
+                  CV
+                </th>
+
+                <th scope="col">
+                  Video
+                </th>
+
+                <th scope="col">
+                  TM
+                </th>
+
+                <th scope="col">
+                  Status
+                </th>
+
+                <th scope="col">
+                  Action
+                </th>
+              </tr>
+            </thead>
+
+            <!--
+              shortlist-review.js will render the rows here.
+
+              The CV, Video and TM cells will contain:
+              - View link
+              - Copy button
+            -->
+            <tbody
+              id="shortlistTable"
+              aria-live="polite"
+            ></tbody>
+          </table>
+        </div>
+
+        <!-- Screen-reader confirmation for copied links -->
+        <p
+          id="shortlistCopyMessage"
+          class="sr-only"
+          aria-live="polite"
+        ></p>
+      </section>
+    </main>
+  </div>
+
+  <script
+    type="module"
+    src="../js/shortlist-review.js?v=3"
+  ></script>
+  <script src="/shared-messenger.js?v=32" data-fxp-shared-messenger></script>
+</body>
+</html>

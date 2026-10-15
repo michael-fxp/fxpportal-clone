@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Player Profile | Futxperform Admin</title>
+  <link rel="icon" href="../assets/favicon.svg">
+  <link rel="stylesheet" href="../styles.css?v=35">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="../assets/futxperform-logo.webp" alt="Futxperform">
+      <div><strong>Futxperform</strong><small>Admin portal</small></div>
+    </div>
+    <div class="top-actions">
+      <span class="muted" data-session-email></span>
+      
+      <button class="btn btn-small" type="button" data-logout>Log out</button>
+    </div>
+  </header>
+
+  <div class="portal-layout">
+    <aside class="sidebar">
+      <h3>Admin Portal</h3>
+      <nav class="nav">
+        <a href="dashboard.html">Dashboard</a>
+        <a href="partners.html">Partner Portal</a>
+        <a class="active" href="players.html">Player Portal</a><a href="payments.html">Payments</a>
+        <a href="opportunities.html">Opportunities</a>
+        <a href="cv-review.html">CV Review</a>
+        <a href="video-review.html">Video Highlights</a>
+        <a href="shortlist-review.html">Shortlist Review</a><a href="biweekly-checkins.html">Bi-Weekly Check-Ins</a><a href="sixth-week-call.html">6th Week Call</a>
+      <a href="messages.html">Messaging</a><a href="message-automations.html">Message Automations</a></nav>
+      <div class="sidebar-footer">
+        Secure portal. Player data is loaded through the Futxperform Cloudflare Worker.
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-head">
+        <div>
+          <h1 id="adminPlayerProfileTitle">Player Profile</h1>
+          <p>View player details, programme dates, opportunity activity, trial notes, payment, partner visibility and current status.</p>
+        </div>
+        <a id="adminPlayerProfileBack" class="btn" href="players.html">Back to Player Portal</a>
+      </div>
+
+      <div id="adminPlayerProfileRoot">
+        <div class="notice">Loading player profile…</div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="../js/team-player-profile.js?v=12"></script>
+  <script src="/shared-messenger.js?v=32" data-fxp-shared-messenger></script>
+</body>
+</html>

@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  >
+
+  <title>Player Portal Management | Futxperform</title>
+
+  <link
+    rel="icon"
+    href="../assets/favicon.svg"
+  >
+
+  <link
+    rel="stylesheet"
+    href="../styles.css?v=34"
+  >
+</head>
+
+<body>
+  <!-- =====================================================
+       TOP BAR
+  ====================================================== -->
+  <header class="topbar">
+    <div class="brand">
+      <img
+        src="../assets/futxperform-logo.webp"
+        alt="Futxperform"
+      >
+
+      <div>
+        <strong>Futxperform</strong>
+        <small>Admin portal</small>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <span
+        class="muted"
+        data-session-email
+      ></span>
+
+      
+
+      <button
+        class="btn btn-small"
+        type="button"
+        data-logout
+      >
+        Log out
+      </button>
+    </div>
+  </header>
+
+  <div class="portal-layout">
+    <!-- =====================================================
+         SIDEBAR
+    ====================================================== -->
+    <aside class="sidebar">
+      <h3>Admin Portal</h3>
+
+      <nav class="nav">
+        <a href="dashboard.html">
+          Dashboard
+        </a>
+
+        <a href="partners.html">
+          Partner Portal
+        </a>
+
+        <a
+          class="active"
+          href="players.html"
+          aria-current="page"
+        >
+          Player Portal
+        </a><a href="payments.html">Payments</a>
+
+        <a href="opportunities.html">
+          Opportunities
+        </a>
+
+        <a href="cv-review.html">
+          CV Review
+        </a>
+
+        <a href="video-review.html">
+          Video Highlights
+        </a>
+
+        <a href="shortlist-review.html">Shortlist Review</a><a href="biweekly-checkins.html">Bi-Weekly Check-Ins</a><a href="sixth-week-call.html">6th Week Call</a>
+      <a href="messages.html">Messaging</a><a href="message-automations.html">Message Automations</a></nav>
+
+      <div class="sidebar-footer">
+        Secure portal. Player data is loaded through the Futxperform Cloudflare Worker.
+      </div>
+    </aside>
+
+    <!-- =====================================================
+         MAIN CONTENT
+    ====================================================== -->
+    <main class="content team-players-content">
+      <div class="content-head">
+        <div>
+          <h1>Player Portal Management</h1>
+
+          <p>
+            Manage player records, contact details, partner visibility, payment and player status.
+          </p>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="player-workflow-tabs" role="tablist" aria-label="Player workflow status">
+          <button class="btn active" type="button" role="tab" data-player-workflow="active" aria-selected="true">Active Players</button>
+          <button class="btn" type="button" role="tab" data-player-workflow="completed" aria-selected="false">Completed Players</button>
+          <button class="btn" type="button" role="tab" data-player-workflow="paused" aria-selected="false">Paused Players</button>
+          <button class="btn" type="button" role="tab" data-player-workflow="onboarding" aria-selected="false">Onboarding</button>
+        </div>
+
+        <!-- =================================================
+             FILTERS AND SEARCH
+        ================================================== -->
+        <div class="toolbar">
+          <div
+            class="filters"
+            aria-label="Filter players by passport region"
+          >
+            <button
+              class="btn active"
+              type="button"
+              data-region="all"
+              aria-pressed="true"
+            >
+              All
+            </button>
+
+            <button
+              class="btn"
+              type="button"
+              data-region="EU"
+              aria-pressed="false"
+            >
+              EU
+            </button>
+
+            <button
+              class="btn"
+              type="button"
+              data-region="Non-EU"
+              aria-pressed="false"
+            >
+              Non-EU
+            </button>
+
+            <div class="position-filter-dropdown">
+              <button
+                class="btn position-filter-trigger"
+                id="playerPositionFilterTrigger"
+                type="button"
+                aria-expanded="false"
+                aria-controls="playerPositionFilterMenu"
+              >
+                Position <span data-position-count></span><span class="position-filter-arrow" aria-hidden="true">▾</span>
+              </button>
+
+              <div
+                class="position-filter-menu"
+                id="playerPositionFilterMenu"
+                aria-label="Filter players by position"
+                hidden
+              >
+                <div class="position-filter-menu-heading">
+                  <strong>Player positions</strong>
+                  <button type="button" data-position-clear>Clear all</button>
+                </div>
+                <p>Select one or more. Matching any selected position will show the player.</p>
+                <div class="position-filter-checklist">
+  <label>
+    <input type="checkbox" value="GK" data-position>
+    GK
+  </label>
+
+  <label>
+    <input type="checkbox" value="RB" data-position>
+    RB
+  </label>
+
+  <label>
+    <input type="checkbox" value="CB" data-position>
+    CB
+  </label>
+
+  <label>
+    <input type="checkbox" value="LB" data-position>
+    LB
+  </label>
+
+  <label>
+    <input type="checkbox" value="CDM" data-position>
+    CDM
+  </label>
+
+  <label>
+    <input type="checkbox" value="RW" data-position>
+    RW
+  </label>
+
+  <label>
+    <input type="checkbox" value="CM" data-position>
+    CM
+  </label>
+
+  <label>
+    <input type="checkbox" value="ST" data-position>
+    ST
+  </label>
+
+  <label>
+    <input type="checkbox" value="CAM" data-position>
+    CAM
+  </label>
+
+  <label>
+    <input type="checkbox" value="LW" data-position>
+    LW
+  </label>
+</div>
+              </div>
+            </div>
+
+            <button
+              class="btn"
+              id="playerAdvancedFilterTrigger"
+              type="button"
+              aria-expanded="false"
+              aria-controls="playerAdvancedFilters"
+            >
+              Advanced filters <span aria-hidden="true">▾</span>
+            </button>
+
+          </div>
+
+          <div class="search-box team-player-search-box">
+            <label
+              class="sr-only"
+              for="teamPlayerSearchField"
+            >
+              Search field
+            </label>
+
+            <span class="team-player-search-field-wrap">
+              <select
+                id="teamPlayerSearchField"
+                class="team-player-search-field"
+                aria-label="Search by"
+              >
+                <option value="passportCountry" selected>Passport Country</option>
+                <option value="partners">Partners</option>
+                <option value="window">Window</option>
+                <option value="visa">Visa</option>
+              </select>
+              <span class="team-player-search-field-arrow" aria-hidden="true">▾</span>
+            </span>
+
+            <label
+              class="sr-only"
+              for="teamPlayerSearch"
+            >
+              Search players
+            </label>
+
+            <input
+              id="teamPlayerSearch"
+              type="search"
+              placeholder="Search passport country"
+              autocomplete="off"
+            >
+
+            <button
+              class="btn btn-gold btn-small"
+              id="teamPlayerSearchButton"
+              type="button"
+            >
+              Search
+            </button>
+
+            <button
+              class="btn btn-small"
+              id="teamPlayerSearchClear"
+              type="button"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <section
+          class="player-advanced-filters"
+          id="playerAdvancedFilters"
+          aria-label="Advanced player filters"
+          hidden
+        >
+          <div class="player-advanced-filter-field player-age-filter-field">
+            <label for="playerAgeOperator">Age</label>
+            <div class="player-age-filter-controls">
+              <select id="playerAgeOperator">
+                <option value="exact">Exact age</option>
+                <option value="minimum">Age or above</option>
+                <option value="maximum">Age or below</option>
+              </select>
+              <input id="playerAgeValue" type="number" min="10" max="80" step="1" inputmode="numeric" placeholder="e.g. 25">
+            </div>
+          </div>
+
+          <div class="player-advanced-filter-field">
+            <label for="playerClubFilter">Current club</label>
+            <select id="playerClubFilter">
+              <option value="all">All players</option>
+              <option value="has-club">Has current club</option>
+              <option value="no-club">No current club</option>
+            </select>
+          </div>
+
+          <div class="player-advanced-filter-field">
+            <label for="playerCountryPreferenceFilter">Country preference</label>
+            <input id="playerCountryPreferenceFilter" type="search" autocomplete="off" placeholder="Type a country, e.g. Spain">
+          </div>
+
+          <div class="player-advanced-filter-actions">
+            <button class="btn btn-gold btn-small" id="playerAdvancedFilterApply" type="button">Apply filters</button>
+            <button class="btn btn-small" id="playerAdvancedFilterClear" type="button">Clear filters</button>
+          </div>
+        </section>
+
+        <!-- =================================================
+             PLAYER TABLE
+        ================================================== -->
+        <div class="table-wrap team-player-table-wrap">
+          <table>
+            <thead id="teamPlayerTableHead">
+              <tr>
+                <th scope="col">Player name</th>
+                <th scope="col">Passport region</th>
+                <th scope="col">Passport country</th>
+                <th scope="col">Visa</th>
+                <th scope="col">Player position</th>
+                <th scope="col">Partners</th>
+                <th scope="col">CV</th>
+                <th scope="col">Video</th>
+                <th scope="col">TM</th>
+                <th scope="col">Profile</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+
+            <!--
+              team-players.js renders player rows here. Payment, partner assignment
+              and player status are managed inside each player's View Profile page.
+              Keep this ID unchanged.
+            -->
+            <tbody
+              id="teamPlayerTable"
+              aria-live="polite"
+            ></tbody>
+          </table>
+        </div>
+
+        <nav class="team-player-pagination" aria-label="Player table pages">
+          <span id="teamPlayerPageSummary" aria-live="polite"></span>
+          <div class="team-player-pagination-actions">
+            <button class="btn btn-small" id="teamPlayerPreviousPage" type="button">Previous</button>
+            <span id="teamPlayerPageNumber"></span>
+            <button class="btn btn-small" id="teamPlayerNextPage" type="button">Next</button>
+          </div>
+        </nav>
+      </section>
+    </main>
+  </div>
+
+
+  <script
+    type="module"
+src="../js/team-players.js?v=43"
+  ></script>
+  <script src="/shared-messenger.js?v=32" data-fxp-shared-messenger></script>
+</body>
+</html>

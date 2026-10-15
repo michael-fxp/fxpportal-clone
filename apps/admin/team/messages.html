@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Messaging | Futxperform</title><link rel="icon" href="../assets/favicon.svg"><link rel="stylesheet" href="../styles.css?v=33"></head>
+<body>
+<header class="topbar"><div class="brand"><img src="../assets/futxperform-logo.webp" alt="Futxperform"><div><strong>Futxperform</strong><small>Admin portal</small></div></div><div class="top-actions"><span class="muted" data-session-email></span><button class="btn btn-small" data-logout>Log out</button></div></header>
+<div class="portal-layout">
+<aside class="sidebar"><h3>Admin Portal</h3><nav class="nav"><a href="dashboard.html">Dashboard</a><a href="partners.html">Partner Portal</a><a href="players.html">Player Portal</a><a href="payments.html">Payments</a><a href="opportunities.html">Opportunities</a><a href="cv-review.html">CV Review</a><a href="video-review.html">Video Highlights</a><a href="shortlist-review.html">Shortlist Review</a><a href="biweekly-checkins.html">Bi-Weekly Check-Ins</a><a href="sixth-week-call.html">6th Week Call</a><a class="active" href="messages.html" aria-current="page">Messaging</a><a href="message-automations.html">Message Automations</a></nav></aside>
+<main class="content team-messages-page"><div class="content-head"><div><h1>Messages</h1><p>Player, partner and team conversations.</p></div><span id="chatConnectionState" class="status">Connecting…</span></div>
+<div class="message-workspace-actions"><button id="openBroadcast" class="btn btn-gold" type="button">New message to players</button><details class="team-chat-creator"><summary>Create player + partner group chat</summary><form id="createGroupForm" class="team-chat-creator-form"><label>Player<input id="groupPlayer" list="groupPlayerOptions" placeholder="Type a player's name" autocomplete="off" required><datalist id="groupPlayerOptions"></datalist></label><label>Partner<select id="groupPartner" required><option value="">Loading partners…</option></select></label><button class="btn btn-gold" type="submit">Create group chat</button></form><p id="groupStatus" class="muted" role="status" aria-live="polite"></p></details></div>
+<section id="broadcastPanel" class="card message-broadcast-panel" hidden><div class="message-broadcast-heading"><div><h2>Send one message to selected players</h2><p class="muted">Each player receives a separate message in their Futxperform Team conversation.</p></div><button id="closeBroadcast" class="btn btn-small" type="button">Close</button></div><form id="broadcastForm"><label for="broadcastSearch">Choose players <span id="broadcastSelectedCount">0 selected</span></label><input id="broadcastSearch" type="search" placeholder="Search player names" autocomplete="off"><div id="broadcastPlayers" class="message-broadcast-players"></div><label for="broadcastText">Message</label><textarea id="broadcastText" maxlength="4000" placeholder="Write your message…" required></textarea><div class="message-broadcast-footer"><p id="broadcastStatus" role="status" aria-live="polite"></p><button class="btn btn-gold" type="submit">Send to selected players</button></div></form></section>
+<section class="message-admin-layout"><aside class="card message-player-panel"><div class="message-panel-title"><h2>Conversations</h2><span id="unreadTotalBadge" class="message-unread-total" hidden></span></div><div class="message-inbox-tabs"><button class="active" type="button" data-message-filter="all">All</button><button type="button" data-message-filter="unread">Unread</button><button type="button" data-message-filter="technical">Technical</button></div><input id="conversationSearch" class="message-conversation-search" type="search" placeholder="Search conversations" aria-label="Search conversations"><div id="chatRoomList" class="message-player-list"></div></aside><section class="card player-message-card"><div class="message-thread-heading"><div><h2 id="chatRoomTitle">Select a conversation</h2><p id="chatRoomMeta" class="muted"></p></div><div class="message-thread-actions">
+  <label class="message-priority-label" for="chatPriority">Mark as
+    <select id="chatPriority" aria-label="Conversation priority" disabled>
+      <option value="">Normal</option>
+      <option value="urgent">Urgent</option>
+      <option value="technical">Technical</option>
+    </select>
+  </label>
+  <button
+    id="markChatUnread"
+    class="btn btn-small"
+    type="button"
+  >
+    Mark as unread
+  </button>
+
+  <a
+    id="viewChatPlayerProfile"
+    class="btn btn-gold btn-small"
+    href="#"
+    hidden
+  >
+    View Player Profile
+  </a>
+</div></div><div id="teamMessageThread" class="message-thread" aria-live="polite"></div><div id="chatTyping" class="muted chat-typing" aria-live="polite"></div><form id="teamMessageForm" class="message-compose-form"><label for="teamMessageText">Message</label><textarea id="teamMessageText" maxlength="4000" placeholder="Write a message…" required></textarea><div class="message-compose-actions"><button class="btn btn-gold" type="submit">Send message</button></div></form></section></section>
+</main></div><script type="module" src="../js/team-messaging.js?v=7"></script><script src="/shared-messenger.js?v=32" data-fxp-shared-messenger></script></body></html>
