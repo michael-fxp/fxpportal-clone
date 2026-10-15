@@ -2,7 +2,7 @@
 
 ## Git commits
 
-- Do not add `Co-authored-by` trailers or AI co-author credits to commits in this repository.
+- Always create commits without co-author credits. Do not add `Co-authored-by` trailers or AI co-author credits to any commit in this repository.
 - Use the configured Git user identity; do not invent or replace author details.
 - Keep secrets, local environment files, dependencies and generated caches out of commits.
 
