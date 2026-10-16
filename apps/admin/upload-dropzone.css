@@ -1,0 +1,17 @@
+/* Shared receipt and photo field, using the onboarding design tokens. */
+.upload-component{min-width:0}
+.upload-component>.upload-label{margin:0 0 10px;font-size:13px;color:var(--ink)}
+.upload-component .fxp-dropzone{background:#fafbfd;border-color:#bfcbdc;padding:26px 18px}
+.upload-component .fxp-dropzone.is-dragover{background:#fff8e8;border-color:#b1852e}
+.upload-component .fxp-dropzone.is-error{border-color:var(--error)}
+.upload-component .fxp-dropzone:focus-within{outline:2px solid var(--accent);outline-offset:3px}
+.upload-component .dropzone-files{display:grid;gap:12px;text-align:left}
+.upload-component .file-result{min-width:0}
+.upload-component .file-details{min-width:0}
+.upload-component .file-result img{flex:none;width:56px;height:56px;object-fit:cover;border-radius:9px;border:1px solid var(--line)}
+.upload-component .file-size{color:var(--muted)}
+.upload-component .dropzone-files:not(:empty){margin-bottom:16px}
+.upload-component .fxp-dropzone>.fine{margin:0 0 14px}
+.upload-component .fxp-dropzone>.btn{margin:0}
+.dropzone-examples{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+@media(max-width:640px){.dropzone-examples{grid-template-columns:1fr}}

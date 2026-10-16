@@ -1,0 +1,19 @@
+/* Reference: rounded black selection, white tick, clear label and quiet helper copy. */
+.fxp-checkbox{display:flex;align-items:flex-start;gap:12px;min-height:44px;padding:10px 0;margin:5px 0;cursor:pointer;color:var(--ink,#17191c);font-size:13px;line-height:1.5}
+.fxp-checkbox>input[type=checkbox]{appearance:none;-webkit-appearance:none;box-sizing:border-box;flex:0 0 22px;width:22px;height:22px;margin:0;border:1.5px solid #cfd0d2;border-radius:6px;background:#fff;cursor:inherit;transition:background-color .15s,border-color .15s}
+.fxp-checkbox>input[type=checkbox]:checked{border-color:#17191c;background-color:#17191c;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m5 10 3.3 3.3L15 6.7' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-position:center;background-repeat:no-repeat;background-size:20px}
+.fxp-checkbox:hover>input:not(:disabled){border-color:#17191c}
+.fxp-checkbox>input[type=checkbox]:focus-visible{outline:2px solid var(--accent,#cda249);outline-offset:4px}
+.fxp-checkbox>input[type=checkbox][aria-invalid=true]{border-color:var(--error,#b42336)}
+.fxp-checkbox__copy{display:block;min-width:0;padding-top:1px}
+.fxp-checkbox__label{display:block;font-weight:500;overflow-wrap:anywhere}
+.fxp-checkbox__description{display:block;margin-top:3px;color:var(--muted,#667085);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.fxp-checkbox:has(>input:disabled){cursor:not-allowed;opacity:.45}
+.fxp-checkbox--compact{align-items:center;min-height:36px;padding:6px 0;margin:0;font-size:12px}
+.fxp-checkbox--compact .fxp-checkbox__copy{padding-top:0}
+.checkbox-examples{display:grid;grid-template-columns:1fr 1fr;column-gap:32px;border-radius:18px;background:#f8f8fa;padding:8px 24px}
+.checkbox-examples>.fxp-checkbox{margin:0;padding:22px 0;border-bottom:1px solid #dedee2;font-size:15px;gap:16px}
+.checkbox-examples>.fxp-checkbox:nth-last-child(-n+2){border-bottom:0}
+@media(max-width:640px){.checkbox-examples{grid-template-columns:1fr;padding:4px 18px}.checkbox-examples>.fxp-checkbox:nth-last-child(2){border-bottom:1px solid #dedee2}}
+@media(prefers-reduced-motion:reduce){.fxp-checkbox>input[type=checkbox]{transition:none}}
+@media(forced-colors:active){.fxp-checkbox>input[type=checkbox]{appearance:auto;-webkit-appearance:auto;background-image:none}}
