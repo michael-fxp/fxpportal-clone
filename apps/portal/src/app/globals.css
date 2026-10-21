@@ -23,3 +23,4 @@
 .pf-age{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
 .pf-age input{width:64px;padding:8px 6px;border:1px solid #d3d5dc;border-radius:10px;background:#fff;font:inherit;font-size:14px;text-align:center}
 @media(max-width:640px){.pf-grid{grid-template-columns:1fr}}
+.players-window{min-width:110px}

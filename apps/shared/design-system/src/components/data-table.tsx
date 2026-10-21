@@ -13,6 +13,8 @@ export type DataTableProps<T> = {
   onAdd?: () => void; addLabel?: string; filters?: ReactNode;
   /** Make the filter button call this (for example to open a modal) instead of toggling `filters`. `activeFilters` shows a count on it. */
   onFilterClick?: () => void; activeFilters?: number;
+  /** With `pageSize`, the footer reads "Showing 1–20 of 113 players". Add `onPageSizeChange` for a rows-per-page dropdown. */
+  pageSize?: number; pageSizeOptions?: readonly number[]; onPageSizeChange?: (size: number) => void; recordNoun?: [string, string];
   sort?: TableSort; onSortChange?: (value: TableSort) => void;
   page?: number; pages?: number; total?: number; onPageChange?: (page: number) => void;
   selectable?: boolean; selectedKeys?: ReadonlySet<string>; onSelectionChange?: (keys: Set<string>) => void;
@@ -41,7 +43,7 @@ const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", 
 function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
-export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, sort, onSortChange, page = 1, pages = 1, total, onPageChange, selectable = false, selectedKeys, onSelectionChange, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
+export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, pageSize, pageSizeOptions = [20, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total, onPageChange, selectable = false, selectedKeys, onSelectionChange, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
   const id = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
@@ -89,7 +91,24 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
         <button type="button" aria-label="Previous page" disabled={loading || page <= 1} onClick={() => onPageChange(page - 1)}><Glyph type="left" /></button>
         <button type="button" aria-label="Next page" disabled={loading || page >= pages} onClick={() => onPageChange(page + 1)}><Glyph type="right" /></button>
       </nav>}
-      {total !== undefined && <p className="ds-table-count" role="status">{total} {total === 1 ? "record" : "records"}{onPageChange ? ` · Page ${page} of ${pages}` : ""}</p>}
+      {total !== undefined && (
+        <div className="ds-table-footer">
+          <p className="ds-table-count" role="status">
+            {pageSize && total > 0 && rows.length > 0
+              ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + rows.length} of ${total} ${total === 1 ? recordNoun[0] : recordNoun[1]}`
+              : `${total} ${total === 1 ? recordNoun[0] : recordNoun[1]}`}
+            {onPageChange ? ` · Page ${page} of ${pages}` : ""}
+          </p>
+          {pageSize && onPageSizeChange && (
+            <label className="ds-table-size">
+              <span>Rows per page</span>
+              <select value={pageSize} disabled={loading} onChange={event => onPageSizeChange(Number(event.target.value))}>
+                {pageSizeOptions.map(size => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -141,3 +141,21 @@ test("with advanced filters the tab is loaded, filtered and paged in memory", as
   const last = await listPlayers(config, { tab: "active", page: 3, pageSize: 25, advanced: { ageMin: 18, ageMax: 23 } });
   assert.equal(last.rows.length, 15, "last page holds the remainder");
 });
+
+import { playerCounts, resetCountCache } from "../src/server/ghl";
+test("dashboard counts ask GHL for one row per tab and cache the result", async () => {
+  resetFieldCache(); resetCountCache();
+  const totals: Record<string, number> = { "tags:contains:pro_pathway,tags:contains:shortlist_completed,tags:not_contains:program_completed,customFields.ps:not_eq:Pause": 113, "tags:contains:program_completed": 58, "customFields.ps:eq:Pause": 16, "tags:contains:pro_pathway,tags:not_contains:shortlist_completed,customFields.ps:not_exists:": 51 };
+  let searches = 0;
+  const fetchImpl = (async (input: string, init?: RequestInit) => {
+    if (String(input).includes("/locations/")) return Response.json({ customFields: fields });
+    searches += 1;
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.pageLimit, 1);
+    const key = body.filters.slice(1).map((f: { field: string; operator: string; value?: string }) => `${f.field}:${f.operator}:${f.value ?? ""}`).join(",");
+    return Response.json({ total: totals[key], contacts: [] });
+  }) as unknown as typeof fetch;
+  const config = { token: "t", locationId: "l", contactType: "customer", fetchImpl };
+  assert.deepEqual(await playerCounts(config), { active: 113, completed: 58, paused: 16, onboarding: 51 });
+  await playerCounts(config); assert.equal(searches, 4, "second call is served from cache");
+});

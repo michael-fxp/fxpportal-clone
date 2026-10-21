@@ -104,3 +104,17 @@ export async function playerFacets(config: GhlConfig): Promise<PlayerFacets> {
   facetCache = { at: Date.now(), facets };
   return facets;
 }
+
+export type PlayerCounts = Record<PlayerTab, number>;
+let countCache: { at: number; counts: PlayerCounts } | undefined;
+export function resetCountCache() { countCache = undefined; }
+
+/** Player totals per tab (the tabs do not overlap), for the dashboard. One tiny GHL query per tab, cached for a minute. */
+export async function playerCounts(config: GhlConfig): Promise<PlayerCounts> {
+  if (countCache && Date.now() - countCache.at < 60_000) return countCache.counts;
+  const tabs: PlayerTab[] = ["active", "completed", "paused", "onboarding"];
+  const totals = await Promise.all(tabs.map(async tab => (await listPlayers(config, { tab, page: 1, pageSize: 1 })).total));
+  const counts = Object.fromEntries(tabs.map((tab, index) => [tab, totals[index]])) as PlayerCounts;
+  countCache = { at: Date.now(), counts };
+  return counts;
+}
