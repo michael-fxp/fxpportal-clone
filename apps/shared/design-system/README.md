@@ -1,0 +1,52 @@
+# FUTXPERFORM design system
+
+React and TypeScript components copied one to one from the **Design system** tab of `apps/admin/onboarding.html`: same class names, markup and light/gold styles. The package provides presentation and input behavior only. Keep GHL mappings, player positions, payment providers, draft persistence, submission and application rules in the consuming application.
+
+## Gallery
+
+Run `pnpm run preview` from the repository root or this package. The page at `preview/` is a React copy of the onboarding Design system tab (same sections, order and copy) plus the wizard and card components. It needs no build, credentials or environment file.
+
+## Install and styles
+
+Workspace dependency; React 19. Import the stylesheet once from the app's global CSS:
+
+```css
+@import "@fxp/design-system/styles.css";
+```
+
+`styles.css` bundles three layers: `base.css` (resets, focus, `p`/`h1`/`h2` defaults from the onboarding page), `onboarding.css` (the component styles, selectors unchanged) and `admin.css` (admin-only components). The layers are also exported individually as `@fxp/design-system/base.css` and `@fxp/design-system/onboarding.css`.
+
+```tsx
+import { Button, FormField, Input, PhoneField, UploadDropzone } from "@fxp/design-system";
+
+<FormField label="Email address" required help="Use your login email">
+  <Input name="email" type="email" autoComplete="email" />
+</FormField>
+<PhoneField name="whatsapp" label="WhatsApp number" defaultCountry="ph" />
+<UploadDropzone label="Profile image" onChange={files => setFiles(files)} />
+<Button>Save</Button>
+```
+
+Components that use state carry `"use client"`; `Button`, `Checkbox`, `Logo`, `Alert`, `Badge` and the wizard presentational pieces also work in server components.
+
+## Components
+
+- **Actions:** `Button` (`variant`: `primary` filled, `outline` / `secondary`, `text`, `danger`; `size`: `small`, `medium`, `large`; `loading`), `IconButton`. `Button` submits its form unless you pass `type="button"`.
+- **Fields:** `Field` (boxed input: `variant` stacked / inline / plain, `state` for specimens), `TextareaField` (counter), `CompoundField` (joined inputs, optional trailing checkbox), `FormField` (wizard label, help and error around a bare `Input`, `Textarea`, `Select`, `Dropdown` or `PhoneField`), `Checkbox`.
+- **Choices:** `Dropdown` (single custom listbox over a native select; arrow keys, type-to-select, Escape), `SelectionDropdown` (radio menu, or `multiple` checkbox menu with chips and `maxSelections`), `ButtonGroup` (pill radios with optional provider icon and link), `RadioGroup`/`ChoiceCard`/`MultiSelect`/`SearchableSelect` (compatibility wrappers over those).
+- **Phone and files:** `PhoneField` (flags, searchable country codes, `validatePhone()`), `UploadDropzone` (drag and drop, previews, validation; selection is local, uploading is the consumer's job).
+- **Wizard:** `WizardProgress`, `StepHeading`, `RepeatRow`, `ReviewCard`, `ContextCard`, `StatusPill`, `ChecklistRow`, `WizardActions`, `DraftStatus`, `GuideDialog`.
+- **Surfaces and navigation:** `Card`, `Tabs` (arrow/Home/End keys), `Progress`, `Logo`. Admin-only (reuse the palette, not part of onboarding): `Alert`, `Badge`, `DataTable`, `Pagination`, `EmptyState`, `LoadingState`, `ErrorState`, `Toast`, `Dialog`, `Drawer`, `ConfirmationDialog`.
+
+Controlled and uncontrolled use follow React conventions: pass `value` + `onChange`, or `defaultValue`.
+
+## Accessibility and responsive behavior
+
+Visible labels, native radios/checkboxes/select/dialog, `role` attributes on listboxes, tabs and progress bars, visible focus rings, `prefers-reduced-motion` honored. Layouts reflow at 760 px and 540 px as on the onboarding page.
+
+## Notes and limits
+
+- The stylesheet is the onboarding cascade carried over as-is (dark-theme rules overridden by the final light theme), so computed styles match the page exactly. Dead overrides remain; trim them only with a visual comparison.
+- Player positions, payment channels and country lists for a specific form belong to the app. The gallery's samples live in `preview/`.
+- Country data: intl-tel-input v25.3.1 (MIT). Payment and action icons: see the attribution comments in `src/data/channel-icons.ts`.
+- The earlier `fxp-*` classes for buttons, fields, choices and phone input are gone. `PhoneInput` is kept as an alias of `PhoneField`; its extra props go to the national-number input.

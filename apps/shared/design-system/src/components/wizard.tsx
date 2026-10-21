@@ -1,0 +1,109 @@
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { cx } from "./utils";
+
+/** Step counter, progress bar and numbered step buttons. Steps after `completed + 1` are disabled. */
+export function WizardProgress({ steps, step, completed = -1, label = "Application progress", id = "wizard-progress", onNavigate, readOnly = false }: {
+  steps: readonly string[]; step: number; completed?: number; label?: string; id?: string;
+  onNavigate?: (index: number) => void;
+  /** Render non-interactive stops, for specimens. */
+  readOnly?: boolean;
+}) {
+  const count = steps.length;
+  return (
+    <div className="wizard-progress" id={id}>
+      <div className="wizard-meta"><span>{label}</span><strong>Step {step + 1} of {count}</strong></div>
+      <div id={id + "-meter"} className="wizard-track" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={count} aria-valuenow={step + 1} aria-valuetext={`Step ${step + 1} of ${count}: ${steps[step]}`}>
+        <div className="wizard-fill" style={{ width: ((step + 1) / count) * 100 + "%" }} />
+      </div>
+      <nav className="wizard-stops" aria-label="Application steps">
+        {steps.map((name, index) => {
+          const content = <><b>{index + 1}</b><span className="step-name">{name}</span></>;
+          const className = cx("wizard-stop", index <= completed && "is-complete");
+          const current = index === step ? "step" : undefined;
+          return readOnly
+            ? <span key={name} className={className} aria-current={current}>{content}</span>
+            : <button key={name} type="button" className={className} aria-current={current} disabled={index > completed + 1} onClick={() => onNavigate?.(index)}>{content}</button>;
+        })}
+      </nav>
+    </div>
+  );
+}
+
+/** Step title and supporting copy. `badge` shows the "STEP n" tag at the right. */
+export function StepHeading({ title, description, badge, id, headingRef }: { title: string; description?: string; badge?: string; id?: string; headingRef?: Ref<HTMLHeadingElement> }) {
+  return (
+    <div className="step-heading" data-step-badge={badge}>
+      <h2 id={id} tabIndex={-1} ref={headingRef}>{title}</h2>
+      {description && <p>{description}</p>}
+    </div>
+  );
+}
+
+/** Repeatable group row (club, achievement, language, reference). Omit `onRemove` for the first row. */
+export function RepeatRow({ title, onRemove, removeLabel = "Remove", children }: { title: string; onRemove?: () => void; removeLabel?: string; children: ReactNode }) {
+  return (
+    <div className="repeat-row">
+      <div className="repeat-top">
+        <strong>{title}</strong>
+        {onRemove && <button type="button" className="btn btn-text btn-sm" onClick={onRemove}>{removeLabel}</button>}
+      </div>
+      <div className="wizard-grid">{children}</div>
+    </div>
+  );
+}
+
+/** Summary card of label/value rows. `onEdit` adds an Edit button. */
+export function ReviewCard({ title, rows, emptyText = "Not supplied", onEdit }: { title: string; rows: readonly (readonly [string, string | undefined])[]; emptyText?: string; onEdit?: () => void }) {
+  return (
+    <article className="review-card">
+      <div className="review-title">
+        <h3>{title}</h3>
+        {onEdit && <button type="button" className="btn btn-outline btn-sm" aria-label={"Edit " + title} onClick={onEdit}>Edit</button>}
+      </div>
+      <dl>{rows.flatMap(([key, value]) => [<dt key={key + "-term"}>{key}</dt>, <dd key={key + "-value"}>{value || emptyText}</dd>])}</dl>
+    </article>
+  );
+}
+
+/** Highlighted information card. `welcome` lays the copy and action out side by side. */
+export function ContextCard({ title, children, action, welcome = false }: { title: string; children?: ReactNode; action?: ReactNode; welcome?: boolean }) {
+  return (
+    <div className={cx("context-card", welcome && "welcome-card")}>
+      {welcome ? <div className="welcome-card-copy"><strong>{title}</strong>{children}</div> : <><strong>{title}</strong>{children}</>}
+      {action}
+    </div>
+  );
+}
+
+/** Small gold status label. */
+export function StatusPill({ children }: { children: ReactNode }) { return <span className="status-pill">{children}</span>; }
+
+/** Numbered checklist row with a status pill. */
+export function ChecklistRow({ number, title, description, status, action }: { number: number | string; title: string; description: string; status: string; action?: ReactNode }) {
+  return (
+    <div className="checklist-row">
+      <span className="checklist-number">{String(number).padStart(2, "0")}</span>
+      <div className="checklist-body"><h3>{title}</h3><p>{description}</p>{action}</div>
+      <StatusPill>{status}</StatusPill>
+    </div>
+  );
+}
+
+/** Wizard footer: Back on the left, Save draft and the primary submit button on the right. */
+export function WizardActions({ onBack, showBack = false, onSaveDraft, nextLabel = "Continue", backLabel = "Back", nextProps }: {
+  onBack?: () => void; showBack?: boolean; onSaveDraft?: () => void; nextLabel?: string; backLabel?: string;
+  nextProps?: ButtonHTMLAttributes<HTMLButtonElement>;
+}) {
+  return (
+    <div className="wizard-actions">
+      <button type="button" className="btn btn-outline" hidden={!showBack} onClick={onBack}>{backLabel}</button>
+      <div className="wizard-actions-right">
+        {onSaveDraft && <button type="button" className="btn btn-text btn-sm" onClick={onSaveDraft}>Save draft</button>}
+        <button type="submit" className="btn" {...nextProps}>{nextLabel}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Quiet status line under the actions, for example "Draft saved". */
+export function DraftStatus({ children }: { children?: ReactNode }) { return <p className="draft-status" role="status">{children}</p>; }

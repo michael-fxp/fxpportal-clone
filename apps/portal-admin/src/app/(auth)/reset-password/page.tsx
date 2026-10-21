@@ -1,0 +1,1 @@
+import { Card } from "@fxp/design-system";import {ResetPasswordForm} from "@/components/reset-password-form";export default function Reset(){return <main className="login"><Card><h1>Reset password</h1><p className="muted">We’ll email a single-use reset link to your login address.</p><ResetPasswordForm/></Card></main>}

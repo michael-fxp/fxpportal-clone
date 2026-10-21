@@ -1,0 +1,3 @@
+module.exports=[85776,a=>{"use strict";var b=a.i(94351);a.i(25514);var c=a.i(19665);a.s(["LogoutButton",0,function(){return(0,b.jsx)(c.f,{variant:"secondary",onClick:async()=>{await fetch("/api/auth/sign-out",{method:"POST",headers:{"content-type":"application/json"},body:"{}"}),location.assign("/login")},children:"Sign out"})}])},21211,a=>{a.v("/_next/static/media/futxperform-logo.2hiix07v238_x.webp"+(globalThis.NEXT_CLIENT_ASSET_SUFFIX||""))}];
+
+//# sourceMappingURL=apps_1y5u1wbcpoipe._.js.map

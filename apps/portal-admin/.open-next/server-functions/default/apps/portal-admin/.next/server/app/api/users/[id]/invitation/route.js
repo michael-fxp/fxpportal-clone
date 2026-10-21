@@ -1,0 +1,10 @@
+var R=require("../../../../../chunks/[turbopack]_runtime.js")("server/app/api/users/[id]/invitation/route.js")
+R.c("server/chunks/[root-of-the-server]__1avwq5zb7ao5o._.js")
+R.c("server/chunks/_013cb8492a8et._.js")
+R.c("server/chunks/apps_portal-admin_src_server_1sg9utu9s0qia._.js")
+R.c("server/chunks/[root-of-the-server]__16etaawocoa8a._.js")
+R.c("server/chunks/_0yeb7xda9-_6h._.js")
+R.c("server/chunks/1xu8_next_dist_095zbkwkbdel9._.js")
+R.c("server/chunks/1b59__next-internal_server_app_api_users_[id]_invitation_route_actions_0o9s_oxfog9yr.js")
+R.m(59142)
+module.exports=R.m(59142).exports

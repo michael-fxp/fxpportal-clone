@@ -1,0 +1,21 @@
+{
+  "name": "@fxp/portal-admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "dotenvx run -f .env.local -- next dev",
+    "build": "dotenvx run -f .env.local -- next build",
+    "preview": "dotenvx run -f .env.local -- opennextjs-cloudflare build && dotenvx run -f .env.local -- opennextjs-cloudflare preview",
+    "deploy": "dotenvx run -- opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "lint": "eslint src tests scripts --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/**/*.test.ts",
+    "db:migrate:local": "wrangler d1 migrations apply portal-admin-local --local",
+    "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
+    "secrets:upload": "tsx scripts/upload-secrets.ts"
+  },
+  "dependencies": { "@fxp/design-system": "workspace:*", "@opennextjs/cloudflare": "1.20.12", "better-auth": "1.5.6", "next": "16.4.2", "react": "19.3.1", "react-dom": "19.3.1", "zod": "4.3.6" },
+  "devDependencies": { "@cloudflare/workers-types": "5.20261019.1", "@dotenvx/dotenvx": "2.38.1", "@types/node": "24.10.1", "@types/react": "19.2.7", "@types/react-dom": "19.2.3", "eslint": "10.13.0", "tsx": "4.21.0", "typescript": "6.0.3", "typescript-eslint": "8.72.0", "wrangler": "4.151.3" }
+}

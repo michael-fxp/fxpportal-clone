@@ -1,0 +1,1 @@
+import { InviteForm } from "@/components/invite-form";export default function NewUser(){return <><div className="page-title"><p className="muted">Account administration</p><h1>Invite user</h1></div><InviteForm/></>}

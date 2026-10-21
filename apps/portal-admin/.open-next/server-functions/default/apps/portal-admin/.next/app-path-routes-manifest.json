@@ -1,0 +1,17 @@
+{
+  "/(admin)/users/[id]/page": "/users/[id]",
+  "/(admin)/users/new/page": "/users/new",
+  "/(admin)/users/page": "/users",
+  "/(auth)/accept-invite/page": "/accept-invite",
+  "/(auth)/login/page": "/login",
+  "/(auth)/reset-password/page": "/reset-password",
+  "/_global-error/page": "/_global-error",
+  "/_not-found/page": "/_not-found",
+  "/api/auth/[...all]/route": "/api/auth/[...all]",
+  "/api/health/route": "/api/health",
+  "/api/users/[id]/invitation/route": "/api/users/[id]/invitation",
+  "/api/users/[id]/route": "/api/users/[id]",
+  "/api/users/[id]/sessions/route": "/api/users/[id]/sessions",
+  "/api/users/route": "/api/users",
+  "/forbidden/page": "/forbidden"
+}

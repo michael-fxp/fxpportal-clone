@@ -1,0 +1,1 @@
+import { Card } from "@fxp/design-system"; import { LoginForm } from "@/components/login-form"; export default function Login(){return <main className="login"><p className="brand">FUTXPERFORM<small>ADMIN PORTAL</small></p><Card><h1>Welcome back</h1><p className="muted">Sign in with your invited account.</p><LoginForm/></Card></main>}

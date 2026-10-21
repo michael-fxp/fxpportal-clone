@@ -1,0 +1,94 @@
+"use client";
+import type { InputHTMLAttributes, ReactElement, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { cloneElement, isValidElement, useId, useState } from "react";
+import { cx } from "./internal";
+
+export type FieldVariant = "stacked" | "inline" | "plain";
+export type FieldState = "default" | "hover" | "focus";
+
+/** Bare controls. Style comes from the surrounding Field, FormField or CompoundField. */
+export function Input(props: InputHTMLAttributes<HTMLInputElement>) { return <input {...props} />; }
+export function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) { return <Input type="password" autoComplete="current-password" {...props} />; }
+export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) { return <textarea {...props} />; }
+export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) { return <select {...props} />; }
+
+type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
+  label?: string; variant?: FieldVariant;
+  /** Force a visual state for documentation and visual tests. */
+  state?: FieldState; invalid?: boolean;
+};
+
+/** Boxed input from the design system: stacked label, inline label or no label. */
+export function Field({ label, variant = "stacked", state = "default", invalid, className, disabled, ...props }: FieldProps) {
+  return (
+    <label className={cx("field", variant === "inline" && "field-inline", variant === "plain" && "field-plain", state !== "default" && "is-" + state, invalid && "is-error", className)}>
+      {label && variant !== "plain" && <span className="field-label">{label}</span>}
+      <input aria-label={variant === "plain" ? label : undefined} aria-invalid={invalid || undefined} disabled={disabled} {...props} />
+    </label>
+  );
+}
+
+type TextareaFieldProps = TextareaHTMLAttributes<HTMLTextAreaElement> & { state?: FieldState; invalid?: boolean; counter?: boolean };
+
+/** Boxed textarea with a live character counter when `maxLength` is set. */
+export function TextareaField({ state = "default", invalid, counter = true, maxLength, className, onChange, defaultValue, ...props }: TextareaFieldProps) {
+  const [length, setLength] = useState(String(props.value ?? defaultValue ?? "").length);
+  return (
+    <label className={cx("field", "textarea-wrap", state !== "default" && "is-" + state, invalid && "is-error", className)}>
+      <textarea rows={1} maxLength={maxLength} defaultValue={defaultValue} aria-invalid={invalid || undefined} {...props} onChange={event => { setLength(event.target.value.length); onChange?.(event); }} />
+      {counter && maxLength !== undefined && <span className="counter">{length}/{maxLength}</span>}
+    </label>
+  );
+}
+
+/** Two or three joined inputs. Set `checkbox` to add a trailing checkbox to the last field. */
+export function CompoundField({ children, vertical = false, checkbox }: { children: ReactNode; vertical?: boolean; checkbox?: InputHTMLAttributes<HTMLInputElement> & { "aria-label": string } }) {
+  const items = Array.isArray(children) ? children : [children];
+  return (
+    <div className={cx("compound", vertical && "vertical")}>
+      {items.map((child, index) => {
+        const last = index === items.length - 1;
+        return (
+          <label key={index} className={checkbox && last ? "with-check" : undefined}>
+            {child}
+            {checkbox && last && <input type="checkbox" {...checkbox} />}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+type FormFieldProps = {
+  label: string; children: ReactNode; help?: string; error?: string;
+  required?: boolean;
+  /** Show "(optional)" after labels of non-required fields, as the onboarding wizard does. Default false. */
+  markOptional?: boolean;
+  wide?: boolean; className?: string;
+};
+
+/**
+ * Wizard field: label above a control, with help and error text. The child control receives the
+ * id and aria attributes. Wrap Input, Textarea, Select, Dropdown or PhoneField.
+ */
+export function FormField({ label, children, help, error, required = false, markOptional = false, wide = false, className }: FormFieldProps) {
+  const id = "fxp-" + useId().replaceAll(":", ""), helpId = id + "-help", errorId = id + "-error";
+  const describedBy = [help ? helpId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
+  const child = isValidElement(children)
+    ? cloneElement(children as ReactElement<Record<string, unknown>>, {
+        id: (children as ReactElement<{ id?: string }>).props.id || id,
+        "aria-describedby": describedBy,
+        "aria-invalid": error ? true : undefined,
+        ...(required ? { required: true } : {}),
+      })
+    : children;
+  const forId = isValidElement(children) ? (children as ReactElement<{ id?: string }>).props.id || id : id;
+  return (
+    <div className={cx("wizard-field", wide && "wide", className)}>
+      <label htmlFor={forId}>{label}{required ? " *" : markOptional ? " (optional)" : ""}</label>
+      {child}
+      {help && <p id={helpId} className="field-help">{help}</p>}
+      {error && <p id={errorId} className="field-error" role="alert">{error}</p>}
+    </div>
+  );
+}

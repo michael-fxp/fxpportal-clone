@@ -1,0 +1,114 @@
+/* [project]/apps/portal-admin/src/app/globals.css [app-client] (css) */
+html, body {
+  background: #f5f6f8;
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  color: #17191c;
+}
+
+a {
+  color: inherit;
+}
+
+.shell {
+  max-width: 1240px;
+  margin: auto;
+  padding: 24px;
+}
+
+.topbar {
+  border-bottom: 1px solid #d8dfeb;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 0 0 22px;
+  display: flex;
+}
+
+.brand {
+  letter-spacing: .08em;
+  font-weight: 900;
+}
+
+.brand small {
+  color: #667085;
+  letter-spacing: 0;
+  font-size: 11px;
+  font-weight: 600;
+  display: block;
+}
+
+.page-title {
+  margin: 28px 0 18px;
+}
+
+.login {
+  max-width: 460px;
+  margin: 9vh auto;
+}
+
+.login h1 {
+  letter-spacing: -.04em;
+  font-size: 36px;
+}
+
+.admin-grid {
+  gap: 20px;
+  display: grid;
+}
+
+.toolbar {
+  grid-template-columns: 1fr 170px 160px auto;
+  gap: 10px;
+  display: grid;
+}
+
+.detail-grid {
+  grid-template-columns: 2fr 1fr;
+  gap: 20px;
+  display: grid;
+}
+
+.muted {
+  color: #667085;
+}
+
+.link {
+  color: #765313;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.actions {
+  flex-wrap: wrap;
+  gap: 8px;
+  display: flex;
+}
+
+@media (max-width: 760px) {
+  .shell {
+    padding: 18px;
+  }
+
+  .toolbar, .detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .login {
+    margin: 32px auto;
+  }
+
+  .actions .btn {
+    width: auto;
+  }
+}
+
+/*# sourceMappingURL=apps_portal-admin_src_app_globals_css_1igg3k2-ikub5._.single.css.map*/

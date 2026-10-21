@@ -1,0 +1,10 @@
+/* Admin-only components that have no onboarding equivalent. They reuse the onboarding palette. */
+.fxp-stack{display:grid;gap:16px}.fxp-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.btn-danger{background:var(--error);color:#fff}.btn-danger:hover{background:#9a1d2e}.btn.btn-danger:disabled{background:#eef1f5;color:#8a94a6}
+.fxp-alert{border-radius:12px;padding:12px 14px;background:#fff8e8;border:1px solid #ecd49d;color:#785314;font-size:13px}.fxp-alert--error{background:#fff5f5;border-color:#f1c0c7;color:#9c1e31}
+.fxp-badge{display:inline-flex;align-items:center;border-radius:999px;padding:4px 9px;background:#fff4d9;color:#765313;font-size:12px;font-weight:700}.fxp-badge--muted{background:#eef1f5;color:#475467}
+.fxp-table-wrap{overflow:auto}.fxp-table{width:100%;border-collapse:collapse}.fxp-table th,.fxp-table td{padding:13px 10px;text-align:left;border-bottom:1px solid var(--line);font-size:14px}.fxp-table th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.fxp-empty{padding:40px 20px;text-align:center;color:var(--muted);border:1px dashed #bfcbdc;border-radius:16px}
+.fxp-dialog{width:min(560px,calc(100vw - 32px));border:0;border-radius:20px;padding:0;color:var(--ink);box-shadow:0 24px 70px #17243c55}.fxp-dialog::backdrop{background:#17243c88}.fxp-dialog__body,.fxp-drawer{padding:24px}.fxp-drawer{width:min(420px,calc(100vw - 32px));min-height:55vh}.fxp-dialog__actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+@media(max-width:760px){.fxp-dialog,.fxp-drawer{width:calc(100vw - 20px)}}
+.fxp-label{display:block;font-size:12px;font-weight:700;color:#344054;margin-bottom:7px}

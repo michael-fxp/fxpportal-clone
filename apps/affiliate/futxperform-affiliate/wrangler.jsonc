@@ -1,0 +1,73 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "futxperform-affiliate",
+	"main": "src/index.js",
+	"compatibility_date": "2026-08-15",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"durable_objects": {
+  "bindings": [
+    {
+      "name": "CHAT",
+      "class_name": "ChatRoom"
+    }
+  ]
+},
+"migrations": [
+  {
+    "tag": "v1",
+    "new_sqlite_classes": [
+      "ChatRoom"
+    ]
+  }
+],
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*",
+			"/webhooks/*",
+			"/booking/*",
+			"/oauth/*"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "futxperform-affiliate-db",
+			"database_id": "066f9597-fa70-4196-b7eb-ed1bc6ad90ce",
+			"migrations_dir": "migrations"
+		}
+	],
+	"r2_buckets": [
+  {
+    "binding": "FILES",
+    "bucket_name": "futxperform-affiliate-files"
+  }
+],
+"triggers": {
+  "crons": [
+    "0 * * * *",
+    "0 14 * * *",
+    "0 15 * * FRI",
+    "0 15 * * SUN"
+  ]
+},
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1
+	},
+	"vars": {
+  "APP_NAME": "Futxperform Affiliate",
+  "APP_TIMEZONE": "Asia/Manila",
+  "DEV_SHOW_OTP": "false",
+  "GHL_API_BASE": "https://services.leadconnectorhq.com",
+  "VERIFY_GHL_WEBHOOKS": "true",
+  "GHL_LOCATION_ID": "oaIIkm9remlIX7Pi5dpG",
+  "GHL_LATEST_OPPORTUNITY_TYPE_FIELD_ID": "Uq7b7ZoCdibEc5JzLMAj",
+  "GOOGLE_LOGIN_HINT": "futxperform@gmail.com",
+  "GOOGLE_CALENDAR_ID": "primary"
+}
+}

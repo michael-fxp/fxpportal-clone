@@ -1,0 +1,3 @@
+packages:
+  - apps/portal-admin
+  - apps/shared/design-system

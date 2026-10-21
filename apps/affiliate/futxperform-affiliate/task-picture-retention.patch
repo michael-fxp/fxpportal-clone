@@ -1,0 +1,443 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -1798,7 +1798,7 @@
+ }
+ async function renderTasks(role){
+   const d=await api('/api/tasks'),c=document.querySelector('#content'),canWork=['staff','trainee','admin'].includes(role),canPost=role!=='trainee',me=state.bootstrap.user.id;
+-  c.innerHTML=`<div class="page-head"><div><h2>${role==='staff'?'Shared task board':'Tasks'}</h2><p>Multiple staff can work on the same task. Notes and staff assignments are timestamped. Closed task history is retained for 3 months.</p></div>${canPost?'<button class="primary-btn" id="new-task">+ Post task</button>':''}</div><div class="grid cols-3" style="margin-bottom:16px">${['open','ongoing','waiting_client'].map(s=>`<div class="card metric"><div class="label">${s==='waiting_client'?'waiting on Jaden':s.replace('_',' ')}</div><div class="number">${d.tasks.filter(t=>t.status===s).length}</div></div>`).join('')}</div><div class="table-wrap"><table><thead><tr><th>Task</th><th>Status</th><th>Staff currently on task</th><th>Due window</th><th>Latest note</th><th>Actions</th></tr></thead><tbody>${d.tasks.map(t=>{const ids=String(t.assignee_ids||'').split(',').filter(Boolean),mine=ids.includes(me),hasStaff=ids.length>0,closed=['done','cancelled'].includes(t.status);let work='';if(canWork&&!closed){work=mine?`<button class="secondary-btn" disabled>Claimed</button>`:hasStaff?`<button class="secondary-btn claim-task" data-id="${t.id}" data-mode="takeover">Take over</button>`:`<button class="secondary-btn claim-task" data-id="${t.id}" data-mode="claim">Claim</button>`;}return `<tr><td><strong>${esc(t.title)}</strong><br><small>${esc(t.description||'')}${t.project_name?`<br>Project: ${esc(t.project_name)}`:''}<br><span class="timestamp">Updated ${dateTime(t.updated_at)}</span></small></td><td>${statusBadge(t.status)}</td><td><strong>${esc(t.assignees||'Unassigned')}</strong></td><td>${t.due_at?dateOnly(t.due_at):'No due window'}</td><td>${t.latest_note?`${esc(t.latest_note)}<br><span class="timestamp">${dateTime(t.latest_note_at)}</span>`:'”'}</td><td><div class="actions">${work}<button class="ghost-btn task-notes-btn" data-id="${t.id}">Notes</button>${canWork&&!closed?`<button class="primary-btn done-task" data-id="${t.id}">Done</button>`:''}</div></td></tr>`}).join('')||'<tr><td colspan="6">No tasks.</td></tr>'}</tbody></table></div>`;
++  c.innerHTML=`<div class="page-head"><div><h2>${role==='staff'?'Shared task board':'Tasks'}</h2><p>Multiple staff can work on the same task. Notes and staff assignments are timestamped. Task pictures are kept while active and for at least 14 days after completion; closed task history is retained for 3 months.</p></div>${canPost?'<button class="primary-btn" id="new-task">+ Post task</button>':''}</div><div class="grid cols-3" style="margin-bottom:16px">${['open','ongoing','waiting_client'].map(s=>`<div class="card metric"><div class="label">${s==='waiting_client'?'waiting on Jaden':s.replace('_',' ')}</div><div class="number">${d.tasks.filter(t=>t.status===s).length}</div></div>`).join('')}</div><div class="table-wrap"><table><thead><tr><th>Task</th><th>Status</th><th>Staff currently on task</th><th>Due window</th><th>Latest note</th><th>Actions</th></tr></thead><tbody>${d.tasks.map(t=>{const ids=String(t.assignee_ids||'').split(',').filter(Boolean),mine=ids.includes(me),hasStaff=ids.length>0,closed=['done','cancelled'].includes(t.status);let work='';if(canWork&&!closed){work=mine?`<button class="secondary-btn" disabled>Claimed</button>`:hasStaff?`<button class="secondary-btn claim-task" data-id="${t.id}" data-mode="takeover">Take over</button>`:`<button class="secondary-btn claim-task" data-id="${t.id}" data-mode="claim">Claim</button>`;}return `<tr><td><strong>${esc(t.title)}</strong><br><small>${esc(t.description||'')}${t.project_name?`<br>Project: ${esc(t.project_name)}`:''}${t.photo_id?`<br><a class="ghost-btn inline" style="margin-top:7px;padding:6px 9px" href="/api/task-photos/${encodeURIComponent(t.photo_id)}" target="_blank" rel="noreferrer">View picture</a>${t.photo_purge_after?` <span class="timestamp">available until ${dateOnly(t.photo_purge_after)}</span>`:''}`:''}<br><span class="timestamp">Updated ${dateTime(t.updated_at)}</span></small></td><td>${statusBadge(t.status)}</td><td><strong>${esc(t.assignees||'Unassigned')}</strong></td><td>${t.due_at?dateOnly(t.due_at):'No due window'}</td><td>${t.latest_note?`${esc(t.latest_note)}<br><span class="timestamp">${dateTime(t.latest_note_at)}</span>`:'”'}</td><td><div class="actions">${work}<button class="ghost-btn task-notes-btn" data-id="${t.id}">Notes</button>${canWork&&!closed?`<button class="primary-btn done-task" data-id="${t.id}">Done</button>`:''}</div></td></tr>`}).join('')||'<tr><td colspan="6">No tasks.</td></tr>'}</tbody></table></div>`;
+   document.querySelector('#new-task')?.addEventListener('click',openTaskModal);
+   document.querySelectorAll('.claim-task').forEach(b=>b.onclick=async()=>{await api(`/api/tasks/${b.dataset.id}/claim`,{method:'POST',body:{mode:b.dataset.mode}});renderTasks(role);});
+   document.querySelectorAll('.done-task').forEach(b=>b.onclick=async()=>{await api(`/api/tasks/${b.dataset.id}/update`,{method:'POST',body:{status:'done',message:'Marked done'}});renderTasks(role);});
+@@ -1806,13 +1806,65 @@
+ }
+ async function openTaskModal(){
+   const [staff,projects]=await Promise.all([api('/api/staff'),api('/api/projects').catch(()=>({projects:[]}))]);
+-  modal('Post a task',`<form id="task-form"><div class="field"><label>Task title</label><input id="t-title" required></div><div class="field"><label>Description</label><textarea id="t-desc"></textarea></div><div class="grid cols-2"><div class="field"><label>Priority</label><select id="t-priority"><option>normal</option><option>high</option><option>urgent</option><option>low</option></select></div><div class="field"><label>Due</label><select id="t-due"><option value="">No due window</option><option value="tomorrow">Tomorrow</option><option value="within_week">Within the week</option><option value="next_week">Next week</option></select></div></div><div class="field"><label>Project</label><select id="t-project"><option value="">No project</option>${projects.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div><div class="field"><label>Assign directly (optional)</label><div class="check-grid">${staff.staff.map(s=>`<label class="check-item"><input type="checkbox" name="task-assignee" value="${s.id}">${esc(s.display_name)}</label>`).join('')||'<span class="muted">No staff accounts.</span>'}</div></div><label class="check-item"><input type="checkbox" id="t-client-action"> Jaden needs to take care of something</label><button class="primary-btn full" style="margin-top:14px">Post task</button></form>`);
+-  document.querySelector('#task-form').onsubmit=async e=>{e.preventDefault();await api('/api/tasks',{method:'POST',body:{title:val('t-title'),description:val('t-desc'),priority:val('t-priority'),duePreset:val('t-due'),projectId:val('t-project')||null,assigneeIds:[...document.querySelectorAll('[name="task-assignee"]:checked')].map(x=>x.value),needsClientAction:document.querySelector('#t-client-action').checked}});closeModal();loadCurrentTab();};
++  modal('Post a task',`<form id="task-form"><div class="field"><label>Task title</label><input id="t-title" required></div><div class="field"><label>Description</label><textarea id="t-desc"></textarea></div><div class="field"><label>Picture (optional)</label><input id="t-picture" type="file" accept="image/*"></div><p class="muted" style="margin-top:-6px">Image only, maximum 8 MB. The picture stays available while the task is active and for at least 14 days after the task is marked done, then it is removed from Cloudflare storage automatically.</p><div class="grid cols-2"><div class="field"><label>Priority</label><select id="t-priority"><option>normal</option><option>high</option><option>urgent</option><option>low</option></select></div><div class="field"><label>Due</label><select id="t-due"><option value="">No due window</option><option value="tomorrow">Tomorrow</option><option value="within_week">Within the week</option><option value="next_week">Next week</option></select></div></div><div class="field"><label>Project</label><select id="t-project"><option value="">No project</option>${projects.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div><div class="field"><label>Assign directly (optional)</label><div class="check-grid">${staff.staff.map(s=>`<label class="check-item"><input type="checkbox" name="task-assignee" value="${s.id}">${esc(s.display_name)}</label>`).join('')||'<span class="muted">No staff accounts.</span>'}</div></div><label class="check-item"><input type="checkbox" id="t-client-action"> Jaden needs to take care of something</label><button class="primary-btn full" style="margin-top:14px">Post task</button></form>`);
++
++  document.querySelector('#task-form').onsubmit=async e=>{
++    e.preventDefault();
++
++    const picture=document.querySelector('#t-picture').files[0];
++
++    if(picture){
++      if(!String(picture.type||'').startsWith('image/')){
++        toast('Please choose an image file for the task picture','error');
++        return;
++      }
++
++      if(picture.size>8*1024*1024){
++        toast('Task picture must be 8 MB or smaller','error');
++        return;
++      }
++    }
++
++    const created=await api('/api/tasks',{
++      method:'POST',
++      body:{
++        title:val('t-title'),
++        description:val('t-desc'),
++        priority:val('t-priority'),
++        duePreset:val('t-due'),
++        projectId:val('t-project')||null,
++        assigneeIds:[...document.querySelectorAll('[name="task-assignee"]:checked')].map(x=>x.value),
++        needsClientAction:document.querySelector('#t-client-action').checked
++      }
++    });
++
++    if(picture){
++      const form=new FormData();
++      form.append('file',picture);
++
++      try{
++        await api(`/api/tasks/${created.id}/photo`,{
++          method:'POST',
++          body:form,
++          form:true
++        });
++      }catch(err){
++        closeModal();
++        toast(`Task posted, but the picture could not be uploaded: ${err.message}`,'error');
++        loadCurrentTab();
++        return;
++      }
++    }
++
++    closeModal();
++    toast(picture?'Task and picture posted':'Task posted');
++    loadCurrentTab();
++  };
+ }
+ function openTaskUpdateModal(t){openTaskNotesModal(t,effectiveRole());}
+ async function openTaskNotesModal(t,role){
+   const r=await api(`/api/tasks/${t.id}/updates`);const canUpdate=['admin','staff','trainee','client'].includes(role);
+-  modal(`Task notes ${esc(t.title)}`,`<div class="task-notes">${r.updates.map(u=>`<div class="update-post"><div><strong>${esc(u.display_name)}</strong><span>${dateTime(u.created_at)}</span></div><p>${esc(u.message)}</p>${u.status_to?statusBadge(u.status_to):''}</div>`).join('')||'<p class="muted">No notes yet.</p>'}</div>${canUpdate?`<form id="task-note-form" style="margin-top:16px"><div class="field"><label>Add note</label><textarea id="task-note-body" required placeholder="What changed on this task?"></textarea></div><button class="primary-btn full">Post note</button></form>`:''}`,true);
++  modal(`Task notes ${esc(t.title)}`,`${t.photo_id?`<div class="card inset" style="margin-bottom:14px"><div class="actions" style="justify-content:space-between;align-items:center"><div><strong>Task picture</strong>${t.photo_purge_after?`<br><span class="timestamp">Available until ${dateOnly(t.photo_purge_after)}</span>`:'<br><span class="timestamp">Retained while this task is active</span>'}</div><a class="secondary-btn inline" href="/api/task-photos/${encodeURIComponent(t.photo_id)}" target="_blank" rel="noreferrer">Open picture</a></div><a href="/api/task-photos/${encodeURIComponent(t.photo_id)}" target="_blank" rel="noreferrer"><img src="/api/task-photos/${encodeURIComponent(t.photo_id)}" alt="${escAttr(t.photo_filename||'Task picture')}" style="display:block;width:100%;max-height:360px;object-fit:contain;margin-top:12px;border-radius:9px;background:#020303"></a></div>`:''}<div class="task-notes">${r.updates.map(u=>`<div class="update-post"><div><strong>${esc(u.display_name)}</strong><span>${dateTime(u.created_at)}</span></div><p>${esc(u.message)}</p>${u.status_to?statusBadge(u.status_to):''}</div>`).join('')||'<p class="muted">No notes yet.</p>'}</div>${canUpdate?`<form id="task-note-form" style="margin-top:16px"><div class="field"><label>Add note</label><textarea id="task-note-body" required placeholder="What changed on this task?"></textarea></div><button class="primary-btn full">Post note</button></form>`:''}`,true);
+   document.querySelector('#task-note-form')?.addEventListener('submit',async e=>{e.preventDefault();await api(`/api/tasks/${t.id}/update`,{method:'POST',body:{status:t.status,message:val('task-note-body')}});closeModal();renderTasks(role);});
+ }
+ async function renderProjects(){
+--- a/src/index.js
++++ b/src/index.js
+@@ -647,6 +647,27 @@
+     );
+   }
+ 
++  params = pathMatch(url.pathname, '/api/tasks/:id/photo');
++
++  if (params && method === 'POST') {
++    return uploadTaskPhoto(
++      request,
++      env,
++      user,
++      params.id
++    );
++  }
++
++  params = pathMatch(url.pathname, '/api/task-photos/:id');
++
++  if (params && method === 'GET') {
++    return viewTaskPhoto(
++      env,
++      user,
++      params.id
++    );
++  }
++
+   if (url.pathname === '/api/projects' && method === 'GET') {
+     return listProjects(env, user);
+   }
+@@ -936,6 +957,7 @@
+     path === '/api/auth/logout' ||
+     path === '/api/tasks' ||
+     path.startsWith('/api/tasks/') ||
++    path.startsWith('/api/task-photos/') ||
+     path === '/api/projects' ||
+     path.startsWith('/api/projects/') ||
+     path === '/api/files' ||
+@@ -3161,6 +3183,9 @@
+        t.*,
+        p.name AS project_name,
+        cu.display_name AS created_by,
++       tp.id AS photo_id,
++       tp.filename AS photo_filename,
++       tp.purge_after AS photo_purge_after,
+        GROUP_CONCAT(DISTINCT u.display_name) AS assignees,
+        GROUP_CONCAT(DISTINCT u.id) AS assignee_ids,
+        (
+@@ -3182,6 +3207,9 @@
+        ON p.id=t.project_id
+      LEFT JOIN users cu
+        ON cu.id=t.created_by_user_id
++     LEFT JOIN task_photos tp
++       ON tp.task_id=t.id
++      AND tp.workspace_id=t.workspace_id
+      LEFT JOIN task_assignees ta
+        ON ta.task_id=t.id
+      LEFT JOIN users u
+@@ -3358,6 +3386,210 @@
+   }, 201);
+ }
+ 
++async function uploadTaskPhoto(
++  request,
++  env,
++  user,
++  taskId
++) {
++  assertCan(user, 'create_task');
++
++  const task = await env.DB.prepare(
++    `SELECT id,workspace_id,created_by_user_id,status
++     FROM tasks
++     WHERE id=?
++       AND workspace_id=?`
++  ).bind(
++    taskId,
++    user.workspace_id
++  ).first();
++
++  if (!task) {
++    return error('Task not found', 404);
++  }
++
++  if (
++    task.created_by_user_id !== user.id &&
++    user.role !== 'admin'
++  ) {
++    return error(
++      'Only the task creator or Admin can add the task picture',
++      403
++    );
++  }
++
++  const existing = await env.DB.prepare(
++    `SELECT id
++     FROM task_photos
++     WHERE task_id=?`
++  ).bind(taskId).first();
++
++  if (existing) {
++    return error(
++      'This task already has a picture',
++      409
++    );
++  }
++
++  const form = await request.formData();
++  const file = form.get('file');
++
++  if (!(file instanceof File)) {
++    return error('Picture file required');
++  }
++
++  if (
++    !String(file.type || '').startsWith('image/')
++  ) {
++    return error(
++      'Only image files can be uploaded',
++      415
++    );
++  }
++
++  const maxBytes = 8 * 1024 * 1024;
++
++  if (file.size > maxBytes) {
++    return error(
++      'Task picture must be 8 MB or smaller',
++      413
++    );
++  }
++
++  const id = randomId('taskphoto');
++
++  const safe = String(
++    file.name || 'task-picture'
++  ).replace(
++    /[^a-zA-Z0-9._-]/g,
++    '_'
++  );
++
++  const key =
++    `${user.workspace_id}/task-photos/` +
++    `${taskId}/${id}-${safe}`;
++
++  await env.FILES.put(
++    key,
++    file.stream(),
++    {
++      httpMetadata: {
++        contentType:
++          file.type || 'image/jpeg'
++      },
++      customMetadata: {
++        taskId,
++        uploadedBy: user.id
++      }
++    }
++  );
++
++  const purgeAfter =
++    ['done', 'cancelled'].includes(task.status)
++      ? new Date(
++          Date.now() + 14 * 24 * 60 * 60 * 1000
++        ).toISOString()
++      : null;
++
++  try {
++    await env.DB.prepare(
++      `INSERT INTO task_photos(
++         id,
++         workspace_id,
++         task_id,
++         r2_key,
++         filename,
++         content_type,
++         size_bytes,
++         uploaded_by_user_id,
++         purge_after
++       )
++       VALUES(?,?,?,?,?,?,?,?,?)`
++    ).bind(
++      id,
++      user.workspace_id,
++      taskId,
++      key,
++      file.name || 'Task picture',
++      file.type || 'image/jpeg',
++      file.size,
++      user.id,
++      purgeAfter
++    ).run();
++  } catch (err) {
++    await env.FILES.delete(key).catch(() => {});
++    throw err;
++  }
++
++  await audit(
++    env,
++    user,
++    'task.photo_upload',
++    'task',
++    taskId,
++    {
++      photoId: id,
++      filename: file.name,
++      size: file.size,
++      purgeAfter
++    }
++  );
++
++  return json({
++    ok: true,
++    id,
++    purgeAfter
++  }, 201);
++}
++
++async function viewTaskPhoto(
++  env,
++  user,
++  id
++) {
++  const row = await env.DB.prepare(
++    `SELECT tp.*
++     FROM task_photos tp
++     JOIN tasks t
++       ON t.id=tp.task_id
++     WHERE tp.id=?
++       AND tp.workspace_id=?
++       AND t.workspace_id=?`
++  ).bind(
++    id,
++    user.workspace_id,
++    user.workspace_id
++  ).first();
++
++  if (!row) {
++    return error('Task picture not found', 404);
++  }
++
++  const obj = await env.FILES.get(row.r2_key);
++
++  if (!obj) {
++    return error('Task picture object missing', 404);
++  }
++
++  return new Response(
++    obj.body,
++    {
++      headers: {
++        'content-type':
++          row.content_type || 'image/jpeg',
++
++        'content-disposition':
++          `inline; filename="${String(
++            row.filename || 'task-picture'
++          ).replaceAll('"', '')}"`,
++
++        'cache-control':
++          'private, max-age=300'
++      }
++    }
++  );
++}
++
+ async function claimTask(
+   request,
+   env,
+@@ -3566,6 +3798,23 @@
+       status,
+       status,
+       id
++    ),
++
++    env.DB.prepare(
++      `UPDATE task_photos
++       SET purge_after=
++         CASE
++           WHEN ? IN ('done','cancelled')
++           THEN COALESCE(
++             purge_after,
++             datetime('now','+14 days')
++           )
++           ELSE NULL
++         END
++       WHERE task_id=?`
++    ).bind(
++      status,
++      id
+     )
+   ]);
+ 
+--- a/src/jobs/scheduler.js
++++ b/src/jobs/scheduler.js
+@@ -15,6 +15,7 @@
+   await processCalendarCancellations(env);
+   await processEndedMeetings(env);
+   await archiveAndPurgeMeetings(env);
++  await purgeTaskPhotos(env);
+   await pruneOperationalHistory(env);
+   await pruneSessionsAndOtps(env);
+ }
+@@ -80,6 +81,41 @@
+   await createDailyEodSnapshots(env);const workspaces=await env.DB.prepare(`SELECT id FROM workspaces`).all();for(const ws of workspaces.results||[]){const today=new Date(),day=today.getUTCDay(),diff=(day+6)%7,start=new Date(today);start.setUTCDate(today.getUTCDate()-diff);const weekStart=start.toISOString().slice(0,10),end=new Date(start);end.setUTCDate(start.getUTCDate()+6);const weekEnd=end.toISOString().slice(0,10);const statuses=await env.DB.prepare(`SELECT status,COUNT(*) count FROM tasks WHERE workspace_id=? AND date(updated_at)>=date(?) AND date(updated_at)<=date(?) GROUP BY status`).bind(ws.id,weekStart,weekEnd).all();const completed=await env.DB.prepare(`SELECT u.display_name,COUNT(DISTINCT t.id) count FROM tasks t JOIN task_assignees ta ON ta.task_id=t.id JOIN users u ON u.id=ta.user_id WHERE t.workspace_id=? AND t.status='done' AND date(t.completed_at)>=date(?) AND date(t.completed_at)<=date(?) GROUP BY u.id ORDER BY count DESC`).bind(ws.id,weekStart,weekEnd).all();const follow=await env.DB.prepare(`SELECT id,title,status,due_at FROM tasks WHERE workspace_id=? AND status IN ('open','ongoing','waiting_client','follow_up','claimed') ORDER BY due_at LIMIT 100`).bind(ws.id).all();const eod=await env.DB.prepare(`SELECT e.report_date,e.clock_in_at,e.clock_out_at,e.summary,e.activity_json,u.display_name,u.role FROM eod_reports e JOIN users u ON u.id=e.user_id WHERE e.workspace_id=? AND date(e.report_date)>=date(?) AND date(e.report_date)<=date(?) ORDER BY e.report_date,u.display_name`).bind(ws.id,weekStart,weekEnd).all();const data={weekStart,weekEnd,generatedFor:friday?'friday_staff_summary':'weekly_operations',statuses:statuses.results||[],completedByStaff:completed.results||[],followUps:follow.results||[],dailyStaffReports:(eod.results||[]).map(r=>({...r,activity:JSON.parse(r.activity_json||'{}')}))};await env.DB.prepare(`INSERT INTO weekly_reports(id,workspace_id,week_start,week_end,report_json,created_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(workspace_id,week_start) DO UPDATE SET week_end=excluded.week_end,report_json=excluded.report_json,created_at=CURRENT_TIMESTAMP`).bind(`weekly_${ws.id}_${weekStart}`,ws.id,weekStart,weekEnd,JSON.stringify(data)).run();}
+ }
+ 
++export async function purgeTaskPhotos(env){
++  const rows = await env.DB.prepare(
++    `SELECT id,r2_key,task_id
++     FROM task_photos
++     WHERE purge_after IS NOT NULL
++       AND datetime(purge_after)<=datetime('now')
++     ORDER BY purge_after
++     LIMIT 100`
++  ).all();
++
++  for (const row of rows.results || []) {
++    try {
++      await env.FILES.delete(row.r2_key);
++
++      await env.DB.prepare(
++        `DELETE FROM task_photos
++         WHERE id=?`
++      ).bind(row.id).run();
++
++      console.log(JSON.stringify({
++        event: 'task_photo_purged',
++        taskId: row.task_id,
++        photoId: row.id
++      }));
++    } catch (err) {
++      console.error(JSON.stringify({
++        event: 'task_photo_purge_failed',
++        taskId: row.task_id,
++        photoId: row.id,
++        error: err?.message
++      }));
++    }
++  }
++}
++
+ export async function pruneOperationalHistory(env){
+   // Preserve open-project work indefinitely; completed/cancelled task history is kept for 90 days.
+   await env.DB.prepare(`DELETE FROM tasks WHERE status IN ('done','cancelled') AND datetime(updated_at)<datetime('now','-90 days') AND (project_id IS NULL OR project_id IN (SELECT id FROM projects WHERE status IN ('completed','archived')))` ).run();
+--- /dev/null
++++ b/migrations/0010_task_photos.sql
+@@ -0,0 +1,15 @@
++CREATE TABLE IF NOT EXISTS task_photos (
++  id TEXT PRIMARY KEY,
++  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
++  task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
++  r2_key TEXT NOT NULL UNIQUE,
++  filename TEXT NOT NULL,
++  content_type TEXT NOT NULL,
++  size_bytes INTEGER NOT NULL DEFAULT 0,
++  uploaded_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
++  purge_after TEXT,
++  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
++
++CREATE INDEX IF NOT EXISTS idx_task_photos_purge_after
++  ON task_photos(purge_after);
