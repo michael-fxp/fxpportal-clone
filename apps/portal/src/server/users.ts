@@ -34,14 +34,14 @@ async function withHubs(users: StoredUser[]): Promise<UserRow[]> {
   return users.map(user => ({ ...user, hubs: effectiveHubs(user.role, stored.get(user.id) ?? []) }));
 }
 
-export async function listUsers(q: string, role: string, status: string, page: number, sort = "createdAt", direction = "desc") {
+export async function listUsers(q: string, role: string, status: string, page: number, sort = "createdAt", direction = "desc", pageSize = 25) {
   const where: string[] = [], values: unknown[] = [];
   if (q) { where.push("(u.name LIKE ? OR u.email LIKE ?)"); values.push(`%${q}%`, `%${q}%`); }
   if ((ROLES as readonly string[]).includes(role)) { where.push("u.role=?"); values.push(role); }
   if (["invited", "active", "disabled"].includes(status)) { where.push("u.status=?"); values.push(status); }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const total = await one<{ count: number }>(`SELECT count(*) count FROM account u ${clause}`, ...values);
-  const rows = await all<StoredUser>(`SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt FROM account u ${clause} ORDER BY ${userOrderBy(sort, direction)} LIMIT 25 OFFSET ?`, ...values, (page - 1) * 25);
+  const rows = await all<StoredUser>(`SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt FROM account u ${clause} ORDER BY ${userOrderBy(sort, direction)} LIMIT ? OFFSET ?`, ...values, pageSize, (page - 1) * pageSize);
   return { rows: await withHubs(rows), total: total?.count ?? 0 };
 }
 

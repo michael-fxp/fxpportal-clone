@@ -1,5 +1,7 @@
 import { hashPassword, randomToken, tokenHash, verifyPassword } from "./password";
 import { requireSameOrigin } from "./security";
+import { recordSignIn } from "./sign-in-sessions";
+import type { SignInCfMetadata } from "./sign-in-sessions";
 import { DEFAULT_PASSWORD } from "./default-password";
 import { effectiveHubs, ROLES } from "../lib/hubs";
 import type { HubKey } from "../lib/hubs";
@@ -16,7 +18,7 @@ const invitationOpen = (alias: string) => `EXISTS (SELECT 1 FROM invitations i W
 /** Accounts that may hold a session: active ones, or invited ones still on their default password (they can only change it). */
 const sessionAllowed = `((a.status='active' AND a.emailVerified=1) OR (a.status='invited' AND a.must_change_password=1 AND ${invitationOpen("a")}))`;
 type MailMessage = { to: string; subject: string; text: string };
-export function createAccountAuth(database: D1Database, config: { APP_URL: string }, deliverMail?: (message: MailMessage) => Promise<void>) {
+export function createAccountAuth(database: D1Database, config: { APP_URL: string; cf?: SignInCfMetadata }, deliverMail?: (message: MailMessage) => Promise<void>) {
   const cookie = (token: string, maxAge: number) => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(config.APP_URL).protocol === "https:" ? "; Secure" : ""}`;
   async function getSession({ headers }: { headers: Headers }) {
     const token = headers.get("cookie")?.split(";").map(s => s.trim()).find(s => s.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
@@ -74,20 +76,32 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
         if (current) await database.prepare("DELETE FROM session WHERE id=?").bind(current.session.id).run();
         return Response.json({ success: true }, { headers: { "set-cookie": cookie("", 0) } });
       }
-      const body = await request.json() as Record<string, unknown>;
+      let body: Record<string, unknown>;
+      try {
+        const parsed = await request.json();
+        body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+      } catch (error) {
+        if (path === "/api/auth/sign-in/email") await recordSignIn(database, request, null, "failure", config.cf);
+        throw error;
+      }
       const ip = request.headers.get("cf-connecting-ip") || "local";
       if (path === "/api/auth/sign-in/email") {
-        if (typeof body.email !== "string" || body.email.length > 254 || typeof body.password !== "string" || body.password.length > 256) return Response.json({ error: "Invalid email or password" }, { status: 401 });
-        const email = body.email.trim().toLowerCase();
-        await throttle(`login-ip:${ip}`, 100); await throttle(`login-email:${email}`, 10);
-        const account = await database.prepare("SELECT id,email,name,role,status,emailVerified,password_hash,password_reset_required,must_change_password FROM account WHERE email=? COLLATE NOCASE").bind(email).first<Credentials>();
-        const valid = await verifyPassword(body.password, account?.password_hash ?? null);
-        const activeOk = account?.status === "active" && !!account.emailVerified && !account.password_reset_required;
-        const invitedOk = account?.status === "invited" && account.must_change_password === 1 && !!(await database.prepare(`SELECT 1 FROM account a WHERE a.id=? AND ${invitationOpen("a")}`).bind(account.id).first());
-        if (!valid || !account || !(activeOk || invitedOk)) return Response.json({ error: "Invalid email or password" }, { status: 401 });
-        const token = randomToken();
-        await database.prepare("INSERT INTO session(id,expiresAt,token,userId) VALUES (?,?,?,?)").bind(crypto.randomUUID(), new Date((now() + 7 * DAY) * 1000).toISOString(), await tokenHash(token), account.id).run();
-        return Response.json({ success: true }, { headers: { "set-cookie": cookie(token, 7 * DAY) } });
+        let account: Credentials | null = null, success = false;
+        try {
+          const email = typeof body.email === "string" && body.email.length <= 254 ? body.email.trim().toLowerCase() : "";
+          if (email) account = await database.prepare("SELECT id,email,name,role,status,emailVerified,password_hash,password_reset_required,must_change_password FROM account WHERE email=? COLLATE NOCASE").bind(email).first<Credentials>();
+          await throttle(`login-ip:${ip}`, 100);
+          if (email) await throttle(`login-email:${email}`, 10);
+          if (!email || typeof body.password !== "string" || body.password.length > 256) return Response.json({ error: "Invalid email or password" }, { status: 401 });
+          const valid = await verifyPassword(body.password, account?.password_hash ?? null);
+          const activeOk = account?.status === "active" && !!account.emailVerified && !account.password_reset_required;
+          const invitedOk = account?.status === "invited" && account.must_change_password === 1 && !!(await database.prepare(`SELECT 1 FROM account a WHERE a.id=? AND ${invitationOpen("a")}`).bind(account.id).first());
+          if (!valid || !account || !(activeOk || invitedOk)) return Response.json({ error: "Invalid email or password" }, { status: 401 });
+          const token = randomToken();
+          await database.prepare("INSERT INTO session(id,expiresAt,token,userId) VALUES (?,?,?,?)").bind(crypto.randomUUID(), new Date((now() + 7 * DAY) * 1000).toISOString(), await tokenHash(token), account.id).run();
+          success = true;
+          return Response.json({ success: true }, { headers: { "set-cookie": cookie(token, 7 * DAY) } });
+        } finally { await recordSignIn(database, request, account?.id ?? null, success ? "success" : "failure", config.cf); }
       }
       if (path === "/api/auth/change-password" || path === "/api/auth/settings/change-password") {
         const settingsChange = path === "/api/auth/settings/change-password";

@@ -14,7 +14,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
   const database = proxy.env.DB;
   const emails: { text: string }[] = [];
   try {
-    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql"]) {
+    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql", "0005_sign_in_sessions.sql"]) {
       const sql = await readFile(resolve("migrations", filename), "utf8");
       if (filename.startsWith("0002")) {
         await database.prepare("INSERT INTO user(id,name,email,role,status,emailVerified) VALUES ('legacy','Legacy','legacy@example.test','admin','active',1)").run();

@@ -17,7 +17,9 @@ export async function GET(request: Request) {
   try {
     await admin(request);
     const p = new URL(request.url).searchParams;
-    return Response.json(await listUsers(p.get("q") || "", p.get("role") || "", p.get("status") || "", Math.max(1, Number(p.get("page")) || 1), p.get("sort") || "createdAt", p.get("direction") || "desc"));
+    const pageSize = Number(p.get("pageSize") ?? "25");
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return Response.json({ error: "Invalid page size." }, { status: 400 });
+    return Response.json(await listUsers(p.get("q") || "", p.get("role") || "", p.get("status") || "", Math.max(1, Number(p.get("page")) || 1), p.get("sort") || "createdAt", p.get("direction") || "desc", pageSize));
   } catch (error) { return error instanceof Response ? error : Response.json({ error: "Unable to load users" }, { status: 500 }); }
 }
 

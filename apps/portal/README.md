@@ -72,3 +72,7 @@ Migration `0002_account_auth.sql` preserves identity IDs and foreign keys, clear
 ### Admin password reset
 
 Manage Users → row actions → **Reset to default password** opens a confirmation with the user’s name and email. Cancel sends no reset request. Confirming resets the stored password hash, requires a change at next sign-in, revokes all sessions and outstanding reset tokens, and records an audit event. The endpoint requires an active admin who has completed their own password change and a same-origin request. Roles, hub access, status, and invitation expiry stay unchanged.
+
+### Sign-in history
+
+Settings shows the current user’s login history with location, browser/OS, IP address, relative/exact time, and success/failure status. Filters cover 1 hour, 24 hours, 7 days, and 30 days; results are newest first with 25 rows per page by default and a rows-per-page dropdown. Migration `0005_sign_in_sessions.sql` adds history separate from authentication sessions. Login records successes, failures, and rate-limited attempts; unknown accounts have no account ID. No passwords or session tokens are stored. Location uses Cloudflare request context, and IP uses its connecting-IP header only when that context exists; unavailable values show Unknown. Existing history is not backfilled. Storage failures log a generic event without changing the login response.

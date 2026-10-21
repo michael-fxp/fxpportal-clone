@@ -20,7 +20,7 @@ export function PortalShell({ user, groups, defaultCollapsed, children }: { user
     if (target?.href) { setJump(""); router.push(target.href); }
   }
   return (
-    <AppShell brand="FUTXPERFORM" pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed}
+    <AppShell brand="FutXPerform" pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed}
       navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname)}
         search={<SearchField className="navbar__search" value={jump} onChange={value => { setJump(value); setMissed(false); }} onSubmit={go} placeholder="Go to page" label="Go to page" invalid={missed}
           results={searchPages(groups, jump)} onSelectResult={href => { setJump(""); router.push(href); }} emptyText="No page matches" />}

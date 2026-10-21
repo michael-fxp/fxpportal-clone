@@ -1,4 +1,4 @@
-import { Bell, Check, Command, Copy, Info, Pause, PencilSimple, UserPlus, Warning, CalendarBlank, CaretDown, CaretLeft, CaretUp, CaretRight, ChartBar, ChatCircle, Eye, EyeSlash, FileText, FunnelSimple, Gear, Handshake, Image, List, MagnifyingGlass, Plus, SidebarSimple, SquaresFour, Stack, User, Users, UploadSimple, X, ArrowsDownUp, DotsThree } from "@phosphor-icons/react/ssr";
+import { Clock, Bell, Check, Command, Copy, Info, Pause, PencilSimple, UserPlus, Warning, CalendarBlank, CaretDown, CaretLeft, CaretUp, CaretRight, ChartBar, ChatCircle, Eye, EyeSlash, FileText, FunnelSimple, Gear, Handshake, Image, List, MagnifyingGlass, Plus, SidebarSimple, SquaresFour, Stack, User, Users, UploadSimple, X, ArrowsDownUp, DotsThree } from "@phosphor-icons/react/ssr";
 import type { Icon as PhosphorIcon, IconWeight } from "@phosphor-icons/react";
 
 /**
@@ -6,7 +6,7 @@ import type { Icon as PhosphorIcon, IconWeight } from "@phosphor-icons/react";
  * instead of drawing inline SVG.
  */
 const icons = {
-  dashboard: SquaresFour, players: Users, assets: Image, requests: FileText, partners: Handshake, messages: ChatCircle, settings: Gear,
+  clock: Clock, dashboard: SquaresFour, players: Users, assets: Image, requests: FileText, partners: Handshake, messages: ChatCircle, settings: Gear,
   users: User, workspaces: Stack, bell: Bell, search: MagnifyingGlass, collapse: SidebarSimple, chevron: CaretDown, "chevron-up": CaretUp, plus: Plus, menu: List,
   close: X, opportunities: ChartBar, calendar: CalendarBlank, eye: Eye, "eye-off": EyeSlash, filter: FunnelSimple, sort: ArrowsDownUp,
   left: CaretLeft, right: CaretRight, upload: UploadSimple, more: DotsThree, copy: Copy, command: Command, check: Check, pause: Pause, "user-plus": UserPlus, edit: PencilSimple, warning: Warning, info: Info,

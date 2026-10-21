@@ -27,7 +27,7 @@ const columns: DataTableColumn<Row>[] = [
 export function UsersPage() {
   const [data, setData] = useState<{ rows: Row[]; total: number }>({ rows: [], total: 0 });
   const [q, setQ] = useState(""), [role, setRole] = useState(""), [status, setStatus] = useState("");
-  const [page, setPage] = useState(1), [sort, setSort] = useState<TableSort>({ key: "createdAt", direction: "desc" });
+  const [page, setPage] = useState(1), [pageSize, setPageSize] = useState(25), [sort, setSort] = useState<TableSort>({ key: "createdAt", direction: "desc" });
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const [inviting, setInviting] = useState(false), [editing, setEditing] = useState<Row | null>(null), [confirming, setConfirming] = useState<{ row: Row; action: UserAction } | null>(null), [notice, setNotice] = useState("");
   const reload = () => setRetry(value => value + 1);
@@ -37,7 +37,7 @@ export function UsersPage() {
     const timer = setTimeout(async () => {
       setLoading(true); setError("");
       try {
-        const params = new URLSearchParams({ q, role, status, page: String(page), sort: sort.key, direction: sort.direction });
+        const params = new URLSearchParams({ q, role, status, page: String(page), pageSize: String(pageSize), sort: sort.key, direction: sort.direction });
         const response = await fetch(`/api/users?${params}`, { signal: controller.signal });
         if (!response.ok) throw new Error("Users could not be loaded. Please try again.");
         const result = await response.json() as { rows: Row[]; total: number };
@@ -47,7 +47,7 @@ export function UsersPage() {
       } finally { if (!controller.signal.aborted) setLoading(false); }
     }, 180);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [q, role, status, page, sort, retry]);
+  }, [q, role, status, page, pageSize, sort, retry]);
   function filter(set: (value: string) => void, value: string) { set(value); setPage(1); }
   return (
     <div className="admin-grid">
@@ -59,7 +59,8 @@ export function UsersPage() {
           onAdd={() => setInviting(true)} addLabel="Invite user"
           filters={<><FormField label="Role"><Select value={role} onChange={event => filter(setRole, event.target.value)}><option value="">All roles</option>{Object.entries(roleNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></FormField><FormField label="Status"><Select value={status} onChange={event => filter(setStatus, event.target.value)}><option value="">All statuses</option>{["invited", "active", "disabled"].map(value => <option key={value} value={value}>{value.charAt(0).toUpperCase() + value.slice(1)}</option>)}</Select></FormField></>}
           sort={sort} onSortChange={value => { setSort(value); setPage(1); }}
-          page={page} pages={Math.max(1, Math.ceil(data.total / 25))} total={data.total} onPageChange={setPage}
+          page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
+          pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["user", "users"]}
           selectable rowActions={row => <ActionMenu label={`Actions for ${row.name}`} items={[
             { label: "Edit", onSelect: () => setEditing(row) },
             { label: "Reset to default password", onSelect: () => setConfirming({ row, action: "reset-password" }) },

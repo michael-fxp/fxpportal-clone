@@ -4,12 +4,12 @@ import { createAccountAuth } from "./account-auth";
 import { envValue } from "./runtime-env";
 
 export async function getAuth() {
-  const { env: bindings } = await getCloudflareContext({ async: true });
+  const { env: bindings, cf } = await getCloudflareContext({ async: true });
   const config = getEnv({
     APP_URL: await envValue("APP_URL"),
     BUSINESS_TIME_ZONE: await envValue("BUSINESS_TIME_ZONE"),
   });
-  return createAccountAuth(bindings.DB as D1Database, config);
+  return createAccountAuth(bindings.DB as D1Database, { ...config, cf });
 }
 
 export async function session() {

@@ -1,5 +1,7 @@
 # Goal: Sign-in sessions
 
+**Status:** Implemented locally; migration applied. All 35 tests, TypeScript, and lint pass. Verified login-history recording in the local browser; filter and pagination behavior covered by tests.
+
 Show the signed-in user's login history in a **Sign in Sessions** card on Settings, matching the reference with shared design-system components.
 
 - Add a separate D1 `sign_in_sessions` table: ID, nullable account ID, location, device/browser, IP address, timestamp, and status (`success` / `failure`). Index account ID and timestamp; keep authentication sessions separate.
