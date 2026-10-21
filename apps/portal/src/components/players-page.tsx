@@ -11,7 +11,7 @@ const PAGE_SIZES = [20, 50, 100] as const;
 const WINDOWS = ["Single", "Double"];
 const tabs = PLAYER_TABS.map(value => ({ value, label: tabLabels[value] }));
 
-/** Eye opens the link in a new tab, copy puts it on the clipboard. Both are disabled without a link. */
+/** External-link action opens the link in a new tab, copy puts it on the clipboard. Both are disabled without a link. */
 function LinkPair({ url, kind, name }: { url: string; kind: string; name: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
@@ -20,7 +20,7 @@ function LinkPair({ url, kind, name }: { url: string; kind: string; name: string
   return (
     <span className="ds-icon-pair">
       <Tooltip content={url ? `Open ${kind}` : `${kind} not available`}>
-        <IconLink href={url || null} className={url ? "ds-icon-action is-on" : "ds-icon-action"} aria-label={url ? `Open ${name} ${kind}` : `${name} ${kind} not available`}><Icon name="eye" size={16} /></IconLink>
+        <IconLink href={url || null} className="ds-icon-action" aria-label={url ? `Open ${name} ${kind}` : `${name} ${kind} not available`}><Icon name="external-link" size={16} /></IconLink>
       </Tooltip>
       <Tooltip content={copied ? "Copied" : url ? `Copy ${kind} link` : `No ${kind} link to copy`}>
         <IconButton className="ds-icon-action" aria-label={copied ? `${name} ${kind} link copied` : `Copy ${name} ${kind} link`} disabled={!url} onClick={() => void copy()}><Icon name={copied ? "check" : "copy"} size={16} /></IconButton>

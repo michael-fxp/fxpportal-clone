@@ -51,3 +51,8 @@
 .ds-table-filter-btn{position:relative;display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border:1px solid #dedee2;border-radius:999px;background:#fff;color:#2a2d34;font:inherit;font-size:14px;font-weight:500;white-space:nowrap;cursor:pointer}.ds-table-filter-btn:hover{background:#f4f4f6}.ds-table-filter-btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.ds-table-filter-btn .ds-table-filter__count{position:static;margin-left:2px}
 
 .ds-table-size .fxp-dropdown{width:85px}.ds-table-size .fxp-dropdown__trigger{min-height:32px;padding:4px 10px;font-size:13px}
+
+/* Plain view action: yellow glyph with a subtle hover surface. */
+.ds-icon-action--view.btn{background:transparent;border-color:#e7d79f;color:#bd8f16}
+.ds-icon-action--view.btn:hover:not(:disabled):not(.is-disabled){background:#fff8df;color:#a5790c}
+.ds-icon-action--view.btn.is-disabled{background:transparent;color:#85878d}
