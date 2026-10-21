@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Alert, Button, FormField, Input } from "@fxp/design-system";
+import { Alert, Button, FormField, Input, ModalFooter } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { HUB_KEYS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
@@ -31,10 +31,10 @@ export function InviteForm({ onInvited, onCancel }: { onInvited?: (name: string)
       <FormField label="Account login email"><Input name="email" type="email" required /></FormField>
       <RoleHubFields role={role} onRoleChange={setRole} hubs={hubs} onHubsChange={setHubs} />
       {message && <Alert tone={sent ? "info" : "error"}>{message}</Alert>}
-      <div className="fxp-dialog__actions">
+      <ModalFooter>
         {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}
         <Button type="submit" disabled={busy}>{busy ? "Inviting…" : "Invite account"}</Button>
-      </div>
+      </ModalFooter>
     </form>
   );
 }

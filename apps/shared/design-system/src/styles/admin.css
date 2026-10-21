@@ -30,3 +30,10 @@
 .ds-hub-chips{display:inline-flex;flex-wrap:wrap;gap:6px}
 .ds-hub-chip{display:inline-block;padding:3px 10px;border-radius:999px;background:#f2f2f4;color:#41434a;font-size:12px;font-weight:500;white-space:nowrap}
 @media(min-width:541px){.ds-table-search{width:240px;max-width:300px;min-width:120px;flex:none}}
+/* Small square icon actions for table cells. */
+.ds-icon-pair{display:inline-flex;gap:6px}
+.ds-icon-action.btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:1px solid #e3e5ea;border-radius:8px;background:#fff;color:#41434a;text-decoration:none;line-height:1}
+.ds-icon-action.btn:hover:not(:disabled):not(.is-disabled){background:#f4f4f6}
+.ds-icon-action.is-on,.ds-icon-action.is-on:hover:not(:disabled){background:#f7db68;border-color:#e8c94c;color:#2a2410}
+.ds-icon-action.is-disabled,.ds-icon-action:disabled{opacity:.4;cursor:not-allowed}
+.ds-table-filter{position:relative}.ds-table-filter__count{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#cda249;color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center}

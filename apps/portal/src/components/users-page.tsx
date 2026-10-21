@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ActionMenu, Alert, Card, ConfirmationDialog, FormField, Icon, RecordDataTable, Select } from "@fxp/design-system";
+import { ActionMenu, Alert, Card, FormField, Icon, Modal, RecordDataTable, Select } from "@fxp/design-system";
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
 import { HUB_KEYS, hubLabel, roleLabels } from "@/lib/hubs";
 import { InviteForm } from "./invite-form";
@@ -67,15 +67,15 @@ export function UsersPage() {
           ]} />}
           loading={loading} error={error} onRetry={reload} emptyMessage="No users match your search or filters." />
       </Card>
-      {inviting && <ConfirmationDialog open title="Invite user" onClose={() => setInviting(false)}>
+      {inviting && <Modal open size="lg" icon="user-plus" title="Invite user" description="Create an account and email an activation link." onClose={() => setInviting(false)}>
         <InviteForm onInvited={name => finish(`Invitation created for ${name}. Send the secure acceptance link through the configured mail adapter.`)} onCancel={() => setInviting(false)} />
-      </ConfirmationDialog>}
-      {editing && <ConfirmationDialog open title="Edit user" onClose={() => setEditing(null)}>
+      </Modal>}
+      {editing && <Modal open size="lg" icon="edit" title="Edit user" description="Update name, email, role and hub access." onClose={() => setEditing(null)}>
         <EditUserForm user={editing} onSaved={name => finish(`Changes saved for ${name}.`)} onCancel={() => setEditing(null)} />
-      </ConfirmationDialog>}
-      {confirming && <ConfirmationDialog open title={actionCopy(confirming.row, confirming.action).title} onClose={() => setConfirming(null)}>
+      </Modal>}
+      {confirming && <Modal open icon="warning" tone="danger" title={actionCopy(confirming.row, confirming.action).title} description={actionCopy(confirming.row, confirming.action).body} onClose={() => setConfirming(null)}>
         <ConfirmUserAction user={confirming.row} action={confirming.action} onDone={finish} onCancel={() => setConfirming(null)} />
-      </ConfirmationDialog>}
+      </Modal>}
     </div>
   );
 }

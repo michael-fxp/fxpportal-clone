@@ -12,17 +12,17 @@ export default async function Dashboard() {
   return (
     <>
       <DashboardHeader eyebrow="Operations hub" title={`${greeting(hourIn(now, zone))}, ${firstName(user.name)}.`} subtitle="Here’s what needs attention today." aside={formatLongDate(now, zone)} />
-      <StatGrid>{stats.map(stat => <StatCard key={stat.title} {...stat} />)}</StatGrid>
+      <StatGrid>{stats.map(stat => <StatCard key={stat.title} {...stat} comingSoon />)}</StatGrid>
       <DashboardColumns>
-        <Panel title="Player Pathway Overview"><BarList label="Players at each pathway stage" items={pathway} /></Panel>
-        <Panel title="Operations Activity" action={<span className="muted">{activity.range}</span>}>
+        <Panel title="Player Pathway Overview" comingSoon><BarList label="Players at each pathway stage" items={pathway} /></Panel>
+        <Panel title="Operations Activity" comingSoon action={<span className="muted">{activity.range}</span>}>
           <MetricGroup>
             <Metric value={activity.opportunitiesPosted.value} label="Opportunities Posted" change={activity.opportunitiesPosted.change} />
             <Metric value={activity.playerRequests.value} label="Player Requests" change={activity.playerRequests.change} />
           </MetricGroup>
         </Panel>
       </DashboardColumns>
-      <Panel title="Needs Attention" action={<Button variant="text" size="small" disabled>View all →</Button>}>
+      <Panel title="Needs Attention" comingSoon action={<Button variant="text" size="small" disabled>View all →</Button>}>
         <DataTable>
           <thead><tr><th scope="col">Priority</th><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
           <tbody>

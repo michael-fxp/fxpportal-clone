@@ -13,3 +13,13 @@
 .hub-soon{align-self:flex-start;padding:6px 12px;border-radius:999px;background:#f2f2f4;color:#6b7080;font-size:13px}
 .topbar-actions{display:flex;align-items:center;gap:16px}
 .dash-note{margin:12px 0 0;font-size:12px}
+.admin-grid{grid-template-columns:minmax(0,1fr)}
+
+/* Players: Advanced filters modal. */
+.pf-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px 28px}.pf-col{display:grid;gap:18px;align-content:start}
+.pf-group{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.pf-hint{margin:0;color:#667085;font-size:12px}
+.pf-control[aria-disabled]{opacity:.55}
+.pf-age{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.pf-age input{width:64px;padding:8px 6px;border:1px solid #d3d5dc;border-radius:10px;background:#fff;font:inherit;font-size:14px;text-align:center}
+@media(max-width:640px){.pf-grid{grid-template-columns:1fr}}

@@ -23,22 +23,27 @@ export function StatGrid({ children }: { children: ReactNode }) { return <div cl
 export function DashboardColumns({ children }: { children: ReactNode }) { return <div className="dash-columns">{children}</div>; }
 
 /** Headline number with a coloured breakdown list. */
-export function StatCard({ title, value, icon, rows = [] }: { title: string; value: number | string; icon?: IconName; rows?: readonly { value: number | string; label: string; tone?: Tone }[] }) {
+export function StatCard({ title, value, icon, rows = [], comingSoon = false }: { title: string; value: number | string; icon?: IconName; rows?: readonly { value: number | string; label: string; tone?: Tone }[]; comingSoon?: boolean }) {
   return (
-    <article className="dash-stat" aria-label={`${title}: ${value}`}>
+    <article className={cx("dash-stat", comingSoon && "is-soon")} aria-label={comingSoon ? `${title}: coming soon` : `${title}: ${value}`}>
       <header><h2>{title}</h2>{icon && <span className="dash-stat__icon"><Icon name={icon} size={18} /></span>}</header>
       <p className="dash-stat__value">{value}</p>
       {rows.length > 0 && <ul>{rows.map(row => <li key={row.label}><span className="dash-dot" data-tone={row.tone ?? "gray"} aria-hidden="true" /><b>{row.value}</b> {row.label}</li>)}</ul>}
+      {comingSoon && <ComingSoon />}
     </article>
   );
 }
 
+/** Centered label over a blurred card. Used through the `comingSoon` prop of `StatCard` and `Panel`. */
+function ComingSoon() { return <div className="dash-soon" role="status"><span>Coming soon</span></div>; }
+
 /** Titled card with an optional control at the right of the title. */
-export function Panel({ title, action, className, children }: { title: string; action?: ReactNode; className?: string; children: ReactNode }) {
+export function Panel({ title, action, className, comingSoon = false, children }: { title: string; action?: ReactNode; className?: string; comingSoon?: boolean; children: ReactNode }) {
   return (
-    <section className={cx("dash-panel", className)}>
+    <section className={cx("dash-panel", comingSoon && "is-soon", className)}>
       <header><h2>{title}</h2>{action && <div>{action}</div>}</header>
       {children}
+      {comingSoon && <ComingSoon />}
     </section>
   );
 }

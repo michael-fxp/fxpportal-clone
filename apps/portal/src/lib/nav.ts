@@ -13,7 +13,7 @@ const soon = { disabled: true, hint: "Soon" } as const;
 const GROUPS: GroupSpec[] = [
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
-    { label: "Players", icon: "players", hub: "player_management", ...soon },
+    { label: "Players", icon: "players", href: "/players", hub: "player_management" },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", hub: "closers", ...soon },
     { label: "Partners", icon: "partners", hub: "affiliates", ...soon },
@@ -44,6 +44,7 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
+  if (path === "/players") return [home, { label: "Players" }];
   if (path === "/users/new") return [home, { label: "Users", href: "/users" }, { label: "Invite user" }];
   if (path.startsWith("/users/")) return [home, { label: "Users", href: "/users" }, { label: "Account" }];
   return [home];

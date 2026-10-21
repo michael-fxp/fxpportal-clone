@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from "react";
 import { cx } from "./utils";
 
 export type ButtonVariant = "primary" | "secondary" | "outline" | "text" | "danger";
@@ -20,4 +20,10 @@ export function Button({ variant = "primary", size = "medium", loading = false, 
 /** Round, borderless button for a single glyph such as ×. Needs an accessible name. */
 export function IconButton({ className, type = "button", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { "aria-label": string }) {
   return <button type={type} className={cx("btn", "btn-icon", className)} {...props} />;
+}
+
+/** Square icon-only link that looks like `IconButton`; `href` null renders a disabled placeholder. */
+export function IconLink({ href, className, children, ...props }: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & { href: string | null; "aria-label": string }) {
+  if (!href) return <span className={cx("btn", "btn-icon", "is-disabled", className)} aria-disabled="true" role="link" {...(props as object)}>{children}</span>;
+  return <a href={href} className={cx("btn", "btn-icon", className)} target="_blank" rel="noopener noreferrer" {...props}>{children}</a>;
 }

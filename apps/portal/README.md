@@ -11,6 +11,10 @@ Hub access is stored per user in `user_hub_access`, with the hub list defined in
 3. From the repository root run `pnpm install --frozen-lockfile`, then `pnpm --filter @fxp/portal db:migrate:local` and `pnpm dev:portal`.
 4. Check the production-equivalent runtime with `pnpm preview:portal`; its `/api/health` endpoint must return `{ "ready": true }`.
 
+## Players (GoHighLevel)
+
+`/players` lists players from GHL (`POST /contacts/search`, server-side filters and paging; see `src/server/ghl.ts`, `src/lib/players.ts`). Needs `GHL_PRIVATE_TOKEN` and `GHL_LOCATION_ID` (Worker secrets when deployed; `.env.local` locally); optional `REQUIRED_CONTACT_TYPE` (default Customer). The token stays on the server. Access: admins and staff with the Player Management hub. Phase 1 is read-only.
+
 ## Local verification
 
 Run these commands from the repository root after copying `.env.example` to `apps/portal/.env.local` and configuring local values:

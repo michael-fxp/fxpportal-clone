@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Alert, Button, FormField, Input } from "@fxp/design-system";
+import { Alert, Button, FormField, Input, ModalFooter } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import type { HubKey, Role } from "@/lib/hubs";
 import { RoleHubFields } from "./role-hub-fields";
@@ -40,10 +40,10 @@ export function EditUserForm({ user, onSaved, onCancel }: { user: UserRow; onSav
       <RoleHubFields role={role} onRoleChange={setRole} hubs={hubs} onHubsChange={setHubs} />
       {(role !== user.role || (role === "staff" && hubs.join() !== user.hubs.join())) && <p className="muted">Changing the role or hub access signs the user out of all sessions.</p>}
       {error && <Alert tone="error">{error}</Alert>}
-      <div className="fxp-dialog__actions">
+      <ModalFooter>
         <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
-      </div>
+      </ModalFooter>
     </form>
   );
 }
@@ -68,12 +68,11 @@ export function ConfirmUserAction({ user, action, onDone, onCancel }: { user: Us
   }
   return (
     <div className="fxp-stack">
-      <p>{copy.body}</p>
       {error && <Alert tone="error">{error}</Alert>}
-      <div className="fxp-dialog__actions">
+      <ModalFooter>
         <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
         <Button type="button" variant="danger" disabled={busy} onClick={() => void run()}>{busy ? "Working…" : copy.confirm}</Button>
-      </div>
+      </ModalFooter>
     </div>
   );
 }

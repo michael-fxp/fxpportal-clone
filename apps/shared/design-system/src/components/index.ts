@@ -24,3 +24,5 @@ export * from "./dashboard";
 export { isActivePath, initials } from "./utils";
 export * from "./navbar";
 export * from "./search-field";
+export * from "./modal";
+export * from "./controls";

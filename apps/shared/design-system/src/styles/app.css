@@ -60,6 +60,10 @@
 @media(max-width:700px){.navbar__search{width:160px}.navbar__search kbd{display:none}.navbar__crumbs li:not(:last-child){display:none}.navbar__crumbs li+li::before{display:none}}
 
 /* Dashboard widgets. */
+.dash-stat.is-soon,.dash-panel.is-soon{position:relative;overflow:hidden}
+.is-soon>:not(.dash-soon){filter:blur(2.7px);opacity:.8;pointer-events:none;user-select:none}
+.dash-soon{position:absolute;inset:0;display:grid;place-items:center;background:rgba(255,255,255,.2);border-radius:inherit}
+.dash-soon span{padding:8px 18px;border-radius:999px;background:#17191c;color:#fff;font-size:13px;font-weight:600;letter-spacing:.02em;box-shadow:0 4px 14px rgba(16,24,40,.18)}
 .dash-header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:8px 0 24px}
 .dash-header h1{margin:0;font-size:clamp(28px,3vw,36px);letter-spacing:-.03em;line-height:1.1}
 .dash-eyebrow{margin:0 0 8px;color:#916b1a;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}

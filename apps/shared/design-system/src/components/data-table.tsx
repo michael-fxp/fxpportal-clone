@@ -11,6 +11,8 @@ export type DataTableProps<T> = {
   label: string; columns: DataTableColumn<T>[]; rows: T[]; rowKey: (row: T) => string;
   search?: string; onSearchChange?: (value: string) => void; searchPlaceholder?: string;
   onAdd?: () => void; addLabel?: string; filters?: ReactNode;
+  /** Make the filter button call this (for example to open a modal) instead of toggling `filters`. `activeFilters` shows a count on it. */
+  onFilterClick?: () => void; activeFilters?: number;
   sort?: TableSort; onSortChange?: (value: TableSort) => void;
   page?: number; pages?: number; total?: number; onPageChange?: (page: number) => void;
   selectable?: boolean; selectedKeys?: ReadonlySet<string>; onSelectionChange?: (keys: Set<string>) => void;
@@ -39,7 +41,7 @@ const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", 
 function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
-export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, sort, onSortChange, page = 1, pages = 1, total, onPageChange, selectable = false, selectedKeys, onSelectionChange, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
+export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, sort, onSortChange, page = 1, pages = 1, total, onPageChange, selectable = false, selectedKeys, onSelectionChange, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
   const id = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
@@ -57,7 +59,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
       <div className="ds-table-toolbar">
         <div className="ds-table-tools">
           {onAdd && <IconButton className="ds-table-tool" aria-label={addLabel} onClick={onAdd}><Glyph type="add" /></IconButton>}
-          {filters && <IconButton className="ds-table-tool" aria-label="Toggle filters" aria-expanded={filtersOpen} aria-controls={`${id}-filters`} onClick={() => setFiltersOpen(!filtersOpen)}><Glyph type="filter" /></IconButton>}
+          {(filters || onFilterClick) && <IconButton className="ds-table-tool ds-table-filter" aria-label={onFilterClick ? (activeFilters ? `Advanced filters (${activeFilters} active)` : "Advanced filters") : "Toggle filters"} aria-expanded={onFilterClick ? undefined : filtersOpen} aria-controls={onFilterClick ? undefined : `${id}-filters`} onClick={onFilterClick ?? (() => setFiltersOpen(!filtersOpen))}><Glyph type="filter" />{activeFilters > 0 && <span className="ds-table-filter__count" aria-hidden="true">{activeFilters}</span>}</IconButton>}
           {onSortChange && sortable && <IconButton className="ds-table-tool" aria-label={`Sort ${columns.find(c => c.key === sort?.key)?.header ?? sortable.header} ${sort?.direction === "asc" ? "descending" : "ascending"}`} onClick={() => changeSort(sort?.key ?? sortable.key)}><Glyph type="sort" /></IconButton>}
           {selectedCount > 0 && <span className="ds-table-selected" role="status">{selectedCount} selected</span>}
         </div>
