@@ -17,7 +17,7 @@ Everything except one secret lives in `apps/portal/.env`, committed with every v
 
 - **Local:** the key is in `.env.keys` (gitignored). `dev`, `build`, `preview` and `deploy` run through `dotenvx run -f .env`, which decrypts for you.
 - **Cloudflare:** put the key in the Worker runtime secrets: `pnpm secrets:upload` (or `pnpm secrets:upload --env production`) pipes `DOTENV_PRIVATE_KEY` from `.env.keys` to `wrangler secret put`; it is never printed. At build, `next.config.ts` embeds the ciphertext from `.env` in the server bundle; at runtime `src/server/runtime-env.ts` opens each value with `DOTENV_PRIVATE_KEY` (same ECIES scheme dotenvx uses). Without the key, encrypted settings are unreadable and Players shows "not configured".
-- **Order of lookup:** Worker binding or secret, then process environment, then the embedded `.env`. `APP_URL` and `BUSINESS_TIME_ZONE` also come from `wrangler.jsonc` vars, which win over `.env`.
+- **Order of lookup:** Worker binding or secret, then process environment, then the embedded `.env`. Production has no runtime variables: `APP_URL` (the https workers.dev address) and `BUSINESS_TIME_ZONE` come from the encrypted `.env`. Local runs keep the top-level `vars` in `wrangler.jsonc` (`APP_URL=http://localhost:3000`), which win over `.env` there.
 - **Changing a value:** edit `.env` (plain text for the new line), run `pnpm env:encrypt`, commit. Rotating the key: `dotenvx rotate -f .env`, then `pnpm secrets:upload` again.
 - Delete any old plaintext `.env.local`; Next.js still loads it and it would shadow `.env`.
 

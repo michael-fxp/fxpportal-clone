@@ -27,11 +27,12 @@
       ],
     },
     "production": {
+      // No vars here: APP_URL and BUSINESS_TIME_ZONE come from the encrypted .env (src/server/runtime-env.ts).
       "d1_databases": [
         {
           "binding": "DB",
           "database_name": "portal-db",
-          "database_id": "REPLACE_PRODUCTION_DATABASE_ID",
+          "database_id": "066184e9-400f-4355-8447-1f55ab022ca6",
         },
       ],
     },

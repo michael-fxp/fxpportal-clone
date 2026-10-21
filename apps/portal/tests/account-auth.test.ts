@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import { createAccountAuth } from "../src/server/account-auth";
-import { hashPassword, verifyPassword } from "../src/server/password";
+import { hashPassword, ITERATIONS, verifyPassword } from "../src/server/password";
 import { DEFAULT_PASSWORD } from "../src/server/default-password";
 import { HUB_KEYS } from "../src/lib/hubs";
 
@@ -47,6 +47,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal(await verifyPassword(password, hash), true);
     assert.equal(await verifyPassword("wrong", hash), false);
     assert.equal(await verifyPassword(password, "bad"), false);
+    assert.ok(ITERATIONS <= 100_000, "Cloudflare Workers reject PBKDF2 above 100,000 iterations"); assert.match(hash, /^pbkdf2-sha256\$100000\$/);
     await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required) VALUES ('admin','Admin','admin@example.test','admin','active',1,?,0)").bind(hash).run();
     const auth = createAccountAuth(database, { APP_URL: "http://localhost:3000" }, async message => { emails.push(message); });
     const noEmail = createAccountAuth(database, { APP_URL: "http://localhost:3000" });
