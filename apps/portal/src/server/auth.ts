@@ -1,17 +1,13 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getEnv } from "@/lib/env";
 import { createAccountAuth } from "./account-auth";
+import { envValue } from "./runtime-env";
 
 export async function getAuth() {
   const { env: bindings } = await getCloudflareContext({ async: true });
-  const runtime = bindings as unknown as Record<string, unknown>;
-  const value = (key: string) =>
-    typeof runtime[key] === "string"
-      ? (runtime[key] as string)
-      : process.env[key];
   const config = getEnv({
-    APP_URL: value("APP_URL"),
-    BUSINESS_TIME_ZONE: value("BUSINESS_TIME_ZONE"),
+    APP_URL: await envValue("APP_URL"),
+    BUSINESS_TIME_ZONE: await envValue("BUSINESS_TIME_ZONE"),
   });
   return createAccountAuth(bindings.DB as D1Database, config);
 }

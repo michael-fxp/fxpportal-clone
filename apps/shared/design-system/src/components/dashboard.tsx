@@ -23,14 +23,17 @@ export function StatGrid({ children }: { children: ReactNode }) { return <div cl
 export function DashboardColumns({ children }: { children: ReactNode }) { return <div className="dash-columns">{children}</div>; }
 
 /** Headline number with a coloured breakdown list. */
-export function StatCard({ title, value, icon, rows = [], comingSoon = false }: { title: string; value: number | string; icon?: IconName; rows?: readonly { value: number | string; label: string; tone?: Tone }[]; comingSoon?: boolean }) {
+export function StatCard({ title, value, icon, rows = [], comingSoon = false, href }: { title: string; value: number | string; icon?: IconName; rows?: readonly { value: number | string; label: string; tone?: Tone }[]; comingSoon?: boolean;
+  /** Makes the whole card a link (ignored while `comingSoon`). */
+  href?: string }) {
+  const link = !!href && !comingSoon, Tag = link ? "a" : "article";
   return (
-    <article className={cx("dash-stat", comingSoon && "is-soon")} aria-label={comingSoon ? `${title}: coming soon` : `${title}: ${value}`}>
+    <Tag className={cx("dash-stat", comingSoon && "is-soon", link && "dash-stat--link")} href={link ? href : undefined} aria-label={comingSoon ? `${title}: coming soon` : link ? `${title}: ${value}. Open ${title.toLowerCase()}` : `${title}: ${value}`}>
       <header><h2>{title}</h2>{icon && <span className="dash-stat__icon"><Icon name={icon} size={18} /></span>}</header>
       <p className="dash-stat__value">{value}</p>
       {rows.length > 0 && <ul>{rows.map(row => <li key={row.label}><span className="dash-dot" data-tone={row.tone ?? "gray"} aria-hidden="true" /><b>{row.value}</b> {row.label}</li>)}</ul>}
       {comingSoon && <ComingSoon />}
-    </article>
+    </Tag>
   );
 }
 

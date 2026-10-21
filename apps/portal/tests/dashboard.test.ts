@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { initials, isActivePath } from "@fxp/design-system";
 import { firstName, formatLongDate, greeting, hourIn } from "../src/lib/dashboard";
-import { breadcrumbsFor, buildNav, findDestination } from "../src/lib/nav";
+import { breadcrumbsFor, buildNav, findDestination, searchPages } from "../src/lib/nav";
 
 test("greeting follows the hour of day", () => {
   assert.equal(greeting(0), "Good morning"); assert.equal(greeting(11), "Good morning");
@@ -50,4 +50,14 @@ test("go-to-page search finds enabled destinations only", () => {
   assert.equal(findDestination(groups, "partners"), undefined); // placeholder, not enabled
   assert.equal(findDestination(groups, "zzz"), undefined); assert.equal(findDestination(groups, ""), undefined);
   assert.equal(findDestination(buildNav({ role: "staff", hubs: [] }), "users"), undefined);
+});
+
+test("navbar page search lists matches, keeps placeholders disabled and respects access", () => {
+  const admin = buildNav({ role: "admin", hubs: [] });
+  assert.equal(searchPages(admin, "").length, admin.flatMap(g => g.items).length, "empty query lists every page");
+  assert.deepEqual(searchPages(admin, "user").map(r => [r.id, r.disabled]), [["/users", false]]);
+  const players = searchPages(admin, "PLAY"); assert.deepEqual(players.map(r => r.id), ["/players"]);
+  const soon = searchPages(admin, "assets"); assert.equal(soon[0].disabled, true); assert.equal(soon[0].hint, "Soon");
+  assert.deepEqual(searchPages(admin, "zzz"), []);
+  assert.deepEqual(searchPages(buildNav({ role: "staff", hubs: [] }), "users"), [], "staff never see Users");
 });

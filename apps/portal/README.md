@@ -7,13 +7,23 @@ Hub access is stored per user in `user_hub_access`, with the hub list defined in
 ## Local setup
 
 1. Install Node 20.9+ and pnpm 10.
-2. Copy `.env.example` to `.env.local`; configure `APP_URL`. Use `dotenvx` to encrypt staging/production environment files. Do not create `.dev.vars` for this app.
+2. Settings live in the committed, dotenvx-encrypted `.env` (see Environment below). Ask for the private key (`.env.keys`) or generate your own `.env` from `.env.example` and run `pnpm env:encrypt`. Do not create `.dev.vars` for this app.
 3. From the repository root run `pnpm install --frozen-lockfile`, then `pnpm --filter @fxp/portal db:migrate:local` and `pnpm dev:portal`.
 4. Check the production-equivalent runtime with `pnpm preview:portal`; its `/api/health` endpoint must return `{ "ready": true }`.
 
+## Environment (dotenvx)
+
+Everything except one secret lives in `apps/portal/.env`, committed with every value **encrypted** by dotenvx. The only secret kept out of the repo is the private key.
+
+- **Local:** the key is in `.env.keys` (gitignored). `dev`, `build`, `preview` and `deploy` run through `dotenvx run -f .env`, which decrypts for you.
+- **Cloudflare:** put the key in the Worker runtime secrets: `pnpm secrets:upload` (or `pnpm secrets:upload --env production`) pipes `DOTENV_PRIVATE_KEY` from `.env.keys` to `wrangler secret put`; it is never printed. At build, `next.config.ts` embeds the ciphertext from `.env` in the server bundle; at runtime `src/server/runtime-env.ts` opens each value with `DOTENV_PRIVATE_KEY` (same ECIES scheme dotenvx uses). Without the key, encrypted settings are unreadable and Players shows "not configured".
+- **Order of lookup:** Worker binding or secret, then process environment, then the embedded `.env`. `APP_URL` and `BUSINESS_TIME_ZONE` also come from `wrangler.jsonc` vars, which win over `.env`.
+- **Changing a value:** edit `.env` (plain text for the new line), run `pnpm env:encrypt`, commit. Rotating the key: `dotenvx rotate -f .env`, then `pnpm secrets:upload` again.
+- Delete any old plaintext `.env.local`; Next.js still loads it and it would shadow `.env`.
+
 ## Players (GoHighLevel)
 
-`/players` lists players from GHL (`POST /contacts/search`, server-side filters and paging; see `src/server/ghl.ts`, `src/lib/players.ts`). Needs `GHL_PRIVATE_TOKEN` and `GHL_LOCATION_ID` (Worker secrets when deployed; `.env.local` locally); optional `REQUIRED_CONTACT_TYPE` (default Customer). The token stays on the server. Access: admins and staff with the Player Management hub. Phase 1 is read-only.
+`/players` lists players from GHL (`POST /contacts/search`, server-side filters and paging; see `src/server/ghl.ts`, `src/lib/players.ts`). Needs `GHL_PRIVATE_TOKEN` and `GHL_LOCATION_ID` (in the encrypted `.env`); optional `REQUIRED_CONTACT_TYPE` (default Customer). The token stays on the server. Access: admins and staff with the Player Management hub. Phase 1 is read-only.
 
 ## Local verification
 
@@ -34,7 +44,7 @@ pnpm --filter @fxp/design-system preview
 - Apply reviewed additive migrations before each staging/production release: `wrangler d1 migrations apply <database> --env <staging|production>`.
 - Generate binding types with `pnpm --filter @fxp/portal cf-typegen` after modifying `wrangler.jsonc`.
 - Bootstrap is interactive and takes no password argument: `pnpm --filter @fxp/portal bootstrap:admin`. It also accepts protected local-fixture stdin only for automated local verification; use the interactive masked prompt for people.
-- Authentication uses random opaque session tokens and needs no application-wide signing secret. `secrets:upload` emits an empty object; configure any future mail-provider secrets through dotenvx and Workers secrets.
+- Authentication uses random opaque session tokens and needs no application-wide signing secret. `secrets:upload` uploads only the dotenvx private key; put any future mail-provider secrets in the encrypted `.env`.
 - Revoke sessions by deleting session records for the affected account. The account-table migration requires matching application code; restore the database backup together with the old application for rollback.
 
 ## Security model

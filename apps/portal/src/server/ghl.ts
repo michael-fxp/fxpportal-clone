@@ -1,4 +1,4 @@
-import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { envValue } from "./runtime-env";
 import { hasAdvanced, matchFieldDefs, mapPlayer, matchesAdvanced, tabFilters } from "@/lib/players";
 import type { AdvancedFilters, FieldDefs, GhlContact, GhlField, GhlFilter, Player, PlayerTab } from "@/lib/players";
 
@@ -7,14 +7,13 @@ const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIE
 export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch };
 export class GhlError extends Error { constructor(message: string, readonly status = 502) { super(message); } }
 
-/** GHL settings from Worker secrets/vars, falling back to process.env in local dev. The token never leaves the server. */
+/** GHL settings (Worker secrets or the encrypted .env, see runtime-env.ts). The token never leaves the server. */
 export async function ghlConfig(): Promise<GhlConfig> {
-  const { env } = await getCloudflareContext({ async: true });
-  const runtime = env as unknown as Record<string, unknown>;
-  const read = (key: string) => (typeof runtime[key] === "string" ? (runtime[key] as string) : process.env[key])?.trim();
-  const token = read("GHL_PRIVATE_TOKEN"), locationId = read("GHL_LOCATION_ID");
+  let token, locationId, contactType;
+  try { [token, locationId, contactType] = await Promise.all([envValue("GHL_PRIVATE_TOKEN"), envValue("GHL_LOCATION_ID"), envValue("REQUIRED_CONTACT_TYPE")]); }
+  catch { console.error(JSON.stringify({ event: "env_decrypt_failed" })); throw new GhlError("Player data is not configured.", 503); }
   if (!token || !locationId) throw new GhlError("Player data is not configured.", 503);
-  return { token, locationId, contactType: (read("REQUIRED_CONTACT_TYPE") || "Customer").toLowerCase() };
+  return { token, locationId, contactType: (contactType || "Customer").toLowerCase() };
 }
 
 async function ghl(config: GhlConfig, path: string, init: RequestInit = {}): Promise<unknown> {

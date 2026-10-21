@@ -57,3 +57,11 @@ export function findDestination(groups: readonly SidebarGroupData[], query: stri
   const items = groups.flatMap(group => group.items).filter(item => item.href && !item.disabled);
   return items.find(item => item.label.toLowerCase() === needle) ?? items.find(item => item.label.toLowerCase().startsWith(needle)) ?? items.find(item => item.label.toLowerCase().includes(needle));
 }
+
+/** Pages for the navbar search: every item matching the text (all when empty). Placeholders are listed but disabled. The id is the page's path. */
+export function searchPages(groups: readonly SidebarGroupData[], query: string) {
+  const needle = query.trim().toLowerCase();
+  return groups.flatMap(group => group.items)
+    .filter(item => !needle || item.label.toLowerCase().includes(needle))
+    .map(item => ({ id: item.href ?? `soon:${item.label}`, label: item.label, icon: item.icon, hint: item.disabled ? item.hint : undefined, disabled: item.disabled || !item.href }));
+}
