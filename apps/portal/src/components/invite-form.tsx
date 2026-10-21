@@ -20,7 +20,7 @@ export function InviteForm({ onInvited, onCancel }: { onInvited?: (name: string)
       const res = await fetch("/api/users", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: f.get("name"), email: f.get("email"), role, hubs: role === "staff" ? hubs : undefined }) });
       if (!res.ok) { setMessage(await failureMessage(res, "Could not invite account.")); return; }
       if (onInvited) onInvited(String(f.get("name")));
-      else { form.reset(); setSent(true); setMessage("Account invited. Send the secure acceptance link through the configured mail adapter."); }
+      else { form.reset(); setSent(true); setMessage("Account created. They can sign in with their email and the default password, and must choose their own at first sign-in."); }
     } catch { setMessage("Could not invite account."); }
     finally { setBusy(false); }
   }

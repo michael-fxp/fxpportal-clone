@@ -1,26 +1,31 @@
 import { hashPassword, randomToken, tokenHash, verifyPassword } from "./password";
 import { requireSameOrigin } from "./security";
+import { DEFAULT_PASSWORD } from "./default-password";
 import { effectiveHubs, ROLES } from "../lib/hubs";
 import type { HubKey } from "../lib/hubs";
 
 export type Account = { id: string; email: string; name: string; role: string; status: string; emailVerified: number };
-export type SessionUser = Account & { hubs: HubKey[] };
-type Credentials = Account & { password_hash: string | null; password_reset_required: number };
+export type SessionUser = Account & { hubs: HubKey[]; mustChangePassword: boolean };
+type Credentials = Account & { password_hash: string | null; password_reset_required: number; must_change_password: number };
 const COOKIE = "fxp_session";
 const DAY = 86400;
 const now = () => Math.floor(Date.now() / 1000);
-const publicColumns = "a.id,a.email,a.name,a.role,a.status,a.emailVerified";
+const publicColumns = "a.id,a.email,a.name,a.role,a.status,a.emailVerified,a.must_change_password";
+/** A pending invitation: not accepted, not revoked, not expired. */
+const invitationOpen = (alias: string) => `EXISTS (SELECT 1 FROM invitations i WHERE i.user_id=${alias}.id AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>CURRENT_TIMESTAMP)`;
+/** Accounts that may hold a session: active ones, or invited ones still on their default password (they can only change it). */
+const sessionAllowed = `((a.status='active' AND a.emailVerified=1) OR (a.status='invited' AND a.must_change_password=1 AND ${invitationOpen("a")}))`;
 type MailMessage = { to: string; subject: string; text: string };
 export function createAccountAuth(database: D1Database, config: { APP_URL: string }, deliverMail?: (message: MailMessage) => Promise<void>) {
   const cookie = (token: string, maxAge: number) => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(config.APP_URL).protocol === "https:" ? "; Secure" : ""}`;
   async function getSession({ headers }: { headers: Headers }) {
     const token = headers.get("cookie")?.split(";").map(s => s.trim()).find(s => s.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
     if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-    const record = await database.prepare(`SELECT ${publicColumns},s.id session_id,s.expiresAt FROM session s JOIN account a ON a.id=s.userId WHERE s.token=? AND s.expiresAt>? AND a.status='active' AND a.emailVerified=1`).bind(await tokenHash(token), new Date().toISOString()).first<Account & { session_id: string; expiresAt: string }>();
+    const record = await database.prepare(`SELECT ${publicColumns},s.id session_id,s.expiresAt FROM session s JOIN account a ON a.id=s.userId WHERE s.token=? AND s.expiresAt>? AND ${sessionAllowed}`).bind(await tokenHash(token), new Date().toISOString()).first<Account & { must_change_password: number; session_id: string; expiresAt: string }>();
     if (!record) return null;
-    const { session_id, expiresAt, ...account } = record;
+    const { session_id, expiresAt, must_change_password, ...account } = record;
     const stored = (await database.prepare("SELECT hub FROM user_hub_access WHERE user_id=?").bind(account.id).all<{ hub: string }>()).results.map(row => row.hub);
-    const user: SessionUser = { ...account, hubs: effectiveHubs(account.role, stored) };
+    const user: SessionUser = { ...account, hubs: effectiveHubs(account.role, stored), mustChangePassword: must_change_password === 1 };
     return { user, session: { id: session_id, expiresAt } };
   }
   async function throttle(key: string, limit: number) {
@@ -49,14 +54,13 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
     await deliverMail({ to: account.email, subject: kind === "invite" ? "Activate your FUTXPERFORM account" : "Reset your FUTXPERFORM password", text: `Open ${target.href}` });
     return { status: true };
   }
+  /** Admin-only. The account starts with the default password and must change it at first sign-in; no email is needed. */
   async function createUser({ headers, body }: { headers: Headers; body: { email: string; name: string; role: string; data?: { status?: string } } }) {
     const current = await getSession({ headers });
     if (current?.user.role !== "admin") throw new Response("Forbidden", { status: 403 });
-    if (!deliverMail) throw new Response("Email delivery is unavailable.", { status: 503 });
     if (!(ROLES as readonly string[]).includes(body.role)) throw new Error("Invalid role.");
     const id = crypto.randomUUID();
-    // Invited accounts have no usable credential until the invitation is accepted.
-    await database.prepare("INSERT INTO account(id,name,email,emailVerified,role,status,password_reset_required) VALUES (?,?,?,0,?,'invited',1)").bind(id, body.name, body.email.trim().toLowerCase(), body.role).run();
+    await database.prepare("INSERT INTO account(id,name,email,emailVerified,role,status,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,0,?,'invited',?,0,1)").bind(id, body.name, body.email.trim().toLowerCase(), body.role, await hashPassword(DEFAULT_PASSWORD)).run();
     return { user: { id } };
   }
   async function handler(request: Request): Promise<Response> {
@@ -76,12 +80,34 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
         if (typeof body.email !== "string" || body.email.length > 254 || typeof body.password !== "string" || body.password.length > 256) return Response.json({ error: "Invalid email or password" }, { status: 401 });
         const email = body.email.trim().toLowerCase();
         await throttle(`login-ip:${ip}`, 100); await throttle(`login-email:${email}`, 10);
-        const account = await database.prepare("SELECT id,email,name,role,status,emailVerified,password_hash,password_reset_required FROM account WHERE email=? COLLATE NOCASE").bind(email).first<Credentials>();
+        const account = await database.prepare("SELECT id,email,name,role,status,emailVerified,password_hash,password_reset_required,must_change_password FROM account WHERE email=? COLLATE NOCASE").bind(email).first<Credentials>();
         const valid = await verifyPassword(body.password, account?.password_hash ?? null);
-        if (!valid || !account || account.status !== "active" || !account.emailVerified || account.password_reset_required) return Response.json({ error: "Invalid email or password" }, { status: 401 });
+        const activeOk = account?.status === "active" && !!account.emailVerified && !account.password_reset_required;
+        const invitedOk = account?.status === "invited" && account.must_change_password === 1 && !!(await database.prepare(`SELECT 1 FROM account a WHERE a.id=? AND ${invitationOpen("a")}`).bind(account.id).first());
+        if (!valid || !account || !(activeOk || invitedOk)) return Response.json({ error: "Invalid email or password" }, { status: 401 });
         const token = randomToken();
         await database.prepare("INSERT INTO session(id,expiresAt,token,userId) VALUES (?,?,?,?)").bind(crypto.randomUUID(), new Date((now() + 7 * DAY) * 1000).toISOString(), await tokenHash(token), account.id).run();
         return Response.json({ success: true }, { headers: { "set-cookie": cookie(token, 7 * DAY) } });
+      }
+      if (path === "/api/auth/change-password") {
+        const current = await getSession({ headers: request.headers });
+        if (!current) return Response.json({ error: "Sign in required." }, { status: 401 });
+        await throttle(`change-password:${current.user.id}`, 10);
+        if (typeof body.newPassword !== "string" || body.newPassword.length < 8 || body.newPassword.length > 256) return Response.json({ error: "Use a new password of at least 8 characters." }, { status: 400 });
+        // Signing in with the default password already proved it, so that first change needs no current password. Later changes do.
+        if (!current.user.mustChangePassword) {
+          const stored = await database.prepare("SELECT password_hash FROM account WHERE id=?").bind(current.user.id).first<{ password_hash: string | null }>();
+          if (typeof body.currentPassword !== "string" || body.currentPassword.length > 256 || !(await verifyPassword(body.currentPassword, stored?.password_hash ?? null))) return Response.json({ error: "Current password is incorrect." }, { status: 401 });
+          if (body.newPassword === body.currentPassword) return Response.json({ error: "Choose a password different from the current one." }, { status: 400 });
+        }
+        if (body.newPassword === DEFAULT_PASSWORD) return Response.json({ error: "Choose a password different from the default." }, { status: 400 });
+        const hash = await hashPassword(body.newPassword);
+        await database.batch([
+          database.prepare("UPDATE account SET password_hash=?,must_change_password=0,password_reset_required=0,status='active',emailVerified=1,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(hash, current.user.id),
+          database.prepare("UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(current.user.id),
+          database.prepare("DELETE FROM session WHERE userId=? AND id<>?").bind(current.user.id, current.session.id),
+        ]);
+        return Response.json({ success: true });
       }
       if (path === "/api/auth/request-password-reset") {
         if (typeof body.email !== "string" || body.email.length > 254) return Response.json({ status: true });

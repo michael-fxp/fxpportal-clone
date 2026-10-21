@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword, verifyPassword } from "../src/server/password";
+import { DEFAULT_PASSWORD } from "../src/server/default-password";
 import { HUB_KEYS } from "../src/lib/hubs";
 
 test("account migration and opaque-session/invitation/reset lifecycle", async () => {
@@ -12,7 +13,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
   const database = proxy.env.DB;
   const emails: { text: string }[] = [];
   try {
-    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql"]) {
+    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql"]) {
       const sql = await readFile(resolve("migrations", filename), "utf8");
       if (filename.startsWith("0002")) {
         await database.prepare("INSERT INTO user(id,name,email,role,status,emailVerified) VALUES ('legacy','Legacy','legacy@example.test','admin','active',1)").run();
@@ -93,6 +94,38 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal(staffLogin.status, 200);
     await database.batch(["closers", "affiliates"].map(hub => database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('invite',?)").bind(hub)));
     assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: staffLogin.headers.get("set-cookie")!.split(";")[0] }) }))?.user.hubs, ["closers", "affiliates"]);
+    // Invited accounts start on the default password and must change it. No mail adapter is needed.
+    const adminCookie = (await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).headers.get("set-cookie")!.split(";")[0];
+    const created = await noEmail.api.createUser({ headers: new Headers({ cookie: adminCookie }), body: { email: "NewHire@Example.test", name: "New Hire", role: "staff" } });
+    await database.prepare("INSERT INTO invitations(id,user_id,expires_at) VALUES ('hire-invite',?,datetime('now','+7 days'))").bind(created.user.id).run();
+    const hire = await database.prepare("SELECT status,emailVerified,must_change_password,password_reset_required,role FROM account WHERE id=?").bind(created.user.id).first<{ status: string; emailVerified: number; must_change_password: number; password_reset_required: number; role: string }>();
+    assert.deepEqual(hire, { status: "invited", emailVerified: 0, must_change_password: 1, password_reset_required: 0, role: "staff" });
+    assert.equal((await post("sign-in/email", { email: "newhire@example.test", password: "wrong-password-1" })).status, 401);
+    const hireLogin = await post("sign-in/email", { email: "newhire@example.test", password: DEFAULT_PASSWORD }); assert.equal(hireLogin.status, 200);
+    const hireCookie = hireLogin.headers.get("set-cookie")!.split(";")[0];
+    const hireSession = await auth.api.getSession({ headers: new Headers({ cookie: hireCookie }) });
+    assert.equal(hireSession?.user.mustChangePassword, true); assert.equal(hireSession?.user.status, "invited");
+    assert.equal((await post("change-password", { newPassword: "short" }, hireCookie)).status, 400, "too short");
+    assert.equal((await post("change-password", { newPassword: DEFAULT_PASSWORD }, hireCookie)).status, 400, "cannot keep the default");
+    assert.equal((await post("change-password", { newPassword: "A-brand-new-pass1" })).status, 401, "needs a session");
+    assert.equal((await post("change-password", { newPassword: "A-brand-new-pass1" }, hireCookie)).status, 200, "first change needs no current password");
+    const after = await auth.api.getSession({ headers: new Headers({ cookie: hireCookie }) });
+    assert.equal(after?.user.status, "active"); assert.equal(after?.user.mustChangePassword, false);
+    assert.equal((await database.prepare("SELECT accepted_at FROM invitations WHERE id='hire-invite'").first<{ accepted_at: string | null }>())?.accepted_at !== null, true);
+    assert.equal((await post("sign-in/email", { email: "newhire@example.test", password: DEFAULT_PASSWORD })).status, 401, "default password stops working");
+    const hireCookie2 = (await post("sign-in/email", { email: "newhire@example.test", password: "A-brand-new-pass1" })).headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await post("change-password", { newPassword: "Another-new-pass2" }, hireCookie2)).status, 401, "later changes need the current password");
+    assert.equal((await post("change-password", { currentPassword: "wrong-wrong-1", newPassword: "Another-new-pass2" }, hireCookie2)).status, 401);
+    assert.equal((await post("change-password", { currentPassword: "A-brand-new-pass1", newPassword: "A-brand-new-pass1" }, hireCookie2)).status, 400);
+    assert.equal((await post("change-password", { currentPassword: "A-brand-new-pass1", newPassword: "Another-new-pass2" }, hireCookie2)).status, 200);
+    // A revoked or expired invitation cannot be used, even with the right default password.
+    for (const [email, setup] of [["revoked@example.test", "revoked_at=CURRENT_TIMESTAMP"], ["expired@example.test", "expires_at='2000-01-01 00:00:00'"]] as const) {
+      const other = await noEmail.api.createUser({ headers: new Headers({ cookie: adminCookie }), body: { email, name: "Other", role: "staff" } });
+      await database.prepare(`INSERT INTO invitations(id,user_id,expires_at) VALUES (?,?,datetime('now','+7 days'))`).bind(`inv-${email}`, other.user.id).run();
+      await database.prepare(`UPDATE invitations SET ${setup} WHERE id=?`).bind(`inv-${email}`).run();
+      assert.equal((await post("sign-in/email", { email, password: DEFAULT_PASSWORD })).status, 401, email);
+    }
+    assert.equal((await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).status, 200);
     for (let attempt = 0; attempt < 10; attempt++) await post("sign-in/email", { email: "absent@example.test", password: "wrong" });
     assert.equal((await post("sign-in/email", { email: "absent@example.test", password: "wrong" })).status, 429);
   } finally { await proxy.dispose(); }

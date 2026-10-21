@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# apps/portal/.env may be committed, but only dotenvx-encrypted (keep .env.keys out).
+!apps/portal/.env
 .env.keys
 .env.keys.*
 .dev.vars

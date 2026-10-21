@@ -41,6 +41,10 @@ pnpm --filter @fxp/design-system preview
 
 Only active admin users can query or mutate users. The API rechecks role/status on every request; role and hub-access changes delete sessions; the last active admin cannot be demoted or disabled.  Roles are limited to `admin` and `staff`; hub lists are validated on the server (known hubs only, at least one for staff).
 
+## Invited accounts and the default password
+
+Inviting a user creates the account with the shared default password (`src/server/default-password.ts`) and `must_change_password=1`; no email is sent. The invited user can sign in with it, but every signed-in page redirects to `/change-password` (same layout as sign-in; new password and confirmation only, since signing in already proved the default) and the admin APIs stay closed until they choose their own password. Later changes still ask for the current password. The default password then stops working; pending invitations still expire after 7 days or when revoked. Share the sign-in email and default password with the person yourself, and consider changing the default if it leaks.
+
 ## Email
 
 No email transport is configured. Password reset and invitation delivery return 503 until a server-only delivery callback is supplied to `createAccountAuth`. They do not expose tokens or pretend an email was sent. Login/logout and existing accounts continue to work. Tests inject an in-memory delivery callback.

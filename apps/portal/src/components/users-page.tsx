@@ -67,8 +67,8 @@ export function UsersPage() {
           ]} />}
           loading={loading} error={error} onRetry={reload} emptyMessage="No users match your search or filters." />
       </Card>
-      {inviting && <Modal open size="lg" icon="user-plus" title="Invite user" description="Create an account and email an activation link." onClose={() => setInviting(false)}>
-        <InviteForm onInvited={name => finish(`Invitation created for ${name}. Send the secure acceptance link through the configured mail adapter.`)} onCancel={() => setInviting(false)} />
+      {inviting && <Modal open size="lg" icon="user-plus" title="Invite user" description="Create an account with the default password. They must change it at first sign-in." onClose={() => setInviting(false)}>
+        <InviteForm onInvited={name => finish(`Account created for ${name}. They sign in with the default password and must change it at first sign-in.`)} onCancel={() => setInviting(false)} />
       </Modal>}
       {editing && <Modal open size="lg" icon="edit" title="Edit user" description="Update name, email, role and hub access." onClose={() => setEditing(null)}>
         <EditUserForm user={editing} onSaved={name => finish(`Changes saved for ${name}.`)} onCancel={() => setEditing(null)} />

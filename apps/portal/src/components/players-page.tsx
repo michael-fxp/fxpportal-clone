@@ -72,9 +72,8 @@ export function PlayersPage() {
     <div className="admin-grid">
       <div className="page-title"><p className="muted">Player records, partner visibility and status</p><h1>Player Portal Management</h1></div>
       <Card className="users-table-card">
-        <Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as PlayerTab); setPage(1); }} label="Player lists" id="players-tabs" />
-        <RecordDataTable label="Players" columns={columns} rows={data.rows} rowKey={row => row.id}
-          search={search} onSearchChange={setSearch} searchPlaceholder="Search player name"
+        <RecordDataTable label="Players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as PlayerTab); setPage(1); }} label="Player lists" id="players-tabs" />} columns={columns} rows={data.rows} rowKey={row => row.id}
+          search={search} onSearchChange={setSearch} searchPlaceholder="Search players"
           onFilterClick={() => setFiltersOpen(true)} activeFilters={countAdvanced(advanced)}
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["player", "players"]}

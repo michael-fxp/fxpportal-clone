@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const current = await session();
   if (!current?.user || current.user.status === "disabled") redirect("/login");
+  if (current.user.mustChangePassword) redirect("/change-password");
   const { user } = current, collapsed = (await cookies()).get("fxp_sidebar")?.value === "1";
   return <PortalShell user={{ name: user.name, role: roleLabels[user.role as Role] ?? user.role }} groups={buildNav(user)} defaultCollapsed={collapsed}>{children}</PortalShell>;
 }

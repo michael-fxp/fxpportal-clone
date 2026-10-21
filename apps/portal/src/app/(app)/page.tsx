@@ -18,7 +18,7 @@ export default async function Dashboard() {
   const zone = typeof env.BUSINESS_TIME_ZONE === "string" ? env.BUSINESS_TIME_ZONE : "Asia/Manila", now = new Date();
   return (
     <>
-      <DashboardHeader eyebrow="Operations hub" title={`${greeting(hourIn(now, zone))}, ${firstName(user.name)}.`} subtitle="Here’s what needs attention today." aside={formatLongDate(now, zone)} />
+      <DashboardHeader title={`${greeting(hourIn(now, zone))}, ${firstName(user.name)}.`} subtitle="Here’s what needs attention today." aside={formatLongDate(now, zone)} />
       <StatGrid>{stats.map(stat => counts && stat.title === "Players"
         ? <StatCard key={stat.title} title="Players" icon="players" value={counts.active + counts.completed + counts.paused + counts.onboarding}
             rows={[{ value: counts.active, label: "Active", tone: "green" }, { value: counts.paused, label: "Paused", tone: "amber" }, { value: counts.completed, label: "Completed", tone: "blue" }, { value: counts.onboarding, label: "Onboarding", tone: "gray" }]} />

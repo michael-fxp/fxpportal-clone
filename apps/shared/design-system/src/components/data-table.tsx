@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Button, IconButton } from "./button";
 import { Icon } from "./icons";
+import { cx } from "./utils";
 import { SearchField } from "./search-field";
 
 export type TableSort = { key: string; direction: "asc" | "desc" };
@@ -12,7 +13,9 @@ export type DataTableProps<T> = {
   search?: string; onSearchChange?: (value: string) => void; searchPlaceholder?: string;
   onAdd?: () => void; addLabel?: string; filters?: ReactNode;
   /** Make the filter button call this (for example to open a modal) instead of toggling `filters`. `activeFilters` shows a count on it. */
-  onFilterClick?: () => void; activeFilters?: number;
+  onFilterClick?: () => void; activeFilters?: number; filterLabel?: string;
+  /** Content at the left of the toolbar, before the tool buttons (for example `Tabs`). */
+  toolbarStart?: ReactNode;
   /** With `pageSize`, the footer reads "Showing 1–20 of 113 players". Add `onPageSizeChange` for a rows-per-page dropdown. */
   pageSize?: number; pageSizeOptions?: readonly number[]; onPageSizeChange?: (size: number) => void; recordNoun?: [string, string];
   sort?: TableSort; onSortChange?: (value: TableSort) => void;
@@ -43,7 +46,7 @@ const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", 
 function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
-export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, pageSize, pageSizeOptions = [20, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total, onPageChange, selectable = false, selectedKeys, onSelectionChange, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
+export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [20, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total, onPageChange, selectable = false, selectedKeys, onSelectionChange, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
   const id = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
@@ -59,9 +62,12 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
   return (
     <section className="ds-data-table" id={id} aria-label={label} aria-busy={loading}>
       <div className="ds-table-toolbar">
+        {toolbarStart && <div className="ds-table-start">{toolbarStart}</div>}
         <div className="ds-table-tools">
           {onAdd && <IconButton className="ds-table-tool" aria-label={addLabel} onClick={onAdd}><Glyph type="add" /></IconButton>}
-          {(filters || onFilterClick) && <IconButton className="ds-table-tool ds-table-filter" aria-label={onFilterClick ? (activeFilters ? `Advanced filters (${activeFilters} active)` : "Advanced filters") : "Toggle filters"} aria-expanded={onFilterClick ? undefined : filtersOpen} aria-controls={onFilterClick ? undefined : `${id}-filters`} onClick={onFilterClick ?? (() => setFiltersOpen(!filtersOpen))}><Glyph type="filter" />{activeFilters > 0 && <span className="ds-table-filter__count" aria-hidden="true">{activeFilters}</span>}</IconButton>}
+          {onFilterClick
+            ? <button type="button" className="ds-table-filter-btn" aria-label={activeFilters ? `${filterLabel} (${activeFilters} active)` : filterLabel} onClick={onFilterClick}><Glyph type="filter" /><span>{filterLabel}</span>{activeFilters > 0 && <span className="ds-table-filter__count" aria-hidden="true">{activeFilters}</span>}</button>
+            : filters && <IconButton className="ds-table-tool" aria-label="Toggle filters" aria-expanded={filtersOpen} aria-controls={`${id}-filters`} onClick={() => setFiltersOpen(!filtersOpen)}><Glyph type="filter" /></IconButton>}
           {onSortChange && sortable && <IconButton className="ds-table-tool" aria-label={`Sort ${columns.find(c => c.key === sort?.key)?.header ?? sortable.header} ${sort?.direction === "asc" ? "descending" : "ascending"}`} onClick={() => changeSort(sort?.key ?? sortable.key)}><Glyph type="sort" /></IconButton>}
           {selectedCount > 0 && <span className="ds-table-selected" role="status">{selectedCount} selected</span>}
         </div>
@@ -91,24 +97,25 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
         <button type="button" aria-label="Previous page" disabled={loading || page <= 1} onClick={() => onPageChange(page - 1)}><Glyph type="left" /></button>
         <button type="button" aria-label="Next page" disabled={loading || page >= pages} onClick={() => onPageChange(page + 1)}><Glyph type="right" /></button>
       </nav>}
-      {total !== undefined && (
-        <div className="ds-table-footer">
-          <p className="ds-table-count" role="status">
-            {pageSize && total > 0 && rows.length > 0
-              ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + rows.length} of ${total} ${total === 1 ? recordNoun[0] : recordNoun[1]}`
-              : `${total} ${total === 1 ? recordNoun[0] : recordNoun[1]}`}
-            {onPageChange ? ` · Page ${page} of ${pages}` : ""}
-          </p>
-          {pageSize && onPageSizeChange && (
-            <label className="ds-table-size">
-              <span>Rows per page</span>
-              <select value={pageSize} disabled={loading} onChange={event => onPageSizeChange(Number(event.target.value))}>
-                {pageSizeOptions.map(size => <option key={size} value={size}>{size}</option>)}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
+      {total !== undefined && (() => {
+        const noun = total === 1 ? recordNoun[0] : recordNoun[1];
+        const split = !!(pageSize && onPageChange);
+        const shown = pageSize && total > 0 && rows.length > 0 ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + rows.length} of ${total} ${noun}` : `${total} ${noun}`;
+        return (
+          <div className={cx("ds-table-footer", split && "is-split")}>
+            <p className="ds-table-count" role="status">{shown}{onPageChange && !split ? ` · Page ${page} of ${pages}` : ""}</p>
+            {split && <p className="ds-table-page" aria-live="polite">Page {page} of {pages}</p>}
+            {pageSize && onPageSizeChange && (
+              <label className="ds-table-size">
+                <span>Rows per page</span>
+                <select value={pageSize} disabled={loading} onChange={event => onPageSizeChange(Number(event.target.value))}>
+                  {pageSizeOptions.map(size => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+        );
+      })()}
     </section>
   );
 }
