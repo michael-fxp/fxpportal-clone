@@ -6,7 +6,7 @@ import type { HubKey, Role } from "@/lib/hubs";
 import { RoleHubFields } from "./role-hub-fields";
 
 export type UserRow = { id: string; name: string; email: string; role: Role; status: string; createdAt: string; hubs: HubKey[] };
-export type UserAction = "disable" | "revoke";
+export type UserAction = "disable" | "revoke" | "reset-password";
 
 async function request(url: string, init: RequestInit) {
   const res = await fetch(url, { ...init, headers: { "content-type": "application/json" } });
@@ -50,6 +50,7 @@ export function EditUserForm({ user, onSaved, onCancel }: { user: UserRow; onSav
 
 /** What each row action asks and calls. Invited accounts revoke the invitation; others revoke sessions. */
 export function actionCopy(user: UserRow, action: UserAction) {
+  if (action === "reset-password") return { title: "Reset to default password", body: `Reset the password for ${user.name} (${user.email})? They will be signed out everywhere and must choose a new password at next sign-in. Account status and access stay unchanged; disabled accounts and expired invitations remain blocked.`, confirm: "Reset password" };
   if (action === "disable") return { title: "Disable account", body: `${user.name} will be signed out and unable to sign in until the account is re-enabled.`, confirm: "Disable account" };
   if (user.status === "invited") return { title: "Revoke invitation", body: `The pending invitation for ${user.name} will be cancelled and the account disabled.`, confirm: "Revoke invitation" };
   return { title: "Revoke sessions", body: `${user.name} will be signed out everywhere and must sign in again.`, confirm: "Revoke sessions" };
@@ -60,17 +61,20 @@ export function ConfirmUserAction({ user, action, onDone, onCancel }: { user: Us
   const copy = actionCopy(user, action);
   async function run() {
     setBusy(true); setError("");
-    const failure = action === "disable" ? await request(`/api/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ status: "disabled" }) })
-      : user.status === "invited" ? await request(`/api/users/${user.id}/invitation`, { method: "POST", body: JSON.stringify({ action: "revoke" }) })
-      : await request(`/api/users/${user.id}/sessions`, { method: "DELETE" });
-    setBusy(false);
-    if (failure) setError(failure); else onDone(`${copy.title} done for ${user.name}.`);
+    try {
+      const failure = action === "reset-password" ? await request(`/api/users/${user.id}/reset-password`, { method: "POST" })
+        : action === "disable" ? await request(`/api/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ status: "disabled" }) })
+        : user.status === "invited" ? await request(`/api/users/${user.id}/invitation`, { method: "POST", body: JSON.stringify({ action: "revoke" }) })
+        : await request(`/api/users/${user.id}/sessions`, { method: "DELETE" });
+      if (failure) setError(failure); else onDone(`${copy.title} done for ${user.name}.`);
+    } catch { setError("Unable to connect. Please try again."); }
+    finally { setBusy(false); }
   }
   return (
     <div className="fxp-stack">
       {error && <Alert tone="error">{error}</Alert>}
       <ModalFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
         <Button type="button" variant="danger" disabled={busy} onClick={() => void run()}>{busy ? "Working…" : copy.confirm}</Button>
       </ModalFooter>
     </div>

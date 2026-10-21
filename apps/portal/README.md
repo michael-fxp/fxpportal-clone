@@ -68,3 +68,7 @@ Migration `0002_account_auth.sql` preserves identity IDs and foreign keys, clear
 ### Settings password changes
 
 `/settings` is available to signed-in users after their required first password change. The shared-component card accepts only New password and Confirm password. Its session-protected, same-origin endpoint validates matching passwords (8–256 characters, excluding the default password), hashes the new password, revokes other sessions, and retains the current session. Successful saves clear both fields.
+
+### Admin password reset
+
+Manage Users → row actions → **Reset to default password** opens a confirmation with the user’s name and email. Cancel sends no reset request. Confirming resets the stored password hash, requires a change at next sign-in, revokes all sessions and outstanding reset tokens, and records an audit event. The endpoint requires an active admin who has completed their own password change and a same-origin request. Roles, hub access, status, and invitation expiry stay unchanged.

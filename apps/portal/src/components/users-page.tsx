@@ -62,6 +62,7 @@ export function UsersPage() {
           page={page} pages={Math.max(1, Math.ceil(data.total / 25))} total={data.total} onPageChange={setPage}
           selectable rowActions={row => <ActionMenu label={`Actions for ${row.name}`} items={[
             { label: "Edit", onSelect: () => setEditing(row) },
+            { label: "Reset to default password", onSelect: () => setConfirming({ row, action: "reset-password" }) },
             { label: actionCopy(row, "revoke").title, onSelect: () => setConfirming({ row, action: "revoke" }) },
             { label: "Disable", tone: "danger", disabled: row.status === "disabled", onSelect: () => setConfirming({ row, action: "disable" }) },
           ]} />}

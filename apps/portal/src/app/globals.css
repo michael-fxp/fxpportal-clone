@@ -25,4 +25,4 @@
 @media(max-width:640px){.pf-grid{grid-template-columns:1fr}}
 .players-window{min-width:110px}
 
-.settings-password-card.form-card{width:100%;max-width:560px;box-sizing:border-box}.settings-password-card h2{margin-top:0}
+.settings-password-card.form-card{width:100%;grid-column:1 / -1;box-sizing:border-box}.settings-password-card h2{margin-top:0}

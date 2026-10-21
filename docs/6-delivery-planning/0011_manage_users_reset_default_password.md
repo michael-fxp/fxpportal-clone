@@ -1,5 +1,7 @@
 # Goal: Reset user password to default
 
+**Status:** Implemented locally. TypeScript, lint, and 33 tests pass; unauthenticated API requests return 401. Visual confirmation check blocked by browser preview timeouts.
+
 Add an admin-only **Reset to default password** action in Manage Users using shared design-system components.
 
 - Require confirmation showing the target user's name/email; provide **Cancel** and **Reset password** buttons.
