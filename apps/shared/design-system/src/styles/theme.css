@@ -59,3 +59,13 @@
 [data-theme=dark] .auth-signin{background:var(--surface)}
 [data-theme=dark] .auth-card.form-card{background:transparent;border:0;box-shadow:none}
 [data-theme=dark] .auth-feature.form-card{background:rgba(0,0,0,.65);border-color:#78621c80}
+
+/* Table controls share the same surface and text tokens as their rows. */
+[data-theme=dark] .ds-record-table th[aria-sort]{color:var(--text-secondary)}
+[data-theme=dark] .ds-table-filter-btn{background:var(--surface);color:var(--ink);border-color:var(--line)}
+[data-theme=dark] .ds-table-filter-btn:hover{background:var(--surface-subtle)}
+[data-theme=dark] .tabs{background:var(--surface-subtle);border-color:var(--line)}
+[data-theme=dark] .tab{color:var(--muted)}
+[data-theme=dark] .tab[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:none}
+[data-theme=dark] .ds-table-toolbar .tabs{background:transparent;border:0}
+[data-theme=dark] .ds-table-selected{color:var(--muted)}
