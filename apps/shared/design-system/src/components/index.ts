@@ -27,3 +27,5 @@ export * from "./search-field";
 export * from "./modal";
 export * from "./controls";
 export * from "./tooltip";
+export * from "./theme";
+export * from "./theme-preference";

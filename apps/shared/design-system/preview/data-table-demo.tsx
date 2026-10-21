@@ -22,7 +22,7 @@ export function DataTableDemo() {
   const filtered = rows.filter(row => Object.values(row).some(value => value.toLowerCase().includes(search.toLowerCase())) && (!status || status === row.status));
   filtered.sort((a, b) => String(a[sort.key as keyof Order]).localeCompare(String(b[sort.key as keyof Order])) * (sort.direction === "asc" ? 1 : -1));
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  return <div style={{ background: "white", padding: 24, borderRadius: 20 }}><h3 style={{ margin: "0 0 24px" }}>Order List</h3><RecordDataTable label="Orders" columns={columns} rows={filtered.slice((page - 1) * pageSize, page * pageSize)} rowKey={row => row.id} selectable
+  return <div style={{ background: "var(--surface)", padding: 24, borderRadius: 20 }}><h3 style={{ margin: "0 0 24px" }}>Order List</h3><RecordDataTable label="Orders" columns={columns} rows={filtered.slice((page - 1) * pageSize, page * pageSize)} rowKey={row => row.id} selectable
     search={search} onSearchChange={value => { setSearch(value); setPage(1); }}
     onAdd={() => { setRows(previous => [{ ...initialRows[0], id: `CM${9901 + previous.length}`, name: "New demo user", status: "Pending" }, ...previous]); setPage(1); }} addLabel="Add demo order"
     filters={<label>Status <select value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option>{statuses.map(value => <option key={value}>{value}</option>)}</select></label>}

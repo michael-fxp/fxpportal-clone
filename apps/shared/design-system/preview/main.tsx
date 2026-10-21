@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import "../src/styles/index.css";
 import "./page.css";
 import {
-  Button, ButtonGroup, ChecklistRow, Checkbox, CompoundField, ContextCard, Dropdown, Field, FormField, GuideDialog, Logo, PhoneField, RepeatRow,
+  ThemeProvider, ThemeSelector, themePreference, THEME_COOKIE, Button, ButtonGroup, ChecklistRow, Checkbox, CompoundField, ContextCard, Dropdown, Field, FormField, GuideDialog, Logo, PhoneField, RepeatRow,
   ReviewCard, SelectionDropdown, StepHeading, TextareaField, UploadDropzone, WizardActions, WizardProgress, DraftStatus,
 } from "@fxp/design-system";
 import { FXP_POSITION_OPTIONS } from "./onboarding-fixtures";
@@ -131,6 +131,7 @@ function App() {
         <section className="ds-section"><h2 className="section-title">App shell: sidebar and dashboard</h2><ShellDemo /></section>
         <section id="panel-design">
           <div className="intro ds-header">
+            <div style={{ maxWidth: 200 }}><ThemeSelector /></div>
             <div><div className="eyebrow">Component library</div><h1>Design system</h1></div>
             <p>Light surfaces, slate text and warm gold accents. The onboarding wizard uses these same tokens and components.</p>
           </div>
@@ -258,4 +259,4 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><ThemeProvider initialPreference={themePreference(document.cookie.split("; ").find(value => value.startsWith(THEME_COOKIE + "="))?.split("=")[1])}><App /></ThemeProvider></StrictMode>);
