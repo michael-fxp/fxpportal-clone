@@ -1,0 +1,79 @@
+import type { ReactNode } from "react";
+import { Icon } from "./icons";
+import type { IconName } from "./icons";
+import { cx } from "./utils";
+
+export type Tone = "red" | "green" | "amber" | "blue" | "gray";
+
+/** Page heading for a dashboard: eyebrow, greeting, supporting line, and an aside such as the date. */
+export function DashboardHeader({ eyebrow, title, subtitle, aside }: { eyebrow?: string; title: string; subtitle?: string; aside?: ReactNode }) {
+  return (
+    <header className="dash-header">
+      <div>
+        {eyebrow && <p className="dash-eyebrow">{eyebrow}</p>}
+        <h1>{title}</h1>
+        {subtitle && <p className="dash-subtitle">{subtitle}</p>}
+      </div>
+      {aside && <div className="dash-aside">{aside}</div>}
+    </header>
+  );
+}
+
+export function StatGrid({ children }: { children: ReactNode }) { return <div className="dash-stats">{children}</div>; }
+export function DashboardColumns({ children }: { children: ReactNode }) { return <div className="dash-columns">{children}</div>; }
+
+/** Headline number with a coloured breakdown list. */
+export function StatCard({ title, value, icon, rows = [] }: { title: string; value: number | string; icon?: IconName; rows?: readonly { value: number | string; label: string; tone?: Tone }[] }) {
+  return (
+    <article className="dash-stat" aria-label={`${title}: ${value}`}>
+      <header><h2>{title}</h2>{icon && <span className="dash-stat__icon"><Icon name={icon} size={18} /></span>}</header>
+      <p className="dash-stat__value">{value}</p>
+      {rows.length > 0 && <ul>{rows.map(row => <li key={row.label}><span className="dash-dot" data-tone={row.tone ?? "gray"} aria-hidden="true" /><b>{row.value}</b> {row.label}</li>)}</ul>}
+    </article>
+  );
+}
+
+/** Titled card with an optional control at the right of the title. */
+export function Panel({ title, action, className, children }: { title: string; action?: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <section className={cx("dash-panel", className)}>
+      <header><h2>{title}</h2>{action && <div>{action}</div>}</header>
+      {children}
+    </section>
+  );
+}
+
+/** Labelled horizontal bars. Bar length is `value` relative to `max` (default: the largest value). */
+export function BarList({ items, max, label }: { items: readonly { label: string; value: number; tone?: "dark" | "gold" }[]; max?: number; label: string }) {
+  const top = max ?? Math.max(1, ...items.map(item => item.value));
+  return (
+    <ul className="dash-bars" aria-label={label}>
+      {items.map(item => (
+        <li key={item.label}>
+          <span>{item.label}</span>
+          <span className="dash-bar" aria-hidden="true"><span data-tone={item.tone ?? "dark"} style={{ width: `${Math.min(100, (item.value / top) * 100)}%` }} /></span>
+          <b>{item.value}</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Large number, caption and a change indicator. */
+export function Metric({ value, label, change }: { value: number | string; label: string; change?: { value: string; direction: "up" | "down" } }) {
+  return (
+    <div className="dash-metric">
+      <strong>{value}</strong>
+      <span>{label}</span>
+      {change && <em data-direction={change.direction}><span aria-hidden="true">{change.direction === "up" ? "▲" : "▼"}</span> {change.value}<span className="sr-only"> {change.direction === "up" ? "increase" : "decrease"}</span></em>}
+    </div>
+  );
+}
+
+export function PriorityDot({ tone, label }: { tone: Tone; label: string }) { return <span className="dash-dot dash-dot--lg" data-tone={tone} role="img" aria-label={`${label} priority`} />; }
+
+/** Small coloured status label for tables. */
+export function StatusChip({ tone = "gray", children }: { tone?: Tone; children: ReactNode }) { return <span className="dash-chip" data-tone={tone}>{children}</span>; }
+
+/** Two or more `Metric`s side by side with a divider. */
+export function MetricGroup({ children }: { children: ReactNode }) { return <div className="dash-metrics">{children}</div>; }

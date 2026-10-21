@@ -5,3 +5,13 @@ export type NormalizedOption = { value: string; label: string; disabled?: boolea
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 export const normalizeOptions = (options: readonly Option[]): NormalizedOption[] =>
   options.map(option => (typeof option === "string" ? { value: option, label: option } : { ...option, value: String(option.value) }));
+
+/** True when `pathname` is `href` or a child of it. "/" only matches itself. */
+export function isActivePath(pathname: string, href: string) {
+  const clean = (value: string) => (value.length > 1 ? value.replace(/\/+$/, "") : value);
+  const path = clean(pathname.split(/[?#]/)[0]), target = clean(href.split(/[?#]/)[0]);
+  return target === "/" ? path === "/" : path === target || path.startsWith(target + "/");
+}
+
+/** Up to two initials for an avatar. */
+export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join("").toUpperCase() || "?";

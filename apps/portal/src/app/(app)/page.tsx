@@ -1,0 +1,43 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { BarList, Button, DashboardColumns, DashboardHeader, DataTable, Metric, MetricGroup, Panel, PriorityDot, StatCard, StatGrid, StatusChip } from "@fxp/design-system";
+import { activity, needsAttention, pathway, stats } from "@/lib/dashboard-sample";
+import { firstName, formatLongDate, greeting, hourIn } from "@/lib/dashboard";
+import { session } from "@/server/auth";
+
+/** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. */
+export default async function Dashboard() {
+  const current = await session(), user = current!.user;
+  const env = (await getCloudflareContext({ async: true })).env as unknown as Record<string, unknown>;
+  const zone = typeof env.BUSINESS_TIME_ZONE === "string" ? env.BUSINESS_TIME_ZONE : "Asia/Manila", now = new Date();
+  return (
+    <>
+      <DashboardHeader eyebrow="Operations hub" title={`${greeting(hourIn(now, zone))}, ${firstName(user.name)}.`} subtitle="Here’s what needs attention today." aside={formatLongDate(now, zone)} />
+      <StatGrid>{stats.map(stat => <StatCard key={stat.title} {...stat} />)}</StatGrid>
+      <DashboardColumns>
+        <Panel title="Player Pathway Overview"><BarList label="Players at each pathway stage" items={pathway} /></Panel>
+        <Panel title="Operations Activity" action={<span className="muted">{activity.range}</span>}>
+          <MetricGroup>
+            <Metric value={activity.opportunitiesPosted.value} label="Opportunities Posted" change={activity.opportunitiesPosted.change} />
+            <Metric value={activity.playerRequests.value} label="Player Requests" change={activity.playerRequests.change} />
+          </MetricGroup>
+        </Panel>
+      </DashboardColumns>
+      <Panel title="Needs Attention" action={<Button variant="text" size="small" disabled>View all →</Button>}>
+        <DataTable>
+          <thead><tr><th scope="col">Priority</th><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+          <tbody>
+            {needsAttention.map(row => (
+              <tr key={row.id}>
+                <td><PriorityDot tone={row.priority.tone} label={row.priority.label} /></td>
+                <td>{row.item}</td><td>{row.type}</td>
+                <td><StatusChip tone={row.status.tone}>{row.status.label}</StatusChip></td>
+                <td><Button variant="outline" size="small" disabled title="Sample data">{row.action}</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
+        <p className="muted dash-note">Sample data: figures are placeholders until the data sources are connected.</p>
+      </Panel>
+    </>
+  );
+}

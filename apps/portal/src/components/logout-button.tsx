@@ -1,1 +1,0 @@
-"use client";import {Button} from "@fxp/design-system";export function LogoutButton(){return <Button variant="secondary" onClick={async()=>{await fetch("/api/auth/sign-out",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});location.assign("/login")}}>Sign out</Button>}

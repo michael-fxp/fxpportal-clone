@@ -1,9 +1,8 @@
 "use client";
 import { useState } from "react";
-import { Alert, Button, FormField, Input, IconButton } from "@fxp/design-system";
+import { Alert, AuthForm, Button, FormField, Input, PasswordField } from "@fxp/design-system";
 
 export function LoginForm() {
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -29,20 +28,13 @@ export function LoginForm() {
     }
   }
   return (
-    <form className="hub-login-form" aria-labelledby="login-title" onSubmit={submit}>
+    <AuthForm aria-labelledby="auth-title" onSubmit={submit}>
       <FormField label="Email address">
         <Input name="email" type="email" required autoComplete="username" disabled={loading} />
       </FormField>
-      <div className="hub-password-field">
-        <FormField label="Password">
-          <Input name="password" type={showPassword ? "text" : "password"} required autoComplete="current-password" disabled={loading} />
-        </FormField>
-        <IconButton className="hub-password-toggle" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />{showPassword && <path d="m3 3 18 18" />}</svg>
-        </IconButton>
-      </div>
+      <PasswordField name="password" required disabled={loading} />
       {error && <Alert tone="error">{error}</Alert>}
       <Button disabled={loading}>{loading ? "Signing in…" : "Sign in"}</Button>
-    </form>
+    </AuthForm>
   );
 }

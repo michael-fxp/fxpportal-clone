@@ -1,4 +1,5 @@
 import { DataTableDemo } from "./data-table-demo";
+import { ShellDemo } from "./shell-demo";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/styles/index.css";
@@ -121,6 +122,7 @@ function App() {
       <header className="header"><div className="brand"><Logo /><div className="brand-name">FUTXPERFORM<small>Design system</small></div></div></header>
       <main>
         <section className="ds-section"><h2 className="section-title">Data table</h2><DataTableDemo /></section>
+        <section className="ds-section"><h2 className="section-title">App shell: sidebar and dashboard</h2><ShellDemo /></section>
         <section id="panel-design">
           <div className="intro ds-header">
             <div><div className="eyebrow">Component library</div><h1>Design system</h1></div>

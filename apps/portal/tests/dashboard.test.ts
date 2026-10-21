@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { initials, isActivePath } from "@fxp/design-system";
+import { firstName, formatLongDate, greeting, hourIn } from "../src/lib/dashboard";
+import { buildNav } from "../src/lib/nav";
+
+test("greeting follows the hour of day", () => {
+  assert.equal(greeting(0), "Good morning"); assert.equal(greeting(11), "Good morning");
+  assert.equal(greeting(12), "Good afternoon"); assert.equal(greeting(17), "Good afternoon");
+  assert.equal(greeting(18), "Good evening"); assert.equal(greeting(23), "Good evening");
+});
+test("hour and date use the business time zone, not the server's", () => {
+  const instant = new Date("2026-10-20T20:30:00Z"); // 04:30 on 21 Oct in Manila
+  assert.equal(hourIn(instant, "Asia/Manila"), 4);
+  assert.equal(hourIn(instant, "UTC"), 20);
+  assert.equal(formatLongDate(instant, "Asia/Manila"), "Wed, Oct 21, 2026");
+  assert.equal(formatLongDate(instant, "UTC"), "Tue, Oct 20, 2026");
+});
+test("first name and initials", () => {
+  assert.equal(firstName("Mylene Hernandez"), "Mylene"); assert.equal(firstName("  Cher "), "Cher");
+  assert.equal(initials("Christian Pecson"), "CP"); assert.equal(initials("cher"), "C"); assert.equal(initials(""), "?");
+});
+test("active nav matching: root only matches itself, others match children", () => {
+  assert.equal(isActivePath("/", "/"), true); assert.equal(isActivePath("/users", "/"), false);
+  assert.equal(isActivePath("/users", "/users"), true); assert.equal(isActivePath("/users/abc", "/users"), true);
+  assert.equal(isActivePath("/users/", "/users"), true); assert.equal(isActivePath("/usersx", "/users"), false);
+  assert.equal(isActivePath("/users?x=1", "/users"), true);
+});
+test("navigation depends on role and hubs", () => {
+  const labels = (groups: ReturnType<typeof buildNav>) => groups.flatMap(g => g.items.map(i => i.label));
+  const admin = labels(buildNav({ role: "admin", hubs: [] }));
+  assert.ok(admin.includes("Users") && admin.includes("Players") && admin.includes("Dashboard"));
+  const staff = labels(buildNav({ role: "staff", hubs: ["closers"] }));
+  assert.ok(!staff.includes("Users")); assert.ok(staff.includes("Requests")); assert.ok(!staff.includes("Players") && !staff.includes("Partners"));
+  assert.ok(staff.includes("Dashboard") && staff.includes("Workspaces") && staff.includes("Messages"));
+  assert.ok(!buildNav({ role: "staff", hubs: [] }).some(group => group.title === "Administration"));
+});

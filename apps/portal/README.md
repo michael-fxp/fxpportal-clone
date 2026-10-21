@@ -1,6 +1,6 @@
 # FUTXPERFORM Portal
 
-One portal for every role. There are two roles, **Admin** and **Staff**. After sign-in, the workspace chooser at `/` shows only the hubs the user can open; user management at `/users` is for admins.
+One portal for every role. There are two roles, **Admin** and **Staff**. After sign-in, `/` is the dashboard inside a sidebar shell (the figures are sample data in `src/lib/dashboard-sample.ts`). The workspace chooser at `/workspaces` shows only the hubs the user can open; user management at `/users` is for admins. Sidebar items come from `src/lib/nav.ts` and are filtered by role and hub access; the Players, Assets, Requests, Partners, Messages and Settings items are placeholders until those pages exist.
 
 Hub access is stored per user in `user_hub_access`, with the hub list defined in `src/lib/hubs.ts` (keep it in step with `migrations/0003_roles_hub_access.sql`). Admins always have every hub; new staff default to every hub. The session returns `user.hubs` so each hub app can enforce access; the portal does not gate hub routes yet.
 

@@ -16,3 +16,9 @@ export type { Option } from "./utils";
 
 export * from "./data-table";
 export * from "./action-menu";
+export * from "./auth";
+export * from "./password-field";
+export * from "./icons";
+export * from "./app-shell";
+export * from "./dashboard";
+export { isActivePath, initials } from "./utils";
