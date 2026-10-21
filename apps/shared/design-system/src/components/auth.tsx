@@ -42,12 +42,12 @@ export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title,
   );
 }
 
-/** The sign-in card. Give the form `aria-labelledby="auth-title"` so it is named by the heading. */
-export function AuthCard({ eyebrow, title, description, children }: { eyebrow: string; title: string; description?: string; children: ReactNode }) {
+/** The sign-in card. The logo and eyebrow are optional. Give the form `aria-labelledby="auth-title"` so it is named by the heading. */
+export function AuthCard({ eyebrow, title, description, logo = false, children }: { eyebrow?: string; title: string; description?: string; logo?: boolean; children: ReactNode }) {
   return (
     <Card className="auth-card">
-      <Logo width={52} alt="" />
-      <p className="auth-eyebrow">{eyebrow}</p>
+      {logo && <Logo width={52} alt="" />}
+      {eyebrow && <p className="auth-eyebrow">{eyebrow}</p>}
       <h2 id="auth-title">{title}</h2>
       {description && <p className="auth-card-description">{description}</p>}
       {children}

@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Button, IconButton } from "./button";
+import { Icon } from "./icons";
 
 export type TableSort = { key: string; direction: "asc" | "desc" };
 export type DataTableColumn<T> = { key: string; header: string; render: (row: T) => ReactNode; sortable?: boolean; className?: string };
@@ -33,10 +34,8 @@ export function tablePageNumbers(page: number, pages: number): (number | "gap")[
   return result;
 }
 
-function Glyph({ type }: { type: "add" | "filter" | "sort" | "search" | "left" | "right" }) {
-  const paths = { add: "M12 5v14M5 12h14", filter: "M4 7h16M7 12h10M10 17h4", sort: "M8 4v16m-4-4 4 4 4-4M16 20V4m-4 4 4-4 4 4", search: "m20 20-5-5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0", left: "m14 6-6 6 6 6", right: "m10 6 6 6-6 6" };
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[type]} /></svg>;
-}
+const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", left: "left", right: "right" } as const;
+function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
 export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, sort, onSortChange, page = 1, pages = 1, total, onPageChange, selectable = false, selectedKeys, onSelectionChange, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {

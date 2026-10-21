@@ -1,4 +1,4 @@
-import type { SidebarGroupData, SidebarItemData } from "@fxp/design-system";
+import type { Crumb, SidebarGroupData, SidebarItemData } from "@fxp/design-system";
 import type { HubKey } from "./hubs";
 
 type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean };
@@ -35,4 +35,24 @@ export function buildNav(user: { role: string; hubs: readonly string[] }): Sideb
       items: items.filter(item => admin || (!item.adminOnly && (!item.hub || user.hubs.includes(item.hub)))).map(item => ({ label: item.label, icon: item.icon, href: item.href, badge: item.badge, disabled: item.disabled, hint: item.hint })),
     }))
     .filter(group => group.items.length);
+}
+
+/** Breadcrumb trail for a path. The last crumb is the current page. */
+export function breadcrumbsFor(pathname: string): Crumb[] {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const home: Crumb = { label: "Dashboard", href: "/" };
+  if (path === "/") return [{ label: "Dashboard" }];
+  if (path === "/workspaces") return [home, { label: "Workspaces" }];
+  if (path === "/users") return [home, { label: "Users" }];
+  if (path === "/users/new") return [home, { label: "Users", href: "/users" }, { label: "Invite user" }];
+  if (path.startsWith("/users/")) return [home, { label: "Users", href: "/users" }, { label: "Account" }];
+  return [home];
+}
+
+/** First enabled nav destination whose label contains `query` (case-insensitive), for the navbar's "go to page" search. */
+export function findDestination(groups: readonly SidebarGroupData[], query: string): SidebarItemData | undefined {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return undefined;
+  const items = groups.flatMap(group => group.items).filter(item => item.href && !item.disabled);
+  return items.find(item => item.label.toLowerCase() === needle) ?? items.find(item => item.label.toLowerCase().startsWith(needle)) ?? items.find(item => item.label.toLowerCase().includes(needle));
 }

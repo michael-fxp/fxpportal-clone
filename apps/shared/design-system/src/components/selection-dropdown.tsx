@@ -2,6 +2,7 @@
 import type { KeyboardEvent } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Checkbox } from "./checkbox";
+import { Icon } from "./icons";
 import { Chevron, cx, normalizeOptions, useFloatingMenu, useOutside } from "./internal";
 import type { Option } from "./internal";
 
@@ -84,7 +85,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
               <span>{labelOf(item)}</span>
               <button type="button" className="fxp-selection__remove" disabled={disabled} aria-label={"Remove " + labelOf(item)}
                 onClick={() => { commit(selected.filter(other => other !== item)); trigger.current?.focus(); }}>
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true" focusable="false"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
+                <Icon name="close" size={12} weight="bold" />
               </button>
             </span>
           ))}

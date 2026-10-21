@@ -9,3 +9,10 @@
 ## User preferences
 
 - Always read aloud a concise summary of completed results, in addition to providing the written summary. Limit narration to one or two short sentences covering the main outcome and any essential unresolved issue; do not read full tables, detailed findings or the entire written response unless requested. Use available text-to-speech playback; if playback is unavailable or fails, say so clearly.
+
+## UI conventions
+
+- Always use [Phosphor icons](https://phosphoricons.com) (`@phosphor-icons/react`). Do not hand-draw inline SVG icons or add another icon library.
+- Icons are used through the design system: add the Phosphor component to the map in `apps/shared/design-system/src/components/icons.tsx` and render it with `<Icon name="..." />`. That file imports from `@phosphor-icons/react/ssr`, so the same icons work in server and client components.
+- Brand logos (for example the messaging provider marks in `src/data/channel-icons.ts`) are not icons from this set and stay as supplied by their owners.
+- Build UI from `@fxp/design-system` components and keep reusable pieces in the design system, not in the app.

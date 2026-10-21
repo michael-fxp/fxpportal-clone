@@ -1,4 +1,5 @@
 "use client";
+import { Icon } from "./icons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { cx } from "./internal";
@@ -51,7 +52,7 @@ export function UploadDropzone({ label, id: idProp, accept = "image/jpeg,image/p
         onDrop={drop}>
         {files.length > 0 && hint}
         <div hidden={files.length > 0}>
-          <svg className="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" /></svg>
+          <Icon name="upload" className="upload-icon" size={28} />
           <p>{prompt || (maxFiles > 1 ? "Drag your photos here, or choose files" : "Drag your image here, or choose a file")}</p>
           {files.length === 0 && hint}
         </div>

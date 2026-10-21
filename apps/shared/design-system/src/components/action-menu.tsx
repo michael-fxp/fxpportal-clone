@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { Icon } from "./icons";
 import { cx, useOutside } from "./internal";
 
 export type ActionMenuItem = { label: string; onSelect: () => void; tone?: "danger"; disabled?: boolean };
@@ -53,7 +54,7 @@ export function ActionMenu({ label, items, className, children, placement = "end
     <span className="ds-action-menu-wrap" ref={wrap}>
       <button ref={trigger} type="button" className={cx(!children && "ds-action-trigger", className)} aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)} onKeyDown={event => { if (event.key === "ArrowDown" && !open) { event.preventDefault(); setOpen(true); } }}>
-        {children ?? <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>}
+        {children ?? <Icon name="more" size={20} weight="bold" />}
       </button>
       {open && (
         <div ref={menu} id={id} className="ds-action-menu" role="menu" aria-label={label} onKeyDown={onMenuKey}>

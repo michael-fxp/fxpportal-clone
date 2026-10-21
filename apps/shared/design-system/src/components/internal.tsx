@@ -1,17 +1,14 @@
 "use client";
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
+import { Icon } from "./icons";
 
 export { cx, normalizeOptions } from "./utils";
 export type { Option, NormalizedOption } from "./utils";
 
 /** Chevron used by the dropdown triggers. */
 export function Chevron({ className }: { className: string }) {
-  return (
-    <svg className={className} viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
-      <path d="m6 8 4 4 4-4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return <Icon name="chevron" className={className} />;
 }
 
 /**

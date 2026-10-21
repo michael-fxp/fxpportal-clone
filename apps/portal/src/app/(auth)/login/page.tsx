@@ -16,7 +16,7 @@ export default function Login() {
         eyebrow="Built by players. For players." title={<>One team.<br />One secure hub.</>}
         description="Access your Futxperform workspaces, update your availability and continue your daily operations from one central place."
         features={features} footnote={<>Secure password access <span aria-hidden="true">•</span> Role-based permissions</>}>
-        <AuthCard eyebrow="Futxperform · Hub" title="Sign in" description="Use your Futxperform Hub email and password.">
+        <AuthCard title="Sign in" description="Use your Futxperform Hub email and password.">
           <LoginForm />
         </AuthCard>
       </AuthLayout>

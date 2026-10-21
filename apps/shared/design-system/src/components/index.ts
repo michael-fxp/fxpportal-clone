@@ -22,3 +22,4 @@ export * from "./icons";
 export * from "./app-shell";
 export * from "./dashboard";
 export { isActivePath, initials } from "./utils";
+export * from "./navbar";

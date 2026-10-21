@@ -1,28 +1,31 @@
 "use client";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from "react";
 import { ActionMenu } from "./action-menu";
 import type { ActionMenuItem } from "./action-menu";
 import { Icon } from "./icons";
+import { Navbar } from "./navbar";
 import type { IconName } from "./icons";
 import { Logo } from "./logo";
 import { cx, initials, isActivePath } from "./utils";
 
 export type ShellLink = ComponentType<AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }> | "a";
-type ShellContext = { collapsed: boolean; pathname: string; Link: ShellLink };
-const Shell = createContext<ShellContext>({ collapsed: false, pathname: "/", Link: "a" });
+type ShellContext = { collapsed: boolean; pathname: string; Link: ShellLink; toggle: () => void; openMenu: () => void };
+const Shell = createContext<ShellContext>({ collapsed: false, pathname: "/", Link: "a", toggle: () => {}, openMenu: () => {} });
 
 export type SidebarItemData = { label: string; icon: IconName; href?: string; badge?: number | string; disabled?: boolean; hint?: string };
 export type SidebarGroupData = { title?: string; action?: { label: string; href: string }; items: readonly SidebarItemData[] };
 
 /**
- * Application frame: a collapsible sidebar card plus the page area. Below 900 px the sidebar is a drawer opened from the top bar.
+ * Application frame: a collapsible sidebar card plus the page area. Below 900 px the sidebar is a drawer opened from the navbar's `SidebarToggle`.
  * The collapsed state is kept in a cookie so the server can render the right width on the next visit.
  */
-export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, topbarActions, contained = false, children }: {
+export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, navbar, contained = false, children }: {
   brand: string; brandHref?: string; pathname: string; Link?: ShellLink; defaultCollapsed?: boolean; cookieName?: string;
   /** Sidebar body: usually `SidebarUser`, `SidebarSearch` and `SidebarNav`. */
-  sidebar: ReactNode; topbarActions?: ReactNode;
+  sidebar: ReactNode;
+  /** The bar above the page. Use `Navbar`; it should include a `SidebarToggle`. Defaults to a bar with only the toggle. */
+  navbar?: ReactNode;
   /** Fill a fixed-height parent instead of the viewport (for the gallery). */
   contained?: boolean; children: ReactNode;
 }) {
@@ -40,7 +43,7 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
     document.cookie = `${cookieName}=${next ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
   }
   return (
-    <Shell.Provider value={{ collapsed, pathname, Link }}>
+    <Shell.Provider value={{ collapsed, pathname, Link, toggle, openMenu: () => setOpen(true) }}>
       <div className={cx("app-shell", contained && "app-shell--contained")} data-collapsed={collapsed || undefined} data-open={open || undefined}>
         <aside className="app-sidebar" id="app-sidebar" aria-label="Main navigation">
           <div className="app-sidebar__brand">
@@ -54,15 +57,21 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
         </aside>
         <div className="app-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
         <div className="app-main">
-          <header className="app-topbar">
-            <button type="button" className="app-icon-button app-topbar__menu" aria-label="Open menu" aria-expanded={open} aria-controls="app-sidebar" onClick={() => setOpen(true)}><Icon name="menu" /></button>
-            <Link href={brandHref} className="app-topbar__brand" aria-label={`${brand} home`}><Logo width={28} alt="" /><span>{brand}</span></Link>
-            <div className="app-topbar__actions">{topbarActions}</div>
-          </header>
+          <header className="app-topbar">{navbar ?? <Navbar start={<SidebarToggle />} />}</header>
           <main className="app-content" id="app-content">{children}</main>
         </div>
       </div>
     </Shell.Provider>
+  );
+}
+
+/** Button for the navbar: collapses the sidebar on wide screens and opens the drawer on narrow ones. */
+export function SidebarToggle() {
+  const { toggle, openMenu } = useContext(Shell);
+  return (
+    <button type="button" className="app-icon-button" aria-label="Toggle sidebar" aria-controls="app-sidebar" onClick={() => (window.matchMedia("(max-width: 900px)").matches ? openMenu() : toggle())}>
+      <Icon name="collapse" />
+    </button>
   );
 }
 
@@ -79,24 +88,13 @@ export function SidebarUser({ name, role, menu }: { name: string; role: string; 
   );
 }
 
-/** Filter box for the navigation. Press "/" anywhere to focus it. */
+/** Filter box for the navigation. */
 export function SidebarSearch({ value, onChange, placeholder = "Search" }: { value: string; onChange: (value: string) => void; placeholder?: string }) {
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const focus = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || target.closest("input,textarea,select,[contenteditable]")) return;
-      if (input.current && input.current.offsetParent) { event.preventDefault(); input.current.focus(); }
-    };
-    document.addEventListener("keydown", focus);
-    return () => document.removeEventListener("keydown", focus);
-  }, []);
   return (
     <label className="app-search">
       <Icon name="search" size={18} />
       <span className="sr-only">Filter navigation</span>
-      <input ref={input} type="search" value={value} placeholder={placeholder} onChange={event => onChange(event.target.value)} onKeyDown={event => { if (event.key === "Escape") onChange(""); }} />
-      <kbd aria-hidden="true">/</kbd>
+      <input type="search" value={value} placeholder={placeholder} onChange={event => onChange(event.target.value)} onKeyDown={event => { if (event.key === "Escape") onChange(""); }} />
     </label>
   );
 }

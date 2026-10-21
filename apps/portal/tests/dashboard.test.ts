@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { initials, isActivePath } from "@fxp/design-system";
 import { firstName, formatLongDate, greeting, hourIn } from "../src/lib/dashboard";
-import { buildNav } from "../src/lib/nav";
+import { breadcrumbsFor, buildNav, findDestination } from "../src/lib/nav";
 
 test("greeting follows the hour of day", () => {
   assert.equal(greeting(0), "Good morning"); assert.equal(greeting(11), "Good morning");
@@ -34,4 +34,19 @@ test("navigation depends on role and hubs", () => {
   assert.ok(!staff.includes("Users")); assert.ok(staff.includes("Requests")); assert.ok(!staff.includes("Players") && !staff.includes("Partners"));
   assert.ok(staff.includes("Dashboard") && staff.includes("Workspaces") && staff.includes("Messages"));
   assert.ok(!buildNav({ role: "staff", hubs: [] }).some(group => group.title === "Administration"));
+});
+test("breadcrumbs end at the current page and link back up", () => {
+  assert.deepEqual(breadcrumbsFor("/"), [{ label: "Dashboard" }]);
+  assert.deepEqual(breadcrumbsFor("/users"), [{ label: "Dashboard", href: "/" }, { label: "Users" }]);
+  assert.deepEqual(breadcrumbsFor("/users/new/"), [{ label: "Dashboard", href: "/" }, { label: "Users", href: "/users" }, { label: "Invite user" }]);
+  assert.equal(breadcrumbsFor("/users/abc").at(-1)?.label, "Account");
+  assert.equal(breadcrumbsFor("/workspaces").at(-1)?.label, "Workspaces");
+});
+test("go-to-page search finds enabled destinations only", () => {
+  const groups = buildNav({ role: "admin", hubs: [] });
+  assert.equal(findDestination(groups, "users")?.href, "/users");
+  assert.equal(findDestination(groups, "  WORK ")?.href, "/workspaces");
+  assert.equal(findDestination(groups, "players"), undefined); // placeholder, not enabled
+  assert.equal(findDestination(groups, "zzz"), undefined); assert.equal(findDestination(groups, ""), undefined);
+  assert.equal(findDestination(buildNav({ role: "staff", hubs: [] }), "users"), undefined);
 });

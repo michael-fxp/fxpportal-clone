@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ActionMenu, Alert, Card, ConfirmationDialog, FormField, RecordDataTable, Select } from "@fxp/design-system";
+import { ActionMenu, Alert, Card, ConfirmationDialog, FormField, Icon, RecordDataTable, Select } from "@fxp/design-system";
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
 import { HUB_KEYS, hubLabel, roleLabels } from "@/lib/hubs";
 import { InviteForm } from "./invite-form";
@@ -20,7 +20,7 @@ const columns: DataTableColumn<Row>[] = [
   { key: "role", header: "Role", sortable: true, render: row => roleNames[row.role] ?? row.role },
   { key: "hubs", header: "Hub access", render: hubSummary },
   { key: "email", header: "Email address", render: row => row.email },
-  { key: "createdAt", header: "Date added", sortable: true, render: row => <span className="ds-table-date"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 11h18" /></svg>{new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" }).format(new Date(row.createdAt.endsWith("Z") ? row.createdAt : row.createdAt.replace(" ", "T") + "Z"))}</span> },
+  { key: "createdAt", header: "Date added", sortable: true, render: row => <span className="ds-table-date"><Icon name="calendar" size={16} />{new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" }).format(new Date(row.createdAt.endsWith("Z") ? row.createdAt : row.createdAt.replace(" ", "T") + "Z"))}</span> },
   { key: "status", header: "Status", sortable: true, render: row => <span className="ds-table-status" data-status={row.status}>{row.status.charAt(0).toUpperCase() + row.status.slice(1)}</span> },
 ];
 

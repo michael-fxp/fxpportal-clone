@@ -29,6 +29,10 @@ import { Button, FormField, Input, PhoneField, UploadDropzone } from "@fxp/desig
 
 Components that use state carry `"use client"`; `Button`, `Checkbox`, `Logo`, `Alert`, `Badge` and the wizard presentational pieces also work in server components.
 
+## Icons
+
+Icons are [Phosphor](https://phosphoricons.com) only (`@phosphor-icons/react`). Use `<Icon name="..." size weight />`; to add one, import the Phosphor component in `src/components/icons.tsx` and give it a name in the map. Do not draw inline SVG icons. Brand logos in `src/data/channel-icons.ts` are the only other artwork.
+
 ## Components
 
 - **Actions:** `Button` (`variant`: `primary` filled, `outline` / `secondary`, `text`, `danger`; `size`: `small`, `medium`, `large`; `loading`), `IconButton`. `Button` submits its form unless you pass `type="button"`.
@@ -39,7 +43,8 @@ Components that use state carry `"use client"`; `Button`, `Checkbox`, `Logo`, `A
 - **Surfaces and navigation:** `Card`, `Tabs` (arrow/Home/End keys), `Progress`, `Logo`. Admin-only (reuse the palette, not part of onboarding): `Alert`, `Badge`, `DataTable`, `Pagination`, `EmptyState`, `LoadingState`, `ErrorState`, `Toast`, `Dialog`, `Drawer`, `ConfirmationDialog`.
 - **Sign-in:** `AuthLayout` (framed full-page split screen: photo panel with brand, headline and feature cards on the left, light sign-in panel with a footnote on the right; optional background `image`), `AuthCard` (the sign-in card with eyebrow, title and description), `AuthForm`, and `PasswordField` (labelled password input with show/hide). Compose them with `Input` and `Button`; the screen carries its own styling, so the host page needs no extra CSS.
 - **Row actions:** `ActionMenu` ("···" button opening a floating card of commands; arrow keys, Home/End, Escape returns focus), `SelectionDropdown` accepts `disabled` to lock a choice.
-- **App shell and dashboard:** `AppShell` (collapsible sidebar card plus page area; drawer below 900 px; the collapsed state is stored in the `fxp_sidebar` cookie, so pass it back as `defaultCollapsed`; `Link` takes your router's link component), `SidebarUser`, `SidebarSearch` (press "/" to focus), `SidebarNav` (groups of `{ label, icon, href, badge, disabled, hint }`, filtered by `query`), `Icon`. Dashboard parts: `DashboardHeader`, `StatGrid`, `StatCard`, `DashboardColumns`, `Panel`, `BarList`, `MetricGroup`/`Metric`, `PriorityDot`, `StatusChip`. `ActionMenu` also takes custom trigger content and `placement="start"`.
+- **Navbar:** `Navbar` (leading controls and `Breadcrumbs` on the left, `search` and `actions` on the right), `Breadcrumbs` (`{ label, href? }` items, the last is the current page), `NavbarSearch` (controlled; `onSubmit`; `shortcut` key, default "/", focuses it from anywhere).
+- **App shell and dashboard:** `AppShell` (collapsible sidebar card plus page area; pass a `Navbar` as `navbar`; drawer below 900 px; the collapsed state is stored in the `fxp_sidebar` cookie, so pass it back as `defaultCollapsed`; `Link` takes your router's link component), `SidebarToggle` (collapses the sidebar on wide screens, opens the drawer on narrow ones), `SidebarUser`, `SidebarSearch`, `SidebarNav` (groups of `{ label, icon, href, badge, disabled, hint }`, filtered by `query`), `Icon`. Dashboard parts: `DashboardHeader`, `StatGrid`, `StatCard`, `DashboardColumns`, `Panel`, `BarList`, `MetricGroup`/`Metric`, `PriorityDot`, `StatusChip`. `ActionMenu` also takes custom trigger content and `placement="start"`.
 
 Controlled and uncontrolled use follow React conventions: pass `value` + `onChange`, or `defaultValue`.
 

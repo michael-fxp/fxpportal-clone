@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActionMenu, AppShell, BarList, DashboardColumns, DashboardHeader, Metric, MetricGroup, Panel, SidebarNav, SidebarSearch, SidebarUser, StatCard, StatGrid, StatusChip, PriorityDot } from "@fxp/design-system";
+import { AppShell, BarList, DashboardColumns, DashboardHeader, Icon, Metric, MetricGroup, Navbar, NavbarSearch, Panel, SidebarNav, SidebarSearch, SidebarToggle, SidebarUser, StatCard, StatGrid, StatusChip, PriorityDot } from "@fxp/design-system";
 import type { SidebarGroupData } from "@fxp/design-system";
 
 const groups: SidebarGroupData[] = [
@@ -15,7 +15,7 @@ const groups: SidebarGroupData[] = [
 
 /** Sidebar and dashboard widgets inside a fixed-height frame. Navigation is faked with local state. */
 export function ShellDemo() {
-  const [path, setPath] = useState("/"), [query, setQuery] = useState("");
+  const [path, setPath] = useState("/"), [query, setQuery] = useState(""), [find, setFind] = useState("");
   const Link = ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props} onClick={event => { event.preventDefault(); setPath(href); props.onClick?.(event); }}>{children}</a>;
   return (
     <AppShell contained brand="FUTXPERFORM" pathname={path} Link={Link}
@@ -24,7 +24,9 @@ export function ShellDemo() {
         <SidebarSearch value={query} onChange={setQuery} />
         <SidebarNav groups={groups} query={query} />
       </>}
-      topbarActions={<ActionMenu label="More" items={[{ label: "Refresh", onSelect: () => {} }]} />}>
+      navbar={<Navbar start={<SidebarToggle />} breadcrumbs={[{ label: "Dashboard", href: "/" }, { label: path === "/" ? "Overview" : path.slice(1) }]}
+        search={<NavbarSearch value={find} onChange={setFind} shortcut={null} />}
+        actions={<button type="button" className="app-icon-button" aria-label="Notifications"><Icon name="bell" /></button>} />}>
       <DashboardHeader eyebrow="Operations hub" title="Good morning, Kate." subtitle="Here’s what needs attention today." aside="Wed, Oct 21, 2026" />
       <StatGrid>
         <StatCard title="Players" value={248} icon="players" rows={[{ value: 182, label: "Active", tone: "green" }, { value: 21, label: "Paused", tone: "amber" }, { value: 13, label: "Extended", tone: "gray" }]} />
