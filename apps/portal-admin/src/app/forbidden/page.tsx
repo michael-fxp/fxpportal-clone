@@ -1,1 +1,0 @@
-import { Card } from "@fxp/design-system";export default function Forbidden(){return <main className="login"><Card><h1>Access not available</h1><p className="muted">This account does not have an application in this portal yet.</p><a className="link" href="/login">Return to sign in</a></Card></main>}

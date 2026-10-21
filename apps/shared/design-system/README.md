@@ -50,3 +50,9 @@ Visible labels, native radios/checkboxes/select/dialog, `role` attributes on lis
 - Player positions, payment channels and country lists for a specific form belong to the app. The gallery's samples live in `preview/`.
 - Country data: intl-tel-input v25.3.1 (MIT). Payment and action icons: see the attribution comments in `src/data/channel-icons.ts`.
 - The earlier `fxp-*` classes for buttons, fields, choices and phone input are gone. `PhoneInput` is kept as an alias of `PhoneField`; its extra props go to the national-number input.
+
+## RecordDataTable
+
+Use `RecordDataTable<T>` for data-driven tables; the existing children-based `DataTable` is retained for compatibility. Import `DataTableColumn<T>` and `TableSort` for typed configuration. Each column supplies a stable `key`, `header`, `render(row)` and optional `sortable`. Supply `rows`, `rowKey` and an accessible `label`.
+
+Search (`search`, `onSearchChange`), sorting (`sort`, `onSortChange`) and pagination (`page`, `pages`, `onPageChange`, `total`) are controlled: consumers fetch or transform data. Optional `filters` expand from the toolbar; `onAdd` and `addLabel` configure its add action. Selection is optional (`selectable`) and can be controlled through `selectedKeys`/`onSelectionChange`; select-all affects only the current page. `rowActions` accepts links/buttons. `loading`, `error`, `onRetry` and `emptyMessage` handle request states. Ctrl/Cmd+K focuses search. Tables scroll horizontally on small screens. An interactive Orders example is included in `pnpm run preview`.

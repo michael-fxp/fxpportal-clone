@@ -113,5 +113,5 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
   );
 }
 
-/** Compatibility name used by portal-admin. Accepts the same props as PhoneField. */
+/** Compatibility name used by the portal. Accepts the same props as PhoneField. */
 export const PhoneInput = PhoneField;

@@ -1,0 +1,39 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "portal",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-10-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "portal-db-local",
+      "database_id": "LOCAL_DATABASE_ID",
+    },
+  ],
+  "vars": {
+    "APP_URL": "http://localhost:3000",
+    "BUSINESS_TIME_ZONE": "Asia/Manila",
+  },
+  "env": {
+    "staging": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "portal-db-staging",
+          "database_id": "REPLACE_STAGING_DATABASE_ID",
+        },
+      ],
+    },
+    "production": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "portal-db",
+          "database_id": "REPLACE_PRODUCTION_DATABASE_ID",
+        },
+      ],
+    },
+  },
+}

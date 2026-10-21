@@ -13,3 +13,6 @@ export * from "./feedback";
 export * from "./compat";
 export * from "./logo";
 export type { Option } from "./utils";
+
+export * from "./data-table";
+export * from "./action-menu";

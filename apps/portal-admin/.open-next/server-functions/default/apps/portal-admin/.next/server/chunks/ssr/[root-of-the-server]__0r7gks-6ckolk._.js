@@ -1,3 +1,0 @@
-module.exports=[[31431,a=>{var b=a.i(72573);a.s(["default",0,function({children:a}){return(0,b.jsx)("html",{lang:"en",children:(0,b.jsx)("body",{children:a})})},"metadata",0,{title:"FUTXPERFORM Admin",description:"Account administration"}])},26127,(a,b,c)=>{b.exports=a.r(18622)},72573,(a,b,c)=>{b.exports=a.r(26127).vendored["react-rsc"].ReactJsxRuntime}],18622,(a,b,c)=>{b.exports=a.x("next/dist/compiled/next-server/app-page-turbo.runtime.prod.js",()=>require("next/dist/compiled/next-server/app-page-turbo.runtime.prod.js"))},48406,function(a){a.n(a.i(31431))}];
-
-//# sourceMappingURL=%5Broot-of-the-server%5D__0r7gks-6ckolk._.js.map

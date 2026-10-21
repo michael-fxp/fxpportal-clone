@@ -1,0 +1,1 @@
+import { Card } from "@fxp/design-system";export default function Forbidden(){return <main className="login"><Card><h1>Access not available</h1><p className="muted">User administration is available to admins only.</p><a className="link" href="/">Back to workspaces</a></Card></main>}

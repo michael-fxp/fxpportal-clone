@@ -4,12 +4,12 @@
   "packageManager": "pnpm@10.16.1",
   "pnpm": { "onlyBuiltDependencies": ["esbuild", "workerd"] },
   "scripts": {
-    "dev:admin": "pnpm --filter @fxp/portal-admin dev",
-    "preview:admin": "pnpm --filter @fxp/portal-admin preview",
+    "dev:portal": "pnpm --filter @fxp/portal dev",
+    "preview:portal": "pnpm --filter @fxp/portal preview",
     "preview": "pnpm --filter @fxp/design-system preview",
-    "build": "pnpm --filter @fxp/design-system build && pnpm --filter @fxp/portal-admin build",
-    "lint": "pnpm --filter @fxp/design-system lint && pnpm --filter @fxp/portal-admin lint",
-    "typecheck": "pnpm --filter @fxp/design-system typecheck && pnpm --filter @fxp/portal-admin typecheck",
-    "test": "pnpm --filter @fxp/portal-admin test"
+    "build": "pnpm --filter @fxp/design-system build && pnpm --filter @fxp/portal build",
+    "lint": "pnpm --filter @fxp/design-system lint && pnpm --filter @fxp/portal lint",
+    "typecheck": "pnpm --filter @fxp/design-system typecheck && pnpm --filter @fxp/portal typecheck",
+    "test": "pnpm --filter @fxp/portal test"
   }
 }

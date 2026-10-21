@@ -1,1 +1,0 @@
-export function requireSameOrigin(request:Request){const origin=request.headers.get("origin"),expected=new URL(request.url).origin;if(!origin||origin!==expected)throw new Response("Forbidden",{status:403})}

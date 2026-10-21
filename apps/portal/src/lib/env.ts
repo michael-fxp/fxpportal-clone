@@ -1,0 +1,1 @@
+import { z } from "zod"; const schema=z.object({APP_URL:z.string().url().default("http://localhost:3000"),BUSINESS_TIME_ZONE:z.string().default("Asia/Manila")}); export type AppEnv=z.infer<typeof schema>; export function getEnv(source:Record<string,string|undefined>=process.env):AppEnv{return schema.parse(source)}

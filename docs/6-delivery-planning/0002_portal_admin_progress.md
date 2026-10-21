@@ -3,25 +3,25 @@
 ## Deadline stop — 2026-10-21 02:41 Asia/Manila
 
 - Work stopped; Developer and QA were already idle with no queued requests. No related waits were opened. No matching project Next.js, Wrangler, OpenNext or Vite process was found at the stop check.
-- Completed: local portal-admin, reusable design system/gallery, D1/auth/user administration, guardian and last-admin safeguards, bootstrap and operations documentation.
+- Completed: local portal, reusable design system/gallery, D1/auth/user administration, guardian and last-admin safeguards, bootstrap and operations documentation.
 - Verified evidence: builds, lint, typecheck, six tests, authenticated Workers workflows and bootstrap; isolated frozen-lockfile setup was verified by Developer and reviewed by QA. Local scope accepted by QA.
 - Remaining: deployment, staging/production migrations and secrets, provider email, supported-browser automated accessibility/contrast and broader manual/cross-browser checks. No confirmed unresolved local blocker in final QA; these checks remain incomplete.
-- Next commands, only after a new user request: `mise exec node@22.23.3 -- pnpm dev:admin` or `mise exec node@22.23.3 -- pnpm preview`; setup/deployment steps are in `apps/portal-admin/README.md`.
+- Next commands, only after a new user request: `mise exec node@22.23.3 -- pnpm dev:portal` or `mise exec node@22.23.3 -- pnpm preview`; setup/deployment steps are in `apps/portal/README.md`.
 - Historical findings and remediation evidence below are preserved. No external deployment or email was performed.
 
 ## Handover status
 
-- Local implementation accepted by QA: portal-admin, shared component gallery, account lifecycle/security safeguards and first-admin bootstrap.
+- Local implementation accepted by QA: portal, shared component gallery, account lifecycle/security safeguards and first-admin bootstrap.
 - Build, lint, typecheck and six tests pass. Developer verified isolated frozen-lockfile setup, migrations and bootstrap; QA reviewed retained artifacts rather than replaying fresh setup.
 - QA independently verified Workers account workflows and live gallery keyboard behavior. External Chromium scan results are historical only; automated accessibility through the supported OpenBot browser remains unverified.
 - Not deployed. Production/staging migrations, secrets, provider email, cross-browser and full manual assistive-technology checks remain outstanding.
-- Setup: `apps/portal-admin/README.md`. Historical findings and fixes follow; earlier rejection verdicts have been superseded for the locally accepted scope.
+- Setup: `apps/portal/README.md`. Historical findings and fixes follow; earlier rejection verdicts have been superseded for the locally accepted scope.
 
 ## Final developer verification summary — 2026-10-21
 
-- Implemented portal-admin and shared design-system workspace scope: invite-only account administration with D1/Better Auth lifecycle safeguards, local first-admin bootstrap, paginated user management, invitation/session controls, audit display, and an interactive accessible component gallery.
-- Isolated clean-workspace equivalent passed: copied only the root workspace manifests/lockfile plus `apps/portal-admin` and `apps/shared` into `/tmp/futxperform-verify.Tuir5o`, excluding unrelated projects, secrets, caches and installed modules. `pnpm install --frozen-lockfile`, typecheck, lint, 6 tests, production build, local migration, verified piped bootstrap, and gallery build all passed.
-- Reproducible local commands are documented in `apps/portal-admin/README.md`. No deploy, external email, production/staging secrets, or real provider integration was used.
+- Implemented portal and shared design-system workspace scope: invite-only account administration with D1/Better Auth lifecycle safeguards, local first-admin bootstrap, paginated user management, invitation/session controls, audit display, and an interactive accessible component gallery.
+- Isolated clean-workspace equivalent passed: copied only the root workspace manifests/lockfile plus `apps/portal` and `apps/shared` into `/tmp/futxperform-verify.Tuir5o`, excluding unrelated projects, secrets, caches and installed modules. `pnpm install --frozen-lockfile`, typecheck, lint, 6 tests, production build, local migration, verified piped bootstrap, and gallery build all passed.
+- Reproducible local commands are documented in `apps/portal/README.md`. No deploy, external email, production/staging secrets, or real provider integration was used.
 - Browser-policy correction: an earlier temporary Playwright/Chromium scan is not valid evidence because browser verification must use OpenBot browser tools. Its findings (missing preview `lang`, document title, and one gallery-heading contrast issue) were fixed, but the external scan result is retained only as historical, non-acceptance evidence.
 - OpenBot browser inspection loaded the local gallery and confirmed its accessible labels, form descriptions, selected tab state, disabled states, and live interactive controls. An automated axe scan could not be run through the OpenBot browser because the local temporary axe package is not exposed to that browser page; no unsupported browser driver will be used.
 - Remaining limits: no OpenBot-browser automated axe/contrast execution, production/staging deployment, provider email, real external send, or clean-machine operating-system test was run. Those remain intentionally configuration-dependent.
@@ -32,27 +32,27 @@ Verdict: **REJECT / not ready for Supervisor acceptance**
 ## Release blockers and major defects
 
 1. **Blocker — clean bootstrap cannot create the first administrator.**
-   - Repro: run `pnpm --filter @fxp/portal-admin bootstrap:admin` and provide an email/name.
+   - Repro: run `pnpm --filter @fxp/portal bootstrap:admin` and provide an email/name.
    - Observed: the command only prints “Bootstrap record prepared”; it makes no D1 or Better Auth write. A direct D1 count remained zero. Piped input also exited 13 with unsettled top-level await.
-   - Source: `apps/portal-admin/scripts/bootstrap-admin.ts:4`.
+   - Source: `apps/portal/scripts/bootstrap-admin.ts:4`.
 
 2. **Blocker — invitations fail for every non-admin role.**
    - Repro: as an active admin, `POST /api/users` with role `coach` (the same branch is used for player/guardian, partner and closer).
    - Observed: HTTP 400, `CHECK constraint failed: role IN ('admin','player_guardian','coach','partner','closer')`.
    - Cause: the route asks Better Auth to create all non-admin users with role `user`, which the D1 constraint rejects before the route can update to the requested role.
-   - Source: `apps/portal-admin/src/app/api/users/route.ts:5`.
+   - Source: `apps/portal/src/app/api/users/route.ts:5`.
 
 3. **Critical — password reset reactivates disabled accounts.**
    - Repro: disable an active coach, request a reset, consume the token, then sign in with the new password.
    - Observed: reset HTTP 200; subsequent sign-in HTTP 200; D1 status changed from `disabled` to `active`.
    - Cause: the global `onPasswordReset` callback unconditionally sets every account to active and verified.
-   - Source: `apps/portal-admin/src/server/auth.ts:2`.
+   - Source: `apps/portal/src/server/auth.ts:2`.
 
 4. **Critical — incomplete under-16/player accounts can become active through reset.**
    - Repro: with an invited `player_guardian` fixture having no player profile, DOB or guardian contact, request and complete password reset.
    - Observed: reset and sign-in both returned HTTP 200; D1 became active/verified with no profile or guardian record.
    - Cause: activation does not validate player DOB/guardian requirements. The edit API also accepts role changes to `player_guardian` without creating or validating a profile.
-   - Source: `apps/portal-admin/src/server/auth.ts:2`, `apps/portal-admin/src/app/api/users/[id]/route.ts:3`.
+   - Source: `apps/portal/src/server/auth.ts:2`, `apps/portal/src/app/api/users/[id]/route.ts:3`.
 
 5. **High — disabled accounts still authenticate and receive a session.**
    - Repro: disable an account and call `POST /api/auth/sign-in/email` with its valid password.
@@ -62,7 +62,7 @@ Verdict: **REJECT / not ready for Supervisor acceptance**
    - Repro: submit the header form at `/api/auth/sign-out`, then reuse its cookie on `/api/users`.
    - Observed: sign-out HTTP 415; the same cookie still gets HTTP 200 from `/api/users`.
    - Cause: the plain HTML form posts a format Better Auth rejects.
-   - Source: `apps/portal-admin/src/app/(admin)/layout.tsx:1`.
+   - Source: `apps/portal/src/app/(admin)/layout.tsx:1`.
 
 7. **High — custom user mutation routes do not enforce Origin/CSRF.**
    - Repro: authenticated admin `PATCH /api/users/:id` with `Origin: https://evil.example`.
@@ -74,7 +74,7 @@ Verdict: **REJECT / not ready for Supervisor acceptance**
    - No resend/revoke invitation controls or routes; no user email edit; no guardian/DOB edit; no recent audit events query/display.
    - Sensitive role/status/disable changes have no confirmation dialog.
    - Revoke-session UI reports success without checking the response.
-   - Source: `apps/portal-admin/src/components/users-page.tsx:1`, `apps/portal-admin/src/components/user-detail.tsx:1`.
+   - Source: `apps/portal/src/components/users-page.tsx:1`, `apps/portal/src/components/user-detail.tsx:1`.
 
 9. **Medium — gallery and design-system behavior do not meet the plan.**
    - Gallery starts and returns HTTP 200, but imports only 14 of 29 exported components and does not show composed login/user forms, responsive examples, keyboard interactions, hover/focus/loading coverage, dialogs/drawers/toasts, or pagination.
@@ -129,34 +129,34 @@ Verdict: **REJECT remains; most original fixes pass, but activation and reset pa
    - Repro: invite an under-16 player without guardian data (request returns 400 but leaves the user; defect 2), then `PATCH /api/users/:id {"status":"active"}`.
    - Observed: HTTP 200; the incomplete player becomes active without a profile, DOB verification or guardian contact.
    - Cause: reset validation was added, but the generic status transition still directly writes `active`.
-   - Source: `apps/portal-admin/src/app/api/users/[id]/route.ts:3`.
+   - Source: `apps/portal/src/app/api/users/[id]/route.ts:3`.
 
 2. **High — failed player invitations are not atomic and leave orphan login accounts.**
    - Repro: `POST /api/users` for an under-16 `player_guardian` with DOB and no guardian.
    - Observed: HTTP 400, then user search returns one persisted invited user with credential and invitation rows.
    - Cause: Better Auth user creation and invitation insert happen before `writePlayerProfile`; validation failure is not rolled back.
-   - Source: `apps/portal-admin/src/app/api/users/route.ts:5`.
+   - Source: `apps/portal/src/app/api/users/route.ts:5`.
 
 3. **High — valid adult players cannot accept an invitation without guardian data.**
    - Repro: invite a `player_guardian` born 2000-01-01 with no guardian contact, then consume the acceptance token.
    - Observed: invite 201; acceptance 500; login 401. D1 shows `guardian_required=0` and no guardian row.
    - Cause: activation query uses an inner `JOIN guardian_contacts`, so even profiles with `guardian_required=0` require a guardian row.
-   - Source: `apps/portal-admin/src/server/auth.ts:2`.
+   - Source: `apps/portal/src/server/auth.ts:2`.
 
 4. **High — normal password reset for an active user returns 500 after changing the password.**
    - Repro: request a reset for an active valid player and consume the token.
    - Observed: request 200; reset 500; old-password login 401; new-password login 200.
    - Cause: Better Auth changes the credential before `onPasswordReset`; the callback then throws because it permits only `invited` status. The client reports failure even though the password changed. Active-account password reset required by the plan is therefore broken.
-   - Source: `apps/portal-admin/src/server/auth.ts:2`.
+   - Source: `apps/portal/src/server/auth.ts:2`.
 
 5. **Medium — Origin enforcement has two response/coverage gaps.**
    - `DELETE /api/users/:id/sessions` with `Origin: https://evil.example` returns 500 because `requireSameOrigin` throws outside a catch; the session was preserved, so the mutation is blocked but the response is wrong.
    - A mutation with no `Origin` header is accepted (PATCH returned 200). This leaves non-browser or stripped-header requests outside the claimed same-origin enforcement.
-   - Source: `apps/portal-admin/src/server/security.ts:1`, `apps/portal-admin/src/app/api/users/[id]/sessions/route.ts:1`.
+   - Source: `apps/portal/src/server/security.ts:1`, `apps/portal/src/app/api/users/[id]/sessions/route.ts:1`.
 
 6. **Medium — bootstrap is functional but password input is not private.**
    - The script uses `readline.question`, which echoes typed input in a normal terminal despite the prompt claiming it is not echoed. QA suppressed terminal logging externally; the script itself does not mask input.
-   - Source: `apps/portal-admin/scripts/bootstrap-admin.ts:3`.
+   - Source: `apps/portal/scripts/bootstrap-admin.ts:3`.
 
 ### Recheck environment and cleanup
 
@@ -202,15 +202,15 @@ Verdict: **REJECT for handoff: five of the six repaired backend regressions now 
 - An adult player born 2000-01-01 without guardian data completed invite acceptance (HTTP 200) and password login (HTTP 200).
 - A normal active-user reset request and completion each returned HTTP 200. The old password then returned 401, the new password returned 200, and the session issued before reset returned no user.
 - Session revoke with either an evil Origin or no Origin now returns HTTP 403 and preserves the target session. A matching Origin returns 204 and clears it.
-- Prior safeguards still passed: final active-admin disable 409; disabling an active user clears their session and blocks sign-in (401); JSON logout returns 200 and clears the session. `pnpm --filter @fxp/portal-admin test` passed 4/4.
+- Prior safeguards still passed: final active-admin disable 409; disabling an active user clears their session and blocks sign-in (401); JSON logout returns 200 and clears the session. `pnpm --filter @fxp/portal test` passed 4/4.
 
 ### Remaining defect
 
 1. **High — bootstrap does not create an admin when using its claimed piped fixture input.**
-   - Repro: from `apps/portal-admin`, run `mise exec node@22.23.3 -- pnpm bootstrap:admin < qa-bootstrap-input.txt` with valid email, name, and 8+ character password.
+   - Repro: from `apps/portal`, run `mise exec node@22.23.3 -- pnpm bootstrap:admin < qa-bootstrap-input.txt` with valid email, name, and 8+ character password.
    - Observed: exit 0 and Wrangler reports SQL success, but no `First admin created.` message; querying local D1 returns no user/account; login returns 401.
    - Likely cause: the initial readline interface buffers the piped password, leaving `secret()` no input. The TTY raw-input branch masks keystrokes in source, but this documented supported noninteractive path is broken and the attempted PTY automation also stalled at password entry.
-   - Source: `apps/portal-admin/scripts/bootstrap-admin.ts`.
+   - Source: `apps/portal/scripts/bootstrap-admin.ts`.
 
 ### Environment and cleanup
 
@@ -226,13 +226,13 @@ Verdict: **REJECT for handoff: five of the six repaired backend regressions now 
 
 ## Final bootstrap QA and scope review — 2026-10-21
 
-Verdict: **bootstrap/backend recheck passes; portal-admin delivery remains incomplete against the gallery/accessibility acceptance criteria.**
+Verdict: **bootstrap/backend recheck passes; portal delivery remains incomplete against the gallery/accessibility acceptance criteria.**
 
 ### Independently verified
 
 - With local D1 empty, a piped three-line bootstrap invocation printed `First admin created and verified.` and persisted exactly one active, verified admin plus one `credential` account. The resulting account signed in to the OpenNext Workers preview with HTTP 200.
 - With local D1 reset, a staged pseudo-TTY run reached the success message, persisted the same active-admin/credential pair, and the captured TTY output did not contain the supplied password. That account also signed in with HTTP 200.
-- `pnpm --filter @fxp/portal-admin test` passed 5/5. The design-system gallery production bundle built successfully with `pnpm --filter @fxp/design-system exec vite build`.
+- `pnpm --filter @fxp/portal test` passed 5/5. The design-system gallery production bundle built successfully with `pnpm --filter @fxp/design-system exec vite build`.
 - Local D1 ended with zero users, accounts, sessions and invitations; preview was stopped. No external email or deployment was used.
 
 ### Remaining delivery gaps
@@ -267,7 +267,7 @@ Verdict: **accepted for the previously blocking Tabs accessibility gap.**
 
 - In the live local gallery, focusing `Overview` then pressing ArrowRight selected and focused `Activity`; ArrowRight again wrapped selection and focus to `Overview`; End selected and focused `Activity`.
 - The current implementation uses roving `tabIndex`, ArrowLeft/ArrowRight/Home/End handling, stable tab ids, `aria-controls`, and a reciprocal focusable `tabpanel` with `aria-labelledby`.
-- Targeted regression coverage exists at `apps/portal-admin/tests/tabs.test.ts` and covers wrapping plus Home/End. This clears the prior exact reproducible gap.
+- Targeted regression coverage exists at `apps/portal/tests/tabs.test.ts` and covers wrapping plus Home/End. This clears the prior exact reproducible gap.
 
 Limits remain unchanged: this was a local gallery check; no clean-checkout, automated accessibility/contrast suite, cross-browser pass, or deployment/provider-email verification was performed.
 

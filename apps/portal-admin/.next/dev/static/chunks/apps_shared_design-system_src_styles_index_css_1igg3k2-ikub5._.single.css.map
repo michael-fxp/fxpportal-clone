@@ -1,6 +1,0 @@
-{
-  "version": 3,
-  "sources": [],
-  "sections": [
-    {"offset": {"line": 1, "column": 0}, "map": {"version":3,"sources":["turbopack:///[project]/apps/shared/design-system/src/styles/index.css"],"sourcesContent":["@import \"./base.css\";\n@import \"./onboarding.css\";\n@import \"./admin.css\";\n"],"names":[],"mappings":""}}]
-}

@@ -15,13 +15,15 @@ export type SelectionDropdownProps = {
   onChange?: (value: string | string[]) => void;
   /** Values that cannot be picked right now (for example the primary position in a secondary list). */
   disabledValues?: readonly string[];
+  /** Lock the control: it shows the current choice but cannot be opened or changed. */
+  disabled?: boolean;
   className?: string;
 };
 
 const toList = (value: string | string[] | undefined) => (Array.isArray(value) ? value : value ? [value] : []);
 
 /** Radio or checkbox dropdown with removable chips. `onChange` gets a string (single) or a fresh string array (multiple). */
-export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], className }: SelectionDropdownProps) {
+export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], disabled = false, className }: SelectionDropdownProps) {
   const generated = useId(), id = idProp || "selection-" + generated.replaceAll(":", "");
   const items = normalizeOptions(options), limit = Math.max(1, Number(maxSelections) || 3);
   const shown = placeholder ?? (multiple ? "Select options" : "Select an option");
@@ -67,10 +69,10 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
   const atLimit = multiple && selected.length >= limit;
 
   return (
-    <div className={cx("fxp-selection", className)} ref={root}>
+    <div className={cx("fxp-selection", disabled && "is-disabled", className)} ref={root}>
       <label className="fxp-selection__label" id={id + "-label"} htmlFor={id}>{label}{required ? " *" : ""}</label>
       <div className="fxp-selection__control" ref={control}>
-        <button ref={trigger} type="button" id={id} className="fxp-selection__trigger" aria-expanded={open} aria-controls={id + "-menu"}
+        <button ref={trigger} type="button" id={id} className="fxp-selection__trigger" disabled={disabled} aria-expanded={open && !disabled} aria-controls={id + "-menu"}
           aria-labelledby={id + "-label " + id + "-summary"} aria-describedby={id + "-help " + id + "-error"} aria-invalid={error ? true : false}
           onClick={() => { focusFirst.current = !open; setOpen(!open); }} onKeyDown={onTriggerKey}>
           <span id={id + "-summary"} className={cx("fxp-selection__summary", multiple && selected.length > 0 && "fxp-selection__summary--hidden")}>{summary}</span>
@@ -80,7 +82,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
           {multiple && selected.map(item => (
             <span className="fxp-selection__chip" key={item}>
               <span>{labelOf(item)}</span>
-              <button type="button" className="fxp-selection__remove" aria-label={"Remove " + labelOf(item)}
+              <button type="button" className="fxp-selection__remove" disabled={disabled} aria-label={"Remove " + labelOf(item)}
                 onClick={() => { commit(selected.filter(other => other !== item)); trigger.current?.focus(); }}>
                 <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true" focusable="false"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
               </button>
@@ -90,7 +92,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
       </div>
       <div id={id + "-help"} className="fxp-selection__help" hidden={!helpText}>{helpText}</div>
       <div id={id + "-error"} className="fxp-selection__error" aria-live="polite" hidden={!error}>{error}</div>
-      <div ref={menu} id={id + "-menu"} className="fxp-selection__menu" role="group" aria-labelledby={id + "-label"} hidden={!open}>
+      <div ref={menu} id={id + "-menu"} className="fxp-selection__menu" role="group" aria-labelledby={id + "-label"} hidden={!open || disabled}>
         <div className="fxp-selection__status" aria-live="polite">{multiple ? selected.length + " of " + limit + " selected" + (atLimit ? " · Remove one to choose another." : "") : "Choose one option"}</div>
         {items.map((item, position) => {
           const checked = selected.includes(item.value);

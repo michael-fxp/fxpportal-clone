@@ -1,2 +1,0 @@
-/** Safe deployment helper: reads an explicit JSON allowlist from stdin; no shell interpolation or secret logging. */
-const required=["BETTER_AUTH_SECRET"] as const;let input="";for await(const chunk of process.stdin)input+=chunk;const values=JSON.parse(input) as Record<string,string>;for(const key of required)if(!values[key])throw new Error(`${key} is required`);const safe=Object.fromEntries(required.map(k=>[k,values[k]]));console.log(JSON.stringify(safe));

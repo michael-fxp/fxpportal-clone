@@ -4,7 +4,7 @@ Status: planning only. Confirmed: admin-invited email/password login and one com
 
 ## Deliverable
 
-Build `apps/portal-admin`: a full-stack Next.js admin application on Cloudflare Workers with D1 persistence. Build `apps/shared/design-system`: a reusable React component package with an independent component gallery started by `pnpm run preview`.
+Build `apps/portal`: a full-stack Next.js admin application on Cloudflare Workers with D1 persistence. Build `apps/shared/design-system`: a reusable React component package with an independent component gallery started by `pnpm run preview`.
 
 Initial screens: login and manage users. Manage accounts for admin, player/guardian, coach, partner and closer. Only admins access user management; other roles receive an access-denied page until their own applications exist.
 
@@ -15,7 +15,7 @@ package.json                         # pinned pnpm, workspace commands
 pnpm-workspace.yaml
 pnpm-lock.yaml
 apps/
-  portal-admin/
+  portal/
     src/app/
       (auth)/login/page.tsx
       (auth)/accept-invite/page.tsx
@@ -43,11 +43,11 @@ apps/
     README.md
 ```
 
-Use explicit workspace entries for `apps/portal-admin` and `apps/shared/design-system`. Existing admin/affiliate projects retain their current package managers and lockfiles initially; do not accidentally include the duplicate nested affiliate project. Add `workspace:*` dependency from portal-admin to the design system. Use TypeScript and shared package exports; mark interactive component entrypoints as client components for Next.js.
+Use explicit workspace entries for `apps/portal` and `apps/shared/design-system`. Existing admin/affiliate projects retain their current package managers and lockfiles initially; do not accidentally include the duplicate nested affiliate project. Add `workspace:*` dependency from portal-admin to the design system. Use TypeScript and shared package exports; mark interactive component entrypoints as client components for Next.js.
 
 ## 1. Workspace and runtime foundation
 
-- Add root pnpm scripts: `dev:admin`, `preview:admin`, `preview`, `build`, `lint`, `typecheck`, `test`.
+- Add root pnpm scripts: `dev:portal`, `preview:portal`, `preview`, `build`, `lint`, `typecheck`, `test`.
 - Root `pnpm run preview` forwards to the design-system gallery. Running that command inside `apps/shared/design-system` also works without a preceding build.
 - Scaffold actual Next.js App Router with TypeScript. Manually configure `@opennextjs/cloudflare`, Wrangler, static asset binding, `nodejs_compat`, generated binding types, and a compatible pinned version set.
 - Cloudflare currently recommends vinext for new Next.js-style projects. This plan deliberately uses actual Next.js plus OpenNext to satisfy the requested framework; do not let automatic setup silently substitute vinext.

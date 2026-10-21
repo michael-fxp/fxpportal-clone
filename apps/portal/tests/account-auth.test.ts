@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { getPlatformProxy } from "wrangler";
+import { createAccountAuth } from "../src/server/account-auth";
+import { hashPassword, verifyPassword } from "../src/server/password";
+import { HUB_KEYS } from "../src/lib/hubs";
+
+test("account migration and opaque-session/invitation/reset lifecycle", async () => {
+  const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: resolve("wrangler.jsonc"), persist: false });
+  const database = proxy.env.DB;
+  const emails: { text: string }[] = [];
+  try {
+    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql"]) {
+      const sql = await readFile(resolve("migrations", filename), "utf8");
+      if (filename.startsWith("0002")) {
+        await database.prepare("INSERT INTO user(id,name,email,role,status,emailVerified) VALUES ('legacy','Legacy','legacy@example.test','admin','active',1)").run();
+        await database.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES ('credential','legacy','credential','legacy','incompatible:hash')").run();
+      }
+      if (filename.startsWith("0003")) {
+        // Rows that a naive table rebuild would cascade-delete must survive the role rebuild.
+        await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required) VALUES ('old-coach','Old Coach','old-coach@example.test','coach','active',1,'pbkdf2-sha256$x',0)").run();
+        await database.prepare("INSERT INTO session(id,expiresAt,token,userId) VALUES ('old-session','2099-01-01T00:00:00.000Z','old-token','old-coach')").run();
+        await database.prepare("INSERT INTO invitations(id,user_id,expires_at) VALUES ('old-invite','old-coach',datetime('now','+7 days'))").run();
+        await database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES ('old-hash','old-coach','invite',9999999999,1)").run();
+        await database.prepare("INSERT INTO audit_events(id,actor_user_id,action,affected_user_id) VALUES ('old-audit','old-coach','user.updated','old-coach')").run();
+      }
+      const statements = sql.replace(/--[^\n]*/g, "").split(";").map(s => s.trim()).filter(Boolean);
+      await database.batch(statements.map(s => database.prepare(s)));
+    }
+    const count = async (table: string) => (await database.prepare(`SELECT count(*) n FROM ${table} WHERE ${table === "auth_tokens" ? "account_id" : table === "audit_events" ? "affected_user_id" : table === "session" ? "userId" : "user_id"}='old-coach'`).first<{ n: number }>())?.n;
+    assert.equal((await database.prepare("SELECT role FROM account WHERE id='old-coach'").first<{ role: string }>())?.role, "staff");
+    assert.equal((await database.prepare("SELECT role FROM account WHERE id='legacy'").first<{ role: string }>())?.role, "admin");
+    for (const table of ["session", "invitations", "auth_tokens", "audit_events"]) assert.equal(await count(table), 1, `${table} row survives the rebuild`);
+    assert.deepEqual((await database.prepare("SELECT hub FROM user_hub_access WHERE user_id='old-coach' ORDER BY hub").all<{ hub: string }>()).results.map(r => r.hub), [...HUB_KEYS].sort());
+    assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id='legacy'").first<{ n: number }>())?.n, 0);
+    await assert.rejects(database.prepare("INSERT INTO account(id,name,email,role) VALUES ('bad','Bad','bad@example.test','coach')").run());
+    const legacy = await database.prepare("SELECT id,password_reset_required,password_hash FROM account WHERE id='legacy'").first();
+    assert.equal(legacy?.password_reset_required, 1); assert.equal(legacy?.password_hash, null);
+    assert.equal((await database.prepare("SELECT name FROM sqlite_master WHERE name IN ('user','users')").all()).results.length, 0);
+    assert.equal((await database.prepare("PRAGMA foreign_key_check").all()).results.length, 0);
+    const password = "local-test-password-123";
+    const hash = await hashPassword(password);
+    assert.notEqual(hash, await hashPassword(password));
+    assert.equal(await verifyPassword(password, hash), true);
+    assert.equal(await verifyPassword("wrong", hash), false);
+    assert.equal(await verifyPassword(password, "bad"), false);
+    await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required) VALUES ('admin','Admin','admin@example.test','admin','active',1,?,0)").bind(hash).run();
+    const auth = createAccountAuth(database, { APP_URL: "http://localhost:3000" }, async message => { emails.push(message); });
+    const noEmail = createAccountAuth(database, { APP_URL: "http://localhost:3000" });
+    const unavailable = await noEmail.handler(new Request("http://localhost:3000/api/auth/request-password-reset", { method: "POST", headers: { origin: "http://localhost:3000", "content-type": "application/json" }, body: JSON.stringify({ email: "admin@example.test" }) }));
+    assert.equal(unavailable.status, 503);
+    assert.equal((await database.prepare("SELECT count(*) n FROM auth_tokens WHERE token_hash<>'old-hash'").first<{n:number}>())?.n, 0);
+    const post = (path: string, body = {}, cookie = "", origin = "http://localhost:3000") => auth.handler(new Request(`http://localhost:3000/api/auth/${path}`, { method: "POST", headers: { "content-type": "application/json", origin, cookie }, body: JSON.stringify(body) }));
+    assert.equal((await post("sign-in/email", { email: "admin@example.test", password }, "", "http://evil.test")).status, 403);
+    assert.equal((await post("sign-in/email", { email: "admin@example.test", password: "wrong" })).status, 401);
+    const login = await post("sign-in/email", { email: "ADMIN@example.test", password }); assert.equal(login.status, 200);
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
+    assert.match(login.headers.get("set-cookie")!, /HttpOnly; SameSite=Lax/);
+    const rawToken = cookie.split("=")[1];
+    const stored = await database.prepare("SELECT token FROM session WHERE userId='admin'").first<{ token: string }>();
+    assert.notEqual(stored?.token, rawToken);
+    const current = await auth.api.getSession({ headers: new Headers({ cookie }) });
+    assert.equal(current?.user.id, "admin"); assert.deepEqual(current?.user.hubs, [...HUB_KEYS]); assert.equal("password_hash" in current!.user, false);
+    await database.prepare("UPDATE account SET status='disabled' WHERE id='admin'").run();
+    assert.equal(await auth.api.getSession({ headers: new Headers({ cookie }) }), null);
+    await database.prepare("UPDATE account SET status='active' WHERE id='admin'").run();
+    await database.prepare("UPDATE session SET expiresAt='2000-01-01T00:00:00.000Z' WHERE userId='admin'").run();
+    assert.equal(await auth.api.getSession({ headers: new Headers({ cookie }) }), null);
+    const loginAgain = await post("sign-in/email", { email: "admin@example.test", password });
+    const freshCookie = loginAgain.headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await post("sign-out", {}, freshCookie)).status, 200);
+    assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: freshCookie }) }), null);
+    assert.equal((await post("request-password-reset", { email: "admin@example.test", redirectTo: "http://evil.test" })).status, 200);
+    const link = new URL(emails.at(-1)!.text.replace("Open ", ""));
+    assert.equal(link.origin, "http://localhost:3000");
+    const token = link.searchParams.get("token")!;
+    const reset = { token, newPassword: "new-password-12345" };
+    assert.equal((await post("reset-password", reset)).status, 200);
+    assert.equal((await post("reset-password", reset)).status, 400);
+    assert.equal((await post("sign-in/email", { email: "admin@example.test", password })).status, 401);
+    assert.equal((await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).status, 200);
+    await database.prepare("INSERT INTO account(id,name,email,role,status) VALUES ('invite','Staff','staff@example.test','staff','invited')").run();
+    await database.prepare("INSERT INTO invitations(id,user_id,expires_at) VALUES ('invite-token','invite',datetime('now','+7 days'))").run();
+    await auth.api.requestPasswordReset({ body: { email: "staff@example.test" } });
+    const inviteToken = new URL(emails.at(-1)!.text.replace("Open ", "")).searchParams.get("token")!;
+    await database.prepare("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP WHERE user_id='invite'").run();
+    assert.equal((await post("reset-password", { token: inviteToken, newPassword: password })).status, 400);
+    await database.prepare("UPDATE invitations SET revoked_at=NULL WHERE user_id='invite'").run();
+    assert.equal((await post("reset-password", { token: inviteToken, newPassword: password })).status, 200);
+    const staffLogin = await post("sign-in/email", { email: "staff@example.test", password });
+    assert.equal(staffLogin.status, 200);
+    await database.batch(["closers", "affiliates"].map(hub => database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('invite',?)").bind(hub)));
+    assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: staffLogin.headers.get("set-cookie")!.split(";")[0] }) }))?.user.hubs, ["closers", "affiliates"]);
+    for (let attempt = 0; attempt < 10; attempt++) await post("sign-in/email", { email: "absent@example.test", password: "wrong" });
+    assert.equal((await post("sign-in/email", { email: "absent@example.test", password: "wrong" })).status, 429);
+  } finally { await proxy.dispose(); }
+});
