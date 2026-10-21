@@ -1,0 +1,16 @@
+/* SearchField: grey filled pill or white outlined pill; hover, focus, typing (clear button) and disabled states. */
+.search-field{--sf-bg:#e6e6ea;--sf-border:transparent;position:relative;display:flex;align-items:center;gap:10px;box-sizing:border-box;height:40px;padding:0 10px 0 14px;border:1px solid var(--sf-border);border-radius:999px;background:var(--sf-bg);color:#9a9aa1;box-shadow:0 0 0 0 transparent;transition:background .12s,border-color .12s,box-shadow .12s}
+.search-field[data-variant=outline]{--sf-bg:#fafafc;--sf-border:#c9c9cf}
+.search-field:hover:not([data-disabled]),.search-field[data-state=hover]{--sf-bg:#d5d5da}
+.search-field[data-variant=outline]:hover:not([data-disabled]),.search-field[data-variant=outline][data-state=hover]{--sf-bg:#fafafc;--sf-border:#6f6f77}
+.search-field:focus-within,.search-field[data-state=focus]{--sf-bg:#fafafc;--sf-border:#3a3a40;color:#151518;box-shadow:0 0 0 6px rgba(21,21,24,.08)}
+.search-field[data-filled]{color:#151518}
+.search-field input{flex:1;min-width:0;width:100%;padding:0!important;border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;min-height:0!important;font:inherit;font-size:15px!important;line-height:22px;color:#151518}
+.search-field input::placeholder{color:#a3a3a9}
+.search-field input::-webkit-search-cancel-button{display:none}
+.search-field kbd{flex:none;padding:1px 9px;border:1px solid #d1d1d6;border-radius:9px;background:transparent;color:#a3a3a9;font:inherit;font-size:12px;line-height:20px}
+.search-field__clear{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:50%;background:#8c8c92;color:#fff;cursor:pointer}
+.search-field__clear:hover{background:#6f6f75}.search-field__clear:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.search-field[data-disabled]{opacity:.55;cursor:not-allowed}.search-field[data-disabled] input{cursor:not-allowed}
+.search-field.is-invalid{--sf-border:#e5484d;box-shadow:0 0 0 4px rgba(229,72,77,.15)}
+@media(prefers-reduced-motion:reduce){.search-field{transition:none}}

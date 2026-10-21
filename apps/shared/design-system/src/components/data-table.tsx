@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Button, IconButton } from "./button";
 import { Icon } from "./icons";
+import { SearchField } from "./search-field";
 
 export type TableSort = { key: string; direction: "asc" | "desc" };
 export type DataTableColumn<T> = { key: string; header: string; render: (row: T) => ReactNode; sortable?: boolean; className?: string };
@@ -40,17 +41,12 @@ function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={gly
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
 export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, sort, onSortChange, page = 1, pages = 1, total, onPageChange, selectable = false, selectedKeys, onSelectionChange, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
   const id = useId();
-  const searchRef = useRef<HTMLInputElement>(null), selectAllRef = useRef<HTMLInputElement>(null);
+  const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
   const selected = selectedKeys ?? localSelection;
   const visibleKeys = rows.map(rowKey), selectedCount = visibleKeys.filter(key => selected.has(key)).length;
   const allSelected = rows.length > 0 && selectedCount === rows.length;
   useEffect(() => { if (selectAllRef.current) selectAllRef.current.indeterminate = selectedCount > 0 && !allSelected; }, [selectedCount, allSelected]);
-  useEffect(() => {
-    if (!onSearchChange) return;
-    const focus = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && document.getElementById(id)?.getBoundingClientRect().height) { event.preventDefault(); searchRef.current?.focus(); } };
-    document.addEventListener("keydown", focus); return () => document.removeEventListener("keydown", focus);
-  }, [onSearchChange, id]);
   function changeSelection(keys: Set<string>) { setLocalSelection(keys); onSelectionChange?.(keys); }
   function toggle(key: string) { const next = new Set(selected); if (next.has(key)) next.delete(key); else next.add(key); changeSelection(next); }
   function changeSort(key: string) { onSortChange?.({ key, direction: sort?.key === key && sort.direction === "asc" ? "desc" : "asc" }); }
@@ -65,7 +61,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
           {onSortChange && sortable && <IconButton className="ds-table-tool" aria-label={`Sort ${columns.find(c => c.key === sort?.key)?.header ?? sortable.header} ${sort?.direction === "asc" ? "descending" : "ascending"}`} onClick={() => changeSort(sort?.key ?? sortable.key)}><Glyph type="sort" /></IconButton>}
           {selectedCount > 0 && <span className="ds-table-selected" role="status">{selectedCount} selected</span>}
         </div>
-        {onSearchChange && <label className="ds-table-search"><span className="sr-only">Search {label}</span><Glyph type="search" /><input ref={searchRef} type="search" value={search} placeholder={searchPlaceholder} onChange={event => onSearchChange(event.target.value)} /><kbd aria-hidden="true">⌘K</kbd></label>}
+        {onSearchChange && <SearchField className="ds-table-search" variant="outline" label={`Search ${label}`} value={search} onChange={onSearchChange} placeholder={searchPlaceholder} shortcut="mod+k" />}
       </div>
       {filters && <div className="ds-table-filters" id={`${id}-filters`} hidden={!filtersOpen}>{filters}</div>}
       <div className="ds-table-scroll" role="region" aria-label={`${label} rows`} tabIndex={0}>

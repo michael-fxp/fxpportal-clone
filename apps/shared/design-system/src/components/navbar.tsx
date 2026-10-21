@@ -1,7 +1,4 @@
-"use client";
-import { useEffect, useRef } from "react";
-import type { FormEvent, ReactNode } from "react";
-import { Icon } from "./icons";
+import type { ReactNode } from "react";
 import { cx } from "./utils";
 
 export type Crumb = { label: string; href?: string };
@@ -17,36 +14,6 @@ export function Breadcrumbs({ items }: { items: readonly Crumb[] }) {
         })}
       </ol>
     </nav>
-  );
-}
-
-/**
- * Search box for the navbar. Submitting calls `onSubmit`; the shortcut key (default "/") focuses it from anywhere on the page.
- */
-export function NavbarSearch({ value, onChange, onSubmit, placeholder = "Search", shortcut = "/", invalid = false, label = "Search" }: {
-  value: string; onChange: (value: string) => void; onSubmit?: (value: string) => void;
-  placeholder?: string; shortcut?: string | null; invalid?: boolean; label?: string;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!shortcut) return;
-    const focus = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      if (event.key !== shortcut || event.metaKey || event.ctrlKey || target.closest("input,textarea,select,[contenteditable]")) return;
-      if (input.current && input.current.offsetParent) { event.preventDefault(); input.current.focus(); }
-    };
-    document.addEventListener("keydown", focus);
-    return () => document.removeEventListener("keydown", focus);
-  }, [shortcut]);
-  function submit(event: FormEvent) { event.preventDefault(); onSubmit?.(value); }
-  return (
-    <form className={cx("navbar__search", invalid && "is-invalid")} role="search" onSubmit={submit}>
-      <Icon name="search" size={18} />
-      <label className="sr-only" htmlFor="navbar-search">{label}</label>
-      <input ref={input} id="navbar-search" type="search" value={value} placeholder={placeholder} aria-invalid={invalid || undefined}
-        onChange={event => onChange(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { onChange(""); input.current?.blur(); } }} />
-      {shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}
-    </form>
   );
 }
 

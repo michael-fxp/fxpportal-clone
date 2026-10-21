@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AppShell, BarList, DashboardColumns, DashboardHeader, Icon, Metric, MetricGroup, Navbar, NavbarSearch, Panel, SidebarNav, SidebarSearch, SidebarToggle, SidebarUser, StatCard, StatGrid, StatusChip, PriorityDot } from "@fxp/design-system";
+import { AppShell, BarList, DashboardColumns, DashboardHeader, Icon, Metric, MetricGroup, Navbar, Panel, SearchField, SidebarNav, SidebarToggle, SidebarUser, StatCard, StatGrid, StatusChip, PriorityDot } from "@fxp/design-system";
 import type { SidebarGroupData } from "@fxp/design-system";
 
 const groups: SidebarGroupData[] = [
@@ -15,17 +15,14 @@ const groups: SidebarGroupData[] = [
 
 /** Sidebar and dashboard widgets inside a fixed-height frame. Navigation is faked with local state. */
 export function ShellDemo() {
-  const [path, setPath] = useState("/"), [query, setQuery] = useState(""), [find, setFind] = useState("");
+  const [path, setPath] = useState("/"), [find, setFind] = useState("");
   const Link = ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props} onClick={event => { event.preventDefault(); setPath(href); props.onClick?.(event); }}>{children}</a>;
   return (
     <AppShell contained brand="FUTXPERFORM" pathname={path} Link={Link}
-      sidebar={<>
-        <SidebarUser name="Kate Russell" role="Project manager" menu={[{ label: "Profile", onSelect: () => {} }, { label: "Sign out", tone: "danger", onSelect: () => {} }]} />
-        <SidebarSearch value={query} onChange={setQuery} />
-        <SidebarNav groups={groups} query={query} />
-      </>}
+      sidebar={<SidebarNav groups={groups} />}
+      sidebarFooter={<SidebarUser name="Kate Russell" role="Project manager" menu={[{ label: "Profile", onSelect: () => {} }, { label: "Sign out", tone: "danger", onSelect: () => {} }]} />}
       navbar={<Navbar start={<SidebarToggle />} breadcrumbs={[{ label: "Dashboard", href: "/" }, { label: path === "/" ? "Overview" : path.slice(1) }]}
-        search={<NavbarSearch value={find} onChange={setFind} shortcut={null} />}
+        search={<SearchField className="navbar__search" value={find} onChange={setFind} shortcut={null} />}
         actions={<button type="button" className="app-icon-button" aria-label="Notifications"><Icon name="bell" /></button>} />}>
       <DashboardHeader eyebrow="Operations hub" title="Good morning, Kate." subtitle="Here’s what needs attention today." aside="Wed, Oct 21, 2026" />
       <StatGrid>

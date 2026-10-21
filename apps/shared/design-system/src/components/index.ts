@@ -23,3 +23,4 @@ export * from "./app-shell";
 export * from "./dashboard";
 export { isActivePath, initials } from "./utils";
 export * from "./navbar";
+export * from "./search-field";

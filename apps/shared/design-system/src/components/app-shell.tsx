@@ -18,12 +18,14 @@ export type SidebarGroupData = { title?: string; action?: { label: string; href:
 
 /**
  * Application frame: a collapsible sidebar card plus the page area. Below 900 px the sidebar is a drawer opened from the navbar's `SidebarToggle`.
- * The collapsed state is kept in a cookie so the server can render the right width on the next visit.
+ * The sidebar collapses from the navbar's `SidebarToggle`; the state is kept in a cookie so the server can render the right width on the next visit.
  */
-export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, navbar, contained = false, children }: {
+export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, sidebarFooter, navbar, contained = false, children }: {
   brand: string; brandHref?: string; pathname: string; Link?: ShellLink; defaultCollapsed?: boolean; cookieName?: string;
-  /** Sidebar body: usually `SidebarUser`, `SidebarSearch` and `SidebarNav`. */
+  /** Sidebar body: usually `SidebarNav`. */
   sidebar: ReactNode;
+  /** Pinned to the bottom of the sidebar: usually `SidebarUser`. */
+  sidebarFooter?: ReactNode;
   /** The bar above the page. Use `Navbar`; it should include a `SidebarToggle`. Defaults to a bar with only the toggle. */
   navbar?: ReactNode;
   /** Fill a fixed-height parent instead of the viewport (for the gallery). */
@@ -51,9 +53,7 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
             <button type="button" className="app-icon-button app-sidebar__close" aria-label="Close menu" onClick={() => setOpen(false)}><Icon name="close" /></button>
           </div>
           <div className="app-sidebar__body" onClick={event => { if ((event.target as HTMLElement).closest("a")) setOpen(false); }}>{sidebar}</div>
-          <button type="button" className="app-sidebar__collapse" aria-pressed={collapsed} aria-label={collapsed ? "Expand menu" : "Collapse menu"} title={collapsed ? "Expand menu" : undefined} onClick={toggle}>
-            <Icon name="collapse" /><span className="app-sidebar__label">Collapse menu</span>
-          </button>
+          {sidebarFooter && <div className="app-sidebar__footer">{sidebarFooter}</div>}
         </aside>
         <div className="app-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
         <div className="app-main">
@@ -82,20 +82,9 @@ export function SidebarUser({ name, role, menu }: { name: string; role: string; 
       <ActionMenu label={`${name}, account menu`} items={menu} placement="start" className="app-user__trigger">
         <span className="app-avatar" aria-hidden="true">{initials(name)}</span>
         <span className="app-user__text app-sidebar__label"><strong>{name}</strong><small>{role}</small></span>
-        <Icon name="chevron" size={18} className="app-sidebar__label" />
+        <Icon name="chevron-up" size={18} className="app-sidebar__label" />
       </ActionMenu>
     </div>
-  );
-}
-
-/** Filter box for the navigation. */
-export function SidebarSearch({ value, onChange, placeholder = "Search" }: { value: string; onChange: (value: string) => void; placeholder?: string }) {
-  return (
-    <label className="app-search">
-      <Icon name="search" size={18} />
-      <span className="sr-only">Filter navigation</span>
-      <input type="search" value={value} placeholder={placeholder} onChange={event => onChange(event.target.value)} onKeyDown={event => { if (event.key === "Escape") onChange(""); }} />
-    </label>
   );
 }
 
@@ -113,15 +102,12 @@ function SidebarItem({ item }: { item: SidebarItemData }) {
   return <Link href={item.href} className={cx("app-nav-item", active && "is-active")} aria-current={active ? "page" : undefined} aria-label={collapsed ? item.label : undefined} title={title}>{body}</Link>;
 }
 
-/** Navigation groups. `query` hides items (and groups) that do not match. */
-export function SidebarNav({ groups, query = "" }: { groups: readonly SidebarGroupData[]; query?: string }) {
+/** Navigation groups. */
+export function SidebarNav({ groups }: { groups: readonly SidebarGroupData[] }) {
   const { Link } = useContext(Shell);
-  const needle = query.trim().toLowerCase();
-  const visible = groups.map(group => ({ ...group, items: group.items.filter(item => !needle || item.label.toLowerCase().includes(needle)) })).filter(group => group.items.length);
-  if (!visible.length) return <p className="app-nav-empty app-sidebar__label" role="status">Nothing matches “{query}”.</p>;
   return (
     <nav className="app-nav" aria-label="Sections">
-      {visible.map((group, index) => (
+      {groups.map((group, index) => (
         <div className="app-nav-group" key={group.title ?? index}>
           {group.title && (
             <div className="app-nav-title app-sidebar__label"><span>{group.title}</span>{group.action && <Link href={group.action.href} aria-label={group.action.label}><Icon name="plus" size={16} /></Link>}</div>

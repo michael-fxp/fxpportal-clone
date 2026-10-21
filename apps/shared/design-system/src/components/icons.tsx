@@ -1,4 +1,4 @@
-import { Bell, CalendarBlank, CaretDown, CaretLeft, CaretRight, ChartBar, ChatCircle, Eye, EyeSlash, FileText, FunnelSimple, Gear, Handshake, Image, List, MagnifyingGlass, Plus, SidebarSimple, SquaresFour, Stack, User, Users, UploadSimple, X, ArrowsDownUp, DotsThree } from "@phosphor-icons/react/ssr";
+import { Bell, CalendarBlank, CaretDown, CaretLeft, CaretUp, CaretRight, ChartBar, ChatCircle, Eye, EyeSlash, FileText, FunnelSimple, Gear, Handshake, Image, List, MagnifyingGlass, Plus, SidebarSimple, SquaresFour, Stack, User, Users, UploadSimple, X, ArrowsDownUp, DotsThree } from "@phosphor-icons/react/ssr";
 import type { Icon as PhosphorIcon, IconWeight } from "@phosphor-icons/react";
 
 /**
@@ -7,7 +7,7 @@ import type { Icon as PhosphorIcon, IconWeight } from "@phosphor-icons/react";
  */
 const icons = {
   dashboard: SquaresFour, players: Users, assets: Image, requests: FileText, partners: Handshake, messages: ChatCircle, settings: Gear,
-  users: User, workspaces: Stack, bell: Bell, search: MagnifyingGlass, collapse: SidebarSimple, chevron: CaretDown, plus: Plus, menu: List,
+  users: User, workspaces: Stack, bell: Bell, search: MagnifyingGlass, collapse: SidebarSimple, chevron: CaretDown, "chevron-up": CaretUp, plus: Plus, menu: List,
   close: X, opportunities: ChartBar, calendar: CalendarBlank, eye: Eye, "eye-off": EyeSlash, filter: FunnelSimple, sort: ArrowsDownUp,
   left: CaretLeft, right: CaretRight, upload: UploadSimple, more: DotsThree,
 } satisfies Record<string, PhosphorIcon>;
