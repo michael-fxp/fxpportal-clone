@@ -159,3 +159,10 @@ test("dashboard counts ask GHL for one row per tab and cache the result", async 
   assert.deepEqual(await playerCounts(config), { active: 113, completed: 58, paused: 16, onboarding: 51 });
   await playerCounts(config); assert.equal(searches, 4, "second call is served from cache");
 });
+
+import { profileText } from "../src/lib/players";
+test("profile text lists name, CV, video and TM, with n/a for missing links", () => {
+  assert.equal(profileText({ name: "Andrea Magaton", cvUrl: "https://drive.test/cv", videoUrl: "https://youtu.be/x", tmUrl: "" }),
+    "Andrea Magaton\n- CV - https://drive.test/cv\n- Video - https://youtu.be/x\n- TM - n/a");
+  assert.equal(profileText({ name: "B", cvUrl: "", videoUrl: "", tmUrl: "" }), "B\n- CV - n/a\n- Video - n/a\n- TM - n/a");
+});

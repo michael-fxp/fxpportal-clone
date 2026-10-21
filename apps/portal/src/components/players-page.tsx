@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Card, Dropdown, Icon, IconButton, IconLink, RecordDataTable, Tabs } from "@fxp/design-system";
+import { Card, Dropdown, Icon, IconButton, IconLink, RecordDataTable, Tabs, Tooltip } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { countAdvanced, filtersToParams, PLAYER_TABS, tabLabels } from "@/lib/players";
+import { countAdvanced, filtersToParams, PLAYER_TABS, profileText, tabLabels } from "@/lib/players";
 import type { AdvancedFilters, Player, PlayerTab } from "@/lib/players";
 import { PlayerFiltersModal } from "./player-filters-modal";
 
@@ -12,16 +12,33 @@ const WINDOWS = ["Single", "Double"];
 const tabs = PLAYER_TABS.map(value => ({ value, label: tabLabels[value] }));
 
 /** Eye opens the link in a new tab, copy puts it on the clipboard. Both are disabled without a link. */
-function LinkPair({ url, label }: { url: string; label: string }) {
+function LinkPair({ url, kind, name }: { url: string; kind: string; name: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ }
   }
   return (
     <span className="ds-icon-pair">
-      <IconLink href={url || null} className={url ? "ds-icon-action is-on" : "ds-icon-action"} aria-label={url ? `Open ${label}` : `${label} not available`}><Icon name="eye" size={16} /></IconLink>
-      <IconButton className="ds-icon-action" aria-label={copied ? `${label} link copied` : `Copy ${label} link`} disabled={!url} onClick={() => void copy()}><Icon name={copied ? "check" : "copy"} size={16} /></IconButton>
+      <Tooltip content={url ? `Open ${kind}` : `${kind} not available`}>
+        <IconLink href={url || null} className={url ? "ds-icon-action is-on" : "ds-icon-action"} aria-label={url ? `Open ${name} ${kind}` : `${name} ${kind} not available`}><Icon name="eye" size={16} /></IconLink>
+      </Tooltip>
+      <Tooltip content={copied ? "Copied" : url ? `Copy ${kind} link` : `No ${kind} link to copy`}>
+        <IconButton className="ds-icon-action" aria-label={copied ? `${name} ${kind} link copied` : `Copy ${name} ${kind} link`} disabled={!url} onClick={() => void copy()}><Icon name={copied ? "check" : "copy"} size={16} /></IconButton>
+      </Tooltip>
     </span>
+  );
+}
+
+/** Copies the player's name with CV, video and TM links. */
+function ProfileCopy({ player }: { player: Player }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try { await navigator.clipboard.writeText(profileText(player)); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ }
+  }
+  return (
+    <Tooltip content={copied ? "Copied" : "Copy profile"}>
+      <IconButton className="ds-icon-action" aria-label={copied ? `${player.name} profile copied` : `Copy ${player.name} profile`} onClick={() => void copy()}><Icon name={copied ? "check" : "copy"} size={16} /></IconButton>
+    </Tooltip>
   );
 }
 
@@ -34,11 +51,11 @@ const columns: DataTableColumn<Player>[] = [
   { key: "country", header: "Passport country", render: row => row.passportCountry.join(", ") || dash },
   { key: "position", header: "Player position", render: row => row.positions.join(", ") || dash },
   { key: "partners", header: "Partners", render: row => row.partners.length ? <span className="ds-hub-chips">{row.partners.slice(0, 2).map(name => <span className="ds-hub-chip" key={name}>{name}</span>)}{row.partners.length > 2 && <span className="ds-hub-chip" title={row.partners.slice(2).join(", ")}>+{row.partners.length - 2}</span>}</span> : dash },
-  { key: "cv", header: "CV", render: row => <LinkPair url={row.cvUrl} label={`${row.name} CV`} /> },
-  { key: "video", header: "Video", render: row => <LinkPair url={row.videoUrl} label={`${row.name} video`} /> },
-  { key: "tm", header: "TM", render: row => <LinkPair url={row.tmUrl} label={`${row.name} Transfermarkt`} /> },
-  { key: "profile", header: "Profile", render: row => <IconButton className="ds-icon-action" aria-label={`Copy ${row.name} profile link`} disabled title="Profile pages are not built yet"><Icon name="copy" size={16} /></IconButton> },
-  { key: "actions", header: "Actions", render: row => <span className="ds-icon-pair"><IconButton className="ds-icon-action" aria-label={`Mark ${row.name} complete`} disabled title="Coming soon"><Icon name="check" size={16} /></IconButton><IconButton className="ds-icon-action" aria-label={`Pause ${row.name}`} disabled title="Coming soon"><Icon name="pause" size={16} /></IconButton></span> },
+  { key: "cv", header: "CV", render: row => <LinkPair url={row.cvUrl} kind="CV" name={row.name} /> },
+  { key: "video", header: "Video", render: row => <LinkPair url={row.videoUrl} kind="video" name={row.name} /> },
+  { key: "tm", header: "TM", render: row => <LinkPair url={row.tmUrl} kind="Transfermarkt" name={row.name} /> },
+  { key: "profile", header: "Profile", render: row => <ProfileCopy player={row} /> },
+  { key: "actions", header: "Actions", render: row => <span className="ds-icon-pair"><Tooltip content="Mark complete (coming soon)"><IconButton className="ds-icon-action" aria-label={`Mark ${row.name} complete`} disabled><Icon name="check" size={16} /></IconButton></Tooltip><Tooltip content="Pause (coming soon)"><IconButton className="ds-icon-action" aria-label={`Pause ${row.name}`} disabled><Icon name="pause" size={16} /></IconButton></Tooltip></span> },
 ];
 
 export function PlayersPage() {

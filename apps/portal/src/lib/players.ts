@@ -216,3 +216,8 @@ export function filtersFromDraft(draft: FilterDraft): AdvancedFilters {
   if (draft.on.status && draft.status) out.status = draft.status;
   return out;
 }
+
+/** Text copied by the Profile button: the name, then CV, video and Transfermarkt links ("n/a" when missing). */
+export function profileText(player: Pick<Player, "name" | "cvUrl" | "videoUrl" | "tmUrl">) {
+  return [player.name, `- CV - ${player.cvUrl || "n/a"}`, `- Video - ${player.videoUrl || "n/a"}`, `- TM - ${player.tmUrl || "n/a"}`].join("\n");
+}

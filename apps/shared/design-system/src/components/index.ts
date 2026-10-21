@@ -26,3 +26,4 @@ export * from "./navbar";
 export * from "./search-field";
 export * from "./modal";
 export * from "./controls";
+export * from "./tooltip";
