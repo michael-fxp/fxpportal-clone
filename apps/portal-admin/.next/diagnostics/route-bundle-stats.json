@@ -69,10 +69,10 @@
   },
   {
     "route": "/login",
-    "firstLoadUncompressedJsBytes": 490105,
+    "firstLoadUncompressedJsBytes": 490002,
     "firstLoadChunkPaths": [
       ".next/static/chunks/34hplkkc5k8z1.js",
-      ".next/static/chunks/3k0-jmsnjon0_.js",
+      ".next/static/chunks/1myf0g64b5aft.js",
       ".next/static/chunks/0u-vtgz5nlxyx.js",
       ".next/static/chunks/0z62bwo07vb1n.js",
       ".next/static/chunks/1v26sua926xwe.js",

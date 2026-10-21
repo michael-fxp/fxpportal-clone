@@ -111,4 +111,397 @@ a {
   }
 }
 
+.hub-login {
+  --ink: #fff;
+  --muted: #b8bebd;
+  --line: #454545;
+  --surface: #292929;
+  --action: #f7db68;
+  --focus: #f7db68;
+  color: #fff;
+  background: #181818;
+  grid-template-columns: 54% 46%;
+  min-height: 100svh;
+  display: grid;
+}
+
+.hub-intro {
+  isolation: isolate;
+  background: #07120b url("/login-player.webp") center / cover no-repeat;
+  border-right: 1px solid #414139;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 100svh;
+  padding: clamp(48px, 5vw, 86px);
+  display: flex;
+  position: relative;
+  overflow: hidden;
+}
+
+.hub-intro:before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(90deg, #000502f5, #000603bd 55%, #000603c9), linear-gradient(0deg, #0006, #0000);
+  position: absolute;
+  inset: 0;
+}
+
+.hub-pitch-lines {
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg, #0000 47.8%, #f7db682c 47.8% 48%, #0000 48%), linear-gradient(0deg, #0000 72.2%, #f7db6825 72.2% 72.35%, #0000 72.35%);
+  position: absolute;
+  inset: 0;
+}
+
+.hub-intro:after {
+  content: "";
+  z-index: -1;
+  pointer-events: none;
+  border: 1px solid #f7db6859;
+  border-radius: 50%;
+  width: 440px;
+  height: 440px;
+  position: absolute;
+  bottom: -230px;
+  right: -210px;
+  box-shadow: 0 0 0 70px #f7db6809, 0 0 0 140px #f7db6807;
+}
+
+.hub-brand {
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 22px;
+  text-decoration: none;
+  display: inline-flex;
+}
+
+.hub-brand .brand-logo, .hub-login-card .brand-logo {
+  object-fit: contain;
+  background: #fff;
+  border-radius: 50%;
+  flex: none;
+}
+
+.hub-brand > span {
+  letter-spacing: .025em;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.hub-brand small {
+  color: #f7db68;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  display: block;
+}
+
+.hub-eyebrow {
+  color: #f7db68;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  margin: 0 0 14px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.hub-intro h1 {
+  color: #fff;
+  letter-spacing: -.055em;
+  text-transform: uppercase;
+  margin: 0 0 26px;
+  font-family: Inter Tight, Inter, sans-serif;
+  font-size: clamp(48px, 5.1vw, 88px);
+  font-weight: 800;
+  line-height: .98;
+}
+
+.hub-description {
+  color: #b8c1c1;
+  max-width: 660px;
+  margin: 0 0 34px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.85;
+}
+
+.hub-benefits {
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  max-width: 680px;
+  display: grid;
+}
+
+.hub-benefit.form-card {
+  box-shadow: none;
+  background: #000a;
+  border: 1px solid #78621c80;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.hub-benefit h2 {
+  color: #fff;
+  text-transform: uppercase;
+  letter-spacing: .01em;
+  margin: 0 0 4px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.hub-benefit p {
+  color: #b8c1c1;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.hub-security {
+  color: #fff;
+  margin: 60px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.hub-security span {
+  margin: 0 2px;
+}
+
+.hub-signin {
+  justify-content: center;
+  align-items: center;
+  padding: 48px clamp(24px, 5vw, 86px);
+  display: flex;
+}
+
+.hub-login-card.form-card {
+  width: 100%;
+  max-width: 448px;
+  box-shadow: none;
+  background: #292929;
+  border: 1px solid #424242;
+  border-top-color: #f7db68;
+  border-radius: 19px;
+  padding: 38px 36px 68px;
+}
+
+.hub-login-card > .brand-logo {
+  margin-bottom: 16px;
+  display: block;
+}
+
+.hub-login-card .hub-eyebrow {
+  margin-bottom: 14px;
+  font-size: 10px;
+}
+
+.hub-login-card h2 {
+  letter-spacing: -.045em;
+  text-transform: uppercase;
+  color: #fff;
+  margin: 0 0 10px;
+  font-family: Inter Tight, Inter, sans-serif;
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.hub-login-description {
+  color: #ccc;
+  margin: 0 0 22px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.hub-login-form {
+  gap: 16px;
+  display: grid;
+}
+
+.hub-login-form .wizard-field {
+  gap: 6px;
+}
+
+.hub-login-form .wizard-field > label {
+  letter-spacing: .015em;
+  text-transform: uppercase;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.hub-login-form .wizard-field input {
+  color: #fff;
+  background: #181818;
+  border: 1px solid #454545;
+  border-radius: 9px;
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 13px;
+  font-size: 14px;
+}
+
+.hub-login-form input:focus {
+  outline-offset: 2px;
+  outline: 2px solid #f7db68;
+}
+
+.hub-login-form input:-webkit-autofill {
+  -webkit-text-fill-color: #fff;
+  caret-color: #fff;
+  -webkit-box-shadow: inset 0 0 0 100px #181818;
+}
+
+.hub-login-form > .btn {
+  color: #111;
+  background: #f7db68;
+  border: 1px solid #ffe98f;
+  border-bottom: 3px solid #b79b3f;
+  border-radius: 9px;
+  width: 100%;
+  min-height: 43px;
+  margin-top: 2px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hub-login-form > .btn:hover:not(:disabled) {
+  background: #ffe786;
+}
+
+.hub-login-form > .btn:disabled {
+  color: #292716;
+  background: #b9a75e;
+  border-color: #b9a75e;
+}
+
+.hub-password-field {
+  position: relative;
+}
+
+.hub-password-field .wizard-field input {
+  padding-right: 48px;
+}
+
+.hub-password-toggle.btn {
+  color: #ccc;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  justify-content: center;
+  align-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: flex;
+  position: absolute;
+  bottom: 4px;
+  right: 8px;
+}
+
+.hub-password-toggle.btn:hover {
+  color: #fff;
+  background: #ffffff0c;
+}
+
+.hub-login-form .fxp-alert {
+  font-size: 12px;
+}
+
+@media (min-width: 1500px) {
+  .hub-intro-content {
+    margin-top: 0;
+  }
+
+  .hub-intro {
+    padding-top: 86px;
+    padding-bottom: 84px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .hub-intro {
+    padding: 44px 32px;
+  }
+
+  .hub-intro h1 {
+    font-size: clamp(42px, 5.3vw, 64px);
+  }
+
+  .hub-brand > span {
+    font-size: 18px;
+  }
+
+  .hub-benefits {
+    grid-template-columns: 1fr;
+  }
+
+  .hub-signin {
+    padding: 32px 24px;
+  }
+
+  .hub-login-card.form-card {
+    padding: 32px 26px 44px;
+  }
+
+  .hub-description {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  .hub-login {
+    grid-template-columns: 1fr;
+  }
+
+  .hub-intro {
+    border-bottom: 1px solid #414139;
+    border-right: 0;
+    min-height: auto;
+    padding: 32px 24px 28px;
+  }
+
+  .hub-brand {
+    margin-bottom: 26px;
+  }
+
+  .hub-brand .brand-logo {
+    width: 48px;
+    height: 48px;
+  }
+
+  .hub-intro h1 {
+    margin-bottom: 18px;
+    font-size: clamp(42px, 9vw, 64px);
+  }
+
+  .hub-description {
+    max-width: 540px;
+    margin-bottom: 0;
+  }
+
+  .hub-benefits, .hub-security {
+    display: none;
+  }
+
+  .hub-signin {
+    padding: 32px 24px 48px;
+  }
+
+  .hub-login-card.form-card {
+    max-width: 480px;
+  }
+
+  .hub-login-card h2 {
+    font-size: 30px;
+  }
+}
+
 /*# sourceMappingURL=apps_portal-admin_src_app_globals_css_1igg3k2-ikub5._.single.css.map*/

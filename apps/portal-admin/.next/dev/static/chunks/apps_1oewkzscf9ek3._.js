@@ -20,6 +20,7 @@ var _s = __turbopack_context__.k.signature();
 ;
 function LoginForm() {
     _s();
+    const [showPassword, setShowPassword] = (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$index$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["useState"])(false);
     const [error, setError] = (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$index$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["useState"])("");
     const [loading, setLoading] = (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$index$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["useState"])(false);
     async function submit(e) {
@@ -27,25 +28,31 @@ function LoginForm() {
         setLoading(true);
         setError("");
         const form = new FormData(e.currentTarget);
-        const res = await fetch("/api/auth/sign-in/email", {
-            method: "POST",
-            headers: {
-                "content-type": "application/json"
-            },
-            body: JSON.stringify({
-                email: form.get("email"),
-                password: form.get("password")
-            })
-        });
-        setLoading(false);
-        if (!res.ok) {
-            setError("We couldn’t sign you in. Check your email and password and try again.");
-            return;
+        try {
+            const res = await fetch("/api/auth/sign-in/email", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json"
+                },
+                body: JSON.stringify({
+                    email: form.get("email"),
+                    password: form.get("password")
+                })
+            });
+            if (!res.ok) {
+                setError("We couldn’t sign you in. Check your email and password and try again.");
+                setLoading(false);
+                return;
+            }
+            location.assign("/users");
+        } catch  {
+            setError("Unable to connect. Please try again.");
+            setLoading(false);
         }
-        location.assign("/users");
     }
     return /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])("form", {
-        className: "fxp-stack",
+        className: "hub-login-form",
+        "aria-labelledby": "login-title",
         onSubmit: submit,
         children: [
             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])(__TURBOPACK__imported__module__$5b$project$5d2f$apps$2f$shared$2f$design$2d$system$2f$src$2f$components$2f$field$2e$tsx__$5b$app$2d$client$5d$__$28$ecmascript$29$__["FormField"], {
@@ -54,65 +61,117 @@ function LoginForm() {
                     name: "email",
                     type: "email",
                     required: true,
-                    autoComplete: "email"
+                    autoComplete: "username",
+                    disabled: loading
                 }, void 0, false, {
                     fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
-                    lineNumber: 1,
-                    columnNumber: 802
+                    lineNumber: 34,
+                    columnNumber: 9
                 }, this)
             }, void 0, false, {
                 fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
-                lineNumber: 1,
-                columnNumber: 769
+                lineNumber: 33,
+                columnNumber: 7
             }, this),
-            /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])(__TURBOPACK__imported__module__$5b$project$5d2f$apps$2f$shared$2f$design$2d$system$2f$src$2f$components$2f$field$2e$tsx__$5b$app$2d$client$5d$__$28$ecmascript$29$__["FormField"], {
-                label: "Password",
-                children: /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])(__TURBOPACK__imported__module__$5b$project$5d2f$apps$2f$shared$2f$design$2d$system$2f$src$2f$components$2f$field$2e$tsx__$5b$app$2d$client$5d$__$28$ecmascript$29$__["PasswordInput"], {
-                    name: "password",
-                    required: true
-                }, void 0, false, {
-                    fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
-                    lineNumber: 1,
-                    columnNumber: 906
-                }, this)
-            }, void 0, false, {
+            /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
+                className: "hub-password-field",
+                children: [
+                    /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])(__TURBOPACK__imported__module__$5b$project$5d2f$apps$2f$shared$2f$design$2d$system$2f$src$2f$components$2f$field$2e$tsx__$5b$app$2d$client$5d$__$28$ecmascript$29$__["FormField"], {
+                        label: "Password",
+                        children: /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])(__TURBOPACK__imported__module__$5b$project$5d2f$apps$2f$shared$2f$design$2d$system$2f$src$2f$components$2f$field$2e$tsx__$5b$app$2d$client$5d$__$28$ecmascript$29$__["Input"], {
+                            name: "password",
+                            type: showPassword ? "text" : "password",
+                            required: true,
+                            autoComplete: "current-password",
+                            disabled: loading
+                        }, void 0, false, {
+                            fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
+                            lineNumber: 38,
+                            columnNumber: 11
+                        }, this)
+                    }, void 0, false, {
+                        fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
+                        lineNumber: 37,
+                        columnNumber: 9
+                    }, this),
+                    /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])(__TURBOPACK__imported__module__$5b$project$5d2f$apps$2f$shared$2f$design$2d$system$2f$src$2f$components$2f$button$2e$tsx__$5b$app$2d$client$5d$__$28$ecmascript$29$__["IconButton"], {
+                        className: "hub-password-toggle",
+                        "aria-label": showPassword ? "Hide password" : "Show password",
+                        "aria-pressed": showPassword,
+                        onClick: ()=>setShowPassword(!showPassword),
+                        children: /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])("svg", {
+                            width: "19",
+                            height: "19",
+                            viewBox: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            strokeWidth: "1.6",
+                            "aria-hidden": "true",
+                            children: [
+                                /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])("path", {
+                                    d: "M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"
+                                }, void 0, false, {
+                                    fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
+                                    lineNumber: 41,
+                                    columnNumber: 130
+                                }, this),
+                                /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])("circle", {
+                                    cx: "12",
+                                    cy: "12",
+                                    r: "3"
+                                }, void 0, false, {
+                                    fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
+                                    lineNumber: 41,
+                                    columnNumber: 191
+                                }, this),
+                                showPassword && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])("path", {
+                                    d: "m3 3 18 18"
+                                }, void 0, false, {
+                                    fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
+                                    lineNumber: 41,
+                                    columnNumber: 240
+                                }, this)
+                            ]
+                        }, void 0, true, {
+                            fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
+                            lineNumber: 41,
+                            columnNumber: 11
+                        }, this)
+                    }, void 0, false, {
+                        fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
+                        lineNumber: 40,
+                        columnNumber: 9
+                    }, this)
+                ]
+            }, void 0, true, {
                 fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
-                lineNumber: 1,
-                columnNumber: 878
+                lineNumber: 36,
+                columnNumber: 7
             }, this),
             error && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])(__TURBOPACK__imported__module__$5b$project$5d2f$apps$2f$shared$2f$design$2d$system$2f$src$2f$components$2f$feedback$2e$tsx__$5b$app$2d$client$5d$__$28$ecmascript$29$__["Alert"], {
                 tone: "error",
                 children: error
             }, void 0, false, {
                 fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
-                lineNumber: 1,
-                columnNumber: 967
+                lineNumber: 44,
+                columnNumber: 17
             }, this),
             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])(__TURBOPACK__imported__module__$5b$project$5d2f$apps$2f$shared$2f$design$2d$system$2f$src$2f$components$2f$button$2e$tsx__$5b$app$2d$client$5d$__$28$ecmascript$29$__["Button"], {
                 disabled: loading,
                 children: loading ? "Signing in…" : "Sign in"
             }, void 0, false, {
                 fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
-                lineNumber: 1,
-                columnNumber: 1003
-            }, this),
-            /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])("a", {
-                className: "link",
-                href: "/reset-password",
-                children: "Forgot password?"
-            }, void 0, false, {
-                fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
-                lineNumber: 1,
-                columnNumber: 1072
+                lineNumber: 45,
+                columnNumber: 7
             }, this)
         ]
     }, void 0, true, {
         fileName: "[project]/apps/portal-admin/src/components/login-form.tsx",
-        lineNumber: 1,
-        columnNumber: 723
+        lineNumber: 32,
+        columnNumber: 5
     }, this);
 }
-_s(LoginForm, "HB0xQbXmS+L8xUVUx/HqEKJ4EOg=");
+_s(LoginForm, "k7qsrQuA1PJ5IJvxfoGmd3ay9kg=");
 _c = LoginForm;
 var _c;
 __turbopack_context__.k.register(_c, "LoginForm");
@@ -328,9 +387,8 @@ const sizeClass = {
     medium: "",
     large: "btn-lg"
 };
-function Button({ variant = "primary", size = "medium", loading = false, className, children, disabled, type = "button", ...props }) {
+function Button({ variant = "primary", size = "medium", loading = false, className, children, disabled, ...props }) {
     return /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f2e$pnpm$2f$next$40$16$2e$4$2e$2_$40$opentelemetry$2b$api$40$1$2e$9$2e$1_$40$types$2b$node$40$24$2e$10$2e$1_react$2d$dom$40$19$2e$3$2e$1_react$40$19$2e$3$2e$1_$5f$react$40$19$2e$3$2e$1$2f$node_modules$2f$next$2f$dist$2f$compiled$2f$react$2f$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$client$5d$__$28$ecmascript$29$__["jsxDEV"])("button", {
-        type: type,
         className: (0, __TURBOPACK__imported__module__$5b$project$5d2f$apps$2f$shared$2f$design$2d$system$2f$src$2f$components$2f$utils$2e$ts__$5b$app$2d$client$5d$__$28$ecmascript$29$__["cx"])("btn", variantClass[variant], sizeClass[size], className),
         disabled: disabled || loading,
         "aria-busy": loading || undefined,

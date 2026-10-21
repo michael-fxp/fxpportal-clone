@@ -13,6 +13,8 @@
 # Dependencies, build output, and local caches
 node_modules/
 .wrangler/
+.next/
+.open-next/
 dist/
 build/
 coverage/

@@ -1,3 +1,0 @@
-(()=>{"use strict";module.exports=[85776,a=>{var b=a.i(94351);a.i(25514);var c=a.i(71832);a.s(["LogoutButton",0,function(){return(0,b.jsx)(c.Button,{variant:"secondary",onClick:async()=>{await fetch("/api/auth/sign-out",{method:"POST",headers:{"content-type":"application/json"},body:"{}"}),location.assign("/login")},children:"Sign out"})}])},25514,a=>{a.i(71832),a.s([])}]})();
-
-//# sourceMappingURL=apps_1d_edaluw_ns8._.js.map

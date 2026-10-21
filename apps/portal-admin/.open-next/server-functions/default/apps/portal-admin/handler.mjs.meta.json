@@ -3703,7 +3703,7 @@
       "format": "cjs"
     },
     ".open-next/server-functions/default/node_modules/.pnpm/next@16.4.2_@opentelemetry+api@1.9.1_@types+node@24.10.1_react-dom@19.3.1_react@19.3.1__react@19.3.1/node_modules/next/dist/server/load-manifest.external.js": {
-      "bytes": 74794,
+      "bytes": 79524,
       "imports": [
         {
           "path": "path",
@@ -22747,18 +22747,23 @@
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1d_edaluw_ns8._.js": {
-      "bytes": 429,
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1y5u1wbcpoipe._.js": {
+      "bytes": 500,
       "imports": [],
       "format": "cjs"
     },
     ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_user-detail_tsx_126bvsm8t4llg._.js": {
-      "bytes": 2591,
+      "bytes": 5161,
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_index_tsx_0_r6fbuikzio3._.js": {
-      "bytes": 1847,
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_201bovl6031_3._.js": {
+      "bytes": 29781,
+      "imports": [],
+      "format": "cjs"
+    },
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_index_ts_0a59rhyr1qlg-._.js": {
+      "bytes": 1829,
       "imports": [],
       "format": "cjs"
     },
@@ -22809,7 +22814,7 @@
       "format": "cjs"
     },
     ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_invite-form_tsx_0lyrpb313zvqa._.js": {
-      "bytes": 2519,
+      "bytes": 2562,
       "imports": [],
       "format": "cjs"
     },
@@ -22860,7 +22865,7 @@
       "format": "cjs"
     },
     ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_users-page_tsx_0os805wkv2ug_._.js": {
-      "bytes": 2579,
+      "bytes": 2796,
       "imports": [],
       "format": "cjs"
     },
@@ -22874,8 +22879,8 @@
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0vmponj885f-0._.js": {
-      "bytes": 3900,
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__026x2bbj7bli7._.js": {
+      "bytes": 4025,
       "imports": [
         {
           "path": "crypto",
@@ -22930,13 +22935,18 @@
       ],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1jaroahad632_._.js": {
-      "bytes": 1039,
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_162f4qq5xdt8_._.js": {
+      "bytes": 1132,
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_1ij55325luntb._.js": {
-      "bytes": 10527,
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_00p7kq0em3_7t._.js": {
+      "bytes": 11249,
+      "imports": [],
+      "format": "cjs"
+    },
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_04ntxl2z0r19p._.js": {
+      "bytes": 29781,
       "imports": [],
       "format": "cjs"
     },
@@ -22950,8 +22960,8 @@
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0-poxf_adkba2._.js": {
-      "bytes": 3820,
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__09066eea3ndk6._.js": {
+      "bytes": 3679,
       "imports": [
         {
           "path": "crypto",
@@ -23006,8 +23016,8 @@
       ],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1fs39-83ke56q._.js": {
-      "bytes": 1168,
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1xl9tx7vp65n5._.js": {
+      "bytes": 1158,
       "imports": [],
       "format": "cjs"
     },
@@ -23021,8 +23031,8 @@
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1n5jb0a2y5_gn._.js": {
-      "bytes": 3786,
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__12mbp6zyy9uye._.js": {
+      "bytes": 3902,
       "imports": [
         {
           "path": "crypto",
@@ -23683,8 +23693,8 @@
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1l4ecz6xpo94e._.js": {
-      "bytes": 3372,
+    ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1sumo-rnpmf4w._.js": {
+      "bytes": 3488,
       "imports": [
         {
           "path": "crypto",
@@ -23745,7 +23755,7 @@
       "format": "cjs"
     },
     ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[turbopack]_runtime.js": {
-      "bytes": 66278,
+      "bytes": 66872,
       "imports": [
         {
           "path": "worker_threads",
@@ -23898,9 +23908,9 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/_1dz3q4bo78vga._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1d_edaluw_ns8._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1y5u1wbcpoipe._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1d_edaluw_ns8._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1y5u1wbcpoipe._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_user-detail_tsx_126bvsm8t4llg._.js",
@@ -23908,9 +23918,14 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_user-detail_tsx_126bvsm8t4llg._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_index_tsx_0_r6fbuikzio3._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_201bovl6031_3._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_index_tsx_0_r6fbuikzio3._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_201bovl6031_3._.js"
+        },
+        {
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_index_ts_0a59rhyr1qlg-._.js",
+          "kind": "require-call",
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_index_ts_0a59rhyr1qlg-._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1b59__next-internal_server_app_(admin)_users_new_page_actions_0e_ge846dltqa.js",
@@ -23963,19 +23978,24 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_1wd2wbwfzitm0.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0vmponj885f-0._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__026x2bbj7bli7._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0vmponj885f-0._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__026x2bbj7bli7._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1jaroahad632_._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_162f4qq5xdt8_._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1jaroahad632_._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_162f4qq5xdt8_._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_1ij55325luntb._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_00p7kq0em3_7t._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_1ij55325luntb._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_00p7kq0em3_7t._.js"
+        },
+        {
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_04ntxl2z0r19p._.js",
+          "kind": "require-call",
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_04ntxl2z0r19p._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/044u_portal-admin__next-internal_server_app_(auth)_login_page_actions_0jcrex8w5_vkc.js",
@@ -23988,14 +24008,14 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_07g9ncx8jxv9s.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0-poxf_adkba2._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__09066eea3ndk6._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0-poxf_adkba2._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__09066eea3ndk6._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1fs39-83ke56q._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1xl9tx7vp65n5._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1fs39-83ke56q._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1xl9tx7vp65n5._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1b59__next-internal_server_app_(auth)_reset-password_page_actions_1j_50pzs5mx28.js",
@@ -24008,9 +24028,9 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_11hjz4sdfupz5.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1n5jb0a2y5_gn._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__12mbp6zyy9uye._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1n5jb0a2y5_gn._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__12mbp6zyy9uye._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/044u_portal-admin__next-internal_server_app__global-error_page_actions_0uiaf_afazuuh.js",
@@ -24168,9 +24188,9 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_0webihfkfjxfn.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1l4ecz6xpo94e._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1sumo-rnpmf4w._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1l4ecz6xpo94e._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1sumo-rnpmf4w._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin__next-internal_server_app_forbidden_page_actions_0jhp2j9r-zc4j.js",
@@ -24186,7 +24206,7 @@
       "format": "cjs"
     },
     ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/[turbopack]_runtime.js": {
-      "bytes": 66268,
+      "bytes": 66862,
       "imports": [
         {
           "path": "worker_threads",
@@ -24339,9 +24359,9 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/_1dz3q4bo78vga._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1d_edaluw_ns8._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1y5u1wbcpoipe._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1d_edaluw_ns8._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1y5u1wbcpoipe._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_user-detail_tsx_126bvsm8t4llg._.js",
@@ -24349,9 +24369,14 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_user-detail_tsx_126bvsm8t4llg._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_index_tsx_0_r6fbuikzio3._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_201bovl6031_3._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_index_tsx_0_r6fbuikzio3._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_201bovl6031_3._.js"
+        },
+        {
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_index_ts_0a59rhyr1qlg-._.js",
+          "kind": "require-call",
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_index_ts_0a59rhyr1qlg-._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1b59__next-internal_server_app_(admin)_users_new_page_actions_0e_ge846dltqa.js",
@@ -24404,19 +24429,24 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_1wd2wbwfzitm0.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0vmponj885f-0._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__026x2bbj7bli7._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0vmponj885f-0._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__026x2bbj7bli7._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1jaroahad632_._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_162f4qq5xdt8_._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1jaroahad632_._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_162f4qq5xdt8_._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_1ij55325luntb._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_00p7kq0em3_7t._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_1ij55325luntb._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_00p7kq0em3_7t._.js"
+        },
+        {
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_04ntxl2z0r19p._.js",
+          "kind": "require-call",
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_04ntxl2z0r19p._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/044u_portal-admin__next-internal_server_app_(auth)_login_page_actions_0jcrex8w5_vkc.js",
@@ -24429,14 +24459,14 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_07g9ncx8jxv9s.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0-poxf_adkba2._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__09066eea3ndk6._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0-poxf_adkba2._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__09066eea3ndk6._.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1fs39-83ke56q._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1xl9tx7vp65n5._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1fs39-83ke56q._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1xl9tx7vp65n5._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1b59__next-internal_server_app_(auth)_reset-password_page_actions_1j_50pzs5mx28.js",
@@ -24449,9 +24479,9 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_11hjz4sdfupz5.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1n5jb0a2y5_gn._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__12mbp6zyy9uye._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1n5jb0a2y5_gn._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__12mbp6zyy9uye._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/044u_portal-admin__next-internal_server_app__global-error_page_actions_0uiaf_afazuuh.js",
@@ -24609,9 +24639,9 @@
           "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_0webihfkfjxfn.js"
         },
         {
-          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1l4ecz6xpo94e._.js",
+          "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1sumo-rnpmf4w._.js",
           "kind": "require-call",
-          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1l4ecz6xpo94e._.js"
+          "original": "/Users/dev/Documents/chpecson/futxperform/apps/portal-admin/.open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1sumo-rnpmf4w._.js"
         },
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin__next-internal_server_app_forbidden_page_actions_0jhp2j9r-zc4j.js",
@@ -24737,7 +24767,7 @@
       "format": "cjs"
     },
     ".open-next/server-functions/default/apps/portal-admin/.next/server/app/(auth)/login/page.js": {
-      "bytes": 1088,
+      "bytes": 1014,
       "imports": [
         {
           "path": ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[turbopack]_runtime.js",
@@ -27905,7 +27935,7 @@
           "bytesInOutput": 461
         },
         ".open-next/server-functions/default/node_modules/.pnpm/next@16.4.2_@opentelemetry+api@1.9.1_@types+node@24.10.1_react-dom@19.3.1_react@19.3.1__react@19.3.1/node_modules/next/dist/server/load-manifest.external.js": {
-          "bytesInOutput": 59884
+          "bytesInOutput": 64029
         },
         ".open-next/cloudflare-templates/shims/throw.js": {
           "bytesInOutput": 215
@@ -30235,14 +30265,17 @@
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/_1dz3q4bo78vga._.js": {
           "bytesInOutput": 127875
         },
-        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1d_edaluw_ns8._.js": {
-          "bytesInOutput": 558
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1y5u1wbcpoipe._.js": {
+          "bytesInOutput": 629
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_user-detail_tsx_126bvsm8t4llg._.js": {
-          "bytesInOutput": 2792
+          "bytesInOutput": 5377
         },
-        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_index_tsx_0_r6fbuikzio3._.js": {
-          "bytesInOutput": 2065
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_201bovl6031_3._.js": {
+          "bytesInOutput": 30112
+        },
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_index_ts_0a59rhyr1qlg-._.js": {
+          "bytesInOutput": 2024
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1b59__next-internal_server_app_(admin)_users_new_page_actions_0e_ge846dltqa.js": {
           "bytesInOutput": 336
@@ -30254,7 +30287,7 @@
           "bytesInOutput": 3108
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_invite-form_tsx_0lyrpb313zvqa._.js": {
-          "bytesInOutput": 2717
+          "bytesInOutput": 2760
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/044u_portal-admin__next-internal_server_app_(admin)_users_page_actions_0p0bk_x_si2cv.js": {
           "bytesInOutput": 352
@@ -30266,7 +30299,7 @@
           "bytesInOutput": 2904
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin_src_components_users-page_tsx_0os805wkv2ug_._.js": {
-          "bytesInOutput": 2781
+          "bytesInOutput": 2998
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1b59__next-internal_server_app_(auth)_accept-invite_page_actions_0ta22t--87anb.js": {
           "bytesInOutput": 341
@@ -30274,14 +30307,17 @@
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_1wd2wbwfzitm0.js": {
           "bytesInOutput": 4498
         },
-        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0vmponj885f-0._.js": {
-          "bytesInOutput": 3924
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__026x2bbj7bli7._.js": {
+          "bytesInOutput": 4049
         },
-        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1jaroahad632_._.js": {
-          "bytesInOutput": 1176
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_162f4qq5xdt8_._.js": {
+          "bytesInOutput": 1269
         },
-        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_1ij55325luntb._.js": {
-          "bytesInOutput": 10681
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_00p7kq0em3_7t._.js": {
+          "bytesInOutput": 11410
+        },
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_shared_design-system_src_components_04ntxl2z0r19p._.js": {
+          "bytesInOutput": 30112
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/044u_portal-admin__next-internal_server_app_(auth)_login_page_actions_0jcrex8w5_vkc.js": {
           "bytesInOutput": 350
@@ -30289,11 +30325,11 @@
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_07g9ncx8jxv9s.js": {
           "bytesInOutput": 4468
         },
-        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__0-poxf_adkba2._.js": {
-          "bytesInOutput": 3844
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__09066eea3ndk6._.js": {
+          "bytesInOutput": 3703
         },
-        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1fs39-83ke56q._.js": {
-          "bytesInOutput": 1312
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_1xl9tx7vp65n5._.js": {
+          "bytesInOutput": 1302
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1b59__next-internal_server_app_(auth)_reset-password_page_actions_1j_50pzs5mx28.js": {
           "bytesInOutput": 344
@@ -30301,8 +30337,8 @@
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_11hjz4sdfupz5.js": {
           "bytesInOutput": 4504
         },
-        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1n5jb0a2y5_gn._.js": {
-          "bytesInOutput": 3813
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__12mbp6zyy9uye._.js": {
+          "bytesInOutput": 3929
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/044u_portal-admin__next-internal_server_app__global-error_page_actions_0uiaf_afazuuh.js": {
           "bytesInOutput": 353
@@ -30397,17 +30433,17 @@
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/1xu8_next_dist_esm_build_templates_app-page_0webihfkfjxfn.js": {
           "bytesInOutput": 3658
         },
-        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1l4ecz6xpo94e._.js": {
-          "bytesInOutput": 3396
+        ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[root-of-the-server]__1sumo-rnpmf4w._.js": {
+          "bytesInOutput": 3512
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/apps_portal-admin__next-internal_server_app_forbidden_page_actions_0jhp2j9r-zc4j.js": {
           "bytesInOutput": 349
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/ssr/[turbopack]_runtime.js": {
-          "bytesInOutput": 28823
+          "bytesInOutput": 29110
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/chunks/[turbopack]_runtime.js": {
-          "bytesInOutput": 28810
+          "bytesInOutput": 29097
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/app/api/users/[id]/invitation/route.js": {
           "bytesInOutput": 738
@@ -30440,7 +30476,7 @@
           "bytesInOutput": 885
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/app/(auth)/login/page.js": {
-          "bytesInOutput": 1218
+          "bytesInOutput": 1144
         },
         ".open-next/server-functions/default/apps/portal-admin/.next/server/app/api/health/route.js": {
           "bytesInOutput": 588
@@ -30623,7 +30659,7 @@
           "bytesInOutput": 68045
         }
       },
-      "bytes": 5593585
+      "bytes": 5662357
     }
   }
 }
