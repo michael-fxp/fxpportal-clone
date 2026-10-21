@@ -89,13 +89,16 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
         await database.prepare("INSERT INTO session(id,expiresAt,token,userId) VALUES (?,?,?,?)").bind(crypto.randomUUID(), new Date((now() + 7 * DAY) * 1000).toISOString(), await tokenHash(token), account.id).run();
         return Response.json({ success: true }, { headers: { "set-cookie": cookie(token, 7 * DAY) } });
       }
-      if (path === "/api/auth/change-password") {
+      if (path === "/api/auth/change-password" || path === "/api/auth/settings/change-password") {
+        const settingsChange = path === "/api/auth/settings/change-password";
         const current = await getSession({ headers: request.headers });
         if (!current) return Response.json({ error: "Sign in required." }, { status: 401 });
+        if (settingsChange && (current.user.status !== "active" || current.user.mustChangePassword)) return Response.json({ error: "Complete your first password change before using Settings." }, { status: 403 });
         await throttle(`change-password:${current.user.id}`, 10);
         if (typeof body.newPassword !== "string" || body.newPassword.length < 8 || body.newPassword.length > 256) return Response.json({ error: "Use a new password of at least 8 characters." }, { status: 400 });
-        // Signing in with the default password already proved it, so that first change needs no current password. Later changes do.
-        if (!current.user.mustChangePassword) {
+        if (settingsChange && (typeof body.confirmPassword !== "string" || body.confirmPassword !== body.newPassword)) return Response.json({ error: "The new passwords do not match." }, { status: 400 });
+        // Settings accepts the authenticated session; the existing change flow still verifies the current password.
+        if (!settingsChange && !current.user.mustChangePassword) {
           const stored = await database.prepare("SELECT password_hash FROM account WHERE id=?").bind(current.user.id).first<{ password_hash: string | null }>();
           if (typeof body.currentPassword !== "string" || body.currentPassword.length > 256 || !(await verifyPassword(body.currentPassword, stored?.password_hash ?? null))) return Response.json({ error: "Current password is incorrect." }, { status: 401 });
           if (body.newPassword === body.currentPassword) return Response.json({ error: "Choose a password different from the current one." }, { status: 400 });

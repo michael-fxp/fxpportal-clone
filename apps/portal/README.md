@@ -64,3 +64,7 @@ No email transport is configured. Password reset and invitation delivery return 
 `account` owns identity and `password_hash`. PBKDF2-SHA256 uses a fresh 16-byte salt and 600,000 iterations. The cookie contains a random 32-byte session token; D1 stores only its SHA-256 digest. Sessions expire after seven days and require an active, verified account. Password reset and invitations use single-use hashed tokens; public reset requests always return a generic result.
 
 Migration `0002_account_auth.sql` preserves identity IDs and foreign keys, clears legacy sessions, and retains `legacy_credentials` for rollback. Existing PBKDF2-format credentials can be copied; incompatible legacy hashes require password reset through configured mail delivery. Never attempt to decrypt an old hash. Back up D1 before migration. No production database or Worker is changed by local migration commands.
+
+### Settings password changes
+
+`/settings` is available to signed-in users after their required first password change. The shared-component card accepts only New password and Confirm password. Its session-protected, same-origin endpoint validates matching passwords (8–256 characters, excluding the default password), hashes the new password, revokes other sessions, and retains the current session. Successful saves clear both fields.

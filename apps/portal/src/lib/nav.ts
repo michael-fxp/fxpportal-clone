@@ -22,7 +22,7 @@ const GROUPS: GroupSpec[] = [
   { title: "Administration", adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }] },
   { items: [
     { label: "Workspaces", icon: "workspaces", href: "/workspaces" },
-    { label: "Settings", icon: "settings", ...soon },
+    { label: "Settings", icon: "settings", href: "/settings" },
   ] },
 ];
 
@@ -44,6 +44,7 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
+  if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/players") return [home, { label: "Players" }];
   if (path === "/users/new") return [home, { label: "Users", href: "/users" }, { label: "Invite user" }];
   if (path.startsWith("/users/")) return [home, { label: "Users", href: "/users" }, { label: "Account" }];

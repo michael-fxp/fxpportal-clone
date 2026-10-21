@@ -24,3 +24,5 @@
 .pf-age input{width:64px;padding:8px 6px;border:1px solid #d3d5dc;border-radius:10px;background:#fff;font:inherit;font-size:14px;text-align:center}
 @media(max-width:640px){.pf-grid{grid-template-columns:1fr}}
 .players-window{min-width:110px}
+
+.settings-password-card.form-card{width:100%;max-width:560px;box-sizing:border-box}.settings-password-card h2{margin-top:0}

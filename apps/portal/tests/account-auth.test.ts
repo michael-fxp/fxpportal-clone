@@ -119,6 +119,25 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal((await post("change-password", { currentPassword: "wrong-wrong-1", newPassword: "Another-new-pass2" }, hireCookie2)).status, 401);
     assert.equal((await post("change-password", { currentPassword: "A-brand-new-pass1", newPassword: "A-brand-new-pass1" }, hireCookie2)).status, 400);
     assert.equal((await post("change-password", { currentPassword: "A-brand-new-pass1", newPassword: "Another-new-pass2" }, hireCookie2)).status, 200);
+    // Settings needs only the session and matching passwords, and preserves only that session.
+    const settingsPath = "settings/change-password", settingsPassword = "Settings-password-456";
+    const settingsBody = { newPassword: settingsPassword, confirmPassword: settingsPassword };
+    const otherAdminCookie = (await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await post(settingsPath, settingsBody)).status, 401);
+    assert.equal((await post(settingsPath, settingsBody, adminCookie, "http://evil.test")).status, 403);
+    for (const invalid of [
+      { newPassword: "short", confirmPassword: "short" },
+      { newPassword: "x".repeat(257), confirmPassword: "x".repeat(257) },
+      { newPassword: settingsPassword },
+      { newPassword: settingsPassword, confirmPassword: "different-password" },
+      { newPassword: DEFAULT_PASSWORD, confirmPassword: DEFAULT_PASSWORD },
+    ]) assert.equal((await post(settingsPath, invalid, adminCookie)).status, 400);
+    assert.equal(await verifyPassword(reset.newPassword, (await database.prepare("SELECT password_hash FROM account WHERE id='admin'").first<{ password_hash: string }>())!.password_hash), true, "invalid requests do not change the password");
+    assert.equal((await post(settingsPath, settingsBody, adminCookie)).status, 200);
+    assert.equal((await auth.api.getSession({ headers: new Headers({ cookie: adminCookie }) }))?.user.id, "admin", "current session survives");
+    assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: otherAdminCookie }) }), null, "other session revoked");
+    assert.equal((await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).status, 401);
+    assert.equal((await post("sign-in/email", { email: "admin@example.test", password: settingsPassword })).status, 200);
     // A revoked or expired invitation cannot be used, even with the right default password.
     for (const [email, setup] of [["revoked@example.test", "revoked_at=CURRENT_TIMESTAMP"], ["expired@example.test", "expires_at='2000-01-01 00:00:00'"]] as const) {
       const other = await noEmail.api.createUser({ headers: new Headers({ cookie: adminCookie }), body: { email, name: "Other", role: "staff" } });
@@ -126,7 +145,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
       await database.prepare(`UPDATE invitations SET ${setup} WHERE id=?`).bind(`inv-${email}`).run();
       assert.equal((await post("sign-in/email", { email, password: DEFAULT_PASSWORD })).status, 401, email);
     }
-    assert.equal((await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).status, 200);
+    assert.equal((await post("sign-in/email", { email: "admin@example.test", password: settingsPassword })).status, 200);
     for (let attempt = 0; attempt < 10; attempt++) await post("sign-in/email", { email: "absent@example.test", password: "wrong" });
     assert.equal((await post("sign-in/email", { email: "absent@example.test", password: "wrong" })).status, 429);
   } finally { await proxy.dispose(); }
