@@ -1,6 +1,9 @@
 "use client";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { Alert } from "./feedback";
+import { TextareaField } from "./field";
+import { Button } from "./button";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { cx } from "./utils";
@@ -43,3 +46,37 @@ export function Modal({ open, onClose, title, description, icon, tone = "brand",
 
 /** Equal-width action buttons at the bottom of a modal. `modal__footer--split` keeps buttons their own width, with a `modal__spacer` pushing the rest right. */
 export function ModalFooter({ children, className }: { children: ReactNode; className?: string }) { return <div className={cx("modal__footer", className)}>{children}</div>; }
+
+/** Yes/no confirmation on `Modal`. While `busy` the buttons are disabled and Esc, backdrop and close do nothing; a failure shows inline in `error`. */
+export function ConfirmModal({ open, title, description, icon, tone = "brand", confirmLabel, busy = false, error, onConfirm, onClose }: {
+  open: boolean; title: string; description?: ReactNode; icon?: IconName; tone?: ModalTone; confirmLabel: string;
+  busy?: boolean; error?: string; onConfirm: () => void; onClose: () => void;
+}) {
+  return (
+    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} icon={icon} tone={tone}
+      footer={<><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant={tone === "danger" ? "danger" : "primary"} loading={busy} onClick={onConfirm}>{confirmLabel}</Button></>}>
+      {error && <Alert tone="error">{error}</Alert>}
+    </Modal>
+  );
+}
+
+/** Modal asking for a required free-text reason (trimmed, with a character counter). Mount it only while needed. */
+export function ReasonModal({ open, title, description, icon, tone = "brand", label, placeholder, maxLength, confirmLabel, busy = false, error, onSubmit, onClose }: {
+  open: boolean; title: string; description?: ReactNode; icon?: IconName; tone?: ModalTone; label: string; placeholder?: string; maxLength: number; confirmLabel: string;
+  busy?: boolean; error?: string; onSubmit: (reason: string) => void; onClose: () => void;
+}) {
+  const [reason, setReason] = useState(""), id = useId().replaceAll(":", "");
+  return (
+    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} icon={icon} tone={tone}>
+      <form className="fxp-stack" onSubmit={event => { event.preventDefault(); if (reason.trim() && !busy) onSubmit(reason.trim()); }}>
+        <label htmlFor={`${id}-reason`} className="field-label">{label}</label>
+        <TextareaField id={`${id}-reason`} rows={4} value={reason} maxLength={maxLength} placeholder={placeholder} required disabled={busy} onChange={event => setReason(event.target.value)} />
+        {error && <Alert tone="error">{error}</Alert>}
+        <ModalFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" loading={busy} disabled={!reason.trim()}>{confirmLabel}</Button>
+        </ModalFooter>
+      </form>
+    </Modal>
+  );
+}

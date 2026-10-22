@@ -2,7 +2,9 @@ import { z } from "zod";
 import { PLAYER_TABS, POSITIONS } from "@/lib/players";
 import type { AdvancedFilters } from "@/lib/players";
 import { getAuth } from "@/server/auth";
+import { db } from "@/server/db";
 import { GhlError, ghlConfig, listPlayers } from "@/server/ghl";
+import { openPauseReasons } from "@/server/player-workflow";
 
 const list = z.array(z.string().trim().min(1).max(80)).max(30);
 const query = z.object({
@@ -31,7 +33,13 @@ export async function GET(request: Request) {
     if (!parsed.success) return Response.json({ error: "Invalid request." }, { status: 400 });
     const { tab, page, pageSize, q, tm, ...rest } = parsed.data;
     const advanced: AdvancedFilters = { ...rest, tm: tm === undefined ? undefined : tm === "1" };
-    return Response.json(await listPlayers(await ghlConfig(), { tab, page, pageSize, q, advanced }), { headers: { "cache-control": "no-store" } });
+    const result = await listPlayers(await ghlConfig(), { tab, page, pageSize, q, advanced });
+    if (tab === "paused" && result.rows.length) {
+      // Reasons come from the portal's own record; a lookup failure only hides the tooltips.
+      const reasons = await openPauseReasons(await db(), result.rows.map(row => row.id)).catch(() => ({} as Record<string, string>));
+      result.rows = result.rows.map(row => ({ ...row, pauseReason: reasons[row.id] ?? "" }));
+    }
+    return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     if (error instanceof GhlError) return Response.json({ error: error.message }, { status: error.status });
     console.error(JSON.stringify({ event: "players_api_failed" }));

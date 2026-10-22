@@ -92,6 +92,8 @@ export type Player = {
   partners: string[]; cvUrl: string; videoUrl: string; tmUrl: string;
   /** Whole years, or null without a date of birth. */
   age: number | null; preferredCountries: string[]; club: string;
+  /** Why the player is paused (Paused tab only, from the portal's own record; empty when paused elsewhere). */
+  pauseReason?: string;
 };
 
 /** Merge every non-empty value of all matching fields (GHL keeps preferred countries in two fields). */
@@ -220,4 +222,36 @@ export function filtersFromDraft(draft: FilterDraft): AdvancedFilters {
 /** Text copied by the Profile button: the name, then CV, video and Transfermarkt links ("n/a" when missing). */
 export function profileText(player: Pick<Player, "name" | "cvUrl" | "videoUrl" | "tmUrl">) {
   return [player.name, `- CV - ${player.cvUrl || "n/a"}`, `- Video - ${player.videoUrl || "n/a"}`, `- TM - ${player.tmUrl || "n/a"}`].join("\n");
+}
+
+export const WORKFLOW_ACTIONS = ["complete", "pause", "unpause", "renew"] as const;
+export type WorkflowAction = typeof WORKFLOW_ACTIONS[number];
+export const PAUSE_REASON_MAX = 1000;
+export const PAUSED_STATUS = "Pause";
+
+export type WorkflowPlan = { error: string } | { error?: undefined; addTags: string[]; removeTags: string[]; programStatus?: typeof PAUSED_STATUS | "" };
+
+/**
+ * What an action changes in GHL, or why it cannot run (HTTP 409). Tags are applied first, then Program Status.
+ * Each plan is safe to repeat: a retry after a half-applied action finishes the job instead of failing.
+ */
+export function planWorkflow(action: WorkflowAction, tags: readonly string[], programStatus: string): WorkflowPlan {
+  const has = (...names: string[]) => names.some(name => tags.includes(name));
+  const paused = has("program_paused") || programStatus === PAUSED_STATUS;
+  if (action === "renew") {
+    const done = ["program_complete", "program_completed"].filter(tag => tags.includes(tag));
+    return done.length ? { addTags: [], removeTags: done } : { error: "This player is not completed." };
+  }
+  if (action === "unpause") {
+    return paused ? { addTags: [], removeTags: has("program_paused") ? ["program_paused"] : [], programStatus: "" } : { error: "This player is not paused." };
+  }
+  if (!has("shortlist_completed", "shortlist_complete")) return { error: "This player must have the shortlist_completed tag first." };
+  if (action === "complete") {
+    const done = has("program_completed");
+    if (done && !paused) return { error: "This player is already completed." };
+    return { addTags: done ? [] : ["program_completed"], removeTags: has("program_paused") ? ["program_paused"] : [], programStatus: programStatus === PAUSED_STATUS ? "" : undefined };
+  }
+  if (has("program_completed", "program_complete")) return { error: "Completed players must be renewed before they can be paused." };
+  if (has("program_paused") && programStatus === PAUSED_STATUS) return { error: "This player is already paused." };
+  return { addTags: has("program_paused") ? [] : ["program_paused"], removeTags: [], programStatus: PAUSED_STATUS };
 }

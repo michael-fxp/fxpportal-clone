@@ -1,5 +1,5 @@
 import { envValue } from "./runtime-env";
-import { hasAdvanced, matchFieldDefs, mapPlayer, matchesAdvanced, tabFilters } from "@/lib/players";
+import { customValue, hasAdvanced, matchFieldDefs, mapPlayer, matchesAdvanced, tabFilters } from "@/lib/players";
 import type { AdvancedFilters, FieldDefs, GhlContact, GhlField, GhlFilter, Player, PlayerTab } from "@/lib/players";
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
@@ -16,7 +16,7 @@ export async function ghlConfig(): Promise<GhlConfig> {
   return { token, locationId, contactType: (contactType || "Customer").toLowerCase() };
 }
 
-async function ghl(config: GhlConfig, path: string, init: RequestInit = {}): Promise<unknown> {
+async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, failure?: string): Promise<unknown> {
   const call = config.fetchImpl ?? fetch;
   for (let attempt = 0; ; attempt++) {
     let response: Response;
@@ -24,12 +24,12 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}): Pro
       response = await call(`${BASE}${path}`, { ...init, headers: { Authorization: `Bearer ${config.token}`, Version: VERSION, Accept: "application/json", "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000) });
     } catch {
       if (attempt < 2) { await new Promise(resolve => setTimeout(resolve, 300 * 2 ** attempt)); continue; }
-      throw new GhlError("Player data is unavailable. Try again.", 504);
+      throw new GhlError(failure ?? "Player data is unavailable. Try again.", 504);
     }
     if (response.ok) return response.json();
     if ((response.status === 429 || response.status >= 500) && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt)); continue; }
     console.error(JSON.stringify({ event: "ghl_request_failed", path, status: response.status }));
-    throw new GhlError("Player data could not be loaded.", response.status === 429 ? 503 : 502);
+    throw new GhlError(failure ?? "Player data could not be loaded.", response.status === 429 ? 503 : response.status === 404 ? 404 : 502);
   }
 }
 
@@ -116,4 +116,33 @@ export async function playerCounts(config: GhlConfig): Promise<PlayerCounts> {
   const counts = Object.fromEntries(tabs.map((tab, index) => [tab, totals[index]])) as PlayerCounts;
   countCache = { at: Date.now(), counts };
   return counts;
+}
+
+/** Drop the cached facets and tab counts so the next read reflects a change just written to GHL. */
+export function clearPlayerCaches() { resetFacetCache(); resetCountCache(); }
+
+const WRITE_FAILED = "The player could not be updated. Try again.";
+
+/** The player's tags and Program Status, or undefined when GHL has no such player of the required contact type. */
+export async function getPlayerState(config: GhlConfig, contactId: string): Promise<{ tags: string[]; programStatus: string; name: string } | undefined> {
+  const defs = await getFieldDefs(config);
+  let data: { contact?: GhlContact };
+  try { data = await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The player could not be loaded.") as { contact?: GhlContact }; }
+  catch (error) { if (error instanceof GhlError && error.status === 404) return undefined; throw error; }
+  const contact = data.contact;
+  if (!contact || (contact.type ?? "").toLowerCase() !== config.contactType) return undefined;
+  return { tags: contact.tags ?? [], programStatus: String(customValue(contact, defs.programStatus) ?? "").trim(), name: mapPlayer(contact, defs).name };
+}
+
+/** Add or remove tags on one contact. Repeating the call is harmless. */
+export async function updateTags(config: GhlConfig, contactId: string, method: "add" | "remove", tags: string[]) {
+  if (!tags.length) return;
+  await ghl(config, `/contacts/${encodeURIComponent(contactId)}/tags`, { method: method === "add" ? "POST" : "DELETE", body: JSON.stringify({ tags }) }, WRITE_FAILED);
+}
+
+/** Set the Program Status custom field, or clear it with an empty value. */
+export async function setProgramStatus(config: GhlConfig, contactId: string, value: string) {
+  const field = (await getFieldDefs(config)).programStatus[0];
+  if (!field) throw new GhlError(WRITE_FAILED, 502);
+  await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify({ customFields: [{ id: field.id, value }] }) }, WRITE_FAILED);
 }

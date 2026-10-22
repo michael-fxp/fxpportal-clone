@@ -23,7 +23,15 @@ Everything except one secret lives in `apps/portal/.env`, committed with every v
 
 ## Players (GoHighLevel)
 
-`/players` lists players from GHL (`POST /contacts/search`, server-side filters and paging; see `src/server/ghl.ts`, `src/lib/players.ts`). Needs `GHL_PRIVATE_TOKEN` and `GHL_LOCATION_ID` (in the encrypted `.env`); optional `REQUIRED_CONTACT_TYPE` (default Customer). The token stays on the server. Access: admins and staff with the Player Management hub. Phase 1 is read-only.
+`/players` lists players from GHL (`POST /contacts/search`, server-side filters and paging; see `src/server/ghl.ts`, `src/lib/players.ts`). Needs `GHL_PRIVATE_TOKEN` and `GHL_LOCATION_ID` (in the encrypted `.env`); optional `REQUIRED_CONTACT_TYPE` (default Customer). The token stays on the server. Access: admins and staff with the Player Management hub.
+
+### Player actions (complete, pause, unpause, renew)
+
+The Actions column acts per tab: Active has mark complete and pause, Paused has unpause, Completed has renew (Onboarding has none yet). `POST /api/players/[id]/workflow` takes `{ action, reason? }` and needs a session with the hub, a same-origin request, and the live GHL contact to meet the precondition (otherwise 409): complete and pause need the `shortlist_completed` tag, unpause needs the player paused, renew needs `program_completed`. Pause requires a reason (1 to 1000 characters, else 400).
+
+- **GHL writes:** complete adds `program_completed` and removes `program_paused`; pause adds the `program_paused` tag then sets Program Status to "Pause"; unpause removes the tag and clears Program Status; renew removes `program_completed`. Tags go first, then the field. Calls time out after 10 s and retry on 429/5xx; the client only gets a generic error, details are logged. The facet and count caches are cleared after each action.
+- **D1:** migration `0006_player_pause.sql` adds `player_pause` (contact ID, reason, start and resume times, acting accounts), one open row per paused contact. It is written only after GHL succeeds, serves as the pause history, and its reason shows as a tooltip on Paused rows (players paused directly in GHL have none). Each action also adds an `audit_events` row (`player.<action>`; the acting account is stored in both account columns and the contact ID is in the metadata).
+- **Tests** mock `fetch`, so nothing touches GHL; test only against a single live contact before enabling widely, because tag changes can trigger GHL automations.
 
 ## Local verification
 
