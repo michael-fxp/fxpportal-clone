@@ -8,11 +8,12 @@ import { createRoot } from "react-dom/client";
 import "../src/styles/index.css";
 import "./page.css";
 import {
-  ThemeProvider, ThemeSelector, themePreference, THEME_COOKIE, Button, ButtonGroup, ChecklistRow, Checkbox, CompoundField, ContextCard, Dropdown, Field, FormField, GuideDialog, Logo, PhoneField, RepeatRow,
+  ThemeProvider, ThemeSelector, themePreference, THEME_COOKIE, Button, ButtonGroup, ChecklistRow, Checkbox, CompoundField, ContextCard, Dropdown, Field, FormField, GuideDialog, PhoneField, RepeatRow,
   ReviewCard, SelectionDropdown, StepHeading, TextareaField, UploadDropzone, WizardActions, WizardProgress, DraftStatus,
 } from "@fxp/design-system";
 import { FXP_POSITION_OPTIONS } from "./onboarding-fixtures";
 import { KpiBrochure, ChartBrochure, MapBrochure, ProjectsBrochure, KanbanBrochure, TabsBrochure, ProfileBrochure } from "./brochure-dashboard";
+import { BrochureToc } from "./brochure-toc";
 import { RailBrochure, LayoutBrochure, DeliveryBrochure, ControlsBrochure, FilesBrochure, StatesBrochure } from "./brochure-dashboard-lists";
 
 const palette = [
@@ -43,7 +44,7 @@ const checkboxExamples = [
 function Section({ title, id, children, caption }: { title: string; id: string; children: React.ReactNode; caption?: string }) {
   return (
     <section className="ds-section" aria-labelledby={id}>
-      <h2 id={id} className="section-title">{title}</h2>
+      <h2 id={id} className="section-title" tabIndex={-1}>{title}</h2>
       {children}
       {caption && <p className="palette-caption">{caption}</p>}
     </section>
@@ -123,23 +124,15 @@ function CardsExample() {
 function App() {
   const [channel, setChannel] = useState("");
   return (
-    <div className="page">
-      <header className="header"><div className="brand"><Logo /><div className="brand-name">FUTXPERFORM<small>Component brochure</small></div></div></header>
-      <nav className="brochure-nav" aria-label="Brochure sections">
-        <div className="brochure-nav__links">
-          <a href="#app-shell">Shell</a><a href="#data-table">Tables</a><a href="#search">Search</a><a href="#modal">Modal</a><a href="#tooltip">Tooltip</a>
-          <a href="#kpi">KPI</a><a href="#charts">Charts</a><a href="#map">Map</a><a href="#projects">Projects</a><a href="#kanban">Kanban</a><a href="#tabs">Tabs</a><a href="#profile">Profile</a>
-          <a href="#rail">Rail</a><a href="#layout">Layout</a><a href="#delivery">Delivery</a><a href="#controls">Controls</a><a href="#files">Files</a><a href="#states">States</a>
-          <a href="#panel-design">Onboarding</a><a href="#palette-title">Palette</a><a href="#button-title">Buttons</a><a href="#dropdown-title">Dropdowns</a><a href="#checkbox-title">Checkbox</a><a href="#dropzone-title">Upload</a><a href="#wizard-title">Wizard</a>
-        </div>
-        <div className="brochure-nav__theme"><ThemeSelector /></div>
-      </nav>
+    <div className="page brochure-page">
+      <div className="brochure-layout">
+        <BrochureToc />
       <main className="brochure-main">
-        <section className="ds-section" id="data-table"><h2 className="section-title" id="data-table-title">Data table</h2><DataTableDemo /></section>
-        <section className="ds-section" id="search"><h2 className="section-title" id="search-title">Search</h2><SearchDemo /></section>
-        <section className="ds-section" id="modal"><h2 className="section-title" id="modal-title">Modal</h2><ModalDemo /></section>
-        <section className="ds-section" id="tooltip"><h2 className="section-title" id="tooltip-title">Tooltip</h2><TooltipDemo /></section>
-        <section className="ds-section" id="app-shell"><h2 className="section-title" id="app-shell-title">App shell: sidebar and dashboard</h2><ShellDemo /></section>
+        <section className="ds-section" id="data-table" tabIndex={-1}><h2 className="section-title" id="data-table-title" tabIndex={-1}>Data table</h2><DataTableDemo /></section>
+        <section className="ds-section" id="search" tabIndex={-1}><h2 className="section-title" id="search-title" tabIndex={-1}>Search</h2><SearchDemo /></section>
+        <section className="ds-section" id="modal" tabIndex={-1}><h2 className="section-title" id="modal-title" tabIndex={-1}>Modal</h2><ModalDemo /></section>
+        <section className="ds-section" id="tooltip" tabIndex={-1}><h2 className="section-title" id="tooltip-title" tabIndex={-1}>Tooltip</h2><TooltipDemo /></section>
+        <section className="ds-section" id="app-shell" tabIndex={-1}><h2 className="section-title" id="app-shell-title" tabIndex={-1}>App shell: sidebar and dashboard</h2><ShellDemo /></section>
         <KpiBrochure />
         <ChartBrochure />
         <MapBrochure />
@@ -153,7 +146,7 @@ function App() {
         <ControlsBrochure />
         <FilesBrochure />
         <StatesBrochure />
-        <section id="panel-design">
+        <section id="panel-design" tabIndex={-1}>
           <div className="intro ds-header">
             <div style={{ maxWidth: 200 }}><ThemeSelector /></div>
             <div><div className="eyebrow">Component library</div><h1>Design system</h1></div>
@@ -279,6 +272,7 @@ function App() {
           </div>
         </section>
       </main>
+      </div>
     </div>
   );
 }

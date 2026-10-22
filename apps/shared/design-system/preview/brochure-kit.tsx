@@ -6,9 +6,9 @@ export function BrochureSection({ id, title, summary, components, children }: {
   id: string; title: string; summary: string; components: readonly string[]; children: ReactNode;
 }) {
   return (
-    <section className="ds-section brochure-section" id={id} aria-labelledby={`${id}-title`}>
+    <section className="ds-section brochure-section" id={id} tabIndex={-1} aria-labelledby={`${id}-title`}>
       <header className="brochure-section__head">
-        <h2 id={`${id}-title`} className="section-title">{title}</h2>
+        <h2 id={`${id}-title`} className="section-title" tabIndex={-1}>{title}</h2>
         <p className="brochure-section__summary">{summary}</p>
         <ul className="brochure-names" aria-label="Components in this section">
           {components.map(name => <li key={name}><code>{name}</code></li>)}
