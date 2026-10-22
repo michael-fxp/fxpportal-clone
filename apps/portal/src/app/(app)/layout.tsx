@@ -3,8 +3,11 @@ import { redirect } from "next/navigation";
 import { PortalShell } from "@/components/portal-shell";
 import { roleLabels } from "@/lib/hubs";
 import type { Role } from "@/lib/hubs";
+import { canView } from "@/lib/player-approvals";
 import { buildNav } from "@/lib/nav";
 import { session } from "@/server/auth";
+import { db } from "@/server/db";
+import { pendingApprovalCount } from "@/server/player-approvals";
 
 export const dynamic = "force-dynamic";
 
@@ -14,5 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!current?.user || current.user.status === "disabled") redirect("/login");
   if (current.user.mustChangePassword) redirect("/change-password");
   const { user } = current, collapsed = (await cookies()).get("fxp_sidebar")?.value === "1";
-  return <PortalShell user={{ name: user.name, role: roleLabels[user.role as Role] ?? user.role }} groups={buildNav(user)} defaultCollapsed={collapsed}>{children}</PortalShell>;
+  // The approvals badge is only counted for people who can open the queue.
+  const pendingApprovals = canView(user) ? await pendingApprovalCount(await db()) : undefined;
+  return <PortalShell user={{ name: user.name, role: roleLabels[user.role as Role] ?? user.role }} groups={buildNav(user, { pendingApprovals })} defaultCollapsed={collapsed}>{children}</PortalShell>;
 }

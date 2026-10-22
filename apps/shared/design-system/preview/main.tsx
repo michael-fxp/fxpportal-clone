@@ -3,6 +3,7 @@ import { ShellDemo } from "./shell-demo";
 import { SearchDemo } from "./search-demo";
 import { ModalDemo } from "./modal-demo";
 import { TooltipDemo } from "./tooltip-demo";
+import { ReviewDemo } from "./review-demo";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/styles/index.css";
@@ -178,6 +179,7 @@ function App() {
         <section className="ds-section" id="modal" tabIndex={-1}><h2 className="section-title" id="modal-title" tabIndex={-1}>Modal</h2><ModalDemo /></section>
         <section className="ds-section" id="tooltip" tabIndex={-1}><h2 className="section-title" id="tooltip-title" tabIndex={-1}>Tooltip</h2><TooltipDemo /></section>
         <section className="ds-section" id="app-shell" tabIndex={-1}><h2 className="section-title" id="app-shell-title" tabIndex={-1}>App shell: sidebar and dashboard</h2><ShellDemo /></section>
+        <section className="ds-section" id="review-approvals" tabIndex={-1}><h2 className="section-title" id="review-approvals-title" tabIndex={-1}>Review and approvals</h2><ReviewDemo /></section>
         <KpiBrochure />
         <ChartBrochure />
         <MapBrochure />

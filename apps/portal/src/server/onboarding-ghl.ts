@@ -1,11 +1,13 @@
-import { RESPONDENT_ROLES, formatBytes, paymentChannelLabel, receiptType, whatsappNumber } from "./onboarding";
-import type { ReceiptKind } from "./onboarding";
-import type { OnboardingAnswers } from "./onboarding";
-import { matchLabels } from "./players";
-import type { GhlField } from "./players";
+import { RESPONDENT_ROLES, formatBytes, paymentChannelLabel, receiptType, whatsappNumber } from "@/lib/onboarding";
+import type { OnboardingAnswers, ReceiptKind } from "@/lib/onboarding";
+import { matchLabels } from "@/lib/players";
+import type { GhlField } from "@/lib/players";
 
-/** Pure mapping of a validated submission onto a GHL contact. No network, so it is tested directly. */
-export const ONBOARDING_TAG = "onboarding_submitted";
+/**
+ * GHL mapping of an approved submission. Only player approval writes to GHL (see player-approvals.ts); this file is pure, so it is tested without network.
+ * Approval adds the `pro_pathway` tag so the player lands in the Onboarding tab of Player Portal Management.
+ */
+export const APPROVAL_TAG = "pro_pathway";
 export const ONBOARDING_SOURCE = "Portal onboarding form";
 
 /** GHL custom-field labels per answer, best match first (matched like the Players columns, see matchLabels). Missing fields are skipped. */
@@ -52,7 +54,7 @@ export function buildContact(answers: OnboardingAnswers, fields: readonly GhlFie
   }
   const phone = whatsappNumber(answers);
   const receipt = extra.receipt ? [`Receipt received (${receiptType(extra.receipt.kind).label}, ${formatBytes(extra.receipt.size)})`] : [];
-  const note = [`Onboarding form submission ${extra.reference}`, "Submitted answers are also stored in the portal.", ...receipt, "", ...noted.map(([title, value]) => `${title}: ${value}`)].join("\n");
+  const note = [`Onboarding form ${extra.reference} approved in the portal`, ...receipt, "", ...noted.map(([title, value]) => `${title}: ${value}`)].join("\n");
   return {
     contact: { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail, ...(phone ? { phone } : {}), source: ONBOARDING_SOURCE, customFields },
     note, unmapped,

@@ -1,16 +1,13 @@
-import { MAX_ANSWERS_BYTES, MAX_REQUEST_BYTES, RECEIPT_MESSAGES, checkReceipt, checkReceiptMeta, cleanFileName, receiptType, validateAll } from "@/lib/onboarding";
+import { MAX_ANSWERS_BYTES, MAX_REQUEST_BYTES, RECEIPT_MESSAGES, checkReceipt, checkReceiptMeta, cleanFileName, receiptType, submissionReference, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, StoredReceipt } from "@/lib/onboarding";
-import { ONBOARDING_TAG, buildContact } from "@/lib/onboarding-ghl";
-import type { GhlField } from "@/lib/players";
-import { GhlError, addContactNote, getContactFields, updateTags, upsertContact } from "./ghl";
-import type { GhlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
 
 /**
  * The public onboarding submission: multipart with the answers (a JSON string), one payment receipt (PDF or image, 10 MB), the honeypot and the Turnstile token.
  * No session: abuse is limited by the same-origin check, a body cap enforced on the bytes actually received, a hidden honeypot field, a per-IP rate limit (D1),
  * Cloudflare Turnstile, strict validation and a receipt whose extension, declared type and first bytes must agree.
- * The receipt goes to private R2 storage first, then GHL (contact, tag, note), then the D1 row; any failure after the upload deletes the stored file.
+ * The receipt goes to private R2 storage first, then the D1 row (status pending_review); a failed row write deletes the stored file.
+ * Nothing is sent to GHL here: a submission reaches GHL only when a player is approved (see player-approvals.ts).
  * Everything the client may see is generic; details go to the log without answers, file names or personal data.
  */
 export const RATE_LIMIT = 12, RATE_WINDOW_SECONDS = 60 * 60;
@@ -19,8 +16,6 @@ export type OnboardingDeps = {
   database: D1Database;
   /** Private R2 bucket (PORTAL_FILES) for receipts. Without it the submission is refused (503) rather than accepted without its receipt. */
   files: R2Bucket | undefined;
-  /** GHL settings; rejects (with a GhlError) when GHL is not configured. */
-  ghl: () => Promise<GhlConfig>;
   /** Turnstile secret, or undefined when none is set. */
   turnstileSecret: string | undefined;
   /** True in a production runtime. Without a Turnstile secret, production refuses submissions and development allows them. */
@@ -143,7 +138,7 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   }
   if (!deps.files) { fail("files_unconfigured", 503); return generic(503, "The form is unavailable right now. Try again later."); }
 
-  const id = (deps.newId ?? (() => crypto.randomUUID()))(), reference = `FXP-${id.replaceAll("-", "").slice(0, 8).toUpperCase()}`;
+  const id = (deps.newId ?? (() => crypto.randomUUID()))(), reference = submissionReference(id);
   const type = receiptType(kind);
   // Private object: a random name under the submission's folder. The player's file name is kept in files_json only, never in the key.
   const key = `submissions/${id}/${crypto.randomUUID().replaceAll("-", "")}.${type.ext}`;
@@ -153,33 +148,10 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     try { await deps.files.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: type.mime } }); uploaded = true; }
     catch { fail("storage", 500); return generic(500, "The application could not be sent. Try again later."); }
 
-    let contactId: string;
     try {
-      const config = await deps.ghl();
-      let fields: GhlField[] = [];
-      try { fields = await getContactFields(config); } catch { fail("ghl_fields", 502); }
-      const receipt = { kind, size: file.size };
-      let built = buildContact(answers, fields, { reference, receipt });
-      let result;
-      try { result = await upsertContact(config, built.contact); }
-      catch (error) {
-        // A field value GHL refuses must not lose the whole application: retry once with every answer in the note.
-        if (!(error instanceof GhlError) || (error.upstream !== 400 && error.upstream !== 422) || !built.contact.customFields.length) throw error;
-        fail("ghl_fields_rejected", error.upstream);
-        built = buildContact(answers, fields, { reference, withFields: false, receipt });
-        result = await upsertContact(config, built.contact);
-      }
-      contactId = result.id;
-      await updateTags(config, contactId, "add", [ONBOARDING_TAG]);
-      try { await addContactNote(config, contactId, built.note); } catch { fail("ghl_note", 502); }
-    } catch (error) {
-      fail("ghl", error instanceof GhlError ? error.status : 500);
-      return generic(error instanceof GhlError && error.status === 503 ? 503 : 502, "The application could not be sent. Try again later.");
-    }
-
-    try {
-      await deps.database.prepare("INSERT INTO onboarding_submissions(id,created_at,player_email,guardian_email,ghl_contact_id,answers_json,files_json) VALUES (?,?,?,?,?,?,?)")
-        .bind(id, new Date(now()).toISOString(), answers.playerEmail, answers.guardianEmail || null, contactId, JSON.stringify(answers), JSON.stringify([stored])).run();
+      const at = new Date(now()).toISOString();
+      await deps.database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version) VALUES (?,?,?,?,?,?,?,?,'pending_review',1)")
+        .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), JSON.stringify([stored])).run();
       committed = true;
     } catch {
       fail("database", 500);

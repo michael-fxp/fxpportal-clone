@@ -1,7 +1,7 @@
 import type { Crumb, SidebarGroupData, SidebarItemData } from "@fxp/design-system";
 import type { HubKey } from "./hubs";
 
-type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean };
+type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
 type GroupSpec = { title?: string; adminOnly?: boolean; items: NavSpec[] };
 
 const soon = { disabled: true, hint: "Soon" } as const;
@@ -14,6 +14,7 @@ const GROUPS: GroupSpec[] = [
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
     { label: "Players", icon: "players", href: "/players", hub: "player_management" },
+    { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", hub: "player_management", count: "pendingApprovals" },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", hub: "closers", ...soon },
     { label: "Partners", icon: "partners", hub: "affiliates", ...soon },
@@ -26,13 +27,16 @@ const GROUPS: GroupSpec[] = [
   ] },
 ];
 
-export function buildNav(user: { role: string; hubs: readonly string[] }): SidebarGroupData[] {
+export function buildNav(user: { role: string; hubs: readonly string[] }, counts: Partial<Record<"pendingApprovals", number | null>> = {}): SidebarGroupData[] {
   const admin = user.role === "admin";
   return GROUPS
     .filter(group => admin || !group.adminOnly)
     .map(({ title, items }) => ({
       title,
-      items: items.filter(item => admin || (!item.adminOnly && (!item.hub || user.hubs.includes(item.hub)))).map(item => ({ label: item.label, icon: item.icon, href: item.href, badge: item.badge, disabled: item.disabled, hint: item.hint })),
+      items: items.filter(item => admin || (!item.adminOnly && (!item.hub || user.hubs.includes(item.hub)))).map(item => {
+        const count = item.count ? counts[item.count] : undefined;
+        return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint };
+      }),
     }))
     .filter(group => group.items.length);
 }
@@ -46,6 +50,8 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (path === "/users") return [home, { label: "Users" }];
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/players") return [home, { label: "Players" }];
+  if (path === "/player-approvals") return [home, { label: "Player Approvals" }];
+  if (path.startsWith("/player-approvals/")) return [home, { label: "Player Approvals", href: "/player-approvals" }, { label: "Review" }];
   if (path === "/users/new") return [home, { label: "Users", href: "/users" }, { label: "Invite user" }];
   if (path.startsWith("/users/")) return [home, { label: "Users", href: "/users" }, { label: "Account" }];
   return [home];

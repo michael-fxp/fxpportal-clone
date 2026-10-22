@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as onboarding from "../src/lib/onboarding";
 import { DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, MAX_REQUEST_BYTES, PAYMENT_CHANNELS, PAYMENT_CHANNEL_VALUES, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, checkReceipt, checkReceiptMeta, cleanFileName, emptyAnswers, formatBytes, normalizeAnswers, onboardingSchema, parseDraft, sniffReceipt, validateAll, whatsappNumber } from "../src/lib/onboarding";
-import { ONBOARDING_FIELD_LABELS, ONBOARDING_TAG, buildContact } from "../src/lib/onboarding-ghl";
+import { APPROVAL_TAG, ONBOARDING_FIELD_LABELS, buildContact } from "../src/server/onboarding-ghl";
 import { SIGNATURES, validAnswers } from "./onboarding-fixtures";
 
 /** Field errors for the fixture with `patch` applied (empty when the whole form is valid). */
@@ -111,26 +111,26 @@ test("drafts: round trip, version and shape checks, consent never restored", () 
   for (const stale of ["clubs", "accuracy", "surprise"]) assert.equal(stale in (odd?.answers ?? {}), false, `${stale} from an older form is dropped`);
 });
 
-test("GHL contact: matching fields by label, the rest in the note, no tags, no empty values", () => {
+test("approval contact: matching fields by label, the rest in the note, no tags, no empty values", () => {
   const fields = [{ id: "f1", name: "Program" }, { id: "f2", name: "Guardian Email" }, { id: "f3", name: "Payment Method" }, { id: "f5", name: "Unrelated" }, { id: "f6", name: "Payment Status" }];
   const built = buildContact(validAnswers({ respondentRole: "guardian", guardianEmail: "parent@example.com" }), fields, { reference: "FXP-1" });
   assert.deepEqual(built.contact.customFields, [{ id: "f1", field_value: "Single Window" }, { id: "f3", field_value: "Wise" }, { id: "f2", field_value: "parent@example.com" }], "the channel goes by its label; Payment Status is a different field and is never used");
   assert.deepEqual(built.unmapped, ["Form completed by"]);
   assert.deepEqual(Object.keys(ONBOARDING_FIELD_LABELS), ["program", "paymentChannel", "respondentRole", "guardianEmail"]);
   assert.equal("tags" in built.contact, false, "GHL replaces the whole tag list when tags are sent here");
-  assert.equal(ONBOARDING_TAG, "onboarding_submitted");
+  assert.equal(APPROVAL_TAG, "pro_pathway", "approval adds the tag that puts the player in the Onboarding tab");
   assert.equal(built.contact.firstName, "Test");
   assert.equal(built.contact.lastName, "Player");
   assert.equal(built.contact.email, "Test.Player@Example.com", "buildContact trusts validated, normalised input");
   assert.equal(built.contact.phone, "+12025550147");
   assert.deepEqual(Object.keys(built.contact).sort(), ["customFields", "email", "firstName", "lastName", "phone", "source"], "no date of birth or country any more");
-  assert.match(built.note, /^Onboarding form submission FXP-1/);
+  assert.match(built.note, /^Onboarding form FXP-1 approved in the portal/);
   assert.match(built.note, /Form completed by: Guardian/);
   assert.doesNotMatch(built.note, /Program:|Guardian email:|Payment method:/, "mapped answers are not repeated in the note");
   assert.doesNotMatch(built.note, /receipt|file|photo|CV/i);
 });
 
-test("GHL contact: the payment channel field is matched by any of the candidate labels", () => {
+test("approval contact: the payment channel field is matched by any of the candidate labels", () => {
   for (const name of ["Payment Channel", "Payment Method", "Payment Provider", "payment_method"]) {
     const built = buildContact(validAnswers({ paymentChannel: "bank_transfer" }), [{ id: "p1", name }], { reference: "FXP-4" });
     assert.deepEqual(built.contact.customFields, [{ id: "p1", field_value: "Bank transfer" }], name);
@@ -138,7 +138,7 @@ test("GHL contact: the payment channel field is matched by any of the candidate 
   assert.deepEqual(buildContact(validAnswers(), [{ id: "s", name: "Payment Status" }, { id: "n", name: "Payment Notes" }], { reference: "FXP-5" }).contact.customFields, []);
 });
 
-test("GHL contact tolerates a location with no matching custom fields, and skips empty answers", () => {
+test("approval contact tolerates a location with no matching custom fields, and skips empty answers", () => {
   const built = buildContact(validAnswers(), [], { reference: "FXP-2" });
   assert.deepEqual(built.contact.customFields, []);
   assert.match(built.note, /Program: Single Window/);
@@ -198,7 +198,7 @@ test("stored file names are cleaned and sizes are shown in KB or MB", () => {
   assert.equal(formatBytes(1.5 * 1024 * 1024), "1.5 MB");
 });
 
-test("GHL note: says a receipt was received (type and size) and never carries a file link or key", () => {
+test("approval note: says a receipt was received (type and size) and never carries a file link or key", () => {
   const built = buildContact(validAnswers(), [], { reference: "FXP-6", receipt: { kind: "pdf", size: 1536 * 1024 } });
   assert.match(built.note, /^Receipt received \(PDF, 1\.5 MB\)$/m);
   assert.doesNotMatch(built.note, /https?:|submissions\//);

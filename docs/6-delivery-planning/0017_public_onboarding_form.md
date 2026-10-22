@@ -1,5 +1,7 @@
 # Public onboarding form
 
+> **Superseded in part by [0018](0018_player_approvals.md):** `/onboarding` no longer calls GHL when a form is submitted. A submission is stored in the portal as `pending_review` and reaches GHL only when the approver approves it. The GHL bullets below describe the earlier build and are kept as history.
+
 Status: implemented, with the plan's recommended decisions. Verified with schema and API tests (mocked GHL and storage), typecheck, lint and build, and in a signed-out headless Chrome run through all nine steps at desktop and phone widths (validation errors, keyboard use, draft restore, a rejected upload, submit to a local GHL stub and local R2/D1). **Not verified:** any call to the live GHL account (the upsert, tag and note calls follow GHL's published API but never ran against it), Turnstile with real keys (production refuses submissions until `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are in the encrypted `.env`), the R2 bucket `portal-files` (needed again for the receipt, see the receipt upload revision; it has not been created), and how GHL treats the answer-to-custom-field mapping (the labels are guesses; missing fields fall back to the note).
 
 As built: see "Public onboarding form" in `apps/portal/README.md`. Code: `src/app/(public)`, `src/app/api/onboarding`, `src/server/onboarding.ts`, `src/lib/onboarding*.ts`, `src/components/onboarding-form.tsx`; design system `Wizard`, `RepeatableRows`, `ConfirmationPanel`, `PublicLayout`, `ThemeToggle`, `PaymentChannelField`, a generalised `UploadDropzone` and `@fxp/design-system/phone`; migration `0007_onboarding_submissions.sql`.
@@ -112,3 +114,9 @@ Payment processing, emailing the player, staff review and approval flow, server-
 - A public endpoint that writes to GHL and storage is a spam and abuse target: Turnstile, rate limits and size caps are required before it goes live, not optional.
 - Personal data of minors and payment receipts: private storage only, no public file URLs, no answers in logs.
 - A new GHL contact for every submission can duplicate existing players: upsert by email and test against a throwaway contact first.
+
+## Revision: no GHL call on submit (see 0018)
+
+- The submit path makes no GHL request: no upsert, tag or note. The receipt is stored in private R2, then the D1 row is written with status `pending_review`; a failed D1 write deletes the receipt. The tests assert that no request leaves the process on a successful submission.
+- The GHL mapping (`ONBOARDING_FIELD_LABELS`, `buildContact`) moved to `src/server/onboarding-ghl.ts` and is used by the approval, which upserts the contact, adds `pro_pathway` (not `onboarding_submitted`) and adds the note.
+- The confirmation panel ("Details received") does not mention GHL.

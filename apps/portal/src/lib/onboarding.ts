@@ -153,6 +153,8 @@ export function checkReceipt(file: { name: string; type: string; size: number },
 export const receiptType = (kind: ReceiptKind) => RECEIPT_TYPES.find(item => item.kind === kind)!;
 
 /** "842 KB" or "1.2 MB". */
+/** The reference the applicant and the team quote for a submission (from its ID). */
+export const submissionReference = (id: string) => `FXP-${id.replaceAll("-", "").slice(0, 8).toUpperCase()}`;
 export const formatBytes = (bytes: number) => (bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB");
 
 /** What is recorded in `files_json` for the stored receipt: the private R2 key, the player's file name, the size and the verified type. */

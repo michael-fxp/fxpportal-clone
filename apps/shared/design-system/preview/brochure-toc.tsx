@@ -8,7 +8,7 @@ export type TocGroup = { title: string; links: readonly TocLink[] };
 /** Every link of the brochure, in page order. Each id is the element the link scrolls to. */
 export const brochureToc: readonly TocGroup[] = [
   { title: "Shell and data", links: [
-    { id: "data-table", label: "Tables" }, { id: "search", label: "Search" }, { id: "modal", label: "Modal" }, { id: "tooltip", label: "Tooltip" }, { id: "app-shell", label: "Shell" },
+    { id: "data-table", label: "Tables" }, { id: "search", label: "Search" }, { id: "modal", label: "Modal" }, { id: "tooltip", label: "Tooltip" }, { id: "app-shell", label: "Shell" }, { id: "review-approvals", label: "Review and approvals" },
   ] },
   { title: "Dashboard", links: [
     { id: "kpi", label: "KPI" }, { id: "charts", label: "Charts" }, { id: "map", label: "Map" }, { id: "projects", label: "Projects" }, { id: "kanban", label: "Kanban" },

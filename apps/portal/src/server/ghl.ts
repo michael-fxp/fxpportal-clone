@@ -156,7 +156,7 @@ export async function setProgramStatus(config: GhlConfig, contactId: string, val
   await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify({ customFields: [{ id: field.id, value }] }) }, WRITE_FAILED);
 }
 
-const ONBOARDING_FAILED = "The application could not be sent. Try again.";
+const APPROVAL_FAILED = "The approval could not be recorded. Try again.";
 
 export type ContactInput = {
   firstName: string; lastName: string; email: string; phone?: string; source?: string;
@@ -169,13 +169,18 @@ export type ContactInput = {
  * Tags are not sent here because GHL replaces the whole tag list when they are; add them with `updateTags`.
  */
 export async function upsertContact(config: GhlConfig, contact: ContactInput): Promise<{ id: string; created: boolean }> {
-  const data = await ghl(config, "/contacts/upsert", { method: "POST", body: JSON.stringify({ ...contact, locationId: config.locationId }) }, ONBOARDING_FAILED) as { contact?: { id?: string }; new?: boolean };
+  const data = await ghl(config, "/contacts/upsert", { method: "POST", body: JSON.stringify({ ...contact, locationId: config.locationId }) }, APPROVAL_FAILED) as { contact?: { id?: string }; new?: boolean };
   const id = data.contact?.id;
-  if (!id) throw new GhlError(ONBOARDING_FAILED, 502);
+  if (!id) throw new GhlError(APPROVAL_FAILED, 502);
   return { id, created: data.new === true };
+}
+
+/** Delete a contact. Only used to undo a contact that an approval created when a later step failed. */
+export async function deleteContact(config: GhlConfig, contactId: string) {
+  await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "DELETE" }, APPROVAL_FAILED);
 }
 
 /** Add a note to a contact. */
 export async function addContactNote(config: GhlConfig, contactId: string, body: string) {
-  await ghl(config, `/contacts/${encodeURIComponent(contactId)}/notes`, { method: "POST", body: JSON.stringify({ body }) }, ONBOARDING_FAILED);
+  await ghl(config, `/contacts/${encodeURIComponent(contactId)}/notes`, { method: "POST", body: JSON.stringify({ body }) }, APPROVAL_FAILED);
 }

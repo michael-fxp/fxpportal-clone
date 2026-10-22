@@ -56,8 +56,19 @@ test("navbar page search lists matches, keeps placeholders disabled and respects
   const admin = buildNav({ role: "admin", hubs: [] });
   assert.equal(searchPages(admin, "").length, admin.flatMap(g => g.items).length, "empty query lists every page");
   assert.deepEqual(searchPages(admin, "user").map(r => [r.id, r.disabled]), [["/users", false]]);
-  const players = searchPages(admin, "PLAY"); assert.deepEqual(players.map(r => r.id), ["/players"]);
+  const players = searchPages(admin, "PLAY"); assert.deepEqual(players.map(r => r.id), ["/players", "/player-approvals"]);
   const soon = searchPages(admin, "assets"); assert.equal(soon[0].disabled, true); assert.equal(soon[0].hint, "Soon");
   assert.deepEqual(searchPages(admin, "zzz"), []);
   assert.deepEqual(searchPages(buildNav({ role: "staff", hubs: [] }), "users"), [], "staff never see Users");
+});
+
+test("Player Approvals: shown to admins and Player Management staff, with the pending count as its badge when it is above zero", () => {
+  const item = (groups: ReturnType<typeof buildNav>) => groups.flatMap(group => group.items).find(entry => entry.href === "/player-approvals");
+  assert.equal(item(buildNav({ role: "staff", hubs: ["player_management"] }, { pendingApprovals: 3 }))?.badge, 3);
+  assert.equal(item(buildNav({ role: "staff", hubs: ["player_management"] }, { pendingApprovals: 0 }))?.badge, undefined, "zero is not shown");
+  assert.equal(item(buildNav({ role: "staff", hubs: ["player_management"] }, { pendingApprovals: null }))?.badge, undefined, "an unreadable count is left out");
+  assert.equal(item(buildNav({ role: "staff", hubs: ["closers"] }, { pendingApprovals: 3 })), undefined, "no hub, no entry");
+  assert.equal(item(buildNav({ role: "admin", hubs: [] }))?.href, "/player-approvals", "admins always see it");
+  assert.deepEqual(breadcrumbsFor("/player-approvals").map(crumb => crumb.label), ["Dashboard", "Player Approvals"]);
+  assert.deepEqual(breadcrumbsFor("/player-approvals/abc123").map(crumb => crumb.label), ["Dashboard", "Player Approvals", "Review"]);
 });

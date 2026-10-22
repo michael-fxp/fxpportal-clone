@@ -1,0 +1,493 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { HUB_KEYS } from "../src/lib/hubs";
+import { SIGNATURES, validAnswers } from "./onboarding-fixtures";
+import { resetFieldCache } from "../src/server/ghl";
+import type { GhlConfig } from "../src/server/ghl";
+import { decideApproval, getApproval, getReceipt, listApprovals, pendingApprovalCount } from "../src/server/player-approvals";
+import type { ApprovalDeps } from "../src/server/player-approvals";
+import type { ApprovalViewer } from "../src/lib/player-approvals";
+import { openPortalDb } from "./portal-db";
+
+const ORIGIN = "https://portal.test", GHL = "https://services.leadconnectorhq.com";
+const NOW = Date.parse("2026-10-22T10:00:00Z");
+const ADMIN: ApprovalViewer = { id: "admin-1", email: "admin@example.com", name: "Ada Admin", role: "admin", status: "active", mustChangePassword: false, hubs: HUB_KEYS };
+const APPROVER: ApprovalViewer = { id: "approver-1", email: "Jaden@Example.com", name: "Jaden Approver", role: "staff", status: "active", mustChangePassword: false, hubs: ["player_management"] };
+const STAFF: ApprovalViewer = { id: "staff-1", email: "staff@example.com", name: "Sam Staff", role: "staff", status: "active", mustChangePassword: false, hubs: ["player_management"] };
+const NO_HUB: ApprovalViewer = { ...STAFF, id: "closer-1", email: "closer@example.com", hubs: ["closers"] };
+const APPROVER_EMAILS = ["jaden@example.com"];
+const PROGRAM_STATUS = [{ id: "f_status", name: "Program Status" }, { id: "f_prog", name: "Program" }, { id: "f_pay", name: "Payment Method" }, { id: "f_guard", name: "Guardian Email" }];
+
+type Call = { method: string; path: string; body?: Record<string, unknown> };
+/**
+ * Mocked GHL. Records every call and answers from `fail` when it returns a status. No request leaves the process.
+ * Failures use 403, which GHL's client does not retry, so the tests stay fast.
+ */
+function mockGhl(fail: (call: Call) => number | undefined = () => undefined, fields: readonly { id: string; name: string }[] = PROGRAM_STATUS, created = true) {
+  const calls: Call[] = [];
+  const fetchImpl = (async (input: string, init?: RequestInit) => {
+    const call: Call = { method: init?.method ?? "GET", path: String(input).replace(GHL, ""), body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    calls.push(call);
+    const status = fail(call);
+    if (status) return new Response("upstream details", { status });
+    if (call.path.startsWith("/locations/")) return Response.json({ customFields: fields });
+    if (call.path === "/contacts/upsert") return Response.json({ new: created, contact: { id: "c1" } });
+    return Response.json({});
+  }) as unknown as typeof fetch;
+  const config: GhlConfig = { token: "t0k3n", locationId: "loc", contactType: "customer", fetchImpl };
+  return { calls, ghl: async () => config };
+}
+const writes = (calls: Call[]) => calls.filter(call => call.method !== "GET").map(call => `${call.method} ${call.path}`);
+
+type Options = { viewer?: ApprovalViewer | null; approvers?: string[]; ghl?: ReturnType<typeof mockGhl>; files?: R2Bucket; database: D1Database };
+function deps(options: Options): ApprovalDeps {
+  const ghl = options.ghl ?? mockGhl();
+  let ids = 0;
+  return {
+    database: options.database,
+    files: options.files,
+    session: async () => options.viewer === undefined ? APPROVER : options.viewer,
+    approvers: async () => options.approvers ?? APPROVER_EMAILS,
+    ghl: ghl.ghl,
+    now: () => NOW,
+    newId: () => `decision-${++ids}`,
+  };
+}
+
+const get = (path: string, headers: Record<string, string> = {}) => new Request(`${ORIGIN}${path}`, { headers: { host: "portal.test", "sec-fetch-site": "same-origin", ...headers } });
+const decide = (id: string, body: unknown, headers: Record<string, string> = {}) => new Request(`${ORIGIN}/api/player-approvals/${id}/decision`, {
+  method: "POST", body: JSON.stringify(body), headers: { host: "portal.test", origin: ORIGIN, "content-type": "application/json", ...headers },
+});
+
+/** Inserts a submission the way the submit route does, plus an optional receipt in the private bucket. */
+async function seed(database: D1Database, files: R2Bucket | undefined, row: {
+  id: string; status?: string; version?: number; email?: string; first?: string; last?: string; program?: string; submitted?: string; guardian?: boolean; ghl?: string; receipt?: boolean; decidedBy?: string;
+}) {
+  const answers = validAnswers({ firstName: row.first ?? "Test", lastName: row.last ?? "Player", playerEmail: row.email ?? `${row.id}@example.com`, program: row.program ?? "Single Window", ...(row.guardian ? { respondentRole: "guardian", guardianEmail: "parent@example.com" } : {}) });
+  const at = row.submitted ?? "2026-10-20T09:00:00.000Z";
+  let files_json = "[]";
+  if (row.receipt && files) {
+    const key = `submissions/${row.id}/0123456789abcdef0123456789abcdef.png`;
+    const bytes = new Uint8Array(2048).fill(0x41); bytes.set(SIGNATURES.png);
+    await files.put(key, bytes, { httpMetadata: { contentType: "image/png" } });
+    files_json = JSON.stringify([{ key, name: "Slip (Ünïcode).png", size: 2048, type: "image/png" }]);
+  }
+  await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,ghl_contact_id,answers_json,files_json,status,version,reviewed_by_user_id,decided_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .bind(row.id, at, at, at, answers.playerEmail, answers.guardianEmail || null, row.ghl ?? null, JSON.stringify(answers), files_json, row.status ?? "pending_review", row.version ?? 1, row.decidedBy ?? null, row.status && row.status !== "pending_review" ? at : null).run();
+}
+/** A D1 database whose `batch` or `prepare` fails, for the failure paths. Other members pass through to the real database. */
+function failing(database: D1Database, method: "batch" | "prepare"): D1Database {
+  return new Proxy(database, {
+    get(target, property) {
+      if (property === method) return () => { throw new Error("database down"); };
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+const count = async (database: D1Database, sql: string) => (await database.prepare(sql).first<{ n: number }>())!.n;
+const quiet = async <T>(run: () => Promise<T>) => { const original = console.error; console.error = () => undefined; try { return await run(); } finally { console.error = original; } };
+
+test("authorisation: 401 without a session, 403 without the hub, 403 for a hub user who is not the approver, 200 for the approver", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "s1" });
+    const anonymous = deps({ database, files: bucket, viewer: null });
+    assert.equal((await listApprovals(get("/api/player-approvals"), anonymous)).status, 401);
+    assert.equal((await getApproval(get("/api/player-approvals/s1"), anonymous, "s1")).status, 401);
+    assert.equal((await decideApproval(decide("s1", { decision: "reject", reason: "x", version: 1 }), anonymous, "s1")).status, 401);
+    assert.equal((await getReceipt(get("/api/player-approvals/s1/receipt"), anonymous, "s1")).status, 401);
+
+    const closer = deps({ database, files: bucket, viewer: NO_HUB });
+    assert.equal((await listApprovals(get("/api/player-approvals"), closer)).status, 403);
+    assert.equal((await getApproval(get("/api/player-approvals/s1"), closer, "s1")).status, 403);
+    assert.equal((await decideApproval(decide("s1", { decision: "reject", reason: "x", version: 1 }), closer, "s1")).status, 403);
+    assert.equal((await getReceipt(get("/api/player-approvals/s1/receipt"), closer, "s1")).status, 403);
+
+    const staffNotApprover = deps({ database, files: bucket, viewer: STAFF });
+    assert.equal((await listApprovals(get("/api/player-approvals"), staffNotApprover)).status, 200, "staff with the hub can see the queue");
+    const detail = await getApproval(get("/api/player-approvals/s1"), staffNotApprover, "s1");
+    assert.equal(detail.status, 200);
+    const detailBody = await detail.json() as { canDecide: boolean; canViewReceipt: boolean; receipt: unknown };
+    assert.equal(detailBody.canDecide, false, "read-only for staff");
+    assert.equal(detailBody.canViewReceipt, false);
+    const ghl = mockGhl();
+    assert.equal((await decideApproval(decide("s1", { decision: "approve", version: 1 }), deps({ database, files: bucket, viewer: STAFF, ghl }), "s1")).status, 403, "non-approver cannot approve");
+    assert.equal((await decideApproval(decide("s1", { decision: "reject", reason: "no", version: 1 }), staffNotApprover, "s1")).status, 403, "non-approver cannot reject");
+    assert.equal(ghl.calls.length, 0, "a refused decision touches nothing");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0);
+
+    const admin = deps({ database, files: bucket, viewer: ADMIN, ghl });
+    assert.equal((await decideApproval(decide("s1", { decision: "reject", reason: "no", version: 1 }), admin, "s1")).status, 403, "an admin who is not the approver cannot decide");
+
+    const approver = deps({ database, files: bucket, viewer: APPROVER, ghl });
+    const approved = await decideApproval(decide("s1", { decision: "approve", version: 1 }), approver, "s1");
+    assert.equal(approved.status, 200, "the configured approver (case-insensitive email) can approve");
+  } finally { await proxy.dispose(); }
+});
+
+test("authorisation: a suspended, unverified or password-change-pending account, a cross-origin POST and a cross-site GET are refused; no approver configured means nobody decides", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "s2" });
+    assert.equal((await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer: { ...APPROVER, mustChangePassword: true } }))).status, 403);
+    assert.equal((await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer: { ...APPROVER, status: "disabled" } }))).status, 401);
+    const cross = await decideApproval(decide("s2", { decision: "reject", reason: "no", version: 1 }, { origin: "https://evil.test" }), deps({ database, files: bucket }), "s2");
+    assert.equal(cross.status, 403, "cross-origin POST");
+    assert.equal((await listApprovals(get("/api/player-approvals", { "sec-fetch-site": "cross-site" }), deps({ database, files: bucket }))).status, 403, "cross-site read");
+    const unset = deps({ database, files: bucket, approvers: [] });
+    assert.equal((await decideApproval(decide("s2", { decision: "reject", reason: "no", version: 1 }), unset, "s2")).status, 403, "with no approver set the approver account cannot decide either");
+    const listUnset = await listApprovals(get("/api/player-approvals"), unset);
+    assert.equal((await listUnset.json() as { approverConfigured: boolean }).approverConfigured, false, "the page can show the banner");
+    assert.equal((await decideApproval(decide("missing", { decision: "reject", reason: "no", version: 1 }), deps({ database, files: bucket }), "bad id!")).status, 404);
+    assert.equal((await decideApproval(decide("missing", { decision: "reject", reason: "no", version: 1 }), deps({ database, files: bucket }), "missing")).status, 404);
+  } finally { await proxy.dispose(); }
+});
+
+test("required reasons: reject and request changes need one (1 to 1000 characters); approval takes none; nothing is written on a 400", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "r1" });
+    const approver = deps({ database, files: bucket });
+    for (const body of [{ decision: "reject", version: 1 }, { decision: "request_changes", version: 1 }, { decision: "reject", reason: "   ", version: 1 }, { decision: "request_changes", reason: "", version: 1 }]) {
+      assert.equal((await decideApproval(decide("r1", body), approver, "r1")).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await decideApproval(decide("r1", { decision: "reject", reason: "x".repeat(1001), version: 1 }), approver, "r1")).status, 400, "over 1000 characters");
+    assert.equal((await decideApproval(decide("r1", { decision: "approve", reason: "fine", version: 1 }), approver, "r1")).status, 400, "an approval takes no reason");
+    assert.equal((await decideApproval(decide("r1", { decision: "reject", reason: "x", version: 1, extra: true }), approver, "r1")).status, 400, "unknown fields are refused");
+    assert.equal((await decideApproval(decide("r1", { decision: "maybe", reason: "x", version: 1 }), approver, "r1")).status, 400, "unknown decision");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0);
+    const ok = await decideApproval(decide("r1", { decision: "reject", reason: "x".repeat(1000), version: 1 }), approver, "r1");
+    assert.equal(ok.status, 200, "1000 characters is allowed");
+    const row = await database.prepare("SELECT status, decision_reason, version FROM onboarding_submissions WHERE id='r1'").first<{ status: string; decision_reason: string; version: number }>();
+    assert.deepEqual(row, { status: "rejected", decision_reason: "x".repeat(1000), version: 2 });
+  } finally { await proxy.dispose(); }
+});
+
+test("stale review: a decision with an old version is a 409 and changes nothing", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "v1", version: 3 });
+    const ghl = mockGhl();
+    const approver = deps({ database, files: bucket, ghl });
+    const stale = await decideApproval(decide("v1", { decision: "approve", version: 2 }), approver, "v1");
+    assert.equal(stale.status, 409);
+    assert.match(((await stale.json()) as { error: string }).error, /changed since you opened it/);
+    assert.equal(ghl.calls.length, 0, "no GHL write for a stale view");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0);
+    assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='v1'").first<{ status: string }>())?.status, "pending_review");
+    assert.equal((await decideApproval(decide("v1", { decision: "reject", reason: "no", version: 3 }), approver, "v1")).status, 200, "the current version works");
+  } finally { await proxy.dispose(); }
+});
+
+test("approval: one GHL upsert by email, the pro_pathway tag, the mapped fields (never Program Status) and a note; a second approve is a 409 and writes GHL no more", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "a1", email: "jaden.test@example.com", first: "Jaden", last: "Player", receipt: true });
+    const ghl = mockGhl();
+    const approver = deps({ database, files: bucket, ghl });
+    const first = await decideApproval(decide("a1", { decision: "approve", version: 1 }), approver, "a1");
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { ok: true, status: "approved", statusLabel: "Approved", version: 2 });
+    assert.deepEqual(writes(ghl.calls), ["POST /contacts/upsert", "POST /contacts/c1/tags", "POST /contacts/c1/notes"]);
+    const upsert = ghl.calls.find(call => call.path === "/contacts/upsert")!.body!;
+    assert.equal(upsert.email, "jaden.test@example.com");
+    assert.equal(upsert.locationId, "loc");
+    assert.deepEqual(upsert.customFields, [{ id: "f_prog", field_value: "Single Window" }, { id: "f_pay", field_value: "Wise" }], "mapped by label");
+    assert.equal(JSON.stringify(upsert).includes("f_status"), false, "approval never sets Program Status or any status field");
+    assert.equal("tags" in upsert, false, "tags are added separately");
+    assert.deepEqual(ghl.calls.find(call => call.path.endsWith("/tags"))!.body, { tags: ["pro_pathway"] });
+    assert.match(ghl.calls.find(call => call.path.endsWith("/notes"))!.body!.body as string, /^Onboarding form FXP-\w+ approved in the portal\nReceipt received \(PNG, 2 KB\)/);
+    assert.doesNotMatch(JSON.stringify(ghl.calls), /submissions\/|Slip|Ünïcode/, "no file key or name goes to GHL");
+
+    const row = await database.prepare("SELECT status, ghl_contact_id, version, reviewed_by_user_id, decided_at, decision_reason FROM onboarding_submissions WHERE id='a1'").first<Record<string, unknown>>();
+    assert.deepEqual(row, { status: "approved", ghl_contact_id: "c1", version: 2, reviewed_by_user_id: "approver-1", decided_at: "2026-10-22T10:00:00.000Z", decision_reason: null });
+    const history = await database.prepare("SELECT decision, from_status, reason, actor_user_id, ghl_contact_id FROM onboarding_decisions WHERE submission_id='a1'").all<Record<string, unknown>>();
+    assert.deepEqual(history.results, [{ decision: "approved", from_status: "pending_review", reason: null, actor_user_id: "approver-1", ghl_contact_id: "c1" }]);
+
+    const callsAfterFirst = ghl.calls.length;
+    const second = await decideApproval(decide("a1", { decision: "approve", version: 1 }), approver, "a1");
+    assert.equal(second.status, 409, "a duplicate approval is refused");
+    const again = await decideApproval(decide("a1", { decision: "approve", version: 2 }), approver, "a1");
+    assert.equal(again.status, 409, "and so is one with the new version");
+    assert.equal(ghl.calls.length, callsAfterFirst, "no second GHL write");
+    assert.equal(writes(ghl.calls).filter(call => call === "POST /contacts/upsert").length, 1, "exactly one upsert");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions WHERE submission_id='a1'"), 1, "one history row");
+    assert.equal((await decideApproval(decide("a1", { decision: "reject", reason: "late", version: 2 }), approver, "a1")).status, 409, "an approved submission cannot be rejected later");
+  } finally { await proxy.dispose(); }
+});
+
+test("GHL failure: the submission stays pending, nothing is recorded as approved, and no history row exists", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "g1" });
+    const denied = mockGhl(call => (call.path === "/contacts/upsert" ? 403 : undefined));
+    const response = await quiet(async () => decideApproval(decide("g1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: denied }), "g1"));
+    assert.equal(response.status, 502);
+    assert.doesNotMatch(await response.text(), /t0k3n|upstream/);
+    const row = await database.prepare("SELECT status, ghl_contact_id, version FROM onboarding_submissions WHERE id='g1'").first<Record<string, unknown>>();
+    assert.deepEqual(row, { status: "pending_review", ghl_contact_id: null, version: 1 });
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0, "no approved history row");
+    assert.equal(writes(denied.calls).length, 1, "only the failed upsert");
+
+    // A tag failure after this approval created the contact: the contact is deleted again, so nothing half-applied remains in GHL.
+    const tagFails = mockGhl(call => (call.path.endsWith("/tags") ? 403 : undefined));
+    const tagged = await quiet(async () => decideApproval(decide("g1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: tagFails }), "g1"));
+    assert.equal(tagged.status, 502);
+    assert.deepEqual(writes(tagFails.calls), ["POST /contacts/upsert", "POST /contacts/c1/tags", "DELETE /contacts/c1"], "the created contact is removed again");
+    assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='g1'").first<{ status: string }>())?.status, "pending_review");
+
+    // A D1 failure after GHL succeeded: the same undo, and the decision is not recorded.
+    const ghl = mockGhl();
+    const dbFails = await quiet(async () => decideApproval(decide("g1", { decision: "approve", version: 1 }), deps({ database: failing(database, "batch"), files: bucket, ghl }), "g1"));
+    assert.equal(dbFails.status, 500);
+    assert.deepEqual(writes(ghl.calls), ["POST /contacts/upsert", "POST /contacts/c1/tags", "POST /contacts/c1/notes", "DELETE /contacts/c1"]);
+    assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='g1'").first<{ status: string }>())?.status, "pending_review");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0);
+  } finally { await proxy.dispose(); }
+});
+
+test("a D1 batch that commits but loses its response is reported as recorded: no GHL contact is undone", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "lost1" });
+    // The batch runs to completion, then the connection "fails": the decision is in D1 but the call reports an error.
+    const losesResponse = new Proxy(database, {
+      get(target, property) {
+        if (property === "batch") return async (statements: D1PreparedStatement[]) => { await target.batch(statements); throw new Error("connection reset"); };
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const ghl = mockGhl();
+    const response = await quiet(async () => decideApproval(decide("lost1", { decision: "approve", version: 1 }), deps({ database: losesResponse, files: bucket, ghl }), "lost1"));
+    assert.equal(response.status, 200, "the decision is recorded, so the approval succeeds");
+    assert.equal(writes(ghl.calls).includes("DELETE /contacts/c1"), false, "the contact is kept");
+    assert.equal((await database.prepare("SELECT status, ghl_contact_id FROM onboarding_submissions WHERE id='lost1'").first<Record<string, string>>())?.status, "approved");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions WHERE submission_id='lost1'"), 1);
+  } finally { await proxy.dispose(); }
+});
+
+test("race: when another request approves first, the losing request deletes no contact; the winner's contact stays and there is one decision", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  const logs: string[] = [], original = console.error;
+  console.error = (...args: unknown[]) => { logs.push(args.map(String).join(" ")); };
+  try {
+    await seed(database, bucket, { id: "race1", email: "race@example.com" });
+    // One GHL contact per email: the first upsert creates it (new: true), the second finds it (new: false). The first upsert is held until the second request has finished.
+    const calls: Call[] = [];
+    let upserts = 0, release!: () => void, started!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const reached = new Promise<void>(resolve => { started = resolve; });
+    const fetchImpl = (async (input: string, init?: RequestInit) => {
+      const call: Call = { method: init?.method ?? "GET", path: String(input).replace(GHL, ""), body: init?.body ? JSON.parse(String(init.body)) : undefined };
+      calls.push(call);
+      if (call.path.startsWith("/locations/")) return Response.json({ customFields: PROGRAM_STATUS });
+      if (call.path === "/contacts/upsert") {
+        const first = ++upserts === 1;
+        if (first) { started(); await gate; }
+        return Response.json({ new: first, contact: { id: "c-shared" } });
+      }
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    const config: GhlConfig = { token: "t0k3n", locationId: "loc", contactType: "customer", fetchImpl };
+    const requestDeps = (newId: string): ApprovalDeps => ({ database, files: bucket, session: async () => APPROVER, approvers: async () => APPROVER_EMAILS, ghl: async () => config, now: () => NOW, newId: () => newId });
+
+    const losing = decideApproval(decide("race1", { decision: "approve", version: 1 }), requestDeps("decision-A"), "race1");
+    await reached; // A has created the contact and is waiting before its D1 batch.
+    const winner = await decideApproval(decide("race1", { decision: "approve", version: 1 }), requestDeps("decision-B"), "race1");
+    release();
+    const loser = await losing;
+
+    assert.equal(winner.status, 200, "the first decision to reach D1 is recorded");
+    assert.equal(loser.status, 409, "the second one loses the race");
+    assert.deepEqual(writes(calls).filter(line => line.startsWith("DELETE")), [], "the losing request deletes no contact");
+    assert.equal(writes(calls).filter(line => line === "POST /contacts/upsert").length, 2);
+    assert.deepEqual(await database.prepare("SELECT status, ghl_contact_id, version FROM onboarding_submissions WHERE id='race1'").first(), { status: "approved", ghl_contact_id: "c-shared", version: 2 });
+    assert.deepEqual((await database.prepare("SELECT id, decision FROM onboarding_decisions WHERE submission_id='race1'").all<Record<string, string>>()).results, [{ id: "decision-B", decision: "approved" }]);
+    assert.match(logs.join("\n"), /ghl_undo_skipped/, "the skipped undo is logged");
+  } finally { console.error = original; await proxy.dispose(); }
+});
+
+test("undo is skipped when the re-read cannot confirm the submission is still pending", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  const logs: string[] = [], original = console.error;
+  console.error = (...args: unknown[]) => { logs.push(args.map(String).join(" ")); };
+  try {
+    await seed(database, bucket, { id: "undo1" });
+    // The contact is created, the tag call fails so the batch is never reached, and the confirming read of the submission fails too.
+    const ghl = mockGhl(call => (call.path.endsWith("/tags") ? 403 : undefined), PROGRAM_STATUS, true);
+    const brokenRead = new Proxy(database, {
+      get(target, property) {
+        if (property === "prepare") return (sql: string) => {
+          if (sql.includes("COUNT(*) FROM onboarding_decisions d")) return { bind: () => ({ first: async () => { throw new Error("read down"); } }) } as unknown as D1PreparedStatement;
+          return target.prepare(sql);
+        };
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const response = await decideApproval(decide("undo1", { decision: "approve", version: 1 }), deps({ database: brokenRead, files: bucket, ghl }), "undo1");
+    assert.equal(response.status, 502, "the tag failure is reported");
+    assert.deepEqual(writes(ghl.calls).filter(line => line.startsWith("DELETE")), [], "nothing is deleted without a confirmed pending submission");
+    assert.match(logs.join("\n"), /ghl_undo_skipped/);
+    assert.deepEqual(await database.prepare("SELECT status, ghl_contact_id FROM onboarding_submissions WHERE id='undo1'").first(), { status: "pending_review", ghl_contact_id: null });
+  } finally { console.error = original; await proxy.dispose(); }
+});
+
+test("GHL not configured is a 503 and nothing is written; a custom field GHL refuses is retried without fields", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "n1" });
+    const unconfigured = { ...deps({ database, files: bucket }), ghl: async () => { const { GhlError } = await import("../src/server/ghl"); throw new GhlError("Player data is not configured.", 503); } };
+    assert.equal((await decideApproval(decide("n1", { decision: "approve", version: 1 }), unconfigured, "n1")).status, 503);
+    // GHL refuses a custom field value only when there is one to refuse; the retry without fields is accepted.
+    const rejecting = mockGhl(call => (call.path === "/contacts/upsert" && ((call.body?.customFields as unknown[] | undefined)?.length ?? 0) > 0 ? 422 : undefined));
+    const response = await quiet(async () => decideApproval(decide("n1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: rejecting }), "n1"));
+    assert.equal(response.status, 200, "the approval is not lost");
+    const upserts = rejecting.calls.filter(call => call.path === "/contacts/upsert");
+    assert.equal(upserts.length, 2);
+    assert.deepEqual(upserts[1].body!.customFields, []);
+    assert.match(rejecting.calls.find(call => call.path.endsWith("/notes"))!.body!.body as string, /Program: Single Window/, "without fields the answers go into the note");
+  } finally { await proxy.dispose(); }
+});
+
+test("an existing GHL contact is updated, not duplicated: created false leaves the contact in place when a later step fails", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "e1" });
+    const existing = mockGhl(call => (call.path.endsWith("/tags") ? 403 : undefined), PROGRAM_STATUS, false);
+    assert.equal((await quiet(async () => decideApproval(decide("e1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: existing }), "e1"))).status, 502);
+    assert.equal(writes(existing.calls).includes("DELETE /contacts/c1"), false, "a contact that already existed is not deleted");
+  } finally { await proxy.dispose(); }
+});
+
+test("reject and request changes: D1 only, history kept, the submission can be corrected by a new submission", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "rc1", email: "repeat@example.com", first: "Repeat", last: "Applicant" });
+    await seed(database, bucket, { id: "rc0", email: "repeat@example.com", first: "Repeat", last: "Applicant", status: "changes_requested", version: 2, decidedBy: "approver-1", submitted: "2026-10-10T09:00:00.000Z" });
+    const ghl = mockGhl();
+    const approver = deps({ database, files: bucket, ghl });
+    const changes = await decideApproval(decide("rc1", { decision: "request_changes", reason: "Add a clearer receipt.", version: 1 }), approver, "rc1");
+    assert.equal(changes.status, 200);
+    assert.equal(ghl.calls.length, 0, "no GHL call for a change request");
+    assert.equal((await database.prepare("SELECT status, decision_reason FROM onboarding_submissions WHERE id='rc1'").first<Record<string, string>>())?.status, "changes_requested");
+    const rejected = await decideApproval(decide("rc1", { decision: "reject", reason: "Not eligible.", version: 2 }), approver, "rc1");
+    assert.equal(rejected.status, 409, "a decided submission is not decided again");
+    const history = await database.prepare("SELECT decision, reason FROM onboarding_decisions WHERE submission_id='rc1' ORDER BY decided_at").all<Record<string, string>>();
+    assert.deepEqual(history.results, [{ decision: "changes_requested", reason: "Add a clearer receipt." }]);
+    // The earlier submission stays in history and is still shown as changes requested.
+    const old = await getApproval(get("/api/player-approvals/rc0"), deps({ database, files: bucket, viewer: APPROVER }), "rc0");
+    const oldBody = await old.json() as { status: string; decisions: unknown[]; repeats: { id: string }[] };
+    assert.equal(oldBody.status, "changes_requested");
+    assert.equal(oldBody.repeats.length, 1, "the other submission is shown as a repeat");
+    const pending = await getApproval(get("/api/player-approvals/rc1"), deps({ database, files: bucket, viewer: APPROVER }), "rc1");
+    const pendingBody = await pending.json() as { status: string; decisions: { decision: string; reason: string }[] };
+    assert.equal(pendingBody.status, "changes_requested");
+    assert.equal(pendingBody.decisions[0].reason, "Add a clearer receipt.", "history is shown with the reason");
+  } finally { await proxy.dispose(); }
+});
+
+test("resubmission: a corrected form is a new pending row with the earlier one kept, and both are listed as repeats", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "old", email: "again@example.com", status: "changes_requested", version: 2, decidedBy: "approver-1", submitted: "2026-10-01T09:00:00.000Z" });
+    await seed(database, bucket, { id: "new", email: "again@example.com", submitted: "2026-10-22T08:00:00.000Z" });
+    const pending = await listApprovals(get("/api/player-approvals?view=pending_review"), deps({ database, files: bucket, viewer: STAFF }));
+    const body = await pending.json() as { rows: { id: string; repeatCount: number; status: string }[]; counts: Record<string, number> };
+    assert.deepEqual(body.rows.map(row => [row.id, row.repeatCount]), [["new", 1]]);
+    assert.equal(body.counts.changes_requested, 1);
+    const detail = await (await getApproval(get("/api/player-approvals/new"), deps({ database, files: bucket, viewer: STAFF }), "new")).json() as { repeats: { id: string; status: string }[] };
+    assert.deepEqual(detail.repeats.map(item => [item.id, item.status]), [["old", "changes_requested"]]);
+  } finally { await proxy.dispose(); }
+});
+
+test("queue: views, search across name, email, guardian and program, newest first, and pages", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    for (let index = 0; index < 30; index++) {
+      const day = String(index + 1).padStart(2, "0");
+      await seed(database, bucket, { id: `p${String(index).padStart(2, "0")}`, first: index === 3 ? "Ada" : "Pat", last: `Number${index}`, submitted: `2026-10-${day}T09:00:00.000Z`, program: index === 7 ? "VSL" : "Single Window", guardian: index === 9 });
+    }
+    await seed(database, bucket, { id: "ap1", status: "approved", ghl: "c-ap1", version: 2, decidedBy: "approver-1", first: "Zed", last: "Done" });
+    await seed(database, bucket, { id: "rj1", status: "rejected", version: 2, decidedBy: "approver-1", email: "no@example.com" });
+    const viewer = deps({ database, files: bucket, viewer: STAFF });
+    const list = async (query: string) => (await listApprovals(get(`/api/player-approvals?${query}`), viewer)).json() as Promise<{ rows: { id: string; playerName: string; status: string }[]; total: number; page: number; pageSize: number; counts: Record<string, number>; approverConfigured: boolean }>;
+
+    const pendingPage1 = await list("view=pending_review");
+    assert.equal(pendingPage1.total, 30);
+    assert.equal(pendingPage1.rows.length, 25, "default page size 25");
+    assert.equal(pendingPage1.rows[0].id, "p29", "newest first");
+    assert.deepEqual(pendingPage1.counts, { pending_review: 30, approved: 1, changes_requested: 0, rejected: 1 });
+    assert.equal(pendingPage1.approverConfigured, true);
+    const pendingPage2 = await list("view=pending_review&page=2&pageSize=25");
+    assert.equal(pendingPage2.rows.length, 5);
+    assert.equal(pendingPage2.page, 2);
+    const small = await list("view=pending_review&page=3&pageSize=10");
+    assert.equal(small.rows.length, 10, "page 3 of 10 per page");
+    assert.equal((await list("view=pending_review&page=9&pageSize=10")).rows.length, 0, "past the last page is empty, not an error");
+
+    assert.deepEqual((await list("view=approved")).rows.map(row => row.id), ["ap1"]);
+    assert.deepEqual((await list("view=rejected")).rows.map(row => row.id), ["rj1"]);
+    assert.equal((await list("view=changes_requested")).total, 0);
+    assert.equal((await list("")).total, 30, "the default view is pending review");
+    assert.equal((await listApprovals(get("/api/player-approvals?view=bogus"), viewer)).status, 400, "unknown view");
+    assert.equal((await listApprovals(get("/api/player-approvals?pageSize=500"), viewer)).status, 400, "page size is capped");
+
+    assert.deepEqual((await list("view=pending_review&q=number7")).rows.map(row => row.id), ["p07"], "by name");
+    assert.deepEqual((await list("view=pending_review&q=ADA")).rows.map(row => row.id), ["p03"], "case-insensitive first name");
+    assert.deepEqual((await list("view=pending_review&q=p09%40example")).rows.map(row => row.id), ["p09"], "by email");
+    assert.equal((await list("view=pending_review&q=vsl")).rows[0].id, "p07", "by program");
+    assert.deepEqual((await list("view=pending_review&q=parent%40example")).rows.map(row => row.id), ["p09"], "by guardian email");
+    assert.equal((await list("view=pending_review&q=%25")).total, 0, "a percent sign is literal, not a wildcard");
+    assert.equal((await list("view=pending_review&q=_")).total, 0, "an underscore is literal too");
+    assert.equal((await list("view=pending_review&q=zzz")).total, 0);
+    assert.equal(await pendingApprovalCount(database), 30, "the sidebar count");
+  } finally { await proxy.dispose(); }
+});
+
+test("receipt route: 401 and 403 for everyone but an admin or the approver; inline, correct type, private headers; no key in the JSON", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "rcpt", receipt: true });
+    const route = (viewer: ApprovalViewer | null, headers: Record<string, string> = {}) => getReceipt(get("/api/player-approvals/rcpt/receipt", headers), deps({ database, files: bucket, viewer }), "rcpt");
+    assert.equal((await route(null)).status, 401);
+    assert.equal((await route(NO_HUB)).status, 403, "no hub");
+    assert.equal((await route(STAFF)).status, 403, "staff with the hub, not the approver");
+    assert.equal((await route(STAFF, { "sec-fetch-site": "cross-site" })).status, 403, "cross-site read");
+    const response = await route(ADMIN);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    assert.match(response.headers.get("content-disposition")!, /^inline; filename="Slip \(_\w+_?\)\.png"; filename\*=UTF-8''/, "inline, with a safe ASCII fallback");
+    assert.match(response.headers.get("content-disposition")!, /filename\*=UTF-8''Slip%20\(%C3%9C/, "the real name is kept in filename*");
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("content-length"), "2048");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    assert.equal(bytes.byteLength, 2048);
+    assert.deepEqual([...bytes.slice(0, 8)], [...SIGNATURES.png]);
+    assert.equal((await route(APPROVER)).status, 200, "the approver can open it");
+    assert.equal((await getReceipt(get("/api/player-approvals/nope/receipt"), deps({ database, files: bucket, viewer: ADMIN }), "nope")).status, 404);
+    assert.equal((await getReceipt(get("/api/player-approvals/rcpt/receipt"), deps({ database, files: undefined, viewer: ADMIN }), "rcpt")).status, 503, "no bucket is a generic 503");
+
+    const detail = await (await getApproval(get("/api/player-approvals/rcpt"), deps({ database, files: bucket, viewer: STAFF }), "rcpt")).json() as Record<string, unknown>;
+    assert.equal(detail.receipt, null, "staff see that a receipt exists but not the file");
+    assert.equal(detail.hasReceipt, true);
+    assert.doesNotMatch(JSON.stringify(detail), /submissions\/|0123456789abcdef/, "storage keys are never sent");
+    const adminDetail = await (await getApproval(get("/api/player-approvals/rcpt"), deps({ database, files: bucket, viewer: ADMIN }), "rcpt")).json() as { receipt: { name: string } };
+    assert.equal(adminDetail.receipt.name, "Slip (Ünïcode).png");
+    assert.doesNotMatch(JSON.stringify(adminDetail), /submissions\/|0123456789abcdef/);
+  } finally { await proxy.dispose(); }
+});
+
+test("a database error is a generic 500, with no detail in the response", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    const broken = failing(database, "prepare");
+    const response = await quiet(async () => listApprovals(get("/api/player-approvals"), deps({ database: broken, files: bucket, viewer: STAFF })));
+    assert.equal(response.status, 500);
+    assert.doesNotMatch(await response.text(), /down|database/);
+    assert.equal(await pendingApprovalCount(broken), null, "the sidebar count is left out when it cannot be read");
+  } finally { await proxy.dispose(); }
+});
