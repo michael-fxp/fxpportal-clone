@@ -8,8 +8,8 @@ import { createRoot } from "react-dom/client";
 import "../src/styles/index.css";
 import "./page.css";
 import {
-  ThemeProvider, ThemeSelector, themePreference, THEME_COOKIE, Button, ButtonGroup, ChecklistRow, Checkbox, CompoundField, ContextCard, Dropdown, Field, FormField, GuideDialog, PhoneField, RepeatRow,
-  ReviewCard, SelectionDropdown, StepHeading, TextareaField, UploadDropzone, WizardActions, WizardProgress, DraftStatus,
+  ThemeProvider, ThemeSelector, ThemeToggle, themePreference, THEME_COOKIE, Button, ButtonGroup, ChecklistRow, Checkbox, CompoundField, ConfirmationPanel, ContextCard, Dropdown, Field, FormActions, FormField, FormSection, GuideDialog, Icon, PaymentChannelField, PhoneField, RepeatableRows,
+  ReviewCard, SelectionDropdown, TextareaField, UploadDropzone, Wizard, WizardProgress,
 } from "@fxp/design-system";
 import { FXP_POSITION_OPTIONS } from "./onboarding-fixtures";
 import { KpiBrochure, ChartBrochure, MapBrochure, ProjectsBrochure, KanbanBrochure, TabsBrochure, ProfileBrochure } from "./brochure-dashboard";
@@ -20,7 +20,7 @@ const palette = [
   ["Page background", "#F5F6F8"], ["Card surface", "#FFFFFF"], ["Primary text", "#17191C"], ["Border", "#D8DFEB"],
   ["Action gold", "#CDA249"], ["Accent text", "#916B1A"], ["Secondary text", "#667085"], ["Error", "#B42336"],
 ];
-const stepNames = ["Payment", "Signup", "Player details", "Football profile", "Club history", "Playing profile", "CV / media", "Additional details", "Review"];
+const stepNames = ["Onboarding", "Signup", "Player details", "Football profile", "Club history", "Playing profile", "CV / media", "Additional details", "Review"];
 const paymentChannels = [
   { value: "zoho", label: "Zoho", icon: "zoho", url: "https://www.zoho.com/" }, { value: "shopify", label: "Shopify", icon: "shopify", url: "https://www.shopify.com/" },
   { value: "wise", label: "Wise", icon: "wise", url: "https://wise.com/" }, { value: "revolut", label: "Revolut", icon: "revolut", url: "https://www.revolut.com/" },
@@ -63,6 +63,7 @@ function ButtonSpecimen() {
         <span>Hover</span><Button className="is-hover">Button</Button>
         <span>Pressed</span><Button className="is-pressed">Button</Button>
         <span>Disabled</span><Button disabled>Button</Button>
+        <span>Theme switch</span><ThemeToggle />
       </div>
     </div>
   );
@@ -80,30 +81,73 @@ function PositionExamples() {
   );
 }
 
+type ClubRow = { name: string; years: string };
+const wizardSteps = [
+  { title: "Player details", description: "Tell us about the player." },
+  { title: "Club history", description: "Your journey so far. No experience to add? That is fine." },
+  { title: "Review", description: "Check your information before sending it for review." },
+];
+
+/** Interactive Wizard: Continue validates the step (the date is required on step 1), Back and the stops navigate, and the last step shows the submit label. */
 function WizardExample() {
-  const [birthError, setBirthError] = useState(""), [status, setStatus] = useState(""), [clubs, setClubs] = useState(2);
+  const [step, setStep] = useState(0), [completed, setCompleted] = useState(-1);
+  const [birth, setBirth] = useState(""), [birthError, setBirthError] = useState(""), [status, setStatus] = useState(""), [message, setMessage] = useState("");
+  const [clubs, setClubs] = useState<ClubRow[]>([{ name: "", years: "" }, { name: "Example FC", years: "2022–2024" }]);
+  function next() {
+    if (step === 0 && !birth) { setBirthError("Enter the player’s date of birth."); setMessage("Enter the player’s date of birth."); return; }
+    setMessage(""); setBirthError("");
+    if (step === wizardSteps.length - 1) { setMessage("Submitted (example only: nothing is sent)."); return; }
+    setCompleted(value => Math.max(value, step)); setStep(step + 1);
+  }
   return (
-    <div>
-      <StepHeading id="example-step-title" title="Player details" description="Tell us about the player." badge="STEP 3" />
-      <div className="wizard-grid">
-        <FormField label="Date of birth" required error={birthError}><input type="date" name="birth" /></FormField>
-        <FormField label="Country" required><Dropdown name="country" options={["Spain", "France", "Germany"]} placeholder="Select a country" /></FormField>
-      </div>
-      <div style={{ marginTop: 16 }}><FormField label="Short bio" markOptional help="A line or two about your game."><textarea maxLength={2500} /></FormField></div>
-      <div style={{ marginTop: 16 }}>
-        {Array.from({ length: clubs }, (_, index) => (
-          <RepeatRow key={index} title={"Club " + (index + 1)} onRemove={index > 0 ? () => setClubs(count => count - 1) : undefined}>
-            <FormField label="Club name" markOptional><input name={"club" + index} /></FormField>
-            <FormField label="Years played" markOptional><input name={"years" + index} placeholder="2022–2024" /></FormField>
-          </RepeatRow>
-        ))}
-      </div>
-      <form onSubmit={event => { event.preventDefault(); setBirthError("Enter the player’s date of birth."); }}>
-        <WizardActions showBack onSaveDraft={() => setStatus("Draft saved on this device.")} />
-        <DraftStatus>{status}</DraftStatus>
-      </form>
-    </div>
+    <Wizard steps={wizardSteps} step={step} completed={completed} onNavigate={setStep} onBack={() => { setMessage(""); setStep(step - 1); }} onContinue={next}
+      onSaveDraft={() => setStatus("Draft saved on this device.")} draftStatus={status} error={message} submitLabel="Submit application">
+      {step === 0 && (
+        <div className="wizard-grid">
+          <FormField label="Date of birth" required error={birthError}><input type="date" name="birth" value={birth} onChange={event => { setBirth(event.target.value); setBirthError(""); }} /></FormField>
+          <FormField label="Country" required><Dropdown name="country" options={["Spain", "France", "Germany"]} placeholder="Select a country" /></FormField>
+          <FormField label="Short bio" markOptional wide help="A line or two about your game."><TextareaField maxLength={2500} /></FormField>
+        </div>
+      )}
+      {step === 1 && (
+        <RepeatableRows label="Club" items={clubs} onChange={setClubs} max={4} createItem={() => ({ name: "", years: "" })}
+          renderFields={(club, index, update) => (<>
+            <FormField label="Club name" markOptional><input name={"club" + index} value={club.name} onChange={event => update({ name: event.target.value })} /></FormField>
+            <FormField label="Years played" markOptional><input name={"years" + index} value={club.years} placeholder="2022–2024" onChange={event => update({ years: event.target.value })} /></FormField>
+          </>)} />
+      )}
+      {step === 2 && <ReviewCard title="Player details" rows={[["Birth date", birth], ["Clubs", clubs.map(club => club.name).filter(Boolean).join(", ")]]} onEdit={() => setStep(0)} />}
+    </Wizard>
   );
+}
+
+/** Single-page form: titled sections in one card and one submit button. Submitting with an empty name shows the inline error; nothing is sent. */
+function FormSectionExample() {
+  const [name, setName] = useState(""), [error, setError] = useState(""), [message, setMessage] = useState("");
+  return (
+    <form className="form-card" noValidate onSubmit={event => { event.preventDefault(); if (!name.trim()) { setError("Enter the player’s name."); setMessage(""); return; } setError(""); setMessage("Submitted (example only: nothing is sent)."); }}>
+      <FormSection id="example-contact" title="Contact" description="Who is applying and how the team can reach you.">
+        <div className="wizard-grid">
+          <FormField label="Player name" required error={error}><input name="example_name" value={name} onChange={event => { setName(event.target.value); setError(""); }} /></FormField>
+          <FormField label="Country" required><Dropdown name="example_country" options={["Spain", "France", "Germany"]} placeholder="Select a country" /></FormField>
+        </div>
+      </FormSection>
+      <FormSection id="example-profile" title="Playing profile" description="Describe your game in your own words.">
+        <FormField label="Strongest qualities" markOptional wide><TextareaField maxLength={2500} /></FormField>
+      </FormSection>
+      <FormSection id="example-confirm" title="Confirm and submit" description="Check that everything is right, then send your application.">
+        <Checkbox name="example_accuracy" label="I have checked my details and believe they are accurate." />
+        {message && <p className="notice" role="status">{message}</p>}
+        <FormActions submitLabel="Submit application" onSaveDraft={() => setMessage("Draft saved on this device.")} />
+      </FormSection>
+    </form>
+  );
+}
+
+/** Payment channel picker: provider logos in the dropdown and an Open button that stays disabled until a provider with a website is chosen. */
+function PaymentChannelExample() {
+  const [value, setValue] = useState("");
+  return <PaymentChannelField id="example-payment-channel" name="example_payment_channel" channels={paymentChannels} value={value} onChange={setValue} help="Pick Wise to enable the button; Bank transfer has no website." wide={false} />;
 }
 
 function CardsExample() {
@@ -116,6 +160,7 @@ function CardsExample() {
       <ReviewCard title="Player details" rows={[["Birth date", "2008-04-02"], ["Country", "Spain"], ["Passport", ""]]} onEdit={() => {}} />
       <ChecklistRow number={1} title="Welcome PDF" description="Read the onboarding guide, then acknowledge it." status="Awaiting guide" />
       <ChecklistRow number={2} title="CV" description="Staff approve the final accessible file." status="Staff review" />
+      <ConfirmationPanel title="Application received" reference="FXP-1A2B3C4D" referenceLabel="Your reference" description="Your application is pending review. Keep this reference if you need to contact the team." />
       <GuideDialog open={guide} onClose={() => setGuide(false)} />
     </div>
   );
@@ -163,6 +208,8 @@ function App() {
 
           <Section id="progress-title" title="Wizard / Progress counter" caption="Progress title and step count above a bar; numbered circles with labels below. Completed, current and upcoming states. Scroll horizontally on small screens.">
             <div className="specimen ds-progress-sample"><WizardProgress steps={stepNames} step={2} completed={1} readOnly /></div>
+            <div className="specimen ds-progress-sample"><WizardProgress steps={stepNames} step={2} completed={1} readOnly showHeader={false} id="wizard-progress-stops" /></div>
+            <p className="palette-caption">Second specimen: <code>showHeader=false</code> (on Wizard: <code>showProgressHeader=false</code>) leaves only the numbered stops. The current step stays available to assistive technology through aria-current and a visually hidden “Step 3 of 9” line.</p>
           </Section>
 
           <Section id="button-title" title="Button"><ButtonSpecimen /></Section>
@@ -175,6 +222,14 @@ function App() {
                     <Dropdown id={"onboard-" + name} name={name} options={options} defaultValue={value} disabled={disabled} required={required} placeholder={placeholder || "Select an option"} />
                   </FormField>
                 ))}
+              </div>
+              <div className="dropdown-examples">
+                <FormField label="With option icons" markOptional help="An option can carry an icon (any node): left of the label in the list and in the trigger.">
+                  <Dropdown id="onboard-icons" name="example_icons" defaultValue="mail" placeholder="Select a channel" options={[
+                    { value: "mail", label: "Email", icon: <Icon name="mail" size={18} /> }, { value: "chat", label: "Messages", icon: <Icon name="messages" size={18} /> }, { value: "globe", label: "Website", icon: <Icon name="globe" size={18} /> },
+                  ]} />
+                </FormField>
+                <PaymentChannelExample />
               </div>
               <p className="palette-caption">Shared with every onboarding dropdown, including Language and Proficiency. The chevron stays vertically centered, 16 px from the right edge, with space reserved for long values. Rounded custom menus support arrow keys, type-to-select, Enter and Escape on desktop and mobile.</p>
             </div>
@@ -199,8 +254,9 @@ function App() {
               <div className="dropzone-examples">
                 <UploadDropzone id="dropzone-example" label="Single image" prompt="Drag your image here, or choose a file" />
                 <UploadDropzone id="dropzone-multiple-example" label="Multiple photos" maxFiles={3} help="JPG, PNG or WebP · Up to 3 photos · 10 MB each" />
+                <UploadDropzone id="dropzone-document-example" label="Document (PDF or Word)" accept=".pdf,.doc,.docx" typeLabel="PDF or Word file" help="PDF or Word · Up to 10 MB" prompt="Drag your CV here, or choose a file" />
               </div>
-              <p className="palette-caption">Shared component for receipts, player photos and game photos. Try choosing or dropping images to see previews, file details, removal and validation. Single-image fields replace the current file; multiple-photo fields add up to three images. Samples are independent of your application.</p>
+              <p className="palette-caption">Shared component for receipts, player photos, game photos and documents. `accept` takes MIME types and extensions, so the same field handles images and PDF or Word files. Try choosing or dropping files to see previews, file details, removal and validation. Single-image fields replace the current file; multiple-photo fields add up to three images. Samples are independent of your application.</p>
             </div>
           </Section>
 
@@ -259,8 +315,11 @@ function App() {
             </div>
           </div>
 
-          <Section id="wizard-title" title="Wizard / Step heading, fields and actions" caption="Step heading, labelled fields with help and error text, repeatable rows, and the Back / Save draft / Continue footer. Samples are independent of your application; Continue shows an example error.">
+          <Section id="wizard-title" title="Wizard / Step heading, fields and actions" caption="The Wizard frame: progress bar and stops, step heading, fields with help and error text, repeatable rows (RepeatableRows adds and removes rows and focuses the new one), and the Back / Save draft / Continue footer. Leave the date empty and press Continue to see the example error. Samples are independent of your application.">
             <div className="specimen"><WizardExample /></div>
+          </Section>
+          <Section id="form-section-title" title="Form / Sections on one page" caption="FormSection: a heading, short description and the fields, stacked inside one form card and separated by a rule, with FormActions (quiet Save draft and one submit button) at the end. This is the public onboarding layout: one page, no steps. Leave the name empty and submit to see the inline error. Samples are independent of your application.">
+            <div className="specimen"><FormSectionExample /></div>
           </Section>
           <Section id="review-title" title="Cards / Review, context and checklist" caption="Review summary card with Edit, context cards (including the welcome card that opens the guide dialog), status pills and checklist rows.">
             <div className="specimen"><CardsExample /></div>

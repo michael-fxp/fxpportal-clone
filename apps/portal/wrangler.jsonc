@@ -12,6 +12,8 @@
       "database_id": "LOCAL_DATABASE_ID",
     },
   ],
+  // Private bucket for onboarding payment receipts. It has to exist before a deploy (see the README).
+  "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files" }],
   "vars": {
     "APP_URL": "http://localhost:3000",
     "BUSINESS_TIME_ZONE": "Asia/Manila",
@@ -25,6 +27,7 @@
           "database_id": "REPLACE_STAGING_DATABASE_ID",
         },
       ],
+      "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-staging" }],
     },
     "production": {
       // No vars here: APP_URL and BUSINESS_TIME_ZONE come from the encrypted .env (src/server/runtime-env.ts).
@@ -35,6 +38,7 @@
           "database_id": "066184e9-400f-4355-8447-1f55ab022ca6",
         },
       ],
+      "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files" }],
     },
   },
 }

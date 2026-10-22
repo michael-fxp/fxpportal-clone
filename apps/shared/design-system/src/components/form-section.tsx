@@ -1,0 +1,35 @@
+import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useId } from "react";
+import { cx } from "./utils";
+
+/**
+ * One titled part of a long single-page form: a heading, a short description and the fields. Sections stack inside one `form-card` and are
+ * separated by a rule; there are no steps and no progress. The section is a labelled landmark region, so screen-reader users can jump between them.
+ * Fields go in `children` (they are laid out in a one-column grid; use `wizard-grid` inside for two columns).
+ */
+export function FormSection({ title, description, id, className, children }: { title: string; description?: string; id?: string; className?: string; children: ReactNode }) {
+  const generated = "form-section-" + useId().replaceAll(":", ""), headingId = (id ?? generated) + "-title";
+  return (
+    <section className={cx("form-section", className)} id={id} aria-labelledby={headingId}>
+      <div className="form-section__heading">
+        <h2 id={headingId}>{title}</h2>
+        {description && <p>{description}</p>}
+      </div>
+      <div className="form-fields">{children}</div>
+    </section>
+  );
+}
+
+/** Footer of a single-page form: an optional quiet Save draft action and the one submit button. The submit button submits the surrounding form. */
+export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "Save draft", busy = false, submitProps }: {
+  submitLabel?: string; onSaveDraft?: () => void; saveLabel?: string;
+  /** Disable the submit button and mark it busy while a request runs. */
+  busy?: boolean; submitProps?: ButtonHTMLAttributes<HTMLButtonElement>;
+}) {
+  return (
+    <div className="form-actions">
+      {onSaveDraft && <button type="button" className="btn btn-text btn-sm" onClick={onSaveDraft}>{saveLabel}</button>}
+      <button type="submit" className="btn" disabled={busy} aria-busy={busy || undefined} {...submitProps}>{submitLabel}</button>
+    </div>
+  );
+}

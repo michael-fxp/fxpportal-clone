@@ -10,7 +10,11 @@
     },
     "./styles.css": "./src/styles/index.css",
     "./base.css": "./src/styles/base.css",
-    "./onboarding.css": "./src/styles/onboarding.css"
+    "./onboarding.css": "./src/styles/onboarding.css",
+    "./phone": {
+      "types": "./src/phone.ts",
+      "default": "./src/phone.ts"
+    }
   },
   "scripts": {
     "preview": "vite --host 127.0.0.1",

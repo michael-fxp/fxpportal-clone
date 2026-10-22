@@ -17,7 +17,7 @@ export const brochureToc: readonly TocGroup[] = [
   ] },
   { title: "Onboarding", links: [
     { id: "panel-design", label: "Onboarding" }, { id: "palette-title", label: "Palette" }, { id: "button-title", label: "Buttons" }, { id: "dropdown-title", label: "Dropdowns" },
-    { id: "checkbox-title", label: "Checkbox" }, { id: "dropzone-title", label: "Upload" }, { id: "wizard-title", label: "Wizard" },
+    { id: "checkbox-title", label: "Checkbox" }, { id: "dropzone-title", label: "Upload" }, { id: "wizard-title", label: "Wizard" }, { id: "form-section-title", label: "Form sections" },
   ] },
 ];
 

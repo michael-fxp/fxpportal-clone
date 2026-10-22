@@ -3,21 +3,15 @@ import type { InputHTMLAttributes, KeyboardEvent } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { phoneCountries } from "../data/phone-countries";
 import type { PhoneCountry } from "../data/phone-countries";
+import { validatePhone } from "../phone";
+import { Icon } from "./icons";
+
+export { validatePhone };
 
 const flag = (iso: string) => String.fromCodePoint(...[...iso.toUpperCase()].map(letter => 127397 + letter.charCodeAt(0)));
 const preferred = ["ph", "us", "ca"];
 const strip = (value: string) => value.replace(/[\s().-]/g, "");
 const find = (iso: string | undefined) => phoneCountries.find(country => country.iso === (iso || "").toLowerCase());
-
-/** Returns an error message, or "" when the national number is acceptable for the country. */
-export function validatePhone(countryIso: string, national: string, required = false): string {
-  const country = find(countryIso) || phoneCountries[0], digits = strip(national);
-  if (!digits) return required ? "Enter your WhatsApp number." : "";
-  if (!/^\d+$/.test(digits)) return "Enter digits only, without the country code.";
-  if (["us", "ca", "ph"].includes(country.iso) && digits.length !== 10) return "Enter a 10-digit number without the country code.";
-  if (!/^\+[1-9]\d{6,14}$/.test(country.code + digits)) return "Enter a valid number without the country code.";
-  return "";
-}
 
 export type PhoneFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "name" | "onChange" | "value" | "defaultValue"> & {
   /** Base name. The full +country number posts under `name`; the national part under `name_national`. */
@@ -84,7 +78,7 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
         <button ref={trigger} type="button" className="phone-country" aria-expanded={open} aria-haspopup="dialog" aria-controls={id + "-picker"}
           aria-label={accessibleLabel + " country: " + country.name + " " + country.code} onClick={toggle}
           onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); if (!open) toggle(); else search.current?.focus(); } }}>
-          <span aria-hidden="true">{flag(country.iso)}</span> {country.code}<span aria-hidden="true"> ▾</span>
+          <span aria-hidden="true">{flag(country.iso)}</span> {country.code}<Icon name="chevron" size={12} className="phone-caret" />
         </button>
         <input {...inputProps} ref={input} id={id} type="tel" name={name ? name + "_national" : undefined} autoComplete="tel-national" inputMode="tel" maxLength={22} required={required}
           placeholder={placeholder} value={national} aria-invalid={error ? true : undefined}

@@ -4,16 +4,20 @@ import type { AdvancedFilters, FieldDefs, GhlContact, GhlField, GhlFilter, Playe
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
 
-export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch };
-export class GhlError extends Error { constructor(message: string, readonly status = 502) { super(message); } }
+export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string };
+
+/** Only a loopback address may replace the GHL API address (to point a local run at a stub); anything else is ignored. */
+export const localBaseUrl = (value: string | undefined) => (value && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value.trim()) ? value.trim() : undefined);
+/** `status` is what the portal answers with; `upstream` is the status GHL itself returned, when it answered. */
+export class GhlError extends Error { constructor(message: string, readonly status = 502, readonly upstream?: number) { super(message); } }
 
 /** GHL settings (Worker secrets or the encrypted .env, see runtime-env.ts). The token never leaves the server. */
 export async function ghlConfig(): Promise<GhlConfig> {
-  let token, locationId, contactType;
-  try { [token, locationId, contactType] = await Promise.all([envValue("GHL_PRIVATE_TOKEN"), envValue("GHL_LOCATION_ID"), envValue("REQUIRED_CONTACT_TYPE")]); }
+  let token, locationId, contactType, baseUrl;
+  try { [token, locationId, contactType, baseUrl] = await Promise.all([envValue("GHL_PRIVATE_TOKEN"), envValue("GHL_LOCATION_ID"), envValue("REQUIRED_CONTACT_TYPE"), envValue("GHL_API_BASE")]); }
   catch { console.error(JSON.stringify({ event: "env_decrypt_failed" })); throw new GhlError("Player data is not configured.", 503); }
   if (!token || !locationId) throw new GhlError("Player data is not configured.", 503);
-  return { token, locationId, contactType: (contactType || "Customer").toLowerCase() };
+  return { token, locationId, contactType: (contactType || "Customer").toLowerCase(), baseUrl: localBaseUrl(baseUrl) };
 }
 
 async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, failure?: string): Promise<unknown> {
@@ -21,7 +25,7 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     try {
-      response = await call(`${BASE}${path}`, { ...init, headers: { Authorization: `Bearer ${config.token}`, Version: VERSION, Accept: "application/json", "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000) });
+      response = await call(`${config.baseUrl ?? BASE}${path}`, { ...init, headers: { Authorization: `Bearer ${config.token}`, Version: VERSION, Accept: "application/json", "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000) });
     } catch {
       if (attempt < 2) { await new Promise(resolve => setTimeout(resolve, 300 * 2 ** attempt)); continue; }
       throw new GhlError(failure ?? "Player data is unavailable. Try again.", 504);
@@ -29,22 +33,27 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
     if (response.ok) return response.json();
     if ((response.status === 429 || response.status >= 500) && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt)); continue; }
     console.error(JSON.stringify({ event: "ghl_request_failed", path, status: response.status }));
-    throw new GhlError(failure ?? "Player data could not be loaded.", response.status === 429 ? 503 : response.status === 404 ? 404 : 502);
+    throw new GhlError(failure ?? "Player data could not be loaded.", response.status === 429 ? 503 : response.status === 404 ? 404 : 502, response.status);
   }
 }
 
-let fieldCache: { at: number; defs: FieldDefs } | undefined, inflight: Promise<FieldDefs> | undefined;
+let fieldCache: { at: number; fields: GhlField[] } | undefined, inflight: Promise<GhlField[]> | undefined;
 export function resetFieldCache() { fieldCache = undefined; inflight = undefined; }
 
-export async function getFieldDefs(config: GhlConfig): Promise<FieldDefs> {
-  if (fieldCache && Date.now() - fieldCache.at < FIELD_TTL_MS) return fieldCache.defs;
+/** Every contact custom field of the location (id, name, key), cached for an hour. */
+export async function getContactFields(config: GhlConfig): Promise<GhlField[]> {
+  if (fieldCache && Date.now() - fieldCache.at < FIELD_TTL_MS) return fieldCache.fields;
   inflight ??= (async () => {
     const data = await ghl(config, `/locations/${encodeURIComponent(config.locationId)}/customFields?model=contact`) as { customFields?: GhlField[] };
-    const defs = matchFieldDefs(data.customFields ?? []);
-    fieldCache = { at: Date.now(), defs };
-    return defs;
+    const fields = data.customFields ?? [];
+    fieldCache = { at: Date.now(), fields };
+    return fields;
   })().finally(() => { inflight = undefined; });
   return inflight;
+}
+
+export async function getFieldDefs(config: GhlConfig): Promise<FieldDefs> {
+  return matchFieldDefs(await getContactFields(config));
 }
 
 export type PlayerPage = { rows: Player[]; total: number; page: number; pageSize: number };
@@ -145,4 +154,28 @@ export async function setProgramStatus(config: GhlConfig, contactId: string, val
   const field = (await getFieldDefs(config)).programStatus[0];
   if (!field) throw new GhlError(WRITE_FAILED, 502);
   await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify({ customFields: [{ id: field.id, value }] }) }, WRITE_FAILED);
+}
+
+const ONBOARDING_FAILED = "The application could not be sent. Try again.";
+
+export type ContactInput = {
+  firstName: string; lastName: string; email: string; phone?: string; source?: string;
+  /** Custom field values in GHL's input shape (`field_value`). */
+  customFields?: { id: string; field_value: string | string[] }[];
+};
+
+/**
+ * Create the contact or update the one with the same email (GHL upsert; matching follows the location's duplicate settings).
+ * Tags are not sent here because GHL replaces the whole tag list when they are; add them with `updateTags`.
+ */
+export async function upsertContact(config: GhlConfig, contact: ContactInput): Promise<{ id: string; created: boolean }> {
+  const data = await ghl(config, "/contacts/upsert", { method: "POST", body: JSON.stringify({ ...contact, locationId: config.locationId }) }, ONBOARDING_FAILED) as { contact?: { id?: string }; new?: boolean };
+  const id = data.contact?.id;
+  if (!id) throw new GhlError(ONBOARDING_FAILED, 502);
+  return { id, created: data.new === true };
+}
+
+/** Add a note to a contact. */
+export async function addContactNote(config: GhlConfig, contactId: string, body: string) {
+  await ghl(config, `/contacts/${encodeURIComponent(contactId)}/notes`, { method: "POST", body: JSON.stringify({ body }) }, ONBOARDING_FAILED);
 }

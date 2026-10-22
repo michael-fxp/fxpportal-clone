@@ -1,5 +1,5 @@
 "use client";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Chevron, cx, normalizeOptions, useFloatingMenu, useOutside } from "./internal";
 import type { Option } from "./internal";
@@ -16,6 +16,7 @@ export type DropdownProps = {
 /**
  * Single-select custom listbox. A hidden native select carries the value for forms and validation.
  * Supports arrow keys, Home/End, Enter/Space, Escape and type-to-select.
+ * An option can carry an `icon` (any node, for example a provider logo): it shows left of the label in the list and in the trigger.
  */
 export function Dropdown({ options, id: idProp, name, value, defaultValue = "", onChange, placeholder = "Select an option", required = false, disabled = false, className, ...aria }: DropdownProps) {
   const generated = useId(), id = idProp || "dropdown-" + generated.replaceAll(":", "");
@@ -27,6 +28,8 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
   const search = useRef({ text: "", timer: 0 });
   const selectable = items.map((item, position) => ({ ...item, position })).filter(item => !item.disabled);
   const selected = items.find(item => item.value === current);
+  const withIcons = items.some(item => item.icon);
+  const iconSlot = (icon: ReactNode) => withIcons ? <span className="fxp-dropdown__icon" aria-hidden="true">{icon}</span> : null;
 
   useFloatingMenu(open, trigger, menu, 240, 300);
   useOutside(open, root, () => setOpen(false));
@@ -96,7 +99,7 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
   }
 
   return (
-    <div className={cx("fxp-dropdown", className)} ref={root}>
+    <div className={cx("fxp-dropdown", withIcons && "fxp-dropdown--icons", className)} ref={root}>
       <select ref={select} className="fxp-dropdown__native" id={id} name={name} required={required} disabled={disabled} tabIndex={-1} aria-hidden="true"
         aria-describedby={aria["aria-describedby"]} aria-invalid={aria["aria-invalid"]} value={current} onChange={() => {}} onFocus={() => trigger.current?.focus()}>
         <option value="">{placeholder}</option>
@@ -109,6 +112,7 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
         aria-label={labelId ? undefined : aria["aria-label"] || name || "Select an option"}
         aria-describedby={aria["aria-describedby"]} aria-invalid={aria["aria-invalid"] ?? false} aria-required={required}
         disabled={disabled} onClick={() => (open ? setOpen(false) : openMenu())} onKeyDown={onKeyDown}>
+        {selected && iconSlot(selected.icon)}
         <span id={id + "-summary"} className="fxp-dropdown__summary">{selected?.label || placeholder}</span>
         <Chevron className="fxp-dropdown__arrow" />
       </button>
@@ -119,7 +123,8 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
             className={cx("fxp-dropdown__option", position === index && "is-highlighted")}
             aria-selected={item.value === current} aria-disabled={!!item.disabled}
             onPointerDown={event => event.preventDefault()} onClick={() => choose(position)}>
-            {item.label}
+            {iconSlot(item.icon)}
+            <span className="fxp-dropdown__label">{item.label}</span>
           </div>
         ))}
       </div>

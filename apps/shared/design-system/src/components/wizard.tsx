@@ -1,21 +1,31 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cx } from "./utils";
 
-/** Step counter, progress bar and numbered step buttons. Steps after `completed + 1` are disabled. */
-export function WizardProgress({ steps, step, completed = -1, label = "Application progress", id = "wizard-progress", onNavigate, readOnly = false }: {
+/**
+ * Step counter, progress bar and numbered step buttons. Steps after `completed + 1` are disabled.
+ * With `showHeader={false}` the label, "Step n of N" counter and bar are left out and only the numbered stops remain; the current step
+ * is still exposed to assistive technology (`aria-current="step"` on its stop and a visually hidden "Step n of N: name" line).
+ */
+export function WizardProgress({ steps, step, completed = -1, label = "Application progress", id = "wizard-progress", onNavigate, readOnly = false, showHeader = true }: {
   steps: readonly string[]; step: number; completed?: number; label?: string; id?: string;
   onNavigate?: (index: number) => void;
   /** Render non-interactive stops, for specimens. */
   readOnly?: boolean;
+  /** Show the label, step counter and progress bar above the stops. Default true. */
+  showHeader?: boolean;
 }) {
   const count = steps.length;
   return (
-    <div className="wizard-progress" id={id}>
-      <div className="wizard-meta"><span>{label}</span><strong>Step {step + 1} of {count}</strong></div>
-      <div id={id + "-meter"} className="wizard-track" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={count} aria-valuenow={step + 1} aria-valuetext={`Step ${step + 1} of ${count}: ${steps[step]}`}>
-        <div className="wizard-fill" style={{ width: ((step + 1) / count) * 100 + "%" }} />
-      </div>
-      <nav className="wizard-stops" aria-label="Application steps" tabIndex={0}>
+    <div className={cx("wizard-progress", !showHeader && "wizard-progress--stops")} id={id}>
+      {showHeader ? (
+        <>
+          <div className="wizard-meta"><span>{label}</span><strong>Step {step + 1} of {count}</strong></div>
+          <div id={id + "-meter"} className="wizard-track" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={count} aria-valuenow={step + 1} aria-valuetext={`Step ${step + 1} of ${count}: ${steps[step]}`}>
+            <div className="wizard-fill" style={{ width: ((step + 1) / count) * 100 + "%" }} />
+          </div>
+        </>
+      ) : <p id={id + "-status"} className="sr-only">Step {step + 1} of {count}: {steps[step]}</p>}
+      <nav className="wizard-stops" aria-label="Application steps" aria-describedby={showHeader ? undefined : id + "-status"} tabIndex={0}>
         {steps.map((name, index) => {
           const content = <><b>{index + 1}</b><span className="step-name">{name}</span></>;
           const className = cx("wizard-stop", index <= completed && "is-complete");

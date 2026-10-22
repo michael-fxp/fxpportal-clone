@@ -6,12 +6,17 @@ export * from "./selection-dropdown";
 export * from "./phone-field";
 export * from "./upload-dropzone";
 export * from "./button-group";
+export * from "./channel-logo";
+export * from "./payment-channel-field";
 export * from "./wizard";
+export * from "./wizard-flow";
+export * from "./form-section";
 export * from "./surfaces";
 export * from "./navigation";
 export * from "./feedback";
 export * from "./compat";
 export * from "./logo";
+export * from "./public-layout";
 export type { Option } from "./utils";
 
 export * from "./data-table";

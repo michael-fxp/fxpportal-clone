@@ -6,17 +6,45 @@ import { cx } from "./internal";
 
 export type UploadDropzoneProps = {
   label: string;
+  /** Comma-separated MIME types (`image/png`, `image/*`) and extensions (`.pdf`), as in the HTML `accept` attribute. */
   id?: string; accept?: string; maxFiles?: number; maxBytes?: number; help?: string; prompt?: string;
+  /** Plain-words name of the accepted files for messages, for example "PDF or Word file". Defaults to a JPG, PNG or WebP image. */
+  typeLabel?: string;
   /** Controlled files. Omit to let the component keep the selection. */
   value?: File[]; onChange?: (files: File[]) => void;
   /** External error, for example from form validation. */
   error?: string; disabled?: boolean; className?: string;
 };
 
+const DEFAULT_ACCEPT = "image/jpeg,image/png,image/webp";
+const IMAGE_EXTENSIONS: Record<string, string> = { "image/jpeg": ".jpg,.jpeg", "image/png": ".png", "image/webp": ".webp" };
+
+/** True when the file's MIME type or extension satisfies one `accept` token. Both checks apply to MIME tokens that list known extensions. */
+function matches(file: Pick<File, "name" | "type">, token: string) {
+  const rule = token.trim().toLowerCase(), name = file.name.toLowerCase(), type = file.type.toLowerCase();
+  if (!rule) return false;
+  if (rule === "*/*") return true;
+  if (rule.startsWith(".")) return name.endsWith(rule);
+  if (rule.endsWith("/*")) return type.startsWith(rule.slice(0, -1));
+  const extensions = IMAGE_EXTENSIONS[rule];
+  return type === rule && (!extensions || extensions.split(",").some(extension => name.endsWith(extension)));
+}
+
+/** First problem with a candidate selection, or "" when it is acceptable. Pure, so it can be tested without a browser. */
+export function checkFiles(candidate: readonly Pick<File, "name" | "type" | "size">[], { accept = DEFAULT_ACCEPT, maxFiles = 1, maxBytes = 10 * 1024 * 1024, typeLabel = "JPG, PNG or WebP image" }: { accept?: string; maxFiles?: number; maxBytes?: number; typeLabel?: string } = {}) {
+  const tokens = accept.split(",");
+  const plural = typeLabel.endsWith("image") ? typeLabel + "s" : typeLabel.replace(/ file$/, " files");
+  if (candidate.length > maxFiles) return maxFiles === 1 ? `Choose one ${typeLabel} at a time.` : `Choose up to ${maxFiles} ${plural}.`;
+  if (candidate.some(file => !file.size)) return `Choose a ${typeLabel} that is not empty.`;
+  if (candidate.some(file => !tokens.some(token => matches(file, token)))) return `Choose a valid ${typeLabel}.`;
+  if (candidate.some(file => file.size > maxBytes)) return `Choose ${maxFiles === 1 ? "a file" : "files"} up to ${Math.round(maxBytes / 1024 / 1024)} MB${maxFiles === 1 ? "" : " each"}.`;
+  return "";
+}
+
 const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB");
 
 /** Image upload field with drag and drop, previews, removal and validation. Files stay local; `onChange` receives the current File[]. */
-export function UploadDropzone({ label, id: idProp, accept = "image/jpeg,image/png,image/webp", maxFiles = 1, maxBytes = 10 * 1024 * 1024, help = "", prompt = "", value, onChange, error: externalError = "", disabled = false, className }: UploadDropzoneProps) {
+export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typeLabel = "JPG, PNG or WebP image", maxFiles = 1, maxBytes = 10 * 1024 * 1024, help = "", prompt = "", value, onChange, error: externalError = "", disabled = false, className }: UploadDropzoneProps) {
   const generated = useId(), id = idProp || "upload-" + generated.replaceAll(":", "");
   const [inner, setInner] = useState<File[]>([]);
   const files = value ?? inner;
@@ -28,12 +56,8 @@ export function UploadDropzone({ label, id: idProp, accept = "image/jpeg,image/p
 
   function apply(incoming: File[] | FileList, append: boolean) {
     const next = Array.from(incoming), candidate = append && maxFiles > 1 ? [...files, ...next] : next;
-    const types = accept.split(",");
-    // `accept="*/*"` takes any file type; the default image list keeps the JPG, PNG or WebP check.
-    const anyType = types.some(type => type.trim() === "*/*");
-    if (candidate.length > maxFiles) return setMessage(maxFiles === 1 ? (anyType ? "Choose one file at a time." : "Choose one image at a time.") : `Choose up to ${maxFiles} ${anyType ? "files" : "photos"}.`);
-    if (candidate.some(file => !file.size || (!anyType && (!types.includes(file.type) || !/\.(jpe?g|png|webp)$/i.test(file.name))))) return setMessage(anyType ? "Choose files that are not empty." : "Choose a valid JPG, PNG or WebP image.");
-    if (candidate.some(file => file.size > maxBytes)) return setMessage(`Choose images up to ${Math.round(maxBytes / 1024 / 1024)} MB each.`);
+    const problem = checkFiles(candidate, { accept, maxFiles, maxBytes, typeLabel });
+    if (problem) return setMessage(problem);
     setMessage("");
     if (value === undefined) setInner(candidate);
     onChange?.(candidate);
@@ -64,7 +88,7 @@ export function UploadDropzone({ label, id: idProp, accept = "image/jpeg,image/p
               {file.type.startsWith("image/") ? <img src={previews[index]} alt={plainLabel + ": " + file.name} /> : <span className="upload-file-name">{file.name}</span>}
               <div className="file-details"><div className="file-name">{file.name}</div><div className="file-size">{sizeText(file.size)}</div></div>
               <button type="button" className="btn btn-icon" aria-label={"Remove " + file.name}
-                onClick={() => { apply(files.filter((_, i) => i !== index), false); choose.current?.focus(); }}>×</button>
+                onClick={() => { apply(files.filter((_, i) => i !== index), false); choose.current?.focus(); }}><Icon name="close" size={16} /></button>
             </div>
           ))}
         </div>

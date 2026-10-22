@@ -174,7 +174,7 @@ test("contents: every link has a target, and the active section picks the last o
   const root = path.resolve(import.meta.dirname, "../preview");
   const sources = ["main.tsx", "brochure-kit.tsx", "brochure-dashboard.tsx", "brochure-dashboard-lists.tsx"].map(file => fs.readFileSync(path.join(root, file), "utf8")).join("\n");
   const links = brochureToc.flatMap(group => group.links);
-  assert.equal(links.length, 25, "all 25 links from the previous bar are kept");
+  assert.equal(links.length, 26, "the 25 links from the previous bar are kept, plus Form sections");
   assert.equal(new Set(tocIds).size, tocIds.length, "no duplicate targets");
   for (const id of tocIds) assert.ok(sources.includes(`id="${id}"`), `target #${id} exists in the brochure`);
   // Active tracking: the last target whose top has reached the band; the first before any target; the last at the bottom.
@@ -192,5 +192,181 @@ test("contents render as a labelled navigation with a compact toggle", async () 
   assert.match(html, /aria-label="Brochure contents"/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /aria-controls="brochure-toc-body"/);
-  assert.equal([...html.matchAll(/data-toc-id="/g)].length, 25, "25 links are rendered");
+  assert.equal([...html.matchAll(/data-toc-id="/g)].length, 26, "26 links are rendered");
+});
+
+test("wizard: progress, heading badge, disabled future stops, Back hidden on step 1 and the submit label on the last step", async () => {
+  const { Wizard } = await import("../src/components/wizard-flow");
+  const steps = [{ title: "One", description: "First." }, { title: "Two" }, { title: "Three" }];
+  const props = { steps, completed: 0, onNavigate: () => undefined, onBack: () => undefined, onContinue: () => undefined, submitLabel: "Send it" };
+  const first = renderToStaticMarkup(createElement(Wizard, { ...props, step: 0 }, createElement("p", null, "Fields")));
+  assert.match(first, /role="progressbar"[^>]*aria-valuenow="1"[^>]*aria-valuetext="Step 1 of 3: One"/);
+  assert.match(first, /data-step-badge="STEP 1"/);
+  assert.match(first, /aria-current="step"/);
+  assert.match(first, /<button type="button" class="btn btn-outline" hidden="">Back<\/button>/, "no Back on the first step");
+  assert.match(first, />Continue<\/button>/);
+  const third = /<button[^>]*class="wizard-stop"[^>]*disabled=""/.test(first);
+  assert.ok(third, "the stop after completed + 1 is disabled");
+  const last = renderToStaticMarkup(createElement(Wizard, { ...props, step: 2, error: "Fix this", draftStatus: "Draft saved", busy: true }, null));
+  assert.match(last, />Send it<\/button>/);
+  assert.match(last, /role="alert">Fix this</);
+  assert.match(last, /<button type="submit" class="btn" disabled="" aria-busy="true"/);
+  assert.match(last, /role="status">Draft saved</);
+});
+
+test("repeatable rows: first row cannot be removed at the minimum, add stops at the maximum", async () => {
+  const { RepeatableRows } = await import("../src/components/wizard-flow");
+  const render = (count: number, extra = {}) => renderToStaticMarkup(createElement(RepeatableRows<{ name: string }>, {
+    label: "Club", items: Array.from({ length: count }, () => ({ name: "" })), onChange: () => undefined, createItem: () => ({ name: "" }), max: 3,
+    renderFields: (_item, index) => createElement("input", { name: "club" + index }), ...extra,
+  }));
+  const one = render(1);
+  assert.match(one, /Club 1/);
+  assert.doesNotMatch(one, /Remove club/);
+  assert.match(one, />Add club<\/button>|Add club/);
+  const two = render(2);
+  assert.match(two, /aria-label="Remove club 1"/);
+  assert.match(two, /aria-label="Remove club 2"/);
+  const full = render(3);
+  assert.match(full, /repeatable-add" disabled=""/);
+  assert.match(full, /You can add up to 3 clubs\./);
+  assert.match(render(1, { min: 0 }), /aria-label="Remove club 1"/, "min 0 lets the only row go");
+});
+
+test("dropzone file checks: images by default, documents by extension, size and count limits", async () => {
+  const { checkFiles } = await import("../src/components/upload-dropzone");
+  const file = (name: string, type: string, size = 100) => ({ name, type, size });
+  assert.equal(checkFiles([file("a.png", "image/png")]), "");
+  assert.equal(checkFiles([file("a.png", "image/jpeg")]), "Choose a valid JPG, PNG or WebP image.", "name and MIME must agree for images");
+  assert.equal(checkFiles([file("a.gif", "image/gif")]), "Choose a valid JPG, PNG or WebP image.");
+  assert.equal(checkFiles([file("a.png", "image/png", 0)]), "Choose a JPG, PNG or WebP image that is not empty.");
+  assert.equal(checkFiles([file("a.png", "image/png", 11 * 1024 * 1024)]), "Choose a file up to 10 MB.");
+  assert.equal(checkFiles([file("a.png", "image/png"), file("b.png", "image/png")]), "Choose one JPG, PNG or WebP image at a time.");
+  assert.equal(checkFiles([file("a.png", "image/png"), file("b.png", "image/png"), file("c.png", "image/png"), file("d.png", "image/png")], { maxFiles: 3 }), "Choose up to 3 JPG, PNG or WebP images.");
+  const docs = { accept: ".pdf,.doc,.docx", typeLabel: "PDF or Word file" };
+  assert.equal(checkFiles([file("cv.PDF", "application/pdf")], docs), "");
+  assert.equal(checkFiles([file("cv.docx", "")], docs), "", "extension alone is enough when the browser sends no type");
+  assert.equal(checkFiles([file("cv.png", "image/png")], docs), "Choose a valid PDF or Word file.");
+  assert.equal(checkFiles([file("scan.pdf", "application/pdf")], { accept: "image/jpeg,image/png,image/webp,.pdf", typeLabel: "file" }), "");
+});
+
+test("phone validation is shared with the server entry and checks the national number", async () => {
+  const { validatePhone, phoneCountries } = await import("../src/phone");
+  assert.ok(phoneCountries.length > 200);
+  assert.equal(validatePhone("us", "202 555 0147", true), "");
+  assert.equal(validatePhone("ph", "917-123-4567", true), "");
+  assert.equal(validatePhone("us", "", true), "Enter your WhatsApp number.");
+  assert.equal(validatePhone("us", "", false), "");
+  assert.match(validatePhone("us", "12345", true), /10-digit/);
+  assert.match(validatePhone("us", "abc1234567", true), /digits only/);
+  assert.equal(validatePhone("gb", "7911 123456", true), "");
+  assert.match(validatePhone("gb", "12", true), /valid number/);
+});
+
+test("public layout: brand, main landmark, the theme switch at the top right, no forced light theme and the secure-connection note", async () => {
+  const { PublicLayout } = await import("../src/components/public-layout");
+  const { ThemeProvider } = await import("../src/components/theme");
+  const html = renderToStaticMarkup(createElement(ThemeProvider, null, createElement(PublicLayout, null, createElement("p", null, "Content"))));
+  assert.match(html, /class="public-brand"[^>]*aria-label="FutXPerform Player Onboarding"/);
+  assert.match(html, /<span>FutXPerform<small>Player Onboarding<\/small><\/span>/, "brand in Title Case, small line in Capital Case");
+  assert.doesNotMatch(html, /FUTXPERFORM|Player onboarding/);
+  assert.match(html, /FutXPerform team/);
+  assert.match(html, /<main class="public-main" id="main"><p>Content<\/p><\/main>/);
+  assert.match(html, /<\/a><button type="button" class="theme-toggle" aria-label="Dark mode" aria-pressed="false"/, "the switch follows the brand in the header");
+  assert.doesNotMatch(html, /dataset\.theme/, "no script forces a theme");
+  assert.match(html, /secure connection/);
+  const dark = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "dark" }, createElement(PublicLayout, null, null)));
+  assert.match(dark, /aria-pressed="true"/);
+  const bare = renderToStaticMarkup(createElement(PublicLayout, { themeToggle: false }, null));
+  assert.doesNotMatch(bare, /theme-toggle/);
+});
+
+test("theme toggle needs a provider and carries a fixed name with a pressed state", async () => {
+  const { ThemeToggle, ThemeProvider } = await import("../src/components/theme");
+  assert.throws(() => renderToStaticMarkup(createElement(ThemeToggle)), /requires ThemeProvider/);
+  const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "light" }, createElement(ThemeToggle)));
+  assert.match(html, /aria-label="Dark mode" aria-pressed="false"/);
+  assert.equal([...html.matchAll(/<svg/g)].length, 2, "sun and moon are both rendered; CSS shows the right one");
+});
+
+test("wizard without the progress header keeps the numbered stops and tells assistive tech the current step", async () => {
+  const { Wizard } = await import("../src/components/wizard-flow");
+  const steps = [{ title: "One" }, { title: "Two" }, { title: "Three" }];
+  const html = renderToStaticMarkup(createElement(Wizard, { steps, step: 1, completed: 0, showProgressHeader: false, onNavigate: () => undefined, onBack: () => undefined, onContinue: () => undefined }, null));
+  assert.doesNotMatch(html, /role="progressbar"/);
+  assert.doesNotMatch(html, /class="wizard-meta"/);
+  assert.doesNotMatch(html, /Application progress/);
+  assert.match(html, /wizard-progress wizard-progress--stops/);
+  assert.match(html, /class="sr-only">Step 2 of 3: Two</);
+  assert.match(html, /<nav class="wizard-stops" aria-label="Application steps" aria-describedby="[^"]+-status"/);
+  assert.match(html, /<button type="button" class="wizard-stop" aria-current="step"><b>2<\/b><span class="step-name">Two<\/span>/);
+  assert.equal([...html.matchAll(/class="wizard-stop[" ]/g)].length, 3, "all three stops stay");
+  assert.match(html, /<button[^>]*class="wizard-stop"[^>]*disabled=""[^>]*><b>3</, "later stops stay disabled");
+});
+
+test("dropdown options can carry an icon that shows left of the label in the list and in the trigger", async () => {
+  const { Dropdown } = await import("../src/components/dropdown");
+  const options = [{ value: "a", label: "Alpha", icon: createElement("i", { className: "glyph-a" }) }, { value: "b", label: "Beta" }];
+  const selected = renderToStaticMarkup(createElement(Dropdown, { options, value: "a", id: "d" }));
+  assert.match(selected, /class="fxp-dropdown fxp-dropdown--icons"/);
+  assert.match(selected, /<button[^>]*id="d-trigger"[^>]*><span class="fxp-dropdown__icon" aria-hidden="true"><i class="glyph-a"><\/i><\/span><span id="d-summary" class="fxp-dropdown__summary">Alpha<\/span>/, "trigger shows the icon before the label");
+  assert.match(selected, /<option value="a" selected="">Alpha<\/option>/, "the native option stays plain text");
+  const empty = renderToStaticMarkup(createElement(Dropdown, { options, id: "d" }));
+  assert.doesNotMatch(empty, /fxp-dropdown__icon/, "no selection, no icon in the trigger");
+  const plain = renderToStaticMarkup(createElement(Dropdown, { options: ["x", "y"], value: "x" }));
+  assert.doesNotMatch(plain, /fxp-dropdown--icons|fxp-dropdown__icon/, "dropdowns without icons are unchanged");
+});
+
+test("channel logos: brand marks get unique ids per instance, bank is the Phosphor icon, unknown keys render nothing", async () => {
+  const { ChannelLogo } = await import("../src/components/channel-logo");
+  const html = renderToStaticMarkup(createElement("div", null, createElement(ChannelLogo, { name: "zoho" }), createElement(ChannelLogo, { name: "zoho" })));
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(match => match[1]);
+  assert.ok(ids.length >= 2 && new Set(ids).size === ids.length, "ids in repeated logos do not collide");
+  assert.match(renderToStaticMarkup(createElement(ChannelLogo, { name: "bank" })), /channel-logo-bank"><svg/);
+  assert.equal(renderToStaticMarkup(createElement(ChannelLogo, { name: "nope" })), "");
+  assert.equal(renderToStaticMarkup(createElement(ChannelLogo, { name: "arrow-square-out" })), "");
+});
+
+test("payment channel field: logos in the dropdown, a provider button that opens https sites in a new tab and is disabled otherwise", async () => {
+  const { PaymentChannelField } = await import("../src/components/payment-channel-field");
+  const channels = [{ value: "wise", label: "Wise", icon: "wise", url: "https://wise.com/" }, { value: "bank", label: "Bank transfer", icon: "bank" }, { value: "odd", label: "Odd", url: "javascript:alert(1)" }];
+  const render = (value: string, extra = {}) => renderToStaticMarkup(createElement(PaymentChannelField, { channels, value, onChange: () => undefined, required: true, ...extra }));
+  const none = render("");
+  assert.match(none, /<label for="payment-channel">Payment channel \*<\/label>/);
+  assert.match(none, /<button type="button" class="btn btn-outline btn-sm channel-open" aria-disabled="true">/, "nothing chosen: disabled but focusable");
+  assert.doesNotMatch(none, /<a /);
+  const wise = render("wise");
+  assert.match(wise, /<a class="btn btn-outline btn-sm channel-open" href="https:\/\/wise.com\/" target="_blank" rel="noopener noreferrer">/);
+  assert.match(wise, /Open payment provider<span class="sr-only">: Wise, opens in a new tab<\/span>/);
+  assert.match(wise, /channel-logo-wise/, "the chosen provider's logo is in the trigger");
+  assert.match(render("bank"), /aria-disabled="true"/, "no known site: disabled");
+  assert.match(render("odd"), /aria-disabled="true"/, "only https links are used");
+  const failing = render("", { error: "Choose your payment channel." });
+  assert.match(failing, /id="payment-channel-error" class="field-error" role="alert">Choose your payment channel\./);
+  assert.match(failing, /aria-invalid="true"/);
+});
+
+test("confirmation panel shows the status, reference and next steps", async () => {
+  const { ConfirmationPanel } = await import("../src/components/wizard-flow");
+  const html = renderToStaticMarkup(createElement(ConfirmationPanel, { title: "Application received", reference: "FXP-1A2B3C4D", description: "Pending." }, createElement("p", null, "Next")));
+  assert.match(html, /Pending review/);
+  assert.match(html, /id="confirmation-title"[^>]*>Application received</);
+  assert.match(html, /FXP-1A2B3C4D/);
+  assert.match(html, /<p>Next<\/p>/);
+});
+
+test("form section: a labelled region with heading, description and fields; the actions submit the form", async () => {
+  const { FormSection, FormActions } = await import("../src/components/form-section");
+  const html = renderToStaticMarkup(createElement(FormSection, { id: "contact", title: "Contact", description: "Who is applying." }, createElement("input", { name: "a" })));
+  assert.match(html, /<section class="form-section" id="contact" aria-labelledby="contact-title">/);
+  assert.match(html, /<h2 id="contact-title">Contact<\/h2><p>Who is applying\.<\/p>/);
+  assert.match(html, /<div class="form-fields"><input name="a"\/><\/div>/);
+  const bare = renderToStaticMarkup(createElement(FormSection, { title: "Plain" }, null));
+  assert.match(bare, /aria-labelledby="form-section-[^"]+-title"/, "a generated id keeps the region named");
+  assert.doesNotMatch(bare, /<p>/);
+  const actions = renderToStaticMarkup(createElement(FormActions, { submitLabel: "Submit application", onSaveDraft: () => undefined }));
+  assert.match(actions, /<button type="button" class="btn btn-text btn-sm">Save draft<\/button><button type="submit" class="btn">Submit application<\/button>/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(FormActions, {})), /Save draft/, "no Save draft without a handler");
+  const busy = renderToStaticMarkup(createElement(FormActions, { busy: true }));
+  assert.match(busy, /type="submit" class="btn" disabled="" aria-busy="true"/);
 });

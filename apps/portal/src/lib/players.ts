@@ -36,12 +36,17 @@ function rank(field: GhlField, wanted: readonly string[]) {
   return Infinity;
 }
 
-export function matchFieldDefs(fields: readonly GhlField[]): FieldDefs {
-  const out = {} as FieldDefs;
-  for (const [key, labels] of Object.entries(FIELD_LABELS) as [FieldKey, readonly string[]][]) {
-    out[key] = fields.map(field => ({ field, score: rank(field, labels) })).filter(entry => Number.isFinite(entry.score)).sort((a, b) => a.score - b.score).map(entry => entry.field);
+/** Custom fields matching each wanted label list, best match first. */
+export function matchLabels<K extends string>(fields: readonly GhlField[], labels: Record<K, readonly string[]>): Record<K, GhlField[]> {
+  const out = {} as Record<K, GhlField[]>;
+  for (const [key, wanted] of Object.entries(labels) as [K, readonly string[]][]) {
+    out[key] = fields.map(field => ({ field, score: rank(field, wanted) })).filter(entry => Number.isFinite(entry.score)).sort((a, b) => a.score - b.score).map(entry => entry.field);
   }
   return out;
+}
+
+export function matchFieldDefs(fields: readonly GhlField[]): FieldDefs {
+  return matchLabels(fields, FIELD_LABELS) as FieldDefs;
 }
 
 /**

@@ -1,6 +1,6 @@
 # Player portal management (Players page)
 
-Status: phase 1 (read-only) implemented and checked against live GHL data and in a signed-in browser. Phase 2 (writes) partly done: complete, pause, unpause and renew are implemented (0016; tested with mocked GHL only, not yet run against a live contact). Window and Partners edits are not started and render disabled.
+Status: phase 1 (read-only) implemented and checked against live GHL data and in a signed-in browser. Phase 2 (writes) partly done: complete, pause, unpause and renew are implemented (0016; tested with mocked GHL only, not yet run against a live contact). Window and Partners edits are not started and render disabled. The public onboarding form (0017) creates GHL contacts tagged `onboarding_submitted`; they show in the Onboarding tab only with type Customer and the `pro_pathway` tag (see 0017).
 
 **Spike results (live API):** `type`, `tags` contains/not_contains, `customFields.<id>` eq/not_eq/not_exists, `query` name search, `page`/`pageLimit` 100 and `total` all work server-side → option A (direct GHL paging), no cache. `contains` on custom fields is rejected (502) → position filter is exact match (`eq`, codes only). Position values in GHL read "CB (3/4)"; UI strips the suffix. Names are lowercase in GHL → title-cased. Passport region is derived from passport country (ported `passport-region.js`; the GHL field is mostly empty) → no region filter.
 
