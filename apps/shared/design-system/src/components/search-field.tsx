@@ -60,7 +60,7 @@ export function SearchField({ value, onChange, onSubmit, placeholder = "Search",
     if (typeof inputRef === "function") inputRef(node); else if (inputRef) inputRef.current = node;
   }
   return (
-    <div className={cx("search-field", invalid && "is-invalid", className)} role="search" data-variant={variant} data-state={state} data-filled={value ? "" : undefined} data-disabled={disabled ? "" : undefined}>
+    <div className={cx("search-field", invalid && "is-invalid", className)} role="search" aria-label={label} data-variant={variant} data-state={state} data-filled={value ? "" : undefined} data-disabled={disabled ? "" : undefined}>
       <Icon name="search" size={20} />
       <label className="sr-only" htmlFor={id}>{label}</label>
       <input ref={setRefs} id={id} name={name} type="search" value={value} placeholder={placeholder} disabled={disabled} aria-invalid={invalid || undefined} autoComplete="off"

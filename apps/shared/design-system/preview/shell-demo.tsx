@@ -18,7 +18,7 @@ export function ShellDemo() {
   const [path, setPath] = useState("/"), [find, setFind] = useState("");
   const Link = ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props} onClick={event => { event.preventDefault(); setPath(href); props.onClick?.(event); }}>{children}</a>;
   return (
-    <AppShell contained brand="FUTXPERFORM" pathname={path} Link={Link}
+    <AppShell contained contentTag="div" brand="FUTXPERFORM" pathname={path} Link={Link}
       sidebar={<SidebarNav groups={groups} />}
       sidebarFooter={<SidebarUser name="Kate Russell" role="Project manager" menu={[{ label: "Profile", onSelect: () => {} }, { label: "Sign out", tone: "danger", onSelect: () => {} }]} />}
       navbar={<Navbar start={<SidebarToggle />} breadcrumbs={[{ label: "Dashboard", href: "/" }, { label: path === "/" ? "Overview" : path.slice(1) }]}

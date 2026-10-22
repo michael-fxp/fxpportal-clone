@@ -20,7 +20,7 @@ export type SidebarGroupData = { title?: string; action?: { label: string; href:
  * Application frame: a collapsible sidebar card plus the page area. Below 900 px the sidebar is a drawer opened from the navbar's `SidebarToggle`.
  * The sidebar collapses from the navbar's `SidebarToggle`; the state is kept in a cookie so the server can render the right width on the next visit.
  */
-export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, sidebarFooter, navbar, contained = false, children }: {
+export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, sidebarFooter, navbar, contained = false, contentTag = "main", children }: {
   brand: string; brandHref?: string; pathname: string; Link?: ShellLink; defaultCollapsed?: boolean; cookieName?: string;
   /** Sidebar body: usually `SidebarNav`. */
   sidebar: ReactNode;
@@ -29,7 +29,9 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
   /** The bar above the page. Use `Navbar`; it should include a `SidebarToggle`. Defaults to a bar with only the toggle. */
   navbar?: ReactNode;
   /** Fill a fixed-height parent instead of the viewport (for the gallery). */
-  contained?: boolean; children: ReactNode;
+  contained?: boolean;
+  /** Element for the page area. Keep `main` for a page; use `div` when the shell is a demo inside another page with its own `main`. */
+  contentTag?: "main" | "div"; children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed), [open, setOpen] = useState(false);
   useEffect(() => { setOpen(false); }, [pathname]);
@@ -58,7 +60,7 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
         <div className="app-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
         <div className="app-main">
           <header className="app-topbar">{navbar ?? <Navbar start={<SidebarToggle />} />}</header>
-          <main className="app-content" id="app-content">{children}</main>
+          {contentTag === "div" ? <div className="app-content" id="app-content" tabIndex={0}>{children}</div> : <main className="app-content" id="app-content">{children}</main>}
         </div>
       </div>
     </Shell.Provider>
@@ -79,9 +81,9 @@ export function SidebarToggle() {
 export function SidebarUser({ name, role, menu }: { name: string; role: string; menu: readonly ActionMenuItem[] }) {
   return (
     <div className="app-user">
-      <ActionMenu label={`${name}, account menu`} items={menu} placement="start" className="app-user__trigger">
-        <span className="app-avatar" aria-hidden="true">{initials(name)}</span>
-        <span className="app-user__text app-sidebar__label"><strong>{name}</strong><small>{role}</small></span>
+      <ActionMenu label={`${initials(name)} ${name} ${role}, account menu`} items={menu} placement="start" className="app-user__trigger">
+        <span className="app-avatar" aria-hidden="true">{initials(name)}</span>{" "}
+        <span className="app-user__text app-sidebar__label"><strong>{name}</strong>{" "}<small>{role}</small></span>
         <Icon name="chevron-up" size={18} className="app-sidebar__label" />
       </ActionMenu>
     </div>

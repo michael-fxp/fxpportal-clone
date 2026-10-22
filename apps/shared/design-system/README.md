@@ -72,3 +72,16 @@ Search (`search`, `onSearchChange`), sorting (`sort`, `onSortChange`) and pagina
 ## Themes
 
 `ThemeProvider` and `ThemeSelector` provide Light, Dark, and System preferences. Wrap the app in the provider with its cookie-derived `initialPreference`. On the server, use `themePreference`, `THEME_COOKIE`, and `THEME_INIT_SCRIPT` to set root `data-theme-preference` / `data-theme` and resolve System in the head before paint. Shared semantic colors and dark overrides live in `styles/theme.css`. The gallery includes a theme selector; gold accents and supplied brand logos are preserved.
+
+## Dashboard widgets
+
+Reusable dashboard components reconstructed from the Snow UI reference screenshot (no Snow UI source code was used). Each is typed and exported from `@fxp/design-system`. Props and usage are listed in `docs/6-delivery-planning/SNOW_UI_PROGRESS.md`.
+
+- **Charts** (`charts.tsx`): `LineChart`, `BarChart` (grouped or `stacked`, `highlight`), `DonutChart`, plus `ChartFigure`, `ChartLegend`. Every chart has a legend for two or more series, hover and keyboard tooltips, and a "Show as table" view. Colours come from `--chart-1` to `--chart-4` and `--chart-muted` in `styles/widgets.css`.
+- **Metrics and cards** (`widgets.tsx`): `KpiCard`, `KpiRow`, `ProjectCard`, `PromoCard`, `StatBand`, `CardGrid`, `DashboardLayout`.
+- **Lists and forms** (`widgets.tsx`): `ConnectedAccounts` (uses `Switch`), `DeliveryList`, `FileList`, `FileUploadCard` (uses `UploadDropzone`), `DatedActivity`.
+- **People** (`people.tsx`): `Avatar`, `AvatarGroup`, `ProfileSummary`, `RightRail`, `RailSection`, `NotificationList`, `ActivityList`, `ContactList`.
+- **Boards** (`kanban.tsx`): `KanbanBoard`, `KanbanColumn`, `TaskCard`, `moveCard`. Cards move with buttons, which is the keyboard route; drag and drop is not included.
+- **Existing primitives reused:** `AppShell`, `SidebarNav`, `Navbar`, `Breadcrumbs`, `SearchField`, `Tabs`, `SegmentedControl`, `RecordDataTable`, `StatusChip`, `DashboardHeader`, `Panel`, `BarList`, `Switch`, `UploadDropzone`, `ActionMenu`, `Button`.
+
+Gallery: `preview/dashboard.html` (Vite entry, served at `/dashboard.html`). It is composed from the components above with sample data in `preview/dashboard-fixtures.ts`. Screens are `#overview`, `#projects`, `#board`, `#orders`, `#profile` and `#components`.

@@ -88,3 +88,80 @@
 @media(max-width:640px){.checkbox-examples{grid-template-columns:1fr;padding:4px 18px}.checkbox-examples>.fxp-checkbox:nth-last-child(2){border-bottom:1px solid #dedee2}}
 .dropdown-examples{display:grid;grid-template-columns:1fr 1fr;gap:24px}
 @media(max-width:540px){.dropdown-examples{grid-template-columns:1fr}}
+
+/* Dashboard gallery composition helpers (preview only). */
+.ds-sample-note{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-size:12px;font-weight:600}
+.ds-board-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.ds-board-panel__bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ds-board-panel__bar>*{min-width:0}.ds-board-panel__bar .tabs{max-width:100%;overflow-x:auto;scrollbar-width:thin}
+.ds-panel-card{display:grid;gap:14px;align-content:start;padding:20px 22px;border:1px solid var(--line);border-radius:16px;background:var(--surface);min-width:0}
+.ds-panel-card__head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ds-panel-card__head h2{margin:0;font-size:16px;font-weight:700}
+.ds-inline-person{display:inline-flex;align-items:center;gap:10px}
+.ds-specimen{margin:0;padding:18px 20px;display:grid;gap:12px;align-content:start;border:1px solid var(--line);border-radius:16px;background:var(--surface);min-width:0}
+.ds-specimen>figcaption{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.ds-specimen .ds-rail__list{gap:12px}
+.ds-team-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ds-demo-status{min-height:1.5em;margin:0 0 8px;color:var(--text-secondary);font-size:13px}
+.ds-demo-status:empty{min-height:0;margin:0}
+.ds-form-stack{display:grid;gap:14px}
+.ds-form-error{margin:0;color:var(--error);font-size:13px;font-weight:600}
+
+/* Gallery layout: the board panel's direct child must not grow with the board; the navbar fits 375 px. */
+.ds-board-panel>div{min-width:0}
+.ds-screen{outline:none}
+@media(max-width:700px){.navbar{padding:0 12px;gap:8px}.navbar__crumbs{display:none}.navbar__search{width:118px}.navbar__start{flex:none}}
+
+/* Component brochure: anchor bar, section heads, example frames, and responsive grids. */
+.brochure-nav{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:10px clamp(16px,3vw,32px);background:color-mix(in srgb,var(--canvas) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.brochure-nav__links{display:flex;gap:4px;overflow-x:auto;min-width:0;flex:1;scrollbar-width:thin;padding-bottom:2px}
+.brochure-nav__links a{flex:none;padding:6px 12px;border-radius:999px;color:var(--text-secondary);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}
+.brochure-nav__links a:hover{background:var(--surface-subtle);color:var(--ink)}
+.brochure-nav__links a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.brochure-nav__theme{flex:none;width:170px}
+.brochure-section .section-title{font-size:26px;font-weight:700;color:var(--ink);letter-spacing:-.01em;margin:0}
+.brochure-section .section-title::before{font-size:18px;color:var(--accent)}
+.brochure-section{scroll-margin-top:72px}
+.brochure-section__head{display:grid;gap:8px;margin-bottom:18px}
+.brochure-section__summary{margin:0;max-width:72ch;color:var(--text-secondary);font-size:15px}
+.brochure-names{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.brochure-names code{display:inline-block;padding:3px 9px;border-radius:8px;background:var(--surface-subtle);color:var(--ink);font-size:12px}
+.brochure-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:16px;align-items:start}
+.brochure-example{margin:0;padding:18px 20px;display:grid;gap:14px;align-content:start;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.brochure-example--wide{grid-column:1/-1}
+.brochure-example figcaption{display:grid;gap:2px}
+.brochure-example figcaption strong{font-size:15px}
+.brochure-example figcaption span{color:var(--muted);font-size:13px}
+.brochure-example__body{display:grid;gap:12px;min-width:0}
+.brochure-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0}
+.brochure-stack{display:grid;gap:10px;min-width:0}
+.brochure-note{margin:0;color:var(--text-secondary);font-size:13px}
+.brochure-chip{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.brochure-state-chooser{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 16px}
+.brochure-state-chooser__label{color:var(--text-secondary);font-size:13px;font-weight:600}
+.brochure-table-states{display:grid;gap:14px;min-width:0}
+.brochure-table-states .ds-data-table{min-width:0}
+.brochure-tabpanel{padding:14px 0 0}
+.brochure-tabpanel p{margin:0}
+.brochure-section .ds-rail__list{gap:12px}
+@media(max-width:700px){.brochure-nav{flex-wrap:wrap}.brochure-nav__theme{width:100%}.brochure-example{padding:14px}.brochure-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.brochure-section{scroll-behavior:auto}}
+
+/* Brochure: dark-theme fixes for the onboarding palette, section titles and status text in the data table demo. */
+[data-theme=dark] .palette-card{background:var(--surface)}
+[data-theme=dark] .palette-info strong{color:var(--ink)}
+[data-theme=dark] .palette-info code{color:var(--muted)}
+[data-theme=dark] .specimen{background:var(--surface)}
+[data-theme=dark] .section-title{color:var(--gold-text)}
+[data-theme=dark] .preview-bar select{background:var(--surface)}
+[data-theme=dark] div[role=alert] .btn-text{color:var(--ink)}
+.ds-table-status[data-demo-status="In Progress"]{color:#7b4fc0}
+.ds-table-status[data-demo-status="Complete"]{color:#2b7a4b}
+.ds-table-status[data-demo-status="Pending"]{color:#1a6f8f}
+.ds-table-status[data-demo-status="Approved"]{color:#8a5a0c}
+.ds-table-status[data-demo-status="Rejected"]{color:#5f5f66}
+[data-theme=dark] .ds-table-status[data-demo-status="In Progress"]{color:#c9a6ff}
+[data-theme=dark] .ds-table-status[data-demo-status="Complete"]{color:#6bd39a}
+[data-theme=dark] .ds-table-status[data-demo-status="Pending"]{color:#7fd0ef}
+[data-theme=dark] .ds-table-status[data-demo-status="Approved"]{color:#f0c060}
+[data-theme=dark] .ds-table-status[data-demo-status="Rejected"]{color:#c4c8d0}

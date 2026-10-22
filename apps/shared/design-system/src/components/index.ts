@@ -29,3 +29,8 @@ export * from "./controls";
 export * from "./tooltip";
 export * from "./theme";
 export * from "./theme-preference";
+export * from "./charts";
+export * from "./people";
+export * from "./kanban";
+export * from "./widgets";
+export * from "./world-map";

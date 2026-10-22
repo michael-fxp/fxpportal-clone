@@ -15,7 +15,7 @@ export function WizardProgress({ steps, step, completed = -1, label = "Applicati
       <div id={id + "-meter"} className="wizard-track" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={count} aria-valuenow={step + 1} aria-valuetext={`Step ${step + 1} of ${count}: ${steps[step]}`}>
         <div className="wizard-fill" style={{ width: ((step + 1) / count) * 100 + "%" }} />
       </div>
-      <nav className="wizard-stops" aria-label="Application steps">
+      <nav className="wizard-stops" aria-label="Application steps" tabIndex={0}>
         {steps.map((name, index) => {
           const content = <><b>{index + 1}</b><span className="step-name">{name}</span></>;
           const className = cx("wizard-stop", index <= completed && "is-complete");

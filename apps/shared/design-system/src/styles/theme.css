@@ -69,3 +69,29 @@
 [data-theme=dark] .tab[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:none}
 [data-theme=dark] .ds-table-toolbar .tabs{background:transparent;border:0}
 [data-theme=dark] .ds-table-selected{color:var(--muted)}
+
+/* Onboarding controls keep light surfaces in the light theme; these give them dark surfaces and readable text. */
+[data-theme=dark] .wizard-progress{background:var(--surface);color:var(--text-secondary)}
+[data-theme=dark] .btn-text{color:var(--text-secondary)}
+[data-theme=dark] .fxp-checkbox{background:var(--surface);border-color:var(--line)}
+[data-theme=dark] .phone-country{background:var(--surface-subtle);color:var(--ink)}
+[data-theme=dark] .choice-option{background:var(--surface);border-color:var(--line)}
+[data-theme=dark] .field{background:var(--surface);color:var(--ink)}
+[data-theme=dark] .field input,[data-theme=dark] .field textarea,[data-theme=dark] .field select{background:var(--surface);color:var(--ink);border-color:var(--line)}
+[data-theme=dark] .field-label{color:var(--text-secondary)}
+[data-theme=dark] .wizard-meta{color:var(--muted)}
+[data-theme=dark] .wizard-meta strong{color:var(--ink)}
+[data-theme=dark] .wizard-stop .step-name{color:var(--muted)}
+[data-theme=dark] .wizard-stop.is-complete .step-name{color:var(--text-secondary)}
+[data-theme=dark] .wizard-stop[aria-current=step] .step-name{color:var(--ink)}
+[data-theme=dark] .compound input,[data-theme=dark] .compound select,[data-theme=dark] .compound textarea{background:var(--surface);color:var(--ink);border-color:var(--line)}
+[data-theme=dark] .welcome-card,[data-theme=dark] .welcome-card-copy{background:var(--surface-subtle)}
+[data-theme=dark] .welcome-card-copy p{color:var(--muted)}
+[data-theme=dark] .step-heading p{color:var(--muted)}
+[data-theme=dark] .repeat-top strong{color:var(--gold-text)}
+
+/* Light-theme text contrast (AA) for status text, empty states, the eyebrow and upcoming wizard steps. */
+:root:not([data-theme=dark]) .dash-metric em[data-direction=up]{color:#17693e}
+:root:not([data-theme=dark]) .fxp-empty,:root:not([data-theme=dark]) .ds-table-state,:root:not([data-theme=dark]) .ds-table-state [role=status]{color:#5c6068}
+:root:not([data-theme=dark]) .eyebrow{color:#86611a}
+:root:not([data-theme=dark]) .wizard-stop .step-name{color:#5d6777}

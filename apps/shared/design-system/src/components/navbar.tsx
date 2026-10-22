@@ -4,9 +4,9 @@ import { cx } from "./utils";
 export type Crumb = { label: string; href?: string };
 
 /** Path of the current page. The last crumb is the page itself; earlier crumbs with an `href` are links. */
-export function Breadcrumbs({ items }: { items: readonly Crumb[] }) {
+export function Breadcrumbs({ items, label = "Breadcrumb" }: { items: readonly Crumb[]; label?: string }) {
   return (
-    <nav className="navbar__crumbs" aria-label="Breadcrumb">
+    <nav className="navbar__crumbs" aria-label={label}>
       <ol>
         {items.map((item, index) => {
           const last = index === items.length - 1;

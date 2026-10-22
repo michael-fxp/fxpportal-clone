@@ -29,8 +29,10 @@ export function UploadDropzone({ label, id: idProp, accept = "image/jpeg,image/p
   function apply(incoming: File[] | FileList, append: boolean) {
     const next = Array.from(incoming), candidate = append && maxFiles > 1 ? [...files, ...next] : next;
     const types = accept.split(",");
-    if (candidate.length > maxFiles) return setMessage(maxFiles === 1 ? "Choose one image at a time." : `Choose up to ${maxFiles} photos.`);
-    if (candidate.some(file => !types.includes(file.type) || !file.size || !/\.(jpe?g|png|webp)$/i.test(file.name))) return setMessage("Choose a valid JPG, PNG or WebP image.");
+    // `accept="*/*"` takes any file type; the default image list keeps the JPG, PNG or WebP check.
+    const anyType = types.some(type => type.trim() === "*/*");
+    if (candidate.length > maxFiles) return setMessage(maxFiles === 1 ? (anyType ? "Choose one file at a time." : "Choose one image at a time.") : `Choose up to ${maxFiles} ${anyType ? "files" : "photos"}.`);
+    if (candidate.some(file => !file.size || (!anyType && (!types.includes(file.type) || !/\.(jpe?g|png|webp)$/i.test(file.name))))) return setMessage(anyType ? "Choose files that are not empty." : "Choose a valid JPG, PNG or WebP image.");
     if (candidate.some(file => file.size > maxBytes)) return setMessage(`Choose images up to ${Math.round(maxBytes / 1024 / 1024)} MB each.`);
     setMessage("");
     if (value === undefined) setInner(candidate);
@@ -59,7 +61,7 @@ export function UploadDropzone({ label, id: idProp, accept = "image/jpeg,image/p
         <div className="dropzone-files" aria-live="polite">
           {files.map((file, index) => (
             <div className="file-result" key={file.name + index}>
-              <img src={previews[index]} alt={plainLabel + ": " + file.name} />
+              {file.type.startsWith("image/") ? <img src={previews[index]} alt={plainLabel + ": " + file.name} /> : <span className="upload-file-name">{file.name}</span>}
               <div className="file-details"><div className="file-name">{file.name}</div><div className="file-size">{sizeText(file.size)}</div></div>
               <button type="button" className="btn btn-icon" aria-label={"Remove " + file.name}
                 onClick={() => { apply(files.filter((_, i) => i !== index), false); choose.current?.focus(); }}>×</button>

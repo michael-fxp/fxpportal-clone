@@ -1,4 +1,4 @@
-import { ArrowSquareOut, Clock, Bell, Check, Command, Copy, Info, Pause, PencilSimple, UserPlus, Warning, CalendarBlank, CaretDown, CaretLeft, CaretUp, CaretRight, ChartBar, ChatCircle, Eye, EyeSlash, FileText, FunnelSimple, Gear, Handshake, Image, List, MagnifyingGlass, Plus, SidebarSimple, SquaresFour, Stack, User, Users, UploadSimple, X, ArrowsDownUp, DotsThree } from "@phosphor-icons/react/ssr";
+import { ArrowSquareOut, Clock, Bell, Check, Command, Copy, Info, Pause, PencilSimple, UserPlus, Warning, CalendarBlank, CaretDown, CaretLeft, CaretUp, CaretRight, ChartBar, ChatCircle, Eye, EyeSlash, FileText, FunnelSimple, Gear, Handshake, Image, List, MagnifyingGlass, Plus, SidebarSimple, SquaresFour, Stack, User, Users, UploadSimple, X, ArrowsDownUp, DotsThree, FolderSimple, CurrencyDollar, ShoppingCart, Paperclip, DownloadSimple, TrendUp, TrendDown, Envelope, Globe, MapPin, Star, Heart, ArrowUpRight, Lightning, Kanban, Table, ChartLine, ChartPie, Briefcase, Receipt, Target, Wallet, Truck, House, FileImage, FilePdf, FileArchive, FileDoc, DotsSixVertical, CheckCircle } from "@phosphor-icons/react/ssr";
 import type { Icon as PhosphorIcon, IconWeight } from "@phosphor-icons/react";
 
 /**
@@ -10,6 +10,10 @@ const icons = {
   users: User, workspaces: Stack, bell: Bell, search: MagnifyingGlass, collapse: SidebarSimple, chevron: CaretDown, "chevron-up": CaretUp, plus: Plus, menu: List,
   close: X, opportunities: ChartBar, calendar: CalendarBlank, eye: Eye, "eye-off": EyeSlash, filter: FunnelSimple, sort: ArrowsDownUp,
   left: CaretLeft, right: CaretRight, upload: UploadSimple, more: DotsThree, copy: Copy, command: Command, check: Check, pause: Pause, "user-plus": UserPlus, edit: PencilSimple, warning: Warning, info: Info,
+  folder: FolderSimple, currency: CurrencyDollar, cart: ShoppingCart, paperclip: Paperclip, download: DownloadSimple, "trend-up": TrendUp, "trend-down": TrendDown,
+  mail: Envelope, globe: Globe, "map-pin": MapPin, star: Star, heart: Heart, "arrow-up-right": ArrowUpRight, bolt: Lightning, board: Kanban, table: Table,
+  "chart-line": ChartLine, "chart-pie": ChartPie, briefcase: Briefcase, receipt: Receipt, target: Target, wallet: Wallet, truck: Truck, home: House,
+  "file-image": FileImage, "file-pdf": FilePdf, "file-archive": FileArchive, "file-doc": FileDoc, drag: DotsSixVertical, "check-circle": CheckCircle,
 } satisfies Record<string, PhosphorIcon>;
 
 export type IconName = keyof typeof icons;

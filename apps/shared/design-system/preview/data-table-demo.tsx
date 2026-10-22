@@ -7,14 +7,13 @@ const names = ["Natali Craig", "Kate Morrison", "Drew Cano", "Orlando Diggs", "A
 const projects = ["Landing Page", "CRM Admin pages", "Client Project", "Admin Dashboard", "App Landing Page"];
 const statuses = ["In Progress", "Complete", "Pending", "Approved", "Rejected"];
 const initialRows: Order[] = Array.from({ length: 50 }, (_, index) => ({ id: `CM${9801 + index}`, name: names[index % 5], project: projects[index % 5], address: ["Meadow Lane Oakland", "Larry San Francisco", "Bagwell Avenue Ocala", "Washburn Baton Rouge", "Nest Lane Olivette"][index % 5], date: ["Just now", "1 minute ago", "1 hour ago", "Yesterday", "Feb 2, 2026"][index % 5], status: statuses[index % 5] }));
-const colors: Record<string, string> = { "In Progress": "#a782d9", Complete: "#399962", Pending: "#229bbf", Approved: "#c38320", Rejected: "#929398" };
 const columns: DataTableColumn<Order>[] = [
   { key: "id", header: "Order ID", sortable: true, render: row => `#${row.id}` },
   { key: "name", header: "User", sortable: true, render: row => <span className="ds-table-person"><span className="ds-table-avatar">{row.name.split(" ").map(n => n[0]).join("")}</span>{row.name}</span> },
   { key: "project", header: "Project", render: row => row.project },
   { key: "address", header: "Address", render: row => row.address },
   { key: "date", header: "Date", render: row => row.date },
-  { key: "status", header: "Status", render: row => <span className="ds-table-status" style={{ color: colors[row.status] }}>{row.status}</span> },
+  { key: "status", header: "Status", render: row => <span className="ds-table-status" data-demo-status={row.status}>{row.status}</span> },
 ];
 export function DataTableDemo() {
   const [rows, setRows] = useState(initialRows), [search, setSearch] = useState(""), [status, setStatus] = useState(""), [page, setPage] = useState(1), [pageSize, setPageSize] = useState(10);

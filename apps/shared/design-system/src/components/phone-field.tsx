@@ -82,9 +82,9 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
       {label && <label className="phone-label" htmlFor={id}>{label}{required ? " (required)" : ""}</label>}
       <div className={"field phone-control" + (error ? " is-error" : "")}>
         <button ref={trigger} type="button" className="phone-country" aria-expanded={open} aria-haspopup="dialog" aria-controls={id + "-picker"}
-          aria-label={accessibleLabel + " country: " + country.name + " (" + country.code + ")"} onClick={toggle}
+          aria-label={accessibleLabel + " country: " + country.name + " " + country.code} onClick={toggle}
           onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); if (!open) toggle(); else search.current?.focus(); } }}>
-          {flag(country.iso) + " " + country.code + " ▾"}
+          <span aria-hidden="true">{flag(country.iso)}</span> {country.code}<span aria-hidden="true"> ▾</span>
         </button>
         <input {...inputProps} ref={input} id={id} type="tel" name={name ? name + "_national" : undefined} autoComplete="tel-national" inputMode="tel" maxLength={22} required={required}
           placeholder={placeholder} value={national} aria-invalid={error ? true : undefined}
