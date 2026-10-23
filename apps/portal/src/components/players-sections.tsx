@@ -24,7 +24,7 @@ export function PlayersSections({ admin, section }: { admin: boolean; section: P
   }
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">Player records, partner visibility and status</p><h1>Player Portal Management</h1></div>
+      <div className="page-title"><p className="muted">Manage player profiles, statuses, and partner visibility.</p><h1>Player Management</h1></div>
       {admin && <Tabs tabs={SECTIONS} active={current} onChange={choose} label="Players sections" id="players-sections" panelId="players-section-panel" />}
       <div id="players-section-panel" role={admin ? "tabpanel" : undefined} aria-labelledby={admin ? `players-sections-tab-${current}` : undefined}>
         {(opened.management || current === "management") && <div hidden={current !== "management"}><PlayersPage /></div>}
