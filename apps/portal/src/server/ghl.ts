@@ -52,8 +52,12 @@ export async function getContactFields(config: GhlConfig): Promise<GhlField[]> {
   return inflight;
 }
 
+let defsCache: { fields: GhlField[]; defs: FieldDefs } | undefined;
+/** The matched player fields. Matching ranks every field per label, so it runs once per cached field list, not once per request (CPU time is limited per request). */
 export async function getFieldDefs(config: GhlConfig): Promise<FieldDefs> {
-  return matchFieldDefs(await getContactFields(config));
+  const fields = await getContactFields(config);
+  if (defsCache?.fields !== fields) defsCache = { fields, defs: matchFieldDefs(fields) };
+  return defsCache.defs;
 }
 
 export type PlayerPage = { rows: Player[]; total: number; page: number; pageSize: number };

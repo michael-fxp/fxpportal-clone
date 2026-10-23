@@ -103,7 +103,9 @@ export function PlayersPage() {
         const params = new URLSearchParams({ tab, page: String(page), pageSize: String(pageSize) });
         if (q) params.set("q", q);
         filtersToParams(advanced, params);
-        const response = await fetch(`/api/players?${params}`, { signal: controller.signal });
+        let response = await fetch(`/api/players?${params}`, { signal: controller.signal });
+        // A server error (a cold start that ran out of CPU time, a GHL hiccup) is retried once before the error shows.
+        if (response.status >= 500) { await new Promise(resolve => setTimeout(resolve, 700)); response = await fetch(`/api/players?${params}`, { signal: controller.signal }); }
         if (!response.ok) throw new Error(await failureMessage(response, "Players could not be loaded."));
         const result = await response.json() as { rows: Player[]; total: number };
         if (!controller.signal.aborted) setData(result);
