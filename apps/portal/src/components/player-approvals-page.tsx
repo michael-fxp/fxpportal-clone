@@ -1,16 +1,18 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Alert, Badge, Card, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
+import { Badge, Card, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { APPROVAL_VIEWS, approvalStatusLabel } from "@/lib/player-approvals";
-import type { ApprovalRow, ApprovalStatus } from "@/lib/player-approvals";
+import type { ApprovalRow, ApprovalStatus, PlayerApprover } from "@/lib/player-approvals";
+import { usePageFocus } from "@/hooks/use-page-focus";
+import { PlayerApproverStatus } from "./player-approver-status";
 
 const PAGE_SIZES = [25, 50, 100] as const;
 const TONE: Record<ApprovalStatus, StatusTone> = { pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
-type Listing = { rows: ApprovalRow[]; total: number; counts: Record<ApprovalStatus, number>; approverConfigured: boolean };
-const EMPTY: Listing = { rows: [], total: 0, counts: { pending_review: 0, approved: 0, changes_requested: 0, rejected: 0 }, approverConfigured: true };
+type Listing = { rows: ApprovalRow[]; total: number; counts: Record<ApprovalStatus, number>; approvers: PlayerApprover[] };
+const EMPTY: Listing = { rows: [], total: 0, counts: { pending_review: 0, approved: 0, changes_requested: 0, rejected: 0 }, approvers: [] };
 
 /** Date and time of a submission in the viewer's locale. */
 export const submittedText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -26,6 +28,7 @@ const columns: DataTableColumn<ApprovalRow>[] = [
 
 /** Player Approvals queue: submissions by status, searchable and paged. Every row opens its review page. */
 export function PlayerApprovalsPage() {
+  const focusRevision = usePageFocus();
   const [view, setView] = useState<ApprovalStatus>("pending_review"), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const [search, setSearch] = useState(""), [q, setQ] = useState("");
   const [data, setData] = useState<Listing>(EMPTY), [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
@@ -48,13 +51,13 @@ export function PlayerApprovalsPage() {
       } finally { if (!controller.signal.aborted) setLoading(false); }
     })();
     return () => controller.abort();
-  }, [view, page, pageSize, q, retry]);
+  }, [view, page, pageSize, q, retry, focusRevision]);
 
   const tabs = APPROVAL_VIEWS.map(item => ({ value: item.value, label: `${item.label} (${data.counts[item.value]})` }));
   return (
     <div className="admin-grid">
       <div className="page-title"><p className="muted">Onboarding submissions waiting for a decision</p><h1>Player Approvals</h1></div>
-      {!data.approverConfigured && <Alert tone="error">No Player Approver is set, so nobody can approve, reject or request changes. An admin can designate one in User Details.</Alert>}
+      {!loading && !error && <PlayerApproverStatus approvers={data.approvers} />}
       <Card className="users-table-card">
         <RecordDataTable label="Player approvals" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as ApprovalStatus); setPage(1); }} label="Approval status" id="approvals-tabs" />}
           columns={columns} rows={data.rows} rowKey={row => row.id}

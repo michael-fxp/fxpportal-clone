@@ -41,6 +41,18 @@ export const decisionSchema = z.strictObject({
 /** What the access rules need from the signed-in account. `isPlayerApprover` is read from the database on every request. */
 export type ApprovalViewer = { id: string; email: string; name: string; role: string; status: string; mustChangePassword: boolean; hubs: readonly string[]; isPlayerApprover: boolean };
 
+export type PlayerApprover = { name: string; ready: boolean };
+
+/** Names and availability come from current user records, separately from the submission's status. */
+export function playerApproverStatus(approvers: readonly PlayerApprover[]): { tone: "info" | "success" | "error"; message: string } {
+  if (!approvers.length) return { tone: "error", message: "No active Player Approver is assigned. An admin can designate one in User Details." };
+  const ready = approvers.filter(user => user.ready), waiting = approvers.filter(user => !user.ready);
+  const names = (users: readonly PlayerApprover[]) => users.map(user => user.name).join(", ");
+  const waitingMessage = waiting.length ? `${names(waiting)} ${waiting.length === 1 ? "needs" : "need"} to finish account setup before reviewing submissions.` : "";
+  if (!ready.length) return { tone: "info", message: `Player ${approvers.length === 1 ? "Approver" : "Approvers"}: ${names(approvers)}. ${waitingMessage}` };
+  return { tone: "success", message: `Player ${ready.length === 1 ? "Approver" : "Approvers"}: ${names(ready)}. Can approve, reject or request changes.${waitingMessage ? ` ${waitingMessage}` : ""}` };
+}
+
 /** Admins and staff with the Player Management hub can open the queue and the details. */
 export const canView = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && (user.role === "admin" || user.hubs.includes("player_management"));
 /** Only an active admin with the Player Approver flag records decisions. Approvers are always admins (the flag is cleared when an account stops being one). */

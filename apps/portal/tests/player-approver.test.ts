@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { HUB_KEYS } from "../src/lib/hubs";
-import { FINAL_APPROVER_MESSAGE, approverIneligibility, canDecide, canViewReceipt } from "../src/lib/player-approvals";
+import { FINAL_APPROVER_MESSAGE, approverIneligibility, canDecide, canViewReceipt, playerApproverStatus } from "../src/lib/player-approvals";
 import type { ApprovalViewer } from "../src/lib/player-approvals";
 import { legacyApproverEmails, planApproverMigration } from "../src/lib/player-approver-migration";
 import type { MigrationAccount } from "../src/lib/player-approver-migration";
@@ -19,6 +19,19 @@ const ORIGIN = "https://portal.test";
 const viewer = (patch: Partial<ApprovalViewer> = {}): ApprovalViewer => ({ id: "v", email: "v@example.com", name: "V", role: "admin", status: "active", mustChangePassword: false, hubs: HUB_KEYS, isPlayerApprover: true, ...patch });
 
 // ---- Pure rules --------------------------------------------------------------
+
+test("approver messages distinguish unassigned, ready, and account setup pending users", () => {
+  assert.equal(playerApproverStatus([]).tone, "error");
+  assert.match(playerApproverStatus([]).message, /No active Player Approver/);
+  assert.deepEqual(playerApproverStatus([{ name: "Jaden", ready: true }]), { tone: "success", message: "Player Approver: Jaden. Can approve, reject or request changes." });
+  const pending = playerApproverStatus([{ name: "Jaden", ready: false }]);
+  assert.equal(pending.tone, "info");
+  assert.match(pending.message, /Jaden needs to finish account setup/);
+  const mixed = playerApproverStatus([{ name: "Jaden", ready: true }, { name: "Christian", ready: false }]);
+  assert.equal(mixed.tone, "success");
+  assert.match(mixed.message, /Player Approver: Jaden/);
+  assert.match(mixed.message, /Christian needs to finish account setup/);
+});
 
 test("only an active admin with the flag and no pending password change can decide; receipts are admin-only", () => {
   assert.equal(canDecide(viewer()), true, "flagged active admin");
@@ -106,6 +119,40 @@ function request(method: string, path: string, body: unknown, cookie?: string, o
 const approverPut = (database: D1Database, id: string, enabled: unknown, cookie?: string, origin?: string) => setPlayerApprover({ database, auth: createAccountAuth(database, { APP_URL: ORIGIN }) }, request("PUT", `/api/users/${id}/player-approver`, { enabled }, cookie, origin), id);
 const userPatch = (database: D1Database, id: string, body: unknown, cookie?: string) => patchUser({ database, auth: createAccountAuth(database, { APP_URL: ORIGIN }) }, request("PATCH", `/api/users/${id}`, body, cookie), id);
 const errorOf = async (response: Response) => (await response.json() as { error?: string }).error ?? "";
+
+test("queue and detail approver status follow current account assignment, role, status and setup readiness", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    await account(database, { id: "ready", flag: true });
+    await account(database, { id: "setup", flag: true, mustChange: true });
+    await account(database, { id: "disabled", flag: true, status: "disabled" });
+    await account(database, { id: "invited", flag: true, status: "invited" });
+    await account(database, { id: "staff", flag: true, role: "staff" });
+    await account(database, { id: "unassigned" });
+    await database.prepare("INSERT INTO onboarding_submissions(id,player_email,answers_json,files_json) VALUES ('status-test','test@example.test',?,'[]')").bind(JSON.stringify(validAnswers())).run();
+    const deps: ApprovalDeps = { database, files: undefined, session: async () => viewer({ isPlayerApprover: false }), ghl: async () => { throw new Error("No GHL writes expected"); } };
+    const read = async () => {
+      const queue = await listApprovals(new Request(`${ORIGIN}/api/player-approvals`), deps);
+      const detail = await getApproval(new Request(`${ORIGIN}/api/player-approvals/status-test`), deps, "status-test");
+      assert.equal(queue.status, 200); assert.equal(detail.status, 200);
+      const listed = await queue.json() as { approvers: { name: string; ready: boolean }[]; approverConfigured: boolean };
+      assert.deepEqual((await detail.json() as typeof listed).approvers, listed.approvers);
+      return listed;
+    };
+    assert.deepEqual((await read()).approvers, [{ name: "ready name", ready: true }, { name: "setup name", ready: false }]);
+    await database.prepare("UPDATE account SET must_change_password=0 WHERE id='setup'").run();
+    await database.prepare("UPDATE account SET is_player_approver=0 WHERE id='ready'").run();
+    assert.deepEqual((await read()).approvers, [{ name: "setup name", ready: true }], "assignment and setup changes appear on the next read");
+    await database.prepare("UPDATE account SET password_reset_required=1 WHERE id='setup'").run();
+    assert.deepEqual((await read()).approvers, [{ name: "setup name", ready: false }]);
+    await database.prepare("UPDATE account SET password_reset_required=0,emailVerified=0 WHERE id='setup'").run();
+    assert.deepEqual((await read()).approvers, [{ name: "setup name", ready: false }]);
+    await database.prepare("UPDATE account SET status='disabled' WHERE id='setup'").run();
+    const none = await read();
+    assert.deepEqual(none.approvers, []);
+    assert.equal(none.approverConfigured, false);
+  } finally { await proxy.dispose(); }
+});
 
 test("setting the flag: signed out is 401; staff, a cross-origin request and an admin with a pending password change are 403; nothing changes", async () => {
   const { proxy, database } = await openPortalDb();

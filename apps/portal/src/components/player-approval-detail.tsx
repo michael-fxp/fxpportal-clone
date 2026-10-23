@@ -7,7 +7,9 @@ import type { DecisionItem, IconName, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/onboarding";
 import { DECISION_LABEL, REASON_MAX, approvalStatusLabel, receiptTypeLabel } from "@/lib/player-approvals";
-import type { ApprovalFile, ApprovalStatus, Decision } from "@/lib/player-approvals";
+import type { ApprovalFile, ApprovalStatus, Decision, PlayerApprover } from "@/lib/player-approvals";
+import { usePageFocus } from "@/hooks/use-page-focus";
+import { PlayerApproverStatus } from "./player-approver-status";
 import { submittedText } from "./player-approvals-page";
 
 type Detail = {
@@ -17,7 +19,7 @@ type Detail = {
   receipt: ApprovalFile | null; hasReceipt: boolean;
   repeats: { id: string; reference: string; status: ApprovalStatus; submittedAt: string }[];
   decisions: { id: string; decision: ApprovalStatus; fromStatus: string; reason: string | null; actorName: string; decidedAt: string }[];
-  canDecide: boolean; canViewReceipt: boolean; approverConfigured: boolean;
+  canDecide: boolean; canViewReceipt: boolean; approvers: PlayerApprover[];
 };
 
 const TONE: Record<ApprovalStatus, StatusTone> = { pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
@@ -32,6 +34,7 @@ const REASON: Record<Exclude<Decision, "approve">, { title: string; label: strin
 
 /** One submission: review sections, the receipt, the decision buttons (approver only) and the decision history. */
 export function PlayerApprovalDetail({ id }: { id: string }) {
+  const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<Detail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0);
   const router = useRouter();
   const [dialog, setDialog] = useState<Decision | null>(null), [receiptOpen, setReceiptOpen] = useState(false), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
@@ -52,7 +55,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       } finally { if (!controller.signal.aborted) setLoading(false); }
     })();
     return () => controller.abort();
-  }, [id, reload]);
+  }, [id, reload, focusRevision]);
 
   function closeDialog() { setDialog(null); setActionError(""); }
   async function decide(decision: Decision, reason?: string) {
@@ -87,7 +90,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   return (
     <div className="admin-grid">
       <div className="page-title"><Link className="back-link" href="/player-approvals"><Icon name="left" size={16} /> Back to Player Approvals</Link><p className="muted">Player Approvals · {detail.reference} · Submitted {submittedText(detail.submittedAt)}{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</p><h1>{detail.applicantName}</h1></div>
-      {!detail.approverConfigured && <Alert tone="error">No Player Approver is set, so nobody can approve, reject or request changes. An admin can designate one in User Details.</Alert>}
+      {!loading && !error && <PlayerApproverStatus approvers={detail.approvers} />}
       {error && <Alert tone="error">{error}</Alert>}
       {stale && <Alert tone="error">{stale}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
@@ -117,13 +120,9 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         {!detail.hasReceipt && <p className="muted">No receipt on file.</p>}
         {detail.hasReceipt && !detail.canViewReceipt && <p className="muted">A receipt is on file. Admins can open it.</p>}
         {detail.receipt && detail.canViewReceipt && (
-          <div className="approval-receipt">
-            <FileThumbnail key={receiptUrl} src={receiptUrl} type={detail.receipt.type} label={`Payment receipt for ${detail.applicantName}`} onOpen={() => setReceiptOpen(true)} />
-            <span>{receiptTypeLabel(detail.receipt.type)} receipt, {formatBytes(detail.receipt.size)}</span>
-            <Button type="button" variant="outline" size="small" onClick={() => setReceiptOpen(true)}>
-              <Icon name={detail.receipt.type === "application/pdf" ? "file-pdf" : "file-image"} size={16} /> Open receipt
-            </Button>
-          </div>
+          <FileThumbnail key={receiptUrl} src={receiptUrl} type={detail.receipt.type}
+            label={`Payment receipt for ${detail.applicantName}`} title={`${receiptTypeLabel(detail.receipt.type)} receipt`}
+            description={formatBytes(detail.receipt.size)} actionLabel="Open receipt" onOpen={() => setReceiptOpen(true)} />
         )}
       </Card>
       <Card>
