@@ -20,11 +20,11 @@ export function ShellDemo() {
   return (
     <AppShell contained contentTag="div" brand="FUTXPERFORM" pathname={path} Link={Link}
       sidebar={<SidebarNav groups={groups} />}
-      sidebarFooter={<SidebarUser name="Kate Russell" role="Project manager" menu={[{ label: "Profile", onSelect: () => {} }, { label: "Sign out", tone: "danger", onSelect: () => {} }]} />}
+      sidebarFooter={<SidebarUser name="Christian Pecson" role="Project manager" menu={[{ label: "Profile", onSelect: () => {} }, { label: "Sign out", tone: "danger", onSelect: () => {} }]} />}
       navbar={<Navbar start={<SidebarToggle />} breadcrumbs={[{ label: "Dashboard", href: "/" }, { label: path === "/" ? "Overview" : path.slice(1) }]}
         search={<SearchField className="navbar__search" value={find} onChange={setFind} shortcut={null} />}
         actions={<button type="button" className="app-icon-button" aria-label="Notifications"><Icon name="bell" /></button>} />}>
-      <DashboardHeader eyebrow="Operations hub" title="Good morning, Kate." subtitle="Here’s what needs attention today." aside="Wed, Oct 21, 2026" />
+      <DashboardHeader eyebrow="Operations hub" title="Good morning, Chris." subtitle="Here’s what needs attention today." aside="Wed, Oct 21, 2026" />
       <StatGrid>
         <StatCard title="Players" value={248} icon="players" rows={[{ value: 182, label: "Active", tone: "green" }, { value: 21, label: "Paused", tone: "amber" }, { value: 13, label: "Extended", tone: "gray" }]} />
         <StatCard title="Requests" value={12} icon="requests" rows={[{ value: 7, label: "New", tone: "red" }, { value: 3, label: "In Review", tone: "amber" }]} />
