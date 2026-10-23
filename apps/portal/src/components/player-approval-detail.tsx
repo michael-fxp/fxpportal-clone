@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, ConfirmModal, DecisionHistory, Icon, Modal, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { Alert, Button, Card, ConfirmModal, DecisionHistory, FileThumbnail, Icon, Modal, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import type { DecisionItem, IconName, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/onboarding";
@@ -118,6 +118,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         {detail.hasReceipt && !detail.canViewReceipt && <p className="muted">A receipt is on file. Admins can open it.</p>}
         {detail.receipt && detail.canViewReceipt && (
           <div className="approval-receipt">
+            <FileThumbnail key={receiptUrl} src={receiptUrl} type={detail.receipt.type} label={`Payment receipt for ${detail.applicantName}`} onOpen={() => setReceiptOpen(true)} />
             <span>{receiptTypeLabel(detail.receipt.type)} receipt, {formatBytes(detail.receipt.size)}</span>
             <Button type="button" variant="outline" size="small" onClick={() => setReceiptOpen(true)}>
               <Icon name={detail.receipt.type === "application/pdf" ? "file-pdf" : "file-image"} size={16} /> Open receipt

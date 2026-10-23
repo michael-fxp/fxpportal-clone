@@ -5,6 +5,7 @@ export * from "./dropdown";
 export * from "./selection-dropdown";
 export * from "./phone-field";
 export * from "./upload-dropzone";
+export * from "./file-thumbnail";
 export * from "./button-group";
 export * from "./channel-logo";
 export * from "./payment-channel-field";
