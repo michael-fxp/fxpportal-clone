@@ -76,7 +76,7 @@ test("success: stores the receipt, writes one pending_review row listing the fil
     const answers = JSON.parse(String(row?.answers_json));
     assert.equal(answers.firstName, "Test");
     assert.equal(answers.paymentChannel, "wise");
-    assert.deepEqual(Object.keys(answers).sort(), ["consent", "firstName", "guardianEmail", "lastName", "paymentChannel", "phoneCountry", "playerEmail", "program", "respondentRole", "whatsappNational"]);
+    assert.deepEqual(Object.keys(answers).sort(), ["amountPaid", "consent", "currency", "firstName", "guardianEmail", "lastName", "paymentChannel", "paymentDate", "paymentNotes", "paymentPlan", "phoneCountry", "playerEmail", "program", "respondentRole", "totalPrice", "whatsappNational"]);
   } finally { await proxy.dispose(); }
 });
 

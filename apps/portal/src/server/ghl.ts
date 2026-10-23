@@ -157,22 +157,46 @@ export async function setProgramStatus(config: GhlConfig, contactId: string, val
 }
 
 const APPROVAL_FAILED = "The approval could not be recorded. Try again.";
+const LOOKUP_FAILED = "The player could not be looked up in GHL, so nothing was written. Try again.";
+const LOOKUP_DENIED = "The GHL token cannot read contacts, so the player could not be looked up and nothing was written. Check the token's contact permissions.";
 
 export type ContactInput = {
-  firstName: string; lastName: string; email: string; phone?: string; source?: string;
+  /** Left out on a guardian-email match, so the found contact keeps its own name and email. */
+  firstName?: string; lastName?: string; email?: string;
+  phone?: string; source?: string;
   /** Custom field values in GHL's input shape (`field_value`). */
   customFields?: { id: string; field_value: string | string[] }[];
 };
 
 /**
- * Create the contact or update the one with the same email (GHL upsert; matching follows the location's duplicate settings).
- * Tags are not sent here because GHL replaces the whole tag list when they are; add them with `updateTags`.
+ * The contact of this location with exactly this email, or undefined when there is none (GHL's duplicate search). Used before any approval write, so
+ * the portal decides between update and create itself rather than trusting the location's duplicate rule (which may merge on phone).
+ * A token without contact read access is reported as a configuration problem (503), not as "no such contact".
  */
-export async function upsertContact(config: GhlConfig, contact: ContactInput): Promise<{ id: string; created: boolean }> {
-  const data = await ghl(config, "/contacts/upsert", { method: "POST", body: JSON.stringify({ ...contact, locationId: config.locationId }) }, APPROVAL_FAILED) as { contact?: { id?: string }; new?: boolean };
+export async function findContactByEmail(config: GhlConfig, email: string): Promise<{ id: string } | undefined> {
+  const query = new URLSearchParams({ locationId: config.locationId, email });
+  let data: { contact?: { id?: string } | null };
+  try { data = await ghl(config, `/contacts/search/duplicate?${query}`, {}, LOOKUP_FAILED) as typeof data; }
+  catch (error) {
+    if (error instanceof GhlError && error.status === 404) return undefined;
+    if (error instanceof GhlError && (error.upstream === 401 || error.upstream === 403)) throw new GhlError(LOOKUP_DENIED, 503, error.upstream);
+    throw error;
+  }
+  const id = data?.contact?.id;
+  return id ? { id } : undefined;
+}
+
+/** Create a contact in this location. Tags are not sent here because GHL replaces the whole tag list when they are; add them with `updateTags`. */
+export async function createContact(config: GhlConfig, contact: ContactInput): Promise<{ id: string }> {
+  const data = await ghl(config, "/contacts/", { method: "POST", body: JSON.stringify({ ...contact, locationId: config.locationId }) }, APPROVAL_FAILED) as { contact?: { id?: string } };
   const id = data.contact?.id;
   if (!id) throw new GhlError(APPROVAL_FAILED, 502);
-  return { id, created: data.new === true };
+  return { id };
+}
+
+/** Update an existing contact. Only the properties given are changed; custom fields not in the list keep their values. */
+export async function updateContact(config: GhlConfig, contactId: string, contact: ContactInput) {
+  await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify(contact) }, APPROVAL_FAILED);
 }
 
 /** Delete a contact. Only used to undo a contact that an approval created when a later step failed. */

@@ -137,7 +137,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
           : <img className="approval-receipt__view" src={receiptUrl} alt={`Payment receipt for ${detail.applicantName}`} />}
       </Modal>}
       {dialog === "approve" && <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" busy={busy} error={actionError}
-        description={`Approve ${detail.applicantName}? They are added to Player Portal Management as a new contact tagged pro_pathway. This does not confirm payment, program status, profile or opportunity access.`}
+        description={`Approve ${detail.applicantName}? Their existing Player Portal Management contact (found by player or guardian email) is updated, or a new one is created, and tagged pro_pathway. This does not confirm payment, program status, profile or opportunity access.`}
         onConfirm={() => void decide("approve")} onClose={closeDialog} />}
       {(dialog === "request_changes" || dialog === "reject") && <ReasonModal open title={REASON[dialog].title} icon={ICON[dialog]} tone={REASON[dialog].tone} label={REASON[dialog].label}
         placeholder={REASON[dialog].placeholder} maxLength={REASON_MAX} confirmLabel={REASON[dialog].confirm} busy={busy} error={actionError}

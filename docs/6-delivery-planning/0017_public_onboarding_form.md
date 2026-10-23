@@ -120,3 +120,8 @@ Payment processing, emailing the player, staff review and approval flow, server-
 - The submit path makes no GHL request: no upsert, tag or note. The receipt is stored in private R2, then the D1 row is written with status `pending_review`; a failed D1 write deletes the receipt. The tests assert that no request leaves the process on a successful submission.
 - The GHL mapping (`ONBOARDING_FIELD_LABELS`, `buildContact`) moved to `src/server/onboarding-ghl.ts` and is used by the approval, which upserts the contact, adds `pro_pathway` (not `onboarding_submitted`) and adds the note.
 - The confirmation panel ("Details received") does not mention GHL.
+
+## Revision: lookup before the write, guardian match, payment details (see 0025)
+
+- The approval no longer uses GHL's upsert. It looks the contact up with GHL's duplicate search by the player email, then by the guardian email, before any write; a match is updated (`PUT /contacts/{id}`), otherwise a contact is created with the player email. A contact found only through the guardian email keeps its own name and email (the note says "matched by guardian email"). A failed lookup stops the approval with nothing written.
+- The form gained an optional **Payment details** section (payment plan Full / Split / Custom, currency, total program price, amount paid, payment date, additional notes), stored in `answers_json` with the other answers; older drafts and submissions load with them blank. `ONBOARDING_FIELD_LABELS` gained the labels for them (Main Currency / FXP Last Payment Currency; Payment Plan; FXP Last Payment Amount; FXP Last Payment Date; FXP Payment Note); the total price is note only. Still not verified against the live account: see the As built section of 0025.

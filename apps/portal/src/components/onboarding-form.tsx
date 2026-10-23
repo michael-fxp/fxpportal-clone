@@ -1,11 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Button, Checkbox, ConfirmationPanel, DraftStatus, Dropdown, FormActions, FormField, FormSection, Input, PaymentChannelField, PhoneField, UploadDropzone } from "@fxp/design-system";
-import { DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, PAYMENT_CHANNELS, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, RESPONDENT_ROLES, checkReceipt, checkReceiptMeta, emptyAnswers, parseDraft, validateAll } from "@/lib/onboarding";
+import { Button, Checkbox, ConfirmationPanel, DraftStatus, Dropdown, FormActions, FormField, FormSection, Input, PaymentChannelField, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { CURRENCIES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, PAYMENT_CHANNELS, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, RESPONDENT_ROLES, checkReceipt, checkReceiptMeta, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
 
-/** The admin onboarding form (Players → Onboarding Player): payment method, contact details, payment receipt and consent, validated on submit and sent as one multipart request. */
+/**
+ * The admin onboarding form (Players → Onboarding Player): payment method, contact details, payment receipt, the optional payment details and consent,
+ * validated on submit and sent as one multipart request.
+ */
 export function OnboardingForm() {
   const [answers, setAnswers] = useState<OnboardingAnswers>(emptyAnswers);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -41,7 +44,7 @@ export function OnboardingForm() {
   useEffect(() => {
     if (!focusTick) return;
     const frame = requestAnimationFrame(() => {
-      const target = root.current?.querySelector<HTMLElement>('input[aria-invalid="true"]:not([type="hidden"]):not([type="file"]), button[aria-invalid="true"]');
+      const target = root.current?.querySelector<HTMLElement>('input[aria-invalid="true"]:not([type="hidden"]):not([type="file"]), textarea[aria-invalid="true"], button[aria-invalid="true"]');
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     });
@@ -130,14 +133,15 @@ export function OnboardingForm() {
     }
   }
 
-  const text = (name: "firstName" | "lastName" | "playerEmail" | "guardianEmail", label: string, options: { type?: string; placeholder: string; maxLength: number; autoComplete?: string; wide?: boolean }) => (
-    <FormField label={label} required wide={options.wide} error={err(name)}>
-      <Input name={name} type={options.type ?? "text"} value={answers[name]} placeholder={options.placeholder} maxLength={options.maxLength} autoComplete={options.autoComplete}
+  type TextName = "firstName" | "lastName" | "playerEmail" | "guardianEmail" | "totalPrice" | "amountPaid" | "paymentDate";
+  const text = (name: TextName, label: string, options: { type?: string; placeholder?: string; maxLength?: number; autoComplete?: string; wide?: boolean; required?: boolean; inputMode?: "decimal"; max?: string }) => (
+    <FormField label={label} required={options.required ?? true} wide={options.wide} error={err(name)}>
+      <Input name={name} type={options.type ?? "text"} value={answers[name]} placeholder={options.placeholder} maxLength={options.maxLength} autoComplete={options.autoComplete} inputMode={options.inputMode} max={options.max}
         onChange={event => update({ [name]: event.target.value })} />
     </FormField>
   );
-  const choice = (name: "program" | "respondentRole", label: string, options: readonly (string | { value: string; label: string })[], placeholder: string) => (
-    <FormField label={label} required error={err(name)}>
+  const choice = (name: "program" | "respondentRole" | "paymentPlan" | "currency", label: string, options: readonly (string | { value: string; label: string })[], placeholder: string, required = true) => (
+    <FormField label={label} required={required} error={err(name)}>
       <Dropdown name={name} options={options} placeholder={placeholder} value={answers[name]} onChange={value => update({ [name]: value })} />
     </FormField>
   );
@@ -175,6 +179,20 @@ export function OnboardingForm() {
               prompt="Drag your receipt here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={receipt ? [receipt] : []} onChange={chooseReceipt} error={err("receipt")} />
             <p className="field-help">{RECEIPT_HELP}</p>
           </div>
+        </FormSection>
+        <FormSection id="payment" {...PAYMENT_SECTION}>
+          <div className="wizard-grid">
+            {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}
+            {choice("currency", "Currency", CURRENCIES, "Select a currency", false)}
+            {text("totalPrice", "Total program price", { placeholder: "1200.00", maxLength: 16, inputMode: "decimal", required: false })}
+            {/* For Split and Custom this is the latest payment: it fills GHL's "last payment" fields, not a per-instalment slot. */}
+            {text("amountPaid", "Amount paid", { placeholder: "600.00", maxLength: 16, inputMode: "decimal", required: false })}
+            {text("paymentDate", "Payment date", { type: "date", max: latestPaymentDate(), required: false, wide: true })}
+          </div>
+          <FormField label="Additional notes" error={err("paymentNotes")} wide>
+            <TextareaField name="paymentNotes" rows={3} value={answers.paymentNotes} maxLength={PAYMENT_NOTES_MAX} placeholder="Anything about the payment the team should know (goes to the GHL payment note)."
+              invalid={Boolean(err("paymentNotes"))} onChange={event => update({ paymentNotes: event.target.value })} />
+          </FormField>
           <div>
             <Checkbox name="consent" label="The player (or guardian) has agreed to the privacy statement."
               description="FutXPerform uses these details only to review the application and contact the player, and shares them only with the FutXPerform team. If the player is under 18, the guardian must be the one who agrees."

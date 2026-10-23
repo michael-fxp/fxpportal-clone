@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RECEIPT_TYPES, RESPONDENT_ROLES, formatBytes, paymentChannelLabel, whatsappNumber } from "./onboarding";
+import { RECEIPT_TYPES, RESPONDENT_ROLES, formatBytes, paymentChannelLabel, paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
 
 /**
@@ -78,14 +78,23 @@ export type ApprovalRow = {
 
 export type ApprovalFile = { name: string; size: number; type: string };
 
-/** Review sections of the stored answers, in the order the form asked them. Guardian details only appear when the respondent is a guardian. */
+/**
+ * Review sections of the stored answers, in the order the form asked them. Guardian details only appear when the respondent is a guardian.
+ * Submissions from before plan 0025 have no payment details; their rows show as not given.
+ */
 export type ReviewLine = { label: string; value: string };
 export type ReviewGroup = { title: string; rows: ReviewLine[] };
-export function reviewGroups(answers: OnboardingAnswers): ReviewGroup[] {
+export function reviewGroups(stored: Partial<OnboardingAnswers>): ReviewGroup[] {
+  const answers = withDefaults(stored);
   const role = RESPONDENT_ROLES.find(item => item.value === answers.respondentRole)?.label ?? answers.respondentRole;
+  const money = (value: string) => (value ? [answers.currency, value].filter(Boolean).join(" ") : "");
   const groups: ReviewGroup[] = [
     { title: "Player", rows: [{ label: "First name", value: answers.firstName }, { label: "Last name", value: answers.lastName }, { label: "Player email", value: answers.playerEmail }, { label: "WhatsApp", value: whatsappNumber(answers) || answers.whatsappNational }] },
     { title: "Program and payment", rows: [{ label: "Program", value: answers.program }, { label: "Payment method", value: paymentChannelLabel(answers.paymentChannel) }, { label: "Form completed by", value: role }] },
+    { title: "Payment details", rows: [
+      { label: "Payment plan", value: paymentPlanLabel(answers.paymentPlan) }, { label: "Currency", value: answers.currency }, { label: "Total program price", value: money(answers.totalPrice) },
+      { label: "Amount paid", value: money(answers.amountPaid) }, { label: "Payment date", value: answers.paymentDate }, { label: "Additional notes", value: answers.paymentNotes },
+    ] },
   ];
   if (answers.respondentRole === "guardian") groups.push({ title: "Guardian details", rows: [{ label: "Guardian email", value: answers.guardianEmail }] });
   return groups;

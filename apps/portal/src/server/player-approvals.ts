@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { RECEIPT_TYPES, submissionReference } from "@/lib/onboarding";
+import { RECEIPT_TYPES, submissionReference, withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { APPROVAL_STATUSES, DECISION_STATUS, approvalStatusLabel, applicantName, canDecide, canView, canViewReceipt, decisionSchema, inlineDisposition, reviewGroups } from "@/lib/player-approvals";
 import type { ApprovalFile, ApprovalRow, ApprovalStatus, ApprovalViewer, PlayerApprover } from "@/lib/player-approvals";
 import { APPROVAL_TAG, buildContact } from "./onboarding-ghl";
-import { GhlError, addContactNote, deleteContact, getContactFields, updateTags, upsertContact } from "./ghl";
+import type { ContactMatch } from "./onboarding-ghl";
+import { GhlError, addContactNote, createContact, deleteContact, findContactByEmail, getContactFields, updateContact, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
 
@@ -12,8 +13,9 @@ import { requireSameOrigin } from "./security";
  * Player Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
  * same origin (POST) or not cross-site (GET), a session (401), the Player Management hub or admin (403), and for decisions and receipts the
  * approver rules (403). Bodies are validated with zod. Errors are generic; logs carry an event name and a status, never answers, emails or file names.
- * Approval is the only path that writes to GHL: the contact is upserted by email, tagged, given its custom fields and a note, and only then is the
- * decision recorded in D1, in one batch that is conditional on the version the approver saw. A failed D1 write after GHL undoes a contact the approval created.
+ * Approval is the only path that writes to GHL: the contact is looked up by player email, then guardian email, and updated (or created when neither
+ * matches), tagged, given its custom fields and a note, and only then is the decision recorded in D1, in one batch that is conditional on the version
+ * the approver saw. A failed D1 write after GHL undoes a contact the approval created.
  */
 export type ApprovalDeps = {
   database: D1Database;
@@ -65,8 +67,8 @@ async function currentApprovers(database: D1Database): Promise<PlayerApprover[]>
   return results.map(user => ({ name: user.name, ready: user.must_change_password === 0 && user.password_reset_required === 0 && user.emailVerified === 1 }));
 }
 
-/** The stored answers as the form saved them (validated on the way in). */
-const answersOf = (row: { answers_json: string }) => JSON.parse(row.answers_json) as OnboardingAnswers;
+/** The stored answers as the form saved them (validated on the way in), with the payment keys older submissions lack filled in blank. */
+const answersOf = (row: { answers_json: string }) => withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>);
 
 /** The receipt entry of a submission, or undefined when none is stored. */
 function storedFile(filesJson: string): StoredFile | undefined {
@@ -189,30 +191,46 @@ export async function getReceipt(request: Request, deps: ApprovalDeps, id: strin
   }
 }
 
-/**
- * The GHL side of an approval, in order: load the custom fields (a failure stops here, nothing written), upsert the contact by email, add the
- * `pro_pathway` tag, then add the note. A custom field GHL refuses is retried once without fields so the approval is not lost.
- * If the tag fails after this approval created the contact, the contact is deleted again. The note is optional and only logged when it fails.
- */
 /** A contact this approval created. The caller decides whether it is undone (see undoCreatedContact). */
 type CreatedContact = { id: string; config: GhlConfig };
 
+/** The existing contact for this submission: the one with the player's email, else the one with the guardian's email, else none. Reads only. */
+async function findContact(config: GhlConfig, answers: OnboardingAnswers): Promise<{ id?: string; matchedBy: ContactMatch }> {
+  const byPlayer = await findContactByEmail(config, answers.playerEmail);
+  if (byPlayer) return { id: byPlayer.id, matchedBy: "player" };
+  const byGuardian = answers.guardianEmail ? await findContactByEmail(config, answers.guardianEmail) : undefined;
+  return byGuardian ? { id: byGuardian.id, matchedBy: "guardian" } : { matchedBy: "none" };
+}
+
+/**
+ * The GHL side of an approval, in order: load the custom fields and look the contact up by player then guardian email (a failure in either stops
+ * here, nothing written), update the matched contact or create one with the player email, add the `pro_pathway` tag, then add the note.
+ * GHL's own upsert is not used, so the location's duplicate rule (which may merge on phone) cannot pick the contact. A custom field GHL refuses is
+ * retried once without fields so the approval is not lost. If the tag fails after this approval created the contact, the contact is deleted again.
+ * The note is optional and only logged when it fails.
+ */
 async function approveInGhl(deps: ApprovalDeps, row: SubmissionRow, created: { current?: CreatedContact }): Promise<{ id: string; created: boolean; config: GhlConfig }> {
   const config = await deps.ghl();
   const fields = await getContactFields(config);
   const answers = answersOf(row);
+  const match = await findContact(config, answers);
   const file = storedFile(row.files_json);
   const kind = file ? RECEIPT_TYPES.find(item => item.mime === file.type)?.kind : undefined;
   const receipt = file && kind ? { kind, size: file.size } : undefined;
   const reference = submissionReference(row.id);
-  let built = buildContact(answers, fields, { reference, receipt });
+  const write = async (contact: ReturnType<typeof buildContact>["contact"]): Promise<{ id: string; created: boolean }> => {
+    if (!match.id) return { ...(await createContact(config, contact)), created: true };
+    await updateContact(config, match.id, contact);
+    return { id: match.id, created: false };
+  };
+  let built = buildContact(answers, fields, { reference, receipt, matchedBy: match.matchedBy });
   let result: { id: string; created: boolean };
-  try { result = await upsertContact(config, built.contact); }
+  try { result = await write(built.contact); }
   catch (error) {
     if (!(error instanceof GhlError) || (error.upstream !== 400 && error.upstream !== 422) || !built.contact.customFields.length) throw error;
     log("ghl_fields_rejected", { status: error.upstream });
-    built = buildContact(answers, fields, { reference, withFields: false, receipt });
-    result = await upsertContact(config, built.contact);
+    built = buildContact(answers, fields, { reference, withFields: false, receipt, matchedBy: match.matchedBy });
+    result = await write(built.contact);
   }
   if (result.created) created.current = { id: result.id, config };
   await updateTags(config, result.id, "add", [APPROVAL_TAG]);
