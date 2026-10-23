@@ -176,7 +176,7 @@ export async function getReceipt(request: Request, deps: ApprovalDeps, id: strin
     return new Response(object.body, {
       headers: {
         "content-type": type, "content-disposition": inlineDisposition(file.name), "content-length": String(object.size),
-        "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "frame-ancestors 'none'", "referrer-policy": "no-referrer",
+        "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "frame-ancestors 'self'", "referrer-policy": "no-referrer",
       },
     });
   } catch {

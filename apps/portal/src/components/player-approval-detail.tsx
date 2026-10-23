@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, ConfirmModal, DecisionHistory, Icon, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { Alert, Button, Card, ConfirmModal, DecisionHistory, Icon, Modal, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import type { DecisionItem, IconName, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/onboarding";
@@ -34,7 +34,7 @@ const REASON: Record<Exclude<Decision, "approve">, { title: string; label: strin
 export function PlayerApprovalDetail({ id }: { id: string }) {
   const [detail, setDetail] = useState<Detail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0);
   const router = useRouter();
-  const [dialog, setDialog] = useState<Decision | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
+  const [dialog, setDialog] = useState<Decision | null>(null), [receiptOpen, setReceiptOpen] = useState(false), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
   // A stale view is kept apart from load errors: reloading the submission must not wipe the message.
   const [stale, setStale] = useState("");
 
@@ -79,14 +79,14 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   if (loading && !detail) return <p className="muted" role="status">Loading submission…</p>;
   if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This submission could not be loaded."}</Alert><Link className="btn btn-outline btn-sm" href="/player-approvals">Back to Player Approvals</Link></div>;
 
-  const pending = detail.status === "pending_review";
+  const pending = detail.status === "pending_review", receiptUrl = `/api/player-approvals/${encodeURIComponent(id)}/receipt`;
   const items: DecisionItem[] = [...detail.decisions].reverse().map(item => ({
     id: item.id, title: RECORDED[item.decision], tone: TONE[item.decision], reason: item.reason ?? undefined,
     meta: `${item.actorName} · ${submittedText(item.decidedAt)}`,
   }));
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">Player Approvals · {detail.reference} · Submitted {submittedText(detail.submittedAt)}{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</p><h1>{detail.applicantName}</h1></div>
+      <div className="page-title"><Link className="back-link" href="/player-approvals"><Icon name="left" size={16} /> Back to Player Approvals</Link><p className="muted">Player Approvals · {detail.reference} · Submitted {submittedText(detail.submittedAt)}{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</p><h1>{detail.applicantName}</h1></div>
       {!detail.approverConfigured && <Alert tone="error">No Player Approver is set, so nobody can approve, reject or request changes. An admin can designate one in User Details.</Alert>}
       {error && <Alert tone="error">{error}</Alert>}
       {stale && <Alert tone="error">{stale}</Alert>}
@@ -119,9 +119,9 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         {detail.receipt && detail.canViewReceipt && (
           <div className="approval-receipt">
             <span>{receiptTypeLabel(detail.receipt.type)} receipt, {formatBytes(detail.receipt.size)}</span>
-            <a className="btn btn-outline btn-sm" href={`/api/player-approvals/${encodeURIComponent(id)}/receipt`} target="_blank" rel="noopener noreferrer">
+            <Button type="button" variant="outline" size="small" onClick={() => setReceiptOpen(true)}>
               <Icon name={detail.receipt.type === "application/pdf" ? "file-pdf" : "file-image"} size={16} /> Open receipt
-            </a>
+            </Button>
           </div>
         )}
       </Card>
@@ -129,6 +129,13 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         <h2 className="section-title">Decision history</h2>
         <DecisionHistory items={items} emptyText="No decisions yet. Decisions are kept here once recorded." />
       </Card>
+      {receiptOpen && detail.receipt && <Modal open size="xl" title="Payment receipt" onClose={() => setReceiptOpen(false)}
+        description={`${receiptTypeLabel(detail.receipt.type)} receipt, ${formatBytes(detail.receipt.size)}`}
+        footer={<a className="btn btn-outline" href={receiptUrl} target="_blank" rel="noopener noreferrer">Open in new tab</a>}>
+        {detail.receipt.type === "application/pdf"
+          ? <iframe className="approval-receipt__view" src={receiptUrl} title={`Payment receipt for ${detail.applicantName}`} />
+          : <img className="approval-receipt__view" src={receiptUrl} alt={`Payment receipt for ${detail.applicantName}`} />}
+      </Modal>}
       {dialog === "approve" && <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" busy={busy} error={actionError}
         description={`Approve ${detail.applicantName}? They are added to Player Portal Management as a new contact tagged pro_pathway. This does not confirm payment, program status, profile or opportunity access.`}
         onConfirm={() => void decide("approve")} onClose={closeDialog} />}
