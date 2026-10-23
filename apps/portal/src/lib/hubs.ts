@@ -6,10 +6,8 @@ export const roleLabels: Record<Role, string> = { admin: "Admin", staff: "Staff"
 export const HUBS = [
   { key: "closers", label: "Closers", description: "Register players, track sales and follow admin approvals." },
   { key: "creatives", label: "Creatives", description: "Creative production workspace." },
-  { key: "player_management", label: "Player Management", description: "Manage players, partners, opportunities, CVs, videos, shortlists and message automations." },
   { key: "recruitment", label: "Recruitment", description: "Recruitment and candidate operations." },
   { key: "highlight_editors", label: "Highlight Editors", description: "Editing assignments, player highlights and delivery workflows." },
-  { key: "affiliates", label: "Affiliates", description: "Affiliate operations, players, reporting and shared resources." },
   { key: "administration", label: "Administration", description: "Users, access and operational controls." },
 ] as const;
 export type HubKey = typeof HUBS[number]["key"];
