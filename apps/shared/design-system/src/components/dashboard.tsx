@@ -28,9 +28,9 @@ export function StatCard({ title, value, icon, rows = [], comingSoon = false, hr
   href?: string }) {
   const link = !!href && !comingSoon, Tag = link ? "a" : "article";
   return (
-    <Tag className={cx("dash-stat", comingSoon && "is-soon", link && "dash-stat--link")} href={link ? href : undefined} aria-label={comingSoon ? `${title}: coming soon` : link ? `${title}: ${value}. Open ${title.toLowerCase()}` : `${title}: ${value}`}>
+    <Tag className={cx("dash-stat", comingSoon && "is-soon", link && "dash-stat--link")} href={link ? href : undefined}>
       <header><h2>{title}</h2>{icon && <span className="dash-stat__icon"><Icon name={icon} size={18} /></span>}</header>
-      <p className="dash-stat__value">{value}</p>
+      <p className="dash-stat__value">{value}{link && <span className="sr-only">. Open {title.toLowerCase()}</span>}</p>
       {rows.length > 0 && <ul>{rows.map(row => <li key={row.label}><span className="dash-dot" data-tone={row.tone ?? "gray"} aria-hidden="true" /><b>{row.value}</b> {row.label}</li>)}</ul>}
       {comingSoon && <ComingSoon />}
     </Tag>

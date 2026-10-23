@@ -1,0 +1,114 @@
+import { useState } from "react";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+import { Button, ConfirmModal, ConfirmationDialog, Dialog, Drawer, Modal, ModalFooter, ReasonModal } from "@fxp/design-system";
+
+const meta = {
+  title: "Overlays",
+  tags: ["autodocs"],
+} satisfies Meta;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+function ModalDemo({ tone = "brand", size = "md" }: { tone?: "brand" | "success" | "danger" | "info"; size?: "md" | "lg" }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>Open {tone} dialog</Button>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} title="Archive this player?" tone={tone} size={size}
+          description="Archived players stay in reports but leave the active list."
+          footer={<ModalFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button variant={tone === "danger" ? "danger" : "primary"} onClick={() => setOpen(false)}>Archive</Button></ModalFooter>}>
+          <p>Nothing is deleted. You can restore the player from the archive.</p>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+export const ModalStory: Story = {
+  name: "Modal",
+  render: () => <ModalDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /Open brand dialog/ }));
+    const dialog = within(document.body).getByRole("dialog", { name: "Archive this player?" });
+    await expect(dialog).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+  },
+};
+
+export const ModalTones: Story = {
+  name: "Modal tones and sizes",
+  render: () => (
+    <div className="story-row">
+      <ModalDemo tone="success" />
+      <ModalDemo tone="danger" size="lg" />
+      <ModalDemo tone="info" />
+    </div>
+  ),
+};
+
+function ConfirmDemo() {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  function confirm() {
+    setBusy(true);
+    setError("");
+    setTimeout(() => { setBusy(false); setOpen(false); }, 600);
+  }
+  return (
+    <>
+      <Button variant="danger" onClick={() => setOpen(true)}>Remove player</Button>
+      <ConfirmModal open={open} tone="danger" title="Remove this player?" description="This removes the player from the club roster." confirmLabel="Remove player" busy={busy} error={error} onConfirm={confirm} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+export const Confirm: Story = {
+  name: "ConfirmModal (loading)",
+  render: () => <ConfirmDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Remove player" }));
+    const dialog = within(document.body).getByRole("dialog", { name: "Remove this player?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove player" }));
+    await expect(within(document.body).getByRole("button", { name: /Remove player/ })).toBeInTheDocument();
+  },
+};
+
+function ReasonDemo() {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>Reject application</Button>
+      <p className="story-note">Last reason: {reason || "none"}</p>
+      <ReasonModal open={open} title="Reject this application?" description="The player receives this reason by email." label="Reason" placeholder="Explain what needs correcting" maxLength={160} confirmLabel="Reject" onSubmit={value => { setReason(value); setOpen(false); }} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+export const Reason: Story = {
+  name: "ReasonModal",
+  render: () => <ReasonDemo />,
+};
+
+function SurfacesDemo() {
+  const [dialog, setDialog] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [confirmation, setConfirmation] = useState(false);
+  return (
+    <div className="story-row">
+      <Button variant="outline" onClick={() => setDialog(true)}>Open dialog</Button>
+      <Button variant="outline" onClick={() => setDrawer(true)}>Open drawer</Button>
+      <Button variant="outline" onClick={() => setConfirmation(true)}>Open confirmation</Button>
+      <Dialog open={dialog} onClose={() => setDialog(false)}><h2>Dialog</h2><p>A plain surface for longer content.</p><Button onClick={() => setDialog(false)}>Done</Button></Dialog>
+      <Drawer open={drawer} onClose={() => setDrawer(false)}><h2>Drawer</h2><p>Slides in for secondary details.</p><Button onClick={() => setDrawer(false)}>Close</Button></Drawer>
+      <ConfirmationDialog open={confirmation} title="Changes saved" onClose={() => setConfirmation(false)}><p>Your profile was updated.</p><Button onClick={() => setConfirmation(false)}>Got it</Button></ConfirmationDialog>
+    </div>
+  );
+}
+export const SurfacesStory: Story = {
+  name: "Dialog, drawer and confirmation",
+  render: () => <SurfacesDemo />,
+};

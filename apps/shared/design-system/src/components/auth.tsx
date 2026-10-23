@@ -18,9 +18,9 @@ export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title,
       <div className="auth-frame">
         <section className="auth-intro" aria-labelledby="auth-intro-title" style={image ? { "--auth-image": `url("${image}")` } as CSSProperties : undefined}>
           <div className="auth-pitch-lines" aria-hidden="true" />
-          <a className="auth-brand" href={brandHref} aria-label={`${brand} ${brandLabel}`}>
+          <a className="auth-brand" href={brandHref}>
             <Logo width={56} alt="" />
-            <span>{brand}<small>{brandLabel}</small></span>
+            <span>{brand}{" "}<small>{brandLabel}</small></span>
           </a>
           <div className="auth-intro-copy">
             <p className="auth-eyebrow">{eyebrow}</p>

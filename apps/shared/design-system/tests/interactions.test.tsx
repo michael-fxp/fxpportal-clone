@@ -174,7 +174,7 @@ test("contents: every link has a target, and the active section picks the last o
   const root = path.resolve(import.meta.dirname, "../preview");
   const sources = ["main.tsx", "brochure-kit.tsx", "brochure-dashboard.tsx", "brochure-dashboard-lists.tsx"].map(file => fs.readFileSync(path.join(root, file), "utf8")).join("\n");
   const links = brochureToc.flatMap(group => group.links);
-  assert.equal(links.length, 27, "the 25 links from the previous bar are kept, plus Form sections and Review and approvals");
+  assert.equal(links.length, 28, "the 25 links from the previous bar are kept, plus Form sections, Review and approvals and Storybook");
   assert.equal(new Set(tocIds).size, tocIds.length, "no duplicate targets");
   for (const id of tocIds) assert.ok(sources.includes(`id="${id}"`), `target #${id} exists in the brochure`);
   // Active tracking: the last target whose top has reached the band; the first before any target; the last at the bottom.
@@ -192,7 +192,7 @@ test("contents render as a labelled navigation with a compact toggle", async () 
   assert.match(html, /aria-label="Brochure contents"/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /aria-controls="brochure-toc-body"/);
-  assert.equal([...html.matchAll(/data-toc-id="/g)].length, 27, "27 links are rendered");
+  assert.equal([...html.matchAll(/data-toc-id="/g)].length, 28, "28 links are rendered");
 });
 
 test("wizard: progress, heading badge, disabled future stops, Back hidden on step 1 and the submit label on the last step", async () => {
@@ -267,8 +267,8 @@ test("public layout: brand, main landmark, the theme switch at the top right, no
   const { PublicLayout } = await import("../src/components/public-layout");
   const { ThemeProvider } = await import("../src/components/theme");
   const html = renderToStaticMarkup(createElement(ThemeProvider, null, createElement(PublicLayout, null, createElement("p", null, "Content"))));
-  assert.match(html, /class="public-brand"[^>]*aria-label="FutXPerform Player Onboarding"/);
-  assert.match(html, /<span>FutXPerform<small>Player Onboarding<\/small><\/span>/, "brand in Title Case, small line in Capital Case");
+  // The name comes from the visible text (no aria-label), so it matches what sighted users read.
+  assert.match(html, /<span>FutXPerform <small>Player Onboarding<\/small><\/span>/, "brand in Title Case, small line in Capital Case, with a space so the name reads as two words");
   assert.doesNotMatch(html, /FUTXPERFORM|Player onboarding/);
   assert.match(html, /FutXPerform team/);
   assert.match(html, /<main class="public-main" id="main"><p>Content<\/p><\/main>/);

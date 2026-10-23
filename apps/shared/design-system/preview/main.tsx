@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { DataTableDemo } from "./data-table-demo";
 import { ShellDemo } from "./shell-demo";
 import { SearchDemo } from "./search-demo";
@@ -167,6 +168,18 @@ function CardsExample() {
   );
 }
 
+/** Storybook builds into preview/dist/storybook, so the static page links to it relatively. In `pnpm run preview` it is the Storybook dev server on port 6006. */
+function StorybookSection() {
+  const href = import.meta.env.DEV ? `${location.protocol}//${location.hostname}:6006/` : "storybook/index.html";
+  return (
+    <section className="ds-section" id="storybook" tabIndex={-1}>
+      <h2 className="section-title" id="storybook-title" tabIndex={-1}>Storybook</h2>
+      <p className="palette-caption">Every component on this page, and the dashboard set, as isolated stories. Each story has its controls, Light, Dark and System themes from the toolbar, an accessibility panel and interaction checks where a story has them.</p>
+      <p><a className="storybook-link" href={href}>Open Storybook</a></p>
+    </section>
+  );
+}
+
 function App() {
   const [channel, setChannel] = useState("");
   return (
@@ -174,6 +187,7 @@ function App() {
       <div className="brochure-layout">
         <BrochureToc />
       <main className="brochure-main">
+        <StorybookSection />
         <section className="ds-section" id="data-table" tabIndex={-1}><h2 className="section-title" id="data-table-title" tabIndex={-1}>Data table</h2><DataTableDemo /></section>
         <section className="ds-section" id="search" tabIndex={-1}><h2 className="section-title" id="search-title" tabIndex={-1}>Search</h2><SearchDemo /></section>
         <section className="ds-section" id="modal" tabIndex={-1}><h2 className="section-title" id="modal-title" tabIndex={-1}>Modal</h2><ModalDemo /></section>

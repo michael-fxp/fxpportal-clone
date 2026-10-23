@@ -18,9 +18,9 @@ export function PublicLayout({ brand = "FutXPerform", brandLabel = "Player Onboa
     <div className="public-screen">
       <div className="public-frame">
         <header className="public-header">
-          <a className="public-brand" href={brandHref} aria-label={`${brand} ${brandLabel}`}>
+          <a className="public-brand" href={brandHref}>
             <Logo width={48} alt="" />
-            <span>{brand}<small>{brandLabel}</small></span>
+            <span>{brand}{" "}<small>{brandLabel}</small></span>
           </a>
           {themeToggle && <ThemeToggle />}
         </header>

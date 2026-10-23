@@ -1,0 +1,7 @@
+/* Layout helpers for the Storybook stories only. Colours come from the design tokens (--canvas, --line, --muted, --ink). */
+.storybook-canvas { min-height: 100%; color: var(--ink); background: var(--canvas); }
+.story-stack { display: grid; gap: 16px; align-items: start; }
+.story-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.story-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-items: start; }
+.story-note { margin: 0; color: var(--muted); font-size: 14px; }
+.story-stack > *, .story-grid > * { min-width: 0; }

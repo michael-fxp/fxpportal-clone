@@ -1,0 +1,124 @@
+import { useState } from "react";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, within } from "storybook/test";
+import { ButtonGroup, Dropdown, RangeSlider, RadioGroup, SegmentedControl, SelectionDropdown, Switch, TagInput } from "@fxp/design-system";
+
+const positions = ["GK", "CB", "LB", "RB", "CDM", "CM", "CAM", "LW", "RW", "ST"];
+
+const meta = {
+  title: "Choices and filters",
+  tags: ["autodocs"],
+} satisfies Meta;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const SingleDropdown: Story = {
+  name: "Dropdown",
+  render: () => (
+    <div className="story-grid">
+      <Dropdown name="language" options={["English", "French", "Spanish"]} defaultValue="English" />
+      <Dropdown name="level" options={["Professional", "Amateur"]} placeholder="Choose your level" />
+      <Dropdown name="locked" options={["Staff review pending"]} defaultValue="Staff review pending" disabled />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getAllByRole("combobox")[1]);
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await expect(canvas.getAllByRole("combobox")[1]).toHaveTextContent("Professional");
+  },
+};
+
+function MultiDemo() {
+  const [value, setValue] = useState<string[]>(["CDM"]);
+  return (
+    <SelectionDropdown label="Secondary positions" options={positions} multiple maxSelections={3} value={value} onChange={next => setValue(next as string[])} help="Choose up to 3." />
+  );
+}
+export const SelectionMenus: Story = {
+  name: "SelectionDropdown (single and multiple)",
+  render: () => {
+    function Single() {
+      const [value, setValue] = useState("CM");
+      return <SelectionDropdown label="Primary position" options={positions} required value={value} onChange={next => setValue(next as string)} />;
+    }
+    return <div className="story-grid"><Single /><MultiDemo /></div>;
+  },
+};
+
+export const Buttons: Story = {
+  name: "ButtonGroup and RadioGroup",
+  render: () => {
+    function Demo() {
+      const [choice, setChoice] = useState("monthly");
+      return (
+        <div className="story-stack">
+          <ButtonGroup name="billing" label="Billing" options={[{ value: "monthly", label: "Monthly" }, { value: "yearly", label: "Yearly" }, { value: "custom", label: "Custom", disabled: true }]} value={choice} onChange={setChoice} />
+          <RadioGroup name="plan" options={[{ value: "basic", label: "Basic" }, { value: "pro", label: "Pro" }]} value={choice === "monthly" ? "basic" : "pro"} onChange={() => undefined} />
+        </div>
+      );
+    }
+    return <Demo />;
+  },
+};
+
+export const Switches: Story = {
+  name: "Switch",
+  render: () => {
+    function Demo() {
+      const [on, setOn] = useState(true);
+      return <Switch label="Email notifications" checked={on} onChange={setOn} />;
+    }
+    return <Demo />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const toggle = canvas.getByRole("switch", { name: "Email notifications" });
+    await expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    await expect(toggle).not.toBeChecked();
+  },
+};
+
+export const Segmented: Story = {
+  name: "SegmentedControl",
+  render: () => {
+    function Demo() {
+      const [value, setValue] = useState<"open" | "closed" | "">("open");
+      return <SegmentedControl label="Status" options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} value={value} onChange={setValue} />;
+    }
+    return <Demo />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("radio", { name: "Closed" }));
+    await expect(canvas.getByRole("radio", { name: "Closed" })).toBeChecked();
+  },
+};
+
+export const Range: Story = {
+  name: "RangeSlider",
+  render: () => {
+    function Demo() {
+      const [range, setRange] = useState<[number, number]>([20, 70]);
+      return <RangeSlider min={0} max={100} value={range} onChange={setRange} labels={["Minimum age", "Maximum age"]} />;
+    }
+    return <Demo />;
+  },
+};
+
+export const Tags: Story = {
+  name: "TagInput",
+  render: () => {
+    function Demo() {
+      const [tags, setTags] = useState<string[]>(["Winger"]);
+      return <TagInput label="Skills" values={tags} onChange={setTags} suggestions={["Pace", "Passing", "Heading", "Set pieces"]} placeholder="Add a skill…" />;
+    }
+    return <Demo />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole("combobox", { name: /Skills/ }), "Pace{Enter}");
+    await expect(canvas.getByText("Pace")).toBeInTheDocument();
+  },
+};

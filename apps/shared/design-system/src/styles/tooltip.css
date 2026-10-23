@@ -1,6 +1,6 @@
 /* Tooltip: dark or light pill with an optional shortcut. */
 .ds-tooltip-wrap{display:inline-flex}
 .ds-tooltip{position:fixed;z-index:80;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:500;line-height:1.3;white-space:nowrap;pointer-events:none;box-shadow:0 6px 18px rgba(16,24,40,.18)}
-.ds-tooltip--dark{background:#3b3b3e;color:#fff}.ds-tooltip--dark kbd{color:#a1a1a6}
-.ds-tooltip--light{background:#e2e2e5;color:#151518}.ds-tooltip--light kbd{color:#7b7b82}
+.ds-tooltip--dark{background:#3b3b3e;color:#fff}.ds-tooltip--dark kbd{color:#b8b8bd}
+.ds-tooltip--light{background:#e2e2e5;color:#151518}.ds-tooltip--light kbd{color:#5c5c63}
 .ds-tooltip kbd{display:inline-flex;align-items:center;font:inherit;font-size:13px}

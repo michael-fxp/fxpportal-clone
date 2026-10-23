@@ -1,0 +1,63 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Alert, Badge, EmptyState, ErrorState, LoadingState, Pagination, Progress, StatusBadge } from "@fxp/design-system";
+
+const meta = {
+  title: "Feedback",
+  tags: ["autodocs"],
+} satisfies Meta;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Alerts: Story = {
+  name: "Alert",
+  render: () => (
+    <div className="story-stack">
+      <Alert>Your details are saved as a draft.</Alert>
+      <Alert tone="success">Payment receipt received. Staff will review it shortly.</Alert>
+      <Alert tone="error">We could not upload the file. Try a smaller image.</Alert>
+    </div>
+  ),
+};
+
+export const Badges: Story = {
+  name: "Badge and status",
+  render: () => (
+    <div className="story-stack">
+      <div className="story-row"><Badge>Active</Badge><Badge muted>Archived</Badge></div>
+      <div className="story-row">
+        <StatusBadge tone="neutral">Draft</StatusBadge>
+        <StatusBadge tone="info">In review</StatusBadge>
+        <StatusBadge tone="success" icon="check-circle">Approved</StatusBadge>
+        <StatusBadge tone="warning">Awaiting payment</StatusBadge>
+        <StatusBadge tone="danger" icon="x-circle">Rejected</StatusBadge>
+      </div>
+    </div>
+  ),
+};
+
+export const States: Story = {
+  name: "Empty, loading and error",
+  render: () => (
+    <div className="story-stack">
+      <EmptyState>No players match these filters.</EmptyState>
+      <LoadingState />
+      <ErrorState>Players could not be loaded. Try again.</ErrorState>
+    </div>
+  ),
+};
+
+export const ProgressBars: Story = {
+  name: "Progress",
+  render: () => (
+    <div className="story-stack">
+      <Progress value={25} label="Profile 25% complete" />
+      <Progress value={75} label="Documents 75% complete" />
+      <Progress value={100} label="Onboarding complete" />
+    </div>
+  ),
+};
+
+export const PaginationStory: Story = {
+  name: "Pagination",
+  render: () => <Pagination page={3} pages={12} onPageChange={() => undefined} />,
+};
