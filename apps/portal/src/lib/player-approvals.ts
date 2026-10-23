@@ -53,8 +53,8 @@ export function playerApproverStatus(approvers: readonly PlayerApprover[]): { to
   return { tone: "success", message: `Player ${ready.length === 1 ? "Approver" : "Approvers"}: ${names(ready)}. Can approve, reject or request changes.${waitingMessage ? ` ${waitingMessage}` : ""}` };
 }
 
-/** Admins and staff with the Player Management hub can open the queue and the details. */
-export const canView = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && (user.role === "admin" || user.hubs.includes("player_management"));
+/** Only active admins can open the queue and the details (Player Management is no longer a hub). */
+export const canView = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && user.role === "admin";
 /** Only an active admin with the Player Approver flag records decisions. Approvers are always admins (the flag is cleared when an account stops being one). */
 export const canDecide = (user: ApprovalViewer) => canView(user) && user.role === "admin" && user.isPlayerApprover;
 /** Receipts are payment proofs: admins only. Every approver is an admin, so this covers them too. */

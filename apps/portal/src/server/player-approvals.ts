@@ -11,7 +11,7 @@ import { requireSameOrigin } from "./security";
 
 /**
  * Player Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
- * same origin (POST) or not cross-site (GET), a session (401), the Player Management hub or admin (403), and for decisions and receipts the
+ * same origin (POST) or not cross-site (GET), a session (401), an admin (403), and for decisions and receipts the
  * approver rules (403). Bodies are validated with zod. Errors are generic; logs carry an event name and a status, never answers, emails or file names.
  * Approval is the only path that writes to GHL: the contact is looked up by player email, then guardian email, and updated (or created when neither
  * matches), tagged, given its custom fields and a note, and only then is the decision recorded in D1, in one batch that is conditional on the version

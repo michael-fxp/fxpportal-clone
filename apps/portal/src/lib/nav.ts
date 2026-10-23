@@ -8,16 +8,16 @@ const soon = { disabled: true, hint: "Soon" } as const;
 
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
- * The hub mapping is provisional until the Players, Assets, Requests and Partners pages exist.
+ * Players, Player Approvals and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
  */
 const GROUPS: GroupSpec[] = [
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
-    { label: "Players", icon: "players", href: "/players", hub: "player_management" },
-    { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", hub: "player_management", count: "pendingApprovals" },
+    { label: "Players", icon: "players", href: "/players", adminOnly: true },
+    { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", adminOnly: true, count: "pendingApprovals" },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", hub: "closers", ...soon },
-    { label: "Partners", icon: "partners", hub: "affiliates", ...soon },
+    { label: "Partners", icon: "partners", adminOnly: true, ...soon },
     { label: "Messages", icon: "messages", ...soon },
   ] },
   { title: "Administration", adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }] },

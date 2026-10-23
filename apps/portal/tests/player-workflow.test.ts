@@ -55,12 +55,12 @@ test("planWorkflow applies the plan's preconditions and stays retry-safe", () =>
   assert.match(String(planWorkflow("renew", ["shortlist_completed"], "").error), /not completed/);
 });
 
-test("401 without a session, 403 without the Player Management hub", async () => {
+test("401 without a session, 403 for anyone but an active admin", async () => {
   assert.equal(workflowDenied(null)?.status, 401);
-  assert.equal(workflowDenied({ status: "disabled", hubs: ["player_management"] })?.status, 401);
-  assert.equal(workflowDenied({ status: "active", hubs: ["assets"] })?.status, 403);
-  assert.equal(workflowDenied({ status: "active", mustChangePassword: true, hubs: ["player_management"] })?.status, 403);
-  assert.equal(workflowDenied({ status: "active", hubs: ["player_management"] }), null);
+  assert.equal(workflowDenied({ status: "disabled", role: "admin" })?.status, 401);
+  assert.equal(workflowDenied({ status: "active", role: "staff" })?.status, 403);
+  assert.equal(workflowDenied({ status: "active", role: "admin", mustChangePassword: true })?.status, 403);
+  assert.equal(workflowDenied({ status: "active", role: "admin" }), null);
 });
 
 test("each action writes the planned GHL calls, then D1; pause reason is kept and closed on unpause", async () => {

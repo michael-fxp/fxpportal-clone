@@ -36,11 +36,11 @@ test("approver messages distinguish unassigned, ready, and account setup pending
 test("only an active admin with the flag and no pending password change can decide; receipts are admin-only", () => {
   assert.equal(canDecide(viewer()), true, "flagged active admin");
   assert.equal(canDecide(viewer({ isPlayerApprover: false })), false, "unflagged admin");
-  assert.equal(canDecide(viewer({ role: "staff", hubs: ["player_management"] })), false, "flagged but demoted to staff");
+  assert.equal(canDecide(viewer({ role: "staff", hubs: ["recruitment"] })), false, "flagged but demoted to staff");
   assert.equal(canDecide(viewer({ status: "disabled" })), false, "disabled");
   assert.equal(canDecide(viewer({ mustChangePassword: true })), false, "pending password change");
   assert.equal(canViewReceipt(viewer()), true);
-  assert.equal(canViewReceipt(viewer({ role: "staff", hubs: ["player_management"], isPlayerApprover: false })), false);
+  assert.equal(canViewReceipt(viewer({ role: "staff", hubs: ["recruitment"], isPlayerApprover: false })), false);
 });
 
 test("only an active admin can be designated", () => {
@@ -158,7 +158,7 @@ test("setting the flag: signed out is 401; staff, a cross-origin request and an 
   const { proxy, database } = await openPortalDb();
   try {
     await account(database, { id: "boss" });
-    await account(database, { id: "staffer", role: "staff", hubs: ["player_management"] });
+    await account(database, { id: "staffer", role: "staff", hubs: ["recruitment"] });
     await account(database, { id: "pending", mustChange: true });
     await account(database, { id: "newadmin" });
     const boss = await sessionCookie(database, "boss"), staff = await sessionCookie(database, "staffer"), pending = await sessionCookie(database, "pending");
@@ -197,7 +197,7 @@ test("ineligible targets: staff, invited and disabled accounts cannot be designa
   const { proxy, database } = await openPortalDb();
   try {
     await account(database, { id: "boss" });
-    await account(database, { id: "staff-target", role: "staff", hubs: ["player_management"] });
+    await account(database, { id: "staff-target", role: "staff", hubs: ["recruitment"] });
     await account(database, { id: "invited-admin", status: "invited" });
     await account(database, { id: "disabled-admin", status: "disabled" });
     const boss = await sessionCookie(database, "boss");
@@ -265,9 +265,9 @@ test("the user PATCH cannot set the flag, and it refuses a signed-out, staff or 
   const { proxy, database } = await openPortalDb();
   try {
     await account(database, { id: "boss" });
-    await account(database, { id: "staffer", role: "staff", hubs: ["player_management"] });
+    await account(database, { id: "staffer", role: "staff", hubs: ["recruitment"] });
     await account(database, { id: "pending", mustChange: true });
-    await account(database, { id: "staff-target", role: "staff", hubs: ["player_management"] });
+    await account(database, { id: "staff-target", role: "staff", hubs: ["recruitment"] });
     const boss = await sessionCookie(database, "boss"), staff = await sessionCookie(database, "staffer"), pending = await sessionCookie(database, "pending");
     assert.equal((await userPatch(database, "staff-target", { name: "x", isPlayerApprover: true }, boss)).status, 200);
     assert.equal(await flagOf(database, "staff-target"), 0, "the flag field is ignored by PATCH");
@@ -283,7 +283,7 @@ test("approval decisions read the stored flag on every request: removing it refu
     await account(database, { id: "boss" });
     await account(database, { id: "approver", flag: true });
     await account(database, { id: "plain" });
-    await account(database, { id: "staffer", role: "staff", hubs: ["player_management"] });
+    await account(database, { id: "staffer", role: "staff", hubs: ["recruitment"] });
     const boss = await sessionCookie(database, "boss"), approver = await sessionCookie(database, "approver"), plain = await sessionCookie(database, "plain"), staff = await sessionCookie(database, "staffer");
     const auth = createAccountAuth(database, { APP_URL: ORIGIN });
     const deps: ApprovalDeps = {
@@ -316,7 +316,7 @@ test("approval decisions read the stored flag on every request: removing it refu
 
     // Demoted without clearing (a direct database change): the role check still refuses.
     await database.prepare("UPDATE account SET role='staff' WHERE id='approver'").run();
-    await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('approver','player_management')").run();
+    await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('approver','closers')").run();
     assert.equal((await reject("s4", approver)).status, 403, "flagged but demoted");
     await database.prepare("UPDATE account SET role='admin' WHERE id='approver'").run();
     await database.prepare("DELETE FROM user_hub_access WHERE user_id='approver'").run();

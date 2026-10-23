@@ -11,7 +11,7 @@ export default async function Dashboard() {
   const current = await session(), user = current!.user;
   // Players card is live from GHL for people who can open Players; if that fails, it stays on "Coming soon".
   let counts: PlayerCounts | null = null;
-  if (user.hubs.includes("player_management")) {
+  if (user.role === "admin") {
     try { counts = await playerCounts(await ghlConfig()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
   }
   const zone = (await envValue("BUSINESS_TIME_ZONE")) || "Asia/Manila", now = new Date();

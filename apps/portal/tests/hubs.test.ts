@@ -8,8 +8,8 @@ test("admins always have every hub and ignore a requested list", () => {
 });
 test("staff default to every hub, keep standard order and drop duplicates", () => {
   assert.deepEqual(validateHubs("staff"), [...HUB_KEYS]);
-  assert.deepEqual(validateHubs("staff", ["affiliates", "closers", "closers"]), ["closers", "affiliates"]);
-  assert.deepEqual(effectiveHubs("staff", ["affiliates", "closers"]), ["closers", "affiliates"]);
+  assert.deepEqual(validateHubs("staff", ["recruitment", "closers", "closers"]), ["closers", "recruitment"]);
+  assert.deepEqual(effectiveHubs("staff", ["recruitment", "closers"]), ["closers", "recruitment"]);
 });
 test("staff must pick known hubs and at least one", () => {
   assert.throws(() => validateHubs("staff", []), /at least one hub/);

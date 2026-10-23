@@ -35,7 +35,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal((await database.prepare("SELECT role FROM account WHERE id='old-coach'").first<{ role: string }>())?.role, "staff");
     assert.equal((await database.prepare("SELECT role FROM account WHERE id='legacy'").first<{ role: string }>())?.role, "admin");
     for (const table of ["session", "invitations", "auth_tokens", "audit_events"]) assert.equal(await count(table), 1, `${table} row survives the rebuild`);
-    assert.deepEqual((await database.prepare("SELECT hub FROM user_hub_access WHERE user_id='old-coach' ORDER BY hub").all<{ hub: string }>()).results.map(r => r.hub), [...HUB_KEYS].sort());
+    assert.deepEqual((await database.prepare("SELECT hub FROM user_hub_access WHERE user_id='old-coach' ORDER BY hub").all<{ hub: string }>()).results.map(r => r.hub), ["administration", "affiliates", "closers", "creatives", "highlight_editors", "player_management", "recruitment"], "migration 0003 granted every hub that existed then");
     assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id='legacy'").first<{ n: number }>())?.n, 0);
     await assert.rejects(database.prepare("INSERT INTO account(id,name,email,role) VALUES ('bad','Bad','bad@example.test','coach')").run());
     const legacy = await database.prepare("SELECT id,password_reset_required,password_hash FROM account WHERE id='legacy'").first();
@@ -94,8 +94,8 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal((await post("reset-password", { token: inviteToken, newPassword: password })).status, 200);
     const staffLogin = await post("sign-in/email", { email: "staff@example.test", password });
     assert.equal(staffLogin.status, 200);
-    await database.batch(["closers", "affiliates"].map(hub => database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('invite',?)").bind(hub)));
-    assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: staffLogin.headers.get("set-cookie")!.split(";")[0] }) }))?.user.hubs, ["closers", "affiliates"]);
+    await database.batch(["closers", "recruitment"].map(hub => database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('invite',?)").bind(hub)));
+    assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: staffLogin.headers.get("set-cookie")!.split(";")[0] }) }))?.user.hubs, ["closers", "recruitment"]);
     // Invited accounts start on the default password and must change it. No mail adapter is needed.
     const adminCookie = (await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).headers.get("set-cookie")!.split(";")[0];
     const created = await noEmail.api.createUser({ headers: new Headers({ cookie: adminCookie }), body: { email: "NewHire@Example.test", name: "New Hire", role: "staff" } });

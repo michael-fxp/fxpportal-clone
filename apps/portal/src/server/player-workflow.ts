@@ -3,12 +3,12 @@ import type { WorkflowAction } from "@/lib/players";
 import { clearPlayerCaches, getPlayerState, setProgramStatus, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 
-type Viewer = { status: string; mustChangePassword?: boolean | number | null; hubs: readonly string[] };
+type Viewer = { status: string; role: string; mustChangePassword?: boolean | number | null };
 
-/** 401 without an active session, 403 without the Player Management hub (admins have every hub). Null when allowed. */
+/** 401 without an active session, 403 for anyone but an admin (Players is admin-only). Null when allowed. */
 export function workflowDenied(user: Viewer | null | undefined): Response | null {
   if (!user || user.status !== "active") return Response.json({ error: "Sign in required." }, { status: 401 });
-  if (user.mustChangePassword || !user.hubs.includes("player_management")) return Response.json({ error: "Not allowed." }, { status: 403 });
+  if (user.mustChangePassword || user.role !== "admin") return Response.json({ error: "Not allowed." }, { status: 403 });
   return null;
 }
 

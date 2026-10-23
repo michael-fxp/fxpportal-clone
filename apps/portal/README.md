@@ -23,7 +23,7 @@ Everything except one secret lives in `apps/portal/.env`, committed with every v
 
 ## Players (GoHighLevel)
 
-`/players` lists players from GHL (`POST /contacts/search`, server-side filters and paging; see `src/server/ghl.ts`, `src/lib/players.ts`). Needs `GHL_PRIVATE_TOKEN` and `GHL_LOCATION_ID` (in the encrypted `.env`); optional `REQUIRED_CONTACT_TYPE` (default Customer). The token stays on the server. Access: admins and staff with the Player Management hub.
+`/players` lists players from GHL (`POST /contacts/search`, server-side filters and paging; see `src/server/ghl.ts`, `src/lib/players.ts`). Needs `GHL_PRIVATE_TOKEN` and `GHL_LOCATION_ID` (in the encrypted `.env`); optional `REQUIRED_CONTACT_TYPE` (default Customer). The token stays on the server. Access: admins only.
 
 ### Player actions (complete, pause, unpause, renew)
 
@@ -53,7 +53,7 @@ The form is the first step of the old onboarding wizard (plus the payment receip
 
 ## Player Approvals (`/player-approvals`)
 
-Staff review of onboarding submissions (entered by an admin at Players → Onboarding Player) before a player is admitted to Player Portal Management. Admins and staff with the Player Management hub can open the queue and each submission. **Only a Player Approver can decide.** A Player Approver is an active admin with the Player Approver flag, designated in **User Details** (Manage Users → the user → Player Approver switch). Sidebar: "Player Approvals", with a count of pending submissions for people who can open it.
+Staff review of onboarding submissions (entered by an admin at Players → Onboarding Player) before a player is admitted to Player Portal Management. Only admins can open the queue and each submission (Player Management and Affiliates are no longer hubs; Players, Player Approvals and Partners are admin-only). **Only a Player Approver can decide.** A Player Approver is an active admin with the Player Approver flag, designated in **User Details** (Manage Users → the user → Player Approver switch). Sidebar: "Player Approvals", with a count of pending submissions for people who can open it.
 
 - **Designating an approver:** the switch is shown only for admins. It stores `account.is_player_approver` (migration `0010_player_approver.sql`, default off). `PUT /api/users/[id]/player-approver` with `{ enabled }` is same-origin, needs an active admin who has finished their password change (401 without a session, 403 otherwise), and refuses targets that are not an active admin (409 with the reason). Each change is audited (`user.player_approver_changed`, with the actor, the target, and the old and new values). Saving the value already stored is a no-op.
 - **Checked on every decision:** the decision handler reads the flag from D1 on each request, through the session lookup, and requires an active account, the admin role, no pending password change and the flag. A change applies to the next request; there is no cached permission. Receipts are open to admins only (every approver is an admin).

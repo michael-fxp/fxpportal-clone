@@ -20,12 +20,12 @@ const query = z.object({
   status: z.enum(["EU", "Non-EU"]).optional(),
 });
 
-/** Admins, or staff with the Player Management hub. */
+/** Admins only (Player Management is no longer a hub). */
 export async function GET(request: Request) {
   try {
     const current = await (await getAuth()).api.getSession({ headers: request.headers });
     if (!current?.user || current.user.status !== "active") return Response.json({ error: "Sign in required." }, { status: 401 });
-    if (!current.user.hubs.includes("player_management")) return Response.json({ error: "Not allowed." }, { status: 403 });
+    if (current.user.role !== "admin") return Response.json({ error: "Not allowed." }, { status: 403 });
     const search = new URL(request.url).searchParams, raw: Record<string, unknown> = {};
     for (const key of ["tab", "page", "pageSize", "q", "ageMin", "ageMax", "tm", "club", "status"]) if (search.get(key)) raw[key] = search.get(key);
     for (const key of ["countries", "partners", "preferred", "positions"]) if (search.getAll(key).length) raw[key] = search.getAll(key);

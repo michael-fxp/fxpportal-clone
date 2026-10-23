@@ -9,7 +9,7 @@ import { requireSameOrigin } from "@/server/security";
 const body = z.object({ action: z.enum(WORKFLOW_ACTIONS), reason: z.string().max(5000).optional() }).strict();
 const contactId = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
 
-/** Complete, pause, unpause or renew a player. Admins, or staff with the Player Management hub. */
+/** Complete, pause, unpause or renew a player. Admins only. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     requireSameOrigin(request);

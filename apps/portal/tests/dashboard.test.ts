@@ -62,12 +62,12 @@ test("navbar page search lists matches, keeps placeholders disabled and respects
   assert.deepEqual(searchPages(buildNav({ role: "staff", hubs: [] }), "users"), [], "staff never see Users");
 });
 
-test("Player Approvals: shown to admins and Player Management staff, with the pending count as its badge when it is above zero", () => {
+test("Player Approvals: shown to admins only, with the pending count as its badge when it is above zero", () => {
   const item = (groups: ReturnType<typeof buildNav>) => groups.flatMap(group => group.items).find(entry => entry.href === "/player-approvals");
-  assert.equal(item(buildNav({ role: "staff", hubs: ["player_management"] }, { pendingApprovals: 3 }))?.badge, 3);
-  assert.equal(item(buildNav({ role: "staff", hubs: ["player_management"] }, { pendingApprovals: 0 }))?.badge, undefined, "zero is not shown");
-  assert.equal(item(buildNav({ role: "staff", hubs: ["player_management"] }, { pendingApprovals: null }))?.badge, undefined, "an unreadable count is left out");
-  assert.equal(item(buildNav({ role: "staff", hubs: ["closers"] }, { pendingApprovals: 3 })), undefined, "no hub, no entry");
+  assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 3 }))?.badge, 3);
+  assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 0 }))?.badge, undefined, "zero is not shown");
+  assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: null }))?.badge, undefined, "an unreadable count is left out");
+  assert.equal(item(buildNav({ role: "staff", hubs: ["closers"] }, { pendingApprovals: 3 })), undefined, "staff never see it");
   assert.equal(item(buildNav({ role: "admin", hubs: [] }))?.href, "/player-approvals", "admins always see it");
   assert.deepEqual(breadcrumbsFor("/player-approvals").map(crumb => crumb.label), ["Dashboard", "Player Approvals"]);
   assert.deepEqual(breadcrumbsFor("/player-approvals/abc123").map(crumb => crumb.label), ["Dashboard", "Player Approvals", "Review"]);
