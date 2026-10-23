@@ -8,6 +8,8 @@ Status: phase 1 (read-only) implemented and checked against live GHL data and in
 
 **Advanced filters (added):** modal with Passport country, Partners, Preferred countries, Positions (tags), Age (range), Transfermarkt (switch), Club (Signed / Free agent), Passport status (EU / Non-EU); Window is shown disabled (no data yet). Most cannot run in GHL (age from date of birth, derived EU status, free-text clubs), so with any filter on, the tab's players are loaded (≤1000), filtered on the server and paged in memory. Suggestions come from `GET /api/players/facets` (cached 10 min). Data notes: GHL sends date of birth as epoch milliseconds (~78% filled); "Current Club" is free text, so blank/N-A/none/free agent count as free agent; Partner Access is empty for every player today.
 
+**Video Highlights tab (GHL):** the Video Highlights tab in GHL is driven by the `vh_review` and `vh_revision_review` values (noted 23 Oct 2026). Any Video Highlights tab or review queue in the portal should read the same two, not a rule of its own. Not yet checked whether they are tags or custom fields, or what each state means; confirm in GHL before building.
+
 **Env:** `GHL_LOCATION_ID` was copied (not printed) from the legacy admin's gitignored `.dev.vars` into `apps/portal/.env.local`, with `REQUIRED_CONTACT_TYPE` and `GHL_PAGE_LIMIT`. Deployed: set `GHL_PRIVATE_TOKEN` + `GHL_LOCATION_ID` as Worker secrets.
 
 Goal: `/players` in `apps/portal` = "Player Portal Management" table from mock. Data from GHL via `GHL_PRIVATE_TOKEN`, paginated. Table = `RecordDataTable` from `@fxp/design-system`, columns = mock. Legacy ref: `apps/legacy-admin/backend/portal-worker.js` (`searchContactsPage`, `listPlayerContacts`, `FIELD_DEFS`, `ghlHeaders`), `team/players.html`, `js/team-players.js`.
