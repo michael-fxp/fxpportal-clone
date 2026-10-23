@@ -1,22 +1,21 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Checkbox, ConfirmationPanel, DraftStatus, Dropdown, FormActions, FormField, FormSection, Input, PaymentChannelField, PhoneField, UploadDropzone } from "@fxp/design-system";
+import { Button, Checkbox, ConfirmationPanel, DraftStatus, Dropdown, FormActions, FormField, FormSection, Input, PaymentChannelField, PhoneField, UploadDropzone } from "@fxp/design-system";
 import { DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, PAYMENT_CHANNELS, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, RESPONDENT_ROLES, checkReceipt, checkReceiptMeta, emptyAnswers, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
-import { TurnstileWidget } from "./turnstile-widget";
 
-/** The public player onboarding form: payment method, payment receipt, contact details and consent, validated on submit and sent as one multipart request. */
-export function OnboardingForm({ siteKey }: { siteKey?: string }) {
+/** The admin onboarding form (Players → Onboarding Player): payment method, contact details, payment receipt and consent, validated on submit and sent as one multipart request. */
+export function OnboardingForm() {
   const [answers, setAnswers] = useState<OnboardingAnswers>(emptyAnswers);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState(""), [draftStatus, setDraftStatus] = useState("");
   const [busy, setBusy] = useState(false), [reference, setReference] = useState("");
-  const [token, setToken] = useState(""), [tokenFailed, setTokenFailed] = useState(false), [resetKey, setResetKey] = useState(0);
-  const [honeypot, setHoneypot] = useState("");
   // The receipt is a File, so it is never part of the draft: after a refresh it has to be chosen again.
   const [receipt, setReceipt] = useState<File | undefined>();
   const [restored, setRestored] = useState(false), [focusTick, setFocusTick] = useState(0);
+  // Who the last submission was for, shown in the confirmation after the form has been cleared.
+  const [submittedFor, setSubmittedFor] = useState({ name: "", email: "" });
   const root = useRef<HTMLDivElement>(null);
 
   // Restore a saved draft once, after the first render so server and browser markup match.
@@ -106,31 +105,28 @@ export function OnboardingForm({ siteKey }: { siteKey?: string }) {
 
   async function send() {
     setBusy(true); setFormError("");
-    let sent = false;
     try {
-      if (siteKey && !token) { setFormError(tokenFailed ? "The security check could not load. Reload the page and try again." : "Complete the security check to submit."); return; }
       let response: Response;
-      sent = true;
       // multipart/form-data: the browser sets the content type and boundary itself.
       const body = new FormData();
-      body.set("answers", JSON.stringify(answers)); body.set("website", honeypot);
-      if (token) body.set("turnstileToken", token);
+      body.set("answers", JSON.stringify(answers));
       if (receipt) body.set("receipt", receipt, receipt.name);
       try { response = await fetch("/api/onboarding", { method: "POST", body }); }
       catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
       const data = await response.json().catch(() => ({})) as { ok?: boolean; reference?: string; error?: string; fields?: FieldErrors };
       if (response.ok && data.ok) {
         try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
-        setReference(data.reference ?? ""); setReceipt(undefined); setAnswers(current => ({ ...emptyAnswers(), firstName: current.firstName, playerEmail: current.playerEmail }));
+        setReference(data.reference ?? ""); setReceipt(undefined); setSubmittedFor({ name: answers.firstName, email: answers.playerEmail }); setAnswers(emptyAnswers());
         return;
       }
+      if (response.status === 401) { setFormError("Your session has ended. Sign in again, then submit."); return; }
+      if (response.status === 403) { setFormError("Only admins can onboard players."); return; }
       if ((response.status === 400 || response.status === 413 || response.status === 415) && data.fields && Object.keys(data.fields).length) { setErrors(data.fields); setFocusTick(tick => tick + 1); }
-      setFormError(response.status === 429 ? "Too many attempts from this connection. Please try again in an hour."
+      setFormError(response.status === 429 ? "Too many submissions this hour. Try again later."
         : response.status === 413 && !data.fields ? "The files are too large. Choose a receipt up to 10 MB."
         : data.error || "The application could not be sent. Try again.");
     } finally {
       setBusy(false);
-      if (siteKey && sent) setResetKey(key => key + 1);
     }
   }
 
@@ -148,10 +144,11 @@ export function OnboardingForm({ siteKey }: { siteKey?: string }) {
 
   if (reference) {
     return (
-      <div ref={root}><h1 className="sr-only">Player Onboarding</h1><ConfirmationPanel title="Details received" reference={reference} referenceLabel="Your reference"
-        description={`Thank you${answers.firstName ? ", " + answers.firstName : ""}. Your details are pending review. Keep this reference if you need to contact the team.`}>
+      <div ref={root}><h2 className="sr-only">Player Onboarding</h2><ConfirmationPanel title="Sent for review" reference={reference} referenceLabel="Reference"
+        description={`${submittedFor.name ? submittedFor.name + "'s" : "The player's"} details are pending review in Player Approvals. The player is not added to Player Management until the approver approves them.`}>
         <h3 className="mini-heading">What happens next</h3>
-        <p>The team reviews your details, then contacts you{answers.playerEmail ? <> at <strong>{answers.playerEmail}</strong></> : ""}.</p>
+        <p>The approver reviews the submission{submittedFor.email ? <> for <strong>{submittedFor.email}</strong></> : ""} in Player Approvals. You can enter another player now.</p>
+        <Button type="button" onClick={() => { setReference(""); setSubmittedFor({ name: "", email: "" }); }}>Onboard another player</Button>
       </ConfirmationPanel></div>
     );
   }
@@ -159,36 +156,31 @@ export function OnboardingForm({ siteKey }: { siteKey?: string }) {
   const guardian = answers.respondentRole === "guardian";
   return (
     <div ref={root}>
-      <h1 className="sr-only">Player Onboarding</h1>
       <form className="form-card" noValidate onSubmit={submit} aria-label="Player Onboarding">
         <FormSection id="contact" {...FORM_SECTION}>
           <div className="wizard-grid">
             <PaymentChannelField id="payment-channel" name="paymentChannel" channels={PAYMENT_CHANNELS} label="Payment method" placeholder="Select a payment method" required
               unselectedHint="Choose a payment method first" value={answers.paymentChannel} error={err("paymentChannel")} onChange={value => update({ paymentChannel: value })} />
-            <div className="wizard-field wide">
-              <UploadDropzone id="receipt" label="Payment receipt *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
-                prompt="Drag your receipt here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={receipt ? [receipt] : []} onChange={chooseReceipt} error={err("receipt")} />
-              <p className="field-help">{RECEIPT_HELP}</p>
-            </div>
-            {text("firstName", "First name", { placeholder: "Your first name", maxLength: 120, autoComplete: "given-name" })}
-            {text("lastName", "Last name", { placeholder: "Your last name", maxLength: 120, autoComplete: "family-name" })}
+            {text("firstName", "First name", { placeholder: "Player's first name", maxLength: 120, autoComplete: "given-name" })}
+            {text("lastName", "Last name", { placeholder: "Player's last name", maxLength: 120, autoComplete: "family-name" })}
             {choice("program", "Program", PROGRAMS, "Select a program")}
-            {choice("respondentRole", "Are you the player or the guardian?", RESPONDENT_ROLES, "Choose Player or Guardian")}
+            {choice("respondentRole", "Who is the contact: the player or the guardian?", RESPONDENT_ROLES, "Choose Player or Guardian")}
             {text("playerEmail", "Player's email address", { type: "email", placeholder: "player@example.com", maxLength: 254, autoComplete: "email", wide: !guardian })}
             {guardian && text("guardianEmail", "Guardian's email address", { type: "email", placeholder: "guardian@example.com", maxLength: 254 })}
           </div>
           <PhoneField id="whatsapp" name="whatsapp" label="WhatsApp number" required country={answers.phoneCountry} value={answers.whatsappNational} error={err("whatsappNational")}
             onChange={({ country, national }) => update({ phoneCountry: country, whatsappNational: national })} />
+          <div className="wizard-field wide">
+            <UploadDropzone id="receipt" label="Payment receipt *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
+              prompt="Drag your receipt here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={receipt ? [receipt] : []} onChange={chooseReceipt} error={err("receipt")} />
+            <p className="field-help">{RECEIPT_HELP}</p>
+          </div>
           <div>
-            <Checkbox name="consent" label="I agree to the privacy statement."
-              description="FutXPerform uses these details only to review your application and contact you, and shares them only with the FutXPerform team. If the player is under 18, a parent or guardian should complete this form."
+            <Checkbox name="consent" label="The player (or guardian) has agreed to the privacy statement."
+              description="FutXPerform uses these details only to review the application and contact the player, and shares them only with the FutXPerform team. If the player is under 18, the guardian must be the one who agrees."
               checked={answers.consent} aria-invalid={err("consent") ? true : undefined} onChange={event => update({ consent: event.target.checked })} />
             {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
           </div>
-          <div className="hp-field" aria-hidden="true">
-            <label>Website<input name="website" tabIndex={-1} autoComplete="off" value={honeypot} onChange={event => setHoneypot(event.target.value)} /></label>
-          </div>
-          {siteKey && <TurnstileWidget siteKey={siteKey} resetKey={resetKey} onToken={value => { setToken(value); if (value) setTokenFailed(false); }} onError={() => setTokenFailed(true)} />}
           {formError && <p className="notice" role="alert">{formError}</p>}
           <FormActions submitLabel={busy ? "Sending…" : "Submit"} busy={busy || !restored} />
           <DraftStatus>{draftStatus}</DraftStatus>

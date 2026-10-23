@@ -1,0 +1,107 @@
+import { z } from "zod";
+import type { createAccountAuth } from "./account-auth";
+import { FINAL_APPROVER_MESSAGE, approverIneligibility } from "@/lib/player-approvals";
+import { ROLES, validateHubs } from "@/lib/hubs";
+import { audit, auditEvents, hubStatements, otherActiveApprovers, userById } from "./users";
+import { requireSameOrigin } from "./security";
+
+/**
+ * Account changes by an admin: the user PATCH and the Player Approver switch. Each handler takes its database and auth so tests can run it
+ * against a local D1. The acting admin must be active and have finished their password change (401 without a session, 403 otherwise).
+ * The Player Approver flag is only ever changed here, never by the user PATCH: a flag sent to PATCH is ignored.
+ */
+export type UserAdminDeps = { database: D1Database; auth: ReturnType<typeof createAccountAuth> };
+
+const patch = z.object({
+  name: z.string().min(1).max(120).optional(),
+  email: z.string().email().optional(),
+  role: z.enum(ROLES).optional(),
+  status: z.enum(["invited", "active", "disabled"]).optional(),
+  hubs: z.array(z.string()).optional(),
+});
+const approverBody = z.strictObject({ enabled: z.boolean() });
+const STALE = "This account changed since you opened it. Reload and try again.";
+
+async function actingAdmin(deps: UserAdminDeps, request: Request) {
+  const current = await deps.auth.api.getSession({ headers: request.headers });
+  if (!current) throw Response.json({ error: "Sign in required." }, { status: 401 });
+  if (current.user.role !== "admin" || current.user.status !== "active" || current.user.mustChangePassword) throw Response.json({ error: "Not allowed." }, { status: 403 });
+  return current.user;
+}
+
+/** Edits name, email, role, status and hubs. Changing the role or disabling the account signs the user out. */
+export async function patchUser(deps: UserAdminDeps, request: Request, id: string): Promise<Response> {
+  try {
+    requireSameOrigin(request);
+    const actor = await actingAdmin(deps, request), input = patch.parse(await request.json()), target = await userById(id, deps.database);
+    if (!target) return new Response("Not found", { status: 404 });
+    const role = input.role ?? target.role;
+    const status = input.status ?? target.status;
+    if (target.role === "admin" && target.status === "active" && ((input.role && input.role !== "admin") || input.status === "disabled")) {
+      const count = await deps.database.prepare("SELECT count(*) n FROM account WHERE role='admin' AND status='active'").first<{ n: number }>();
+      if ((count?.n ?? 0) <= 1) return Response.json({ error: "The final active admin cannot be changed or disabled." }, { status: 409 });
+    }
+    // Leaving the approver state (demoted, or no longer an active admin) clears the flag. The last active approver cannot leave without a replacement.
+    const losesApprover = target.isPlayerApprover && (role !== "admin" || status !== "active");
+    if (losesApprover && await otherActiveApprovers(id, deps.database) === 0) return Response.json({ error: FINAL_APPROVER_MESSAGE }, { status: 409 });
+    if (input.email && input.email.toLowerCase() !== target.email.toLowerCase()) {
+      if (await deps.database.prepare("SELECT id FROM account WHERE email=? AND id<>?").bind(input.email.toLowerCase(), id).first()) return Response.json({ error: "A user with this login email already exists." }, { status: 409 });
+    }
+    // Staff keep their current hubs unless a new list is sent; a demoted admin starts with every hub.
+    const hubs = role === "staff" ? validateHubs("staff", input.hubs ?? (target.role === "staff" && target.hubs.length ? target.hubs : undefined)) : target.hubs;
+    const hubsChanged = role === "staff" && (target.role !== "staff" || hubs.join() !== target.hubs.join());
+    const roleChanged = !!input.role && input.role !== target.role;
+    const fields = Object.entries({ name: input.name, email: input.email?.toLowerCase(), role: input.role, status: input.status }).filter(([, v]) => v !== undefined);
+    const database = deps.database;
+    await database.batch([
+      ...(fields.length ? [database.prepare(`UPDATE account SET ${fields.map(([k]) => `${k}=?`).join(",")},updatedAt=CURRENT_TIMESTAMP WHERE id=?`).bind(...fields.map(([, v]) => v), id)] : []),
+      ...(hubsChanged ? await hubStatements(id, hubs, database) : []),
+      ...(losesApprover ? [database.prepare("UPDATE account SET is_player_approver=0,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(id)] : []),
+      ...(roleChanged || hubsChanged || input.status === "disabled" ? [database.prepare("DELETE FROM session WHERE userId=?").bind(id)] : []),
+    ]);
+    if (fields.length) await audit(actor.id, "user.updated", id, Object.fromEntries(fields.map(([k, v]) => [k, String(v)])), database);
+    if (hubsChanged) await audit(actor.id, "user.hubs_changed", id, { before: target.role === "staff" ? target.hubs.join(",") : "all", after: hubs.join(",") }, database);
+    if (losesApprover) await audit(actor.id, "user.player_approver_changed", id, { before: "true", after: "false", reason: role !== "admin" ? "role_changed" : "status_changed" }, database);
+    const user = await userById(id, database);
+    return Response.json({ ...user, audit: await auditEvents(id, database) });
+  } catch (e) {
+    if (e instanceof Response) return e;
+    return Response.json({ error: e instanceof Error ? e.message : "Unable to update user" }, { status: 400 });
+  }
+}
+
+/**
+ * Sets or clears the Player Approver flag. Only an active admin can be designated; clearing it is refused when it is the last active approver.
+ * The write repeats the rule in its WHERE clause, so a change made after the read is not applied. The change takes effect on the next request,
+ * because approval decisions read the flag from the database each time.
+ */
+export async function setPlayerApprover(deps: UserAdminDeps, request: Request, id: string): Promise<Response> {
+  try {
+    requireSameOrigin(request);
+    const actor = await actingAdmin(deps, request);
+    const parsed = approverBody.safeParse(await request.json().catch(() => undefined));
+    if (!parsed.success) return Response.json({ error: "Invalid request." }, { status: 400 });
+    const database = deps.database;
+    const target = await userById(id, database);
+    if (!target) return Response.json({ error: "User not found." }, { status: 404 });
+    const enabled = parsed.data.enabled;
+    // Saving the current value changes nothing and writes no audit event.
+    if (enabled === target.isPlayerApprover) return Response.json({ ...target, audit: await auditEvents(id, database) });
+    if (enabled) {
+      const blocked = approverIneligibility(target);
+      if (blocked) return Response.json({ error: blocked }, { status: 409 });
+      const result = await database.prepare("UPDATE account SET is_player_approver=1,updatedAt=CURRENT_TIMESTAMP WHERE id=? AND role='admin' AND status='active' AND is_player_approver=0").bind(id).run();
+      if (result.meta.changes !== 1) return Response.json({ error: STALE }, { status: 409 });
+    } else {
+      const result = await database.prepare(`UPDATE account SET is_player_approver=0,updatedAt=CURRENT_TIMESTAMP WHERE id=? AND is_player_approver=1
+        AND EXISTS (SELECT 1 FROM account o WHERE o.role='admin' AND o.status='active' AND o.is_player_approver=1 AND o.id<>?)`).bind(id, id).run();
+      if (result.meta.changes !== 1) return Response.json({ error: await otherActiveApprovers(id, database) === 0 ? FINAL_APPROVER_MESSAGE : STALE }, { status: 409 });
+    }
+    await audit(actor.id, "user.player_approver_changed", id, { before: String(target.isPlayerApprover), after: String(enabled) }, database);
+    const user = await userById(id, database);
+    return Response.json({ ...user, audit: await auditEvents(id, database) });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    return Response.json({ error: "Unable to update the Player Approver setting." }, { status: 500 });
+  }
+}

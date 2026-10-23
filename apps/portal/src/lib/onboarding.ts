@@ -8,7 +8,7 @@ import { phoneCountries, validatePhone } from "@fxp/design-system/phone";
  */
 
 /** Heading and the short line under it for the one form section. */
-export const FORM_SECTION = { title: "Onboarding", description: "Who is applying, how you will pay and how we can reach you." } as const;
+export const FORM_SECTION = { title: "Onboarding", description: "Who is applying, how they paid and how the team can reach them." } as const;
 
 export const PROGRAMS = ["Single Window", "Double Window", "VSL"] as const;
 /**
@@ -46,15 +46,15 @@ const emailOk = (value: string) => z.email().safeParse(value).success && value.l
 
 /** The whole form. Rules that span fields run in addition to the field checks, so every problem is reported at once. */
 export const onboardingSchema = z.strictObject({
-  firstName: required("Enter your first name.", 120), lastName: required("Enter your last name.", 120),
-  program: oneOf(PROGRAMS, "Choose your program."),
+  firstName: required("Enter the player's first name.", 120), lastName: required("Enter the player's last name.", 120),
+  program: oneOf(PROGRAMS, "Choose the program."),
   paymentChannel: oneOf(PAYMENT_CHANNEL_VALUES, "Choose a payment method."),
   respondentRole: oneOf(RESPONDENT_ROLES.map(item => item.value), "Choose Player or Guardian."),
   playerEmail: text(254).refine(emailOk, "Enter a valid player's email address."),
   guardianEmail: text(254),
   phoneCountry: z.string().refine(iso => phoneCountries.some(country => country.iso === iso), "Choose a country code."),
   whatsappNational: text(22),
-  consent: z.boolean().refine(value => value, "Agree to the privacy statement to submit."),
+  consent: z.boolean().refine(value => value, "Confirm the privacy agreement to submit."),
 }).superRefine((a, ctx) => {
   const guardian = a.respondentRole === "guardian", guardianEmail = a.guardianEmail.trim();
   if ((guardian || guardianEmail) && !emailOk(guardianEmail)) ctx.addIssue({ code: "custom", path: ["guardianEmail"], message: "Enter a valid guardian's email address." });
@@ -95,7 +95,7 @@ export function whatsappNumber(answers: Pick<OnboardingAnswers, "phoneCountry" |
 
 /** One receipt file, at most this big. The rules below are the same in the browser and on the server (which also checks the file's first bytes). */
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
-/** The whole multipart request: the receipt plus a little room for the answers, the honeypot, the Turnstile token and multipart framing. */
+/** The whole multipart request: the receipt plus a little room for the answers and multipart framing. */
 export const MAX_REQUEST_BYTES = MAX_RECEIPT_BYTES + 64 * 1024;
 /** The answers JSON string alone is a few hundred bytes. */
 export const MAX_ANSWERS_BYTES = 16 * 1024;
@@ -111,12 +111,12 @@ export const RECEIPT_TYPES: readonly { kind: ReceiptKind; label: string; mime: s
 /** For the `accept` attribute of the file input and `UploadDropzone`. MIME types only, so the browser's idea of the type has to be one of these. */
 export const RECEIPT_ACCEPT = RECEIPT_TYPES.map(type => type.mime).join(",");
 export const RECEIPT_TYPE_LABEL = "PDF, PNG, JPG or WebP file";
-export const RECEIPT_HELP = "Submitting a receipt starts a review. Your payment still needs to be confirmed.";
+export const RECEIPT_HELP = "Submitting a receipt starts a review. The payment still needs to be confirmed.";
 
 export type ReceiptCheck = { ok: true; kind: ReceiptKind } | { ok: false; status: 400 | 413 | 415; message: string };
 const receiptProblem = (status: 400 | 413 | 415, message: string): ReceiptCheck => ({ ok: false, status, message });
 export const RECEIPT_MESSAGES = {
-  missing: "Attach your payment receipt.",
+  missing: "Attach the payment receipt.",
   empty: `Choose a ${RECEIPT_TYPE_LABEL} that is not empty.`,
   tooLarge: `Choose a file up to ${MAX_RECEIPT_BYTES / 1024 / 1024} MB.`,
   type: `Choose a valid ${RECEIPT_TYPE_LABEL}.`,

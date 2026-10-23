@@ -68,3 +68,13 @@ test("after 0008 the GHL contact ID is nullable, pending_review is the default, 
     assert.doesNotMatch(sql, /\bDELETE\b/i, "the migration never deletes rows");
   } finally { await proxy.dispose(); }
 });
+
+test("migration 0009 adds the submitting admin; rows from the public form keep it empty and nothing else changes", async () => {
+  const { proxy, database } = await openPortalDb("0008_player_approvals.sql");
+  try {
+    await database.prepare("INSERT INTO onboarding_submissions(id,player_email,answers_json,files_json) VALUES ('old','p@example.com','{}','[]')").run();
+    await applyMigrationFile(database, "0009_onboarding_submitted_by.sql");
+    const row = await database.prepare("SELECT id,status,version,submitted_by_user_id,submitted_by_email FROM onboarding_submissions").first<Record<string, unknown>>();
+    assert.deepEqual(row, { id: "old", status: "pending_review", version: 1, submitted_by_user_id: null, submitted_by_email: null });
+  } finally { await proxy.dispose(); }
+});

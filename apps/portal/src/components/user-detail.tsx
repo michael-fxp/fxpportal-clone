@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Alert, Badge, Button, Card, FormField, Input, Select, SelectionDropdown } from "@fxp/design-system";
+import { Alert, Badge, Button, Card, FormField, Input, Select, SelectionDropdown, Switch } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { HUB_KEYS, HUBS, hubOptions, roleLabels, ROLES } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
 
 type AuditEvent = { id: string; action: string; created_at: string; actor_name?: string | null; actor_email?: string | null };
-type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; audit?: AuditEvent[] };
+type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; audit?: AuditEvent[] };
 const JSON_HEADERS = { "content-type": "application/json" };
 
 export function UserDetail({ id }: { id: string }) {
@@ -25,6 +25,17 @@ export function UserDetail({ id }: { id: string }) {
     if (r.ok) { setU(await r.json()); setMessage("Changes saved."); } else setMessage(await failureMessage(r, "Could not save changes."));
     setBusy(false);
   }
+  async function setApprover(enabled: boolean) {
+    const question = enabled
+      ? "Make this admin a Player Approver? They can approve, reject and request changes in Player Approvals straight away."
+      : "Remove Player Approver from this admin? They will no longer be able to record decisions in Player Approvals.";
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    const r = await fetch(`/api/users/${id}/player-approver`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ enabled }) });
+    if (r.ok) { setU(await r.json()); setMessage(enabled ? "Changes saved. This admin can now record Player Approvals decisions." : "Changes saved. This admin can no longer record Player Approvals decisions."); }
+    else setMessage(await failureMessage(r, "Could not update the Player Approver setting."));
+    setBusy(false);
+  }
   async function invite(action: "resend" | "revoke") {
     if (action === "revoke" && !window.confirm("Revoke this pending invitation and disable the account?")) return;
     setBusy(true);
@@ -41,6 +52,7 @@ export function UserDetail({ id }: { id: string }) {
     setBusy(false);
   }
   const admin = u.role === "admin";
+  const approverNote = u.isPlayerApprover ? " Its Player Approver setting will also be removed." : "";
 
   return (
     <div className="detail-grid">
@@ -50,13 +62,23 @@ export function UserDetail({ id }: { id: string }) {
           <FormField label="Display name"><Input defaultValue={u.name} onBlur={e => e.target.value !== u.name && void update({ name: e.target.value })} /></FormField>
           <FormField label="Login email" help="Changing this address does not send an email automatically."><Input type="email" defaultValue={u.email} onBlur={e => e.target.value !== u.email && void update({ email: e.target.value })} /></FormField>
           <FormField label="Role">
-            <Select value={u.role} disabled={busy} onChange={e => void update({ role: e.target.value }, "Change this user’s role? Their sessions will be revoked.")}>{ROLES.map(x => <option key={x} value={x}>{roleLabels[x]}</option>)}</Select>
+            <Select value={u.role} disabled={busy} onChange={e => void update({ role: e.target.value }, `Change this user’s role? Their sessions will be revoked.${approverNote}`)}>{ROLES.map(x => <option key={x} value={x}>{roleLabels[x]}</option>)}</Select>
           </FormField>
+          {admin && (
+            <div className="approver-setting">
+              <div>
+                <strong>Player Approver</strong>
+                <p className="muted">Grants Approve, Reject and Request Changes in Player Approvals. Only an active admin can hold it, and it is removed if the account stops being an active admin.</p>
+                {u.status !== "active" && <p className="muted">Activate this account before designating a Player Approver.</p>}
+              </div>
+              <Switch label="Player Approver" checked={u.isPlayerApprover} disabled={busy || u.status !== "active"} onChange={value => void setApprover(value)} />
+            </div>
+          )}
           <SelectionDropdown label="Hub access" multiple maxSelections={HUBS.length} options={hubOptions} disabled={admin || busy}
             value={admin ? [...HUB_KEYS] : u.hubs} help={admin ? "Admins have every hub." : "Changing hub access signs the user out."}
             onChange={value => void update({ hubs: value as HubKey[] }, "Change this user’s hub access? Their sessions will be revoked.")} />
           <FormField label="Status">
-            <Select value={u.status} disabled={busy} onChange={e => void update({ status: e.target.value }, e.target.value === "disabled" ? "Disable this account and revoke its sessions?" : "Change this account status?")}>{["invited", "active", "disabled"].map(x => <option key={x}>{x}</option>)}</Select>
+            <Select value={u.status} disabled={busy} onChange={e => void update({ status: e.target.value }, e.target.value === "disabled" ? `Disable this account and revoke its sessions?${approverNote}` : "Change this account status?")}>{["invited", "active", "disabled"].map(x => <option key={x}>{x}</option>)}</Select>
           </FormField>
           <div className="actions">
             <Button variant="secondary" disabled={busy} onClick={() => void revoke()}>Revoke sessions</Button>
@@ -64,7 +86,7 @@ export function UserDetail({ id }: { id: string }) {
               <Button variant="secondary" disabled={busy} onClick={() => void invite("resend")}>Resend invitation</Button>
               <Button variant="danger" disabled={busy} onClick={() => void invite("revoke")}>Revoke invitation</Button>
             </>}
-            <Button variant="danger" disabled={busy || u.status === "disabled"} onClick={() => void update({ status: "disabled" }, "Disable this account and revoke its sessions?")}>Disable account</Button>
+            <Button variant="danger" disabled={busy || u.status === "disabled"} onClick={() => void update({ status: "disabled" }, `Disable this account and revoke its sessions?${approverNote}`)}>Disable account</Button>
           </div>
           {message && <Alert tone={message.includes("saved") || message.includes("revoked") || message.includes("resent") ? "info" : "error"}>{message}</Alert>}
         </div>

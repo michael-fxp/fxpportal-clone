@@ -11,11 +11,11 @@ import { openPortalDb } from "./portal-db";
 
 const ORIGIN = "https://portal.test", GHL = "https://services.leadconnectorhq.com";
 const NOW = Date.parse("2026-10-22T10:00:00Z");
-const ADMIN: ApprovalViewer = { id: "admin-1", email: "admin@example.com", name: "Ada Admin", role: "admin", status: "active", mustChangePassword: false, hubs: HUB_KEYS };
-const APPROVER: ApprovalViewer = { id: "approver-1", email: "Jaden@Example.com", name: "Jaden Approver", role: "staff", status: "active", mustChangePassword: false, hubs: ["player_management"] };
-const STAFF: ApprovalViewer = { id: "staff-1", email: "staff@example.com", name: "Sam Staff", role: "staff", status: "active", mustChangePassword: false, hubs: ["player_management"] };
+/** The Player Approver is an active admin with the flag. Staff and admins without the flag cannot decide. */
+const ADMIN: ApprovalViewer = { id: "admin-1", email: "admin@example.com", name: "Ada Admin", role: "admin", status: "active", mustChangePassword: false, hubs: HUB_KEYS, isPlayerApprover: false };
+const APPROVER: ApprovalViewer = { id: "approver-1", email: "Jaden@Example.com", name: "Jaden Approver", role: "admin", status: "active", mustChangePassword: false, hubs: HUB_KEYS, isPlayerApprover: true };
+const STAFF: ApprovalViewer = { id: "staff-1", email: "staff@example.com", name: "Sam Staff", role: "staff", status: "active", mustChangePassword: false, hubs: ["player_management"], isPlayerApprover: false };
 const NO_HUB: ApprovalViewer = { ...STAFF, id: "closer-1", email: "closer@example.com", hubs: ["closers"] };
-const APPROVER_EMAILS = ["jaden@example.com"];
 const PROGRAM_STATUS = [{ id: "f_status", name: "Program Status" }, { id: "f_prog", name: "Program" }, { id: "f_pay", name: "Payment Method" }, { id: "f_guard", name: "Guardian Email" }];
 
 type Call = { method: string; path: string; body?: Record<string, unknown> };
@@ -39,7 +39,7 @@ function mockGhl(fail: (call: Call) => number | undefined = () => undefined, fie
 }
 const writes = (calls: Call[]) => calls.filter(call => call.method !== "GET").map(call => `${call.method} ${call.path}`);
 
-type Options = { viewer?: ApprovalViewer | null; approvers?: string[]; ghl?: ReturnType<typeof mockGhl>; files?: R2Bucket; database: D1Database };
+type Options = { viewer?: ApprovalViewer | null; ghl?: ReturnType<typeof mockGhl>; files?: R2Bucket; database: D1Database };
 function deps(options: Options): ApprovalDeps {
   const ghl = options.ghl ?? mockGhl();
   let ids = 0;
@@ -47,7 +47,6 @@ function deps(options: Options): ApprovalDeps {
     database: options.database,
     files: options.files,
     session: async () => options.viewer === undefined ? APPROVER : options.viewer,
-    approvers: async () => options.approvers ?? APPROVER_EMAILS,
     ghl: ghl.ghl,
     now: () => NOW,
     newId: () => `decision-${++ids}`,
@@ -74,6 +73,11 @@ async function seed(database: D1Database, files: R2Bucket | undefined, row: {
   }
   await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,ghl_contact_id,answers_json,files_json,status,version,reviewed_by_user_id,decided_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .bind(row.id, at, at, at, answers.playerEmail, answers.guardianEmail || null, row.ghl ?? null, JSON.stringify(answers), files_json, row.status ?? "pending_review", row.version ?? 1, row.decidedBy ?? null, row.status && row.status !== "pending_review" ? at : null).run();
+}
+/** Inserts the account a viewer stands for, so the database side of the approver banner sees the flag. */
+async function seedAccount(database: D1Database, viewer: ApprovalViewer) {
+  await database.prepare("INSERT INTO account(id,name,email,emailVerified,role,status,must_change_password,is_player_approver,password_reset_required) VALUES (?,?,?,1,?,?,?,?,0)")
+    .bind(viewer.id, viewer.name, viewer.email, viewer.role, viewer.status, viewer.mustChangePassword ? 1 : 0, viewer.isPlayerApprover ? 1 : 0).run();
 }
 /** A D1 database whose `batch` or `prepare` fails, for the failure paths. Other members pass through to the real database. */
 function failing(database: D1Database, method: "batch" | "prepare"): D1Database {
@@ -122,7 +126,7 @@ test("authorisation: 401 without a session, 403 without the hub, 403 for a hub u
 
     const approver = deps({ database, files: bucket, viewer: APPROVER, ghl });
     const approved = await decideApproval(decide("s1", { decision: "approve", version: 1 }), approver, "s1");
-    assert.equal(approved.status, 200, "the configured approver (case-insensitive email) can approve");
+    assert.equal(approved.status, 200, "the flagged admin can approve");
   } finally { await proxy.dispose(); }
 });
 
@@ -135,8 +139,8 @@ test("authorisation: a suspended, unverified or password-change-pending account,
     const cross = await decideApproval(decide("s2", { decision: "reject", reason: "no", version: 1 }, { origin: "https://evil.test" }), deps({ database, files: bucket }), "s2");
     assert.equal(cross.status, 403, "cross-origin POST");
     assert.equal((await listApprovals(get("/api/player-approvals", { "sec-fetch-site": "cross-site" }), deps({ database, files: bucket }))).status, 403, "cross-site read");
-    const unset = deps({ database, files: bucket, approvers: [] });
-    assert.equal((await decideApproval(decide("s2", { decision: "reject", reason: "no", version: 1 }), unset, "s2")).status, 403, "with no approver set the approver account cannot decide either");
+    const unset = deps({ database, files: bucket, viewer: ADMIN });
+    assert.equal((await decideApproval(decide("s2", { decision: "reject", reason: "no", version: 1 }), unset, "s2")).status, 403, "an admin without the flag cannot decide, and with no Player Approver nobody can");
     const listUnset = await listApprovals(get("/api/player-approvals"), unset);
     assert.equal((await listUnset.json() as { approverConfigured: boolean }).approverConfigured, false, "the page can show the banner");
     assert.equal((await decideApproval(decide("missing", { decision: "reject", reason: "no", version: 1 }), deps({ database, files: bucket }), "bad id!")).status, 404);
@@ -291,7 +295,7 @@ test("race: when another request approves first, the losing request deletes no c
       return Response.json({});
     }) as unknown as typeof fetch;
     const config: GhlConfig = { token: "t0k3n", locationId: "loc", contactType: "customer", fetchImpl };
-    const requestDeps = (newId: string): ApprovalDeps => ({ database, files: bucket, session: async () => APPROVER, approvers: async () => APPROVER_EMAILS, ghl: async () => config, now: () => NOW, newId: () => newId });
+    const requestDeps = (newId: string): ApprovalDeps => ({ database, files: bucket, session: async () => APPROVER, ghl: async () => config, now: () => NOW, newId: () => newId });
 
     const losing = decideApproval(decide("race1", { decision: "approve", version: 1 }), requestDeps("decision-A"), "race1");
     await reached; // A has created the contact and is waiting before its D1 batch.
@@ -412,6 +416,7 @@ test("queue: views, search across name, email, guardian and program, newest firs
     }
     await seed(database, bucket, { id: "ap1", status: "approved", ghl: "c-ap1", version: 2, decidedBy: "approver-1", first: "Zed", last: "Done" });
     await seed(database, bucket, { id: "rj1", status: "rejected", version: 2, decidedBy: "approver-1", email: "no@example.com" });
+    await seedAccount(database, APPROVER);
     const viewer = deps({ database, files: bucket, viewer: STAFF });
     const list = async (query: string) => (await listApprovals(get(`/api/player-approvals?${query}`), viewer)).json() as Promise<{ rows: { id: string; playerName: string; status: string }[]; total: number; page: number; pageSize: number; counts: Record<string, number>; approverConfigured: boolean }>;
 

@@ -7,7 +7,4 @@ interface CloudflareEnv {
   GHL_PRIVATE_TOKEN?: string;
   GHL_LOCATION_ID?: string;
   REQUIRED_CONTACT_TYPE?: string;
-  /** Cloudflare Turnstile secret for the public onboarding form. Required in production. */
-  TURNSTILE_SECRET_KEY?: string;
-  TURNSTILE_SITE_KEY?: string;
 }

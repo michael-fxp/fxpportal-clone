@@ -154,7 +154,7 @@ test("receipt rules: 10 MB, PDF PNG JPEG WebP, name and declared type must agree
   assert.equal(MAX_RECEIPT_BYTES, 10 * 1024 * 1024);
   assert.ok(MAX_REQUEST_BYTES > MAX_RECEIPT_BYTES && MAX_REQUEST_BYTES - MAX_RECEIPT_BYTES <= 128 * 1024, "request cap = receipt cap + small overhead");
   assert.equal(RECEIPT_ACCEPT, "application/pdf,image/png,image/jpeg,image/webp");
-  assert.equal(RECEIPT_HELP, "Submitting a receipt starts a review. Your payment still needs to be confirmed.");
+  assert.equal(RECEIPT_HELP, "Submitting a receipt starts a review. The payment still needs to be confirmed.");
   const ok = (name: string, type: string, size = 100) => checkReceiptMeta({ name, type, size });
   assert.deepEqual(ok("a.pdf", "application/pdf"), { ok: true, kind: "pdf" });
   assert.deepEqual(ok("A.PNG", "IMAGE/PNG"), { ok: true, kind: "png" }, "case does not matter");

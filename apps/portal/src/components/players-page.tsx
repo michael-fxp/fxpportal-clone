@@ -132,7 +132,6 @@ export function PlayersPage() {
 
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">Player records, partner visibility and status</p><h1>Player Portal Management</h1></div>
       <Card className="users-table-card">
         {notice && <p className="muted" role="status">{notice}</p>}
         <RecordDataTable label="Players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as PlayerTab); setPage(1); }} label="Player lists" id="players-tabs" />} columns={columns(tab, (player, action) => { setNotice(""); setActionError(""); setPending({ player, action }); })} rows={data.rows} rowKey={row => row.id}

@@ -23,7 +23,7 @@ test("login history records outcomes and rate limits; API isolates accounts and 
   const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: resolve("wrangler.jsonc"), persist: false });
   const database = proxy.env.DB;
   try {
-    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql", "0005_sign_in_sessions.sql"]) {
+    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql", "0005_sign_in_sessions.sql", "0010_player_approver.sql"]) {
       const sql = await readFile(resolve("migrations", filename), "utf8");
       await database.batch(sql.replace(/--[^\n]*/g, "").split(";").map(s => s.trim()).filter(Boolean).map(s => database.prepare(s)));
     }

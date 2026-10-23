@@ -1,14 +1,24 @@
-import { all, db, one } from "./db";
+import { db } from "./db";
 import { effectiveHubs, ROLES } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
 
 export { ROLES };
 export type { Role };
 export type Status = "invited" | "active" | "disabled";
-export type UserRow = { id: string; email: string; name: string; role: Role; status: Status; createdAt: string; hubs: HubKey[] };
+export type UserRow = { id: string; email: string; name: string; role: Role; status: Status; createdAt: string; hubs: HubKey[]; isPlayerApprover: boolean };
+
+/*
+ * Helpers take an optional database so the admin handlers can run against a test database. Without one they use the Worker's binding.
+ */
+async function query<T>(sql: string, values: unknown[], database?: D1Database): Promise<T[]> {
+  return (await (database ?? await db()).prepare(sql).bind(...values).all<T>()).results;
+}
+async function first<T>(sql: string, values: unknown[], database?: D1Database): Promise<T | undefined> {
+  return (await (database ?? await db()).prepare(sql).bind(...values).first<T>()) ?? undefined;
+}
 
 export async function assertAdmin(actorId: string) {
-  const actor = await one<{ role: Role; status: Status }>("SELECT role,status FROM account WHERE id=?", actorId);
+  const actor = await first<{ role: Role; status: Status }>("SELECT role,status FROM account WHERE id=?", [actorId]);
   if (!actor || actor.role !== "admin" || actor.status !== "active") throw new Response("Forbidden", { status: 403 });
 }
 
@@ -17,21 +27,21 @@ export function userOrderBy(sort: string, direction: string) {
   return `${Object.hasOwn(columns, sort) ? columns[sort] : columns.createdAt} ${direction === "asc" ? "ASC" : "DESC"},u.id ASC`;
 }
 
-type StoredUser = Omit<UserRow, "hubs">;
+type StoredUser = Omit<UserRow, "hubs" | "isPlayerApprover"> & { is_player_approver: number };
 
 /** Stored hub rows for the given accounts, keyed by account id. */
-async function hubRows(ids: string[]) {
+async function hubRows(ids: string[], database?: D1Database) {
   const byUser = new Map<string, string[]>();
   if (!ids.length) return byUser;
-  for (const row of await all<{ user_id: string; hub: string }>(`SELECT user_id,hub FROM user_hub_access WHERE user_id IN (${ids.map(() => "?").join(",")})`, ...ids)) {
+  for (const row of await query<{ user_id: string; hub: string }>(`SELECT user_id,hub FROM user_hub_access WHERE user_id IN (${ids.map(() => "?").join(",")})`, ids, database)) {
     byUser.set(row.user_id, [...(byUser.get(row.user_id) ?? []), row.hub]);
   }
   return byUser;
 }
 
-async function withHubs(users: StoredUser[]): Promise<UserRow[]> {
-  const stored = await hubRows(users.map(user => user.id));
-  return users.map(user => ({ ...user, hubs: effectiveHubs(user.role, stored.get(user.id) ?? []) }));
+async function withHubs(users: StoredUser[], database?: D1Database): Promise<UserRow[]> {
+  const stored = await hubRows(users.map(user => user.id), database);
+  return users.map(({ is_player_approver, ...user }) => ({ ...user, isPlayerApprover: is_player_approver === 1, hubs: effectiveHubs(user.role, stored.get(user.id) ?? []) }));
 }
 
 export async function listUsers(q: string, role: string, status: string, page: number, sort = "createdAt", direction = "desc", pageSize = 25) {
@@ -40,30 +50,35 @@ export async function listUsers(q: string, role: string, status: string, page: n
   if ((ROLES as readonly string[]).includes(role)) { where.push("u.role=?"); values.push(role); }
   if (["invited", "active", "disabled"].includes(status)) { where.push("u.status=?"); values.push(status); }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
-  const total = await one<{ count: number }>(`SELECT count(*) count FROM account u ${clause}`, ...values);
-  const rows = await all<StoredUser>(`SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt FROM account u ${clause} ORDER BY ${userOrderBy(sort, direction)} LIMIT ? OFFSET ?`, ...values, pageSize, (page - 1) * pageSize);
+  const total = await first<{ count: number }>(`SELECT count(*) count FROM account u ${clause}`, values);
+  const rows = await query<StoredUser>(`SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt,u.is_player_approver FROM account u ${clause} ORDER BY ${userOrderBy(sort, direction)} LIMIT ? OFFSET ?`, [...values, pageSize, (page - 1) * pageSize]);
   return { rows: await withHubs(rows), total: total?.count ?? 0 };
 }
 
-export async function userById(id: string) {
-  const user = await one<StoredUser>("SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt FROM account u WHERE u.id=?", id);
-  return user ? (await withHubs([user]))[0] : undefined;
+export async function userById(id: string, database?: D1Database) {
+  const user = await first<StoredUser>("SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt,u.is_player_approver FROM account u WHERE u.id=?", [id], database);
+  return user ? (await withHubs([user], database))[0] : undefined;
+}
+
+/** Active admins who hold the Player Approver flag, other than the given account. Zero means that account is the last approver. */
+export async function otherActiveApprovers(exceptId: string, database?: D1Database) {
+  return (await first<{ n: number }>("SELECT count(*) n FROM account WHERE role='admin' AND status='active' AND is_player_approver=1 AND id<>?", [exceptId], database))?.n ?? 0;
 }
 
 /** Statements that replace a user's stored hubs; run them inside the caller's batch. */
-export async function hubStatements(userId: string, hubs: readonly HubKey[]) {
-  const database = await db();
+export async function hubStatements(userId: string, hubs: readonly HubKey[], database?: D1Database) {
+  const target = database ?? await db();
   return [
-    database.prepare("DELETE FROM user_hub_access WHERE user_id=?").bind(userId),
-    ...hubs.map(hub => database.prepare("INSERT INTO user_hub_access (user_id,hub) VALUES (?,?)").bind(userId, hub)),
+    target.prepare("DELETE FROM user_hub_access WHERE user_id=?").bind(userId),
+    ...hubs.map(hub => target.prepare("INSERT INTO user_hub_access (user_id,hub) VALUES (?,?)").bind(userId, hub)),
   ];
 }
 
-export async function audit(actor: string, action: string, affected: string, metadata: Record<string, string> = {}) {
-  await (await db()).prepare("INSERT INTO audit_events (id,actor_user_id,action,affected_user_id,metadata_json) VALUES (lower(hex(randomblob(16))),?,?,?,?)").bind(actor, action, affected, JSON.stringify(metadata)).run();
+export async function audit(actor: string, action: string, affected: string, metadata: Record<string, string> = {}, database?: D1Database) {
+  await (database ?? await db()).prepare("INSERT INTO audit_events (id,actor_user_id,action,affected_user_id,metadata_json) VALUES (lower(hex(randomblob(16))),?,?,?,?)").bind(actor, action, affected, JSON.stringify(metadata)).run();
 }
 
 export type AuditEvent = { id: string; action: string; metadata_json: string; created_at: string; actor_name: string | null; actor_email: string | null };
-export async function auditEvents(userId: string) {
-  return all<AuditEvent>("SELECT e.id,e.action,e.metadata_json,e.created_at,a.name actor_name,a.email actor_email FROM audit_events e LEFT JOIN account a ON a.id=e.actor_user_id WHERE e.affected_user_id=? ORDER BY e.created_at DESC LIMIT 30", userId);
+export async function auditEvents(userId: string, database?: D1Database) {
+  return query<AuditEvent>("SELECT e.id,e.action,e.metadata_json,e.created_at,a.name actor_name,a.email actor_email FROM audit_events e LEFT JOIN account a ON a.id=e.actor_user_id WHERE e.affected_user_id=? ORDER BY e.created_at DESC LIMIT 30", [userId], database);
 }

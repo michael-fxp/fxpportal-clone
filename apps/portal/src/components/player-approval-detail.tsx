@@ -12,7 +12,7 @@ import { submittedText } from "./player-approvals-page";
 
 type Detail = {
   id: string; reference: string; status: ApprovalStatus; statusLabel: string; version: number; submittedAt: string; decidedAt: string | null; decisionReason: string | null;
-  reviewer: string | null; linked: boolean; applicantName: string;
+  reviewer: string | null; linked: boolean; submittedBy: { name: string; email: string } | null; applicantName: string;
   groups: { title: string; rows: { label: string; value: string }[] }[];
   receipt: ApprovalFile | null; hasReceipt: boolean;
   repeats: { id: string; reference: string; status: ApprovalStatus; submittedAt: string }[];
@@ -86,8 +86,8 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   }));
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">Player Approvals · {detail.reference} · Submitted {submittedText(detail.submittedAt)}</p><h1>{detail.applicantName}</h1></div>
-      {!detail.approverConfigured && <Alert tone="error">No approver is set, so nobody can approve, reject or request changes until one is configured.</Alert>}
+      <div className="page-title"><p className="muted">Player Approvals · {detail.reference} · Submitted {submittedText(detail.submittedAt)}{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</p><h1>{detail.applicantName}</h1></div>
+      {!detail.approverConfigured && <Alert tone="error">No Player Approver is set, so nobody can approve, reject or request changes. An admin can designate one in User Details.</Alert>}
       {error && <Alert tone="error">{error}</Alert>}
       {stale && <Alert tone="error">{stale}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
@@ -99,7 +99,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         {detail.repeats.length > 0 && (
           <Alert tone="info">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map(item => `${item.reference} (${approvalStatusLabel(item.status)})`).join(", ")}. Each one is kept separately.</Alert>
         )}
-        {pending && !detail.canDecide && <Alert tone="info">Only the approver can record a decision. You can review the details below.</Alert>}
+        {pending && !detail.canDecide && <Alert tone="info">Only the Player Approver can record a decision. You can review the details below.</Alert>}
         {pending && detail.canDecide && (
           <div className="approval-actions">
             <Button type="button" onClick={() => setDialog("approve")}>Approve</Button>
@@ -115,7 +115,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       <Card>
         <h2 className="section-title">Payment receipt</h2>
         {!detail.hasReceipt && <p className="muted">No receipt on file.</p>}
-        {detail.hasReceipt && !detail.canViewReceipt && <p className="muted">A receipt is on file. Admins and the approver can open it.</p>}
+        {detail.hasReceipt && !detail.canViewReceipt && <p className="muted">A receipt is on file. Admins can open it.</p>}
         {detail.receipt && detail.canViewReceipt && (
           <div className="approval-receipt">
             <span>{receiptTypeLabel(detail.receipt.type)} receipt, {formatBytes(detail.receipt.size)}</span>

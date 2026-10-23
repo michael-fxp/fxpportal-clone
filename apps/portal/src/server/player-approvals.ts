@@ -21,8 +21,6 @@ export type ApprovalDeps = {
   files: R2Bucket | undefined;
   /** The signed-in account, or null when there is no active session. */
   session: (request: Request) => Promise<ApprovalViewer | null>;
-  /** PLAYER_APPROVER_EMAILS as a list. Empty means nobody can decide (fail closed). */
-  approvers: () => Promise<string[]>;
   /** GHL settings; throws a GhlError (503) when GHL is not configured. */
   ghl: () => Promise<GhlConfig>;
   now?: () => number;
@@ -54,10 +52,14 @@ async function gate(request: Request, deps: ApprovalDeps, need: "view" | "decide
   const user = await deps.session(request);
   if (!user || user.status !== "active") return denied(401, "Sign in required.");
   if (!canView(user)) return denied(403, "Not allowed.");
-  const approvers = await deps.approvers();
-  if (need === "decide" && !canDecide(user, approvers)) return denied(403, "Only the approver can record a decision.");
-  if (need === "receipt" && !canViewReceipt(user, approvers)) return denied(403, "Receipts are open to admins and the approver.");
-  return { user, approvers };
+  if (need === "decide" && !canDecide(user)) return denied(403, "Only the Player Approver can record a decision.");
+  if (need === "receipt" && !canViewReceipt(user)) return denied(403, "Receipts are open to admins.");
+  return { user };
+}
+
+/** Whether an active admin holds the Player Approver flag. Without one nobody can decide, and the queue and review page say so. */
+async function approverConfigured(database: D1Database) {
+  return ((await database.prepare("SELECT COUNT(*) AS n FROM account WHERE role = 'admin' AND status = 'active' AND is_player_approver = 1").first<{ n: number }>())?.n ?? 0) > 0;
 }
 
 /** The stored answers as the form saved them (validated on the way in). */
@@ -93,7 +95,7 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
     const where = `s.status = ?${term ? ` AND ${SEARCH}` : ""}`;
     const binds: (string | number)[] = [view, ...(term ? [term, term, term, term] : [])];
     const db = deps.database;
-    const [{ results }, count, counts, approvers] = await Promise.all([
+    const [{ results }, count, counts, configured] = await Promise.all([
       db.prepare(`SELECT s.id, s.player_email, s.status, s.submitted_at, json_extract(s.answers_json, '$.firstName') AS first_name, json_extract(s.answers_json, '$.lastName') AS last_name,
           json_extract(s.answers_json, '$.program') AS program,
           (SELECT COUNT(*) FROM onboarding_submissions o WHERE o.player_email = s.player_email AND o.id <> s.id) AS repeats
@@ -101,7 +103,7 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
         .all<{ id: string; player_email: string; status: ApprovalStatus; submitted_at: string; first_name: string; last_name: string; program: string; repeats: number }>(),
       db.prepare(`SELECT COUNT(*) AS n FROM onboarding_submissions s WHERE ${where}`).bind(...binds).first<{ n: number }>(),
       db.prepare("SELECT status, COUNT(*) AS n FROM onboarding_submissions GROUP BY status").all<{ status: ApprovalStatus; n: number }>(),
-      deps.approvers(),
+      approverConfigured(db),
     ]);
     const rows: ApprovalRow[] = results.map(row => ({
       id: row.id, playerName: applicantName({ firstName: row.first_name ?? "", lastName: row.last_name ?? "" }), playerEmail: row.player_email,
@@ -109,7 +111,7 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
     }));
     const byStatus = Object.fromEntries(APPROVAL_STATUSES.map(status => [status, 0])) as Record<ApprovalStatus, number>;
     for (const row of counts.results) byStatus[row.status] = row.n;
-    return json({ rows, total: count?.n ?? 0, page, pageSize, counts: byStatus, approverConfigured: approvers.length > 0 }, 200);
+    return json({ rows, total: count?.n ?? 0, page, pageSize, counts: byStatus, approverConfigured: configured }, 200);
   } catch {
     log("player_approvals_list_failed");
     return generic();
@@ -121,12 +123,12 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
   try {
     const denial = await gate(request, deps, "view");
     if (denial instanceof Response) return denial;
-    const { user, approvers } = denial;
+    const { user } = denial;
     if (!ID.test(id)) return denied(404, "Submission not found.");
     const db = deps.database;
-    const row = await db.prepare(`SELECT s.id, s.status, s.version, s.answers_json, s.files_json, s.submitted_at, s.updated_at, s.decided_at, s.decision_reason, s.ghl_contact_id,
-        a.name AS reviewer_name FROM onboarding_submissions s LEFT JOIN account a ON a.id = s.reviewed_by_user_id WHERE s.id = ?`).bind(id)
-      .first<SubmissionRow & { submitted_at: string; updated_at: string; decided_at: string | null; decision_reason: string | null; ghl_contact_id: string | null; reviewer_name: string | null }>();
+    const row = await db.prepare(`SELECT s.id, s.status, s.version, s.answers_json, s.files_json, s.submitted_at, s.updated_at, s.decided_at, s.decision_reason, s.ghl_contact_id, s.submitted_by_email,
+        a.name AS reviewer_name, sb.name AS submitter_name FROM onboarding_submissions s LEFT JOIN account a ON a.id = s.reviewed_by_user_id LEFT JOIN account sb ON sb.id = s.submitted_by_user_id WHERE s.id = ?`).bind(id)
+      .first<SubmissionRow & { submitted_at: string; updated_at: string; decided_at: string | null; decision_reason: string | null; ghl_contact_id: string | null; reviewer_name: string | null; submitted_by_email: string | null; submitter_name: string | null }>();
     if (!row) return denied(404, "Submission not found.");
     const [repeats, decisions] = await Promise.all([
       db.prepare("SELECT id, status, submitted_at FROM onboarding_submissions WHERE player_email = (SELECT player_email FROM onboarding_submissions WHERE id = ?) AND id <> ? ORDER BY submitted_at DESC")
@@ -137,17 +139,19 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
     ]);
     const answers = answersOf(row);
     const file = storedFile(row.files_json);
-    const receiptAllowed = canViewReceipt(user, approvers);
+    const receiptAllowed = canViewReceipt(user);
     return json({
       id: row.id, reference: submissionReference(row.id), status: row.status, statusLabel: approvalStatusLabel(row.status), version: row.version,
       submittedAt: row.submitted_at, updatedAt: row.updated_at, decidedAt: row.decided_at, decisionReason: row.decision_reason, reviewer: row.reviewer_name,
       linked: row.ghl_contact_id !== null,
+      // Who entered it: an admin since plan 0022; null for older submissions that came from the public form.
+      submittedBy: row.submitted_by_email ? { name: row.submitter_name ?? row.submitted_by_email, email: row.submitted_by_email } : null,
       applicantName: applicantName(answers), answers, groups: reviewGroups(answers),
       receipt: file && receiptAllowed ? { name: file.name, size: file.size, type: file.type } : null,
       hasReceipt: Boolean(file),
       repeats: repeats.results.map(item => ({ id: item.id, reference: submissionReference(item.id), status: item.status, submittedAt: item.submitted_at })),
       decisions: decisions.results.map(item => ({ id: item.id, decision: item.decision, fromStatus: item.from_status, reason: item.reason, actorName: item.actor_name ?? "Removed account", decidedAt: item.decided_at })),
-      canDecide: canDecide(user, approvers), canViewReceipt: receiptAllowed, approverConfigured: approvers.length > 0,
+      canDecide: canDecide(user), canViewReceipt: receiptAllowed, approverConfigured: await approverConfigured(db),
     }, 200);
   } catch {
     log("player_approval_read_failed");

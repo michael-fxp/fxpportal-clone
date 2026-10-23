@@ -7,12 +7,12 @@ import { effectiveHubs, ROLES } from "../lib/hubs";
 import type { HubKey } from "../lib/hubs";
 
 export type Account = { id: string; email: string; name: string; role: string; status: string; emailVerified: number };
-export type SessionUser = Account & { hubs: HubKey[]; mustChangePassword: boolean };
+export type SessionUser = Account & { hubs: HubKey[]; mustChangePassword: boolean; isPlayerApprover: boolean };
 type Credentials = Account & { password_hash: string | null; password_reset_required: number; must_change_password: number };
 const COOKIE = "fxp_session";
 const DAY = 86400;
 const now = () => Math.floor(Date.now() / 1000);
-const publicColumns = "a.id,a.email,a.name,a.role,a.status,a.emailVerified,a.must_change_password";
+const publicColumns = "a.id,a.email,a.name,a.role,a.status,a.emailVerified,a.must_change_password,a.is_player_approver";
 /** A pending invitation: not accepted, not revoked, not expired. */
 const invitationOpen = (alias: string) => `EXISTS (SELECT 1 FROM invitations i WHERE i.user_id=${alias}.id AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>CURRENT_TIMESTAMP)`;
 /** Accounts that may hold a session: active ones, or invited ones still on their default password (they can only change it). */
@@ -23,11 +23,11 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
   async function getSession({ headers }: { headers: Headers }) {
     const token = headers.get("cookie")?.split(";").map(s => s.trim()).find(s => s.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
     if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-    const record = await database.prepare(`SELECT ${publicColumns},s.id session_id,s.expiresAt FROM session s JOIN account a ON a.id=s.userId WHERE s.token=? AND s.expiresAt>? AND ${sessionAllowed}`).bind(await tokenHash(token), new Date().toISOString()).first<Account & { must_change_password: number; session_id: string; expiresAt: string }>();
+    const record = await database.prepare(`SELECT ${publicColumns},s.id session_id,s.expiresAt FROM session s JOIN account a ON a.id=s.userId WHERE s.token=? AND s.expiresAt>? AND ${sessionAllowed}`).bind(await tokenHash(token), new Date().toISOString()).first<Account & { must_change_password: number; is_player_approver: number; session_id: string; expiresAt: string }>();
     if (!record) return null;
-    const { session_id, expiresAt, must_change_password, ...account } = record;
+    const { session_id, expiresAt, must_change_password, is_player_approver, ...account } = record;
     const stored = (await database.prepare("SELECT hub FROM user_hub_access WHERE user_id=?").bind(account.id).all<{ hub: string }>()).results.map(row => row.hub);
-    const user: SessionUser = { ...account, hubs: effectiveHubs(account.role, stored), mustChangePassword: must_change_password === 1 };
+    const user: SessionUser = { ...account, hubs: effectiveHubs(account.role, stored), mustChangePassword: must_change_password === 1, isPlayerApprover: is_player_approver === 1 };
     return { user, session: { id: session_id, expiresAt } };
   }
   async function throttle(key: string, limit: number) {

@@ -14,6 +14,7 @@
     "test": "tsx --test tests/**/*.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply portal-db-local --local",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
+    "approvers:migrate": "dotenvx run -f .env -- tsx scripts/migrate-player-approvers.ts",
     "env:encrypt": "dotenvx encrypt -f .env",
     "secrets:upload": "tsx scripts/upload-secrets.ts"
   },

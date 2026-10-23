@@ -1,16 +1,14 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { handleOnboarding } from "@/server/onboarding";
-import { envValue } from "@/server/runtime-env";
+import { getAuth } from "@/server/auth";
 
-/** Public player onboarding submission (multipart: answers, receipt). No session and no GHL call; see src/server/onboarding.ts for the protections. */
+/** Admin-only player onboarding submission (multipart: answers, receipt). Needs an active admin session; no GHL call. See src/server/onboarding.ts for the checks. */
 export async function POST(request: Request) {
   try {
     const { env } = await getCloudflareContext({ async: true });
-    let turnstileSecret: string | undefined;
-    try { turnstileSecret = await envValue("TURNSTILE_SECRET_KEY"); }
-    catch { console.error(JSON.stringify({ event: "env_decrypt_failed" })); return Response.json({ error: "The form is unavailable right now. Try again later." }, { status: 503 }); }
     return await handleOnboarding(request, {
-      database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, turnstileSecret, production: process.env.NODE_ENV === "production",
+      database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined,
+      session: async req => (await (await getAuth()).api.getSession({ headers: req.headers }))?.user ?? null,
     });
   } catch {
     console.error(JSON.stringify({ event: "onboarding_unhandled" }));

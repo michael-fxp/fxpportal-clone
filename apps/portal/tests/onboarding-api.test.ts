@@ -3,8 +3,8 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { MAX_RECEIPT_BYTES, MAX_REQUEST_BYTES } from "../src/lib/onboarding";
-import { RATE_LIMIT, handleOnboarding, verifyTurnstile, withinRateLimit } from "../src/server/onboarding";
-import type { OnboardingDeps } from "../src/server/onboarding";
+import { RATE_LIMIT, handleOnboarding, withinRateLimit } from "../src/server/onboarding";
+import type { OnboardingActor, OnboardingDeps } from "../src/server/onboarding";
 import { openPortalDb } from "./portal-db";
 import { SIGNATURES, receiptFile, validAnswers } from "./onboarding-fixtures";
 
@@ -16,7 +16,6 @@ type Parts = { answers?: unknown; answersRaw?: string; fields?: Record<string, s
 async function post(parts: Parts = {}, headers: Record<string, string> = {}, lengthOverride?: number, rawBody?: Uint8Array) {
   const form = new FormData();
   form.set("answers", parts.answersRaw ?? JSON.stringify(parts.answers ?? validAnswers()));
-  form.set("website", "");
   for (const [name, value] of Object.entries(parts.fields ?? {})) form.set(name, value);
   const receipt = parts.receipt === undefined ? receiptFile() : parts.receipt;
   if (receipt) form.set("receipt", receipt);
@@ -30,9 +29,10 @@ async function postRaw(body: string, headers: Record<string, string>) {
   return new Request(URL_, { method: "POST", body, headers: { "content-length": String(new TextEncoder().encode(body).byteLength), origin: ORIGIN, host: "portal.test", ...headers } });
 }
 
-/** Options for the handler. Turnstile is off unless a secret and a fetch stub are given. */
+const ADMIN: OnboardingActor = { id: "admin-1", email: "admin@example.com", role: "admin", status: "active", mustChangePassword: false };
+/** Options for the handler. The caller is a signed-in admin unless a test says otherwise. */
 function deps(database: D1Database, files: R2Bucket | undefined, extra: Partial<OnboardingDeps> = {}): OnboardingDeps {
-  return { database, files, turnstileSecret: undefined, production: false, newId: () => FIXED_ID, ...extra };
+  return { database, files, session: async () => ADMIN, newId: () => FIXED_ID, ...extra };
 }
 const storedKeys = async (files: R2Bucket) => (await files.list({ prefix: "submissions/" })).objects.map(object => object.key);
 const count = async (database: D1Database) => (await database.prepare("SELECT COUNT(*) n FROM onboarding_submissions").first<{ n: number }>())!.n;
@@ -66,6 +66,8 @@ test("success: stores the receipt, writes one pending_review row listing the fil
     assert.equal(row?.submitted_at, row?.created_at, "the submitted date is the time of the submission");
     assert.equal(row?.decided_at, null);
     assert.equal(row?.reviewed_by_user_id, null);
+    assert.equal(row?.submitted_by_user_id, "admin-1", "the submitting admin is recorded");
+    assert.equal(row?.submitted_by_email, "admin@example.com");
     const keys = await storedKeys(files);
     assert.equal(keys.length, 1);
     assert.match(keys[0], /^submissions\/11111111-2222-3333-4444-555555555555\/[0-9a-f]{32}\.png$/, "private key: submission folder, random name, no original file name");
@@ -129,7 +131,7 @@ test("receipt is required: no file part, an empty file, or a text field named re
     const d = deps(database, files);
     const none = await handleOnboarding(await post({ receipt: null }, { "cf-connecting-ip": "10.0.5.1" }), d);
     assert.equal(none.status, 400);
-    assert.deepEqual(await none.json(), { error: "Attach your payment receipt.", fields: { receipt: "Attach your payment receipt." } });
+    assert.deepEqual(await none.json(), { error: "Attach the payment receipt.", fields: { receipt: "Attach the payment receipt." } });
     const text = await handleOnboarding(await post({ receipt: null, extraParts: { receipt: "just text" } }, { "cf-connecting-ip": "10.0.5.2" }), d);
     assert.equal(text.status, 400, "a text value is not a file");
     const empty = await handleOnboarding(await post({ receipt: new File([], "receipt.png", { type: "image/png" }) }, { "cf-connecting-ip": "10.0.5.3" }), d);
@@ -214,60 +216,51 @@ test("413: declared body too large, a body larger than it declared, a receipt ov
   } finally { await proxy.dispose(); }
 });
 
-test("429 after the per-IP limit, counted per IP and per hour", async () => {
+test("429 after the per-admin limit, counted per admin and per hour", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     const d = deps(database, files);
-    const send = async (ip: string) => (await handleOnboarding(await post({ answersRaw: "{broken" }, { "cf-connecting-ip": ip }), d)).status;
-    for (let attempt = 0; attempt < RATE_LIMIT; attempt++) assert.equal(await send("203.0.113.9"), 400);
-    const limited = await handleOnboarding(await post({ answersRaw: "{broken" }, { "cf-connecting-ip": "203.0.113.9" }), d);
+    const send = async (id = "admin-1") => (await handleOnboarding(await post({ answersRaw: "{broken" }), { ...d, session: async () => ({ ...ADMIN, id }) })).status;
+    for (let attempt = 0; attempt < RATE_LIMIT; attempt++) assert.equal(await send(), 400);
+    const limited = await handleOnboarding(await post({ answersRaw: "{broken" }), d);
     assert.equal(limited.status, 429);
     assert.ok(limited.headers.get("retry-after"));
-    assert.equal(await send("203.0.113.10"), 400, "another IP is unaffected");
+    assert.equal(await send("admin-2"), 400, "another admin is unaffected");
     const now = Date.now();
-    for (let attempt = 0; attempt < RATE_LIMIT; attempt++) assert.equal(await withinRateLimit(database, "198.51.100.1", now), true);
-    assert.equal(await withinRateLimit(database, "198.51.100.1", now), false);
-    assert.equal(await withinRateLimit(database, "198.51.100.1", now + 3600_000), true, "a new hour starts a new count");
+    for (let attempt = 0; attempt < RATE_LIMIT; attempt++) assert.equal(await withinRateLimit(database, "admin-9", now), true);
+    assert.equal(await withinRateLimit(database, "admin-9", now), false);
+    assert.equal(await withinRateLimit(database, "admin-9", now + 3600_000), true, "a new hour starts a new count");
   } finally { await proxy.dispose(); }
 });
 
-test("403 when Turnstile fails or is missing; passes when it verifies; unconfigured: closed in production, open in development", async () => {
+test("only a signed-in admin who has changed the default password may submit: everything else is refused before anything is read or stored", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
-    const seen: string[] = [];
-    const turnstile = (success: boolean) => (async (input: string, init?: RequestInit) => { seen.push(`${input} ${String(init?.body)}`); return Response.json({ success }); }) as unknown as typeof fetch;
-    let d = deps(database, files, { turnstileSecret: "secret", fetchImpl: turnstile(false) });
-    assert.equal((await handleOnboarding(await post({ fields: { turnstileToken: "bad" } }, { "cf-connecting-ip": "10.0.2.1" }), d)).status, 403);
-    assert.equal((await handleOnboarding(await post({}, { "cf-connecting-ip": "10.0.2.2" }), d)).status, 403, "no token");
-    assert.equal((await handleOnboarding(await post({ extraParts: { turnstileToken: receiptFile() } }, { "cf-connecting-ip": "10.0.2.6" }), d)).status, 403, "a token that is a file, not text");
-    assert.match(seen[0], /secret=secret&response=bad&remoteip=10.0.2.1/);
-    assert.equal(await count(database), 0); assert.equal((await storedKeys(files)).length, 0, "no receipt is stored before Turnstile passes");
-    d = deps(database, files, { turnstileSecret: "secret", fetchImpl: turnstile(true) });
-    assert.equal((await handleOnboarding(await post({ fields: { turnstileToken: "good" } }, { "cf-connecting-ip": "10.0.2.3" }), d)).status, 200);
-    assert.equal(await count(database), 1);
-    const down = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
-    assert.equal(await verifyTurnstile("s", "t", undefined, down), false, "an unreachable verifier counts as failed");
-    assert.equal(await verifyTurnstile("s", "", undefined, turnstile(true)), false);
-    d = deps(database, files, { turnstileSecret: undefined, production: true });
-    assert.equal((await quiet(async () => handleOnboarding(await post({}, { "cf-connecting-ip": "10.0.2.4" }), d))).status, 503, "fails closed in production");
-    await database.prepare("DELETE FROM onboarding_submissions").run();
-    for (const key of await storedKeys(files)) await files.delete(key);
-    d = deps(database, files, { turnstileSecret: undefined, production: false });
-    assert.equal((await handleOnboarding(await post({}, { "cf-connecting-ip": "10.0.2.5" }), d)).status, 200, "allowed in development");
+    const attempt = async (session: OnboardingDeps["session"]) => {
+      const request = await post(); let read = false;
+      const watched = new Proxy(request, { get(target, key) { if (key === "body") read = true; const value = Reflect.get(target, key, target); return typeof value === "function" ? value.bind(target) : value; } });
+      const response = await handleOnboarding(watched, deps(database, files, { session }));
+      return { status: response.status, read };
+    };
+    assert.deepEqual(await attempt(async () => null), { status: 401, read: false }, "signed out");
+    assert.deepEqual(await attempt(async () => ({ ...ADMIN, status: "invited" })), { status: 401, read: false }, "an invited account is not active");
+    assert.deepEqual(await attempt(async () => ({ ...ADMIN, status: "disabled" })), { status: 401, read: false }, "a disabled account");
+    assert.deepEqual(await attempt(async () => ({ ...ADMIN, role: "staff" })), { status: 403, read: false }, "staff, even with the Player Management hub");
+    assert.deepEqual(await attempt(async () => ({ ...ADMIN, mustChangePassword: true })), { status: 403, read: false }, "an admin who has not changed the default password");
+    assert.equal((await quiet(() => attempt(async () => { throw new Error("db down"); }))).status, 500, "a session lookup failure refuses the request");
+    assert.equal(await count(database), 0);
+    assert.equal((await storedKeys(files)).length, 0, "no receipt is stored for a refused request");
+    assert.equal((await handleOnboarding(await post(), deps(database, files))).status, 200, "the same request from an admin is accepted");
   } finally { await proxy.dispose(); }
 });
 
-test("honeypot: a filled hidden field looks like success but stores nothing", async () => {
+test("the old public parts are not accepted: a Turnstile token or honeypot field is a stray part (400)", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     const d = deps(database, files);
-    const filled = await handleOnboarding(await post({ fields: { website: "https://spam.example" } }, { "cf-connecting-ip": "10.0.8.3" }), d);
-    assert.equal(filled.status, 200);
-    assert.deepEqual(await filled.json(), { ok: true, reference: "FXP-00000000" });
+    assert.equal((await handleOnboarding(await post({ fields: { turnstileToken: "x" } }), d)).status, 400);
+    assert.equal((await handleOnboarding(await post({ fields: { website: "" } }), d)).status, 400);
     assert.equal(await count(database), 0);
-    assert.equal((await storedKeys(files)).length, 0, "the receipt is not stored");
-    const bare = await handleOnboarding(await post({ receipt: null, fields: { website: "x" } }, { "cf-connecting-ip": "10.0.8.1" }), d);
-    assert.equal(bare.status, 200, "a bot that sent no file gets the same answer");
   } finally { await proxy.dispose(); }
 });
 

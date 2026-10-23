@@ -54,7 +54,7 @@ export function PlayerApprovalsPage() {
   return (
     <div className="admin-grid">
       <div className="page-title"><p className="muted">Onboarding submissions waiting for a decision</p><h1>Player Approvals</h1></div>
-      {!data.approverConfigured && <Alert tone="error">No approver is set, so nobody can approve, reject or request changes until one is configured.</Alert>}
+      {!data.approverConfigured && <Alert tone="error">No Player Approver is set, so nobody can approve, reject or request changes. An admin can designate one in User Details.</Alert>}
       <Card className="users-table-card">
         <RecordDataTable label="Player approvals" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as ApprovalStatus); setPage(1); }} label="Approval status" id="approvals-tabs" />}
           columns={columns} rows={data.rows} rowKey={row => row.id}

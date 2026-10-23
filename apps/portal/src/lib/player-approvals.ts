@@ -38,22 +38,24 @@ export const decisionSchema = z.strictObject({
   if (value.decision !== "approve" && !reason) ctx.addIssue({ code: "custom", path: ["reason"], message: "Give a reason so the applicant knows what to change." });
 });
 
-/** The approver accounts from PLAYER_APPROVER_EMAILS (comma-separated). Unset or empty means nobody can decide. */
-export function parseApprovers(raw: string | undefined): string[] {
-  const emails = (raw ?? "").split(",").map(item => item.trim().toLowerCase()).filter(item => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item));
-  return [...new Set(emails)];
-}
-
-/** What the access rules need from the signed-in account. */
-export type ApprovalViewer = { id: string; email: string; name: string; role: string; status: string; mustChangePassword: boolean; hubs: readonly string[] };
+/** What the access rules need from the signed-in account. `isPlayerApprover` is read from the database on every request. */
+export type ApprovalViewer = { id: string; email: string; name: string; role: string; status: string; mustChangePassword: boolean; hubs: readonly string[]; isPlayerApprover: boolean };
 
 /** Admins and staff with the Player Management hub can open the queue and the details. */
 export const canView = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && (user.role === "admin" || user.hubs.includes("player_management"));
-export const isApprover = (user: ApprovalViewer, approvers: readonly string[]) => approvers.includes(user.email.trim().toLowerCase());
-/** Only the configured approver (who can also see the queue) records decisions. */
-export const canDecide = (user: ApprovalViewer, approvers: readonly string[]) => canView(user) && isApprover(user, approvers);
-/** Receipts are payment proofs: admins and the approver only, not every staff member who can see the details. */
-export const canViewReceipt = (user: ApprovalViewer, approvers: readonly string[]) => canView(user) && (user.role === "admin" || isApprover(user, approvers));
+/** Only an active admin with the Player Approver flag records decisions. Approvers are always admins (the flag is cleared when an account stops being one). */
+export const canDecide = (user: ApprovalViewer) => canView(user) && user.role === "admin" && user.isPlayerApprover;
+/** Receipts are payment proofs: admins only. Every approver is an admin, so this covers them too. */
+export const canViewReceipt = (user: ApprovalViewer) => canView(user) && user.role === "admin";
+
+/** Why an account cannot hold the Player Approver flag, or undefined when it can. Only an active admin can. */
+export function approverIneligibility(account: { role: string; status: string }): string | undefined {
+  if (account.role !== "admin") return "Only an admin can be a Player Approver.";
+  if (account.status !== "active") return "Only an active admin can be a Player Approver.";
+  return undefined;
+}
+/** Refusal when removing the flag would leave no active approver. */
+export const FINAL_APPROVER_MESSAGE = "Designate another Player Approver before removing this one.";
 
 /** The fields of one submission as the queue and the details show it. */
 export type ApprovalRow = {

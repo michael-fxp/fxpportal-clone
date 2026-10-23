@@ -3,24 +3,24 @@ import type { FieldErrors, StoredReceipt } from "@/lib/onboarding";
 import { requireSameOrigin } from "./security";
 
 /**
- * The public onboarding submission: multipart with the answers (a JSON string), one payment receipt (PDF or image, 10 MB), the honeypot and the Turnstile token.
- * No session: abuse is limited by the same-origin check, a body cap enforced on the bytes actually received, a hidden honeypot field, a per-IP rate limit (D1),
- * Cloudflare Turnstile, strict validation and a receipt whose extension, declared type and first bytes must agree.
- * The receipt goes to private R2 storage first, then the D1 row (status pending_review); a failed row write deletes the stored file.
- * Nothing is sent to GHL here: a submission reaches GHL only when a player is approved (see player-approvals.ts).
+ * The admin-only onboarding submission (plan 0022): multipart with the answers (a JSON string) and one payment receipt (PDF or image, 10 MB).
+ * Checks, in order: same origin (403), an active session (401), an admin who has finished the first password change (403), a per-admin rate limit (D1),
+ * a body cap enforced on the bytes actually received, strict validation, and a receipt whose extension, declared type and first bytes must agree.
+ * The receipt goes to private R2 storage first, then the D1 row (status pending_review) with the submitting admin; a failed row write deletes the stored file.
+ * Nothing is sent to GHL here and the player is not admitted: a submission reaches GHL only when the approver approves it (see player-approvals.ts).
  * Everything the client may see is generic; details go to the log without answers, file names or personal data.
  */
-export const RATE_LIMIT = 12, RATE_WINDOW_SECONDS = 60 * 60;
+export const RATE_LIMIT = 60, RATE_WINDOW_SECONDS = 60 * 60;
+
+/** The signed-in account, as far as this handler needs it. */
+export type OnboardingActor = { id: string; email: string; role: string; status: string; mustChangePassword: boolean };
 
 export type OnboardingDeps = {
   database: D1Database;
   /** Private R2 bucket (PORTAL_FILES) for receipts. Without it the submission is refused (503) rather than accepted without its receipt. */
   files: R2Bucket | undefined;
-  /** Turnstile secret, or undefined when none is set. */
-  turnstileSecret: string | undefined;
-  /** True in a production runtime. Without a Turnstile secret, production refuses submissions and development allows them. */
-  production: boolean;
-  fetchImpl?: typeof fetch;
+  /** The signed-in account for this request, or null without a valid session. */
+  session: (request: Request) => Promise<OnboardingActor | null>;
   now?: () => number;
   newId?: () => string;
 };
@@ -28,7 +28,7 @@ export type OnboardingDeps = {
 const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 const generic = (status: number, error = "The application could not be sent. Check the form and try again.") => json({ error }, status);
 /** The only parts a submission may carry. Anything else is not our form. */
-const FORM_PARTS = new Set(["answers", "website", "turnstileToken", "receipt"]);
+const FORM_PARTS = new Set(["answers", "receipt"]);
 const fail = (stage: string, status: number) => console.error(JSON.stringify({ event: "onboarding_failed", stage, status }));
 
 async function digest(value: string) {
@@ -36,24 +36,12 @@ async function digest(value: string) {
   return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Count this request against the caller's IP for the current hour. True when it is within the limit. */
-export async function withinRateLimit(database: D1Database, ip: string, now = Date.now()): Promise<boolean> {
-  const seconds = Math.floor(now / 1000), bucket = await digest(`onboarding-ip:${ip}:${Math.floor(seconds / RATE_WINDOW_SECONDS)}`);
+/** Count this request against the signed-in admin for the current hour. True when it is within the limit. */
+export async function withinRateLimit(database: D1Database, adminId: string, now = Date.now()): Promise<boolean> {
+  const seconds = Math.floor(now / 1000), bucket = await digest(`onboarding-admin:${adminId}:${Math.floor(seconds / RATE_WINDOW_SECONDS)}`);
   const row = await database.prepare("INSERT INTO auth_rate_limits(bucket,attempts,expires_at) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts").bind(bucket, seconds + RATE_WINDOW_SECONDS).first<{ attempts: number }>();
   await database.prepare("DELETE FROM auth_rate_limits WHERE expires_at<?").bind(seconds).run();
   return (row?.attempts ?? RATE_LIMIT + 1) <= RATE_LIMIT;
-}
-
-/** Ask Cloudflare whether the Turnstile token is valid. Any failure to get an answer counts as not valid. */
-export async function verifyTurnstile(secret: string, token: string, ip: string | undefined, fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  if (!token || token.length > 2048) return false;
-  try {
-    const body = new URLSearchParams({ secret, response: token });
-    if (ip) body.set("remoteip", ip);
-    const response = await fetchImpl("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body, signal: AbortSignal.timeout(5000) });
-    if (!response.ok) return false;
-    return ((await response.json()) as { success?: boolean }).success === true;
-  } catch { return false; }
 }
 
 /** Read the body, giving up as soon as more than `limit` bytes arrive: the declared length is only a claim, so this is what enforces the cap. */
@@ -85,15 +73,19 @@ async function readForm(request: Request, contentType: string): Promise<FormData
 export async function handleOnboarding(request: Request, deps: OnboardingDeps): Promise<Response> {
   const now = deps.now ?? Date.now;
   try { requireSameOrigin(request); } catch { return generic(403, "Forbidden."); }
+  // Hiding the tab is not protection: every request is checked here. Failed checks answer before the body is read.
+  let actor: OnboardingActor | null;
+  try { actor = await deps.session(request); } catch { fail("session", 500); return generic(500, "The application could not be sent. Try again."); }
+  if (!actor || actor.status !== "active") return generic(401, "Sign in required.");
+  if (actor.role !== "admin" || actor.mustChangePassword) return generic(403, "Only admins can onboard players.");
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("multipart/form-data")) return generic(400);
   const length = Number(request.headers.get("content-length"));
   if (!request.headers.get("content-length") || !Number.isFinite(length)) return generic(411, "The request needs a length.");
   if (length > MAX_REQUEST_BYTES) return generic(413, "The request is too large.");
 
-  const ip = request.headers.get("cf-connecting-ip") || "local";
   try {
-    if (!(await withinRateLimit(deps.database, ip, now()))) return json({ error: "Too many attempts. Try again later." }, 429, { "retry-after": String(RATE_WINDOW_SECONDS) });
+    if (!(await withinRateLimit(deps.database, actor.id, now()))) return json({ error: "Too many attempts. Try again later." }, 429, { "retry-after": String(RATE_WINDOW_SECONDS) });
   } catch { fail("rate_limit", 500); return generic(500, "The application could not be sent. Try again."); }
 
   const form = await readForm(request, contentType);
@@ -101,10 +93,6 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   if (form === "invalid") return generic(400);
   const keys = [...form.keys()];
   if (keys.some(key => !FORM_PARTS.has(key)) || new Set(keys).size !== keys.length) return generic(400);
-
-  // Hidden field a person never fills. Answer like a success so a bot learns nothing (nothing is stored or sent).
-  const website = form.get("website");
-  if (typeof website === "string" && website.trim()) return json({ ok: true, reference: "FXP-00000000" }, 200);
 
   const rawAnswers = form.get("answers");
   let parsed: unknown;
@@ -128,14 +116,6 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   if (!file || !kind) return json({ error: receiptError, fields: { receipt: receiptError } satisfies FieldErrors }, receiptStatus);
   const answers = checked.answers;
 
-  if (deps.turnstileSecret) {
-    const token = form.get("turnstileToken");
-    if (typeof token !== "string" || !(await verifyTurnstile(deps.turnstileSecret, token, ip === "local" ? undefined : ip, deps.fetchImpl))) return generic(403, "We could not verify you are human. Reload the page and try again.");
-  } else if (deps.production) {
-    // Fail closed: a public form without bot protection must not accept submissions.
-    fail("turnstile_unconfigured", 503);
-    return generic(503, "The form is unavailable right now. Try again later.");
-  }
   if (!deps.files) { fail("files_unconfigured", 503); return generic(503, "The form is unavailable right now. Try again later."); }
 
   const id = (deps.newId ?? (() => crypto.randomUUID()))(), reference = submissionReference(id);
@@ -150,8 +130,8 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
 
     try {
       const at = new Date(now()).toISOString();
-      await deps.database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version) VALUES (?,?,?,?,?,?,?,?,'pending_review',1)")
-        .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), JSON.stringify([stored])).run();
+      await deps.database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email) VALUES (?,?,?,?,?,?,?,?,'pending_review',1,?,?)")
+        .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), JSON.stringify([stored]), actor.id, actor.email).run();
       committed = true;
     } catch {
       fail("database", 500);
