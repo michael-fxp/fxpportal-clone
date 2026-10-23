@@ -39,6 +39,8 @@
         },
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files" }],
+      // Workers Logs for production (Cloudflare dashboard > Workers > portal-production > Observability).
+      "observability": { "enabled": true },
     },
   },
 }
