@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Card, FormField, RecordDataTable, Select, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
@@ -41,7 +42,7 @@ function columns(isAdmin: boolean): DataTableColumn<CloserPlayerRow>[] {
 
 /** Closer Dashboard: a closer's players with approval status and balance, by tab. Admins see every closer's players and can filter by closer. */
 export function CloserDashboard() {
-  const focusRevision = usePageFocus();
+  const focusRevision = usePageFocus(), router = useRouter();
   const [tab, setTab] = useState<CloserTab>("all"), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const [search, setSearch] = useState(""), [q, setQ] = useState(""), [closer, setCloser] = useState("");
   const [data, setData] = useState<CloserListing>(EMPTY), [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
@@ -73,11 +74,11 @@ export function CloserDashboard() {
       <div className="page-title">
         <p className="muted">{data.isAdmin ? "Every closer’s players, approvals and balances" : "Your players, their approval status and what is still owed"}</p>
         <h1>Closer Dashboard</h1>
-        <p><Link className="btn" href="/onboarding">Add New Player</Link></p>
       </div>
       <Card className="users-table-card">
         <RecordDataTable label="Closer players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as CloserTab); setPage(1); }} label="Player view" id="closer-tabs" />}
           columns={columns(data.isAdmin)} rows={data.rows} rowKey={row => row.id}
+          onAdd={() => router.push("/onboarding")} addLabel="Add New Player"
           search={search} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
           filters={data.isAdmin ? <FormField label="Closer"><Select value={closer} onChange={event => { setCloser(event.target.value); setPage(1); }}><option value="">All closers</option>{data.closers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></FormField> : undefined}
           activeFilters={closer ? 1 : 0}
