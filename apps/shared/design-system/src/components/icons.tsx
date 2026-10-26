@@ -7,7 +7,7 @@ import type { Icon as PhosphorIcon, IconWeight } from "@phosphor-icons/react";
  */
 const icons = {
   "external-link": ArrowSquareOut, clock: Clock, dashboard: SquaresFour, players: Users, assets: Image, requests: FileText, partners: Handshake, messages: ChatCircle, settings: Gear,
-  users: User, workspaces: Stack, bell: Bell, search: MagnifyingGlass, collapse: SidebarSimple, chevron: CaretDown, "chevron-up": CaretUp, plus: Plus, menu: List,
+  users: User, user: User, workspaces: Stack, bell: Bell, search: MagnifyingGlass, collapse: SidebarSimple, chevron: CaretDown, "chevron-up": CaretUp, plus: Plus, menu: List,
   close: X, opportunities: ChartBar, calendar: CalendarBlank, eye: Eye, "eye-off": EyeSlash, filter: FunnelSimple, sort: ArrowsDownUp,
   left: CaretLeft, right: CaretRight, upload: UploadSimple, more: DotsThree, copy: Copy, command: Command, check: Check, pause: Pause, "user-plus": UserPlus, edit: PencilSimple, warning: Warning, info: Info,
   folder: FolderSimple, currency: CurrencyDollar, cart: ShoppingCart, paperclip: Paperclip, download: DownloadSimple, "trend-up": TrendUp, "trend-down": TrendDown,

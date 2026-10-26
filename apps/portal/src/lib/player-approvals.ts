@@ -96,7 +96,7 @@ export function reviewGroups(stored: Partial<OnboardingAnswers>): ReviewGroup[] 
       { label: "Amount paid", value: money(answers.amountPaid) }, { label: "Payment date", value: answers.paymentDate }, { label: "Additional notes", value: answers.paymentNotes },
     ] },
   ];
-  if (answers.respondentRole === "guardian") groups.push({ title: "Guardian details", rows: [{ label: "Guardian email", value: answers.guardianEmail }] });
+  if (answers.respondentRole === "guardian") groups.push({ title: "Guardian details", rows: [{ label: "Parent name", value: answers.parentName }, { label: "Parent email", value: answers.guardianEmail }] });
   return groups;
 }
 

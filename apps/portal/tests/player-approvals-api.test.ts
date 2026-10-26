@@ -8,7 +8,6 @@ import { decideApproval, getApproval, getReceipt, listApprovals, pendingApproval
 import type { ApprovalDeps } from "../src/server/player-approvals";
 import type { ApprovalViewer } from "../src/lib/player-approvals";
 import type { OnboardingAnswers } from "../src/lib/onboarding";
-import { GUARDIAN_MATCH_NOTE } from "../src/server/onboarding-ghl";
 import { openPortalDb } from "./portal-db";
 
 const ORIGIN = "https://portal.test";
@@ -46,7 +45,7 @@ function mockGhl(fail: (call: Call) => number | undefined = () => undefined, fie
 const writes = (calls: Call[]) => calls.filter(call => call.method !== "GET").map(call => `${call.method} ${call.path}`);
 /** The emails looked up, in order. */
 const lookups = (calls: Call[]) => calls.filter(call => call.path.startsWith(LOOKUP)).map(call => new URLSearchParams(call.path.split("?")[1]).get("email"));
-const CREATE = "POST /contacts/", TAG = "POST /contacts/c1/tags", NOTE = "POST /contacts/c1/notes";
+const CREATE = "POST /contacts/", TAG = "POST /contacts/c1/tags";
 
 type Options = { viewer?: ApprovalViewer | null; ghl?: ReturnType<typeof mockGhl>; files?: R2Bucket; database: D1Database };
 function deps(options: Options): ApprovalDeps {
@@ -76,7 +75,8 @@ async function seed(database: D1Database, files: R2Bucket | undefined, row: {
   payment?: Partial<OnboardingAnswers>; legacy?: boolean;
 }) {
   const answers: Partial<OnboardingAnswers> = validAnswers({ firstName: row.first ?? "Test", lastName: row.last ?? "Player", playerEmail: row.email ?? `${row.id}@example.com`, program: row.program ?? "Single Window", ...(row.guardian ? { respondentRole: "guardian", guardianEmail: "parent@example.com" } : {}), ...row.payment });
-  if (row.legacy) for (const key of PAYMENT_KEYS) delete answers[key];
+  // A legacy row predates the payment details (plan 0025) and the parent name (plan 0027).
+  if (row.legacy) for (const key of [...PAYMENT_KEYS, "parentName"] as const) delete answers[key];
   const at = row.submitted ?? "2026-10-20T09:00:00.000Z";
   let files_json = "[]";
   if (row.receipt && files) {
@@ -223,7 +223,7 @@ test("stale review: a decision with an old version is a 409 and changes nothing"
   } finally { await proxy.dispose(); }
 });
 
-test("approval: lookup by player email, then one create, the pro_pathway tag, the mapped fields (never Program Status) and a note; a second approve is a 409 and writes GHL no more", async () => {
+test("approval: lookup by player email, then one create with only the names and WhatsApp, the pro_pathway tag and no note; a second approve is a 409 and writes GHL no more", async () => {
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
     await seed(database, bucket, { id: "a1", email: "jaden.test@example.com", first: "Jaden", last: "Player", receipt: true });
@@ -234,17 +234,13 @@ test("approval: lookup by player email, then one create, the pro_pathway tag, th
     assert.deepEqual(await first.json(), { ok: true, status: "approved", statusLabel: "Approved", version: 2 });
     assert.deepEqual(lookups(ghl.calls), ["jaden.test@example.com"], "the player email is looked up; there is no guardian email to try");
     assert.ok(ghl.calls.findIndex(call => call.path.startsWith(LOOKUP)) < ghl.calls.findIndex(call => call.method === "POST" && call.path === "/contacts/"), "the lookup comes before any write");
-    assert.deepEqual(writes(ghl.calls), [CREATE, TAG, NOTE]);
+    assert.deepEqual(writes(ghl.calls), [CREATE, TAG], "no note is added");
     const create = ghl.calls.find(call => call.method === "POST" && call.path === "/contacts/")!.body!;
-    assert.equal(create.email, "jaden.test@example.com");
-    assert.equal(create.firstName, "Jaden");
-    assert.equal(create.locationId, "loc");
-    assert.deepEqual(create.customFields, [{ id: "f_prog", field_value: "Single Window" }, { id: "f_pay", field_value: "Wise" }], "mapped by label");
+    assert.deepEqual(create, { firstName: "Jaden", lastName: "Player", email: "jaden.test@example.com", phone: "+12025550147", locationId: "loc" }, "a player's approval sends the names, the WhatsApp number and the player email as the key, and nothing else");
     assert.equal(JSON.stringify(create).includes("f_status"), false, "approval never sets Program Status or any status field");
-    assert.equal("tags" in create, false, "tags are added separately");
     assert.deepEqual(ghl.calls.find(call => call.path.endsWith("/tags"))!.body, { tags: ["pro_pathway"] });
-    assert.match(ghl.calls.find(call => call.path.endsWith("/notes"))!.body!.body as string, /^Onboarding form FXP-\w+ approved in the portal\nReceipt received \(PNG, 2 KB\)/);
-    assert.doesNotMatch(JSON.stringify(ghl.calls), /submissions\/|Slip|Ünïcode/, "no file key or name goes to GHL");
+    assert.equal(ghl.calls.some(call => call.path.endsWith("/notes")), false, "nothing calls the note endpoint");
+    assert.doesNotMatch(JSON.stringify(ghl.calls), /submissions\/|Slip|Ünïcode|Single Window|Wise|FXP-/, "no file key or name, and no form answer, goes to GHL");
 
     const row = await database.prepare("SELECT status, ghl_contact_id, version, reviewed_by_user_id, decided_at, decision_reason FROM onboarding_submissions WHERE id='a1'").first<Record<string, unknown>>();
     assert.deepEqual(row, { status: "approved", ghl_contact_id: "c1", version: 2, reviewed_by_user_id: "approver-1", decided_at: "2026-10-22T10:00:00.000Z", decision_reason: null });
@@ -287,7 +283,7 @@ test("GHL failure: the submission stays pending, nothing is recorded as approved
     const ghl = mockGhl();
     const dbFails = await quiet(async () => decideApproval(decide("g1", { decision: "approve", version: 1 }), deps({ database: failing(database, "batch"), files: bucket, ghl }), "g1"));
     assert.equal(dbFails.status, 500);
-    assert.deepEqual(writes(ghl.calls), [CREATE, TAG, NOTE, "DELETE /contacts/c1"]);
+    assert.deepEqual(writes(ghl.calls), [CREATE, TAG, "DELETE /contacts/c1"]);
     assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='g1'").first<{ status: string }>())?.status, "pending_review");
     assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0);
   } finally { await proxy.dispose(); }
@@ -386,18 +382,19 @@ test("undo is skipped when the re-read cannot confirm the submission is still pe
 test("GHL not configured is a 503 and nothing is written; a custom field GHL refuses is retried without fields", async () => {
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
-    await seed(database, bucket, { id: "n1" });
+    await seed(database, bucket, { id: "n1", guardian: true });
     const unconfigured = { ...deps({ database, files: bucket }), ghl: async () => { const { GhlError } = await import("../src/server/ghl"); throw new GhlError("Player data is not configured.", 503); } };
     assert.equal((await decideApproval(decide("n1", { decision: "approve", version: 1 }), unconfigured, "n1")).status, 503);
-    // GHL refuses a custom field value only when there is one to refuse; the retry without fields is accepted.
+    // GHL refuses the parent email field only when there is one to refuse; the retry without fields is accepted.
     const rejecting = mockGhl(call => (call.method === "POST" && call.path === "/contacts/" && ((call.body?.customFields as unknown[] | undefined)?.length ?? 0) > 0 ? 422 : undefined));
     const response = await quiet(async () => decideApproval(decide("n1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: rejecting }), "n1"));
     assert.equal(response.status, 200, "the approval is not lost");
     const creates = rejecting.calls.filter(call => call.method === "POST" && call.path === "/contacts/");
     assert.equal(creates.length, 2);
-    assert.deepEqual(creates[1].body!.customFields, []);
-    assert.equal(lookups(rejecting.calls).length, 1, "the lookup is not repeated for the retry");
-    assert.match(rejecting.calls.find(call => call.path.endsWith("/notes"))!.body!.body as string, /Program: Single Window/, "without fields the answers go into the note");
+    assert.deepEqual(creates[0].body!.customFields, [{ id: "f_guard", field_value: "parent@example.com" }]);
+    assert.equal("customFields" in creates[1].body!, false, "the retry sends no custom field");
+    assert.deepEqual(lookups(rejecting.calls), ["n1@example.com", "parent@example.com"], "the lookups are not repeated for the retry");
+    assert.deepEqual(writes(rejecting.calls), [CREATE, CREATE, TAG], "the retry is the only extra write");
   } finally { await proxy.dispose(); }
 });
 
@@ -416,37 +413,33 @@ test("an existing GHL contact is updated, not duplicated: a contact found by pla
     // The retry: with the tag working, the approval records the matched contact's id.
     const working = mockGhl(() => undefined, PROGRAM_STATUS, { "e1@example.com": "c-old" });
     assert.equal((await decideApproval(decide("e1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: working }), "e1")).status, 200);
-    assert.deepEqual(writes(working.calls), ["PUT /contacts/c-old", "POST /contacts/c-old/tags", "POST /contacts/c-old/notes"]);
+    assert.deepEqual(writes(working.calls), ["PUT /contacts/c-old", "POST /contacts/c-old/tags"]);
     assert.equal((await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id='e1'").first<{ ghl_contact_id: string }>())?.ghl_contact_id, "c-old");
   } finally { await proxy.dispose(); }
 });
 
-test("guardian match: when only the guardian email has a contact, it is updated with fields, tag and note, but its name and email are not sent", async () => {
+test("guardian match: when only the parent email has a contact, it is updated with the phone, parent email and tag, but its name and email are not sent", async () => {
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
     await seed(database, bucket, { id: "gm1", email: "kid@example.com", guardian: true, payment: { paymentPlan: "split", currency: "EUR", amountPaid: "300", paymentDate: "2026-10-20" } });
+    // The location has fields for the payment answers too: they are still not sent (plan 0027).
     const fields = [...PROGRAM_STATUS, { id: "f_amount", name: "FXP Last Payment Amount" }, { id: "f_date", name: "FXP Last Payment Date" }];
     const ghl = mockGhl(() => undefined, fields, { "parent@example.com": "c-parent" });
     const response = await decideApproval(decide("gm1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl }), "gm1");
     assert.equal(response.status, 200);
-    assert.deepEqual(lookups(ghl.calls), ["kid@example.com", "parent@example.com"], "player email first, then the guardian email");
-    assert.deepEqual(writes(ghl.calls), ["PUT /contacts/c-parent", "POST /contacts/c-parent/tags", "POST /contacts/c-parent/notes"]);
+    assert.deepEqual(lookups(ghl.calls), ["kid@example.com", "parent@example.com"], "player email first, then the parent email");
+    assert.deepEqual(writes(ghl.calls), ["PUT /contacts/c-parent", "POST /contacts/c-parent/tags"]);
     const put = ghl.calls.find(call => call.method === "PUT")!.body!;
-    for (const key of ["firstName", "lastName", "email"]) assert.equal(key in put, false, `${key} is not overwritten on a guardian match`);
-    assert.equal(put.phone, "+12025550147", "the WhatsApp number is still written");
-    assert.deepEqual(put.customFields, [{ id: "f_prog", field_value: "Single Window" }, { id: "f_pay", field_value: "Wise" }, { id: "f_guard", field_value: "parent@example.com" }, { id: "f_amount", field_value: "300" }, { id: "f_date", field_value: "2026-10-20" }]);
-    const note = ghl.calls.find(call => call.path.endsWith("/notes"))!.body!.body as string;
-    assert.ok(note.includes(GUARDIAN_MATCH_NOTE), "the note says how the contact was matched");
-    assert.match(note, /Payment plan: Split/, "an answer without a field goes into the note");
-    assert.match(note, /Currency: EUR/);
+    assert.deepEqual(put, { phone: "+12025550147", customFields: [{ id: "f_guard", field_value: "parent@example.com" }] }, "only the phone and the parent email; no name or player email");
+    assert.doesNotMatch(JSON.stringify(put), /Split|EUR|300|2026-10-20|Test|Player|Pat Parent/);
     assert.equal((await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id='gm1'").first<{ ghl_contact_id: string }>())?.ghl_contact_id, "c-parent");
 
-    // A player who filled the form in: no guardian email, so only one lookup, and a create when it finds nothing.
+    // A player who filled the form in: no parent email, so only one lookup, and a create when it finds nothing.
     await seed(database, bucket, { id: "gm2", email: "solo@example.com" });
     const solo = mockGhl(() => undefined, fields, { "parent@example.com": "c-parent" });
     assert.equal((await decideApproval(decide("gm2", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: solo }), "gm2")).status, 200);
     assert.deepEqual(lookups(solo.calls), ["solo@example.com"]);
-    assert.deepEqual(writes(solo.calls), [CREATE, TAG, NOTE]);
+    assert.deepEqual(writes(solo.calls), [CREATE, TAG]);
   } finally { await proxy.dispose(); }
 });
 
@@ -475,32 +468,22 @@ test("a failed lookup stops the approval before any write: a token without conta
     // GHL answering 404 for the lookup means no such contact, not a failure: the approval creates one.
     const notFound = mockGhl(call => (call.path.startsWith(LOOKUP) ? 404 : undefined));
     assert.equal((await quiet(async () => decideApproval(decide("lk1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: notFound }), "lk1"))).status, 200);
-    assert.deepEqual(writes(notFound.calls), [CREATE, TAG, NOTE]);
+    assert.deepEqual(writes(notFound.calls), [CREATE, TAG]);
   } finally { await proxy.dispose(); }
 });
 
-test("payment details: mapped by the plan's labels when the location has them, the total price always in the note, empty answers never sent", async () => {
+test("payment details stay in D1: no payment answer is sent or noted, even when the location has fields with their labels", async () => {
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
     await seed(database, bucket, { id: "pd1", payment: { currency: "USD", totalPrice: "1200", paymentPlan: "full", amountPaid: "1200", paymentDate: "2026-10-21", paymentNotes: "Paid in one go." } });
-    const fields = [...PROGRAM_STATUS, { id: "f_cur", name: "Main Currency" }, { id: "f_cur2", name: "FXP Last Payment Currency" }, { id: "f_plan", name: "Payment Plan" }, { id: "f_amount", name: "FXP Last Payment Amount" }, { id: "f_date", name: "FXP Last Payment Date" }, { id: "f_note", name: "FXP Payment Note" }, { id: "f_total", name: "Total Amount Paid" }];
+    const fields = [...PROGRAM_STATUS, { id: "f_cur", name: "Main Currency" }, { id: "f_plan", name: "Payment Plan" }, { id: "f_amount", name: "FXP Last Payment Amount" }, { id: "f_date", name: "FXP Last Payment Date" }, { id: "f_note", name: "FXP Payment Note" }, { id: "f_total", name: "Total Amount Paid" }];
     const ghl = mockGhl(() => undefined, fields);
     assert.equal((await decideApproval(decide("pd1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl }), "pd1")).status, 200);
     const create = ghl.calls.find(call => call.method === "POST" && call.path === "/contacts/")!.body!;
-    assert.deepEqual(create.customFields, [
-      { id: "f_prog", field_value: "Single Window" }, { id: "f_pay", field_value: "Wise" }, { id: "f_plan", field_value: "Full" }, { id: "f_cur", field_value: "USD" },
-      { id: "f_amount", field_value: "1200" }, { id: "f_date", field_value: "2026-10-21" }, { id: "f_note", field_value: "Paid in one go." },
-    ], "Main Currency wins over FXP Last Payment Currency; Total Amount Paid is never written");
-    const note = ghl.calls.find(call => call.path.endsWith("/notes"))!.body!.body as string;
-    assert.match(note, /Total program price: USD 1200/, "no GHL field exists for the total price, so it is noted");
-    assert.doesNotMatch(note, /Amount paid:|Payment date:|Payment notes:/, "mapped answers are not repeated");
-
-    // Nothing filled in: no payment field is sent and nothing about payment is noted.
-    await seed(database, bucket, { id: "pd2" });
-    const blank = mockGhl(() => undefined, fields);
-    assert.equal((await decideApproval(decide("pd2", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: blank }), "pd2")).status, 200);
-    assert.deepEqual(blank.calls.find(call => call.method === "POST" && call.path === "/contacts/")!.body!.customFields, [{ id: "f_prog", field_value: "Single Window" }, { id: "f_pay", field_value: "Wise" }]);
-    assert.doesNotMatch(blank.calls.find(call => call.path.endsWith("/notes"))!.body!.body as string, /price|Amount|Currency|plan/i);
+    assert.deepEqual(create, { firstName: "Test", lastName: "Player", email: "pd1@example.com", phone: "+12025550147", locationId: "loc" });
+    assert.deepEqual(writes(ghl.calls), [CREATE, TAG]);
+    assert.doesNotMatch(JSON.stringify(ghl.calls), /USD|1200|Full|2026-10-21|Paid in one go|Single Window|Wise/, "no payment answer or form choice reaches GHL");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_submissions WHERE id='pd1' AND answers_json LIKE '%Paid in one go%'"), 1, "the answers are still stored in D1");
   } finally { await proxy.dispose(); }
 });
 
@@ -516,8 +499,35 @@ test("a submission stored before the payment details existed still renders and a
     assert.equal(detail.answers.currency, "", "the answers are completed with blanks for the page");
     const ghl = mockGhl(() => undefined, [...PROGRAM_STATUS, { id: "f_amount", name: "FXP Last Payment Amount" }]);
     assert.equal((await decideApproval(decide("old1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl }), "old1")).status, 200);
-    assert.deepEqual(writes(ghl.calls), [CREATE, TAG, NOTE]);
-    assert.deepEqual(ghl.calls.find(call => call.method === "POST" && call.path === "/contacts/")!.body!.customFields, [{ id: "f_prog", field_value: "Single Window" }, { id: "f_pay", field_value: "Wise" }], "no payment field is sent for an old row");
+    assert.deepEqual(writes(ghl.calls), [CREATE, TAG]);
+    assert.equal("customFields" in ghl.calls.find(call => call.method === "POST" && call.path === "/contacts/")!.body!, false, "no custom field is sent for an old player row");
+  } finally { await proxy.dispose(); }
+});
+
+test("guardian: the parent name is never sent, the parent email goes to its field, and a location without that field is flagged on the page and still approves", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "gp1", guardian: true, payment: { parentName: "Pat Parent" } });
+    // The field list is cached per process, so each scenario starts from a cleared cache.
+    const without = mockGhl(() => undefined, [{ id: "f_prog", name: "Program" }]);
+    const flagged = await (await getApproval(get("/api/player-approvals/gp1"), deps({ database, files: bucket, viewer: ADMIN, ghl: without }), "gp1")).json() as { parentEmailMissing: boolean };
+    assert.equal(flagged.parentEmailMissing, true, "the page says the parent email is not sent");
+
+    await seed(database, bucket, { id: "gp2", guardian: true, payment: { parentName: "Pat Parent" } });
+    resetFieldCache();
+    const withField = mockGhl(() => undefined, [...PROGRAM_STATUS, { id: "f_parent", name: "Parent Name" }]);
+    const shown = await (await getApproval(get("/api/player-approvals/gp2"), deps({ database, files: bucket, viewer: ADMIN, ghl: withField }), "gp2")).json() as { parentEmailMissing: boolean };
+    assert.equal(shown.parentEmailMissing, false);
+    assert.equal((await decideApproval(decide("gp2", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: withField }), "gp2")).status, 200);
+    const create = withField.calls.find(call => call.method === "POST" && call.path === "/contacts/")!.body!;
+    assert.deepEqual(create.customFields, [{ id: "f_guard", field_value: "parent@example.com" }], "the parent email goes to its field");
+    assert.equal(JSON.stringify(withField.calls).includes("Pat Parent"), false, "the parent name is never sent, not even to a field labelled for it");
+
+    resetFieldCache();
+    assert.equal((await decideApproval(decide("gp1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: without }), "gp1")).status, 200, "the approval still goes through");
+    const bare = without.calls.find(call => call.method === "POST" && call.path === "/contacts/")!.body!;
+    assert.equal("customFields" in bare, false, "without the field the parent email is not sent; it stays in D1");
+    assert.equal(JSON.stringify(without.calls).includes("parent@example.com"), false);
   } finally { await proxy.dispose(); }
 });
 

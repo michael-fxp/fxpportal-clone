@@ -76,17 +76,18 @@ test("success: stores the receipt, writes one pending_review row listing the fil
     const answers = JSON.parse(String(row?.answers_json));
     assert.equal(answers.firstName, "Test");
     assert.equal(answers.paymentChannel, "wise");
-    assert.deepEqual(Object.keys(answers).sort(), ["amountPaid", "consent", "currency", "firstName", "guardianEmail", "lastName", "paymentChannel", "paymentDate", "paymentNotes", "paymentPlan", "phoneCountry", "playerEmail", "program", "respondentRole", "totalPrice", "whatsappNational"]);
+    assert.deepEqual(Object.keys(answers).sort(), ["amountPaid", "consent", "currency", "firstName", "guardianEmail", "lastName", "parentName", "paymentChannel", "paymentDate", "paymentNotes", "paymentPlan", "phoneCountry", "playerEmail", "program", "respondentRole", "totalPrice", "whatsappNational"]);
   } finally { await proxy.dispose(); }
 });
 
-test("a guardian submission stores the guardian email", async () => {
+test("a guardian submission stores the parent name in answers_json and the guardian email in its own column", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
-    const response = await handleOnboarding(await post({ answers: validAnswers({ respondentRole: "guardian", guardianEmail: "Parent@Example.com" }) }, { "cf-connecting-ip": "10.9.0.2" }), deps(database, files));
+    const response = await handleOnboarding(await post({ answers: validAnswers({ respondentRole: "guardian", parentName: "  Pat Parent ", guardianEmail: "Parent@Example.com" }) }, { "cf-connecting-ip": "10.9.0.2" }), deps(database, files));
     assert.equal(response.status, 200);
-    const row = await database.prepare("SELECT guardian_email FROM onboarding_submissions").first<{ guardian_email: string }>();
+    const row = await database.prepare("SELECT guardian_email, answers_json FROM onboarding_submissions").first<{ guardian_email: string; answers_json: string }>();
     assert.equal(row?.guardian_email, "parent@example.com");
+    assert.equal(JSON.parse(row!.answers_json).parentName, "Pat Parent", "trimmed, and kept with the answers (no migration)");
   } finally { await proxy.dispose(); }
 });
 
@@ -101,7 +102,8 @@ test("400: invalid answers, unknown fields, broken or wrong-shaped answers, wron
     assert.equal(body.fields.receipt, undefined, "a valid receipt is not reported");
     assert.doesNotMatch(JSON.stringify(body), /nope/, "answers are not echoed");
     const bad = (answers: unknown, ip: string) => post({ answers }, { "cf-connecting-ip": ip }).then(request => handleOnboarding(request, d)).then(response => response.status);
-    assert.equal(await bad(validAnswers({ respondentRole: "guardian", guardianEmail: "" }), "10.0.0.1"), 400, "guardian email is required for a guardian");
+    assert.equal(await bad(validAnswers({ respondentRole: "guardian", guardianEmail: "", parentName: "Pat Parent" }), "10.0.0.1"), 400, "guardian email is required for a guardian");
+    assert.equal(await bad(validAnswers({ respondentRole: "guardian", guardianEmail: "parent@example.com", parentName: "" }), "10.0.0.17"), 400, "parent name is required for a guardian");
     assert.equal(await bad(validAnswers({ whatsappNational: "123" }), "10.0.0.2"), 400, "phone");
     assert.equal(await bad(validAnswers({ program: "Free" }), "10.0.0.3"), 400, "program");
     assert.equal(await bad(validAnswers({ consent: false }), "10.0.0.4"), 400, "consent");

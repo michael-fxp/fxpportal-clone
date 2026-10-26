@@ -20,6 +20,8 @@ type Detail = {
   repeats: { id: string; reference: string; status: ApprovalStatus; submittedAt: string }[];
   decisions: { id: string; decision: ApprovalStatus; fromStatus: string; reason: string | null; actorName: string; decidedAt: string }[];
   canDecide: boolean; canViewReceipt: boolean; approvers: PlayerApprover[];
+  /** A guardian's parent email that the location has no field for (plan 0027): it is not sent on approval. */
+  parentEmailMissing: boolean;
 };
 
 const TONE: Record<ApprovalStatus, StatusTone> = { pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
@@ -102,6 +104,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         {detail.repeats.length > 0 && (
           <Alert tone="info">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map(item => `${item.reference} (${approvalStatusLabel(item.status)})`).join(", ")}. Each one is kept separately.</Alert>
         )}
+        {pending && detail.parentEmailMissing && <Alert tone="info">The Player Portal Management contact has no Parent Email field, so the parent's email is not sent to GHL on approval. It stays in the portal only.</Alert>}
         {pending && !detail.canDecide && <Alert tone="info">Only the Player Approver can record a decision. You can review the details below.</Alert>}
         {pending && detail.canDecide && (
           <div className="approval-actions">
@@ -137,7 +140,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
           : <img className="approval-receipt__view" src={receiptUrl} alt={`Payment receipt for ${detail.applicantName}`} />}
       </Modal>}
       {dialog === "approve" && <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" busy={busy} error={actionError}
-        description={`Approve ${detail.applicantName}? Their existing Player Portal Management contact (found by player or guardian email) is updated, or a new one is created, and tagged pro_pathway. This does not confirm payment, program status, profile or opportunity access.`}
+        description={`Approve ${detail.applicantName}? Their existing Player Portal Management contact (found by player or parent email) is updated, or a new one is created, and tagged pro_pathway. Only the name, WhatsApp number and, for a guardian, the parent email are sent to GHL. This does not confirm payment, program status, profile or opportunity access.${detail.parentEmailMissing ? " The parent email is not sent: the location has no Parent Email field." : ""}`}
         onConfirm={() => void decide("approve")} onClose={closeDialog} />}
       {(dialog === "request_changes" || dialog === "reject") && <ReasonModal open title={REASON[dialog].title} icon={ICON[dialog]} tone={REASON[dialog].tone} label={REASON[dialog].label}
         placeholder={REASON[dialog].placeholder} maxLength={REASON_MAX} confirmLabel={REASON[dialog].confirm} busy={busy} error={actionError}

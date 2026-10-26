@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { Checkbox, Field, FormField, FormSection, Input, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Checkbox, EmailLookupField, Field, FormField, FormSection, Input, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
+import type { EmailMatch } from "@fxp/design-system";
 
 const meta = {
   title: "Forms/Fields",
@@ -102,4 +103,27 @@ export const Upload: Story = {
   render: () => (
     <UploadDropzone label="Profile image" help="One image, up to 10 MB." onChange={() => undefined} />
   ),
+};
+
+const lookupMatches: EmailMatch[] = [{ id: "c1", name: "Jane Doe", email: "jane.doe@example.com" }, { id: "c2", name: "", email: "jane.d@example.com" }];
+function EmailLookupDemo() {
+  const [email, setEmail] = useState(""), [picked, setPicked] = useState("");
+  return (
+    <FormField label="Player's email address" required help={picked ? `Chosen: ${picked}` : "Choose a match to fill the name."}>
+      <EmailLookupField name="playerEmail" placeholder="player@example.com" value={email} onChange={setEmail}
+        matches={email.includes("@") ? lookupMatches : []} fillHint="Fills first and last name" onSelectMatch={match => { setEmail(match.email); setPicked(match.email); }} />
+    </FormField>
+  );
+}
+export const EmailLookup: Story = {
+  name: "EmailLookupField",
+  render: () => <EmailLookupDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole("combobox", { name: /Player's email address/ }), "jane");
+    await userEvent.type(canvas.getByRole("combobox", { name: /Player's email address/ }), "@example.com");
+    await expect(canvas.getByRole("listbox", { name: "Contacts found" })).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("option", { name: /Jane Doe/ }));
+    await expect(canvas.getByText("Chosen: jane.doe@example.com")).toBeInTheDocument();
+  },
 };

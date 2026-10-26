@@ -37,12 +37,12 @@ async function digest(value: string) {
   return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Count this request against the signed-in admin for the current hour. True when it is within the limit. */
-export async function withinRateLimit(database: D1Database, adminId: string, now = Date.now()): Promise<boolean> {
-  const seconds = Math.floor(now / 1000), bucket = await digest(`onboarding-admin:${adminId}:${Math.floor(seconds / RATE_WINDOW_SECONDS)}`);
+/** Count this request against the signed-in admin for the current hour, in the bucket of `scope`. True when it is within `limit`. */
+export async function withinRateLimit(database: D1Database, adminId: string, now = Date.now(), scope = "onboarding-admin", limit = RATE_LIMIT): Promise<boolean> {
+  const seconds = Math.floor(now / 1000), bucket = await digest(`${scope}:${adminId}:${Math.floor(seconds / RATE_WINDOW_SECONDS)}`);
   const row = await database.prepare("INSERT INTO auth_rate_limits(bucket,attempts,expires_at) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts").bind(bucket, seconds + RATE_WINDOW_SECONDS).first<{ attempts: number }>();
   await database.prepare("DELETE FROM auth_rate_limits WHERE expires_at<?").bind(seconds).run();
-  return (row?.attempts ?? RATE_LIMIT + 1) <= RATE_LIMIT;
+  return (row?.attempts ?? limit + 1) <= limit;
 }
 
 /** Read the body, giving up as soon as more than `limit` bytes arrive: the declared length is only a claim, so this is what enforces the cap. */

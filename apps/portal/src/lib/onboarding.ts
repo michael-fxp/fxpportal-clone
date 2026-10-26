@@ -42,18 +42,21 @@ export const CURRENCIES = [
 ] as const;
 export const CURRENCY_VALUES = CURRENCIES.map(currency => currency.value);
 export const PAYMENT_NOTES_MAX = 1000;
+export const PARENT_NAME_MAX = 240;
 
 /** Everything the admin types. Strings throughout, so the form can hold half-typed values; the schema decides what is acceptable. */
 export type OnboardingAnswers = {
   firstName: string; lastName: string; program: string; paymentChannel: string; respondentRole: string;
-  playerEmail: string; guardianEmail: string; phoneCountry: string; whatsappNational: string;
+  playerEmail: string;
+  /** The parent's name and email, for a guardian only (plan 0027). `guardianEmail` is the stored key of the "Parent Email Address" field. Parent name is never sent to GHL. */
+  parentName: string; guardianEmail: string; phoneCountry: string; whatsappNational: string;
   /** Payment details (plan 0025), all optional. Amounts are decimal strings ("1200" or "1200.50"), the date is YYYY-MM-DD. Split and Custom record the latest payment only. */
   currency: string; totalPrice: string; paymentPlan: string; amountPaid: string; paymentDate: string; paymentNotes: string;
   consent: boolean;
 };
 
 export const emptyAnswers = (): OnboardingAnswers => ({
-  firstName: "", lastName: "", program: "", paymentChannel: "", respondentRole: "player", playerEmail: "", guardianEmail: "", phoneCountry: "us", whatsappNational: "",
+  firstName: "", lastName: "", program: "", paymentChannel: "", respondentRole: "player", playerEmail: "", parentName: "", guardianEmail: "", phoneCountry: "us", whatsappNational: "",
   currency: "", totalPrice: "", paymentPlan: "", amountPaid: "", paymentDate: "", paymentNotes: "",
   consent: false,
 });
@@ -65,7 +68,8 @@ const oneOf = <T extends string>(values: readonly T[], message: string) => z.str
 const optionalOneOf = <T extends string>(values: readonly T[], message: string) => z.string().trim().refine(value => !value || (values as readonly string[]).includes(value), message);
 const text = (max: number) => z.string().trim().max(max, `Keep this under ${max} characters.`);
 const required = (message: string, max: number) => text(max).min(1, message);
-const emailOk = (value: string) => z.email().safeParse(value).success && value.length <= 254;
+/** A valid email address of at most 254 characters: the form's own check, also used by the contact lookup before anything reaches GHL. */
+export const emailOk = (value: string) => z.email().safeParse(value).success && value.length <= 254;
 
 /**
  * An amount as typed: digits, optional thousands groups (comma or space) and up to two decimals after a point, above zero. "1,200.50" and "1 200" are
@@ -91,6 +95,7 @@ export const onboardingSchema = z.strictObject({
   paymentChannel: oneOf(PAYMENT_CHANNEL_VALUES, "Choose a payment method."),
   respondentRole: oneOf(RESPONDENT_ROLES.map(item => item.value), "Choose Player or Guardian."),
   playerEmail: text(254).refine(emailOk, "Enter a valid player's email address."),
+  parentName: text(PARENT_NAME_MAX),
   guardianEmail: text(254),
   phoneCountry: z.string().refine(iso => phoneCountries.some(country => country.iso === iso), "Choose a country code."),
   whatsappNational: text(22),
@@ -103,7 +108,8 @@ export const onboardingSchema = z.strictObject({
   consent: z.boolean().refine(value => value, "Confirm the privacy agreement to submit."),
 }).superRefine((a, ctx) => {
   const guardian = a.respondentRole === "guardian", guardianEmail = a.guardianEmail.trim();
-  if ((guardian || guardianEmail) && !emailOk(guardianEmail)) ctx.addIssue({ code: "custom", path: ["guardianEmail"], message: "Enter a valid guardian's email address." });
+  if (guardian && !a.parentName) ctx.addIssue({ code: "custom", path: ["parentName"], message: "Enter the parent's name." });
+  if ((guardian || guardianEmail) && !emailOk(guardianEmail)) ctx.addIssue({ code: "custom", path: ["guardianEmail"], message: "Enter a valid parent's email address." });
   const phoneProblem = validatePhone(a.phoneCountry, a.whatsappNational, true);
   if (phoneProblem) ctx.addIssue({ code: "custom", path: ["whatsappNational"], message: phoneProblem });
   if (a.paymentDate && dateOk(a.paymentDate) && a.paymentDate > latestPaymentDate()) ctx.addIssue({ code: "custom", path: ["paymentDate"], message: "The payment date cannot be in the future." });
@@ -120,11 +126,12 @@ export function validateAll(answers: unknown): { ok: true; answers: OnboardingAn
   return { ok: false, errors };
 }
 
-/** Trimmed answers, emails lower-cased, amounts without separators, and no guardian email unless the respondent is the guardian. */
+/** Trimmed answers, emails lower-cased, amounts without separators, and no parent name or email unless the respondent is the guardian. */
 export function normalizeAnswers(a: OnboardingAnswers): OnboardingAnswers {
+  const guardian = a.respondentRole === "guardian";
   return {
     ...a, firstName: a.firstName.trim(), lastName: a.lastName.trim(), playerEmail: a.playerEmail.trim().toLowerCase(),
-    guardianEmail: a.respondentRole === "guardian" ? a.guardianEmail.trim().toLowerCase() : "", whatsappNational: a.whatsappNational.trim(),
+    parentName: guardian ? a.parentName.trim() : "", guardianEmail: guardian ? a.guardianEmail.trim().toLowerCase() : "", whatsappNational: a.whatsappNational.trim(),
     currency: a.currency.trim(), totalPrice: normalizeAmount(a.totalPrice), paymentPlan: a.paymentPlan.trim(), amountPaid: normalizeAmount(a.amountPaid),
     paymentDate: a.paymentDate.trim(), paymentNotes: a.paymentNotes.trim(),
   };

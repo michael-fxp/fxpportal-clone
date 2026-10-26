@@ -5,7 +5,7 @@ Two changes to the onboarding form and approval:
 - **Lookup.** When a valid email is typed, wait 1 second, look it up in GHL, show the matching GHL email addresses in a dropdown, and fill the name from the one the user picks. Which fields are used depends on **Form completed by**: for **Player**, the player's email fills First name and Last name; for **Guardian**, the form shows **Parent Name** and **Parent Email Address**, and the parent email fills Parent Name.
 - **Trimmed GHL save.** Approval writes only the fields below to GHL. The wider mapping built in 0025 is removed.
 
-Status: proposed, not built. Not to be tested against the live GHL API (as 0025): tests use a fake GHL.
+Status: built (26 Oct 2026), not deployed, not tested against the live GHL API (as 0025): tests use a fake GHL. Verified with typecheck, lint, 153 portal tests and 42 design-system tests. Local browser QA against a fake GHL passed on 26 Oct (see QA below); the Parent Email field check and two test gaps are listed under As built.
 
 **Where the save happens (decision).** The form submission still never writes to GHL (0017, 0022): the lookup is read-only. The save happens when Player Approvals approves, in `approveInGhl`. If you want it at submit time, that overturns 0022's "approval is the only write" and needs its own decision.
 
@@ -64,3 +64,40 @@ Check each item against the code, then delete it and its tests; do not leave it 
 - Whether the lookup should include non-player contacts, for example a guardian who is not yet a player (proposed: players only).
 - Whether Parent Name should be one field (proposed) or split into first and last name like the player's.
 - Whether WhatsApp should also fill from the picked contact (needs the phone returned, which the plan keeps back).
+
+## As built
+
+**Built**
+
+- **Approval trimmed** (`src/server/onboarding-ghl.ts`, rewritten): `ONBOARDING_FIELD_LABELS` holds only `guardianEmail` (Parent Email, Guardian Email, Guardian's Email). `buildContact` writes First Name, Last Name, Phone, and the parent email only for a guardian with a valid address and a matching field. No `source`, note, `unmapped`, `GUARDIAN_MATCH_NOTE`, `BuiltContact.note`, `answerValues` or receipt helpers are left. `addContactNote` is removed from `src/server/ghl.ts`, and so is the note call, its failure handling and the note step in the undo path (`src/server/player-approvals.ts`). The find-then-write flow, the guards, the single retry without fields on 400/422, the lookup-failure stop, the `pro_pathway` tag and undo for a created contact are unchanged.
+- **Parent Email missing is flagged.** `getApproval` returns `parentEmailMissing` for a pending guardian submission whose location has no Parent Email field (read from the cached field list through `deps.ghl`; false when GHL cannot say, so no false warning). The detail page shows an info alert and the approve dialog says the parent email is not sent.
+- **Lookup endpoint.** `GET /api/onboarding/contacts?email=` (`src/app/api/onboarding/contacts/route.ts`, `src/server/onboarding-contacts.ts`). `searchContactsByEmail` in `src/server/ghl.ts` is the existing `POST /contacts/search` with the email as the query, the `type` filter for the contact type, and a page of five; it returns `{ id, email, firstName, lastName }` only. `withinRateLimit` in `src/server/onboarding.ts` takes a scope and a limit; the lookup uses its own bucket (120 an hour per account).
+- **Form** (`src/components/onboarding-form.tsx`). For a guardian: Parent Name (required) and Parent Email Address (required; the former "Guardian's email address"). The lookup belongs to the one email field of the respondent (player's, or the parent's). A pick sets the email and the names (`lookupFill`). The player's email field stays a plain input for a guardian. The hint on each row says what the pick fills and when it replaces typed text.
+- **Lookup logic** (`src/lib/email-lookup.ts`, plain functions): `scheduleLookup` (1000 ms debounce, abort on cancel, answers only for the request still current, a failed request gives no matches), `lookupFill`, `lookupFillHint`, `contactName`. The React hook is `src/components/use-email-lookup.ts`: it runs only for a valid address and keys the lookup by respondent and address, so switching the respondent cancels a pending lookup.
+- **Parent name in the answers** (`src/lib/onboarding.ts`): `parentName` in `OnboardingAnswers`, `emptyAnswers`, the strict schema (required for a guardian, 1 to 240 characters, trimmed), `normalizeAnswers` (cleared for a player), `parseDraft` (through the existing key merge) and `withDefaults`. The review groups (`src/lib/player-approvals.ts`) show Parent name and Parent email. `emailOk` is exported for the lookup. No migration.
+- **Design system.** `EmailLookupField` and the pure `stepActive` (arrow keys, wrapping) in `apps/shared/design-system/src/components/email-lookup-field.tsx`, exported from the components index. Styles in `src/styles/email-lookup.css` (theme tokens, so light and dark follow). The `user` Phosphor icon is added to the icon map. Story "EmailLookupField" in `src/stories/forms.stories.tsx` (with a play function). Tests in `tests/email-lookup.test.tsx` (markup and `stepActive`).
+- **Tests.** `tests/onboarding.test.ts` and `tests/player-approvals-api.test.ts` rewritten where they asserted the 0025 mapping or the note; new cases for the parent name, the leftover guardian email on a player, the removed answers with matching labels, Parent Name never sent, the parent-email-only match, a legacy row, and the missing Parent Email field. New `tests/onboarding-contacts-api.test.ts` (auth, same origin, 400, the four fields only, 502, cache, rate limit) and `tests/email-lookup.test.ts` (one-second wait with fake timers, cancel before and after the answer, stale answer dropped, failure gives no matches, fill rules, hints).
+- **Docs.** README (portal): onboarding section (lookup bullet, GHL bullet, D1 bullet) and Player Approvals section (review, approval steps, guardian match, what approval writes, open items, production item 4). 0017: revision section. 0009: status line. 0025: status line and the table and "Field mapping" bullet marked superseded. PLAN_STATUS: the 0027 row (Done, In prod No) and the 0025 row.
+
+**Decisions where the plan was open**
+
+- Parent Name is one field (the plan's proposal), required for a guardian, cleared for a player, never sent.
+- Players only: the lookup uses the contact type filter. A match is picked before anything fills (no silent fill). WhatsApp is not filled (the lookup returns no phone).
+- Labels: "Parent Name" and "Parent Email Address" on the form, as the plan names them. Parent Email labels in the plan's order: "Parent Email", "Guardian Email", "Guardian's Email".
+- The row hint reads "Fills first and last name" (or "Fills parent name") and adds ", replacing what is typed" when the name already holds text. This is a small wording addition to the plan's text.
+- Same origin for the GET: `Sec-Fetch-Site` must be `same-origin` when the browser sends it, and an `Origin` header, when present, must match. This is stricter than the approvals GET (which also accepted a request with no site header at all).
+- The 60-second cache is per Worker process and per account and address. It is a saving only; a cache hit does not use the rate limit.
+- Parent Email is written only when it is a valid address, so a bad stored value is never sent.
+- The lookup's search is GHL's free-text search with the typed address as the query; the portal does not filter the results further. The user sees each email before choosing one.
+
+**Not done or not verified**
+
+- No browser check (desktop, 390 px, light and dark), and no dev server was started, per the instructions; that is the separate QA pass.
+- No call to the live GHL API. The field label "Parent Email" and the `POST /contacts/search` shape for the lookup (the same call the Players list uses) are not checked against the location. The first real approval is the owner's check.
+- Component-level tests are missing for the form's wiring: the debounce hook's behaviour when the respondent switches, Escape and leaving the field. Only the logic under them is tested (`scheduleLookup`, the fill and hint rules, `stepActive`) and the component's markup.
+- The guardian review's "Parent Email missing" check reads the GHL field list once an hour (the existing cache) on each pending guardian detail view.
+- Not deployed and not committed.
+
+## QA (26 Oct 2026, local portal, fake GHL on loopback)
+
+Signed in as a closer: typing a valid player email sent one search after the debounce and showed one row "Fills first and last name"; picking it filled First name and Last name (nothing filled before the pick). Selecting Guardian showed Parent Email Address and Parent Name; the parent email lookup showed "Fills parent name", filled Parent Name and left the player's names and email alone. A partial email sent no request. A full Guardian submission as the closer reached Player Approvals ("Submitted ... by" the closer) and showed Parent name and Parent email. Approving it as the approver sent the fake GHL exactly: a duplicate search by the player email, then `PUT` with First Name, Last Name, email, Phone and the Parent Email custom field only, then the `pro_pathway` tag. No program, payment, Parent Name, source or note was sent, although the fake location had fields with those labels. Not checked: screenshots, 390 px and dark mode, the live GHL field names.

@@ -167,7 +167,7 @@ const LOOKUP_DENIED = "The GHL token cannot read contacts, so the player could n
 export type ContactInput = {
   /** Left out on a guardian-email match, so the found contact keeps its own name and email. */
   firstName?: string; lastName?: string; email?: string;
-  phone?: string; source?: string;
+  phone?: string;
   /** Custom field values in GHL's input shape (`field_value`). */
   customFields?: { id: string; field_value: string | string[] }[];
 };
@@ -208,7 +208,14 @@ export async function deleteContact(config: GhlConfig, contactId: string) {
   await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "DELETE" }, APPROVAL_FAILED);
 }
 
-/** Add a note to a contact. */
-export async function addContactNote(config: GhlConfig, contactId: string, body: string) {
-  await ghl(config, `/contacts/${encodeURIComponent(contactId)}/notes`, { method: "POST", body: JSON.stringify({ body }) }, APPROVAL_FAILED);
+/** What the contact lookup returns for a match: nothing else about the contact leaves the server. */
+export type ContactMatchSummary = { id: string; email: string; firstName: string; lastName: string };
+
+/**
+ * Player contacts whose email matches the search, at most `limit`, for the onboarding form's lookup. The same search as the Players list (contact type
+ * filter and the email as the query), reduced to id, email and names. Read-only.
+ */
+export async function searchContactsByEmail(config: GhlConfig, email: string, limit = 5): Promise<ContactMatchSummary[]> {
+  const result = await searchPage(config, [{ field: "type", operator: "eq", value: config.contactType }], 1, limit, email);
+  return result.contacts.map(contact => ({ id: contact.id, email: contact.email ?? "", firstName: contact.firstName ?? "", lastName: contact.lastName ?? "" }));
 }

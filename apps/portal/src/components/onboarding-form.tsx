@@ -1,13 +1,17 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Button, Checkbox, ConfirmationPanel, DraftStatus, Dropdown, FormActions, FormField, FormSection, Input, PaymentChannelField, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
-import { CURRENCIES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, PAYMENT_CHANNELS, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, RESPONDENT_ROLES, checkReceipt, checkReceiptMeta, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
+import { Button, Checkbox, ConfirmationPanel, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, PaymentChannelField, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
+import type { EmailMatch } from "@fxp/design-system";
+import { CURRENCIES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, PARENT_NAME_MAX, PAYMENT_CHANNELS, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, RESPONDENT_ROLES, checkReceipt, checkReceiptMeta, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
+import { contactName, lookupFill, lookupFillHint } from "@/lib/email-lookup";
+import { useEmailLookup } from "./use-email-lookup";
 
 /**
  * The admin onboarding form (Players → Onboarding Player): payment method, contact details, payment receipt, the optional payment details and consent,
- * validated on submit and sent as one multipart request.
+ * validated on submit and sent as one multipart request. The email of the person who fills in the form (the player, or the parent for a guardian)
+ * looks up the matching GHL contacts (plan 0027); a pick fills the name.
  */
 export function OnboardingForm() {
   const [answers, setAnswers] = useState<OnboardingAnswers>(emptyAnswers);
@@ -58,6 +62,12 @@ export function OnboardingForm() {
     document.getElementById("confirmation-title")?.focus({ preventScroll: true });
   }, [reference]);
 
+  // The lookup belongs to the one email field the respondent fills in: the player's, or the parent's when the respondent is the guardian.
+  const guardian = answers.respondentRole === "guardian", lookupField = guardian ? "guardianEmail" : "playerEmail";
+  const lookup = useEmailLookup(guardian ? "guardian" : "player", answers[lookupField]);
+  const lookupMatches: EmailMatch[] = lookup.matches.map(contact => ({ id: contact.id, name: contactName(contact), email: contact.email }));
+  const fillHint = lookupFillHint(answers.respondentRole, answers);
+
   const err = (name: string) => errors[name] ?? "";
   function update(patch: Partial<OnboardingAnswers>) {
     setAnswers(current => ({ ...current, ...patch }));
@@ -67,6 +77,12 @@ export function OnboardingForm() {
       return next;
     });
     setFormError("");
+  }
+
+  // Choosing a match sets the email and fills the names it holds (lookupFill). The user can still edit them afterwards.
+  function pick(match: EmailMatch) {
+    const contact = lookup.matches.find(item => item.id === match.id);
+    if (contact) update({ [lookupField]: contact.email, ...lookupFill(answers.respondentRole, contact) });
   }
 
   // A chosen file is checked as the server will: the dropzone has already checked type and size; name, type and size are looked at again here.
@@ -133,13 +149,25 @@ export function OnboardingForm() {
     }
   }
 
-  type TextName = "firstName" | "lastName" | "playerEmail" | "guardianEmail" | "totalPrice" | "amountPaid" | "paymentDate";
+  type TextName = "firstName" | "lastName" | "parentName" | "totalPrice" | "amountPaid" | "paymentDate";
   const text = (name: TextName, label: string, options: { type?: string; placeholder?: string; maxLength?: number; autoComplete?: string; wide?: boolean; required?: boolean; inputMode?: "decimal"; max?: string }) => (
     <FormField label={label} required={options.required ?? true} wide={options.wide} error={err(name)}>
       <Input name={name} type={options.type ?? "text"} value={answers[name]} placeholder={options.placeholder} maxLength={options.maxLength} autoComplete={options.autoComplete} inputMode={options.inputMode} max={options.max}
         onChange={event => update({ [name]: event.target.value })} />
     </FormField>
   );
+  // The email the lookup belongs to is an EmailLookupField; the other one is a plain email entry.
+  const emailField = (name: "playerEmail" | "guardianEmail", label: string, placeholder: string, wide: boolean) => {
+    const value = answers[name], onChange = (next: string) => update({ [name]: next });
+    return (
+      <FormField label={label} required error={err(name)} wide={wide}>
+        {name === lookupField
+          ? <EmailLookupField name={name} placeholder={placeholder} maxLength={254} value={value} onChange={onChange}
+              matches={lookupMatches} searching={lookup.searching} fillHint={fillHint} onSelectMatch={pick} />
+          : <Input name={name} type="email" autoComplete="email" placeholder={placeholder} maxLength={254} value={value} onChange={event => onChange(event.target.value)} />}
+      </FormField>
+    );
+  };
   const choice = (name: "program" | "respondentRole" | "paymentPlan" | "currency", label: string, options: readonly (string | { value: string; label: string })[], placeholder: string, required = true) => (
     <FormField label={label} required={required} error={err(name)}>
       <Dropdown name={name} options={options} placeholder={placeholder} value={answers[name]} onChange={value => update({ [name]: value })} />
@@ -157,7 +185,6 @@ export function OnboardingForm() {
     );
   }
 
-  const guardian = answers.respondentRole === "guardian";
   return (
     <div ref={root}>
       <form className="form-card" noValidate onSubmit={submit} aria-label="Player Onboarding">
@@ -169,8 +196,9 @@ export function OnboardingForm() {
             {text("lastName", "Last name", { placeholder: "Player's last name", maxLength: 120, autoComplete: "family-name" })}
             {choice("program", "Program", PROGRAMS, "Select a program")}
             {choice("respondentRole", "Who is the contact: the player or the guardian?", RESPONDENT_ROLES, "Choose Player or Guardian")}
-            {text("playerEmail", "Player's email address", { type: "email", placeholder: "player@example.com", maxLength: 254, autoComplete: "email", wide: !guardian })}
-            {guardian && text("guardianEmail", "Guardian's email address", { type: "email", placeholder: "guardian@example.com", maxLength: 254 })}
+            {emailField("playerEmail", "Player's email address", "player@example.com", !guardian)}
+            {guardian && emailField("guardianEmail", "Parent Email Address", "parent@example.com", false)}
+            {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name", wide: true })}
           </div>
           <PhoneField id="whatsapp" name="whatsapp" label="WhatsApp number" required country={answers.phoneCountry} value={answers.whatsappNational} error={err("whatsappNational")}
             onChange={({ country, national }) => update({ phoneCountry: country, whatsappNational: national })} />

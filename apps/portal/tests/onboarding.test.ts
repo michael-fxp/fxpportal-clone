@@ -4,15 +4,16 @@ import * as onboarding from "../src/lib/onboarding";
 import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, MAX_REQUEST_BYTES, PAYMENT_CHANNELS, PAYMENT_CHANNEL_VALUES, PAYMENT_PLAN_VALUES, PAYMENT_SECTION, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, checkReceipt, checkReceiptMeta, cleanFileName, emptyAnswers, formatBytes, latestPaymentDate, normalizeAnswers, onboardingSchema, parseDraft, sniffReceipt, validateAll, whatsappNumber, withDefaults } from "../src/lib/onboarding";
 import type { OnboardingAnswers } from "../src/lib/onboarding";
 import { reviewGroups } from "../src/lib/player-approvals";
-import { APPROVAL_TAG, GUARDIAN_MATCH_NOTE, ONBOARDING_FIELD_LABELS, buildContact } from "../src/server/onboarding-ghl";
+import { APPROVAL_TAG, ONBOARDING_FIELD_LABELS, buildContact, parentEmailField } from "../src/server/onboarding-ghl";
 import { SIGNATURES, validAnswers } from "./onboarding-fixtures";
 
 /** Field errors for the fixture with `patch` applied (empty when the whole form is valid). */
 const errorsOf = (patch: Parameters<typeof validAnswers>[0]): Record<string, string> => { const result = validateAll(validAnswers(patch)); return result.ok ? {} : result.errors; };
 const PAYMENT_KEYS = ["amountPaid", "currency", "paymentDate", "paymentNotes", "paymentPlan", "totalPrice"];
+const GUARDIAN = { respondentRole: "guardian", parentName: "Pat Parent", guardianEmail: "parent@example.com" };
 
-test("the answers are the first step plus the payment details: payment method, contact details, payment details and consent (the receipt is a file, not an answer)", () => {
-  assert.deepEqual(Object.keys(onboardingSchema.shape).sort(), [...PAYMENT_KEYS, "consent", "firstName", "guardianEmail", "lastName", "paymentChannel", "phoneCountry", "playerEmail", "program", "respondentRole", "whatsappNational"].sort());
+test("the answers are the first step plus the payment details: payment method, contact details, parent name, payment details and consent (the receipt is a file, not an answer)", () => {
+  assert.deepEqual(Object.keys(onboardingSchema.shape).sort(), [...PAYMENT_KEYS, "consent", "firstName", "guardianEmail", "lastName", "parentName", "paymentChannel", "phoneCountry", "playerEmail", "program", "respondentRole", "whatsappNational"].sort());
   assert.equal(PAYMENT_SECTION.title, "Payment details");
   assert.deepEqual(Object.keys(emptyAnswers()).sort(), Object.keys(onboardingSchema.shape).sort());
   assert.equal(FORM_SECTION.title, "Onboarding");
@@ -46,16 +47,26 @@ test("an empty form reports every required field at once", () => {
   const errors = result.ok ? {} : result.errors;
   for (const key of ["firstName", "lastName", "program", "paymentChannel", "playerEmail", "whatsappNational", "consent"]) assert.ok(errors[key], key);
   assert.equal(errors.guardianEmail, undefined, "guardian email is optional for a player");
+  assert.equal(errors.parentName, undefined, "parent name is optional for a player");
   for (const key of PAYMENT_KEYS) assert.equal(errors[key], undefined, `${key} is optional`);
   assert.equal(errors.respondentRole, undefined, "the role defaults to player");
 });
 
-test("guardian email is required and checked only when the respondent is the guardian", () => {
-  assert.match(errorsOf({ respondentRole: "guardian", guardianEmail: "" }).guardianEmail, /guardian/i);
-  assert.match(errorsOf({ respondentRole: "guardian", guardianEmail: "nope" }).guardianEmail, /valid guardian/i);
-  assert.equal(errorsOf({ respondentRole: "guardian", guardianEmail: "parent@example.com" }).guardianEmail, undefined);
-  assert.match(errorsOf({ respondentRole: "player", guardianEmail: "nope" }).guardianEmail, /valid guardian/i, "a typed guardian email must still be valid");
+test("parent email is required and checked only when the respondent is the guardian", () => {
+  assert.match(errorsOf({ respondentRole: "guardian", parentName: "Pat", guardianEmail: "" }).guardianEmail, /valid parent/i);
+  assert.match(errorsOf({ respondentRole: "guardian", parentName: "Pat", guardianEmail: "nope" }).guardianEmail, /valid parent/i);
+  assert.equal(errorsOf({ ...GUARDIAN }).guardianEmail, undefined);
+  assert.match(errorsOf({ respondentRole: "player", guardianEmail: "nope" }).guardianEmail, /valid parent/i, "a typed parent email must still be valid");
   assert.equal(errorsOf({ respondentRole: "player", guardianEmail: "" }).guardianEmail, undefined);
+});
+
+test("parent name is required for a guardian (1 to 240 characters, trimmed) and not checked for a player", () => {
+  assert.match(errorsOf({ ...GUARDIAN, parentName: "" }).parentName, /parent's name/);
+  assert.match(errorsOf({ ...GUARDIAN, parentName: "   " }).parentName, /parent's name/, "spaces are not a name");
+  assert.equal(errorsOf({ ...GUARDIAN, parentName: "x".repeat(240) }).parentName, undefined);
+  assert.match(errorsOf({ ...GUARDIAN, parentName: "x".repeat(241) }).parentName, /240/);
+  assert.equal(errorsOf({ respondentRole: "player", parentName: "" }).parentName, undefined);
+  assert.equal(errorsOf({ respondentRole: "player", parentName: "Pat" }).parentName, undefined, "a stray value for a player is not an error; it is cleared on the way in");
 });
 
 test("names, emails, phone, program and role", () => {
@@ -113,6 +124,7 @@ test("normalizeAnswers strips separators from amounts and trims the payment deta
   assert.deepEqual(Object.keys(filled).sort(), Object.keys(emptyAnswers()).sort());
   assert.equal(filled.firstName, "Old");
   for (const key of PAYMENT_KEYS) assert.equal(filled[key as keyof typeof filled], "", key);
+  assert.equal(filled.parentName, "", "a row from before plan 0027 has no parent name");
   const groups = reviewGroups(old);
   assert.deepEqual(groups.map(group => group.title), ["Player", "Program and payment", "Payment details"]);
   assert.deepEqual(groups[2].rows.map(row => row.value), ["", "", "", "", "", ""], "the review page shows the payment rows as not given");
@@ -129,13 +141,16 @@ test("the schema is strict: removed fields are unknown fields", () => {
   assert.ok(!result.ok && result.errors.firstName && result.errors.playerEmail);
 });
 
-test("normalizeAnswers trims, lower-cases emails and drops a guardian email for a player", () => {
-  const a = normalizeAnswers(validAnswers({ firstName: "  Test ", lastName: " Player", respondentRole: "player", guardianEmail: "x@example.com", whatsappNational: " 202 555 0147 " }));
+test("normalizeAnswers trims, lower-cases emails, and drops the parent name and email for a player", () => {
+  const a = normalizeAnswers(validAnswers({ firstName: "  Test ", lastName: " Player", respondentRole: "player", guardianEmail: "x@example.com", parentName: "Pat", whatsappNational: " 202 555 0147 " }));
   assert.equal(a.firstName, "Test");
   assert.equal(a.lastName, "Player");
   assert.equal(a.guardianEmail, "");
+  assert.equal(a.parentName, "", "the parent name is cleared when the respondent is the player, as the parent email is");
   assert.equal(a.whatsappNational, "202 555 0147");
-  assert.equal(normalizeAnswers(validAnswers({ respondentRole: "guardian", guardianEmail: " Parent@Example.com " })).guardianEmail, "parent@example.com");
+  const guardian = normalizeAnswers(validAnswers({ ...GUARDIAN, parentName: "  Pat Parent  ", guardianEmail: " Parent@Example.com " }));
+  assert.equal(guardian.guardianEmail, "parent@example.com");
+  assert.equal(guardian.parentName, "Pat Parent");
 });
 
 test("drafts: round trip, version and shape checks, consent never restored", () => {
@@ -163,6 +178,12 @@ test("drafts: round trip, version and shape checks, consent never restored", () 
   const older = parseDraft(JSON.stringify({ version: DRAFT_VERSION, answers: before }));
   assert.equal(older?.answers.firstName, "Test");
   for (const key of PAYMENT_KEYS) assert.equal(older?.answers[key as keyof typeof older.answers], "", `${key} is blank in an older draft`);
+  // Same for the parent name (plan 0027): a guardian draft saved before it loads with it blank.
+  const { parentName, ...beforeParent } = validAnswers(GUARDIAN);
+  void parentName;
+  const noParent = parseDraft(JSON.stringify({ version: DRAFT_VERSION, answers: beforeParent }));
+  assert.equal(noParent?.answers.parentName, "", "a draft without a parent name loads with it blank");
+  assert.equal(noParent?.answers.guardianEmail, "parent@example.com", "and keeps the parent email");
   const choices = parseDraft(JSON.stringify({ version: DRAFT_VERSION, answers: { ...validAnswers(), paymentPlan: "weekly", currency: "Bitcoin", amountPaid: "600", paymentDate: "2026-10-01" } }));
   assert.equal(choices?.answers.paymentPlan, "", "a plan that is not offered is dropped");
   assert.equal(choices?.answers.currency, "", "and so is an unknown currency");
@@ -170,83 +191,75 @@ test("drafts: round trip, version and shape checks, consent never restored", () 
   assert.equal(choices?.answers.paymentDate, "2026-10-01");
 });
 
-test("approval contact: matching fields by label, the rest in the note, no tags, no empty values", () => {
-  const fields = [{ id: "f1", name: "Program" }, { id: "f2", name: "Guardian Email" }, { id: "f3", name: "Payment Method" }, { id: "f5", name: "Unrelated" }, { id: "f6", name: "Payment Status" }];
-  const built = buildContact(validAnswers({ respondentRole: "guardian", guardianEmail: "parent@example.com" }), fields, { reference: "FXP-1" });
-  assert.deepEqual(built.contact.customFields, [{ id: "f1", field_value: "Single Window" }, { id: "f3", field_value: "Wise" }, { id: "f2", field_value: "parent@example.com" }], "the channel goes by its label; Payment Status is a different field and is never used");
-  assert.deepEqual(built.unmapped, ["Form completed by"]);
-  assert.deepEqual(Object.keys(ONBOARDING_FIELD_LABELS), ["program", "paymentChannel", "respondentRole", "guardianEmail", "currency", "paymentPlan", "amountPaid", "paymentDate", "paymentNotes"]);
-  assert.deepEqual(ONBOARDING_FIELD_LABELS.currency, ["Main Currency", "FXP Last Payment Currency"]);
-  assert.deepEqual([ONBOARDING_FIELD_LABELS.paymentPlan, ONBOARDING_FIELD_LABELS.amountPaid, ONBOARDING_FIELD_LABELS.paymentDate, ONBOARDING_FIELD_LABELS.paymentNotes], [["Payment Plan"], ["FXP Last Payment Amount"], ["FXP Last Payment Date"], ["FXP Payment Note"]], "the labels from plan 0025");
-  assert.equal("totalPrice" in ONBOARDING_FIELD_LABELS, false, "the total price has no GHL field: note only");
+test("approval contact: only the names, the WhatsApp number and the parent email go out, with the tag kept out of the body", () => {
+  const fields = [{ id: "f1", name: "Parent Email" }, { id: "f2", name: "Program" }, { id: "f3", name: "Payment Method" }, { id: "f5", name: "Unrelated" }];
+  const built = buildContact(validAnswers(GUARDIAN), fields);
+  assert.deepEqual(built.contact, { firstName: "Test", lastName: "Player", email: "Test.Player@Example.com", phone: "+12025550147", customFields: [{ id: "f1", field_value: "parent@example.com" }] });
   assert.equal("tags" in built.contact, false, "GHL replaces the whole tag list when tags are sent here");
+  assert.equal("source" in built.contact, false, "no source value any more");
   assert.equal(APPROVAL_TAG, "pro_pathway", "approval adds the tag that puts the player in the Onboarding tab");
-  assert.equal(built.contact.firstName, "Test");
-  assert.equal(built.contact.lastName, "Player");
-  assert.equal(built.contact.email, "Test.Player@Example.com", "buildContact trusts validated, normalised input");
-  assert.equal(built.contact.phone, "+12025550147");
-  assert.deepEqual(Object.keys(built.contact).sort(), ["customFields", "email", "firstName", "lastName", "phone", "source"], "no date of birth or country any more");
-  assert.match(built.note, /^Onboarding form FXP-1 approved in the portal/);
-  assert.match(built.note, /Form completed by: Guardian/);
-  assert.doesNotMatch(built.note, /Program:|Guardian email:|Payment method:/, "mapped answers are not repeated in the note");
-  assert.doesNotMatch(built.note, /receipt|file|photo|CV/i);
-  assert.doesNotMatch(built.note, /guardian email:|matched/i, "a player match (the default) says nothing about matching");
+  assert.deepEqual(Object.keys(ONBOARDING_FIELD_LABELS), ["guardianEmail"], "the parent email is the only custom field approval writes");
+  assert.deepEqual(ONBOARDING_FIELD_LABELS.guardianEmail, ["Parent Email", "Guardian Email", "Guardian's Email"]);
+  for (const name of ["Parent Email", "Guardian Email", "Guardian's Email"]) assert.deepEqual(buildContact(validAnswers(GUARDIAN), [{ id: "g", name }]).contact.customFields, [{ id: "g", field_value: "parent@example.com" }], name);
 });
 
-test("approval contact: a guardian-email match keeps the contact's own name and email, and the note says so", () => {
-  const fields = [{ id: "f1", name: "Program" }, { id: "f2", name: "Guardian Email" }];
-  const answers = validAnswers({ respondentRole: "guardian", guardianEmail: "parent@example.com" });
-  const guardian = buildContact(answers, fields, { reference: "FXP-8", matchedBy: "guardian" });
-  assert.deepEqual(Object.keys(guardian.contact).sort(), ["customFields", "phone", "source"], "no first name, last name or email");
-  assert.deepEqual(guardian.contact.customFields, [{ id: "f1", field_value: "Single Window" }, { id: "f2", field_value: "parent@example.com" }], "fields are still written");
-  assert.equal(guardian.note.split("\n")[1], GUARDIAN_MATCH_NOTE, "right under the first line");
-  const player = buildContact(answers, fields, { reference: "FXP-8", matchedBy: "player" });
+test("approval contact: Parent Name is never sent, even when the location has fields labelled for it", () => {
+  const fields = [{ id: "pn", name: "Parent Name" }, { id: "gn", name: "Guardian Name" }, { id: "ge", name: "Parent Email" }];
+  const built = buildContact(validAnswers(GUARDIAN), fields);
+  assert.deepEqual(built.contact.customFields, [{ id: "ge", field_value: "parent@example.com" }]);
+  assert.equal(JSON.stringify(built.contact).includes("Pat Parent"), false, "the parent name appears nowhere in the body");
+  assert.equal("parentName" in ONBOARDING_FIELD_LABELS, false, "there is no Parent Name mapping");
+});
+
+test("approval contact: none of the removed answers reach GHL, even when the location has fields with their labels", () => {
+  const fields = [{ id: "p", name: "Program" }, { id: "pm", name: "Payment Method" }, { id: "r", name: "Form Completed By" }, { id: "c", name: "Main Currency" }, { id: "pp", name: "Payment Plan" }, { id: "a", name: "FXP Last Payment Amount" }, { id: "d", name: "FXP Last Payment Date" }, { id: "n", name: "FXP Payment Note" }, { id: "ge", name: "Parent Email" }];
+  const built = buildContact(validAnswers({ ...GUARDIAN, program: "VSL", paymentChannel: "wise", currency: "GBP", totalPrice: "900", paymentPlan: "split", amountPaid: "450", paymentDate: "2026-09-30", paymentNotes: "Second half in November." }), fields);
+  assert.deepEqual(built.contact.customFields, [{ id: "ge", field_value: "parent@example.com" }]);
+  assert.doesNotMatch(JSON.stringify(built.contact), /VSL|Wise|GBP|900|450|2026-09-30|Second half|Guardian|Single Window|Pat Parent/);
+});
+
+test("approval contact: a player submission sends no parent fields, even when the stored answers still hold a guardian email", () => {
+  const fields = [{ id: "ge", name: "Parent Email" }];
+  const leftover = buildContact(validAnswers({ respondentRole: "player", parentName: "Pat Parent", guardianEmail: "parent@example.com" }), fields);
+  assert.equal("customFields" in leftover.contact, false, "no custom fields at all for a player");
+  assert.equal(JSON.stringify(leftover.contact).includes("parent@example.com"), false);
+  assert.equal(JSON.stringify(leftover.contact).includes("Pat Parent"), false);
+});
+
+test("approval contact: a parent email that is not a valid address is not sent, and a location without the field gets none", () => {
+  assert.equal("customFields" in buildContact(validAnswers({ ...GUARDIAN, guardianEmail: "not-an-address" }), [{ id: "ge", name: "Parent Email" }]).contact, false);
+  const none = buildContact(validAnswers(GUARDIAN), [{ id: "p", name: "Program" }]);
+  assert.equal("customFields" in none.contact, false, "the address stays in D1: the location has no Parent Email field");
+  assert.equal(parentEmailField([{ id: "p", name: "Program" }]), undefined);
+  assert.equal(parentEmailField([{ id: "g", name: "Guardian's Email" }])?.id, "g");
+  assert.equal(none.contact.email, "Test.Player@Example.com", "the player's contact is still written");
+});
+
+test("approval contact: a guardian-email match keeps the contact's own name and email, and sends the phone and parent email", () => {
+  const fields = [{ id: "ge", name: "Parent Email" }];
+  const answers = validAnswers(GUARDIAN);
+  const guardian = buildContact(answers, fields, { matchedBy: "guardian" });
+  assert.deepEqual(Object.keys(guardian.contact).sort(), ["customFields", "phone"], "no first name, last name or email");
+  assert.deepEqual(guardian.contact.customFields, [{ id: "ge", field_value: "parent@example.com" }], "the parent email is still written");
+  const player = buildContact(answers, fields, { matchedBy: "player" });
   assert.deepEqual([player.contact.firstName, player.contact.lastName, player.contact.email], ["Test", "Player", "Test.Player@Example.com"], "a player match updates the name and email");
-  assert.doesNotMatch(player.note, /matched/i);
-  const none = buildContact(answers, fields, { reference: "FXP-8", matchedBy: "none" });
+  const none = buildContact(answers, fields, { matchedBy: "none" });
   assert.equal(none.contact.email, "Test.Player@Example.com", "a new contact is created with the player email");
-  const unmatchedGuardian = buildContact(answers, [], { reference: "FXP-9", matchedBy: "guardian", withFields: false });
-  assert.deepEqual(Object.keys(unmatchedGuardian.contact).sort(), ["customFields", "phone", "source"], "the retry without fields keeps the guardian rule");
+  const retry = buildContact(answers, fields, { withFields: false, matchedBy: "guardian" });
+  assert.deepEqual(Object.keys(retry.contact).sort(), ["phone"], "the retry without fields keeps the guardian rule and sends only the phone");
 });
 
-test("approval contact: payment details go to the plan's fields by label, the total price and anything unmatched to the note, nothing when blank", () => {
-  const fields = [{ id: "c", name: "FXP Last Payment Currency" }, { id: "m", name: "Main Currency" }, { id: "p", name: "Payment Plan" }, { id: "a", name: "FXP Last Payment Amount" }, { id: "d", name: "FXP Last Payment Date" }, { id: "n", name: "FXP Payment Note" }, { id: "t", name: "Total Amount Paid" }, { id: "x", name: "FXP Payment Type" }];
-  const full = buildContact(validAnswers({ currency: "GBP", totalPrice: "900", paymentPlan: "custom", amountPaid: "450", paymentDate: "2026-09-30", paymentNotes: "Second half in November." }), fields, { reference: "FXP-10" });
-  assert.deepEqual(full.contact.customFields, [{ id: "p", field_value: "Custom" }, { id: "m", field_value: "GBP" }, { id: "a", field_value: "450" }, { id: "d", field_value: "2026-09-30" }, { id: "n", field_value: "Second half in November." }]);
-  assert.deepEqual(full.unmapped, ["Program", "Payment method", "Form completed by", "Total program price"]);
-  assert.match(full.note, /^Total program price: GBP 900$/m, "the total is noted with its currency");
-  assert.doesNotMatch(JSON.stringify(full.contact), /"t"|"x"|900/, "Total Amount Paid and FXP Payment Type are never written; the total price is not a field");
-  const noFields = buildContact(validAnswers({ currency: "GBP", paymentPlan: "split", amountPaid: "450", paymentDate: "2026-09-30" }), [], { reference: "FXP-11" });
-  assert.match(noFields.note, /Payment plan: Split\nCurrency: GBP\nAmount paid: 450\nPayment date: 2026-09-30/, "without fields the answers are noted by their titles, in form order");
-  assert.doesNotMatch(noFields.note, /Total program price|Payment notes/, "blank answers are noted nowhere");
-  const blank = buildContact(validAnswers(), fields, { reference: "FXP-12" });
-  assert.deepEqual(blank.contact.customFields, [], "no payment field is sent when nothing was entered");
-  assert.doesNotMatch(blank.note, /price|plan|Currency|Amount|date|Payment notes/i);
+test("approval contact: a legacy row (no parent name, no payment details) builds and sends only what it has", () => {
   const legacyRow: Partial<OnboardingAnswers> = { ...validAnswers() };
-  for (const key of PAYMENT_KEYS) delete legacyRow[key as keyof OnboardingAnswers];
-  const legacy = buildContact(legacyRow, fields, { reference: "FXP-13" });
-  assert.deepEqual(legacy.contact.customFields, [], "a row from before the payment details builds without them");
-  assert.equal(legacy.contact.email, "Test.Player@Example.com");
+  for (const key of [...PAYMENT_KEYS, "parentName"]) delete legacyRow[key as keyof OnboardingAnswers];
+  const built = buildContact(legacyRow, [{ id: "ge", name: "Parent Email" }]);
+  assert.deepEqual(built.contact, { firstName: "Test", lastName: "Player", email: "Test.Player@Example.com", phone: "+12025550147" });
 });
 
-test("approval contact: the payment channel field is matched by any of the candidate labels", () => {
-  for (const name of ["Payment Channel", "Payment Method", "Payment Provider", "payment_method"]) {
-    const built = buildContact(validAnswers({ paymentChannel: "bank_transfer" }), [{ id: "p1", name }], { reference: "FXP-4" });
-    assert.deepEqual(built.contact.customFields, [{ id: "p1", field_value: "Bank transfer" }], name);
-  }
-  assert.deepEqual(buildContact(validAnswers(), [{ id: "s", name: "Payment Status" }, { id: "n", name: "Payment Notes" }], { reference: "FXP-5" }).contact.customFields, []);
-});
-
-test("approval contact tolerates a location with no matching custom fields, and skips empty answers", () => {
-  const built = buildContact(validAnswers(), [], { reference: "FXP-2" });
-  assert.deepEqual(built.contact.customFields, []);
-  assert.match(built.note, /Program: Single Window/);
-  assert.match(built.note, /Payment method: Wise/, "without a matching field the channel goes into the note by label");
-  assert.match(built.note, /Form completed by: Player/);
-  assert.doesNotMatch(built.note, /Guardian email/, "an empty guardian email is not sent anywhere");
-  const forced = buildContact(validAnswers(), [{ id: "f1", name: "Program" }], { reference: "FXP-3", withFields: false });
-  assert.deepEqual(forced.contact.customFields, []);
-  assert.match(forced.note, /Program: Single Window/);
+test("approval contact: the parent name and email are the only guardian details reviewed; the review page keeps the parent name", () => {
+  const groups = reviewGroups(validAnswers(GUARDIAN));
+  assert.deepEqual(groups.find(group => group.title === "Guardian details")?.rows, [{ label: "Parent name", value: "Pat Parent" }, { label: "Parent email", value: "parent@example.com" }]);
+  assert.equal(reviewGroups(validAnswers()).some(group => group.title === "Guardian details"), false);
 });
 
 test("receipt rules: 10 MB, PDF PNG JPEG WebP, name and declared type must agree", () => {
@@ -295,12 +308,4 @@ test("stored file names are cleaned and sizes are shown in KB or MB", () => {
   assert.equal(formatBytes(100), "1 KB");
   assert.equal(formatBytes(2048), "2 KB");
   assert.equal(formatBytes(1.5 * 1024 * 1024), "1.5 MB");
-});
-
-test("approval note: says a receipt was received (type and size) and never carries a file link or key", () => {
-  const built = buildContact(validAnswers(), [], { reference: "FXP-6", receipt: { kind: "pdf", size: 1536 * 1024 } });
-  assert.match(built.note, /^Receipt received \(PDF, 1\.5 MB\)$/m);
-  assert.doesNotMatch(built.note, /https?:|submissions\//);
-  assert.equal(JSON.stringify(built.contact).includes("Receipt"), false, "the receipt is not a contact field");
-  assert.match(buildContact(validAnswers(), [], { reference: "FXP-7", receipt: { kind: "jpeg", size: 800 } }).note, /Receipt received \(JPEG, 1 KB\)/);
 });
