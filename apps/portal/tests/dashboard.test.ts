@@ -35,6 +35,16 @@ test("navigation depends on role and hubs", () => {
   assert.ok(staff.includes("Dashboard") && staff.includes("Workspaces") && staff.includes("Messages"));
   assert.ok(!buildNav({ role: "staff", hubs: [] }).some(group => group.title === "Administration"));
 });
+test("closers see only Onboarding and Settings, in the navigation, the page search and the breadcrumbs (plan 0026)", () => {
+  const closer = buildNav({ role: "closer", hubs: [] });
+  assert.deepEqual(closer.flatMap(group => group.items).map(item => item.label), ["Onboarding", "Settings"]);
+  assert.deepEqual(searchPages(closer, "").map(row => row.id), ["/onboarding", "/settings"]);
+  assert.equal(findDestination(closer, "users"), undefined); assert.equal(findDestination(closer, "workspaces"), undefined);
+  assert.equal(findDestination(closer, "onboard")?.href, "/onboarding");
+  assert.equal(findDestination(buildNav({ role: "staff", hubs: ["closers"] }), "onboarding"), undefined, "staff are not onboarding users");
+  assert.ok(buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items).some(item => item.href === "/onboarding"), "admins keep Onboarding");
+  assert.deepEqual(breadcrumbsFor("/onboarding").map(crumb => crumb.label), ["Dashboard", "Onboarding"]);
+});
 test("breadcrumbs end at the current page and link back up", () => {
   assert.deepEqual(breadcrumbsFor("/"), [{ label: "Dashboard" }]);
   assert.deepEqual(breadcrumbsFor("/users"), [{ label: "Dashboard", href: "/" }, { label: "Users" }]);

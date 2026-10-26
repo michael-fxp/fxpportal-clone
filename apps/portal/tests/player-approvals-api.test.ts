@@ -149,6 +149,26 @@ test("authorisation: 401 without a session, 403 without the hub, 403 for a hub u
   } finally { await proxy.dispose(); }
 });
 
+test("a closer (plan 0026) is refused the queue, the detail, every decision and the receipt, even with the approver flag; nothing reaches GHL", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "s3" });
+    const CLOSER: ApprovalViewer = { id: "closer-role-1", email: "closer-role@example.com", name: "Cy Closer", role: "closer", status: "active", mustChangePassword: false, hubs: [], isPlayerApprover: false };
+    const ghl = mockGhl();
+    for (const viewer of [CLOSER, { ...CLOSER, isPlayerApprover: true }]) {
+      const closer = deps({ database, files: bucket, viewer, ghl });
+      assert.equal((await listApprovals(get("/api/player-approvals"), closer)).status, 403);
+      assert.equal((await getApproval(get("/api/player-approvals/s3"), closer, "s3")).status, 403);
+      assert.equal((await decideApproval(decide("s3", { decision: "approve", version: 1 }), closer, "s3")).status, 403);
+      assert.equal((await decideApproval(decide("s3", { decision: "reject", reason: "no", version: 1 }), closer, "s3")).status, 403);
+      assert.equal((await getReceipt(get("/api/player-approvals/s3/receipt"), closer, "s3")).status, 403);
+    }
+    assert.equal(ghl.calls.length, 0, "nothing reaches GHL");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0);
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_submissions WHERE status = 'pending_review'"), 1, "the submission stays pending");
+  } finally { await proxy.dispose(); }
+});
+
 test("authorisation: a suspended, unverified or password-change-pending account, a cross-origin POST and a cross-site GET are refused; no approver configured means nobody decides", async () => {
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {

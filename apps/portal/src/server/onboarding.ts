@@ -1,10 +1,11 @@
 import { MAX_ANSWERS_BYTES, MAX_REQUEST_BYTES, RECEIPT_MESSAGES, checkReceipt, checkReceiptMeta, cleanFileName, receiptType, submissionReference, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, StoredReceipt } from "@/lib/onboarding";
+import { canOnboard } from "@/lib/hubs";
 import { requireSameOrigin } from "./security";
 
 /**
- * The admin-only onboarding submission (plan 0022): multipart with the answers (a JSON string) and one payment receipt (PDF or image, 10 MB).
- * Checks, in order: same origin (403), an active session (401), an admin who has finished the first password change (403), a per-admin rate limit (D1),
+ * The onboarding submission (plan 0022; closers added by plan 0026): multipart with the answers (a JSON string) and one payment receipt (PDF or image, 10 MB).
+ * Checks, in order: same origin (403), an active session (401), an admin or closer who has finished the first password change (403), a per-account rate limit (D1),
  * a body cap enforced on the bytes actually received, strict validation, and a receipt whose extension, declared type and first bytes must agree.
  * The receipt goes to private R2 storage first, then the D1 row (status pending_review) with the submitting admin; a failed row write deletes the stored file.
  * Nothing is sent to GHL here and the player is not admitted: a submission reaches GHL only when the approver approves it (see player-approvals.ts).
@@ -77,7 +78,7 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   let actor: OnboardingActor | null;
   try { actor = await deps.session(request); } catch { fail("session", 500); return generic(500, "The application could not be sent. Try again."); }
   if (!actor || actor.status !== "active") return generic(401, "Sign in required.");
-  if (actor.role !== "admin" || actor.mustChangePassword) return generic(403, "Only admins can onboard players.");
+  if (!canOnboard(actor.role) || actor.mustChangePassword) return generic(403, "Only admins and closers can onboard players.");
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("multipart/form-data")) return generic(400);
   const length = Number(request.headers.get("content-length"));

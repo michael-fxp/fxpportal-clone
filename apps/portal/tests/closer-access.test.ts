@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { HUB_KEYS } from "../src/lib/hubs";
+import { createAccountAuth } from "../src/server/account-auth";
+import { hashPassword } from "../src/server/password";
+import { DEFAULT_PASSWORD } from "../src/server/default-password";
+import { GET as listPlayers } from "../src/app/api/players/route";
+import { GET as playerFacets } from "../src/app/api/players/facets/route";
+import { POST as runWorkflow } from "../src/app/api/players/[id]/workflow/route";
+import { GET as listUsers, POST as inviteUser } from "../src/app/api/users/route";
+import { GET as readUser, PATCH as patchUser } from "../src/app/api/users/[id]/route";
+import { PUT as setApprover } from "../src/app/api/users/[id]/player-approver/route";
+import { POST as resetPassword } from "../src/app/api/users/[id]/reset-password/route";
+import { DELETE as revokeSessions } from "../src/app/api/users/[id]/sessions/route";
+import { GET as approvalQueue } from "../src/app/api/player-approvals/route";
+import { GET as approvalDetail } from "../src/app/api/player-approvals/[id]/route";
+import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
+import { GET as signInHistory } from "../src/app/api/sign-in-sessions/route";
+import { openPortalDb } from "./portal-db";
+import { receiptFile, validAnswers } from "./onboarding-fixtures";
+
+/*
+ * Route-level checks for the closer role (plan 0026). Each test calls the Next route handler itself, with the Worker's bindings
+ * supplied the way opennextjs provides them, and a real session cookie from the same local D1. No GHL call is made.
+ */
+const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", PASSWORD = "closer-test-password-1";
+const CONTEXT = Symbol.for("__cloudflare-context__");
+
+async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, run: () => Promise<T>) {
+  const global = globalThis as unknown as Record<symbol, unknown>;
+  const previous = global[CONTEXT];
+  global[CONTEXT] = { env, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
+  try { return await run(); } finally { global[CONTEXT] = previous; }
+}
+
+/** An active account of the given role with a real sign-in; returns its session cookie. */
+async function signedIn(database: D1Database, id: string, role: string) {
+  await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
+    .bind(id, id, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
+    method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),
+  }));
+  assert.equal(login.status, 200, `${id} signs in`);
+  return login.headers.get("set-cookie")!.split(";")[0];
+}
+
+/** A request to the portal as the browser sends it: same host and origin, optional JSON body and session cookie. */
+function request(path: string, { method = "GET", body, cookie = "" }: { method?: string; body?: unknown; cookie?: string } = {}) {
+  const headers: Record<string, string> = { host: "portal.test", origin: ORIGIN };
+  if (cookie) headers.cookie = cookie;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return new Request(`${ORIGIN}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+
+/** Every admin-only route, called with the given cookie. Each call makes no outbound request when refused. */
+function adminRoutes(cookie: string): Record<string, () => Promise<Response>> {
+  return {
+    "players list": () => listPlayers(request("/api/players", { cookie })),
+    "player suggestions": () => playerFacets(request("/api/players/facets", { cookie })),
+    "player workflow": () => runWorkflow(request("/api/players/c1/workflow", { method: "POST", cookie, body: { action: "complete" } }), params("c1")),
+    "users list": () => listUsers(request("/api/users", { cookie })),
+    "invite a user": () => inviteUser(request("/api/users", { method: "POST", cookie, body: { email: "new@example.test", name: "New", role: "closer" } })),
+    "read a user": () => readUser(request("/api/users/staff-a", { cookie }), params("staff-a")),
+    "change a user": () => patchUser(request("/api/users/staff-a", { method: "PATCH", cookie, body: { role: "closer" } }), params("staff-a")),
+    "set the approver flag": () => setApprover(request("/api/users/staff-a/player-approver", { method: "PUT", cookie, body: { enabled: true } }), params("staff-a")),
+    "reset a password": () => resetPassword(request("/api/users/staff-a/reset-password", { method: "POST", cookie }), params("staff-a")),
+    "revoke sessions": () => revokeSessions(request("/api/users/staff-a/sessions", { method: "DELETE", cookie }), params("staff-a")),
+    "approval queue": () => approvalQueue(request("/api/player-approvals", { cookie })),
+    "approval detail": () => approvalDetail(request("/api/player-approvals/s1", { cookie }), params("s1")),
+  };
+}
+
+test("a closer gets 403 from every Players, Users and Player Approvals route, as staff do; signed-out callers are refused too", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('staff-a','Sam','staff-a@example.test','staff','active',1,0)").run();
+      const closer = await signedIn(database, "closer-a", "closer"), staff = await signedIn(database, "staff-b", "staff");
+      for (const [name, call] of Object.entries(adminRoutes(closer))) assert.equal((await call()).status, 403, `closer: ${name}`);
+      for (const [name, call] of Object.entries(adminRoutes(staff))) assert.equal((await call()).status, 403, `staff: ${name}`);
+      for (const [name, call] of Object.entries(adminRoutes(""))) assert.ok([401, 403].includes((await call()).status), `signed out: ${name}`);
+      assert.equal((await database.prepare("SELECT count(*) n FROM account WHERE email='new@example.test'").first<{ n: number }>())?.n, 0, "a refused invite creates nothing");
+      assert.equal((await database.prepare("SELECT role FROM account WHERE id='staff-a'").first<{ role: string }>())?.role, "staff", "a refused role change changes nothing");
+      assert.equal((await database.prepare("SELECT is_player_approver n FROM account WHERE id='staff-a'").first<{ n: number }>())?.n, 0, "a refused approver change changes nothing");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("a closer submits onboarding through the real route and is recorded as the submitter; staff and a closer who must change the default password are refused", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const closer = await signedIn(database, "closer-a", "closer"), staff = await signedIn(database, "staff-b", "staff");
+      const form = new FormData();
+      form.set("answers", JSON.stringify(validAnswers())); form.set("receipt", receiptFile());
+      const encoded = new Response(form), bytes = new Uint8Array(await encoded.arrayBuffer());
+      const submit = (cookie: string) => new Request(`${ORIGIN}/api/onboarding`, {
+        method: "POST", body: bytes, headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": encoded.headers.get("content-type")!, "content-length": String(bytes.byteLength) },
+      });
+      assert.equal((await submitOnboarding(submit(staff))).status, 403, "staff are refused");
+      const accepted = await submitOnboarding(submit(closer));
+      assert.equal(accepted.status, 200, "a closer can submit");
+      assert.deepEqual(await database.prepare("SELECT status,submitted_by_user_id,submitted_by_email FROM onboarding_submissions").first(), { status: "pending_review", submitted_by_user_id: "closer-a", submitted_by_email: "closer-a@example.test" });
+      await database.prepare("UPDATE account SET must_change_password=1 WHERE id='closer-a'").run();
+      assert.equal((await submitOnboarding(submit(closer))).status, 403, "a closer who has not changed the default password is refused");
+      assert.equal((await database.prepare("SELECT count(*) n FROM onboarding_submissions").first<{ n: number }>())?.n, 1, "only the accepted submission is stored");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("a closer can open Settings: sign-in history loads and the password can be changed", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const cookie = await signedIn(database, "closer-a", "closer");
+      assert.equal((await signInHistory(request("/api/sign-in-sessions?range=30d", { cookie }))).status, 200, "sign-in history");
+      const change = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/settings/change-password`, {
+        method: "POST", headers: { "content-type": "application/json", origin: LOCAL, cookie }, body: JSON.stringify({ newPassword: "Closer-settings-2", confirmPassword: "Closer-settings-2" }),
+      }));
+      assert.equal(change.status, 200, "Settings password change");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("an admin invites a closer; the closer signs in on the default password, sets their own, and a role change signs them out", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const admin = await signedIn(database, "admin-a", "admin");
+      const auth = createAccountAuth(database, { APP_URL: LOCAL });
+      const invited = await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "cy@example.test", name: "Cy Closer", role: "closer", hubs: ["closers"] } }));
+      assert.equal(invited.status, 201, "the invite is accepted and any hub list is ignored for a closer");
+      const id = (await invited.json() as { id: string }).id;
+      assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id=?").bind(id).first<{ n: number }>())?.n, 0, "a closer gets no hub rows");
+
+      const first = await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: DEFAULT_PASSWORD }) }));
+      assert.equal(first.status, 200, "the default password signs the closer in");
+      const invitedCookie = first.headers.get("set-cookie")!.split(";")[0];
+      const pending = await auth.api.getSession({ headers: new Headers({ cookie: invitedCookie }) });
+      assert.deepEqual([pending?.user.role, pending?.user.hubs, pending?.user.mustChangePassword], ["closer", [], true]);
+      const changed = await auth.handler(new Request(`${LOCAL}/api/auth/change-password`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL, cookie: invitedCookie }, body: JSON.stringify({ newPassword: "Cy-closer-pass-1" }) }));
+      assert.equal(changed.status, 200, "the first change needs no current password");
+      const closerCookie = (await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: "Cy-closer-pass-1" }) }))).headers.get("set-cookie")!.split(";")[0];
+      assert.equal((await listPlayers(request("/api/players", { cookie: closerCookie }))).status, 403, "still no Players");
+
+      const toStaff = await patchUser(request(`/api/users/${id}`, { method: "PATCH", cookie: admin, body: { role: "staff" } }), params(id));
+      assert.equal(toStaff.status, 200, "an admin changes the role");
+      assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: closerCookie }) }), null, "the role change signs the closer out");
+      assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id=?").bind(id).first<{ n: number }>())?.n, HUB_KEYS.length, "a staff member gets the default hubs");
+      const back = await patchUser(request(`/api/users/${id}`, { method: "PATCH", cookie: admin, body: { role: "closer" } }), params(id));
+      assert.equal(back.status, 200);
+      const again = await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: "Cy-closer-pass-1" }) }));
+      const reCookie = again.headers.get("set-cookie")!.split(";")[0];
+      assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: reCookie }) }))?.user.hubs, [], "back to a closer, with no hubs");
+      assert.equal((await database.prepare("SELECT count(*) n FROM audit_events WHERE affected_user_id=? AND action='user.updated'").bind(id).first<{ n: number }>())?.n, 2, "each role change is audited");
+      const detail = await readUser(request(`/api/users/${id}`, { cookie: admin }), params(id));
+      assert.equal((await detail.json() as { role: string }).role, "closer");
+    });
+  } finally { await proxy.dispose(); }
+});

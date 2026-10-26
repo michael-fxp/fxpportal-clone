@@ -254,6 +254,18 @@ test("only a signed-in admin who has changed the default password may submit: ev
   } finally { await proxy.dispose(); }
 });
 
+test("closers may onboard like admins (plan 0026): the closer is the recorded submitter; a closer on the default password, or not active, is refused", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    const closer: OnboardingActor = { id: "closer-1", email: "closer@example.com", role: "closer", status: "active", mustChangePassword: false };
+    assert.equal((await handleOnboarding(await post(), deps(database, files, { session: async () => closer }))).status, 200, "a closer is accepted");
+    assert.equal((await database.prepare("SELECT submitted_by_user_id FROM onboarding_submissions").first<{ submitted_by_user_id: string }>())?.submitted_by_user_id, "closer-1");
+    assert.equal((await handleOnboarding(await post(), deps(database, files, { session: async () => ({ ...closer, mustChangePassword: true }) }))).status, 403, "a closer who has not changed the default password");
+    assert.equal((await handleOnboarding(await post(), deps(database, files, { session: async () => ({ ...closer, status: "invited" }) }))).status, 401, "an invited closer");
+    assert.equal(await count(database), 1, "only the accepted submission is stored");
+  } finally { await proxy.dispose(); }
+});
+
 test("the old public parts are not accepted: a Turnstile token or honeypot field is a stray part (400)", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {

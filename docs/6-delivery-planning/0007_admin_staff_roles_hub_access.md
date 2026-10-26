@@ -2,6 +2,8 @@
 
 Status: implemented and verified locally (migration run on a copy and on the local database; API and forms exercised in a signed-in browser). The staging and production migrations are not applied. The three clarification choices below are confirmed.
 
+Update (plan 0026): a third role, `closer`, was added (migration `0011_closer_role.sql`). `ROLES` is now `admin`, `staff` and `closer`, so the "two roles only" decision below is superseded. A closer has no hubs and sees only Onboarding and Settings. See [0026](0026_closer_role.md).
+
 ## Decisions
 
 - **Two roles only: `admin` and `staff`.** Existing `player_guardian`, `coach`, `partner` and `closer` accounts become `staff`. Guardian and date-of-birth handling leaves the portal forms.

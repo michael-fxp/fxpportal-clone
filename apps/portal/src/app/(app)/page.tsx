@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { BarList, Button, DashboardColumns, DashboardHeader, DataTable, Metric, MetricGroup, Panel, PriorityDot, StatCard, StatGrid, StatusChip } from "@fxp/design-system";
 import { activity, needsAttention, pathway, stats } from "@/lib/dashboard-sample";
 import { firstName, formatLongDate, greeting, hourIn } from "@/lib/dashboard";
@@ -6,9 +7,10 @@ import { ghlConfig, playerCounts } from "@/server/ghl";
 import { envValue } from "@/server/runtime-env";
 import type { PlayerCounts } from "@/server/ghl";
 
-/** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. */
+/** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on Onboarding instead (plan 0026). */
 export default async function Dashboard() {
   const current = await session(), user = current!.user;
+  if (user.role === "closer") redirect("/onboarding");
   // Players card is live from GHL for people who can open Players; if that fails, it stays on "Coming soon".
   let counts: PlayerCounts | null = null;
   if (user.role === "admin") {

@@ -74,9 +74,9 @@ export function UserDetail({ id }: { id: string }) {
               <Switch label="Player Approver" checked={u.isPlayerApprover} disabled={busy || u.status !== "active"} onChange={value => void setApprover(value)} />
             </div>
           )}
-          <SelectionDropdown label="Hub access" multiple maxSelections={HUBS.length} options={hubOptions} disabled={admin || busy}
+          {u.role === "closer" ? <p className="muted">Closers do not use hubs.</p> : <SelectionDropdown label="Hub access" multiple maxSelections={HUBS.length} options={hubOptions} disabled={admin || busy}
             value={admin ? [...HUB_KEYS] : u.hubs} help={admin ? "Admins have every hub." : "Changing hub access signs the user out."}
-            onChange={value => void update({ hubs: value as HubKey[] }, "Change this user’s hub access? Their sessions will be revoked.")} />
+            onChange={value => void update({ hubs: value as HubKey[] }, "Change this user’s hub access? Their sessions will be revoked.")} />}
           <FormField label="Status">
             <Select value={u.status} disabled={busy} onChange={e => void update({ status: e.target.value }, e.target.value === "disabled" ? `Disable this account and revoke its sessions?${approverNote}` : "Change this account status?")}>{["invited", "active", "disabled"].map(x => <option key={x}>{x}</option>)}</Select>
           </FormField>

@@ -1,7 +1,8 @@
 import type { Crumb, SidebarGroupData, SidebarItemData } from "@fxp/design-system";
-import type { HubKey } from "./hubs";
+import { ONBOARDING_ROLES, ROLES } from "./hubs";
+import type { HubKey, Role } from "./hubs";
 
-type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
+type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
 type GroupSpec = { title?: string; adminOnly?: boolean; items: NavSpec[] };
 
 const soon = { disabled: true, hint: "Soon" } as const;
@@ -9,11 +10,13 @@ const soon = { disabled: true, hint: "Soon" } as const;
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Players, Player Approvals and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
+ * Onboarding is for admins and closers; Settings is for everyone. Closers see only what lists the closer role.
  */
 const GROUPS: GroupSpec[] = [
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
     { label: "Players", icon: "players", href: "/players", adminOnly: true },
+    { label: "Onboarding", icon: "user-plus", href: "/onboarding", roles: ONBOARDING_ROLES },
     { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", adminOnly: true, count: "pendingApprovals" },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", hub: "closers", ...soon },
@@ -23,9 +26,16 @@ const GROUPS: GroupSpec[] = [
   { title: "Administration", adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }] },
   { items: [
     { label: "Workspaces", icon: "workspaces", href: "/workspaces" },
-    { label: "Settings", icon: "settings", href: "/settings" },
+    { label: "Settings", icon: "settings", href: "/settings", roles: ROLES },
   ] },
 ];
+
+/** Admins see everything. A closer sees only items that list the closer role. Staff see items with no role list, unless admin-only or outside their hubs. */
+function visible(item: NavSpec, user: { role: string; hubs: readonly string[] }) {
+  if (user.role === "admin") return true;
+  if (item.roles) return (item.roles as readonly string[]).includes(user.role);
+  return user.role === "staff" && !item.adminOnly && (!item.hub || user.hubs.includes(item.hub));
+}
 
 export function buildNav(user: { role: string; hubs: readonly string[] }, counts: Partial<Record<"pendingApprovals", number | null>> = {}): SidebarGroupData[] {
   const admin = user.role === "admin";
@@ -33,7 +43,7 @@ export function buildNav(user: { role: string; hubs: readonly string[] }, counts
     .filter(group => admin || !group.adminOnly)
     .map(({ title, items }) => ({
       title,
-      items: items.filter(item => admin || (!item.adminOnly && (!item.hub || user.hubs.includes(item.hub)))).map(item => {
+      items: items.filter(item => visible(item, user)).map(item => {
         const count = item.count ? counts[item.count] : undefined;
         return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint };
       }),
@@ -50,6 +60,7 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (path === "/users") return [home, { label: "Users" }];
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/players") return [home, { label: "Players" }];
+  if (path === "/onboarding") return [home, { label: "Onboarding" }];
   if (path === "/player-approvals") return [home, { label: "Player Approvals" }];
   if (path.startsWith("/player-approvals/")) return [home, { label: "Player Approvals", href: "/player-approvals" }, { label: "Review" }];
   if (path === "/users/new") return [home, { label: "Users", href: "/users" }, { label: "Invite user" }];

@@ -12,6 +12,8 @@ Status: implemented (23 Oct 2026), not yet deployed. Verified with typecheck, li
 
 **Done when:** Admins onboard players from Players → Onboarding Player, public access is removed, unauthorized requests fail, and Player Management continues working.
 
+Update (plan 0026): closers may also onboard, from the sidebar item **Onboarding** at `/onboarding`. `handleOnboarding` accepts an active admin or closer who has finished the first password change; staff and everyone else are still refused. The Players tab itself stays admin-only.
+
 ## As built
 
 - **Players:** `players/page.tsx` passes `admin` and the section to `PlayersSections` (`src/components/players-sections.tsx`). Admins get the tabs Player Management (default) and Onboarding Player; the choice is `?section=onboarding` and each section stays mounted once opened. Staff see no top-level tabs and `?section=onboarding` shows them the list.

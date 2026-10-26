@@ -59,6 +59,7 @@ test("401 without a session, 403 for anyone but an active admin", async () => {
   assert.equal(workflowDenied(null)?.status, 401);
   assert.equal(workflowDenied({ status: "disabled", role: "admin" })?.status, 401);
   assert.equal(workflowDenied({ status: "active", role: "staff" })?.status, 403);
+  assert.equal(workflowDenied({ status: "active", role: "closer" })?.status, 403, "closers have no Players access");
   assert.equal(workflowDenied({ status: "active", role: "admin", mustChangePassword: true })?.status, 403);
   assert.equal(workflowDenied({ status: "active", role: "admin" }), null);
 });

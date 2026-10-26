@@ -2,7 +2,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { handleOnboarding } from "@/server/onboarding";
 import { getAuth } from "@/server/auth";
 
-/** Admin-only player onboarding submission (multipart: answers, receipt). Needs an active admin session; no GHL call. See src/server/onboarding.ts for the checks. */
+/** Player onboarding submission (multipart: answers, receipt) for admins and closers. Needs an active session; no GHL call. See src/server/onboarding.ts for the checks. */
 export async function POST(request: Request) {
   try {
     const { env } = await getCloudflareContext({ async: true });

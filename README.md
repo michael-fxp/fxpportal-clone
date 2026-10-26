@@ -6,7 +6,7 @@ Operations portal for FUTXPERFORM: sign-in, role-based dashboard, user managemen
 
 | Path | What |
 |---|---|
-| `apps/portal` | Next.js 16 app on Cloudflare Workers (OpenNext) with D1. Admin/Staff roles, hub access, players. See its [README](apps/portal/README.md). |
+| `apps/portal` | Next.js 16 app on Cloudflare Workers (OpenNext) with D1. Admin, Staff and Closer roles, hub access, players. See its [README](apps/portal/README.md). |
 | `apps/shared/design-system` | `@fxp/design-system`: React components, styles and a gallery. Icons are Phosphor only. |
 | `apps/legacy-admin`, `apps/legacy-affiliate` | Previous Cloudflare apps, kept for reference. Not part of the pnpm workspace. |
 | `docs/` | Specs, process flows, wireframes and delivery plans (`docs/6-delivery-planning`). |
