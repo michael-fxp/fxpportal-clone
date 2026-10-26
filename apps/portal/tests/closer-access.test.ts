@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HUB_KEYS } from "../src/lib/hubs";
+import { STAFF_HUB_KEYS } from "../src/lib/hubs";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword } from "../src/server/password";
 import { DEFAULT_PASSWORD } from "../src/server/default-password";
@@ -129,7 +129,7 @@ test("an admin invites a closer; the closer signs in on the default password, se
     await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
       const admin = await signedIn(database, "admin-a", "admin");
       const auth = createAccountAuth(database, { APP_URL: LOCAL });
-      const invited = await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "cy@example.test", name: "Cy Closer", role: "closer", hubs: ["closers"] } }));
+      const invited = await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "cy@example.test", name: "Cy Closer", role: "closer", hubs: ["recruitment"] } }));
       assert.equal(invited.status, 201, "the invite is accepted and any hub list is ignored for a closer");
       const id = (await invited.json() as { id: string }).id;
       assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id=?").bind(id).first<{ n: number }>())?.n, 0, "a closer gets no hub rows");
@@ -147,7 +147,7 @@ test("an admin invites a closer; the closer signs in on the default password, se
       const toStaff = await patchUser(request(`/api/users/${id}`, { method: "PATCH", cookie: admin, body: { role: "staff" } }), params(id));
       assert.equal(toStaff.status, 200, "an admin changes the role");
       assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: closerCookie }) }), null, "the role change signs the closer out");
-      assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id=?").bind(id).first<{ n: number }>())?.n, HUB_KEYS.length, "a staff member gets the default hubs");
+      assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id=?").bind(id).first<{ n: number }>())?.n, STAFF_HUB_KEYS.length, "a staff member gets the default hubs");
       const back = await patchUser(request(`/api/users/${id}`, { method: "PATCH", cookie: admin, body: { role: "closer" } }), params(id));
       assert.equal(back.status, 200);
       const again = await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: "Cy-closer-pass-1" }) }));

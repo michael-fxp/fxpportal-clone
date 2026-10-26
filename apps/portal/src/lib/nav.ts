@@ -1,5 +1,5 @@
 import type { Crumb, SidebarGroupData, SidebarItemData } from "@fxp/design-system";
-import { ONBOARDING_ROLES, ROLES } from "./hubs";
+import { CLOSER_DASHBOARD_ROLES, ONBOARDING_ROLES, ROLES } from "./hubs";
 import type { HubKey, Role } from "./hubs";
 
 type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
@@ -10,16 +10,17 @@ const soon = { disabled: true, hint: "Soon" } as const;
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Players, Player Approvals and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * Onboarding is for admins and closers; Settings is for everyone. Closers see only what lists the closer role.
+ * Closers (the Closer Dashboard) and Onboarding are for admins and closers; Settings is for everyone. Closers see only what lists the closer role.
  */
 const GROUPS: GroupSpec[] = [
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
     { label: "Players", icon: "players", href: "/players", adminOnly: true },
+    { label: "Closers", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
     { label: "Onboarding", icon: "user-plus", href: "/onboarding", roles: ONBOARDING_ROLES },
     { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", adminOnly: true, count: "pendingApprovals" },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
-    { label: "Requests", icon: "requests", hub: "closers", ...soon },
+    { label: "Requests", icon: "requests", adminOnly: true, ...soon },
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
     { label: "Messages", icon: "messages", ...soon },
   ] },
@@ -61,6 +62,8 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/players") return [home, { label: "Players" }];
   if (path === "/onboarding") return [home, { label: "Onboarding" }];
+  if (path === "/closers") return [home, { label: "Closers" }];
+  if (path.startsWith("/closers/")) return [home, { label: "Closers", href: "/closers" }, { label: "Player" }];
   if (path === "/player-approvals") return [home, { label: "Player Approvals" }];
   if (path.startsWith("/player-approvals/")) return [home, { label: "Player Approvals", href: "/player-approvals" }, { label: "Review" }];
   if (path === "/users/new") return [home, { label: "Users", href: "/users" }, { label: "Invite user" }];

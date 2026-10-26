@@ -13,8 +13,8 @@ import { useEmailLookup } from "./use-email-lookup";
  * validated on submit and sent as one multipart request. The email of the person who fills in the form (the player, or the parent for a guardian)
  * looks up the matching GHL contacts (plan 0027); a pick fills the name.
  */
-export function OnboardingForm() {
-  const [answers, setAnswers] = useState<OnboardingAnswers>(emptyAnswers);
+export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnswers; /** The id of the sent-back submission this one corrects (plan 0031). The receipt has to be chosen again. */ replaces?: string } = {}) {
+  const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial ?? emptyAnswers());
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState(""), [draftStatus, setDraftStatus] = useState("");
   const [busy, setBusy] = useState(false), [reference, setReference] = useState("");
@@ -27,6 +27,7 @@ export function OnboardingForm() {
 
   // Restore a saved draft once, after the first render so server and browser markup match.
   useEffect(() => {
+    if (replaces) { setRestored(true); return; } // a correction starts from the sent-back answers, not from the saved draft
     try {
       const draft = parseDraft(localStorage.getItem(DRAFT_KEY));
       if (draft) { setAnswers(draft.answers); setDraftStatus("Your earlier answers were restored from this device."); }
@@ -36,13 +37,13 @@ export function OnboardingForm() {
 
   // Autosave a moment after each change. Only answers are kept, and never the consent tick (parseDraft drops it).
   useEffect(() => {
-    if (!restored || reference) return;
+    if (!restored || reference || replaces) return;
     const timer = window.setTimeout(() => {
       try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ version: DRAFT_VERSION, answers })); }
       catch { setDraftStatus("Saving your answers on this device is unavailable. You can keep going in this tab; refreshing will lose them."); }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [restored, reference, answers]);
+  }, [restored, reference, replaces, answers]);
 
   // Move focus to the first field with a problem (page order) once the error markup is on screen.
   useEffect(() => {
@@ -130,6 +131,7 @@ export function OnboardingForm() {
       const body = new FormData();
       body.set("answers", JSON.stringify(answers));
       if (receipt) body.set("receipt", receipt, receipt.name);
+      if (replaces) body.set("from", replaces);
       try { response = await fetch("/api/onboarding", { method: "POST", body }); }
       catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
       const data = await response.json().catch(() => ({})) as { ok?: boolean; reference?: string; error?: string; fields?: FieldErrors };
@@ -139,7 +141,7 @@ export function OnboardingForm() {
         return;
       }
       if (response.status === 401) { setFormError("Your session has ended. Sign in again, then submit."); return; }
-      if (response.status === 403) { setFormError("Only admins can onboard players."); return; }
+      if (response.status === 403) { setFormError("Only admins and closers can onboard players."); return; }
       if ((response.status === 400 || response.status === 413 || response.status === 415) && data.fields && Object.keys(data.fields).length) { setErrors(data.fields); setFocusTick(tick => tick + 1); }
       setFormError(response.status === 429 ? "Too many submissions this hour. Try again later."
         : response.status === 413 && !data.fields ? "The files are too large. Choose a receipt up to 10 MB."
@@ -180,7 +182,9 @@ export function OnboardingForm() {
         description={`${submittedFor.name ? submittedFor.name + "'s" : "The player's"} details are pending review in Player Approvals. The player is not added to Player Management until the approver approves them.`}>
         <h3 className="mini-heading">What happens next</h3>
         <p>The approver reviews the submission{submittedFor.email ? <> for <strong>{submittedFor.email}</strong></> : ""} in Player Approvals. You can enter another player now.</p>
-        <Button type="button" onClick={() => { setReference(""); setSubmittedFor({ name: "", email: "" }); }}>Onboard another player</Button>
+        {replaces
+          ? <a className="btn" href="/closers">Back to Closer Dashboard</a>
+          : <Button type="button" onClick={() => { setReference(""); setSubmittedFor({ name: "", email: "" }); }}>Onboard another player</Button>}
       </ConfirmationPanel></div>
     );
   }

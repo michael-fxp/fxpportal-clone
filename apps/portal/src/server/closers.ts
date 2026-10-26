@@ -1,0 +1,147 @@
+import { z } from "zod";
+import { withDefaults } from "@/lib/onboarding";
+import type { OnboardingAnswers } from "@/lib/onboarding";
+import { canUseCloserDashboard } from "@/lib/hubs";
+import { CLOSER_TAB_VALUES, remainingBalance } from "@/lib/closers";
+import type { CloserListing, CloserPlayerDetail, CloserPlayerRow, CloserTab } from "@/lib/closers";
+import { applicantName, reviewGroups } from "@/lib/player-approvals";
+import type { ApprovalStatus } from "@/lib/player-approvals";
+import { requireSameOrigin } from "./security";
+import { withinRateLimit } from "./onboarding";
+
+/**
+ * Closer Dashboard API (plan 0031): the signed-in closer's players with their approval status and balance, and one player's read-only summary.
+ * Every handler checks, in order: not cross-site, a session (401), an active admin or closer who has finished the first password change (403), and a
+ * per-account rate limit. A closer only ever receives rows they submitted: the filter is in the query, not the page, and another closer's id answers 404.
+ * Admins see every submission and may filter by closer. Receipts and approver names are not returned. Errors are generic; logs carry an event name only.
+ */
+export type CloserViewer = { id: string; email: string; name: string; role: string; status: string; mustChangePassword: boolean };
+export type CloserDeps = {
+  database: D1Database;
+  /** The signed-in account for this request, or null without a valid session. */
+  session: (request: Request) => Promise<CloserViewer | null>;
+  now?: () => number;
+};
+
+const RATE_LIMIT = 600;
+const json = (body: Record<string, unknown>, status: number) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const denied = (status: number, error: string) => json({ error }, status);
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const ID = /^[A-Za-z0-9-]{1,64}$/;
+
+/** True when this account may use the dashboard right now. */
+export const canOpenCloserDashboard = (user: Pick<CloserViewer, "role" | "status" | "mustChangePassword">) => user.status === "active" && !user.mustChangePassword && canUseCloserDashboard(user.role);
+
+async function gate(request: Request, deps: CloserDeps) {
+  try {
+    if (request.method !== "GET") requireSameOrigin(request);
+    else if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) throw new Response("Forbidden", { status: 403 });
+  } catch { return denied(403, "Forbidden."); }
+  const user = await deps.session(request);
+  if (!user || user.status !== "active") return denied(401, "Sign in required.");
+  if (!canOpenCloserDashboard(user)) return denied(403, "The Closer Dashboard is for admins and closers.");
+  if (!(await withinRateLimit(deps.database, user.id, (deps.now ?? Date.now)(), "closers", RATE_LIMIT))) return denied(429, "Too many requests. Try again later.");
+  return { user };
+}
+
+const likePattern = (term: string) => `%${term.toLowerCase().replace(/[\\%_]/g, character => `\\${character}`)}%`;
+const SEARCH = `(lower(s.player_email) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.guardian_email, '')) LIKE ? ESCAPE '\\'
+  OR lower(trim(COALESCE(json_extract(s.answers_json, '$.firstName'), '') || ' ' || COALESCE(json_extract(s.answers_json, '$.lastName'), ''))) LIKE ? ESCAPE '\\'
+  OR lower(COALESCE(json_extract(s.answers_json, '$.program'), '')) LIKE ? ESCAPE '\\')`;
+
+/** Amounts are stored as plain decimals ("1200.50"), so SQLite can compare them. Both must be given for a balance to exist. */
+const TOTAL = "json_extract(s.answers_json, '$.totalPrice')", PAID = "json_extract(s.answers_json, '$.amountPaid')";
+const OUTSTANDING = `(s.status = 'approved' AND COALESCE(${TOTAL}, '') <> '' AND COALESCE(${PAID}, '') <> '' AND CAST(${TOTAL} AS REAL) > CAST(${PAID} AS REAL))`;
+/** A submission the closer has already corrected and resent is replaced by the new one, so it drops out of the list. */
+const NOT_REPLACED = "NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)";
+const TAB_SQL: Record<CloserTab, string> = {
+  all: "1 = 1",
+  pending: "s.status IN ('pending_review', 'changes_requested')",
+  approved: "s.status = 'approved'",
+  outstanding: OUTSTANDING,
+};
+
+const listQuery = z.object({
+  tab: z.enum(CLOSER_TAB_VALUES).default("all"),
+  q: z.string().trim().max(100).optional(),
+  closer: z.string().regex(ID).optional(),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+type ListRow = { id: string; player_email: string; status: ApprovalStatus; submitted_at: string; first_name: string | null; last_name: string | null; program: string | null; currency: string | null; total: string | null; paid: string | null; closer_name: string | null; closer_email: string | null };
+
+/** The closer's players, one tab at a time, with search and paging; the count of every tab; for admins, the closer filter. */
+export async function listCloserPlayers(request: Request, deps: CloserDeps) {
+  try {
+    const denial = await gate(request, deps);
+    if (denial instanceof Response) return denial;
+    const { user } = denial, admin = user.role === "admin";
+    const parsed = listQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+    if (!parsed.success) return denied(400, "Invalid request.");
+    const { tab, q, closer, page, pageSize } = parsed.data;
+    const db = deps.database;
+    // The scope: a closer is always limited to their own submissions; an admin may narrow to one closer.
+    const scope = [NOT_REPLACED], scopeBinds: string[] = [];
+    if (!admin) { scope.push("s.submitted_by_user_id = ?"); scopeBinds.push(user.id); }
+    else if (closer) { scope.push("s.submitted_by_user_id = ?"); scopeBinds.push(closer); }
+    const term = q ? likePattern(q) : undefined;
+    const where = [...scope, TAB_SQL[tab], ...(term ? [SEARCH] : [])].join(" AND ");
+    const binds = [...scopeBinds, ...(term ? [term, term, term, term] : [])];
+    const scopeWhere = scope.join(" AND ");
+    const [{ results }, total, counts, closers] = await Promise.all([
+      db.prepare(`SELECT s.id, s.player_email, s.status, s.submitted_at, json_extract(s.answers_json, '$.firstName') AS first_name, json_extract(s.answers_json, '$.lastName') AS last_name,
+          json_extract(s.answers_json, '$.program') AS program, json_extract(s.answers_json, '$.currency') AS currency, ${TOTAL} AS total, ${PAID} AS paid, c.name AS closer_name, s.submitted_by_email AS closer_email
+        FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id WHERE ${where} ORDER BY s.submitted_at DESC, s.id DESC LIMIT ? OFFSET ?`)
+        .bind(...binds, pageSize, (page - 1) * pageSize).all<ListRow>(),
+      db.prepare(`SELECT COUNT(*) AS n FROM onboarding_submissions s WHERE ${where}`).bind(...binds).first<{ n: number }>(),
+      db.prepare(`SELECT COUNT(*) AS everyone, SUM(CASE WHEN ${TAB_SQL.pending} THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN ${TAB_SQL.approved} THEN 1 ELSE 0 END) AS approved,
+          SUM(CASE WHEN ${OUTSTANDING} THEN 1 ELSE 0 END) AS outstanding FROM onboarding_submissions s WHERE ${scopeWhere}`).bind(...scopeBinds)
+        .first<{ everyone: number; pending: number | null; approved: number | null; outstanding: number | null }>(),
+      admin ? db.prepare("SELECT DISTINCT c.id AS id, c.name AS name FROM onboarding_submissions s JOIN account c ON c.id = s.submitted_by_user_id ORDER BY c.name COLLATE NOCASE, c.id").all<{ id: string; name: string }>() : Promise.resolve({ results: [] as { id: string; name: string }[] }),
+    ]);
+    const rows: CloserPlayerRow[] = results.map(row => {
+      const money = { currency: row.currency ?? "", totalPrice: row.total == null ? "" : String(row.total), amountPaid: row.paid == null ? "" : String(row.paid) };
+      return {
+        id: row.id, playerName: applicantName({ firstName: row.first_name ?? "", lastName: row.last_name ?? "" }), playerEmail: row.player_email, program: row.program ?? "",
+        status: row.status, submittedAt: row.submitted_at, ...money, remaining: remainingBalance(money) ?? null, closerName: row.closer_name ?? row.closer_email ?? "",
+      };
+    });
+    const body: CloserListing = {
+      rows, total: total?.n ?? 0, page, pageSize,
+      counts: { all: counts?.everyone ?? 0, pending: counts?.pending ?? 0, approved: counts?.approved ?? 0, outstanding: counts?.outstanding ?? 0 },
+      closers: closers.results, isAdmin: admin,
+    };
+    return json(body, 200);
+  } catch {
+    log("closer_players_list_failed");
+    return denied(500, "Players could not be loaded. Try again.");
+  }
+}
+
+/** One player's summary. A closer asking for someone else's submission gets the same 404 as for an id that does not exist. */
+export async function getCloserPlayer(request: Request, deps: CloserDeps, id: string) {
+  try {
+    const denial = await gate(request, deps);
+    if (denial instanceof Response) return denial;
+    const { user } = denial, admin = user.role === "admin";
+    if (!ID.test(id)) return denied(404, "Player not found.");
+    const row = await deps.database.prepare(`SELECT s.id, s.status, s.answers_json, s.submitted_at, s.decided_at, s.decision_reason, s.submitted_by_user_id, s.submitted_by_email, c.name AS closer_name,
+        EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced
+      FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id WHERE s.id = ?`).bind(id)
+      .first<{ id: string; status: ApprovalStatus; answers_json: string; submitted_at: string; decided_at: string | null; decision_reason: string | null; submitted_by_user_id: string | null; submitted_by_email: string | null; closer_name: string | null; replaced: number }>();
+    if (!row || (!admin && row.submitted_by_user_id !== user.id)) return denied(404, "Player not found.");
+    const answers = withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>);
+    const remaining = remainingBalance(answers) ?? null;
+    const detail: CloserPlayerDetail = {
+      id: row.id, status: row.status, submittedAt: row.submitted_at, decidedAt: row.decided_at,
+      decisionReason: row.status === "changes_requested" || row.status === "rejected" ? row.decision_reason : null,
+      closerName: row.closer_name ?? row.submitted_by_email ?? "", canResubmit: row.status === "changes_requested" && row.replaced === 0 && row.submitted_by_user_id === user.id,
+      groups: reviewGroups(answers), remaining, currency: answers.currency,
+    };
+    return json(detail, 200);
+  } catch {
+    log("closer_player_failed");
+    return denied(500, "The player could not be loaded. Try again.");
+  }
+}

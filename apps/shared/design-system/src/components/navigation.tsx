@@ -11,7 +11,8 @@ export function tabTarget(current: number, key: string, length: number) {
   return current;
 }
 
-type Tab = { label: string; value: string };
+/** A disabled tab is shown but cannot be chosen (for a section that is not built yet). `hint` explains why on hover. */
+type Tab = { label: string; value: string; disabled?: boolean; hint?: string };
 
 /** Pill tabs with roving tabindex and arrow, Home and End key navigation. */
 export function Tabs({ tabs, active, onChange, children, id = "fxp-tabs", panelId, label = "Sections" }: { tabs?: Tab[]; active?: string; onChange?: (value: string) => void; children?: ReactNode; id?: string; panelId?: string; label?: string }) {
@@ -22,11 +23,13 @@ export function Tabs({ tabs, active, onChange, children, id = "fxp-tabs", panelI
     <div className="tabs" role="tablist" aria-label={label}>
       {tabs.map((tab, index) => (
         <button key={tab.value} ref={element => { buttons.current[index] = element; }} className="tab" type="button" id={`${id}-tab-${tab.value}`} role="tab"
-          tabIndex={index === selected ? 0 : -1} aria-selected={index === selected} aria-controls={panelId}
-          onClick={() => onChange?.(tab.value)}
+          tabIndex={index === selected ? 0 : -1} aria-selected={index === selected} aria-controls={panelId} disabled={tab.disabled} title={tab.disabled ? tab.hint : undefined}
+          onClick={() => { if (!tab.disabled) onChange?.(tab.value); }}
           onKeyDown={event => {
-            const next = tabTarget(index, event.key, tabs.length);
-            if (next === index) return;
+            // Arrow keys move between the tabs that can be chosen.
+            const enabled = tabs.map((item, position) => (item.disabled ? -1 : position)).filter(position => position >= 0);
+            const next = enabled[tabTarget(enabled.indexOf(index), event.key, enabled.length)];
+            if (next === undefined || next === index) return;
             event.preventDefault();
             onChange?.(tabs[next].value);
             buttons.current[next]?.focus();

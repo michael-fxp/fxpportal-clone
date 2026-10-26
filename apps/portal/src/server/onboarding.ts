@@ -28,8 +28,9 @@ export type OnboardingDeps = {
 
 const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 const generic = (status: number, error = "The application could not be sent. Check the form and try again.") => json({ error }, status);
-/** The only parts a submission may carry. Anything else is not our form. */
-const FORM_PARTS = new Set(["answers", "receipt"]);
+/** The only parts a submission may carry. Anything else is not our form. `from` is the submission being corrected (plan 0031). */
+const FORM_PARTS = new Set(["answers", "receipt", "from"]);
+const SUBMISSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 const fail = (stage: string, status: number) => console.error(JSON.stringify({ event: "onboarding_failed", stage, status }));
 
 async function digest(value: string) {
@@ -117,6 +118,18 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   if (!file || !kind) return json({ error: receiptError, fields: { receipt: receiptError } satisfies FieldErrors }, receiptStatus);
   const answers = checked.answers;
 
+  // A correction names the submission the approver sent back. It must be this account's own, still waiting for changes, and not corrected already.
+  let replaces: string | null = null;
+  const from = form.get("from");
+  if (from !== null) {
+    if (typeof from !== "string" || !SUBMISSION_ID.test(from)) return generic(400);
+    try {
+      const original = await deps.database.prepare("SELECT id FROM onboarding_submissions s WHERE s.id = ? AND s.submitted_by_user_id = ? AND s.status = 'changes_requested' AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)").bind(from, actor.id).first();
+      if (!original) return generic(409, "That application can no longer be corrected.");
+    } catch { fail("resubmit_lookup", 500); return generic(500, "The application could not be sent. Try again."); }
+    replaces = from;
+  }
+
   if (!deps.files) { fail("files_unconfigured", 503); return generic(503, "The form is unavailable right now. Try again later."); }
 
   const id = (deps.newId ?? (() => crypto.randomUUID()))(), reference = submissionReference(id);
@@ -131,8 +144,8 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
 
     try {
       const at = new Date(now()).toISOString();
-      await deps.database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email) VALUES (?,?,?,?,?,?,?,?,'pending_review',1,?,?)")
-        .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), JSON.stringify([stored]), actor.id, actor.email).run();
+      await deps.database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from) VALUES (?,?,?,?,?,?,?,?,'pending_review',1,?,?,?)")
+        .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), JSON.stringify([stored]), actor.id, actor.email, replaces).run();
       committed = true;
     } catch {
       fail("database", 500);

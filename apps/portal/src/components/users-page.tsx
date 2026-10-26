@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ActionMenu, Alert, Card, FormField, Icon, Modal, RecordDataTable, Select } from "@fxp/design-system";
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
-import { HUB_KEYS, hubLabel, roleLabels } from "@/lib/hubs";
+import { canUseCloserDashboard, hubLabel, roleLabels, STAFF_HUB_KEYS } from "@/lib/hubs";
 import { InviteForm } from "./invite-form";
 import { actionCopy, ConfirmUserAction, EditUserForm } from "./user-actions";
 import type { UserAction, UserRow } from "./user-actions";
@@ -11,7 +11,7 @@ import type { UserAction, UserRow } from "./user-actions";
 type Row = UserRow;
 const roleNames: Record<string, string> = roleLabels;
 function hubSummary(row: Row) {
-  if (row.role === "admin" || row.hubs.length === HUB_KEYS.length) return <span className="ds-hub-chip">All hubs</span>;
+  if (row.role === "admin" || row.hubs.length === STAFF_HUB_KEYS.length) return <span className="ds-hub-chip">All hubs</span>;
   if (!row.hubs.length) return <span className="muted">No hubs</span>;
   return <span className="ds-hub-chips">{row.hubs.slice(0, 2).map(key => <span className="ds-hub-chip" key={key}>{hubLabel(key)}</span>)}{row.hubs.length > 2 && <span className="ds-hub-chip" title={row.hubs.slice(2).map(hubLabel).join(", ")}>+{row.hubs.length - 2}</span>}</span>;
 }
@@ -19,6 +19,7 @@ const columns: DataTableColumn<Row>[] = [
   { key: "name", header: "User", sortable: true, render: row => <Link className="ds-table-person" href={`/users/${row.id}`}><span className="ds-table-avatar" aria-hidden="true">{row.name.split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</span><span>{row.name}<small>{row.email}</small></span></Link> },
   { key: "role", header: "Role", sortable: true, render: row => roleNames[row.role] ?? row.role },
   { key: "hubs", header: "Hub access", render: hubSummary },
+  { key: "closerDashboard", header: "Closer Dashboard", render: row => canUseCloserDashboard(row.role) ? "Yes" : <span className="muted">No</span> },
   { key: "email", header: "Email address", render: row => row.email },
   { key: "createdAt", header: "Date added", sortable: true, render: row => <span className="ds-table-date"><Icon name="calendar" size={16} />{new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" }).format(new Date(row.createdAt.endsWith("Z") ? row.createdAt : row.createdAt.replace(" ", "T") + "Z"))}</span> },
   { key: "status", header: "Status", sortable: true, render: row => <span className="ds-table-status" data-status={row.status}>{row.status.charAt(0).toUpperCase() + row.status.slice(1)}</span> },

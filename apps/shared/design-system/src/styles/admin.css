@@ -56,3 +56,5 @@
 .ds-icon-action--view.btn{background:transparent;border-color:#e7d79f;color:#bd8f16}
 .ds-icon-action--view.btn:hover:not(:disabled):not(.is-disabled){background:#fff8df;color:#a5790c}
 .ds-icon-action--view.btn.is-disabled{background:transparent;color:#85878d}
+
+.tab:disabled{opacity:.5;cursor:not-allowed}

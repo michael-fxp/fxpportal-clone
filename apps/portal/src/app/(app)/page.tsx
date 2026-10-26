@@ -7,10 +7,10 @@ import { ghlConfig, playerCounts } from "@/server/ghl";
 import { envValue } from "@/server/runtime-env";
 import type { PlayerCounts } from "@/server/ghl";
 
-/** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on Onboarding instead (plan 0026). */
+/** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on the Closer Dashboard instead (plans 0026, 0031). */
 export default async function Dashboard() {
   const current = await session(), user = current!.user;
-  if (user.role === "closer") redirect("/onboarding");
+  if (user.role === "closer") redirect("/closers");
   // Players card is live from GHL for people who can open Players; if that fails, it stays on "Coming soon".
   let counts: PlayerCounts | null = null;
   if (user.role === "admin") {

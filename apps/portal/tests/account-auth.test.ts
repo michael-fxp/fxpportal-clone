@@ -95,7 +95,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     const staffLogin = await post("sign-in/email", { email: "staff@example.test", password });
     assert.equal(staffLogin.status, 200);
     await database.batch(["closers", "recruitment"].map(hub => database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('invite',?)").bind(hub)));
-    assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: staffLogin.headers.get("set-cookie")!.split(";")[0] }) }))?.user.hubs, ["closers", "recruitment"]);
+    assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: staffLogin.headers.get("set-cookie")!.split(";")[0] }) }))?.user.hubs, ["recruitment"], "the Closers hub is not held by staff (plan 0031), even if a row is left over");
     // Invited accounts start on the default password and must change it. No mail adapter is needed.
     const adminCookie = (await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).headers.get("set-cookie")!.split(";")[0];
     const created = await noEmail.api.createUser({ headers: new Headers({ cookie: adminCookie }), body: { email: "NewHire@Example.test", name: "New Hire", role: "staff" } });

@@ -2,13 +2,13 @@
 import { useState } from "react";
 import { Alert, Button, FormField, Input, ModalFooter } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { HUB_KEYS } from "@/lib/hubs";
+import { STAFF_HUB_KEYS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
 import { RoleHubFields } from "./role-hub-fields";
 
 /** Invite form. Pass `onInvited` / `onCancel` when it is shown in a modal. */
 export function InviteForm({ onInvited, onCancel }: { onInvited?: (name: string) => void; onCancel?: () => void }) {
-  const [role, setRole] = useState<Role>("staff"), [hubs, setHubs] = useState<HubKey[]>([...HUB_KEYS]);
+  const [role, setRole] = useState<Role>("staff"), [hubs, setHubs] = useState<HubKey[]>([...STAFF_HUB_KEYS]);
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [sent, setSent] = useState(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
