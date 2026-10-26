@@ -10,7 +10,9 @@ import type { UserAction, UserRow } from "./user-actions";
 
 type Row = UserRow;
 const roleNames: Record<string, string> = roleLabels;
+/** A closer's only hub, Closers, comes from the role and is not listed here (plan 0032). */
 function hubSummary(row: Row) {
+  if (row.role === "closer") return <span className="muted">No hubs</span>;
   if (row.role === "admin" || row.hubs.length === STAFF_HUB_KEYS.length) return <span className="ds-hub-chip">All hubs</span>;
   if (!row.hubs.length) return <span className="muted">No hubs</span>;
   return <span className="ds-hub-chips">{row.hubs.slice(0, 2).map(key => <span className="ds-hub-chip" key={key}>{hubLabel(key)}</span>)}{row.hubs.length > 2 && <span className="ds-hub-chip" title={row.hubs.slice(2).map(hubLabel).join(", ")}>+{row.hubs.length - 2}</span>}</span>;

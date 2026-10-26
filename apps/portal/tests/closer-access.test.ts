@@ -132,13 +132,13 @@ test("an admin invites a closer; the closer signs in on the default password, se
       const invited = await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "cy@example.test", name: "Cy Closer", role: "closer", hubs: ["recruitment"] } }));
       assert.equal(invited.status, 201, "the invite is accepted and any hub list is ignored for a closer");
       const id = (await invited.json() as { id: string }).id;
-      assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id=?").bind(id).first<{ n: number }>())?.n, 0, "a closer gets no hub rows");
+      assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id=?").bind(id).first<{ n: number }>())?.n, 0, "a closer has the Closers hub from the role, with no stored rows");
 
       const first = await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: DEFAULT_PASSWORD }) }));
       assert.equal(first.status, 200, "the default password signs the closer in");
       const invitedCookie = first.headers.get("set-cookie")!.split(";")[0];
       const pending = await auth.api.getSession({ headers: new Headers({ cookie: invitedCookie }) });
-      assert.deepEqual([pending?.user.role, pending?.user.hubs, pending?.user.mustChangePassword], ["closer", [], true]);
+      assert.deepEqual([pending?.user.role, pending?.user.hubs, pending?.user.mustChangePassword], ["closer", ["closers"], true]);
       const changed = await auth.handler(new Request(`${LOCAL}/api/auth/change-password`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL, cookie: invitedCookie }, body: JSON.stringify({ newPassword: "Cy-closer-pass-1" }) }));
       assert.equal(changed.status, 200, "the first change needs no current password");
       const closerCookie = (await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: "Cy-closer-pass-1" }) }))).headers.get("set-cookie")!.split(";")[0];
@@ -152,7 +152,7 @@ test("an admin invites a closer; the closer signs in on the default password, se
       assert.equal(back.status, 200);
       const again = await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: "Cy-closer-pass-1" }) }));
       const reCookie = again.headers.get("set-cookie")!.split(";")[0];
-      assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: reCookie }) }))?.user.hubs, [], "back to a closer, with no hubs");
+      assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: reCookie }) }))?.user.hubs, ["closers"], "back to a closer, with the Closers hub from the role");
       assert.equal((await database.prepare("SELECT count(*) n FROM audit_events WHERE affected_user_id=? AND action='user.updated'").bind(id).first<{ n: number }>())?.n, 2, "each role change is audited");
       const detail = await readUser(request(`/api/users/${id}`, { cookie: admin }), params(id));
       assert.equal((await detail.json() as { role: string }).role, "closer");

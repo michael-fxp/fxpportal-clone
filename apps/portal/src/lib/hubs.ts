@@ -8,8 +8,6 @@ export const canOnboard = (role: string) => (ONBOARDING_ROLES as readonly string
 /** Roles that may open the Closer Dashboard (plan 0031). Staff cannot, even with the Closers hub, so that hub is not offered to them. */
 export const CLOSER_DASHBOARD_ROLES: readonly Role[] = ["admin", "closer"];
 export const canUseCloserDashboard = (role: string) => (CLOSER_DASHBOARD_ROLES as readonly string[]).includes(role);
-/** The Closer Dashboard line shown for a user in the invite form, User Details and the users table. */
-export const closerDashboardAccess = (role: string) => canUseCloserDashboard(role) ? `Yes, ${roleLabels[role as Role] ?? role} role` : "No, admin and Closer roles only";
 
 export const HUBS = [
   { key: "closers", label: "Closers", description: "Register players, track sales and follow admin approvals." },
@@ -24,13 +22,15 @@ export const HUB_KEYS: readonly HubKey[] = HUBS.map(hub => hub.key);
 export const STAFF_HUBS = HUBS.filter(hub => hub.key !== "closers");
 export const STAFF_HUB_KEYS: readonly HubKey[] = STAFF_HUBS.map(hub => hub.key);
 export const hubOptions = STAFF_HUBS.map(hub => ({ value: hub.key, label: hub.label }));
+/** Every hub as options, for the locked Hub access fields of admins (all hubs) and closers (Closers). */
+export const allHubOptions = HUBS.map(hub => ({ value: hub.key, label: hub.label }));
 export const hubLabel = (key: string) => HUBS.find(hub => hub.key === key)?.label ?? key;
 
 const isStaffHub = (value: string): value is HubKey => (STAFF_HUB_KEYS as readonly string[]).includes(value);
 
-/** Admins always have every hub. Staff get exactly their stored hubs among those staff can hold, in the standard order. Closers never have hubs (their Closers workspace comes from the role). */
+/** Admins always have every hub. Staff get exactly their stored hubs among those staff can hold, in the standard order. A closer's only hub is Closers, from the role: it is never stored and cannot be changed (plan 0032). */
 export function effectiveHubs(role: string, stored: readonly string[]): HubKey[] {
-  if (role === "closer") return [];
+  if (role === "closer") return ["closers"];
   return role === "admin" ? [...HUB_KEYS] : STAFF_HUB_KEYS.filter(key => stored.includes(key));
 }
 

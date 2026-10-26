@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Badge, Button, Card, FormField, Input, Select, SelectionDropdown, Switch } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { closerDashboardAccess, hubOptions, roleLabels, ROLES, STAFF_HUB_KEYS, STAFF_HUBS } from "@/lib/hubs";
+import { allHubOptions, HUB_KEYS, hubOptions, roleLabels, ROLES, STAFF_HUBS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
 
 type AuditEvent = { id: string; action: string; created_at: string; actor_name?: string | null; actor_email?: string | null };
@@ -51,7 +51,7 @@ export function UserDetail({ id }: { id: string }) {
     setMessage(r.ok ? "Sessions revoked." : "Could not revoke sessions.");
     setBusy(false);
   }
-  const admin = u.role === "admin";
+  const admin = u.role === "admin", locked = admin || u.role === "closer";
   const approverNote = u.isPlayerApprover ? " Its Player Approver setting will also be removed." : "";
 
   return (
@@ -74,10 +74,9 @@ export function UserDetail({ id }: { id: string }) {
               <Switch label="Player Approver" checked={u.isPlayerApprover} disabled={busy || u.status !== "active"} onChange={value => void setApprover(value)} />
             </div>
           )}
-          {u.role === "closer" ? <p className="muted">Closers do not use hubs.</p> : <SelectionDropdown label="Hub access" multiple maxSelections={STAFF_HUBS.length} options={hubOptions} disabled={admin || busy}
-            value={admin ? [...STAFF_HUB_KEYS] : u.hubs} help={admin ? "Admins have every hub." : "Changing hub access signs the user out."}
-            onChange={value => void update({ hubs: value as HubKey[] }, "Change this user’s hub access? Their sessions will be revoked.")} />}
-          <p className="muted" data-closer-dashboard>Closer Dashboard: {closerDashboardAccess(u.role)}.</p>
+          <SelectionDropdown label="Hub access" multiple maxSelections={locked ? HUB_KEYS.length : STAFF_HUBS.length} options={locked ? allHubOptions : hubOptions} disabled={locked || busy}
+            value={u.hubs} help={admin ? "Admins have every hub." : u.role === "closer" ? "Closers always have the Closers workspace." : "Changing hub access signs the user out."}
+            onChange={value => void update({ hubs: value as HubKey[] }, "Change this user’s hub access? Their sessions will be revoked.")} />
           <FormField label="Status">
             <Select value={u.status} disabled={busy} onChange={e => void update({ status: e.target.value }, e.target.value === "disabled" ? `Disable this account and revoke its sessions?${approverNote}` : "Change this account status?")}>{["invited", "active", "disabled"].map(x => <option key={x}>{x}</option>)}</Select>
           </FormField>
