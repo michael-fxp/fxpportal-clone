@@ -1,6 +1,6 @@
 # Plan status
 
-Last updated: 26 Oct 2026 (plan 0031 built; plan 0030 audit completed; plan 0027 built, not yet deployed; the closer-role deploy was the last one). Update the row here whenever a plan is implemented, and keep the plan's own `Status:` line in step.
+Last updated: 26 Oct 2026 (deploy of 3e3a46d passed, which put 0027 and 0031 in prod; plan 0031 built; plan 0030 audit completed; plan 0027 built, not yet deployed; the closer-role deploy was the last one). Update the row here whenever a plan is implemented, and keep the plan's own `Status:` line in step.
 
 **Status:** Done = built and checked as the plan describes. Partly = some of it built. Proposed = written, not built. Reference = a brief, checklist or progress log, not something to build.
 **In prod:** the code is on `main` and the deploy workflow passed (latest successful deploy: `4f2ed99`, 26 Oct 2026). "Not committed" means it exists only in the working tree.
@@ -33,7 +33,7 @@ Last updated: 26 Oct 2026 (plan 0031 built; plan 0030 audit completed; plan 0027
 | 0024 Closer Management workspace | Proposed | No | Everything; name and defaults to confirm (the Closers hub is no longer given to staff, see 0031) |
 | 0025 Approval: update or create the GHL contact | Done | Yes | First real approval is the owner's check; its field mapping is superseded by 0027 |
 | 0026 Closer role | Done | Yes | Closer flow checked locally by requests only (no screenshots, no full submission); confirm migration 0011 on prod |
-| 0027 Email lookup and trimmed GHL save | Done | No | Browser QA done locally against a fake GHL (26 Oct): lookup, picks, Guardian fields, trimmed approval write. Not checked: visuals at 390 px and in dark mode (no screenshots), the real Parent Email field name, component tests for the form wiring; not deployed |
+| 0027 Email lookup and trimmed GHL save | Done | Yes | Browser QA done locally against a fake GHL (26 Oct): lookup, picks, Guardian fields, trimmed approval write. Not checked: visuals at 390 px and in dark mode (no screenshots), the real Parent Email field name, component tests for the form wiring; not deployed |
 | 0028 Week 3: Player Management (groups, positions, filters, visa) | Proposed | No | Everything; definitions and GHL field names to confirm |
 | 0029 Portal Construction sections 2 to 11 | Proposed | No | Everything; open decisions are listed per section |
 | 0030 Audit of Portal Base section 1 (Asset Creation / Onboarding) | Done | n/a | Audit complete (2 done, 1 partial, 4 legacy only, 4 missing); Done items checked against a fake GHL, not live. Asset statuses to live in D1 (decided); 9 build todos remain, open: keep writing GHL tags for delivery automations, one-time import |
