@@ -1,0 +1,30 @@
+{
+  "name": "@fxp/portal-search-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx scripts/wrangler.ts dev",
+    "deploy": "tsx scripts/wrangler.ts deploy",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "lint": "eslint src tests scripts --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "env:encrypt": "dotenvx encrypt -f .env",
+    "secrets:upload": "tsx scripts/upload-secrets.ts"
+  },
+  "dependencies": {
+    "eciesjs": "0.5.0",
+    "hono": "4.13.14"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261019.1",
+    "@dotenvx/dotenvx": "2.38.1",
+    "@types/node": "24.10.1",
+    "eslint": "10.13.0",
+    "tsx": "4.21.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.0",
+    "wrangler": "4.151.3"
+  }
+}

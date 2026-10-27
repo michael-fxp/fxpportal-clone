@@ -1,6 +1,6 @@
 # Plan status
 
-Last updated: 26 Oct 2026 (deploy of 3e3a46d passed, which put 0027 and 0031 in prod; plan 0031 built; plan 0030 audit completed; plan 0027 built, not yet deployed; the closer-role deploy was the last one). Update the row here whenever a plan is implemented, and keep the plan's own `Status:` line in step.
+Last updated: 27 Oct 2026 (plan 0034 built, not deployed; 26 Oct: deploy of 3e3a46d passed, which put 0027 and 0031 in prod; plan 0031 built; plan 0030 audit completed; plan 0027 built, not yet deployed; the closer-role deploy was the last one). Update the row here whenever a plan is implemented, and keep the plan's own `Status:` line in step.
 
 **Status:** Done = built and checked as the plan describes. Partly = some of it built. Proposed = written, not built. Reference = a brief, checklist or progress log, not something to build.
 **In prod:** the code is on `main` and the deploy workflow passed (latest successful deploy: `4f2ed99`, 26 Oct 2026). "Not committed" means it exists only in the working tree.
@@ -40,7 +40,7 @@ Last updated: 26 Oct 2026 (deploy of 3e3a46d passed, which put 0027 and 0031 in 
 | 0031 Closer Dashboard (admin and Closer role only) | Done | No |  Browser check was DOM readings only (no screenshots, no dark mode); migration 0012 not yet seen on production data; commissions, installments, invoices not tracked |
 | 0032 Hub access on every user's detail page | Done | Yes | Browser check was DOM readings only (no screenshots, no dark mode or 390 px) |
 | 0033 Closer page with Players and Onboarding tabs | Done | Yes | Not checked in a browser (no screenshots, dark mode or 390 px) |
-| 0034 Portal search engine (contact autocomplete from a D1 copy of GHL contacts, hourly refresh by Worker and Queue) | Proposed | No | Everything; decisions made; Queues on the plan to confirm |
+| 0034 Portal search engine (contact autocomplete from a D1 copy of GHL contacts, Hono Worker with seed endpoint and hourly Queue refresh) | Done | No | Built and tested with fakes (59 engine, 184 portal, 43 design-system tests) and a local wrangler dev run; not deployed. Needs: `secrets:upload` for the engine, Queues on the plan and on the API token, first seed. Not checked: live GHL paging, live queues/cron/service binding, the workflow on GitHub, the form in a browser |
 
 Progress logs kept alongside the plans: `BROCHURE_PROGRESS.md` (0014), `SNOW_UI_PROGRESS.md` (reusable chart, card and dashboard components), `STORYBOOK_PROGRESS.md` (Storybook for the design system, done), `0015_floating_toc_progress.md` (0015).
 

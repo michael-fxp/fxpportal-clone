@@ -10,7 +10,9 @@ export type EmailMatch = { id: string; name: string; email: string };
 export type EmailLookupFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type" | "onKeyDown"> & {
   value: string;
   onChange: (value: string) => void;
-  /** Matches for the typed address. The list opens under the field while it has focus, and shows nothing when empty. */
+  /** "email" (the default) for an address; "text" for a name that looks contacts up the same way. A text field turns the browser's own autocomplete off unless `autoComplete` says otherwise, so the two lists do not overlap. */
+  type?: "email" | "text";
+  /** Matches for the typed text. The list opens under the field while it has focus, and shows nothing when empty. */
   matches: readonly EmailMatch[];
   /** True while the lookup runs; shows "Searching…" in the list. */
   searching?: boolean;
@@ -29,11 +31,11 @@ export function stepActive(active: number, key: string, count: number): number |
 }
 
 /**
- * Email input with a list of the contacts that match it, under the field. Choosing a row (click, or Enter after the arrow keys) reports it through
+ * Email (or, with type "text", name) input with a list of the contacts that match it, under the field. Choosing a row (click, or Enter after the arrow keys) reports it through
  * `onSelectMatch`; Escape or leaving the field closes the list without changing anything. The input is a combobox with a listbox, so it works with
  * a keyboard and a screen reader. Styled by the surrounding form field (FormField or wizard-field), like Input.
  */
-export function EmailLookupField({ value, onChange, matches, searching = false, fillHint, onSelectMatch, className, id: idProp, onFocus, onBlur, ...input }: EmailLookupFieldProps) {
+export function EmailLookupField({ value, onChange, type = "email", matches, searching = false, fillHint, onSelectMatch, className, id: idProp, onFocus, onBlur, autoComplete, ...input }: EmailLookupFieldProps) {
   const generated = useId(), id = idProp || "email-lookup-" + generated.replaceAll(":", "");
   const listId = `${id}-matches`, optionId = (index: number) => `${id}-match-${index}`;
   const [open, setOpen] = useState(false), [active, setActive] = useState(-1);
@@ -50,7 +52,7 @@ export function EmailLookupField({ value, onChange, matches, searching = false, 
   return (
     <div className={cx("email-lookup", className)}>
       <input
-        {...input} id={id} type="email" autoComplete="email" value={value}
+        {...input} id={id} type={type} autoComplete={autoComplete ?? (type === "email" ? "email" : "off")} value={value}
         role="combobox" aria-expanded={listed} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={listed && active >= 0 ? optionId(active) : undefined}
         onChange={event => { setOpen(true); onChange(event.target.value); }}

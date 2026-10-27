@@ -127,3 +127,24 @@ export const EmailLookup: Story = {
     await expect(canvas.getByText("Chosen: jane.doe@example.com")).toBeInTheDocument();
   },
 };
+
+function NameLookupDemo() {
+  const [name, setName] = useState(""), [picked, setPicked] = useState("");
+  return (
+    <FormField label="First name" required help={picked ? `Chosen: ${picked}` : "Type two letters, then choose a contact to fill the name and email."}>
+      <EmailLookupField type="text" name="firstName" placeholder="Player's first name" value={name} onChange={setName}
+        matches={name.trim().length >= 2 ? lookupMatches : []} fillHint="Fills first name, last name and email" onSelectMatch={match => { setName(match.name.split(" ")[0] ?? ""); setPicked(match.email); }} />
+    </FormField>
+  );
+}
+export const NameLookup: Story = {
+  name: "EmailLookupField as a name field",
+  render: () => <NameLookupDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole("combobox", { name: /First name/ }), "ja");
+    await expect(canvas.getByRole("listbox", { name: "Contacts found" })).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("option", { name: /Jane Doe/ }));
+    await expect(canvas.getByText("Chosen: jane.doe@example.com")).toBeInTheDocument();
+  },
+};

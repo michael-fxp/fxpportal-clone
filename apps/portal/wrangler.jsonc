@@ -14,6 +14,9 @@
   ],
   // Private bucket for onboarding payment receipts. It has to exist before a deploy (see the README).
   "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files" }],
+  // The contact search engine Worker (apps/portal-search-engine, plan 0034). Service bindings are not inherited by the env blocks, so each one repeats it.
+  // The Worker has to be deployed before a portal deploy that carries this binding (the workflow orders them).
+  "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }],
   "vars": {
     "APP_URL": "http://localhost:3000",
     "BUSINESS_TIME_ZONE": "Asia/Manila",
@@ -28,6 +31,7 @@
         },
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-staging" }],
+      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }],
     },
     "production": {
       // No vars here: APP_URL and BUSINESS_TIME_ZONE come from the encrypted .env (src/server/runtime-env.ts).
@@ -39,6 +43,7 @@
         },
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files" }],
+      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }],
       // Workers Logs for production (Cloudflare dashboard > Workers > portal-production > Observability).
       "observability": { "enabled": true },
     },

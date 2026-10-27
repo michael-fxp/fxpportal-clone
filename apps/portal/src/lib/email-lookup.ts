@@ -2,7 +2,7 @@ import type { OnboardingAnswers } from "./onboarding";
 
 /**
  * The onboarding form's contact lookup, as plain functions (plan 0027): the debounce and the abort, what a picked match fills, and the row hint. The React
- * hook in components/use-email-lookup.ts only holds the state; everything that decides behaviour lives here so it can be tested without a browser.
+ * hook in components/use-contact-suggest.ts (use-email-lookup.ts before plan 0034) only holds the state; everything that decides behaviour lives here so it can be tested without a browser.
  */
 
 /** Wait this long after the last keystroke before asking the server. */
@@ -14,23 +14,24 @@ export type LookupContact = { id: string; email: string; firstName: string; last
 export const lookupUrl = (email: string) => `/api/onboarding/contacts?email=${encodeURIComponent(email)}`;
 
 /**
- * Starts a lookup for `email` after `delay` milliseconds. `onStart` runs when the request begins, and `onResult` gets its contacts. A failed request
- * gives no contacts, so the form carries on as if nothing matched. The returned function cancels: before the delay ends, or while the request runs,
- * no answer is reported, because the request is aborted.
+ * Starts a lookup for `text` (an email address, or with `urlFor` the text typed in a name field, plan 0034) after `delay` milliseconds. `onStart` runs when the
+ * request begins, and `onResult` gets its contacts. A failed request gives no contacts, so the form carries on as if nothing matched. The returned function
+ * cancels: before the delay ends, or while the request runs, no answer is reported, because the request is aborted.
  */
 export function scheduleLookup(
-  email: string,
+  text: string,
   onStart: () => void,
   onResult: (contacts: LookupContact[]) => void,
   delay = LOOKUP_DELAY_MS,
   fetcher: typeof fetch = (input, init) => fetch(input, init),
+  urlFor: (text: string) => string = lookupUrl,
 ): () => void {
   const controller = new AbortController();
   const timer = setTimeout(async () => {
     onStart();
     let contacts: LookupContact[] = [];
     try {
-      const response = await fetcher(lookupUrl(email), { signal: controller.signal, headers: { accept: "application/json" } });
+      const response = await fetcher(urlFor(text), { signal: controller.signal, headers: { accept: "application/json" } });
       if (response.ok) contacts = ((await response.json()) as { matches?: LookupContact[] }).matches ?? [];
     } catch { /* aborted or unreachable: no matches */ }
     if (!controller.signal.aborted) onResult(contacts);

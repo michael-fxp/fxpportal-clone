@@ -5,13 +5,15 @@ import { Button, Checkbox, ConfirmationPanel, DraftStatus, Dropdown, EmailLookup
 import type { EmailMatch } from "@fxp/design-system";
 import { CURRENCIES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, PARENT_NAME_MAX, PAYMENT_CHANNELS, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, RESPONDENT_ROLES, checkReceipt, checkReceiptMeta, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
-import { contactName, lookupFill, lookupFillHint } from "@/lib/email-lookup";
-import { useEmailLookup } from "./use-email-lookup";
+import { contactName } from "@/lib/email-lookup";
+import { suggestFields, suggestFillHint, suggestPatch } from "@/lib/contact-suggest";
+import type { SuggestField } from "@/lib/contact-suggest";
+import { useContactSuggest } from "./use-contact-suggest";
 
 /**
  * The admin onboarding form (Players → Onboarding Player): payment method, contact details, payment receipt, the optional payment details and consent,
- * validated on submit and sent as one multipart request. The email of the person who fills in the form (the player, or the parent for a guardian)
- * looks up the matching GHL contacts (plan 0027); a pick fills the name.
+ * validated on submit and sent as one multipart request. Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
+ * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
 export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnswers; /** The id of the sent-back submission this one corrects (plan 0031). The receipt has to be chosen again. */ replaces?: string } = {}) {
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial ?? emptyAnswers());
@@ -63,14 +65,19 @@ export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnsw
     document.getElementById("confirmation-title")?.focus({ preventScroll: true });
   }, [reference]);
 
-  // The lookup belongs to the one email field the respondent fills in: the player's, or the parent's when the respondent is the guardian.
-  const guardian = answers.respondentRole === "guardian", lookupField = guardian ? "guardianEmail" : "playerEmail";
-  const lookup = useEmailLookup(guardian ? "guardian" : "player", answers[lookupField]);
-  const lookupMatches: EmailMatch[] = lookup.matches.map(contact => ({ id: contact.id, name: contactName(contact), email: contact.email }));
-  const fillHint = lookupFillHint(answers.respondentRole, answers);
+  // Suggestions belong to the fields of the contact the respondent is (suggestFields): a player's first name, last name and email, or the parent's email for
+  // a guardian. Only text typed in one of them asks (`typing`); a pick, a restored draft or a switch of respondent does not. One request runs at a time.
+  const guardian = answers.respondentRole === "guardian", fields = suggestFields(answers.respondentRole);
+  const [typing, setTyping] = useState<{ field: SuggestField; text: string } | null>(null);
+  const suggest = useContactSuggest(typing && fields.includes(typing.field) && answers[typing.field] === typing.text ? typing : null);
+  const suggestFor = (field: SuggestField) => {
+    const shown = typing?.field === field;
+    return { matches: shown ? suggest.matches.map(contact => ({ id: contact.id, name: contactName(contact), email: contact.email })) : [], searching: shown && suggest.searching, fillHint: suggestFillHint(answers.respondentRole, field, answers) };
+  };
 
   const err = (name: string) => errors[name] ?? "";
   function update(patch: Partial<OnboardingAnswers>) {
+    if ("respondentRole" in patch) setTyping(null); // switching the respondent cancels a pending lookup and closes the list
     setAnswers(current => ({ ...current, ...patch }));
     setErrors(current => {
       const next = { ...current };
@@ -80,10 +87,18 @@ export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnsw
     setFormError("");
   }
 
-  // Choosing a match sets the email and fills the names it holds (lookupFill). The user can still edit them afterwards.
+  // Typing in a suggesting field changes the answer and asks for suggestions for the new text.
+  function type(field: SuggestField, text: string) {
+    update({ [field]: text });
+    setTyping({ field, text });
+  }
+
+  // Choosing a match fills the names it holds and the email, by the plan 0027 rules (suggestPatch). The user can still edit them afterwards.
   function pick(match: EmailMatch) {
-    const contact = lookup.matches.find(item => item.id === match.id);
-    if (contact) update({ [lookupField]: contact.email, ...lookupFill(answers.respondentRole, contact) });
+    const contact = suggest.matches.find(item => item.id === match.id);
+    if (!contact) return;
+    setTyping(null);
+    update(suggestPatch(answers.respondentRole, contact));
   }
 
   // A chosen file is checked as the server will: the dropzone has already checked type and size; name, type and size are looked at again here.
@@ -151,22 +166,29 @@ export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnsw
     }
   }
 
-  type TextName = "firstName" | "lastName" | "parentName" | "totalPrice" | "amountPaid" | "paymentDate";
+  type TextName = "parentName" | "totalPrice" | "amountPaid" | "paymentDate";
   const text = (name: TextName, label: string, options: { type?: string; placeholder?: string; maxLength?: number; autoComplete?: string; wide?: boolean; required?: boolean; inputMode?: "decimal"; max?: string }) => (
     <FormField label={label} required={options.required ?? true} wide={options.wide} error={err(name)}>
       <Input name={name} type={options.type ?? "text"} value={answers[name]} placeholder={options.placeholder} maxLength={options.maxLength} autoComplete={options.autoComplete} inputMode={options.inputMode} max={options.max}
         onChange={event => update({ [name]: event.target.value })} />
     </FormField>
   );
-  // The email the lookup belongs to is an EmailLookupField; the other one is a plain email entry.
+  // The player's names suggest contacts while the respondent is the player (EmailLookupField as a text field); for a guardian they are plain inputs.
+  const nameField = (name: "firstName" | "lastName", label: string, placeholder: string, autoComplete: string) => (
+    <FormField label={label} required error={err(name)}>
+      {fields.includes(name)
+        ? <EmailLookupField type="text" name={name} placeholder={placeholder} maxLength={120} value={answers[name]} onChange={value => type(name, value)} onSelectMatch={pick} {...suggestFor(name)} />
+        : <Input name={name} type="text" value={answers[name]} placeholder={placeholder} maxLength={120} autoComplete={autoComplete} onChange={event => update({ [name]: event.target.value })} />}
+    </FormField>
+  );
+  // The emails the suggestions belong to are EmailLookupFields; the other one is a plain email entry.
   const emailField = (name: "playerEmail" | "guardianEmail", label: string, placeholder: string, wide: boolean) => {
-    const value = answers[name], onChange = (next: string) => update({ [name]: next });
+    const value = answers[name];
     return (
       <FormField label={label} required error={err(name)} wide={wide}>
-        {name === lookupField
-          ? <EmailLookupField name={name} placeholder={placeholder} maxLength={254} value={value} onChange={onChange}
-              matches={lookupMatches} searching={lookup.searching} fillHint={fillHint} onSelectMatch={pick} />
-          : <Input name={name} type="email" autoComplete="email" placeholder={placeholder} maxLength={254} value={value} onChange={event => onChange(event.target.value)} />}
+        {fields.includes(name)
+          ? <EmailLookupField name={name} placeholder={placeholder} maxLength={254} value={value} onChange={next => type(name, next)} onSelectMatch={pick} {...suggestFor(name)} />
+          : <Input name={name} type="email" autoComplete="email" placeholder={placeholder} maxLength={254} value={value} onChange={event => update({ [name]: event.target.value })} />}
       </FormField>
     );
   };
@@ -196,8 +218,8 @@ export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnsw
           <div className="wizard-grid">
             <PaymentChannelField id="payment-channel" name="paymentChannel" channels={PAYMENT_CHANNELS} label="Payment method" placeholder="Select a payment method" required
               unselectedHint="Choose a payment method first" value={answers.paymentChannel} error={err("paymentChannel")} onChange={value => update({ paymentChannel: value })} />
-            {text("firstName", "First name", { placeholder: "Player's first name", maxLength: 120, autoComplete: "given-name" })}
-            {text("lastName", "Last name", { placeholder: "Player's last name", maxLength: 120, autoComplete: "family-name" })}
+            {nameField("firstName", "First name", "Player's first name", "given-name")}
+            {nameField("lastName", "Last name", "Player's last name", "family-name")}
             {choice("program", "Program", PROGRAMS, "Select a program")}
             {choice("respondentRole", "Who is the contact: the player or the guardian?", RESPONDENT_ROLES, "Choose Player or Guardian")}
             {emailField("playerEmail", "Player's email address", "player@example.com", !guardian)}

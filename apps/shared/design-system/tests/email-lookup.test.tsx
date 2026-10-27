@@ -21,6 +21,16 @@ test("email lookup: a combobox with the form's id, email type and the aria attri
   assert.match(html, /<input[^>]*required/);
 });
 
+test("email lookup: type text makes a name field that looks contacts up the same way, with the browser's autocomplete off", () => {
+  const html = field({ type: "text", id: "first-name", name: "firstName" });
+  assert.match(html, /<input[^>]*type="text"/);
+  assert.match(html, /<input[^>]*autoComplete="off"/);
+  assert.match(html, /<input[^>]*role="combobox"/);
+  assert.match(html, /<input[^>]*aria-controls="first-name-matches"/);
+  assert.match(field({ type: "text", autoComplete: "given-name" }), /<input[^>]*autoComplete="given-name"/, "the caller can still name the autofill purpose");
+  assert.match(field(), /<input[^>]*autoComplete="email"/, "an email field keeps the email autofill");
+});
+
 test("email lookup: the list is not rendered until the field is focused, so the markup has no options", () => {
   const html = field();
   assert.doesNotMatch(html, /role="listbox"/);

@@ -7,4 +7,8 @@ interface CloudflareEnv {
   GHL_PRIVATE_TOKEN?: string;
   GHL_LOCATION_ID?: string;
   REQUIRED_CONTACT_TYPE?: string;
+  /** Service binding to the portal-search-engine Worker (plan 0034): the portal's only way to its suggest, status and seed routes. Absent when the Worker is not running locally. */
+  SEARCH_ENGINE?: Fetcher;
+  /** Bearer token for the engine; also in the engine's encrypted .env. Read through envValue, which decrypts it. */
+  SEARCH_ENGINE_TOKEN?: string;
 }

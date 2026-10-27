@@ -1,0 +1,31 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "portal-search-engine",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-20",
+  "compatibility_flags": ["nodejs_compat"],
+  // Private: no workers.dev address, no preview URLs and no route. The only caller is the portal, through its service binding SEARCH_ENGINE.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Workers Logs (Cloudflare dashboard > Workers > portal-search-engine > Observability): the Worker logs event names only.
+  "observability": { "enabled": true },
+  // Hourly refresh of the contact copy (plan 0034). It only starts a run; the queue loads the pages.
+  "triggers": { "crons": ["0 * * * *"] },
+  // The database and both queues already exist; the deploy applies migrations/ to the database (see the README).
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "portal-search-engine-db",
+      "database_id": "4ffceffd-aaac-4c99-af3d-505f0753be3a",
+    },
+  ],
+  "queues": {
+    "producers": [{ "binding": "QUEUE", "queue": "portal-search-engine-queue" }],
+    "consumers": [
+      // One GHL page per message, one message at a time. A message that fails 3 retries moves to the dead-letter queue.
+      { "queue": "portal-search-engine-queue", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "portal-search-engine-queue-dlq" },
+      // The dead-letter queue is read by the same Worker: each message there marks its run failed (src/indexer.ts).
+      { "queue": "portal-search-engine-queue-dlq", "max_batch_size": 10 },
+    ],
+  },
+}

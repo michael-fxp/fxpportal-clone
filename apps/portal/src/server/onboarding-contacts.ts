@@ -34,7 +34,7 @@ export function resetContactLookupCache() { cache.clear(); }
  * Same origin for a GET from the form: the browser's Sec-Fetch-Site must say same-origin when it sends one, and an Origin header, when present, must be
  * this origin. Cross-site and same-site requests are refused.
  */
-function sameOrigin(request: Request): boolean {
+export function sameOrigin(request: Request): boolean {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin") return false;
   const origin = request.headers.get("origin");
