@@ -2,12 +2,15 @@ import { MAX_ANSWERS_BYTES, MAX_REQUEST_BYTES, RECEIPT_MESSAGES, checkReceipt, c
 import type { FieldErrors, StoredReceipt } from "@/lib/onboarding";
 import { canOnboard } from "@/lib/hubs";
 import { requireSameOrigin } from "./security";
+import { openingLedger, postEntries } from "./payments-ledger";
+import type { OpeningLedger } from "./payments-ledger";
 
 /**
  * The onboarding submission (plan 0022; closers added by plan 0026): multipart with the answers (a JSON string) and one payment receipt (PDF or image, 10 MB).
  * Checks, in order: same origin (403), an active session (401), an admin or closer who has finished the first password change (403), a per-account rate limit (D1),
  * a body cap enforced on the bytes actually received, strict validation, and a receipt whose extension, declared type and first bytes must agree.
  * The receipt goes to private R2 storage first, then the D1 row (status pending_review) with the submitting admin; a failed row write deletes the stored file.
+ * The same batch posts the opening ledger entries (plan 0037): the price and the amount reported as paid (unverified), and for a correction it moves the replaced submission's unverified lines.
  * Nothing is sent to GHL here and the player is not admitted: a submission reaches GHL only when the approver approves it (see player-approvals.ts).
  * Everything the client may see is generic; details go to the log without answers, file names or personal data.
  */
@@ -137,16 +140,25 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   // Private object: a random name under the submission's folder. The player's file name is kept in files_json only, never in the key.
   const key = `submissions/${id}/${crypto.randomUUID().replaceAll("-", "")}.${type.ext}`;
   const stored: StoredReceipt = { key, name: cleanFileName(file.name), size: file.size, type: type.mime };
+  // The opening ledger entries are planned before the upload, so a correction that cannot move its payments stores nothing.
+  const at = new Date(now()).toISOString();
+  let ledger: OpeningLedger;
+  try { ledger = await openingLedger(deps.database, { submissionId: id, answers, actorUserId: actor.id, at, replaces, newId: () => crypto.randomUUID() }); }
+  catch { fail("ledger_plan", 500); return generic(500, "The application could not be sent. Try again."); }
+  if (!ledger.ok) return generic(409, ledger.message);
   let uploaded = false, committed = false;
   try {
     try { await deps.files.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: type.mime } }); uploaded = true; }
     catch { fail("storage", 500); return generic(500, "The application could not be sent. Try again later."); }
 
     try {
-      const at = new Date(now()).toISOString();
-      await deps.database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from) VALUES (?,?,?,?,?,?,?,?,'pending_review',1,?,?,?)")
-        .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), JSON.stringify([stored]), actor.id, actor.email, replaces).run();
+      const insert = deps.database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from) VALUES (?,?,?,?,?,?,?,?,'pending_review',1,?,?,?)")
+        .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), JSON.stringify([stored]), actor.id, actor.email, replaces);
+      const posted = await postEntries(deps.database, ledger.entries, { before: [insert], after: ledger.after });
+      if (posted.conflict) throw new Error("ledger conflict");
       committed = true;
+      // A payment the price had no room for (an amount above the price) is left out of the ledger; the answers keep what was typed.
+      if (posted.posted.some(done => !done)) console.error(JSON.stringify({ event: "onboarding_ledger_entry_skipped" }));
     } catch {
       fail("database", 500);
       return generic(500, "The application could not be sent. Try again later.");

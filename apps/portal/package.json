@@ -18,7 +18,8 @@
     "env:encrypt": "dotenvx encrypt -f .env",
     "secrets:upload": "tsx scripts/upload-secrets.ts",
     "e2e:prod": "playwright test",
-    "e2e:cleanup": "tsx scripts/e2e-cleanup.ts"
+    "e2e:cleanup": "tsx scripts/e2e-cleanup.ts",
+    "payments:backfill": "tsx scripts/payments-backfill.ts"
   },
   "dependencies": {
     "@fxp/design-system": "workspace:*",

@@ -10,7 +10,7 @@ Status: built (26 Oct 2026). See **As built** at the end for what changed from t
 
 - A closer has no hubs, lands on `/onboarding`, and sees Onboarding and Settings. `/workspaces` redirects them away. The **Closers** hub exists in `HUBS`, can be given to staff in Hub access, and its Workspaces tile says "Not connected yet".
 - Submissions store who sent them (`submitted_by_user_id`, `submitted_by_email`), the status (`pending_review`, `approved`, `changes_requested`, `rejected`), and in `answers_json` the program, currency, total price, payment plan, amount paid, payment date and notes.
-- Not stored yet: installment schedule and due dates, verified payments, invoices, commissions. Construction §§3–5 and §8 (priorities 2–4) cover those; this plan does not build them.
+- Not stored yet: invoices, commissions. Installment schedule, due dates and verified payments are now tracked by the payments ledger of plan `0037` (built 27 Oct 2026, not deployed): the player page at `/closers/<id>` has the Payments card. The dashboard columns still show the reported figures and "Not tracked yet" until 0037 step 8. Construction §§3–5 and §8 (priorities 2–4) cover the rest; this plan does not build them.
 
 ## Steps
 
@@ -27,7 +27,7 @@ Status: built (26 Oct 2026). See **As built** at the end for what changed from t
    | Total Price | `totalPrice` with currency |
    | Amount Paid | `amountPaid` (latest payment as entered, not yet verified) |
    | Remaining Balance | total price minus amount paid, shown only when both are set |
-   | Next Payment Due | "Not tracked yet" until installments exist |
+   | Next Payment Due | "Not tracked yet" on the dashboard (the ledger of 0037 has it; the column is 0037 step 8) |
    | Registration Status | Pending / Approved / Changes requested / Rejected |
    | Invoice Status | "Not tracked yet" until invoicing exists |
    | Actions | View Player; Edit and resubmit when changes are requested |
@@ -60,3 +60,4 @@ Status: built (26 Oct 2026). See **As built** at the end for what changed from t
 - **Tests:** 5 new in `tests/closers.test.ts` (own rows only, admin sees all and filters, staff 403, signed-out 401, cross-site 403, tabs, counts, balances, search, correction rules, migration `0012`), plus updated hub, nav and account tests. 159 portal and 42 design-system tests pass; typecheck and lint are clean.
 - **Checked in a browser** (local D1, preview tool, DOM readings only): closer lands on `/closers` with the right nav, tabs and rows and no other closer's row; player view and the "Edit and resubmit" link; the correction form opens prefilled, with consent unticked and the saved draft left alone; another closer's player is 404; Workspaces shows the Closers tile; admin sees the Closer column and filter; Users shows the column and User Details the line; no horizontal overflow at 390 px.
 - **Not checked:** screenshots (none obtainable), dark mode, a full correction submitted from the browser (the route is tested), and migration `0012` on a copy of production data (the deploy applies it).
+- **Update (plan 0037):** the player view's "Balance and follow-up" card was replaced by the Payments card (summary, payment history, installment schedule, Add payment); the installment schedule is no longer "Not tracked yet" there. Invoice status and onboarding progress still are.

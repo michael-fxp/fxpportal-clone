@@ -1,6 +1,7 @@
 /**
  * Removes the PWTest submissions the production tests wrote (plan 0035): rows of onboarding_submissions whose player email starts `chpecson+pwtest-`,
- * their decision history and their receipts in R2. It lists what it found first and asks before it deletes. Run it only on the owner's word.
+ * their decision history, their payments ledger lines and installments (plan 0037) and their receipts in R2. It lists what it found first and asks before it deletes.
+ * Run it only on the owner's word. This is the only place a `payments` row is ever deleted: the application treats the ledger as append-only.
  *
  *   pnpm e2e:cleanup            list, then ask
  *   pnpm e2e:cleanup --yes      list and delete without asking
@@ -25,23 +26,35 @@ const rows = sql<Row>(`SELECT id, player_email, status, files_json FROM onboardi
 if (!rows.length) { console.log("No PWTest submissions found."); process.exit(0); }
 for (const row of rows) console.log(`${row.id}  ${row.status.padEnd(17)} ${row.player_email}`);
 console.log(`${rows.length} PWTest submission(s).`);
+// Only ids that look like ids go into SQL, and only keys under submissions/ are deleted from R2.
+const ids = rows.map(row => row.id).filter(id => /^[A-Za-z0-9-]{1,64}$/.test(id));
+const list = ids.map(id => `'${id}'`).join(",");
+// Before migration 0013 reaches production there is no ledger: the count fails and the ledger is left out.
+let lines = 0, installments = 0, ledger = true;
+try {
+  lines = sql<{ n: number }>(`SELECT COUNT(*) AS n FROM payments WHERE submission_id IN (${list})`)[0]?.n ?? 0;
+  installments = sql<{ n: number }>(`SELECT COUNT(*) AS n FROM payment_installments WHERE submission_id IN (${list})`)[0]?.n ?? 0;
+  console.log(`${lines} ledger line(s) and ${installments} installment(s) belong to them.`);
+} catch { ledger = false; console.log("No payments ledger in this database (migration 0013 is not applied)."); }
 if (args.has("--dry-run")) process.exit(0);
 
 if (!args.has("--yes")) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await rl.question("Delete these rows and their receipts from PRODUCTION? Type yes: ");
+  const answer = await rl.question("Delete these rows, their ledger lines and their receipts from PRODUCTION? Type yes: ");
   rl.close();
   if (answer.trim().toLowerCase() !== "yes") { console.log("Nothing deleted."); process.exit(0); }
 }
 
-// Only ids that look like ids go into SQL, and only keys under submissions/ are deleted from R2.
-const ids = rows.map(row => row.id).filter(id => /^[A-Za-z0-9-]{1,64}$/.test(id));
 for (const row of rows) {
   for (const file of JSON.parse(row.files_json || "[]") as { key?: string }[]) {
     if (file.key?.startsWith("submissions/")) run(["r2", "object", "delete", `${BUCKET}/${file.key}`, "--remote"]);
   }
 }
-const list = ids.map(id => `'${id}'`).join(",");
+// The ledger and the installments reference the submissions, so they go first.
+if (ledger) {
+  sql(`DELETE FROM payment_installments WHERE submission_id IN (${list})`);
+  sql(`DELETE FROM payments WHERE submission_id IN (${list})`);
+}
 sql(`DELETE FROM onboarding_decisions WHERE submission_id IN (${list})`);
 sql(`DELETE FROM onboarding_submissions WHERE id IN (${list}) AND player_email LIKE '${PREFIX}%'`);
-console.log(`Deleted ${ids.length} submission(s).`);
+console.log(`Deleted ${ids.length} submission(s), ${lines} ledger line(s) and ${installments} installment(s).`);

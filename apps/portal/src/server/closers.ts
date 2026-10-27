@@ -24,15 +24,16 @@ export type CloserDeps = {
 };
 
 const RATE_LIMIT = 600;
-const json = (body: Record<string, unknown>, status: number) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
-const denied = (status: number, error: string) => json({ error }, status);
-const log = (event: string) => console.error(JSON.stringify({ event }));
-const ID = /^[A-Za-z0-9-]{1,64}$/;
+export const json = (body: Record<string, unknown>, status: number) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+export const denied = (status: number, error: string) => json({ error }, status);
+export const log = (event: string) => console.error(JSON.stringify({ event }));
+export const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 /** True when this account may use the dashboard right now. */
 export const canOpenCloserDashboard = (user: Pick<CloserViewer, "role" | "status" | "mustChangePassword">) => user.status === "active" && !user.mustChangePassword && canUseCloserDashboard(user.role);
 
-async function gate(request: Request, deps: CloserDeps) {
+/** The checks every Closer Dashboard handler runs first (also used by the payments handlers, plan 0037): the viewer, or the response to send. */
+export async function gate(request: Request, deps: CloserDeps) {
   try {
     if (request.method !== "GET") requireSameOrigin(request);
     else if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) throw new Response("Forbidden", { status: 403 });

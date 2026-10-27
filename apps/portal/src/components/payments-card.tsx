@@ -1,0 +1,226 @@
+"use client";
+import { useEffect, useState } from "react";
+import { Alert, Button, Card, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReviewSections, Select, StatusBadge, Textarea } from "@fxp/design-system";
+import type { StatusTone } from "@fxp/design-system";
+import { failureMessage } from "@/lib/http";
+import { PAYMENT_CHANNELS, paymentChannelLabel } from "@/lib/onboarding";
+import { MAX_INSTALLMENTS, NOTE_MAX, formatMinor, minorToDecimal, parseMinor } from "@/lib/payments";
+import type { PaymentRowView, PaymentState, PaymentStatus, PaymentsDetail } from "@/lib/payments";
+import { usePageFocus } from "@/hooks/use-page-focus";
+
+const STATUS_TONE: Record<PaymentStatus, StatusTone> = { Unverified: "neutral", "Partially Paid": "warning", "Fully Paid": "success", Overdue: "danger" };
+const STATE: Record<PaymentState, { tone: StatusTone; label: string }> = { provisional: { tone: "warning", label: "Provisional" }, verified: { tone: "success", label: "Verified" }, reversed: { tone: "neutral", label: "Reversed" } };
+const KIND = { payment: "Payment", verification: "Verification", reversal: "Reversal" } as const;
+const HEADERS = ["Date paid", "Entry", "Amount", "Method", "Note", "Status", "Entered by", "Actions"];
+const dash = <span className="muted">—</span>;
+const day = (date: string) => new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
+
+type Dialog = { type: "add" } | { type: "propose" } | { type: "approve" } | { type: "verify" | "reverse"; row: PaymentRowView };
+
+/** A POST to the payments API: an empty string on success, else a message to show. */
+async function send(path: string, payload: unknown, fallback: string): Promise<string> {
+  try {
+    const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+    return response.ok ? "" : await failureMessage(response, fallback);
+  } catch { return fallback; }
+}
+
+/**
+ * The Payments card of Closer > Player Detail (plan 0037): the figures from the ledger, the payment history, the installment schedule and the actions each viewer may take.
+ * Everything shown comes from the API, which decides what the viewer may do; the buttons only reflect that. Amounts typed here are unverified until an admin verifies them.
+ */
+export function PaymentsCard({ id }: { id: string }) {
+  const focusRevision = usePageFocus();
+  const [detail, setDetail] = useState<PaymentsDetail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0);
+  const [dialog, setDialog] = useState<Dialog | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
+  const base = `/api/closers/players/${encodeURIComponent(id)}`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      setLoading(true); setError("");
+      try {
+        const response = await fetch(`${base}/payments`, { signal: controller.signal });
+        if (!response.ok) throw new Error(await failureMessage(response, "Payments could not be loaded."));
+        const result = await response.json() as PaymentsDetail;
+        if (!controller.signal.aborted) setDetail(result);
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Payments could not be loaded.");
+      } finally { if (!controller.signal.aborted) setLoading(false); }
+    })();
+    return () => controller.abort();
+  }, [base, reload, focusRevision]);
+
+  const close = () => { if (!busy) { setDialog(null); setActionError(""); } };
+  /** Runs a write, then reloads the figures. On failure the dialog stays open with the message. */
+  async function act(path: string, payload: unknown, fallback: string, done: string) {
+    setBusy(true); setActionError("");
+    const message = await send(`${base}${path}`, payload, fallback);
+    setBusy(false);
+    if (message) { setActionError(message); return; }
+    setDialog(null); setNotice(done); setReload(value => value + 1);
+  }
+
+  if (loading && !detail) return <Card><h2 className="section-title">Payments</h2><p className="muted" role="status">Loading payments…</p></Card>;
+  if (!detail) return <Card><h2 className="section-title">Payments</h2><Alert tone="error">{error || "Payments could not be loaded."}</Alert><p><Button variant="outline" size="small" onClick={() => setReload(value => value + 1)}>Try again</Button></p></Card>;
+
+  const { summary, can } = detail, money = (minor: number) => formatMinor(minor, detail.currency);
+  const next = detail.nextDue ? `${money(detail.nextDue.amountMinor)} on ${day(detail.nextDue.dueDate)}` : detail.schedule.pending ? "Schedule awaiting approval" : "None scheduled";
+  const showSchedule = detail.plan === "split" || detail.plan === "custom" || detail.schedule.items.length > 0 || detail.schedule.pending !== null;
+  const reverseLabel = detail.can.admin ? "Reverse" : "Remove";
+  return (
+    <Card>
+      <h2 className="section-title">Payments</h2>
+      <div className="actions">
+        {can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"}><Icon name="plus" size={16} /> Add payment</Button>}
+        {can.propose && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }}><Icon name="calendar" size={16} /> Propose schedule</Button>}
+      </div>
+      {can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {error && <Alert tone="error">{error}</Alert>}
+      {summary.priceMinor === 0 && <Alert tone="info">This registration has no price or currency, so no payments can be recorded.</Alert>}
+      <ReviewSections sections={[{ title: "Summary", rows: [
+        { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "" },
+        { label: "Verified", value: money(summary.verifiedMinor) },
+        { label: "Provisional", value: <>{money(summary.provisionalMinor)}{summary.provisionalMinor > 0 && <> <StatusBadge tone="warning">Provisional</StatusBadge></>}</> },
+        { label: "Remaining balance", value: <>{money(summary.remainingMinor)}{summary.provisionalMinor > 0 && summary.remainingMinor > 0 && <span className="muted"><br />{money(summary.unreportedMinor)} once reported payments are verified</span>}</> },
+        { label: "Payment status", value: <StatusBadge tone={STATUS_TONE[detail.status]} icon={detail.status === "Fully Paid" ? "check-circle" : detail.status === "Overdue" ? "warning" : undefined}>{detail.status}</StatusBadge> },
+        { label: "Next payment due", value: next },
+      ] }]} />
+      <h3>Payment history</h3>
+      <DataTable>
+        <thead><tr>{HEADERS.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+        <tbody>
+          {detail.entries.length === 0 && <tr><td colSpan={HEADERS.length} className="muted">No payments recorded yet.</td></tr>}
+          {detail.entries.map(row => (
+            <tr key={row.entryId}>
+              <td>{row.paidOn ? day(row.paidOn) : <span className="muted">{day(row.createdAt)}</span>}</td>
+              <td>{KIND[row.kind]}</td>
+              <td>{money(row.amountMinor)}</td>
+              <td>{row.method ? paymentChannelLabel(row.method) : dash}</td>
+              <td>{row.note || dash}</td>
+              <td><StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge></td>
+              <td>{row.enteredBy}</td>
+              <td><span className="actions">
+                {row.canVerify && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "verify", row }); }}><Icon name="check-circle" size={16} /> Verify</Button>}
+                {row.canReverse && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "reverse", row }); }}><Icon name={detail.can.admin ? "renew" : "x-circle"} size={16} /> {reverseLabel}</Button>}
+              </span></td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          {([["Reported", summary.reportedMinor], ["Verified", summary.verifiedMinor], ["Remaining", summary.remainingMinor]] as const).map(([label, minor]) => (
+            <tr key={label}><th scope="row" colSpan={2}>{label}</th><td colSpan={HEADERS.length - 2}><strong>{money(minor)}</strong></td></tr>
+          ))}
+        </tfoot>
+      </DataTable>
+      {showSchedule && <>
+        <h3>Installment schedule</h3>
+        <p className="muted">{detail.schedule.items.length ? `Up-front payment ${money(detail.schedule.upfrontMinor)}. The rest follows the schedule.` : detail.schedule.pending ? "No approved schedule yet." : detail.plan === "split" ? "The second payment is scheduled 28 days after the first payment is recorded." : "No schedule yet."}</p>
+        {detail.schedule.items.length > 0 && <DataTable>
+          <thead><tr>{["Due date", "Amount", "Status"].map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+          <tbody>{detail.schedule.items.map(item => (
+            <tr key={item.seq}><td>{day(item.dueDate)}</td><td>{money(item.amountMinor)}</td>
+              <td><StatusBadge tone={item.covered ? "success" : item.overdue ? "danger" : "neutral"}>{item.covered ? "Covered" : item.overdue ? "Overdue" : "Not yet due"}</StatusBadge></td></tr>
+          ))}</tbody>
+        </DataTable>}
+        {detail.schedule.pending && <>
+          <Item variant="outline" tone="info" icon="info" title="Proposed schedule awaiting approval" description="It changes nothing until an admin approves it."
+            actions={can.approve ? <Button size="small" onClick={() => { setNotice(""); setDialog({ type: "approve" }); }}>Approve schedule</Button> : undefined} />
+          <DataTable>
+            <thead><tr>{["Due date", "Amount", "Status"].map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+            <tbody>{detail.schedule.pending.installments.map(item => <tr key={item.seq}><td>{day(item.dueDate)}</td><td>{money(item.amountMinor)}</td><td><StatusBadge tone="info">Awaiting approval</StatusBadge></td></tr>)}</tbody>
+          </DataTable>
+        </>}
+      </>}
+
+      {dialog?.type === "add" && <AddPaymentDialog detail={detail} busy={busy} error={actionError} onClose={close}
+        onSave={payload => act("/payments", payload, "The payment could not be saved. Try again.", "Payment saved. It is unverified until an admin verifies it.")} />}
+      {dialog?.type === "verify" && <ConfirmModal open title="Verify payment" icon="check-circle" tone="success" confirmLabel="Verify" busy={busy} error={actionError} onClose={close}
+        description="Confirm that this money has arrived. Verified payments reduce the remaining balance."
+        onConfirm={() => act(`/payments/${encodeURIComponent(dialog.row.entryId)}/verify`, {}, "The payment could not be verified. Try again.", "Payment verified.")}>
+        <ItemGroup aria-label="What verifying does">
+          <Item size="sm" variant="outline" icon="receipt" title={money(dialog.row.amountMinor)} description={`${dialog.row.paidOn ? day(dialog.row.paidOn) : "No date"} · ${dialog.row.method ? paymentChannelLabel(dialog.row.method) : "No method"} · entered by ${dialog.row.enteredBy}`} />
+          <Item size="sm" variant="muted" icon="info" title="Only an admin can undo it" description="A verified payment can be reversed by an admin, with a reason. It cannot be edited." />
+        </ItemGroup>
+      </ConfirmModal>}
+      {dialog?.type === "reverse" && <ReasonModal open title={`${reverseLabel} payment`} icon="warning" tone="danger" label="Reason" placeholder="Why is this payment being removed?" maxLength={NOTE_MAX} confirmLabel={reverseLabel}
+        busy={busy} error={actionError} onClose={close}
+        description={`${money(dialog.row.amountMinor)}${dialog.row.state === "verified" ? " is verified. Its verification is reversed with it." : " has not been verified."} The history keeps both lines.`}
+        onSubmit={reason => act(`/payments/${encodeURIComponent(dialog.row.entryId)}/reverse`, { reason }, "The payment could not be removed. Try again.", "Payment reversed.")} />}
+      {dialog?.type === "approve" && detail.schedule.pending && <ConfirmModal open title="Approve schedule" icon="calendar" tone="success" confirmLabel="Approve" busy={busy} error={actionError} onClose={close}
+        description="Once approved, this schedule decides the due dates and whether the payment is overdue."
+        onConfirm={() => act("/schedule/approve", { revision: detail.schedule.pending!.revision }, "The schedule could not be approved. Try again.", "Schedule approved.")}>
+        <ItemGroup aria-label="Proposed installments">
+          {detail.schedule.pending.installments.map(item => <Item key={item.seq} size="sm" variant="outline" icon="calendar" title={money(item.amountMinor)} description={`Due ${day(item.dueDate)}`} />)}
+        </ItemGroup>
+      </ConfirmModal>}
+      {dialog?.type === "propose" && <ProposeDialog detail={detail} busy={busy} error={actionError} onClose={close}
+        onSave={payload => act("/schedule", payload, "The schedule could not be saved. Try again.", "Schedule proposed. It counts once an admin approves it.")} />}
+    </Card>
+  );
+}
+
+/** Amount, date, method and note of a new payment. The amount is capped at the price minus what is already reported. */
+function AddPaymentDialog({ detail, busy, error, onClose, onSave }: { detail: PaymentsDetail; busy: boolean; error: string; onClose: () => void; onSave: (payload: Record<string, string>) => void }) {
+  const [amount, setAmount] = useState(""), [paidOn, setPaidOn] = useState(detail.today), [method, setMethod] = useState(""), [note, setNote] = useState(""), [problem, setProblem] = useState("");
+  const max = detail.can.maxMinor, limit = formatMinor(max, detail.currency);
+  function submit() {
+    const minor = parseMinor(amount);
+    if (minor === undefined) return setProblem("Enter the amount as a number above zero with up to two decimals.");
+    if (minor > max) return setProblem(`Enter at most ${limit}: the price minus the payments already reported.`);
+    if (!paidOn || paidOn > detail.today) return setProblem("Enter the date the player paid. It cannot be in the future.");
+    setProblem("");
+    onSave({ amount: minorToDecimal(minor), paidOn, method, note: note.trim(), currency: detail.currency });
+  }
+  return (
+    <Modal open onClose={() => { if (!busy) onClose(); }} title="Add payment" icon="receipt" description="This entry is unverified until an admin verifies it. It does not reduce the remaining balance yet.">
+      <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (!busy) submit(); }}>
+        <FormField label="Amount" help={`In ${detail.currency}, up to ${limit}.`}><Input inputMode="decimal" autoComplete="off" value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></FormField>
+        <FormField label="Date paid"><Input type="date" max={detail.today} value={paidOn} disabled={busy} onChange={event => setPaidOn(event.target.value)} /></FormField>
+        <FormField label="Method"><Select value={method} disabled={busy} onChange={event => setMethod(event.target.value)}><option value="">Not given</option>{PAYMENT_CHANNELS.map(channel => <option key={channel.value} value={channel.value}>{channel.label}</option>)}</Select></FormField>
+        <FormField label="Receipt or reference note"><Textarea rows={3} maxLength={NOTE_MAX} value={note} disabled={busy} onChange={event => setNote(event.target.value)} /></FormField>
+        {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
+        <ModalFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" loading={busy}>Save payment</Button>
+        </ModalFooter>
+      </form>
+    </Modal>
+  );
+}
+
+type Row = { dueDate: string; amount: string };
+/** A Custom schedule as 1 to 12 rows of amount and due date. Saving proposes a new revision; an admin approves it. */
+function ProposeDialog({ detail, busy, error, onClose, onSave }: { detail: PaymentsDetail; busy: boolean; error: string; onClose: () => void; onSave: (payload: { installments: Row[] }) => void }) {
+  const current = detail.schedule.pending?.installments ?? detail.schedule.items;
+  const [rows, setRows] = useState<Row[]>(current.length ? current.map(item => ({ dueDate: item.dueDate, amount: minorToDecimal(item.amountMinor) })) : [{ dueDate: "", amount: "" }]);
+  const [problem, setProblem] = useState("");
+  const change = (index: number, patch: Partial<Row>) => setRows(list => list.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+  function submit() {
+    const minors = rows.map(row => parseMinor(row.amount));
+    if (minors.some(minor => minor === undefined) || rows.some(row => !row.dueDate)) return setProblem("Enter an amount and a due date for every installment.");
+    if (minors.reduce<number>((sum, minor) => sum + (minor ?? 0), 0) > detail.summary.priceMinor) return setProblem(`The installments add up to more than the price (${formatMinor(detail.summary.priceMinor, detail.currency)}).`);
+    setProblem("");
+    onSave({ installments: rows.map((row, index) => ({ dueDate: row.dueDate, amount: minorToDecimal(minors[index]!) })) });
+  }
+  return (
+    <Modal open size="lg" onClose={() => { if (!busy) onClose(); }} title="Propose schedule" icon="calendar" description={`The payments after the up-front one, in ${detail.currency}. An admin has to approve the schedule before it counts.`}>
+      <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (!busy) submit(); }}>
+        {rows.map((row, index) => (
+          <div className="fxp-row" key={index}>
+            <FormField label={`Installment ${index + 1} amount`}><Input inputMode="decimal" autoComplete="off" value={row.amount} disabled={busy} onChange={event => change(index, { amount: event.target.value })} /></FormField>
+            <FormField label={`Installment ${index + 1} due date`}><Input type="date" value={row.dueDate} disabled={busy} onChange={event => change(index, { dueDate: event.target.value })} /></FormField>
+            {rows.length > 1 && <Button type="button" variant="text" size="small" disabled={busy} onClick={() => setRows(list => list.filter((_, at) => at !== index))}>Remove</Button>}
+          </div>
+        ))}
+        <div><Button type="button" variant="outline" size="small" disabled={busy || rows.length >= MAX_INSTALLMENTS} onClick={() => setRows(list => [...list, { dueDate: "", amount: "" }])}><Icon name="plus" size={16} /> Add installment</Button></div>
+        {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
+        <ModalFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" loading={busy}>Propose schedule</Button>
+        </ModalFooter>
+      </form>
+    </Modal>
+  );
+}
