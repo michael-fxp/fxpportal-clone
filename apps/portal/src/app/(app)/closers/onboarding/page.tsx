@@ -27,9 +27,13 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   const correcting = initial !== undefined;
   return (
     <div className="admin-grid">
+      <div className="page-title"><p className="muted">{current.user.role === "admin" ? "Every closer’s players, approvals and balances" : "Your players, their approval status and what is still owed"}</p><h1>Closer Dashboard</h1></div>
       <CloserTabs active="onboarding" />
-      <div className="page-title"><p className="muted">{correcting ? "The approver asked for changes. Correct the details, choose the payment receipt again and send it for review." : "Enter the player's details and payment receipt. The submission goes to Player Approvals; the player is not added to Player Management until it is approved."}</p><h1>{correcting ? "Correct Player Onboarding" : "Onboarding Player"}</h1></div>
-      <OnboardingForm initial={initial} replaces={correcting ? from : undefined} />
+      <div className="admin-grid">
+        {correcting && <h2>Correct Player Onboarding</h2>}
+        <p className="muted">{correcting ? "The approver asked for changes. Correct the details, choose the payment receipt again and send it for review." : "Enter the player's details and payment receipt. The submission goes to Player Approvals; the player is not added to Player Management until it is approved."}</p>
+        <OnboardingForm initial={initial} replaces={correcting ? from : undefined} />
+      </div>
     </div>
   );
 }

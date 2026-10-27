@@ -2,7 +2,7 @@
 
 One concise plan per section of [Portal Construction](https://docs.google.com/document/d/1m0I15Zif4G3VDHY-NGladEHJVCTADUEoP23UuIm7uWk/edit?tab=t.0) (Admin, sections 2 to 11), using the [Portal Base blueprint](https://docs.google.com/document/d/1FE7zL9TwigmDh-tLQgK5R46wqJRk3vBoPL5BNWUCw-A/edit?tab=t.0) as the reference for statuses, roles, data and conditions. Section 1 (Onboarding Form) is built (0017, 0022, 0025, 0027). Section 12 (AI matching) is the last stage on the timeline and is not planned here. Sections 13 and 14 follow separately. Week 3 detail for sections 3 to 6 is in `0028`; this file keeps the same decisions.
 
-Status: proposed, not built. Each section was planned by its own pass against the current code; nothing here writes to the live GHL API unless the owner approves that step, and tests use fakes (as `0025`).
+Status: proposed, not built. Each section ends with a **Todo** checklist (tick items as they are done; the first item is the decision the owner has to make). Each section was planned by its own pass against the current code; nothing here writes to the live GHL API unless the owner approves that step, and tests use fakes (as `0025`).
 
 **Shared rules.** Admin-only unless a section says otherwise (Players, Player Approvals and Partners are admin-only; the Closer role sees only onboarding and settings). Build screens from `@fxp/design-system` with Phosphor icons. The portal lists a player when the GHL contact type is "Customer" and the contact has the `pro_pathway` tag (Base, "Existing portal conditions"). Keep the four status families separate (Base): A onboarding and asset production, B player progress, C program status, D payment and access.
 
@@ -21,6 +21,15 @@ Same scope as `0019` §1; this section only adds what the code shows. **Current 
 - How many pending players the dashboard lists (inferred: 5).
 - Whether non-approver admins should see the card (inferred: yes, view only).
 
+**Todo**
+
+- [ ] Confirm how many pending players to list (5) and that non-approver admins see the card
+- [ ] Add the live Pending approvals `StatCard` with link and "Coming soon" fallback
+- [ ] Add the read-only helper for the oldest pending players and the list with Review buttons
+- [ ] Use one query for the dashboard and sidebar counts
+- [ ] Tests: count and list, zero, error, non-admin, count drops after approval
+- [ ] Update `PLAN_STATUS.md` and the README
+
 ## 3. Player Portal Management: Incomplete Onboarding
 
 Same three views and 14-day rule as `0019` §2 and `0028` item 1; this section only adds what the code shows. **Current state:** Onboarding is one flat list: `tabFilters` in `src/lib/players.ts` (`pro_pathway`, no `shortlist_completed`, no Program Status), counted by `playerCounts` in `src/server/ghl.ts`, drawn by `src/components/players-page.tsx` with no row actions. Approval (`src/server/player-approvals.ts`) tags the contact `pro_pathway`, so an approved player lands in that list at once, mixed with players who still have open steps. Pending submissions exist only in D1; `decided_at` gives the approval time. GHL holds CV, video and Transfermarkt links but no CV, video or payment status.
@@ -35,6 +44,15 @@ Same three views and 14-day rule as `0019` §2 and `0028` item 1; this section o
 **To confirm**
 - Which items make a requirement incomplete (CV link, video link, shortlist tag, payment) and where each is recorded.
 - Whether GHL should get Program Status "Onboarding" (Base) or the tab keeps using "no Program Status".
+
+**Todo**
+
+- [ ] Decide which items make a requirement incomplete (CV link, video link, shortlist tag, payment) and Program Status "Onboarding" or none
+- [ ] Add the view switch with counts to the Onboarding tab
+- [ ] Write the server function that puts each player in one view (Awaiting approval, Recently approved within 14 days, Incomplete requirements)
+- [ ] List the missing items per row (CV, video, shortlist; payment "not tracked yet")
+- [ ] Tests: no overlap, day 13 and 15, pending player with a GHL contact, counts match Player Approvals, non-admin denied
+- [ ] Update `PLAN_STATUS.md` and the README
 
 ## 4. GHL: Clean Up Player Positions
 
@@ -52,6 +70,15 @@ Inferred from Base: matching an opportunity to a player compares Primary or Seco
 **To confirm**
 - The clean name for any value outside `POSITIONS`.
 - Rename the dropdown options or update the contacts.
+
+**Todo**
+
+- [ ] Get the clean name for any value outside `POSITIONS`, and decide: rename dropdown options or update contacts
+- [ ] Build the read-only audit (distinct values with counts, outside `POSITIONS` flagged) and the mapping table
+- [ ] Owner approves the mapping
+- [ ] Owner-run live step: backup, dry run, apply (never by tests or the agent)
+- [ ] Add the shared old/new spelling check and the test that every mapped value lands in `POSITIONS`
+- [ ] Re-read GHL, compare with the Players table, update `0028`, `0009` and `PLAN_STATUS.md`
 
 ## 5. Update Advanced Filters
 
@@ -76,6 +103,15 @@ Same scope as `0028` item 3; this section only adds what the code shows. **Curre
 - Does a player with an EU and a non-EU passport count as Non-EU too?
 - Should unknown date of birth show under an age filter?
 
+**Todo**
+
+- [ ] Decide the Window source, whether dual passports count as Non-EU, and unknown date of birth under an age filter
+- [ ] Add the acceptance test plus tests for passport spelling, no date of birth, dual passports
+- [ ] Make passport country match both ways (country or demonym) and show the country name
+- [ ] Add the Window / Program filter
+- [ ] Put filters in the URL, add removable chips with a result count, keep Clear all, add the "All players" scope
+- [ ] Update `PLAN_STATUS.md` and the README
+
 ## 6. Move Visa Information to Player Profile
 
 Same plan as `0028` item 4; this section only adds what the code shows. **Current state:** there is no visa field, column or section in the portal, and no individual player page (only `/api/players/[id]/workflow`). The Players table has just a Profile button that copies the name and CV, video and Transfermarkt links (`profileText`), and `FIELD_LABELS` in `src/lib/players.ts` has no visa entry. So there is nothing to remove from the table; the work is to build the profile.
@@ -90,6 +126,15 @@ Same plan as `0028` item 4; this section only adds what the code shows. **Curren
 **To confirm**
 - The GHL field that holds visa information and its values.
 - Whether the legacy portal's Visa section has content to carry over.
+
+**Todo**
+
+- [ ] Find the GHL visa field and its values; check whether legacy Visa content needs carrying over
+- [ ] Add the admin-only `/players/[id]` page opened from the name in a row
+- [ ] Add the read-only contact helper and the `visa` entry in `FIELD_LABELS`
+- [ ] Show profile details and Visa information ("Not provided" when empty); keep visa out of the table, filters and Profile copy
+- [ ] Tests: admin sees visa; staff, closer and signed-out do not; no Visa column; empty value
+- [ ] Update `PLAN_STATUS.md` and the README
 
 ## 7. Fix and Improve the CV Workflow
 
@@ -108,6 +153,17 @@ Week 4 of `0004`; `0021` item 06.2. **Current state:** the new portal has no CV 
 - Who approves (inferred: the player) and how the CV is sent (email link, portal or WhatsApp).
 - Who can edit the hosted generator; `0004` assumes the DOB defect is localized.
 
+**Todo**
+
+- [ ] Decide who approves, how the CV is sent, and who can edit the hosted generator
+- [ ] Add the D1 CV status table and the admin CV Review tab
+- [ ] Enforce the four moves (For Review, Sent to Player, Approved by Player, For Revision) with history
+- [ ] Add the eye column and the profile link
+- [ ] Build Send to Player (save, email link, set status) with a fake mailer in tests
+- [ ] Build player approve and revision note
+- [ ] Trace the DOB defect end to end with one test player; fix our side, hand over the generator side
+- [ ] Update `PLAN_STATUS.md` and the README
+
 ## 8. Video Highlights
 
 `0021` item 06.4. **Current state:** the new portal only shows the GHL video link in the Players table and copies it in Profile (`videoUrl` in `src/lib/players.ts`); the Highlight Editors hub (`src/lib/hubs.ts`) has no page. The workflow lives in `apps/legacy-admin` (`js/video-review.js`, `player/video-submission.html`, `docs/PLAYER-CV-VIDEO-WORKFLOW.md`): status from GHL `vh_*` tags, editor from Assigned Editor, and an admin approve button that swaps the tag.
@@ -123,6 +179,16 @@ Week 4 of `0004`; `0021` item 06.2. **Current state:** the new portal has no CV 
 **To confirm**
 - Whether D1 or the `vh_*` tags stay the source of truth (the tags trigger delivery messages).
 - Who uploads to YouTube, and whether players use the portal or the current emails.
+
+**Todo**
+
+- [ ] Decide whether D1 or the `vh_*` tags are the source of truth, who uploads to YouTube, and portal or email for players (see `asset-statuses-live-in-d1`)
+- [ ] Add the D1 video record with statuses, history and revision loop
+- [ ] Build the Highlight Editors queue (editors see assignments; admins assign and approve)
+- [ ] Build the player side: submit a Drive link, approve or request a revision
+- [ ] Show status and final link on Players and the profile; Complete needs a final link
+- [ ] Tests with a fake GHL; no live tag writes
+- [ ] Update `PLAN_STATUS.md` and the README
 
 ## 9. Bi-Weekly Player Check-Ins
 
@@ -142,6 +208,16 @@ Tests use a fake clock and fake senders; no live sends.
 - Who reviews responses, and who may send.
 - Where answers live (D1, inferred, or legacy KV), and channel and reminder delay.
 
+**Todo**
+
+- [ ] Decide the anchor date (Oct 21 or Aug 5), time zone, reviewer, sender, answer store, channel and reminder delay
+- [ ] Write the schedule function (anchor Wednesday, 14-day step, Active only, pause stops new ones)
+- [ ] Add the D1 check-in record and the questions from the legacy form
+- [ ] Build the Bi-Weekly Check-Ins admin page, profile responses and manual send/resend
+- [ ] Build the reminder and the repeated-miss flag
+- [ ] Tests with a fake clock and senders
+- [ ] Update `PLAN_STATUS.md` and the README
+
 ## 10. Sixth-Week Player Call
 
 `0021` item 12.2; admin side only (the player's Book Your Call and Calendar are a later track). **Current state:** the new portal has no call, queue, calendar or booking code and no program start date; the old flow is in `apps/legacy-affiliate` (`sixth_week_links` slots, `sixth_week_outcomes`, Google Calendar and Meet in `src/integrations/google.js`, `processSixthWeekPrompts`), with the due date at start + 42 calendar days and no approval step.
@@ -158,6 +234,17 @@ Tests use a fake clock, calendar and sender.
 **To confirm**
 - Threshold: 42 active days (inferred from legacy) and whether Jaden's Google Calendar (legacy reuse) is the live source.
 - Who may approve, and who marks completion.
+
+**Todo**
+
+- [ ] Decide the threshold (42 active days), whether Jaden's Google Calendar is the live source, and who approves and marks completion
+- [ ] Add the program start date and the active-day count shared with section 9
+- [ ] Write the eligibility function (pause days do not count)
+- [ ] Build the 6th Week Calls page with statuses and overdue; Approve gates the booking link
+- [ ] Add D1 availability slots and the Jaden's Calendar page behind a calendar interface with a fake
+- [ ] Build call status, outcome notes, completion and reminders
+- [ ] Tests with a fake clock, calendar and sender
+- [ ] Update `PLAN_STATUS.md` and the README
 
 ## 11. Opportunities Management
 
@@ -177,3 +264,16 @@ Tests use fakes; no live writes or messages.
 **To confirm**
 - Base fields to add beyond Construction's list.
 - Do paused players count as eligible (Base leaves open)?
+
+**Todo**
+
+- [ ] Decide the extra Base fields and whether paused players are eligible
+- [ ] Add the D1 opportunity and the admin form
+- [ ] Enforce the Draft, Open, Closed, Archived statuses and deadline closing
+- [ ] Build the list (status filter, search) and the detail page
+- [ ] Write `checkEligibility(player, opportunity)` using the section 4 and 5 rules
+- [ ] Add applicants per opportunity with outcomes and history
+- [ ] Leave the section 12 seam (candidates function)
+- [ ] Tests with fakes; no live writes or messages
+- [ ] Update `PLAN_STATUS.md` and the README
+

@@ -72,11 +72,11 @@ export function CloserDashboard() {
   const emptyMessage = q ? "No players match this search." : tab === "all" ? "No players yet. Add a new player after your next sale." : `No ${CLOSER_TABS.find(item => item.value === tab)?.label.toLowerCase()}.`;
   return (
     <div className="admin-grid">
-      <CloserTabs active="players" />
       <div className="page-title">
         <p className="muted">{data.isAdmin ? "Every closer’s players, approvals and balances" : "Your players, their approval status and what is still owed"}</p>
         <h1>Closer Dashboard</h1>
       </div>
+      <CloserTabs active="players" />
       <Card className="users-table-card">
         <RecordDataTable label="Closer players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as CloserTab); setPage(1); }} label="Player view" id="closer-tabs" />}
           columns={columns(data.isAdmin)} rows={data.rows} rowKey={row => row.id}
