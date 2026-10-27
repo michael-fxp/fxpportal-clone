@@ -2,7 +2,7 @@
 
 Adds a D1 table called `payments` that records every money movement of a sale as two balanced lines (a debit and a credit) sharing an entry id, so that Total Verified Payments, Remaining Balance and Payment Status are derived from the ledger and never typed in. It supports the three payment agreements from the owner's request (Full, Split with the second payment 28 days after the first, Custom with admin approval), a payment history table and an Add payment button on the Closer > Player Detail page (`/closers/<id>`). Builds on `0025`/`0027` (payment fields in the form), `0031`/`0033` (Closer Dashboard and routes) and `0018` (admin-only review). Nothing is sent to GHL.
 
-Status: built (27 Oct 2026), not deployed. Steps 1 to 7 and 9 are done; step 8 (dashboard columns) is left as a follow-up. See **As built** at the end for what changed from the plan and what was not checked. Nothing was run against production.
+Status: built and deployed (27 Oct 2026, commit f0205b0; migration 0013 applied to production). The backfill has not been run (dry run only). Steps 1 to 7 and 9 are done; step 8 (dashboard columns) is left as a follow-up. See **As built** at the end for what changed from the plan and what was not checked. Since the deploy: both tables exist in production (0 rows), the routes answer 401 signed out, and the production backfill dry run reports 1 submission to post and 1 skipped (no currency or total price).
 
 ## Current state
 
