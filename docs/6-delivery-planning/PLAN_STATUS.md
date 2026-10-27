@@ -39,6 +39,7 @@ Last updated: 26 Oct 2026 (deploy of 3e3a46d passed, which put 0027 and 0031 in 
 | 0030 Audit of Portal Base section 1 (Asset Creation / Onboarding) | Done | n/a | Audit complete (2 done, 1 partial, 4 legacy only, 4 missing); Done items checked against a fake GHL, not live. Asset statuses to live in D1 (decided); 9 build todos remain, open: keep writing GHL tags for delivery automations, one-time import |
 | 0031 Closer Dashboard (admin and Closer role only) | Done | No |  Browser check was DOM readings only (no screenshots, no dark mode); migration 0012 not yet seen on production data; commissions, installments, invoices not tracked |
 | 0032 Hub access on every user's detail page | Done | Yes | Browser check was DOM readings only (no screenshots, no dark mode or 390 px) |
+| 0033 Closer page with Players and Onboarding tabs | Done | No | Not checked in a browser (no screenshots, dark mode or 390 px) |
 
 Progress logs kept alongside the plans: `BROCHURE_PROGRESS.md` (0014), `SNOW_UI_PROGRESS.md` (reusable chart, card and dashboard components), `STORYBOOK_PROGRESS.md` (Storybook for the design system, done), `0015_floating_toc_progress.md` (0015).
 

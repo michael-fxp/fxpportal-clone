@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card, FormField, RecordDataTable, Select, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
+import { CloserTabs } from "@/components/closer-tabs";
 import { failureMessage } from "@/lib/http";
 import { CLOSER_TABS, REGISTRATION_LABEL, formatMoney } from "@/lib/closers";
 import type { CloserListing, CloserPlayerRow, CloserTab } from "@/lib/closers";
@@ -34,7 +35,7 @@ function columns(isAdmin: boolean): DataTableColumn<CloserPlayerRow>[] {
     { key: "actions", header: "Actions", render: row => (
       <span className="actions">
         <Link className="btn btn-outline btn-sm" href={`/closers/${row.id}`} aria-label={`View ${row.playerName || row.playerEmail}`}>View</Link>
-        {row.status === "changes_requested" && !isAdmin && <Link className="btn btn-sm" href={`/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</Link>}
+        {row.status === "changes_requested" && !isAdmin && <Link className="btn btn-sm" href={`/closers/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</Link>}
       </span>
     ) },
   ];
@@ -71,6 +72,7 @@ export function CloserDashboard() {
   const emptyMessage = q ? "No players match this search." : tab === "all" ? "No players yet. Add a new player after your next sale." : `No ${CLOSER_TABS.find(item => item.value === tab)?.label.toLowerCase()}.`;
   return (
     <div className="admin-grid">
+      <CloserTabs active="players" />
       <div className="page-title">
         <p className="muted">{data.isAdmin ? "Every closer’s players, approvals and balances" : "Your players, their approval status and what is still owed"}</p>
         <h1>Closer Dashboard</h1>
@@ -78,7 +80,7 @@ export function CloserDashboard() {
       <Card className="users-table-card">
         <RecordDataTable label="Closer players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as CloserTab); setPage(1); }} label="Player view" id="closer-tabs" />}
           columns={columns(data.isAdmin)} rows={data.rows} rowKey={row => row.id}
-          onAdd={() => router.push("/onboarding")} addLabel="Add New Player"
+          onAdd={() => router.push("/closers/onboarding")} addLabel="Add New Player"
           search={search} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
           filters={data.isAdmin ? <FormField label="Closer"><Select value={closer} onChange={event => { setCloser(event.target.value); setPage(1); }}><option value="">All closers</option>{data.closers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></FormField> : undefined}
           activeFilters={closer ? 1 : 0}
