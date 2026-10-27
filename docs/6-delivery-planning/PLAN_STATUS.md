@@ -40,6 +40,7 @@ Last updated: 26 Oct 2026 (deploy of 3e3a46d passed, which put 0027 and 0031 in 
 | 0031 Closer Dashboard (admin and Closer role only) | Done | No |  Browser check was DOM readings only (no screenshots, no dark mode); migration 0012 not yet seen on production data; commissions, installments, invoices not tracked |
 | 0032 Hub access on every user's detail page | Done | Yes | Browser check was DOM readings only (no screenshots, no dark mode or 390 px) |
 | 0033 Closer page with Players and Onboarding tabs | Done | Yes | Not checked in a browser (no screenshots, dark mode or 390 px) |
+| 0034 Portal search engine (contact autocomplete from a D1 copy of GHL contacts, hourly refresh by Worker and Queue) | Proposed | No | Everything; decisions made; Queues on the plan to confirm |
 
 Progress logs kept alongside the plans: `BROCHURE_PROGRESS.md` (0014), `SNOW_UI_PROGRESS.md` (reusable chart, card and dashboard components), `STORYBOOK_PROGRESS.md` (Storybook for the design system, done), `0015_floating_toc_progress.md` (0015).
 
