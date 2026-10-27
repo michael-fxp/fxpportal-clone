@@ -48,14 +48,16 @@ export function Modal({ open, onClose, title, description, icon, tone = "brand",
 export function ModalFooter({ children, className }: { children: ReactNode; className?: string }) { return <div className={cx("modal__footer", className)}>{children}</div>; }
 
 /** Yes/no confirmation on `Modal`. While `busy` the buttons are disabled and Esc, backdrop and close do nothing; a failure shows inline in `error`. */
-export function ConfirmModal({ open, title, description, icon, tone = "brand", confirmLabel, busy = false, error, onConfirm, onClose }: {
+export function ConfirmModal({ open, title, description, icon, tone = "brand", confirmLabel, busy = false, error, children, onConfirm, onClose }: {
   open: boolean; title: string; description?: ReactNode; icon?: IconName; tone?: ModalTone; confirmLabel: string;
   busy?: boolean; error?: string; onConfirm: () => void; onClose: () => void;
+  /** Structured content under the description (for example an `ItemGroup`), above the error. */
+  children?: ReactNode;
 }) {
   return (
     <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} icon={icon} tone={tone}
       footer={<><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant={tone === "danger" ? "danger" : "primary"} loading={busy} onClick={onConfirm}>{confirmLabel}</Button></>}>
-      {error && <Alert tone="error">{error}</Alert>}
+      {children ? <div className="fxp-stack">{children}{error && <Alert tone="error">{error}</Alert>}</div> : error && <Alert tone="error">{error}</Alert>}
     </Modal>
   );
 }

@@ -18,6 +18,7 @@ export * from "./feedback";
 export * from "./status-badge";
 export * from "./review-sections";
 export * from "./decision-history";
+export * from "./item";
 export * from "./compat";
 export * from "./logo";
 export * from "./public-layout";

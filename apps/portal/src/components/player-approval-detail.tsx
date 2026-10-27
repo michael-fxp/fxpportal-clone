@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, ConfirmModal, DecisionHistory, FileThumbnail, Icon, Modal, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { Alert, Button, Card, ConfirmModal, DecisionHistory, FileThumbnail, Icon, Item, ItemGroup, Modal, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import type { DecisionItem, IconName, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/onboarding";
@@ -140,8 +140,15 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
           : <img className="approval-receipt__view" src={receiptUrl} alt={`Payment receipt for ${detail.applicantName}`} />}
       </Modal>}
       {dialog === "approve" && <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" busy={busy} error={actionError}
-        description={`Approve ${detail.applicantName}? Their existing Player Portal Management contact (found by player or parent email) is updated, or a new one is created, and tagged pro_pathway. Only the name, WhatsApp number and, for a guardian, the parent email are sent to GHL. This does not confirm payment, program status, profile or opportunity access.${detail.parentEmailMissing ? " The parent email is not sent: the location has no Parent Email field." : ""}`}
-        onConfirm={() => void decide("approve")} onClose={closeDialog} />}
+        description={`Approve ${detail.applicantName}?`} onConfirm={() => void decide("approve")} onClose={closeDialog}>
+        <ItemGroup aria-label="What approval does">
+          <Item size="sm" variant="outline" icon="user-check" title="Updates GHL" description="Their existing Player Portal Management contact (found by player or parent email) is updated, or a new one is created." />
+          <Item size="sm" variant="outline" icon="tag" title="Tagged pro_pathway" description="The tag is added to the contact." />
+          <Item size="sm" variant="outline" icon="paper-plane" title="Data sent to GHL" description="Only the name, the WhatsApp number and, for a guardian, the parent email." />
+          {detail.parentEmailMissing && <Item size="sm" variant="outline" tone="warning" icon="warning" title="Parent email not sent" description="The location has no Parent Email field." />}
+          <Item size="sm" variant="muted" icon="info" title="Not confirmed" description="This does not confirm payment, program status, profile or opportunity access." />
+        </ItemGroup>
+      </ConfirmModal>}
       {(dialog === "request_changes" || dialog === "reject") && <ReasonModal open title={REASON[dialog].title} icon={ICON[dialog]} tone={REASON[dialog].tone} label={REASON[dialog].label}
         placeholder={REASON[dialog].placeholder} maxLength={REASON_MAX} confirmLabel={REASON[dialog].confirm} busy={busy} error={actionError}
         description={`${DECISION_LABEL[dialog]} for ${detail.applicantName}. The reason is kept in the decision history.`}

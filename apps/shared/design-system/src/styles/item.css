@@ -1,0 +1,14 @@
+/* Item: an icon, a title, a short description and optional actions. Tone colors come from the shared --tone-* variables in review.css (light and dark). */
+.fxp-item-group{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.fxp-item-group>li{min-width:0}
+.fxp-item{display:flex;align-items:flex-start;gap:12px;min-width:0;padding:12px 14px;border:1px solid transparent;border-radius:12px;font-size:14px;line-height:1.45}
+.fxp-item--outline{border-color:color-mix(in srgb,var(--tone-line) 45%,var(--line))}
+.fxp-item--muted{background:var(--tone-bg);border-color:transparent}
+.fxp-item--sm{gap:10px;padding:10px 12px;font-size:13px}
+.fxp-item__media{display:inline-flex;flex:none;align-items:center;justify-content:center;margin-top:1px;color:var(--tone-fg)}
+.fxp-item__content{display:grid;flex:1;gap:2px;min-width:0}
+.fxp-item__title{margin:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.fxp-item__description{margin:0;color:var(--muted);overflow-wrap:anywhere}
+.fxp-item__actions{display:flex;flex:none;align-items:center;gap:8px;margin-left:auto}
+.fxp-item-separator{height:1px;margin:4px 0;border:0;background:var(--line)}
+@media(max-width:480px){.fxp-item{flex-wrap:wrap}.fxp-item__actions{width:100%;margin-left:0;padding-left:30px}}
