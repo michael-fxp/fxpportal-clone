@@ -1,6 +1,6 @@
 name: Deploy portal
 
-# The only deploy workflow. It deploys what changed on main, decided by directory:
+# CD only (plan 0041): the checks (typecheck, lint, tests) run locally in the pre-push hook (`pnpm run check`), not here. It deploys what changed on main, decided by directory:
 #   apps/portal/** or apps/shared/**   -> the portal (Worker portal-production)
 #   apps/portal-search-engine/**       -> the contact search engine (Worker portal-search-engine, plan 0034)
 # The lockfile, pnpm-workspace.yaml, the root package.json and this file count as a change to both. A manual run (workflow_dispatch) deploys both.
@@ -86,14 +86,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Fakes only: no test reaches GHL or Cloudflare.
-      - name: Typecheck, lint and test
-        working-directory: apps/portal-search-engine
-        run: |
-          pnpm typecheck
-          pnpm lint
-          pnpm test
-
       # Migrations only add to the schema, so the Worker that is still live keeps working until the deploy below replaces it.
       - name: Apply D1 migrations
         working-directory: apps/portal-search-engine
@@ -139,19 +131,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Typecheck, lint and test
-        run: |
-          pnpm typecheck
-          pnpm lint
-          pnpm test
+      # Build first, so a build that fails never leaves the database migrated (plan 0041: this workflow no longer runs the checks).
+      - name: Build
+        working-directory: apps/portal
+        run: pnpm exec opennextjs-cloudflare build --env production
 
       - name: Apply D1 migrations
         working-directory: apps/portal
         run: pnpm exec wrangler d1 migrations apply portal-db --remote --env production
-
-      - name: Build
-        working-directory: apps/portal
-        run: pnpm exec opennextjs-cloudflare build --env production
 
       - name: Deploy
         working-directory: apps/portal

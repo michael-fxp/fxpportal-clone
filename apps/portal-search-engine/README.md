@@ -59,11 +59,11 @@ Settings live in `apps/portal-search-engine/.env`, **committed with every value 
 | `pnpm run deploy` | `wrangler deploy` with the encrypted `.env` embedded (use `pnpm run deploy`: plain `pnpm deploy` is a pnpm built-in). CI does this. |
 | `pnpm env:encrypt` | `dotenvx encrypt -f .env`. |
 | `pnpm secrets:upload` | Puts `DOTENV_PRIVATE_KEY` from `.env.keys` on the Worker with `wrangler secret put`, on stdin, never printed. **Changes the live Worker; run it yourself.** |
-| `pnpm typecheck`, `pnpm lint`, `pnpm test` | Checks. The tests (`tsx --test`) use fakes only: a local simulated D1 (real SQLite), a fake queue and a fake GHL; nothing reaches GHL or Cloudflare. |
+| `pnpm typecheck`, `pnpm lint`, `pnpm test` | Checks, run locally by the root `pnpm run check` and the pre-push hook (GitHub Actions only deploys). The tests (`tsx --test`) use fakes only: a local simulated D1 (real SQLite), a fake queue and a fake GHL; nothing reaches GHL or Cloudflare. |
 
 ## Deploy and first run
 
-`.github/workflows/deploy-portal.yml` is the only deploy workflow: a push that changes `apps/portal-search-engine/**` (or the lockfile, workspace file, root `package.json` or the workflow) runs the `deploy-search-engine` job: typecheck, lint, tests, `wrangler d1 migrations apply portal-search-engine-db --remote`, deploy, `wrangler deployments list`. When the portal changes in the same push, the engine deploys first. The repository secrets are the portal's two (`CLOUDFLARE_API_TOKEN`, now also with **Queues: Edit**, and `CLOUDFLARE_ACCOUNT_ID`); no dotenvx key is used.
+`.github/workflows/deploy-portal.yml` is the only deploy workflow: a push that changes `apps/portal-search-engine/**` (or the lockfile, workspace file, root `package.json` or the workflow) runs the `deploy-search-engine` job: `wrangler d1 migrations apply portal-search-engine-db --remote`, deploy, `wrangler deployments list`. When the portal changes in the same push, the engine deploys first. The repository secrets are the portal's two (`CLOUDFLARE_API_TOKEN`, now also with **Queues: Edit**, and `CLOUDFLARE_ACCOUNT_ID`); no dotenvx key is used.
 
 Once by hand, before the first deploy: the D1 database `portal-search-engine-db` and the queues `portal-search-engine-queue` and `portal-search-engine-queue-dlq` exist (created); run `pnpm secrets:upload` in this directory so the Worker can open its `.env`; and make sure the Workers plan includes Queues.
 

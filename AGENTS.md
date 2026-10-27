@@ -8,6 +8,7 @@
 
 ## User preferences
 
+- Always run `pnpm run check` (typecheck, lint, test) at the repo root before pushing. The `.githooks/pre-push` hook (enabled by `pnpm install`) does it on every push; do not bypass it with `--no-verify` unless the owner asks. GitHub Actions only deploys (plan 0041).
 - Always read aloud a concise summary of completed results, in addition to providing the written summary. Limit narration to one or two short sentences covering the main outcome and any essential unresolved issue; do not read full tables, detailed findings or the entire written response unless requested. Use available text-to-speech playback; if playback is unavailable or fails, say so clearly.
 
 ## UI conventions

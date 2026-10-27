@@ -4,6 +4,8 @@
   "packageManager": "pnpm@10.16.1",
   "pnpm": { "onlyBuiltDependencies": ["esbuild", "workerd"] },
   "scripts": {
+    "prepare": "git rev-parse --is-inside-work-tree >/dev/null 2>&1 && { h=$(git config --get core.hooksPath); [ -z \"$h\" ] || [ \"$h\" = .githooks ]; } && git config core.hooksPath .githooks || true",
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
     "dev:portal": "pnpm --filter @fxp/portal dev",
     "dev:search-engine": "pnpm --filter @fxp/portal-search-engine dev",
     "preview:portal": "pnpm --filter @fxp/portal preview",
@@ -11,6 +13,6 @@
     "build": "pnpm --filter @fxp/design-system build && pnpm --filter @fxp/portal build",
     "lint": "pnpm --filter @fxp/design-system lint && pnpm --filter @fxp/portal lint && pnpm --filter @fxp/portal-search-engine lint",
     "typecheck": "pnpm --filter @fxp/design-system typecheck && pnpm --filter @fxp/portal typecheck && pnpm --filter @fxp/portal-search-engine typecheck",
-    "test": "pnpm --filter @fxp/portal test && pnpm --filter @fxp/portal-search-engine test"
+    "test": "pnpm --filter @fxp/portal test && pnpm --filter @fxp/portal-search-engine test && pnpm --filter @fxp/design-system test"
   }
 }

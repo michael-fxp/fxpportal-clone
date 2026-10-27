@@ -121,7 +121,8 @@ Run these commands from the repository root after copying `.env.example` to `app
 pnpm install --frozen-lockfile
 pnpm --filter @fxp/portal db:migrate:local
 pnpm --filter @fxp/portal bootstrap:admin
-pnpm typecheck && pnpm lint && pnpm test && pnpm build
+pnpm run check   # at the repo root: typecheck, lint and test for every package; the pre-push hook runs it (plan 0041)
+pnpm build
 pnpm --filter @fxp/design-system preview
 ```
 

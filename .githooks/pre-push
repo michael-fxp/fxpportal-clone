@@ -1,0 +1,21 @@
+#!/bin/sh
+# Pre-push hook (plan 0041): CI runs here, before the push; GitHub Actions only deploys. Runs `pnpm run check` (typecheck, lint, test) from the repo root and stops
+# the push when it fails. Bypass in an emergency only: git push --no-verify.
+#
+# A push is skipped (nothing to check) only when EVERY ref is a tag pushed to a tag, or a delete. A tag pushed to a branch name is still checked.
+zero=0000000000000000000000000000000000000000
+check=no
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "$local_ref" ] && continue
+  case "$local_ref:$remote_ref" in
+    refs/tags/*:refs/tags/*) ;;
+    "(delete)":*) ;;
+    *) [ "$local_sha" = "$zero" ] || check=yes ;;
+  esac
+done
+[ "$check" = yes ] || exit 0
+cd "$(git rev-parse --show-toplevel)" || exit 1
+if ! pnpm run check; then
+  echo "pre-push: pnpm run check failed, so the push was stopped (fix it, or use git push --no-verify in an emergency)." >&2
+  exit 1
+fi
