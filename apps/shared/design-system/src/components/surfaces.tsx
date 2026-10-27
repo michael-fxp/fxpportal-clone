@@ -8,6 +8,11 @@ export function Card({ children, className }: { children: ReactNode; className?:
   return <section className={cx("form-card", className)}>{children}</section>;
 }
 
+/** Heading row for a `Card`: the title at the start and its action buttons (`Button`, optionally with an `Icon`) aligned to the end. Wraps on narrow screens. */
+export function CardHeader({ title, children }: { title: string; children?: ReactNode }) {
+  return <div className="ds-card-header"><h2 className="section-title">{title}</h2>{children && <div className="ds-card-header__actions">{children}</div>}</div>;
+}
+
 /** Modal guide viewer (the onboarding welcome dialog). Without `pdfUrl` it shows an "unavailable" message. Escape, ×, the footer button and a backdrop click all close it. */
 export function GuideDialog({ open, onClose, title = "Welcome to FUTXPERFORM", description = "Your guide to getting started and preparing your Player profile.", pdfUrl = "", note = "Opening or downloading the guide does not mark it as read.", unavailableTitle = "Welcome guide not available yet", unavailableText = "The team has not added the PDF to this preview. You can close this window and continue your application." }: {
   open: boolean; onClose: () => void; title?: string; description?: string; pdfUrl?: string; note?: string; unavailableTitle?: string; unavailableText?: string;

@@ -355,6 +355,15 @@ test("confirmation panel shows the status, reference and next steps", async () =
   assert.match(html, /<p>Next<\/p>/);
 });
 
+test("card header: title first, actions only when given", async () => {
+  const { CardHeader } = await import("../src/components/surfaces");
+  const bare = renderToStaticMarkup(createElement(CardHeader, { title: "Payments" }));
+  assert.match(bare, /<h2 class="section-title">Payments<\/h2>/);
+  assert.doesNotMatch(bare, /ds-card-header__actions/);
+  const withActions = renderToStaticMarkup(createElement(CardHeader, { title: "Payments" }, createElement("button", null, "Add")));
+  assert.match(withActions, /<div class="ds-card-header__actions"><button>Add<\/button><\/div>/);
+});
+
 test("form section: a labelled region with heading, description and fields; the actions submit the form", async () => {
   const { FormSection, FormActions } = await import("../src/components/form-section");
   const html = renderToStaticMarkup(createElement(FormSection, { id: "contact", title: "Contact", description: "Who is applying." }, createElement("input", { name: "a" })));

@@ -1,5 +1,43 @@
 # Plan: `payments` table, a double-entry ledger for the Payment Agreement Logic
 
+## System design
+
+```mermaid
+flowchart LR
+  Closer["Closer<br/>onboarding form, Payments card"]
+  Admin["Admin<br/>verify, reverse, approve schedule"]
+
+  subgraph Portal["Portal Worker (Next.js)"]
+    Onb["POST /api/onboarding<br/>stores the submission"]
+    Routes["/api/closers/players/[id]/...<br/>payments, verify, reverse, schedule<br/>closers gate: session, role, own rows, rate limit"]
+    Rules["lib/payments.ts<br/>28-day rule, balance, status"]
+    Ledger["server/payments-ledger.ts<br/>postEntry(): only writer, both lines in one batch"]
+  end
+
+  subgraph D1["D1 portal-db"]
+    Sub[("onboarding_submissions<br/>answers_json: plan, price, amount paid")]
+    Pay[("payments<br/>two balanced lines per entry, append only")]
+    Inst[("payment_installments<br/>schedule, Custom needs approval")]
+  end
+
+  Backfill["scripts/payments-backfill.ts<br/>dry run first, idempotent"]
+
+  Closer -->|"submit form"| Onb
+  Onb -->|"same batch: price + reported payment"| Ledger
+  Onb --> Sub
+  Closer -->|"Add payment (unverified)"| Routes
+  Admin -->|"Verify, Reverse, Approve"| Routes
+  Routes --> Rules
+  Routes --> Ledger
+  Ledger --> Pay
+  Routes --> Inst
+  Routes -->|"summary, history, schedule"| Closer
+  Pay -.->|"verified = bank balance"| Rules
+  Backfill -->|"opening entries"| Ledger
+```
+
+Money moves in one direction only: the closer reports a payment (unverified), an admin verifies it, and Remaining Balance and Payment Status are derived from the ledger (verified payments only). Nothing is edited or deleted; a mistake is a reversing entry. Nothing is sent to GHL.
+
 Adds a D1 table called `payments` that records every money movement of a sale as two balanced lines (a debit and a credit) sharing an entry id, so that Total Verified Payments, Remaining Balance and Payment Status are derived from the ledger and never typed in. It supports the three payment agreements from the owner's request (Full, Split with the second payment 28 days after the first, Custom with admin approval), a payment history table and an Add payment button on the Closer > Player Detail page (`/closers/<id>`). Builds on `0025`/`0027` (payment fields in the form), `0031`/`0033` (Closer Dashboard and routes) and `0018` (admin-only review). Nothing is sent to GHL.
 
 Status: built and deployed (27 Oct 2026, commit f0205b0; migration 0013 applied to production). The backfill has not been run (dry run only). Steps 1 to 7 and 9 are done; step 8 (dashboard columns) is left as a follow-up. See **As built** at the end for what changed from the plan and what was not checked. Since the deploy: both tables exist in production (0 rows), the routes answer 401 signed out, and the production backfill dry run reports 1 submission to post and 1 skipped (no currency or total price).

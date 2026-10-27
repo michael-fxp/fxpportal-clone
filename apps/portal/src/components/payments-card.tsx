@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReviewSections, Select, StatusBadge, Textarea } from "@fxp/design-system";
+import { Alert, Button, Card, CardHeader, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReviewSections, Select, StatusBadge, Textarea } from "@fxp/design-system";
 import type { StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { PAYMENT_CHANNELS, paymentChannelLabel } from "@/lib/onboarding";
@@ -70,11 +70,10 @@ export function PaymentsCard({ id }: { id: string }) {
   const reverseLabel = detail.can.admin ? "Reverse" : "Remove";
   return (
     <Card>
-      <h2 className="section-title">Payments</h2>
-      <div className="actions">
+      <CardHeader title="Payments">
         {can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"}><Icon name="plus" size={16} /> Add payment</Button>}
         {can.propose && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }}><Icon name="calendar" size={16} /> Propose schedule</Button>}
-      </div>
+      </CardHeader>
       {can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="error">{error}</Alert>}

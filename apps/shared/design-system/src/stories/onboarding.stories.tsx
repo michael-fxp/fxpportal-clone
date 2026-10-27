@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { ChecklistRow, ConfirmationPanel, ContextCard, DecisionHistory, DraftStatus, FormActions, FormSection, ReviewCard, ReviewSections, StatusPill, StepHeading, Wizard, WizardActions, WizardProgress, Field } from "@fxp/design-system";
+import { Button, ChecklistRow, ConfirmationPanel, ContextCard, DecisionHistory, DraftStatus, FormActions, FormSection, ReviewCard, ReviewSections, StatusPill, StepHeading, Wizard, WizardActions, WizardProgress, Field } from "@fxp/design-system";
 
 const steps = [
   { title: "Account", description: "Create your login" },
@@ -88,6 +88,18 @@ export const Actions: Story = {
       <FormActions submitLabel="Submit application" onSaveDraft={fn()} />
       <DraftStatus>Draft saved at 10:42.</DraftStatus>
     </div>
+  ),
+};
+
+export const ConfirmationWithButton: Story = {
+  name: "ConfirmationPanel with action button",
+  render: () => (
+    <ConfirmationPanel title="Sent for review" description="The player's details are pending review in Player Approvals." reference="FXP-C9BC2EE4">
+      <h3 className="mini-heading">What happens next</h3>
+      <p>The approver reviews the submission. You can enter another player now.</p>
+      <Button type="button">Onboard another player</Button>
+      <a className="btn" href="#back">Back to Closer Dashboard</a>
+    </ConfirmationPanel>
   ),
 };
 

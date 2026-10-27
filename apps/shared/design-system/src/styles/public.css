@@ -18,6 +18,7 @@
 .repeatable-add{display:inline-flex;align-items:center;gap:6px;justify-self:start}
 .phone-caret{vertical-align:-1px;margin-left:4px}
 .confirmation{display:grid;gap:18px}
+.confirmation>.btn{justify-self:start}
 .confirmation-header{display:grid;gap:8px;justify-items:start}
 .confirmation-header h2{margin:4px 0 0;font-size:clamp(24px,4vw,30px);font-weight:800;letter-spacing:-.03em}
 .confirmation-icon{color:var(--action,#cda249)}

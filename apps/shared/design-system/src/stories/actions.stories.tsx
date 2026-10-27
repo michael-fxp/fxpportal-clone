@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Button, Icon, IconButton, IconLink } from "@fxp/design-system";
+import { Button, Card, CardHeader, Icon, IconButton, IconLink } from "@fxp/design-system";
 
 const meta = {
   title: "Actions/Button",
@@ -27,6 +27,31 @@ export const Outline: Story = { args: { variant: "outline", children: "Cancel" }
 export const Secondary: Story = { args: { variant: "secondary", children: "Secondary" } };
 export const TextButton: Story = { args: { variant: "text", children: "Skip for now" } };
 export const Danger: Story = { args: { variant: "danger", children: "Delete player" } };
+export const WithIcon: Story = {
+  name: "With icon",
+  render: args => (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+      <Button {...args}><Icon name="plus" size={16} /> Add payment</Button>
+      <Button {...args} variant="outline"><Icon name="calendar" size={16} /> Propose schedule</Button>
+      <Button {...args} size="small" variant="outline"><Icon name="check-circle" size={16} /> Verify</Button>
+      <Button {...args} size="large"><Icon name="plus" size={20} /> Add payment</Button>
+    </div>
+  ),
+};
+
+export const CardWithHeaderActions: Story = {
+  name: "Card header with actions",
+  render: () => (
+    <Card>
+      <CardHeader title="Payments">
+        <Button><Icon name="plus" size={16} /> Add payment</Button>
+        <Button variant="outline"><Icon name="calendar" size={16} /> Propose schedule</Button>
+      </CardHeader>
+      <p>The summary follows the header.</p>
+    </Card>
+  ),
+};
+
 export const Small: Story = { args: { size: "small", children: "Small" } };
 export const Large: Story = { args: { size: "large", children: "Large" } };
 export const Disabled: Story = { args: { disabled: true, children: "Unavailable" } };
