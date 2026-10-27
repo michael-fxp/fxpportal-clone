@@ -2,7 +2,7 @@
 
 Covers Construction section 3 (Closer Submission & Admin Approval). Most of the workflow already exists, built for the Player Approvals queue (`0008`, `0018`, `0023`, `0026`, `0031`, `0037`); this plan lists what is already there, closes the gaps (the button wording, the duplicate check, the notification, the dashboard columns, and payment verification at approval) and decides who may approve.
 
-Status: built 27 Oct 2026, not deployed (see **As built**). Decisions made 27 Oct 2026 (see **Decisions**).
+Status: built 27 Oct 2026, deployed 28 Oct 2026 (commit 8612b1b, migration 0014 applied) (see **As built**). Decisions made 27 Oct 2026 (see **Decisions**).
 
 ```mermaid
 flowchart LR
