@@ -77,6 +77,8 @@ Same method as the portal: settings live in a **committed, dotenvx-encrypted `.e
 
 ## Deploy (one GitHub Actions file, by directory)
 
+**Superseded by plan `0040` (28 Oct 2026):** the workflow described here was deleted and a push no longer deploys. The same steps and path rules now run locally with `pnpm run deploy`, and the `deployed/*` git tags record what is live. What follows is the design as built at the time.
+
 No second workflow and no Cloudflare-side build integration: the existing `.github/workflows/deploy-portal.yml` is the only deploy file and decides what to deploy from the changed directories.
 
 - **Trigger:** push to `main` (paths: `apps/portal/**`, `apps/shared/**`, `apps/portal-search-engine/**`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `package.json`, the workflow file) plus `workflow_dispatch`, which deploys both.
