@@ -2,7 +2,7 @@
 
 Takes the checks (`pnpm typecheck`, `pnpm lint`, `pnpm test`) out of `.github/workflows/deploy-portal.yml` and runs them locally in a pre-push hook. The workflow keeps only CD: path detection, D1 migrations, build, deploy, health check. Replaces the cancelled `0040`, which tried to move the deploy itself off GitHub; this plan leaves the deploy where it is.
 
-Status: built (28 Oct 2026), not committed or pushed. See **As built**.
+Status: built and deployed (28 Oct 2026, commit 784078d). See **As built**.
 
 ```mermaid
 flowchart LR
@@ -60,4 +60,4 @@ flowchart LR
 - **Workflow:** the "Typecheck, lint and test" steps are gone from both jobs; the portal job builds before it migrates; the header says CD only. YAML parses; jobs are `changes`, `deploy-search-engine` (checks, secrets, install, migrations, deploy, deployments list) and `deploy-portal` (secrets, install, build, migrations, deploy, health check).
 - **Docs:** `AGENTS.md` (run `pnpm run check` before pushing), root README (Checks and Deploy), the portal and engine READMEs; the memory notes were updated.
 - **Verified:** `pnpm run check` exits 0 in about 48 s (portal 234, engine 59, design-system 53 tests; typecheck and lint clean).
-- **Not verified:** a real `git push` through the hook, and a real deploy without the check steps; both happen at the first push. The first push after this commit deploys both Workers, because `package.json` and the workflow changed.
+- **First push (784078d):** the hook ran `pnpm run check` before the push went out (the whole push took 47 s), and the workflow ran with no check steps: `deploy-search-engine` 41 s and `deploy-portal` 80 s, both succeeded, `/api/health` reports ready. The earlier run (8612b1b, with the checks) took 70 s and 378 s, though the runs differ in more than the checks. Both Workers redeployed because `package.json` and the workflow changed.
