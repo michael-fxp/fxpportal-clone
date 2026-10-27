@@ -154,3 +154,7 @@ Settings shows the current user’s login history with location, browser/OS, IP 
 ### Appearance
 
 Settings → Appearance offers Light, Dark, and System (default). The preference is stored per browser in the `fxp_theme` cookie for one year. The server reads explicit preferences and a head initializer resolves System before first paint. System mode follows OS appearance changes. Shared theme tokens cover the signed-in shell, dashboard, forms, tables, menus, and dialogs.
+
+## Production tests (Playwright, plan 0035)
+
+`apps/portal/e2e/` holds Playwright tests for the onboarding form and the Closer flow, run by hand against production (`pnpm e2e:prod`, `--project=desktop` or `--project=mobile`, `E2E_SCHEME=dark` for dark mode). They sign in with the git-ignored root `.env` (`FUTXPERFORM_PORTAL_EMAIL` and `_PASSWORD` for the admin, `FUTXPERFORM_CLOSER_EMAIL` and `_PASSWORD` for the test closer, optional `FUTXPERFORM_PORTAL_URL` and `FUTXPERFORM_KNOWN_CONTACT_PREFIX`). They never approve, reject or request changes, so nothing reaches GHL. The desktop run submits one Pending `PWTest` player (`chpecson+pwtest-<runid>@gmail.com`); `pnpm e2e:cleanup` lists those rows and deletes them with their receipts after confirmation (`--dry-run` lists only). A closer login that is really an admin is reported and not used as a closer. The portal allows 10 sign-in attempts per email in 15 minutes, so sessions are reused for 20 minutes.

@@ -1,0 +1,47 @@
+/**
+ * Removes the PWTest submissions the production tests wrote (plan 0035): rows of onboarding_submissions whose player email starts `chpecson+pwtest-`,
+ * their decision history and their receipts in R2. It lists what it found first and asks before it deletes. Run it only on the owner's word.
+ *
+ *   pnpm e2e:cleanup            list, then ask
+ *   pnpm e2e:cleanup --yes      list and delete without asking
+ *   pnpm e2e:cleanup --dry-run  list only
+ */
+import { execFileSync } from "node:child_process";
+import { createInterface } from "node:readline/promises";
+import { resolve } from "node:path";
+
+const PREFIX = "chpecson+pwtest-", DATABASE = "portal-db", BUCKET = "portal-files";
+const wrangler = resolve(process.cwd(), "node_modules/.bin/wrangler");
+const args = new Set(process.argv.slice(2));
+
+const run = (extra: string[]) => execFileSync(wrangler, extra, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+const sql = <T>(command: string): T[] => {
+  const out = run(["d1", "execute", DATABASE, "--remote", "--env", "production", "--json", "--command", command]);
+  return (JSON.parse(out) as { results: T[] }[]).flatMap(part => part.results ?? []);
+};
+
+type Row = { id: string; player_email: string; status: string; files_json: string };
+const rows = sql<Row>(`SELECT id, player_email, status, files_json FROM onboarding_submissions WHERE player_email LIKE '${PREFIX}%' ORDER BY submitted_at`);
+if (!rows.length) { console.log("No PWTest submissions found."); process.exit(0); }
+for (const row of rows) console.log(`${row.id}  ${row.status.padEnd(17)} ${row.player_email}`);
+console.log(`${rows.length} PWTest submission(s).`);
+if (args.has("--dry-run")) process.exit(0);
+
+if (!args.has("--yes")) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question("Delete these rows and their receipts from PRODUCTION? Type yes: ");
+  rl.close();
+  if (answer.trim().toLowerCase() !== "yes") { console.log("Nothing deleted."); process.exit(0); }
+}
+
+// Only ids that look like ids go into SQL, and only keys under submissions/ are deleted from R2.
+const ids = rows.map(row => row.id).filter(id => /^[A-Za-z0-9-]{1,64}$/.test(id));
+for (const row of rows) {
+  for (const file of JSON.parse(row.files_json || "[]") as { key?: string }[]) {
+    if (file.key?.startsWith("submissions/")) run(["r2", "object", "delete", `${BUCKET}/${file.key}`, "--remote"]);
+  }
+}
+const list = ids.map(id => `'${id}'`).join(",");
+sql(`DELETE FROM onboarding_decisions WHERE submission_id IN (${list})`);
+sql(`DELETE FROM onboarding_submissions WHERE id IN (${list}) AND player_email LIKE '${PREFIX}%'`);
+console.log(`Deleted ${ids.length} submission(s).`);

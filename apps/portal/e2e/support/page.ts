@@ -1,0 +1,36 @@
+import { expect } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { ready } from "./accounts";
+import type { Role } from "./accounts";
+
+/** The design-system Dropdown for a form field: its trigger is the combobox next to the hidden native select with that name. */
+export const dropdown = (page: Page, name: string): Locator => page.locator(`.fxp-dropdown:has(select[name="${name}"]) [role="combobox"]`);
+
+/** Opens a Dropdown and picks an option by its visible text. */
+export async function choose(page: Page, name: string, option: string | RegExp) {
+  await dropdown(page, name).click();
+  await page.getByRole("option", { name: option }).first().click();
+}
+
+/** The payment method field has its own trigger (a combobox showing the placeholder until one is chosen). */
+export async function choosePaymentMethod(page: Page, option: string) {
+  await page.locator('[role="combobox"]', { hasText: /Select a payment method|Zoho|Shopify|Wise|Revolut|Airwallex|Bank transfer/ }).first().click();
+  await page.getByRole("option", { name: option }).first().click();
+}
+
+export const field = (page: Page, name: string): Locator => page.locator(`input[name="${name}"]`);
+export const form = (page: Page): Locator => page.getByRole("form", { name: "Player Onboarding" });
+
+/** Opens the Onboarding tab of Closers the way a person does: Add New Player on the Players tab. */
+export async function openOnboarding(page: Page) {
+  await page.goto("/closers");
+  await page.getByRole("button", { name: "Add New Player" }).click();
+  await expect(page).toHaveURL(/\/closers\/onboarding$/);
+  await expect(form(page)).toBeVisible();
+}
+
+/** Skips a spec that needs a role that is not usable (its details are missing or sign in as another role). Call in beforeEach with no fixtures. */
+export function needs(role: Role, testInfo: { skip: (condition: boolean, reason: string) => void }) {
+  testInfo.skip(!ready(role), `no usable ${role} session (see the warning of the setup step)`);
+}
+

@@ -9,14 +9,16 @@
     "preview": "dotenvx run -f .env -- opennextjs-cloudflare build && dotenvx run -f .env -- opennextjs-cloudflare preview",
     "deploy": "dotenvx run -f .env -- opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "lint": "eslint src tests scripts --max-warnings=0",
-    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests scripts e2e playwright.config.ts --max-warnings=0",
+    "typecheck": "tsc --noEmit && tsc -p e2e/tsconfig.json",
     "test": "tsx --test tests/**/*.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply portal-db-local --local",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
     "approvers:migrate": "dotenvx run -f .env -- tsx scripts/migrate-player-approvers.ts",
     "env:encrypt": "dotenvx encrypt -f .env",
-    "secrets:upload": "tsx scripts/upload-secrets.ts"
+    "secrets:upload": "tsx scripts/upload-secrets.ts",
+    "e2e:prod": "playwright test",
+    "e2e:cleanup": "tsx scripts/e2e-cleanup.ts"
   },
   "dependencies": {
     "@fxp/design-system": "workspace:*",
@@ -30,6 +32,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261019.1",
     "@dotenvx/dotenvx": "2.38.1",
+    "@playwright/test": "^1.64.1",
     "@types/node": "24.10.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
