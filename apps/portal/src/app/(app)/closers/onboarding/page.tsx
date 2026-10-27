@@ -31,7 +31,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
       <CloserTabs active="onboarding" />
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
-        <p className="muted">{correcting ? "The approver asked for changes. Correct the details, choose the payment receipt again and send it for review." : "Enter the player's details and payment receipt. The submission goes to Player Approvals; the player is not added to Player Management until it is approved."}</p>
+        <p className="muted">{correcting ? "The approver asked for changes. Correct the details, choose the payment receipt again and send it for review." : "Enter the player's details and payment receipt. The submission goes to Player Approvals; the player is not added to Approved Players until it is approved."}</p>
         <OnboardingForm initial={initial} replaces={correcting ? from : undefined} />
       </div>
     </div>

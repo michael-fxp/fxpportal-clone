@@ -31,7 +31,7 @@ test.describe("closer", () => {
   });
 
   test("admin pages refuse the closer", async ({ page }) => {
-    for (const path of ["/users", "/players", "/player-approvals"]) {
+    for (const path of ["/users", "/approved-players", "/players", "/player-approvals"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/forbidden/);
     }

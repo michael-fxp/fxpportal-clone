@@ -33,5 +33,5 @@ Status: built (27 Oct 2026). See **As built** at the end.
 - **Navigation:** Onboarding item removed from the sidebar for everyone; breadcrumb `Closers > Onboarding`. The header page search no longer finds Onboarding because it searches sidebar items.
 - **Links:** Add New Player, Edit and Edit and resubmit point to `/closers/onboarding`.
 - **Tests:** nav, search and breadcrumb tests updated and a redirect test added. 160 portal tests pass; typecheck and lint are clean.
-- **Players page (27 Oct 2026):** the Player Management | Onboarding Player strip on `/players` is removed with `players-sections.tsx`; Onboarding lives only in Closers, and `/players?section=onboarding` redirects to `/closers/onboarding`. The table's own tabs (Active, Completed, Paused, Onboarding players) are unchanged.
+- **Players page (27 Oct 2026; now Approved Players at `/approved-players`, plan 0038):** the Player Management | Onboarding Player strip on `/players` is removed with `players-sections.tsx`; Onboarding lives only in Closers, and `/players?section=onboarding` redirects to `/closers/onboarding`. The table's own tabs (Active, Completed, Paused, Onboarding players) are unchanged.
 - **Not checked:** the tabs in a browser (no screenshots, no dark mode or 390 px), and the redirect on production.

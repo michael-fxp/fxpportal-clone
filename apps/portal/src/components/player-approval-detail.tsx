@@ -28,7 +28,7 @@ const TONE: Record<ApprovalStatus, StatusTone> = { pending_review: "warning", ap
 const ICON: Record<Decision, IconName> = { approve: "check-circle", request_changes: "edit", reject: "x-circle" };
 /** What each decision is called once recorded, in the history. */
 const RECORDED: Record<ApprovalStatus, string> = { pending_review: "Submitted", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" };
-const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Player Portal Management.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Rejected." };
+const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Approved Players.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Rejected." };
 const REASON: Record<Exclude<Decision, "approve">, { title: string; label: string; placeholder: string; confirm: string; tone: "brand" | "danger" }> = {
   request_changes: { title: "Request changes", label: "What should the applicant correct?", placeholder: "Say what is missing or unclear, so the applicant knows what to send again.", confirm: "Request changes", tone: "brand" },
   reject: { title: "Reject application", label: "Reason for rejecting", placeholder: "Why this application is being rejected.", confirm: "Reject", tone: "danger" },
@@ -99,12 +99,12 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       <Card>
         <div className="approval-head">
           <StatusBadge tone={TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>
-          {detail.linked && <span className="muted">Linked to a Player Portal Management contact</span>}
+          {detail.linked && <span className="muted">Linked to a GHL contact</span>}
         </div>
         {detail.repeats.length > 0 && (
           <Alert tone="info">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map(item => `${item.reference} (${approvalStatusLabel(item.status)})`).join(", ")}. Each one is kept separately.</Alert>
         )}
-        {pending && detail.parentEmailMissing && <Alert tone="info">The Player Portal Management contact has no Parent Email field, so the parent's email is not sent to GHL on approval. It stays in the portal only.</Alert>}
+        {pending && detail.parentEmailMissing && <Alert tone="info">The GHL contact has no Parent Email field, so the parent's email is not sent to GHL on approval. It stays in the portal only.</Alert>}
         {pending && !detail.canDecide && <Alert tone="info">Only the Player Approver can record a decision. You can review the details below.</Alert>}
         {pending && detail.canDecide && (
           <div className="approval-actions">
@@ -142,7 +142,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       {dialog === "approve" && <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" busy={busy} error={actionError}
         description={`Approve ${detail.applicantName}?`} onConfirm={() => void decide("approve")} onClose={closeDialog}>
         <ItemGroup aria-label="What approval does">
-          <Item size="sm" variant="outline" icon="user-check" title="Updates GHL" description="Their existing Player Portal Management contact (found by player or parent email) is updated, or a new one is created." />
+          <Item size="sm" variant="outline" icon="user-check" title="Updates GHL" description="Their existing GHL contact (found by player or parent email) is updated, or a new one is created." />
           <Item size="sm" variant="outline" icon="tag" title="Tagged pro_pathway" description="The tag is added to the contact." />
           <Item size="sm" variant="outline" icon="paper-plane" title="Data sent to GHL" description="Only the name, the WhatsApp number and, for a guardian, the parent email." />
           {detail.parentEmailMissing && <Item size="sm" variant="outline" tone="warning" icon="warning" title="Parent email not sent" description="The location has no Parent Email field." />}

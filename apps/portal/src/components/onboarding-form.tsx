@@ -201,7 +201,7 @@ export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnsw
   if (reference) {
     return (
       <div ref={root}><h2 className="sr-only">Player Onboarding</h2><ConfirmationPanel title="Sent for review" reference={reference} referenceLabel="Reference"
-        description={`${submittedFor.name ? submittedFor.name + "'s" : "The player's"} details are pending review in Player Approvals. The player is not added to Player Management until the approver approves them.`}>
+        description={`${submittedFor.name ? submittedFor.name + "'s" : "The player's"} details are pending review in Player Approvals. The player is not added to Approved Players until the approver approves them.`}>
         <h3 className="mini-heading">What happens next</h3>
         <p>The approver reviews the submission{submittedFor.email ? <> for <strong>{submittedFor.email}</strong></> : ""} in Player Approvals. You can enter another player now.</p>
         {replaces

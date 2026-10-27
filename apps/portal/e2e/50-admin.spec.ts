@@ -21,3 +21,19 @@ test("Player Approvals lists the submission as pending (not opened for a decisio
   if (await search.count()) await search.fill(testPlayer.lastName);
   await expect(page.getByText(`${testPlayer.firstName} ${testPlayer.lastName}`).first()).toBeVisible({ timeout: 20_000 });
 });
+
+// Plan 0038: the Players page is now Approved Players, directly under Player Approvals in the menu.
+test("the sidebar lists Approved Players directly under Player Approvals and opens the page", async ({ page }) => {
+  await page.goto("/");
+  const labels = await page.getByRole("navigation").getByRole("link").allInnerTexts();
+  const names = labels.map(text => text.replace(/\s+\d+$/, "").trim());
+  expect(names.indexOf("Approved Players"), `menu: ${names.join(", ")}`).toBe(names.indexOf("Player Approvals") + 1);
+  await page.getByRole("navigation").getByRole("link", { name: "Approved Players", exact: true }).click();
+  await expect(page).toHaveURL(/\/approved-players$/);
+  await expect(page.getByRole("heading", { name: "Approved Players" })).toBeVisible();
+});
+
+test("the old Players address redirects to Approved Players", async ({ page }) => {
+  await page.goto("/players");
+  await expect(page).toHaveURL(/\/approved-players$/);
+});

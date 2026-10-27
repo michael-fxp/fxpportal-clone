@@ -1,0 +1,190 @@
+# Plan: `payments` table, a double-entry ledger for the Payment Agreement Logic
+
+Adds a D1 table called `payments` that records every money movement of a sale as two balanced lines (a debit and a credit) sharing an entry id, so that Total Verified Payments, Remaining Balance and Payment Status are derived from the ledger and never typed in. It supports the three payment agreements from the owner's request (Full, Split with the second payment 28 days after the first, Custom with admin approval), a payment history table and an Add payment button on the Closer > Player Detail page (`/closers/<id>`). Builds on `0025`/`0027` (payment fields in the form), `0031`/`0033` (Closer Dashboard and routes) and `0018` (admin-only review). Nothing is sent to GHL.
+
+Status: proposed (27 Oct 2026). Plan only: no code, migration or production change has been made.
+
+## Current state
+
+- **What is stored.** Payment answers live in `onboarding_submissions.answers_json`: `paymentPlan` (`full` / `split` / `custom`), `currency`, `totalPrice`, `amountPaid`, `paymentDate`, `paymentNotes`, plus `paymentChannel` (`src/lib/onboarding.ts`). All optional, decimal strings, one amount and one date: Split and Custom keep "the latest payment only" (`0025`). The receipt file is private in R2 and admin-only (`0026`).
+- **No ledger.** There is no payment table, no installment schedule, no verification and no history. The latest migration is `0012` (`0012_closers_hub_not_for_staff.sql`).
+- **Balance.** `remainingBalance()` in `src/lib/closers.ts` is total price minus the amount the closer reported, in cents, floored at 0, and undefined unless both are given. `isOutstanding` is "approved and balance above 0". Nothing is verified: `closer-dashboard.tsx` says so under the table.
+- **Dashboard and player page.** The dashboard columns Next payment due and Invoice show "Not tracked yet". `closer-player-view.tsx` ends with a "Balance and follow-up" card whose Installment schedule row says "Not tracked yet".
+- **Access pattern to copy.** `src/server/closers.ts` gate: same-origin for writes (not cross-site for GET), session (401), active admin or closer who changed the default password (403), per-account rate limit (429, scope `closers`). A closer reads only rows with `submitted_by_user_id` equal to their id; another closer's id answers 404. Errors are generic JSON `{ error }`; logs carry an event name only. Admins only may review (`canView`); only the Player Approver may decide approvals (`canDecide`).
+- **Time zone.** `BUSINESS_TIME_ZONE` (production value `Asia/Manila`, no daylight saving) is read with `envValue` (`src/app/(app)/page.tsx`).
+- **Existing audit style.** `onboarding_decisions` (migration `0008`) is one row per decision, never updated or deleted, enforced in code. `payments` follows that.
+
+## Design
+
+### Accounts (chart of accounts, per submission, one currency)
+
+| Account | Meaning | Normal side |
+|---|---|---|
+| `sales` | Program price agreed with the player | credit |
+| `receivable` | Price agreed and not yet reported as paid | debit |
+| `unverified_receipts` | Reported by a closer, not yet confirmed by an admin (suspense) | debit |
+| `bank` | Confirmed (verified) money received | debit |
+
+```mermaid
+flowchart LR
+  S[sales] -- "price agreed" --> R[receivable]
+  R -- "payment reported by closer" --> U[unverified_receipts]
+  U -- "verified by admin" --> B[bank]
+```
+
+Each arrow is one entry: credit the account on the left, debit the account on the right. A reversal posts the same entry with debit and credit swapped.
+
+### Entries
+
+| Entry type | Debit | Credit | Who | Effect |
+|---|---|---|---|---|
+| `price` | `receivable` | `sales` | system, at submission | Agreed total price |
+| `payment_reported` | `unverified_receipts` | `receivable` | closer (own rows) or admin | Provisional payment; does not change verified totals |
+| `payment_verified` | `bank` | `unverified_receipts` | admin | Confirms one reported payment (`related_entry_id`) |
+| `reversal` | credit side of the reversed entry | debit side of the reversed entry | closer (own unverified) or admin (any) | Undoes exactly one entry (`related_entry_id`); history stays |
+
+**Derived figures** (sums of `amount_minor` per account, debits minus credits, for one submission):
+- Total Program Price = credits on `sales` (net of reversals).
+- Total Verified Payments = balance of `bank`.
+- Provisional (reported, not verified) = balance of `unverified_receipts`.
+- **Remaining Balance = Total Program Price - Total Verified Payments** = `receivable` + `unverified_receipts`. Never shown below 0.
+
+### Table `payments` (one row per line, two rows per entry)
+
+| Column | Notes |
+|---|---|
+| `id` TEXT PK | uuid |
+| `entry_id` TEXT NOT NULL | shared by the two lines of one entry |
+| `side` TEXT NOT NULL | CHECK `debit` or `credit` |
+| `account` TEXT NOT NULL | CHECK one of the four accounts |
+| `amount_minor` INTEGER NOT NULL | CHECK `> 0`; minor units (cents), no floats |
+| `currency` TEXT NOT NULL | CHECK `GLOB '[A-Z][A-Z][A-Z]'`; one currency per submission |
+| `submission_id` TEXT NOT NULL | REFERENCES `onboarding_submissions(id)` |
+| `ghl_contact_id` TEXT | copied when the submission has one; informational, not used for access |
+| `entry_type` TEXT NOT NULL | CHECK `price`, `payment_reported`, `payment_verified`, `reversal` |
+| `related_entry_id` TEXT | the reported entry (verified) or the reversed entry (reversal); CHECK required for those two types, null for the others |
+| `paid_on` TEXT | `YYYY-MM-DD`, the date the player paid; reported and verified entries |
+| `method` TEXT, `note` TEXT | payment channel value; note up to 1000 characters (reversal needs a reason) |
+| `actor_user_id` TEXT NOT NULL | who posted it (`system:backfill` for the one-off script) |
+| `entry_key` TEXT | idempotency key, for example `open-price:<submissionId>` |
+| `created_at` TEXT NOT NULL | ISO UTC |
+
+Entry-level fields (`entry_type`, `related_entry_id`, `paid_on`, `method`, `note`, `actor_user_id`, `created_at`) are repeated on both lines, written together and compared in a test; that is the price of one table.
+
+**Constraints and indexes** (`migrations/0013_payments.sql`, no triggers, because `tests/portal-db.ts` splits migrations on `;`):
+- CHECK on allowed `(entry_type, side, account)` combinations for the three non-reversal types, so a verified line can never post to `sales`.
+- UNIQUE `(entry_id, side)`: an entry has at most one debit and one credit line.
+- Partial UNIQUE `(related_entry_id, side) WHERE entry_type = 'payment_verified'` and the same for `'reversal'`: a payment is verified once and an entry reversed once (a double click or a race fails with a constraint error, answered 409). A reversed verification is not re-verified; post a new payment.
+- UNIQUE `(entry_key, side) WHERE entry_key IS NOT NULL` for idempotent opening entries.
+- Indexes `(submission_id, created_at)`, `(entry_id)`, `(related_entry_id)`.
+- **Balance across lines.** SQLite cannot check that debits equal credits across rows. One function `postEntry()` is the only writer: it takes one amount and inserts both lines in a single `database.batch` (atomic), so they cannot differ. A reversal copies the amount from the stored entry. Overpayment is refused by a conditional insert (reported total after the new payment must not exceed the price). A ledger check query must return no rows, run in every test and by hand after backfill: `SELECT entry_id FROM payments GROUP BY entry_id HAVING COUNT(*) <> 2 OR COUNT(DISTINCT side) <> 2 OR SUM(CASE side WHEN 'debit' THEN amount_minor ELSE -amount_minor END) <> 0`.
+- **Never updated or deleted.** No `UPDATE` or `DELETE` on `payments` exists in `src/`; a test scans the sources for it. The one exception is the e2e cleanup script (see Tests).
+
+### Installments: a small companion table, not entry types
+
+An installment is an expectation (amount and due date), not a money movement, and a custom schedule needs an approval flag. As ledger lines it would need dummy memo accounts and zero-value approval rows, which breaks "every row is a balanced movement". So `payments` stays a pure money ledger and a small `payment_installments` table holds the schedule (same migration):
+
+`id`, `submission_id`, `revision` (a new revision per change), `seq`, `due_date` (`YYYY-MM-DD`), `amount_minor` (> 0), `requires_approval` (0 for Split, 1 for Custom), `created_by_user_id`, `created_at`, `approved_by_user_id`, `approved_at`. UNIQUE `(submission_id, revision, seq)`. Rows are never edited; the only write after insert is stamping the approval once (`WHERE approved_at IS NULL`). The effective schedule is the highest revision that is auto-approved or approved; a newer pending revision shows as "Awaiting approval" and changes nothing until approved. Installments hold the payments **after** the up-front one, so `upfront = price - sum(effective installments)`. Status is not stored on a row; it is derived. If the owner insists on one table, installments become `payments` entries with two memo accounts and a separate zero-value approval row type; not recommended.
+
+### Rules per plan (plan taken from `answers_json.paymentPlan`)
+
+| | Full | Split | Custom |
+|---|---|---|---|
+| Closer enters | the amount received (expected: the full price) | the initial payment received (amount, date) | the initial payment, then the installments (amounts and due dates) on Player Detail |
+| System does | posts `price`, then `payment_reported` | posts `price`, `payment_reported`, then installment 2 = price - initial, due = first payment date + 28 calendar days | posts `price`, `payment_reported`; computes the unscheduled amount (price - up-front - installments) |
+| Admin | verifies each reported payment | verifies each reported payment | verifies payments **and approves the schedule** |
+| Schedule | none | automatic, no approval | needs approval before it counts |
+
+**Transitions.** A reported payment is `Unverified` (provisional) -> `Verified` (admin) or `Removed` (reversal by its closer or an admin). A verified payment can only be undone by an admin reversal. A custom schedule is `Proposed` -> `Approved` (admin) or replaced by a newer proposal. A closer cannot verify or approve; nobody edits a line.
+
+**The 28-day rule.** First payment date = `paid_on` of the first reported payment of a Split submission, a calendar date as entered. Second payment due date = that date plus 28 days using plain calendar-date arithmetic (UTC date math on `YYYY-MM-DD`, no time of day), for example 2026-01-31 gives 2026-02-28 and 2028-02-05 gives 2028-03-04. "Today" for overdue checks is today's date in `BUSINESS_TIME_ZONE`; a payment due on the 28th day is not overdue until the next day. If the first payment is reversed before verification, the Split installment is recalculated from the new first payment as a new revision.
+
+**Payment Status** (first match wins; V = verified, P = price, uncovered installment = one where `V < upfront + sum(installments due on or before it)`):
+1. **Fully Paid**: P is known and V >= P.
+2. **Overdue**: an effective installment is uncovered and its due date is before today.
+3. **Partially Paid**: 0 < V < P.
+4. **Unverified**: V = 0 (nothing reported, or only reported-not-verified payments).
+
+Full has no due date, so it is never Overdue (Decision 5). A custom schedule that is not yet approved never makes a row Overdue. Next Payment Due = the earliest uncovered effective installment.
+
+**Provisional amount.** On submission, the form's `amountPaid` is posted as `payment_reported` (unverified). Everywhere it is shown, next to a "Provisional" badge: "USD 500 (provisional)". Remaining Balance uses verified only, so right after submission it equals the full price; a muted line adds "USD 700 once reported payments are verified" (price minus reported).
+
+## API and UI
+
+Follows the `closers` gate exactly (same-origin on POST, session 401, active admin or closer 403, rate limit 429, `denied()`/`log()` style, generic errors). New `src/server/payments.ts` plus `payments-runtime.ts` (as `closers-runtime.ts`), pure rules in `src/lib/payments.ts` (minor units, `addDays`, `postingsFor`, `summarize`, `paymentStatus`, `validateSchedule`). Routes under `src/app/api/closers/players/[id]/`:
+
+| Route | Who | Does |
+|---|---|---|
+| `GET payments` | closer (own rows), admin (all) | summary, history, schedule and what the viewer may do; another closer's id is 404 |
+| `POST payments` `{ amount, paidOn, method, note }` | closer (own), admin | posts `payment_reported`; refused for rejected or replaced submissions, wrong currency, overpayment, future date |
+| `POST payments/[entryId]/verify` | admin only | posts `payment_verified` |
+| `POST payments/[entryId]/reverse` `{ reason }` | closer: own unverified only; admin: any | posts a reversal (a verified payment gets its verification and its report reversed together) |
+| `POST schedule` `{ installments[] }` | closer (own), admin | new Custom revision, 1 to 12 rows, each amount > 0, date real, sum <= price |
+| `POST schedule/approve` `{ revision }` | admin only | stamps that revision |
+
+Admin-only routes use `canView` (active admin, default password changed) as the check. Opening entries are posted in the same batch that stores a new submission (`POST /api/onboarding`); the request body and the GHL calls do not change.
+
+**Player Detail (`src/components/closer-player-view.tsx`).** The "Balance and follow-up" card becomes a **Payments** card (design-system `Card`, `StatusBadge`, `RecordDataTable`, `Modal`, `ConfirmModal`, `ReasonModal`, `FormField`, `Input`, `Select`, `Button`; Phosphor icons through `<Icon>`, for example `plus`, `check-circle`, `warning`, `receipt`, already in the map; add any other to `icons.tsx`):
+- **Summary:** Total price, Verified, Provisional, Remaining balance, Payment status badge (Unverified neutral, Partially Paid warning, Fully Paid success, Overdue danger), Next payment due.
+- **Payment history table:** Date paid, Entry (Payment, Verification, Reversal), Amount, Method, Note, Status badge (Provisional / Verified / Reversed), Entered by, Actions (admin: Verify, Reverse; closer: Remove on own provisional rows). Totals row: Reported, Verified, Remaining. A second small table lists the schedule (due date, amount, covered or not, Awaiting approval for a proposed Custom schedule) with Approve for admins.
+- **Add payment button** (`<Icon name="plus">`, label "Add payment"): shown when verified is not equal to the total price, the submission is pending or approved (not rejected, not replaced) and the viewer is its closer or an admin. If reported payments already cover the price it is disabled with the hint "Reported payments cover the price and wait for verification". The dialog asks Amount (max = price minus reported), Date paid (default today in the business zone), Method, Receipt or reference note. Saving posts an unverified entry and says so.
+- **Dashboard (follow-up step, not step 1):** the columns Amount paid (verified, with the provisional figure), Remaining balance, Next payment due and a Payment status column become real, and Outstanding Payments uses the ledger. Until then the dashboard keeps showing the reported figures, labelled as today.
+
+## Migration and backfill
+
+1. `0013_payments.sql` creates `payments` and `payment_installments` and their indexes. Additive; no existing table changes.
+2. **Backfill** is a one-off script (dry run by default, `--yes` to write, same shape as `e2e:cleanup`), run by hand against production only after the owner agrees. For each submission that is not replaced, has a valid currency and total price: post `price` (key `open-price:<id>`, time = `submitted_at`); if `amountPaid` > 0 and <= price, post `payment_reported` (key `open-paid:<id>`, `paid_on` = `paymentDate` or the submission date); for Split, also the 28-day installment. Rows with an amount above the price or no currency are listed and skipped. The keys make it safe to run twice. All backfilled payments stay **unverified**; an admin verifies them in the UI (Decision 6). Print the dry-run due dates for review first.
+3. Nothing is written to GHL, and no GHL field, tag or note changes.
+
+## Steps
+
+- [ ] 1. `src/lib/payments.ts` (pure rules: minor units, 28-day date math, postings per entry type, summary, status, schedule validation). ~1 day
+- [ ] 2. `migrations/0013_payments.sql` with the constraints and indexes above; extend `tests/portal-db.ts` expectations only if needed. ~0.5 day
+- [ ] 3. `src/server/payments.ts`, `payments-runtime.ts` and the six routes, reusing the closers gate (export it from `closers.ts` rather than copy it). ~2 days
+- [ ] 4. Post opening entries in the `POST /api/onboarding` batch; handle a correction (`resubmitted_from`): reverse the replaced submission's unverified lines and repost on the new one, refuse while the old one has verified lines. ~1 day
+- [ ] 5. Backfill script with dry run, then the owner's go-ahead before any `--yes`. ~0.5 day
+- [ ] 6. Payments card, history table, Add payment dialog, verify/reverse/approve dialogs on `/closers/<id>`; use design-system pieces as they are, and add a Storybook story only for a new design-system piece. ~2 days
+- [ ] 7. Tests (below) and Playwright check; update `e2e:cleanup` to delete `PWTest` ledger and installment rows first. ~1.5 days
+- [ ] 8. Follow-up: real dashboard columns (Amount paid, Remaining balance, Next payment due, Payment status) and the ledger-based Outstanding tab. ~1 day
+- [ ] 9. Update `PLAN_STATUS.md`, `0031`'s "not tracked yet" notes, and the README payments section.
+
+## Tests
+
+`tests/payments.test.ts` with the fake D1 (`openPortalDb`) and `tsx --test`:
+- Every posted entry has two lines, one per side, equal amounts; the ledger check query returns no rows after each scenario; all four entry types post the right accounts; an invalid account pair is refused by the CHECK.
+- A reversal swaps the sides of one entry, cannot be applied twice, and removes the amount from the derived totals.
+- Remaining Balance counts verified payments only (reported does not reduce it); overpayment, wrong currency and a future date are refused.
+- Payment Status for each of the four values, including Overdue (past due and uncovered), a payment due today (not overdue), a pending Custom schedule (not overdue) and Full (never overdue).
+- 28-day rule: across a month boundary (2026-01-31 gives 2026-02-28), a leap year (2028-02-05 gives 2028-03-04) and the year end; "today" taken in `Asia/Manila` near midnight UTC. No daylight-saving case exists in that zone; the date arithmetic does not use time of day, so a DST zone gives the same dates.
+- Closer isolation: a closer reads and posts only on own submissions (another's id is 404); staff 403; signed out 401; cross-site 403; rate limit 429.
+- Admin-only: a closer cannot verify, approve a schedule or reverse a verified payment; admin can; a verified payment cannot be verified twice.
+- A Custom schedule has no effect until approved; a new revision does not replace the approved one until approved; the sum cannot exceed the price.
+- Opening entries are created with a new submission and by the backfill, twice in a row without duplicates, and nothing calls GHL (the fake GHL is never invoked).
+- A source scan finds no `UPDATE payments` or `DELETE FROM payments` in `src/`.
+
+**Playwright production check (plan 0035 style, run by hand).** Sign in as the closer (and the admin), open the player page of a `PWTest` submission and assert: the Payments card and the history table with its columns and a Provisional row for the form's `amountPaid`, the Add payment button visible while verified is not equal to the price, the dialog opening and closing, and one reported payment added as the closer (it stays unverified). The test never clicks Verify, Approve or Reverse. Because the ledger is append-only, `pnpm e2e:cleanup` is extended (after the owner says so) to delete the `PWTest` rows from `payments` and `payment_installments` before the submissions; this is the only place a `payments` row is deleted.
+
+## Done when
+
+- A new submission has a price entry and, if an amount was given, a provisional reported entry; Player Detail shows the history table, the status badge and the totals; the Add payment button appears only when verified is not equal to the price and the viewer may add.
+- An admin can verify a payment; Remaining Balance and Payment Status then change from the ledger alone; a closer cannot verify, approve or edit anything.
+- Split creates the second installment 28 days after the first payment date; Custom needs admin approval; Overdue follows the definition above.
+- The ledger check query returns nothing, the tests pass, typecheck and lint are clean, nothing was sent to GHL, and the backfill (if run) is idempotent.
+
+## Risks
+
+- **Append-only mistakes.** A wrong entry can only be reversed, never fixed; the dialogs confirm the amount before posting, and reversal needs a reason.
+- **Balance is enforced in code, not by SQLite.** Only `postEntry()` writes; the CHECKs, UNIQUE indexes, the check query and the source-scan test are the safety net.
+- **Dashboard meaning changes.** "Amount paid" and "Remaining balance" will drop to verified figures; every existing row starts unverified, so balances jump up until admins verify. Hence the dashboard is a separate step and the backfill is run with a heads-up to the owner.
+- **Corrections.** A submission corrected by a closer is a new submission; moving its ledger is the most intricate case (step 4).
+- **Currency.** The form allows 18 currencies, one per submission; there is no conversion. A mixed-currency total is not possible.
+- **Reminders.** The schedule is recorded for reminders, but sending reminders is not built here.
+
+## Decisions to confirm
+
+1. **Who verifies and approves.** Recommended: any active admin who has changed the default password (`canView`), the actor is stored on the ledger. Alternative: only the Player Approver (`canDecide`), which is stricter but sends two roles' work to the same person. Also decide if an admin may verify a payment they entered themselves; recommended yes (small team), the actor is visible.
+2. **Partial payments and overpayment.** Recommended: partial payments allowed (they give Partially Paid); a reported total above the price is refused rather than stored as credit.
+3. **Can a closer reverse their own entry?** Recommended: yes, while it is unverified, with a reason; after verification only an admin can reverse.
+4. **Currency and rounding.** Recommended: one currency per submission, fixed by the price entry; integer minor units with 2 decimals for all 18 currencies (as the form accepts); no division anywhere (the Split balance is a subtraction), so there is no rounding. JPY is then stored as 100 x yen; a currency exponent table can come later.
+5. **Full plan and Overdue.** Recommended: Full never becomes Overdue because no due date exists. Alternative: add a due date (for example the registration date plus N days) to the form.
+6. **Backfilled amounts.** Recommended: leave every reported amount unverified and let admins verify against the receipt. Alternative: bulk-verify approved players' amounts, which treats unchecked figures as confirmed.

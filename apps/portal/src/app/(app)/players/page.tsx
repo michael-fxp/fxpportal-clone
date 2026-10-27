@@ -1,21 +1,11 @@
-import { redirect } from "next/navigation";
-import { PlayersPage } from "@/components/players-page";
-import { session } from "@/server/auth";
+import { permanentRedirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Player Portal Management, for admins only (it is no longer a hub). Onboarding lives in the Closers page (plan 0033), so the old `?section=onboarding`
- * link goes there.
+ * The page moved to /approved-players (plan 0038). The old address stays as a permanent redirect so bookmarks keep working; the older
+ * `?section=onboarding` link (plan 0033) goes to the Onboarding tab of Closers. Access is checked on the page it leads to.
  */
 export default async function Players({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
-  const current = await session();
-  if (current?.user.role !== "admin") redirect("/forbidden");
-  if ((await searchParams).section === "onboarding") redirect("/closers/onboarding");
-  return (
-    <div className="admin-grid">
-      <div className="page-title"><p className="muted">Manage player profiles, statuses, and partner visibility.</p><h1>Player Management</h1></div>
-      <PlayersPage />
-    </div>
-  );
+  permanentRedirect((await searchParams).section === "onboarding" ? "/closers/onboarding" : "/approved-players");
 }

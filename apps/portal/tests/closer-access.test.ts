@@ -4,9 +4,9 @@ import { STAFF_HUB_KEYS } from "../src/lib/hubs";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword } from "../src/server/password";
 import { DEFAULT_PASSWORD } from "../src/server/default-password";
-import { GET as listPlayers } from "../src/app/api/players/route";
-import { GET as playerFacets } from "../src/app/api/players/facets/route";
-import { POST as runWorkflow } from "../src/app/api/players/[id]/workflow/route";
+import { GET as listPlayers } from "../src/app/api/approved-players/route";
+import { GET as playerFacets } from "../src/app/api/approved-players/facets/route";
+import { POST as runWorkflow } from "../src/app/api/approved-players/[id]/workflow/route";
 import { GET as listUsers, POST as inviteUser } from "../src/app/api/users/route";
 import { GET as readUser, PATCH as patchUser } from "../src/app/api/users/[id]/route";
 import { PUT as setApprover } from "../src/app/api/users/[id]/player-approver/route";
@@ -56,9 +56,9 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 /** Every admin-only route, called with the given cookie. Each call makes no outbound request when refused. */
 function adminRoutes(cookie: string): Record<string, () => Promise<Response>> {
   return {
-    "players list": () => listPlayers(request("/api/players", { cookie })),
-    "player suggestions": () => playerFacets(request("/api/players/facets", { cookie })),
-    "player workflow": () => runWorkflow(request("/api/players/c1/workflow", { method: "POST", cookie, body: { action: "complete" } }), params("c1")),
+    "players list": () => listPlayers(request("/api/approved-players", { cookie })),
+    "player suggestions": () => playerFacets(request("/api/approved-players/facets", { cookie })),
+    "player workflow": () => runWorkflow(request("/api/approved-players/c1/workflow", { method: "POST", cookie, body: { action: "complete" } }), params("c1")),
     "users list": () => listUsers(request("/api/users", { cookie })),
     "invite a user": () => inviteUser(request("/api/users", { method: "POST", cookie, body: { email: "new@example.test", name: "New", role: "closer" } })),
     "read a user": () => readUser(request("/api/users/staff-a", { cookie }), params("staff-a")),
@@ -142,7 +142,7 @@ test("an admin invites a closer; the closer signs in on the default password, se
       const changed = await auth.handler(new Request(`${LOCAL}/api/auth/change-password`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL, cookie: invitedCookie }, body: JSON.stringify({ newPassword: "Cy-closer-pass-1" }) }));
       assert.equal(changed.status, 200, "the first change needs no current password");
       const closerCookie = (await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: "Cy-closer-pass-1" }) }))).headers.get("set-cookie")!.split(";")[0];
-      assert.equal((await listPlayers(request("/api/players", { cookie: closerCookie }))).status, 403, "still no Players");
+      assert.equal((await listPlayers(request("/api/approved-players", { cookie: closerCookie }))).status, 403, "still no Players");
 
       const toStaff = await patchUser(request(`/api/users/${id}`, { method: "PATCH", cookie: admin, body: { role: "staff" } }), params(id));
       assert.equal(toStaff.status, 200, "an admin changes the role");

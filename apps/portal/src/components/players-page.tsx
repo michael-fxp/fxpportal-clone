@@ -103,9 +103,9 @@ export function PlayersPage() {
         const params = new URLSearchParams({ tab, page: String(page), pageSize: String(pageSize) });
         if (q) params.set("q", q);
         filtersToParams(advanced, params);
-        let response = await fetch(`/api/players?${params}`, { signal: controller.signal });
+        let response = await fetch(`/api/approved-players?${params}`, { signal: controller.signal });
         // A server error (a cold start that ran out of CPU time, a GHL hiccup) is retried once before the error shows.
-        if (response.status >= 500) { await new Promise(resolve => setTimeout(resolve, 700)); response = await fetch(`/api/players?${params}`, { signal: controller.signal }); }
+        if (response.status >= 500) { await new Promise(resolve => setTimeout(resolve, 700)); response = await fetch(`/api/approved-players?${params}`, { signal: controller.signal }); }
         if (!response.ok) throw new Error(await failureMessage(response, "Players could not be loaded."));
         const result = await response.json() as { rows: Player[]; total: number };
         if (!controller.signal.aborted) setData(result);
@@ -121,7 +121,7 @@ export function PlayersPage() {
     if (!pending || busy) return;
     setBusy(true); setActionError("");
     try {
-      const response = await fetch(`/api/players/${encodeURIComponent(pending.player.id)}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: pending.action, reason }) });
+      const response = await fetch(`/api/approved-players/${encodeURIComponent(pending.player.id)}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: pending.action, reason }) });
       if (!response.ok) throw new Error(await failureMessage(response, "The player could not be updated. Try again."));
       // The player now belongs to another tab: drop the row here, then reload for fresh totals.
       const { player, action } = pending;

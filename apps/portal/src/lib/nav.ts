@@ -9,15 +9,15 @@ const soon = { disabled: true, hint: "Soon" } as const;
 
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
- * Players, Player Approvals and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
+ * Approved Players (the page at /approved-players), Player Approvals and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
  * Closers (the Closer Dashboard and its Onboarding tab) is for admins and closers; Settings is for everyone. Closers see only what lists the closer role.
  */
 const GROUPS: GroupSpec[] = [
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
-    { label: "Players", icon: "players", href: "/players", adminOnly: true },
     { label: "Closers", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
     { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", adminOnly: true, count: "pendingApprovals" },
+    { label: "Approved Players", icon: "players", href: "/approved-players", adminOnly: true },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", adminOnly: true, ...soon },
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
@@ -59,7 +59,7 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
   if (path === "/settings") return [home, { label: "Settings" }];
-  if (path === "/players") return [home, { label: "Players" }];
+  if (path === "/approved-players") return [home, { label: "Approved Players" }];
   if (path === "/closers") return [home, { label: "Closers" }];
   if (path === "/closers/onboarding") return [home, { label: "Closers", href: "/closers" }, { label: "Onboarding" }];
   if (path.startsWith("/closers/")) return [home, { label: "Closers", href: "/closers" }, { label: "Player" }];

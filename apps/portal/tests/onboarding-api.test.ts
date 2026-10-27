@@ -247,7 +247,7 @@ test("only a signed-in admin who has changed the default password may submit: ev
     assert.deepEqual(await attempt(async () => null), { status: 401, read: false }, "signed out");
     assert.deepEqual(await attempt(async () => ({ ...ADMIN, status: "invited" })), { status: 401, read: false }, "an invited account is not active");
     assert.deepEqual(await attempt(async () => ({ ...ADMIN, status: "disabled" })), { status: 401, read: false }, "a disabled account");
-    assert.deepEqual(await attempt(async () => ({ ...ADMIN, role: "staff" })), { status: 403, read: false }, "staff, even with the Player Management hub");
+    assert.deepEqual(await attempt(async () => ({ ...ADMIN, role: "staff" })), { status: 403, read: false }, "staff, even with a hub");
     assert.deepEqual(await attempt(async () => ({ ...ADMIN, mustChangePassword: true })), { status: 403, read: false }, "an admin who has not changed the default password");
     assert.equal((await quiet(() => attempt(async () => { throw new Error("db down"); }))).status, 500, "a session lookup failure refuses the request");
     assert.equal(await count(database), 0);

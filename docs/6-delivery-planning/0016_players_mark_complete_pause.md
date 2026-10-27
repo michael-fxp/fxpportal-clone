@@ -2,6 +2,9 @@
 
 Status: implemented, with the recommended decisions below. Verified with mocked GHL tests, typecheck, lint and build; **not yet exercised against a live GHL contact** (step 4 in a signed-in browser is still to do, with the risks below in mind). Players table phase 2 (see 0009).
 
+
+Update (plan 0038, 27 Oct 2026): the page is now **Approved Players** at `/approved-players` (the old `/players` redirects) and its API is `/api/approved-players`; the paths below are historical.
+
 As built: `POST /api/players/[id]/workflow` (`src/app/api/players/[id]/workflow/route.ts`), logic in `src/server/player-workflow.ts` and `planWorkflow` in `src/lib/players.ts`, GHL writes in `src/server/ghl.ts`, migration `0006_player_pause.sql`, `ConfirmModal` and `ReasonModal` in the design system. Beyond the table below: pausing a completed player is refused (409, renew first); completing a paused player also clears Program Status and closes the pause record; unpause also accepts a player with Program Status Pause but no tag. Each action is repeatable, so retrying after a half-applied call finishes it.
 
 ## Goal
