@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Button, ConfirmModal, Item, ItemGroup, StatusBadge } from "@fxp/design-system";
+import { useState } from "react";
+import { Button, Checkbox, ConfirmModal, Item, ItemGroup, StatusBadge } from "@fxp/design-system";
 
 const meta = {
   title: "Feedback/Item",
@@ -42,16 +43,25 @@ export const WithActions: Story = {
   ),
 };
 
-export const InDialog: Story = {
-  name: "In a confirmation dialog",
-  render: () => (
-    <ConfirmModal open title="Approve player" icon="check-circle" tone="success" confirmLabel="Approve" description="Approve Ada Lovelace?" onConfirm={() => {}} onClose={() => {}}>
+/** The Player Approvals approve dialog (plan 0039): what is reviewed, the payment figures, and a required tick that keeps Approve off until it is given. */
+function ApproveDialog() {
+  const [ticked, setTicked] = useState(false);
+  return (
+    <ConfirmModal open title="Approve player" icon="check-circle" tone="success" confirmLabel="Approve" description="Approve Ada Lovelace?" confirmDisabled={!ticked} onConfirm={() => {}} onClose={() => {}}>
       <ItemGroup aria-label="What approval does">
+        <Item size="sm" variant="outline" icon="check-circle" title="Confirms the sale and payment information were reviewed" description="You have checked the player, the program, the agreement and the payments." />
+        <Item size="sm" variant="outline" icon="receipt" title="Reported USD 600, verified USD 0" description="Verified payments come from the Payments section of this page." />
+        <Item size="sm" variant="outline" tone="warning" icon="warning" title="No reported payment is verified yet" description="Verify it first, or tick the box below to approve without." />
         <Item size="sm" variant="outline" icon="user-check" title="Updates GHL" description="Their existing contact (found by player or parent email) is updated, or a new one is created." />
         <Item size="sm" variant="outline" icon="tag" title="Tagged pro_pathway" description="The tag is added to the contact." />
-        <Item size="sm" variant="outline" icon="paper-plane" title="Data sent to GHL" description="Only the name, the WhatsApp number and, for a guardian, the parent email." />
-        <Item size="sm" variant="muted" icon="info" title="Not confirmed" description="This does not confirm payment, program status, profile or opportunity access." />
+        <Item size="sm" variant="muted" icon="info" title="Nothing else changes" description="Program status, profile and opportunity access are not set by this approval." />
       </ItemGroup>
+      <Checkbox label="I verified the actual payment (not only the receipt)" checked={ticked} onChange={event => setTicked(event.target.checked)} />
     </ConfirmModal>
-  ),
+  );
+}
+
+export const InDialog: Story = {
+  name: "In a confirmation dialog",
+  render: () => <ApproveDialog />,
 };

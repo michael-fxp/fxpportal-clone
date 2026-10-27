@@ -47,16 +47,19 @@ export function Modal({ open, onClose, title, description, icon, tone = "brand",
 /** Equal-width action buttons at the bottom of a modal. `modal__footer--split` keeps buttons their own width, with a `modal__spacer` pushing the rest right. */
 export function ModalFooter({ children, className }: { children: ReactNode; className?: string }) { return <div className={cx("modal__footer", className)}>{children}</div>; }
 
-/** Yes/no confirmation on `Modal`. While `busy` the buttons are disabled and Esc, backdrop and close do nothing; a failure shows inline in `error`. */
-export function ConfirmModal({ open, title, description, icon, tone = "brand", confirmLabel, busy = false, error, children, onConfirm, onClose }: {
+/**
+ * Yes/no confirmation on `Modal`. While `busy` the buttons are disabled and Esc, backdrop and close do nothing; a failure shows inline in `error`.
+ * `confirmDisabled` keeps the confirm button off until something in the children is done (for example a required tick); Cancel still works.
+ */
+export function ConfirmModal({ open, title, description, icon, tone = "brand", confirmLabel, busy = false, confirmDisabled = false, error, children, onConfirm, onClose }: {
   open: boolean; title: string; description?: ReactNode; icon?: IconName; tone?: ModalTone; confirmLabel: string;
-  busy?: boolean; error?: string; onConfirm: () => void; onClose: () => void;
+  busy?: boolean; confirmDisabled?: boolean; error?: string; onConfirm: () => void; onClose: () => void;
   /** Structured content under the description (for example an `ItemGroup`), above the error. */
   children?: ReactNode;
 }) {
   return (
     <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} icon={icon} tone={tone}
-      footer={<><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant={tone === "danger" ? "danger" : "primary"} loading={busy} onClick={onConfirm}>{confirmLabel}</Button></>}>
+      footer={<><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant={tone === "danger" ? "danger" : "primary"} loading={busy} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button></>}>
       {children ? <div className="fxp-stack">{children}{error && <Alert tone="error">{error}</Alert>}</div> : error && <Alert tone="error">{error}</Alert>}
     </Modal>
   );

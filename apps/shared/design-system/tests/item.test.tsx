@@ -51,3 +51,12 @@ test("ConfirmModal without children still shows the error as before", () => {
   assert.ok(html.includes("Failed."));
   assert.ok(!html.includes("fxp-stack"));
 });
+
+test("ConfirmModal keeps the confirm button off while confirmDisabled is set, and Cancel stays available", () => {
+  const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
+  const off = renderToStaticMarkup(createElement(ConfirmModal, { open: false, title: "Approve player", confirmLabel: "Approve", confirmDisabled: true, onConfirm: () => {}, onClose: () => {} }));
+  assert.match(button(off, "Approve"), /disabled=""/, "the confirm button is disabled");
+  assert.doesNotMatch(button(off, "Cancel"), /disabled/, "Cancel still works");
+  const on = renderToStaticMarkup(createElement(ConfirmModal, { open: false, title: "Approve player", confirmLabel: "Approve", onConfirm: () => {}, onClose: () => {} }));
+  assert.doesNotMatch(button(on, "Approve"), /disabled/, "enabled by default");
+});

@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Badge, Card, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
+import { Badge, Button, Card, FileViewerModal, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { APPROVAL_VIEWS, approvalStatusLabel } from "@/lib/player-approvals";
+import { formatMoney } from "@/lib/closers";
+import { formatBytes, paymentPlanLabel } from "@/lib/onboarding";
+import { APPROVAL_VIEWS, approvalStatusLabel, receiptTypeLabel } from "@/lib/player-approvals";
 import type { ApprovalRow, ApprovalStatus, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
 import { PlayerApproverStatus } from "./player-approver-status";
@@ -17,11 +19,19 @@ const EMPTY: Listing = { rows: [], total: 0, counts: { pending_review: 0, approv
 /** Date and time of a submission in the viewer's locale. */
 export const submittedText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-const columns: DataTableColumn<ApprovalRow>[] = [
-  { key: "name", header: "Player name", render: row => <strong>{row.playerName}</strong> },
-  { key: "email", header: "Email", render: row => <span className="approval-email">{row.playerEmail}</span> },
-  { key: "program", header: "Program", render: row => row.program || <span className="muted">—</span> },
-  { key: "submitted", header: "Submitted", render: row => submittedText(row.submittedAt) },
+const dash = <span className="muted">—</span>;
+
+/** The queue's columns (plan 0039). Money is shown as the rest of the portal shows it (`formatMoney`); the proof of payment opens the receipt viewer, for admins only (the row carries no receipt for anyone else). */
+export const approvalColumns = (onProof: (row: ApprovalRow) => void): DataTableColumn<ApprovalRow>[] => [
+  { key: "name", header: "Player name", render: row => <><strong>{row.playerName}</strong><br /><span className="muted approval-email">{row.playerEmail}</span></> },
+  { key: "program", header: "Program", render: row => row.program || dash },
+  { key: "price", header: "Program price", render: row => formatMoney(row.totalPrice, row.currency) ?? dash },
+  { key: "reported", header: "Amount reported", render: row => formatMoney(row.amountReported, row.currency) ?? dash },
+  { key: "agreement", header: "Payment agreement", render: row => paymentPlanLabel(row.paymentPlan) || dash },
+  { key: "proof", header: "Proof of payment", render: row => (row.receipt
+    ? <Button type="button" variant="outline" size="small" onClick={() => onProof(row)} aria-label={`View proof of payment for ${row.playerName || row.playerEmail}`}>View</Button>
+    : <span className="muted">None</span>) },
+  { key: "submitted", header: "Submission date", render: row => submittedText(row.submittedAt) },
   { key: "status", header: "Status", render: row => <span className="approval-status"><StatusBadge tone={TONE[row.status]}>{approvalStatusLabel(row.status)}</StatusBadge>{row.repeatCount > 0 && <Badge muted>Repeat</Badge>}</span> },
   { key: "view", header: "Action", render: row => <Link className="btn btn-outline btn-sm" href={`/player-approvals/${row.id}`} aria-label={`View ${row.playerName}`}>View</Link> },
 ];
@@ -32,6 +42,7 @@ export function PlayerApprovalsPage() {
   const [view, setView] = useState<ApprovalStatus>("pending_review"), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const [search, setSearch] = useState(""), [q, setQ] = useState("");
   const [data, setData] = useState<Listing>(EMPTY), [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
+  const [proof, setProof] = useState<ApprovalRow | null>(null);
 
   // Typing waits briefly so each keystroke is not a request.
   useEffect(() => { const timer = setTimeout(() => { setQ(search); setPage(1); }, 300); return () => clearTimeout(timer); }, [search]);
@@ -60,12 +71,14 @@ export function PlayerApprovalsPage() {
       {!loading && !error && <PlayerApproverStatus approvers={data.approvers} />}
       <Card className="users-table-card">
         <RecordDataTable label="Player approvals" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as ApprovalStatus); setPage(1); }} label="Approval status" id="approvals-tabs" />}
-          columns={columns} rows={data.rows} rowKey={row => row.id}
+          columns={approvalColumns(setProof)} rows={data.rows} rowKey={row => row.id}
           search={search} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["submission", "submissions"]}
           loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={q ? "No submissions match this search." : `No ${APPROVAL_VIEWS.find(item => item.value === view)?.label.toLowerCase()} submissions.`} />
       </Card>
+      {proof?.receipt && <FileViewerModal key={proof.id} src={`/api/player-approvals/${encodeURIComponent(proof.id)}/receipt`} type={proof.receipt.type} label={`Payment receipt for ${proof.playerName}`} title="Payment receipt"
+        description={`${receiptTypeLabel(proof.receipt.type)} receipt, ${formatBytes(proof.receipt.size)}`} onClose={() => setProof(null)} />}
     </div>
   );
 }

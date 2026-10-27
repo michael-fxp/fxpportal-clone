@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Button, ConfirmModal, ConfirmationDialog, Dialog, Drawer, Modal, ModalFooter, ReasonModal } from "@fxp/design-system";
+import { Button, ConfirmModal, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, ReasonModal } from "@fxp/design-system";
 
 const meta = {
   title: "Overlays",
@@ -111,4 +111,21 @@ function SurfacesDemo() {
 export const SurfacesStory: Story = {
   name: "Dialog, drawer and confirmation",
   render: () => <SurfacesDemo />,
+};
+
+const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+function FileViewerDemo() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>View receipt</Button>
+      {open && <FileViewerModal src={PIXEL} type="image/png" label="Payment receipt for Ada Lovelace" title="Payment receipt" description="PNG receipt, 1 KB" onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+export const FileViewer: Story = {
+  name: "FileViewerModal",
+  render: () => <FileViewerDemo />,
 };

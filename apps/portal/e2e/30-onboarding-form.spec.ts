@@ -7,7 +7,7 @@ test.use({ storageState: statePath("actor") });
 test.describe("registration form (nothing is submitted here)", () => {
   test("empty submit shows an error on every required field and moves focus into the form", async ({ page }) => {
     await openOnboarding(page);
-    await form(page).getByRole("button", { name: "Submit" }).click();
+    await form(page).getByRole("button", { name: "Submit for Admin Approval" }).click();
     await expect(page).toHaveURL(/\/closers\/onboarding$/);
     const errors = page.locator(".field-error:not([hidden])");
     await expect.poll(() => errors.count()).toBeGreaterThanOrEqual(7);
@@ -24,7 +24,7 @@ test.describe("registration form (nothing is submitted here)", () => {
     await choose(page, "respondentRole", "Guardian");
     await expect(field(page, "guardianEmail")).toBeVisible();
     await expect(field(page, "parentName")).toBeVisible();
-    await form(page).getByRole("button", { name: "Submit" }).click();
+    await form(page).getByRole("button", { name: "Submit for Admin Approval" }).click();
     await expect(page.locator(".field-error:not([hidden])").filter({ hasText: /parent/i }).first()).toBeVisible();
     await choose(page, "respondentRole", "Player");
     await expect(field(page, "guardianEmail")).toHaveCount(0);

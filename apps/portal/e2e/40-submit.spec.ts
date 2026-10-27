@@ -27,12 +27,12 @@ test("a registration is submitted with the required details and a receipt", asyn
   await field(page, "totalPrice").fill(testPlayer.totalPrice);
   await field(page, "amountPaid").fill(testPlayer.amountPaid);
   await page.getByRole("checkbox").check();
-  await form(page).getByRole("button", { name: "Submit" }).click();
+  await form(page).getByRole("button", { name: "Submit for Admin Approval" }).click();
   await expect(page.getByText("Sent for review")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(testPlayer.email)).toBeVisible();
 });
 
-test("the new row is Pending with the program, total, paid and remaining balance", async ({ page }) => {
+test("the new row is Pending Approval with the program, total, paid and remaining balance", async ({ page }) => {
   await page.goto("/closers");
   await page.getByPlaceholder("Search name, email or program").fill(testPlayer.lastName);
   const row = page.getByRole("row").filter({ hasText: fullName });
@@ -41,7 +41,7 @@ test("the new row is Pending with the program, total, paid and remaining balance
   await expect(row).toContainText("USD 1,200");
   await expect(row).toContainText("USD 500");
   await expect(row).toContainText("USD 700");
-  await expect(row).toContainText("Pending");
+  await expect(row).toContainText("Pending Approval");
   await expect(page.getByRole("tab", { name: /^Pending Approvals \(\d+\)$/ })).toBeVisible();
 });
 

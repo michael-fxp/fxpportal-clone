@@ -5,7 +5,7 @@ import { hashPassword } from "../src/server/password";
 import { GET as listPlayers } from "../src/app/api/closers/players/route";
 import { GET as readPlayer } from "../src/app/api/closers/players/[id]/route";
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
-import { formatMoney, isOutstanding, remainingBalance } from "../src/lib/closers";
+import { REGISTRATION_LABEL, formatMoney, isOutstanding, remainingBalance } from "../src/lib/closers";
 import type { CloserListing, CloserPlayerDetail } from "../src/lib/closers";
 import { applyMigrationFile, openPortalDb } from "./portal-db";
 import { receiptFile, validAnswers } from "./onboarding-fixtures";
@@ -46,6 +46,10 @@ async function seed(database: D1Database, rows: Seed[]) {
       .bind(row.id, at, at, at, `${row.id}@example.test`, JSON.stringify(answers), "[]", row.status, row.status === "approved" ? "c-1" : null, row.by, row.by ? `${row.by}@example.test` : null).run();
   }
 }
+
+test("a waiting submission reads Pending Approval on the dashboard and the player page; the other labels and the stored value are unchanged (plan 0039)", () => {
+  assert.deepEqual(REGISTRATION_LABEL, { pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" });
+});
 
 test("balance maths: price minus paid, never negative, blank when either is missing; outstanding means approved with a balance", () => {
   assert.equal(remainingBalance({ totalPrice: "1000", amountPaid: "400.50" }), 599.5);

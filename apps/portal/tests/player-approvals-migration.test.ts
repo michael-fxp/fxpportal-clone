@@ -78,3 +78,22 @@ test("migration 0009 adds the submitting admin; rows from the public form keep i
     assert.deepEqual(row, { id: "old", status: "pending_review", version: 1, submitted_by_user_id: null, submitted_by_email: null });
   } finally { await proxy.dispose(); }
 });
+
+test("migration 0014 adds the approver's payment tick to decisions (older rows keep it empty) and an index for the duplicate check, and changes nothing else", async () => {
+  const { proxy, database } = await openPortalDb("0013_payments.sql");
+  try {
+    await database.prepare("INSERT INTO onboarding_submissions(id,player_email,answers_json,files_json,status,ghl_contact_id) VALUES ('s1','P@Example.com','{}','[]','approved','c1')").run();
+    await database.prepare("INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at,ghl_contact_id) VALUES ('d-old','s1','approved','pending_review',NULL,'u1','2026-10-22T10:00:00Z','c1')").run();
+    const before = await database.prepare("SELECT * FROM onboarding_decisions").first<Record<string, unknown>>();
+    await applyMigrationFile(database, "0014_decision_payment_check.sql");
+    const after = await database.prepare("SELECT * FROM onboarding_decisions WHERE id='d-old'").first<Record<string, unknown>>();
+    assert.deepEqual(after, { ...before, payment_check: null }, "the old decision is unchanged and has no tick");
+    await database.prepare("INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at,ghl_contact_id,payment_check) VALUES ('d-new','s1','approved','pending_review',NULL,'u1','2026-10-23T10:00:00Z','c1',1)").run();
+    await assert.rejects(database.prepare("INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at,ghl_contact_id,payment_check) VALUES ('d-bad','s1','approved','pending_review',NULL,'u1','2026-10-23T10:00:00Z','c1',2)").run(), "the tick is 1 or empty");
+    await assert.rejects(database.prepare("INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at,ghl_contact_id,payment_check) VALUES ('d-zero','s1','approved','pending_review',NULL,'u1','2026-10-23T10:00:00Z','c1',0)").run(), "a stored 0 would read as an unticked approval");
+    const plan = (await database.prepare("EXPLAIN QUERY PLAN SELECT s.id FROM onboarding_submissions s WHERE lower(s.player_email) = ? AND s.status IN ('pending_review', 'approved')").bind("p@example.com").all<{ detail: string }>()).results.map(row => row.detail).join(" ");
+    assert.match(plan, /idx_onboarding_submissions_email_lower/, "the duplicate check can use the index");
+    const sql = (await readFile(resolve("migrations", "0014_decision_payment_check.sql"), "utf8")).replace(/--[^\n]*/g, "");
+    assert.doesNotMatch(sql, /\b(DELETE|DROP|UPDATE|TRIGGER)\b/i, "additive only, and no trigger (the test migrations split on the statement end)");
+  } finally { await proxy.dispose(); }
+});

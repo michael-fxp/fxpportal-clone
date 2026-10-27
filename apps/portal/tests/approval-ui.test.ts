@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ApproveDialog } from "../src/components/player-approval-detail";
+import { approvalColumns } from "../src/components/player-approvals-page";
+import { OnboardingForm } from "../src/components/onboarding-form";
+import { PAYMENT_CHECK_LABEL } from "../src/lib/player-approvals";
+import type { ApprovalRow } from "../src/lib/player-approvals";
+import type { PaymentsDetail } from "../src/lib/payments";
+
+/*
+ * Plan 0039, the pages as markup (no browser here): the Approve dialog's wording and its disabled button, the queue's columns and cells, and the form's button.
+ * Clicking is covered by the Playwright spec, which runs against a deployed portal.
+ */
+// tsx applies the portal's tsconfig (automatic JSX) only to files it includes, so the design-system sources it compiles from the workspace use the classic runtime and look up a global React.
+Object.assign(globalThis, { React });
+const html = (node: ReactNode) => renderToStaticMarkup(node as never);
+const payments = (summary: Partial<PaymentsDetail["summary"]>): PaymentsDetail => ({ currency: "USD", summary: { currency: "USD", priceMinor: 120000, verifiedMinor: 0, provisionalMinor: 60000, reportedMinor: 60000, remainingMinor: 120000, unreportedMinor: 60000, ...summary } } as PaymentsDetail);
+const dialog = (patch: Partial<Parameters<typeof ApproveDialog>[0]> = {}) => html(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({}), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined, ...patch }));
+
+test("the Approve dialog says approval confirms the sale and payment information were reviewed, shows reported against verified, and needs the tick before Approve is enabled", () => {
+  const markup = dialog();
+  assert.match(markup, /Approving confirms that you reviewed the sale and the payment information/);
+  assert.match(markup, /Confirms the sale and payment information were reviewed/);
+  assert.match(markup, /Reported USD 600, verified USD 0/);
+  assert.ok(markup.includes(PAYMENT_CHECK_LABEL) && PAYMENT_CHECK_LABEL === "I verified the actual payment (not only the receipt)");
+  assert.match(markup, /<input[^>]*type="checkbox"/);
+  assert.doesNotMatch(markup.match(/<input[^>]*type="checkbox"[^>]*>/)![0], /checked/, "the tick starts empty");
+  assert.match(markup, /<button class="btn" disabled="" type="button">Approve<\/button>/, "Approve is off until the tick");
+  assert.match(markup, /<button class="btn btn-outline" type="button">Cancel<\/button>/, "Cancel is always available");
+  assert.doesNotMatch(markup, /Not confirmed|does not confirm payment/, "the old sentence is gone");
+});
+
+test("with no verified payment the dialog says so and still offers the tick; with part or all verified it says what is left", () => {
+  assert.match(dialog(), /No reported payment is verified yet[\s\S]*tick the box below to approve without a verified payment/);
+  const partial = dialog({ payments: payments({ verifiedMinor: 20000, provisionalMinor: 40000 }) });
+  assert.match(partial, /Reported USD 600, verified USD 200/);
+  assert.match(partial, /USD 400 reported is not verified yet/);
+  assert.doesNotMatch(partial, /No reported payment is verified yet/);
+  const all = dialog({ payments: payments({ verifiedMinor: 60000, provisionalMinor: 0 }) });
+  assert.match(all, /Reported USD 600, verified USD 600/);
+  assert.doesNotMatch(all, /is not verified yet|No reported payment/);
+  const none = dialog({ payments: null });
+  assert.match(none, /Payment figures are not available/);
+  assert.match(none, /disabled=""[^>]*>Approve/, "even then Approve waits for the tick");
+  assert.match(dialog({ parentEmailMissing: true }), /Parent email not sent/);
+  assert.match(dialog({ error: "Could not record." }), /Could not record\./);
+});
+
+const row: ApprovalRow = {
+  id: "s1", playerName: "Ada Lovelace", playerEmail: "ada@example.com", program: "Single Window", submittedAt: "2026-10-22T10:00:00.000Z", status: "pending_review", repeatCount: 1,
+  currency: "USD", totalPrice: "1200.00", amountReported: "600.00", paymentPlan: "split", receipt: { type: "image/png", size: 1024 },
+};
+
+test("the queue has the plan's columns; money is shown like the rest of the portal, the agreement as Full, Split or Custom, and the proof opens the viewer only when there is a receipt", () => {
+  const opened: string[] = [], columns = approvalColumns(item => opened.push(item.id));
+  assert.deepEqual(columns.map(column => column.header), ["Player name", "Program", "Program price", "Amount reported", "Payment agreement", "Proof of payment", "Submission date", "Status", "Action"]);
+  const cell = (key: string, item = row) => html(columns.find(column => column.key === key)!.render(item) as ReactNode);
+  assert.match(cell("name"), /Ada Lovelace[\s\S]*ada@example\.com/);
+  assert.equal(cell("price"), "USD 1,200");
+  assert.equal(cell("reported"), "USD 600");
+  assert.equal(cell("agreement"), "Split");
+  assert.match(cell("status"), /Pending Approval/);
+  assert.match(cell("status"), /Repeat/);
+  assert.match(cell("view"), /href="\/player-approvals\/s1"/);
+  assert.match(cell("proof"), /<button[^>]*aria-label="View proof of payment for Ada Lovelace"[^>]*>View<\/button>/);
+  const empty = { ...row, receipt: null, totalPrice: "", amountReported: "", paymentPlan: "", currency: "" };
+  assert.match(cell("proof", empty), /None/); assert.doesNotMatch(cell("proof", empty), /<button/);
+  for (const key of ["price", "reported", "agreement"]) assert.match(cell(key, empty), /—/, `${key} shows a dash when not given`);
+  assert.equal(cell("agreement", { ...row, paymentPlan: "custom" }), "Custom");
+  assert.equal(cell("reported", { ...row, amountReported: "600.50" }), "USD 600.50");
+  assert.deepEqual(opened, [], "nothing opens until the button is pressed");
+});
+
+test("the registration form says Submit for Admin Approval, not Submit", () => {
+  const markup = html(createElement(OnboardingForm));
+  assert.match(markup, /<button type="submit"[^>]*>Submit for Admin Approval<\/button>/);
+  assert.doesNotMatch(markup, />Submit<\/button>/);
+});

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Icon } from "./icons";
+import { Modal } from "./modal";
 
 export type FileThumbnailProps = {
   src: string;
@@ -31,5 +32,20 @@ export function FileThumbnail({ src, type, label, title = label, description, ac
         <span className="ds-file-thumbnail__action">{actionLabel}<Icon name="external-link" size={16} /></span>
       </span>
     </button>
+  );
+}
+
+/**
+ * A file in a large modal: a PDF in a frame, anything else as an image, and a link to open it in a new tab. The source is used directly, so a private,
+ * authenticated route works. Mount it only while it should be open; `label` names the document for assistive technology.
+ */
+export function FileViewerModal({ src, type, label, title = "File", description, openLabel = "Open in new tab", onClose }: {
+  src: string; type: string; label: string; title?: string; description?: string; openLabel?: string; onClose: () => void;
+}) {
+  return (
+    <Modal open size="xl" title={title} description={description} onClose={onClose}
+      footer={<a className="btn btn-outline" href={src} target="_blank" rel="noopener noreferrer">{openLabel}</a>}>
+      {type === "application/pdf" ? <iframe className="ds-file-viewer" src={src} title={label} /> : <img className="ds-file-viewer" src={src} alt={label} />}
+    </Modal>
   );
 }

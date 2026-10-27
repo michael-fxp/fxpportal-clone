@@ -6,7 +6,8 @@ import worker from "../src/index";
 import type { Env } from "../src/types";
 import { captureLog, contacts, drain, fakeGhl, fakeQueue, openEngineDb, testEnv } from "./helpers";
 
-const T0 = Date.parse("2026-10-27T10:00:00Z");
+// The cron handler reads the real clock, so the fixed test time starts at the real now (a literal date made the overlap test fail more than two hours later).
+const T0 = Date.now();
 type Run = { id: string; trigger: string; status: string; pages_done: number; contacts_indexed: number; failures: number; started_at: number; finished_at: number | null };
 const runs = async (database: D1Database) => (await database.prepare("SELECT * FROM search_index_runs ORDER BY started_at, rowid").all<Run>()).results;
 const rows = async (database: D1Database) => (await database.prepare("SELECT id, first_name, last_name, email, first_name_lc, last_name_lc, email_lc, run_id FROM search_contact ORDER BY id").all<Record<string, string>>()).results;

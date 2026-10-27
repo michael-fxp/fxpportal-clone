@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { StatusBadge } from "../src/components/status-badge";
 import { ReviewSections } from "../src/components/review-sections";
 import { DecisionHistory, type DecisionItem } from "../src/components/decision-history";
+import { FileViewerModal } from "../src/components/file-thumbnail";
 
 test("StatusBadge carries the tone class and a decorative icon", () => {
   const html = renderToStaticMarkup(createElement(StatusBadge, { tone: "success", icon: "check-circle" }, "Approved"));
@@ -73,4 +74,15 @@ test("DecisionHistory shows emptyText for an empty list", () => {
   assert.equal(html, '<p class="decision-empty">No decisions yet.</p>');
   const custom = renderToStaticMarkup(createElement(DecisionHistory, { items: [], emptyText: "Nothing to review" }));
   assert.ok(custom.includes("Nothing to review"));
+});
+
+test("FileViewerModal shows a PDF in a frame and any other file as an image, each named for assistive technology, with a link that opens it in a new tab", () => {
+  const pdf = renderToStaticMarkup(createElement(FileViewerModal, { src: "/files/1", type: "application/pdf", label: "Receipt for Ada", title: "Payment receipt", description: "PDF receipt, 2 KB", onClose: () => {} }));
+  assert.match(pdf, /<iframe class="ds-file-viewer" src="\/files\/1" title="Receipt for Ada">/);
+  assert.ok(!pdf.includes("<img"));
+  assert.match(pdf, /<a class="btn btn-outline" href="\/files\/1" target="_blank" rel="noopener noreferrer">Open in new tab<\/a>/);
+  assert.ok(pdf.includes("Payment receipt") && pdf.includes("PDF receipt, 2 KB"));
+  const image = renderToStaticMarkup(createElement(FileViewerModal, { src: "/files/2", type: "image/png", label: "Receipt for Ada", onClose: () => {} }));
+  assert.match(image, /<img class="ds-file-viewer" src="\/files\/2" alt="Receipt for Ada"\/>/);
+  assert.ok(!image.includes("<iframe"));
 });

@@ -28,12 +28,14 @@ async function send(path: string, payload: unknown, fallback: string): Promise<s
 /**
  * The Payments card of Closer > Player Detail (plan 0037): the figures from the ledger, the payment history, the installment schedule and the actions each viewer may take.
  * Everything shown comes from the API, which decides what the viewer may do; the buttons only reflect that. Amounts typed here are unverified until an admin verifies them.
+ * The `review` variant is the Payments section of a Player Approvals review page (plan 0039): the same figures and the Verify action, but nothing that changes what the
+ * closer reported (no Add payment, Reverse or schedule changes). `onLoaded` hands the page every freshly loaded detail, so the approve dialog shows the same figures.
  */
-export function PaymentsCard({ id }: { id: string }) {
+export function PaymentsCard({ id, variant = "full", onLoaded }: { id: string; variant?: "full" | "review"; onLoaded?: (detail: PaymentsDetail) => void }) {
   const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<PaymentsDetail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
-  const base = `/api/closers/players/${encodeURIComponent(id)}`;
+  const base = `/api/closers/players/${encodeURIComponent(id)}`, review = variant === "review";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,7 +45,7 @@ export function PaymentsCard({ id }: { id: string }) {
         const response = await fetch(`${base}/payments`, { signal: controller.signal });
         if (!response.ok) throw new Error(await failureMessage(response, "Payments could not be loaded."));
         const result = await response.json() as PaymentsDetail;
-        if (!controller.signal.aborted) setDetail(result);
+        if (!controller.signal.aborted) { setDetail(result); onLoaded?.(result); }
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Payments could not be loaded.");
       } finally { if (!controller.signal.aborted) setLoading(false); }
@@ -71,11 +73,12 @@ export function PaymentsCard({ id }: { id: string }) {
   return (
     <Card>
       <CardHeader title="Payments">
-        {can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"}><Icon name="plus" size={16} /> Add payment</Button>}
-        {can.propose && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }}><Icon name="calendar" size={16} /> Propose schedule</Button>}
+        {!review && can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"}><Icon name="plus" size={16} /> Add payment</Button>}
+        {!review && can.propose && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }}><Icon name="calendar" size={16} /> Propose schedule</Button>}
       </CardHeader>
-      {(can.add === "covered" || notice || error || summary.priceMinor === 0) && <CardNotices>
-        {can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
+      {(review || can.add === "covered" || notice || error || summary.priceMinor === 0) && <CardNotices>
+        {review && <p className="muted">Reported payments are the closer's report. Verify each one against the actual payment, not only the receipt.</p>}
+        {!review && can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert tone="error">{error}</Alert>}
         {summary.priceMinor === 0 && <Alert tone="info">This registration has no price or currency, so no payments can be recorded.</Alert>}
@@ -104,7 +107,7 @@ export function PaymentsCard({ id }: { id: string }) {
               <td>{row.enteredBy}</td>
               <td><span className="actions">
                 {row.canVerify && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "verify", row }); }}><Icon name="check-circle" size={16} /> Verify</Button>}
-                {row.canReverse && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "reverse", row }); }}><Icon name={detail.can.admin ? "renew" : "x-circle"} size={16} /> {reverseLabel}</Button>}
+                {!review && row.canReverse && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "reverse", row }); }}><Icon name={detail.can.admin ? "renew" : "x-circle"} size={16} /> {reverseLabel}</Button>}
               </span></td>
             </tr>
           ))}
@@ -127,7 +130,7 @@ export function PaymentsCard({ id }: { id: string }) {
         </DataTable>}
         {detail.schedule.pending && <>
           <Item variant="outline" tone="info" icon="info" title="Proposed schedule awaiting approval" description="It changes nothing until an admin approves it."
-            actions={can.approve ? <Button size="small" onClick={() => { setNotice(""); setDialog({ type: "approve" }); }}>Approve schedule</Button> : undefined} />
+            actions={!review && can.approve ? <Button size="small" onClick={() => { setNotice(""); setDialog({ type: "approve" }); }}>Approve schedule</Button> : undefined} />
           <DataTable>
             <thead><tr>{["Due date", "Amount", "Status"].map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
             <tbody>{detail.schedule.pending.installments.map(item => <tr key={item.seq}><td>{day(item.dueDate)}</td><td>{money(item.amountMinor)}</td><td><StatusBadge tone="info">Awaiting approval</StatusBadge></td></tr>)}</tbody>

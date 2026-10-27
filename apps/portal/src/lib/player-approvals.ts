@@ -10,9 +10,9 @@ import type { OnboardingAnswers } from "./onboarding";
 export const APPROVAL_STATUSES = ["pending_review", "approved", "changes_requested", "rejected"] as const;
 export type ApprovalStatus = typeof APPROVAL_STATUSES[number];
 
-/** Tab labels, in the order the queue shows them. */
+/** Tab labels, in the order the queue shows them. `status` is the badge text a person reads (the stored value stays `pending_review`, plan 0039). */
 export const APPROVAL_VIEWS: readonly { value: ApprovalStatus; label: string; status: string }[] = [
-  { value: "pending_review", label: "Pending", status: "Pending review" },
+  { value: "pending_review", label: "Pending", status: "Pending Approval" },
   { value: "approved", label: "Approved", status: "Approved" },
   { value: "changes_requested", label: "Changes requested", status: "Changes requested" },
   { value: "rejected", label: "Rejected", status: "Rejected" },
@@ -27,15 +27,25 @@ export const DECISION_LABEL: Record<Decision, string> = { approve: "Approve", re
 /** Reasons for rejecting and for change requests (the same limit as a pause reason). */
 export const REASON_MAX = 1000;
 
-/** The body of a decision. `version` is the submission version the approver was looking at (a stale view gets a 409). */
+/** The tick an approval needs (plan 0039): the approver checked the actual payment, not only the receipt. */
+export const PAYMENT_CHECK_LABEL = "I verified the actual payment (not only the receipt)";
+export const PAYMENT_CHECK_REQUIRED = "Tick that you verified the actual payment before approving.";
+
+/**
+ * The body of a decision. `version` is the submission version the approver was looking at (a stale view gets a 409). An approval must carry
+ * `paymentCheck: true` (plan 0039); a rejection or change request takes a reason and no tick.
+ */
 export const decisionSchema = z.strictObject({
   decision: z.enum(DECISIONS),
   reason: z.string().max(REASON_MAX, `Keep the reason under ${REASON_MAX} characters.`).optional(),
   version: z.number().int().min(1).max(1_000_000),
+  paymentCheck: z.boolean().optional(),
 }).superRefine((value, ctx) => {
   const reason = value.reason?.trim() ?? "";
   if (value.decision === "approve" && reason) ctx.addIssue({ code: "custom", path: ["reason"], message: "An approval takes no reason." });
   if (value.decision !== "approve" && !reason) ctx.addIssue({ code: "custom", path: ["reason"], message: "Give a reason so the applicant knows what to change." });
+  if (value.decision === "approve" && value.paymentCheck !== true) ctx.addIssue({ code: "custom", path: ["paymentCheck"], message: PAYMENT_CHECK_REQUIRED });
+  if (value.decision !== "approve" && value.paymentCheck !== undefined) ctx.addIssue({ code: "custom", path: ["paymentCheck"], message: "Only an approval records a payment check." });
 });
 
 /** What the access rules need from the signed-in account. `isPlayerApprover` is read from the database on every request. */
@@ -69,11 +79,20 @@ export function approverIneligibility(account: { role: string; status: string })
 /** Refusal when removing the flag would leave no active approver. */
 export const FINAL_APPROVER_MESSAGE = "Designate another Player Approver before removing this one.";
 
-/** The fields of one submission as the queue and the details show it. */
+/** The fields of one submission as the queue shows it. Amounts are decimal strings in the major unit ("1200" or "1200.50"), blank when not given; show them with `formatMoney`. */
 export type ApprovalRow = {
   id: string; playerName: string; playerEmail: string; program: string; submittedAt: string; status: ApprovalStatus;
   /** Other submissions by the same email (earlier or later). Shown as a repeat, never merged. */
   repeatCount: number;
+  currency: string;
+  /** Program price: from the payments ledger (plan 0037), else as typed on the form. */
+  totalPrice: string;
+  /** Amount reported as paid, verified or not: from the ledger, else as typed. It is the closer's report, not a verified payment. */
+  amountReported: string;
+  /** Full, Split or Custom as stored ("full", "split", "custom"), blank when not given. */
+  paymentPlan: string;
+  /** The stored receipt's type and size when there is one and the viewer may open it (admins), else null. The file name and the storage key stay out of the list. */
+  receipt: Pick<ApprovalFile, "type" | "size"> | null;
 };
 
 export type ApprovalFile = { name: string; size: number; type: string };

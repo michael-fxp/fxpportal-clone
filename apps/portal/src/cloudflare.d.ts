@@ -4,6 +4,9 @@ interface CloudflareEnv {
   PORTAL_FILES: R2Bucket;
   APP_URL?: string;
   BUSINESS_TIME_ZONE?: string;
+  /** Resend API key and the sender address for the approvers' notification email (plan 0039). Without both, no email is sent. Read through envValue, which decrypts them. */
+  RESEND_API_KEY?: string;
+  MAIL_FROM?: string;
   GHL_PRIVATE_TOKEN?: string;
   GHL_LOCATION_ID?: string;
   REQUIRED_CONTACT_TYPE?: string;

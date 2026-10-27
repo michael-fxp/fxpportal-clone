@@ -2,13 +2,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, ConfirmModal, DecisionHistory, FileThumbnail, Icon, Item, ItemGroup, Modal, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import type { DecisionItem, IconName, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/onboarding";
-import { DECISION_LABEL, REASON_MAX, approvalStatusLabel, receiptTypeLabel } from "@/lib/player-approvals";
+import { formatMinor } from "@/lib/payments";
+import type { PaymentsDetail } from "@/lib/payments";
+import { DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, approvalStatusLabel, receiptTypeLabel } from "@/lib/player-approvals";
 import type { ApprovalFile, ApprovalStatus, Decision, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
+import { PaymentsCard } from "./payments-card";
 import { PlayerApproverStatus } from "./player-approver-status";
 import { submittedText } from "./player-approvals-page";
 
@@ -18,7 +21,8 @@ type Detail = {
   groups: { title: string; rows: { label: string; value: string }[] }[];
   receipt: ApprovalFile | null; hasReceipt: boolean;
   repeats: { id: string; reference: string; status: ApprovalStatus; submittedAt: string }[];
-  decisions: { id: string; decision: ApprovalStatus; fromStatus: string; reason: string | null; actorName: string; decidedAt: string }[];
+  /** `paymentCheck` is true when the approver ticked that they verified the actual payment (plan 0039); null for older decisions and for rejections and change requests. */
+  decisions: { id: string; decision: ApprovalStatus; fromStatus: string; reason: string | null; actorName: string; decidedAt: string; paymentCheck: true | null }[];
   canDecide: boolean; canViewReceipt: boolean; approvers: PlayerApprover[];
   /** A guardian's parent email that the location has no field for (plan 0027): it is not sent on approval. */
   parentEmailMissing: boolean;
@@ -34,12 +38,14 @@ const REASON: Record<Exclude<Decision, "approve">, { title: string; label: strin
   reject: { title: "Reject application", label: "Reason for rejecting", placeholder: "Why this application is being rejected.", confirm: "Reject", tone: "danger" },
 };
 
-/** One submission: review sections, the receipt, the decision buttons (approver only) and the decision history. */
+/** One submission: review sections, the receipt, the Payments section with Verify, the decision buttons (approver only) and the decision history. */
 export function PlayerApprovalDetail({ id }: { id: string }) {
   const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<Detail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0);
   const router = useRouter();
   const [dialog, setDialog] = useState<Decision | null>(null), [receiptOpen, setReceiptOpen] = useState(false), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
+  // The Payments section reports every load here, so the approve dialog shows the figures the approver can see (and has just verified).
+  const [payments, setPayments] = useState<PaymentsDetail | null>(null);
   // A stale view is kept apart from load errors: reloading the submission must not wipe the message.
   const [stale, setStale] = useState("");
 
@@ -65,7 +71,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
     setBusy(true); setActionError(""); setNotice(""); setStale("");
     try {
       const response = await fetch(`/api/player-approvals/${encodeURIComponent(id)}/decision`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision, reason, version: detail.version }),
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision, reason, version: detail.version, ...(decision === "approve" ? { paymentCheck: true } : {}) }),
       });
       if (!response.ok) {
         const message = await failureMessage(response, "The decision could not be recorded.");
@@ -87,7 +93,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   const pending = detail.status === "pending_review", receiptUrl = `/api/player-approvals/${encodeURIComponent(id)}/receipt`;
   const items: DecisionItem[] = [...detail.decisions].reverse().map(item => ({
     id: item.id, title: RECORDED[item.decision], tone: TONE[item.decision], reason: item.reason ?? undefined,
-    meta: `${item.actorName} · ${submittedText(item.decidedAt)}`,
+    meta: `${item.actorName} · ${submittedText(item.decidedAt)}${item.paymentCheck ? " · Payment verified by approver" : ""}`,
   }));
   return (
     <div className="admin-grid">
@@ -105,7 +111,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
           <Alert tone="info">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map(item => `${item.reference} (${approvalStatusLabel(item.status)})`).join(", ")}. Each one is kept separately.</Alert>
         )}
         {pending && detail.parentEmailMissing && <Alert tone="info">The GHL contact has no Parent Email field, so the parent's email is not sent to GHL on approval. It stays in the portal only.</Alert>}
-        {pending && !detail.canDecide && <Alert tone="info">Only the Player Approver can record a decision. You can review the details below.</Alert>}
+        {pending && !detail.canDecide && <Alert tone="info">Only a Player Approver can record a decision. You can review the details and verify payments below.</Alert>}
         {pending && detail.canDecide && (
           <div className="approval-actions">
             <Button type="button" onClick={() => setDialog("approve")}>Approve</Button>
@@ -128,31 +134,51 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
             description={formatBytes(detail.receipt.size)} actionLabel="Open receipt" onOpen={() => setReceiptOpen(true)} />
         )}
       </Card>
+      <PaymentsCard id={detail.id} variant="review" onLoaded={setPayments} />
       <Card>
         <h2 className="section-title">Decision history</h2>
         <DecisionHistory items={items} emptyText="No decisions yet. Decisions are kept here once recorded." />
       </Card>
-      {receiptOpen && detail.receipt && <Modal open size="xl" title="Payment receipt" onClose={() => setReceiptOpen(false)}
-        description={`${receiptTypeLabel(detail.receipt.type)} receipt, ${formatBytes(detail.receipt.size)}`}
-        footer={<a className="btn btn-outline" href={receiptUrl} target="_blank" rel="noopener noreferrer">Open in new tab</a>}>
-        {detail.receipt.type === "application/pdf"
-          ? <iframe className="approval-receipt__view" src={receiptUrl} title={`Payment receipt for ${detail.applicantName}`} />
-          : <img className="approval-receipt__view" src={receiptUrl} alt={`Payment receipt for ${detail.applicantName}`} />}
-      </Modal>}
-      {dialog === "approve" && <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" busy={busy} error={actionError}
-        description={`Approve ${detail.applicantName}?`} onConfirm={() => void decide("approve")} onClose={closeDialog}>
-        <ItemGroup aria-label="What approval does">
-          <Item size="sm" variant="outline" icon="user-check" title="Updates GHL" description="Their existing GHL contact (found by player or parent email) is updated, or a new one is created." />
-          <Item size="sm" variant="outline" icon="tag" title="Tagged pro_pathway" description="The tag is added to the contact." />
-          <Item size="sm" variant="outline" icon="paper-plane" title="Data sent to GHL" description="Only the name, the WhatsApp number and, for a guardian, the parent email." />
-          {detail.parentEmailMissing && <Item size="sm" variant="outline" tone="warning" icon="warning" title="Parent email not sent" description="The location has no Parent Email field." />}
-          <Item size="sm" variant="muted" icon="info" title="Not confirmed" description="This does not confirm payment, program status, profile or opportunity access." />
-        </ItemGroup>
-      </ConfirmModal>}
+      {receiptOpen && detail.receipt && <FileViewerModal src={receiptUrl} type={detail.receipt.type} label={`Payment receipt for ${detail.applicantName}`} title="Payment receipt"
+        description={`${receiptTypeLabel(detail.receipt.type)} receipt, ${formatBytes(detail.receipt.size)}`} onClose={() => setReceiptOpen(false)} />}
+      {dialog === "approve" && <ApproveDialog name={detail.applicantName} parentEmailMissing={detail.parentEmailMissing} payments={payments} busy={busy} error={actionError} onApprove={() => void decide("approve")} onClose={closeDialog} />}
       {(dialog === "request_changes" || dialog === "reject") && <ReasonModal open title={REASON[dialog].title} icon={ICON[dialog]} tone={REASON[dialog].tone} label={REASON[dialog].label}
         placeholder={REASON[dialog].placeholder} maxLength={REASON_MAX} confirmLabel={REASON[dialog].confirm} busy={busy} error={actionError}
         description={`${DECISION_LABEL[dialog]} for ${detail.applicantName}. The reason is kept in the decision history.`}
         onSubmit={reason => void decide(dialog, reason)} onClose={closeDialog} />}
     </div>
+  );
+}
+
+/**
+ * The approve dialog (plan 0039). Approving says the sale and the payment information were reviewed, so it shows what is reported against what is verified and needs the
+ * tick "I verified the actual payment (not only the receipt)". With no verified payment it says so and still lets the approver continue after the tick. Mounted only while
+ * open, so the tick starts empty every time. `payments` is the figures of the Payments section (null until it has loaded, or when it could not).
+ */
+export function ApproveDialog({ name, parentEmailMissing, payments, busy, error, onApprove, onClose }: {
+  name: string; parentEmailMissing: boolean; payments: PaymentsDetail | null; busy: boolean; error: string; onApprove: () => void; onClose: () => void;
+}) {
+  const [ticked, setTicked] = useState(false);
+  const money = (minor: number) => formatMinor(minor, payments?.currency ?? ""), summary = payments?.summary;
+  return (
+    <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" busy={busy} error={error} confirmDisabled={!ticked}
+      description={`Approve ${name}? Approving confirms that you reviewed the sale and the payment information.`} onConfirm={onApprove} onClose={onClose}>
+      <ItemGroup aria-label="What approval does">
+        <Item size="sm" variant="outline" icon="check-circle" title="Confirms the sale and payment information were reviewed" description="The player, the program, the payment agreement and the payments are the ones you checked on this page." />
+        {summary
+          ? <Item size="sm" variant="outline" icon="receipt" title={`Reported ${money(summary.reportedMinor)}, verified ${money(summary.verifiedMinor)}`} description="Reported is what the closer entered. Verified is what an admin confirmed in the Payments section." />
+          : <Item size="sm" variant="outline" tone="warning" icon="warning" title="Payment figures are not available" description="The Payments section could not be loaded. Reload the page to see what is reported and verified." />}
+        {summary && summary.verifiedMinor === 0 && <Item size="sm" variant="outline" tone="warning" icon="warning" title="No reported payment is verified yet"
+          description="Verify it in the Payments section first, or tick the box below to approve without a verified payment." />}
+        {summary && summary.verifiedMinor > 0 && summary.provisionalMinor > 0 && <Item size="sm" variant="outline" tone="warning" icon="warning" title={`${money(summary.provisionalMinor)} reported is not verified yet`}
+          description="Verify it in the Payments section first, or tick the box below to approve anyway." />}
+        <Item size="sm" variant="outline" icon="user-check" title="Updates GHL" description="Their existing GHL contact (found by player or parent email) is updated, or a new one is created." />
+        <Item size="sm" variant="outline" icon="tag" title="Tagged pro_pathway" description="The tag is added to the contact." />
+        <Item size="sm" variant="outline" icon="paper-plane" title="Data sent to GHL" description="Only the name, the WhatsApp number and, for a guardian, the parent email." />
+        {parentEmailMissing && <Item size="sm" variant="outline" tone="warning" icon="warning" title="Parent email not sent" description="The location has no Parent Email field." />}
+        <Item size="sm" variant="muted" icon="info" title="Nothing else changes" description="Program status, profile and opportunity access are not set by this approval." />
+      </ItemGroup>
+      <Checkbox label={PAYMENT_CHECK_LABEL} checked={ticked} disabled={busy} onChange={event => setTicked(event.target.checked)} />
+    </ConfirmModal>
   );
 }

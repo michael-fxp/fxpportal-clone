@@ -1,0 +1,46 @@
+import { approvalMail } from "@/lib/approval-notice";
+import type { ApprovalNotice, Mail } from "@/lib/approval-notice";
+
+/**
+ * Email to the Player Approvers (plan 0039). `notifyApprovers` finds everyone who can decide (every active admin with the Player Approver flag, the same
+ * rule as `canDecide`) and sends each one the notification through a `Mailer`. It never throws and never waits on anything the save depends on: a missing
+ * mailer, no recipient or a failed send is logged by event name only (no address, name or answer) and the submission stays saved. Each recipient gets
+ * their own message, so the approvers' addresses are not shown to one another.
+ */
+export type Mailer = (mail: Mail) => Promise<void>;
+
+const log = (event: string) => console.error(JSON.stringify({ event }));
+/** A plain address: one @, no spaces, no angle brackets or list separators. The addresses come from our own account table; this only keeps odd data out of the send. */
+const ADDRESS = /^[^\s@<>,;"]+@[^\s@<>,;"]+$/;
+
+/** Addresses of the active admins who hold the Player Approver flag, once each. */
+export async function approverAddresses(database: D1Database): Promise<string[]> {
+  const { results } = await database.prepare("SELECT email FROM account WHERE role = 'admin' AND status = 'active' AND is_player_approver = 1 ORDER BY email COLLATE NOCASE, id").all<{ email: string }>();
+  return [...new Set(results.map(row => row.email.trim().toLowerCase()).filter(address => ADDRESS.test(address)))];
+}
+
+/** Sends the notification to every approver. Resolves when the sends are done; never rejects. */
+export async function notifyApprovers(database: D1Database, mailer: Mailer | undefined, notice: ApprovalNotice): Promise<void> {
+  try {
+    if (!mailer) { log("approval_email_skipped"); return; }
+    const recipients = await approverAddresses(database);
+    if (!recipients.length) { log("approval_email_no_recipient"); return; }
+    const message = approvalMail(notice);
+    const results = await Promise.allSettled(recipients.map(to => mailer({ ...message, to })));
+    if (results.some(result => result.status === "rejected")) log("approval_email_failed");
+  } catch { log("approval_email_failed"); }
+}
+
+/** Resend's send-email endpoint. Only the status is ever looked at: the response body, which may echo the message, is not read or logged. */
+const RESEND_URL = "https://api.resend.com/emails";
+/** A `Mailer` that sends through Resend's REST API from `from` (an address on a domain verified in Resend). `fetchImpl` is injectable so tests never reach the network. */
+export function resendMailer(settings: { apiKey: string; from: string; fetchImpl?: typeof fetch }): Mailer {
+  const call = settings.fetchImpl ?? fetch;
+  return async mail => {
+    const response = await call(RESEND_URL, {
+      method: "POST", headers: { Authorization: `Bearer ${settings.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: settings.from, to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text }), signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) throw new Error(`Resend answered ${response.status}`);
+  };
+}

@@ -94,7 +94,7 @@ export const Actions: Story = {
 export const ConfirmationWithButton: Story = {
   name: "ConfirmationPanel with action button",
   render: () => (
-    <ConfirmationPanel title="Sent for review" description="The player's details are pending review in Player Approvals." reference="FXP-C9BC2EE4">
+    <ConfirmationPanel status="Pending Approval" title="Sent for review" description="The player's details are Pending Approval in Player Approvals." reference="FXP-C9BC2EE4">
       <h3 className="mini-heading">What happens next</h3>
       <p>The approver reviews the submission. You can enter another player now.</p>
       <Button type="button">Onboard another player</Button>

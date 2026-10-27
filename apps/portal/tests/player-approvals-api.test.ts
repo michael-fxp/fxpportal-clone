@@ -9,6 +9,14 @@ import type { ApprovalDeps } from "../src/server/player-approvals";
 import type { ApprovalViewer } from "../src/lib/player-approvals";
 import type { OnboardingAnswers } from "../src/lib/onboarding";
 import { openPortalDb } from "./portal-db";
+import { formatMoney } from "../src/lib/closers";
+import { approvalStatusLabel } from "../src/lib/player-approvals";
+import { handleOnboarding } from "../src/server/onboarding";
+import { addPayment, listPayments, verifyPayment } from "../src/server/payments";
+import type { PaymentsDeps } from "../src/server/payments";
+import { LEDGER_CHECK_SQL } from "../src/server/payments-ledger";
+import type { PaymentsDetail } from "../src/lib/payments";
+import { receiptFile } from "./onboarding-fixtures";
 
 const ORIGIN = "https://portal.test";
 const NOW = Date.parse("2026-10-22T10:00:00Z");
@@ -62,8 +70,13 @@ function deps(options: Options): ApprovalDeps {
 }
 
 const get = (path: string, headers: Record<string, string> = {}) => new Request(`${ORIGIN}${path}`, { headers: { host: "portal.test", "sec-fetch-site": "same-origin", ...headers } });
+/**
+ * An approval carries the approver's payment tick (plan 0039); the older tests are about other things, so `decide` adds it to an approval that does not mention it.
+ * A test of the tick itself names `paymentCheck` in the body (`undefined` leaves it out of the JSON).
+ */
+const withTick = (body: unknown) => (typeof body === "object" && body !== null && (body as { decision?: unknown }).decision === "approve" && !("paymentCheck" in body) ? { ...body, paymentCheck: true } : body);
 const decide = (id: string, body: unknown, headers: Record<string, string> = {}) => new Request(`${ORIGIN}/api/player-approvals/${id}/decision`, {
-  method: "POST", body: JSON.stringify(body), headers: { host: "portal.test", origin: ORIGIN, "content-type": "application/json", ...headers },
+  method: "POST", body: JSON.stringify(withTick(body)), headers: { host: "portal.test", origin: ORIGIN, "content-type": "application/json", ...headers },
 });
 
 /** The answer keys added by plan 0025. A `legacy` seed leaves them out, as rows stored before it do. */
@@ -655,5 +668,151 @@ test("a database error is a generic 500, with no detail in the response", async 
     assert.equal(response.status, 500);
     assert.doesNotMatch(await response.text(), /down|database/);
     assert.equal(await pendingApprovalCount(broken), null, "the sidebar count is left out when it cannot be read");
+  } finally { await proxy.dispose(); }
+});
+
+/* ---------- Closer submission and admin approval (plan 0039) ---------- */
+
+/** Registers a player through the real submit handler, so the price and the reported payment are in the ledger. Returns the stored submission id. */
+async function register(database: D1Database, files: R2Bucket, email: string, patch: Partial<OnboardingAnswers> = {}, from?: string) {
+  const form = new FormData();
+  form.set("answers", JSON.stringify(validAnswers({ playerEmail: email, currency: "USD", totalPrice: "1200", amountPaid: "600", paymentPlan: "split", paymentChannel: "wise", ...patch })));
+  form.set("receipt", receiptFile());
+  if (from) form.set("from", from);
+  const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
+  const request = new Request(`${ORIGIN}/api/onboarding`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
+  const closer = { id: "closer-9", email: "closer9@example.com", name: "Cy Closer", role: "closer", status: "active", mustChangePassword: false };
+  const response = await handleOnboarding(request, { database, files, session: async () => closer, now: () => NOW });
+  assert.equal(response.status, 200, `${email} is registered`);
+  return (await database.prepare("SELECT id FROM onboarding_submissions WHERE player_email = ? ORDER BY submitted_at DESC, rowid DESC").bind(email).first<{ id: string }>())!.id;
+}
+/** The payments handlers as a signed-in viewer: the same checks as the Payments card on the player page. */
+const paymentsAs = (database: D1Database, viewer: ApprovalViewer): PaymentsDeps => ({ database, session: async () => viewer, now: () => NOW, zone: "UTC" });
+const payRequest = (path: string, body: unknown = {}) => new Request(`${ORIGIN}${path}`, { method: "POST", body: JSON.stringify(body), headers: { host: "portal.test", origin: ORIGIN, "content-type": "application/json", "sec-fetch-site": "same-origin" } });
+const paymentsOf = async (database: D1Database, viewer: ApprovalViewer, id: string) => (await (await listPayments(get(`/api/closers/players/${id}/payments`), paymentsAs(database, viewer), id)).json()) as PaymentsDetail;
+
+test("an approval needs the payment tick: refused with 400 before GHL is touched, stored with the decision and shown in its history; reject and request changes need none", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "t1", email: "tick1@example.com" });
+    const ghl = mockGhl(), approver = deps({ database, files: bucket, ghl });
+    for (const paymentCheck of [undefined, false, "yes", null, 1]) {
+      const response = await decideApproval(decide("t1", { decision: "approve", version: 1, paymentCheck }), approver, "t1");
+      assert.equal(response.status, 400, `paymentCheck ${JSON.stringify(paymentCheck)}`);
+    }
+    assert.equal(((await (await decideApproval(decide("t1", { decision: "approve", version: 1, paymentCheck: undefined }), approver, "t1")).json()) as { error: string }).error, "Tick that you verified the actual payment before approving.");
+    assert.equal(ghl.calls.length, 0, "a request without the tick never reaches GHL");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0);
+    assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='t1'").first<{ status: string }>())?.status, "pending_review");
+    assert.equal((await decideApproval(decide("t1", { decision: "reject", reason: "No", version: 1, paymentCheck: true }), approver, "t1")).status, 400, "only an approval takes a tick");
+    const closer = deps({ database, files: bucket, viewer: { ...STAFF, role: "closer", hubs: [], isPlayerApprover: true } });
+    assert.equal((await decideApproval(decide("t1", { decision: "approve", version: 1, paymentCheck: true }), closer, "t1")).status, 403, "who may decide is still checked first: a closer is refused whatever the body says");
+    assert.equal((await decideApproval(decide("t1", { decision: "approve", version: 1, paymentCheck: true }), deps({ database, files: bucket, ghl, viewer: ADMIN }), "t1")).status, 403, "and so is an admin who is not a Player Approver");
+
+    assert.equal((await decideApproval(decide("t1", { decision: "approve", version: 1, paymentCheck: true }), approver, "t1")).status, 200);
+    await seed(database, bucket, { id: "t2", email: "tick2@example.com" });
+    await seed(database, bucket, { id: "t3", email: "tick3@example.com" });
+    assert.equal((await decideApproval(decide("t2", { decision: "reject", reason: "Not eligible.", version: 1 }), approver, "t2")).status, 200, "a rejection needs no tick");
+    assert.equal((await decideApproval(decide("t3", { decision: "request_changes", reason: "Clearer receipt.", version: 1 }), approver, "t3")).status, 200, "nor does a change request");
+    assert.deepEqual((await database.prepare("SELECT submission_id, decision, payment_check FROM onboarding_decisions ORDER BY submission_id").all<Record<string, unknown>>()).results, [
+      { submission_id: "t1", decision: "approved", payment_check: 1 }, { submission_id: "t2", decision: "rejected", payment_check: null }, { submission_id: "t3", decision: "changes_requested", payment_check: null },
+    ]);
+
+    // An older decision (recorded before the column existed) has no tick; the history says so only for the ones that have it.
+    await seed(database, bucket, { id: "t4", email: "tick4@example.com", status: "approved", ghl: "c-old", version: 2 });
+    await database.prepare("INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at,ghl_contact_id) VALUES ('d-old','t4','approved','pending_review',NULL,'approver-1','2026-10-21T10:00:00.000Z','c-old')").run();
+    const history = async (id: string) => ((await (await getApproval(get(`/api/player-approvals/${id}`), deps({ database, files: bucket, viewer: ADMIN }), id)).json()) as { decisions: { decision: string; paymentCheck: boolean | null }[] }).decisions.map(item => [item.decision, item.paymentCheck]);
+    assert.deepEqual(await history("t1"), [["approved", true]], "the history shows the approver's tick");
+    assert.deepEqual(await history("t2"), [["rejected", null]]);
+    assert.deepEqual(await history("t4"), [["approved", null]]);
+  } finally { await proxy.dispose(); }
+});
+
+test("the tick is the approver's word, not the ledger's: an approval with nothing verified goes through after the tick, and a verified payment does not replace it; any admin can verify", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seedAccount(database, APPROVER); await seedAccount(database, ADMIN);
+    const unverified = await register(database, bucket, "unverified@example.com"), verified = await register(database, bucket, "verified@example.com");
+    const ghl = mockGhl(), approver = deps({ database, files: bucket, ghl });
+    // An admin who is not a Player Approver sees the review data and verifies the payment (the Verify action of the Payments card).
+    const review = await (await getApproval(get(`/api/player-approvals/${verified}`), deps({ database, files: bucket, viewer: ADMIN }), verified)).json() as { canDecide: boolean; status: string; statusLabel: string };
+    assert.deepEqual([review.canDecide, review.status, review.statusLabel], [false, "pending_review", "Pending Approval"], "the stored value stays, the label a person reads is Pending Approval");
+    const before = await paymentsOf(database, ADMIN, verified);
+    assert.deepEqual([before.summary.reportedMinor, before.summary.verifiedMinor, before.entries[0].canVerify], [60000, 0, true]);
+    assert.equal((await verifyPayment(payRequest(`/api/closers/players/${verified}/payments/${before.entries[0].entryId}/verify`), paymentsAs(database, ADMIN), verified, before.entries[0].entryId)).status, 200);
+    const after = await paymentsOf(database, ADMIN, verified);
+    assert.deepEqual([after.summary.reportedMinor, after.summary.verifiedMinor, after.summary.provisionalMinor], [60000, 60000, 0]);
+    assert.equal((await verifyPayment(payRequest("/x"), paymentsAs(database, { ...ADMIN, role: "closer" }), verified, after.entries[0].entryId)).status, 403, "a closer cannot verify");
+
+    assert.equal((await decideApproval(decide(verified, { decision: "approve", version: 1, paymentCheck: undefined }), approver, verified)).status, 400, "verified money does not stand in for the tick");
+    assert.equal((await decideApproval(decide(verified, { decision: "approve", version: 1, paymentCheck: true }), approver, verified)).status, 200);
+    const none = await paymentsOf(database, APPROVER, unverified);
+    assert.deepEqual([none.summary.reportedMinor, none.summary.verifiedMinor], [60000, 0], "nothing verified");
+    assert.equal((await decideApproval(decide(unverified, { decision: "approve", version: 1, paymentCheck: true }), approver, unverified)).status, 200, "after the tick the approver may approve without a verified payment");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions WHERE payment_check = 1"), 2, "both approvals carry the tick");
+    assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, []);
+  } finally { await proxy.dispose(); }
+});
+
+test("the queue shows price, amount reported, payment agreement and a proof of payment per row, from the ledger when it has one and from the answers otherwise", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    const viewer = deps({ database, files: bucket, viewer: ADMIN });
+    const list = async (query = "", as = viewer) => (await (await listApprovals(get(`/api/player-approvals?${query}`), as)).json()) as { rows: Record<string, unknown>[] & { id: string }[] };
+    const row = async (id: string, query = "") => (await list(query)).rows.find(item => item.id === id) as Record<string, unknown>;
+
+    const split = await register(database, bucket, "split@example.com");
+    assert.deepEqual(await row(split), {
+      id: split, playerName: "Test Player", playerEmail: "split@example.com", program: "Single Window", submittedAt: "2026-10-22T10:00:00.000Z", status: "pending_review", repeatCount: 0,
+      currency: "USD", totalPrice: "1200.00", amountReported: "600.00", paymentPlan: "split", receipt: { type: "image/png", size: 1024 },
+    });
+    const first = await row(split) as { totalPrice: string; amountReported: string; currency: string };
+    assert.deepEqual([formatMoney(first.totalPrice, first.currency), formatMoney(first.amountReported, first.currency)], ["USD 1,200", "USD 600"], "shown like the rest of the portal");
+
+    // A payment added later counts as reported (the review page shows the same figure), and verifying it changes nothing in the reported amount.
+    assert.equal((await addPayment(payRequest(`/api/closers/players/${split}/payments`, { amount: "100", paidOn: "2026-10-22", method: "wise", note: "", currency: "USD" }), paymentsAs(database, ADMIN), split)).status, 200);
+    assert.equal((await row(split) as { amountReported: string }).amountReported, "700.00");
+    const detail = await paymentsOf(database, ADMIN, split);
+    await verifyPayment(payRequest("/x"), paymentsAs(database, ADMIN), split, detail.entries[0].entryId);
+    assert.equal((await row(split) as { amountReported: string }).amountReported, "700.00");
+    assert.equal(detail.summary.priceMinor, 120000);
+
+    const plain = await register(database, bucket, "plain@example.com", { currency: "", totalPrice: "", amountPaid: "", paymentPlan: "" });
+    const bare = await row(plain) as Record<string, unknown>;
+    assert.deepEqual([bare.totalPrice, bare.amountReported, bare.paymentPlan], ["", "", ""], "no price and no plan: the columns stay empty");
+
+    // No ledger lines (a submission stored before plan 0037): the answers as typed. A seeded row has no receipt either.
+    await seed(database, bucket, { id: "legacy", email: "legacy@example.com", payment: { currency: "EUR", totalPrice: "900", amountPaid: "300", paymentPlan: "custom" } });
+    const legacy = await row("legacy") as Record<string, unknown>;
+    assert.deepEqual([legacy.currency, legacy.totalPrice, legacy.amountReported, legacy.paymentPlan, legacy.receipt], ["EUR", "900", "300", "custom", null]);
+
+    // A submission replaced by a correction had its ledger lines reversed (they moved to the new one): it falls back to what was typed, the new one has the ledger.
+    const sentBack = await register(database, bucket, "fix@example.com", { totalPrice: "800", amountPaid: "200" });
+    await database.prepare("UPDATE onboarding_submissions SET status='changes_requested' WHERE id=?").bind(sentBack).run();
+    await database.prepare("UPDATE onboarding_submissions SET submitted_by_user_id='closer-9' WHERE id=?").bind(sentBack).run();
+    const corrected = await register(database, bucket, "fix@example.com", { totalPrice: "800", amountPaid: "250" }, sentBack);
+    const old = await row(sentBack, "view=changes_requested") as Record<string, unknown>, fresh = await row(corrected) as Record<string, unknown>;
+    assert.deepEqual([old.totalPrice, old.amountReported, fresh.totalPrice, fresh.amountReported], ["800", "200", "800.00", "250.00"]);
+
+    // The list never carries the stored file name or key.
+    assert.doesNotMatch(JSON.stringify(await list()), /submissions\/|\.png|0123456789abcdef|receipt\.png/);
+    assert.equal(approvalStatusLabel("pending_review"), "Pending Approval");
+    assert.equal(approvalStatusLabel("changes_requested"), "Changes requested");
+  } finally { await proxy.dispose(); }
+});
+
+test("the proof of payment is for admins: every admin's row carries it, and closers and staff cannot even list the queue or open a receipt", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "pf", receipt: true });
+    const rows = async (viewer: ApprovalViewer) => ((await (await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer }))).json()) as { rows: { receipt: unknown }[] }).rows;
+    assert.deepEqual((await rows(ADMIN)).map(item => item.receipt), [{ type: "image/png", size: 2048 }], "a plain admin sees it");
+    assert.deepEqual((await rows(APPROVER)).map(item => item.receipt), [{ type: "image/png", size: 2048 }], "and so does the approver");
+    for (const viewer of [STAFF, NO_HUB, { ...STAFF, role: "closer", hubs: [] }, { ...ADMIN, mustChangePassword: true }]) {
+      const response = await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer }));
+      assert.equal(response.status, 403, `${viewer.role} is refused the queue`);
+      assert.doesNotMatch(await response.text(), /receipt|image\/png/);
+      assert.equal((await getReceipt(get("/api/player-approvals/pf/receipt"), deps({ database, files: bucket, viewer }), "pf")).status, 403, "and the receipt");
+    }
   } finally { await proxy.dispose(); }
 });

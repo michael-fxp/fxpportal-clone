@@ -34,6 +34,8 @@
 .ds-file-thumbnail__title{font-size:15px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
 .ds-file-thumbnail__meta{color:var(--muted);font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .ds-file-thumbnail__action{display:inline-flex;align-items:center;gap:7px;margin-top:9px;color:var(--gold-text);font-size:13px;font-weight:650;line-height:1.4}
+.ds-file-viewer{display:block;width:100%;height:min(70vh,640px);border:0;border-radius:var(--radius);background:var(--surface-subtle)}
+img.ds-file-viewer{height:auto;max-height:70vh;object-fit:contain}
 .ds-file-thumbnail:hover{border-color:var(--soft)}
 .ds-file-thumbnail:hover .ds-file-thumbnail__action{text-decoration:underline;text-underline-offset:3px}
 .ds-file-thumbnail:focus-visible{outline:2px solid var(--focus);outline-offset:3px}

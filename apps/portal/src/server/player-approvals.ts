@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { RECEIPT_TYPES, submissionReference, withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
+import { minorToDecimal } from "@/lib/payments";
 import { APPROVAL_STATUSES, DECISION_STATUS, approvalStatusLabel, applicantName, canDecide, canView, canViewReceipt, decisionSchema, inlineDisposition, reviewGroups } from "@/lib/player-approvals";
 import type { ApprovalFile, ApprovalRow, ApprovalStatus, ApprovalViewer, PlayerApprover } from "@/lib/player-approvals";
 import { APPROVAL_TAG, buildContact, parentEmailField } from "./onboarding-ghl";
@@ -12,7 +13,7 @@ import { requireSameOrigin } from "./security";
 /**
  * Player Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
  * same origin (POST) or not cross-site (GET), a session (401), an admin (403), and for decisions and receipts the
- * approver rules (403). Bodies are validated with zod. Errors are generic; logs carry an event name and a status, never answers, emails or file names.
+ * approver rules (403). Bodies are validated with zod. An approval must carry the approver's tick that the actual payment was verified (plan 0039), checked before GHL is touched and stored with the decision. Errors are generic; logs carry an event name and a status, never answers, emails or file names.
  * Approval is the only path that writes to GHL: the contact is looked up by player email, then parent email, and updated (or created when neither
  * matches), tagged, and given the mapped fields (plan 0027), and only then is the decision recorded in D1, in one batch that is conditional on the version
  * the approver saw. A failed D1 write after GHL undoes a contact the approval created.
@@ -81,6 +82,15 @@ const SEARCH = `(lower(s.player_email) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.gu
   OR lower(trim(COALESCE(json_extract(s.answers_json, '$.firstName'), '') || ' ' || COALESCE(json_extract(s.answers_json, '$.lastName'), ''))) LIKE ? ESCAPE '\\'
   OR lower(COALESCE(json_extract(s.answers_json, '$.program'), '')) LIKE ? ESCAPE '\\')`;
 
+/**
+ * The queue shows the price and the reported money from the payments ledger (plan 0037, the same figures as the review page) while the ledger holds a price for the
+ * submission, else the answers as typed. Sales is credited by the price; unverified receipts plus bank are the reported money, verified or not. A submission replaced by a
+ * correction had its lines reversed (price 0), so it falls back to its own answers.
+ */
+const LEDGER_CURRENCY = "(SELECT p.currency FROM payments p WHERE p.submission_id = s.id AND p.account = 'sales' LIMIT 1)";
+const LEDGER_PRICE = "(SELECT COALESCE(SUM(CASE p.side WHEN 'credit' THEN p.amount_minor ELSE -p.amount_minor END), 0) FROM payments p WHERE p.submission_id = s.id AND p.account = 'sales')";
+const LEDGER_REPORTED = "(SELECT COALESCE(SUM(CASE p.side WHEN 'debit' THEN p.amount_minor ELSE -p.amount_minor END), 0) FROM payments p WHERE p.submission_id = s.id AND p.account IN ('unverified_receipts', 'bank'))";
+
 const listQuery = z.object({
   view: z.enum(APPROVAL_STATUSES).default("pending_review"),
   q: z.string().trim().max(100).optional(),
@@ -93,6 +103,7 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
   try {
     const denial = await gate(request, deps, "view");
     if (denial instanceof Response) return denial;
+    const { user } = denial;
     const parsed = listQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
     if (!parsed.success) return denied(400, "Invalid request.");
     const { view, q, page, pageSize } = parsed.data;
@@ -100,20 +111,30 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
     const where = `s.status = ?${term ? ` AND ${SEARCH}` : ""}`;
     const binds: (string | number)[] = [view, ...(term ? [term, term, term, term] : [])];
     const db = deps.database;
+    const receiptAllowed = canViewReceipt(user);
     const [{ results }, count, counts, approvers] = await Promise.all([
       db.prepare(`SELECT s.id, s.player_email, s.status, s.submitted_at, json_extract(s.answers_json, '$.firstName') AS first_name, json_extract(s.answers_json, '$.lastName') AS last_name,
-          json_extract(s.answers_json, '$.program') AS program,
+          json_extract(s.answers_json, '$.program') AS program, json_extract(s.answers_json, '$.currency') AS currency, json_extract(s.answers_json, '$.totalPrice') AS total_price,
+          json_extract(s.answers_json, '$.amountPaid') AS amount_paid, json_extract(s.answers_json, '$.paymentPlan') AS payment_plan, s.files_json,
+          ${LEDGER_CURRENCY} AS ledger_currency, ${LEDGER_PRICE} AS ledger_price, ${LEDGER_REPORTED} AS ledger_reported,
           (SELECT COUNT(*) FROM onboarding_submissions o WHERE o.player_email = s.player_email AND o.id <> s.id) AS repeats
         FROM onboarding_submissions s WHERE ${where} ORDER BY s.submitted_at DESC, s.id DESC LIMIT ? OFFSET ?`).bind(...binds, pageSize, (page - 1) * pageSize)
-        .all<{ id: string; player_email: string; status: ApprovalStatus; submitted_at: string; first_name: string; last_name: string; program: string; repeats: number }>(),
+        .all<{ id: string; player_email: string; status: ApprovalStatus; submitted_at: string; first_name: string; last_name: string; program: string; currency: string | null; total_price: string | null; amount_paid: string | null;
+          payment_plan: string | null; files_json: string; ledger_currency: string | null; ledger_price: number; ledger_reported: number; repeats: number }>(),
       db.prepare(`SELECT COUNT(*) AS n FROM onboarding_submissions s WHERE ${where}`).bind(...binds).first<{ n: number }>(),
       db.prepare("SELECT status, COUNT(*) AS n FROM onboarding_submissions GROUP BY status").all<{ status: ApprovalStatus; n: number }>(),
       currentApprovers(db),
     ]);
-    const rows: ApprovalRow[] = results.map(row => ({
-      id: row.id, playerName: applicantName({ firstName: row.first_name ?? "", lastName: row.last_name ?? "" }), playerEmail: row.player_email,
-      program: row.program ?? "", submittedAt: row.submitted_at, status: row.status, repeatCount: row.repeats,
-    }));
+    const rows: ApprovalRow[] = results.map(row => {
+      const ledger = row.ledger_currency !== null && row.ledger_price > 0, file = receiptAllowed ? storedFile(row.files_json) : undefined;
+      return {
+        id: row.id, playerName: applicantName({ firstName: row.first_name ?? "", lastName: row.last_name ?? "" }), playerEmail: row.player_email,
+        program: row.program ?? "", submittedAt: row.submitted_at, status: row.status, repeatCount: row.repeats,
+        currency: ledger ? row.ledger_currency! : row.currency ?? "", totalPrice: ledger ? minorToDecimal(row.ledger_price) : row.total_price ?? "",
+        amountReported: ledger ? (row.ledger_reported > 0 ? minorToDecimal(row.ledger_reported) : "") : row.amount_paid ?? "", paymentPlan: row.payment_plan ?? "",
+        receipt: file ? { type: file.type, size: file.size } : null,
+      };
+    });
     const byStatus = Object.fromEntries(APPROVAL_STATUSES.map(status => [status, 0])) as Record<ApprovalStatus, number>;
     for (const row of counts.results) byStatus[row.status] = row.n;
     return json({ rows, total: count?.n ?? 0, page, pageSize, counts: byStatus, approvers, approverConfigured: approvers.length > 0 }, 200);
@@ -148,9 +169,9 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
     const [repeats, decisions] = await Promise.all([
       db.prepare("SELECT id, status, submitted_at FROM onboarding_submissions WHERE player_email = (SELECT player_email FROM onboarding_submissions WHERE id = ?) AND id <> ? ORDER BY submitted_at DESC")
         .bind(id, id).all<{ id: string; status: ApprovalStatus; submitted_at: string }>(),
-      db.prepare(`SELECT d.id, d.decision, d.from_status, d.reason, d.decided_at, a.name AS actor_name FROM onboarding_decisions d
+      db.prepare(`SELECT d.id, d.decision, d.from_status, d.reason, d.decided_at, d.payment_check, a.name AS actor_name FROM onboarding_decisions d
         LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id = ? ORDER BY d.decided_at ASC, d.id ASC`).bind(id)
-        .all<{ id: string; decision: Exclude<ApprovalStatus, "pending_review">; from_status: string; reason: string | null; decided_at: string; actor_name: string | null }>(),
+        .all<{ id: string; decision: Exclude<ApprovalStatus, "pending_review">; from_status: string; reason: string | null; decided_at: string; payment_check: number | null; actor_name: string | null }>(),
     ]);
     const answers = answersOf(row);
     const file = storedFile(row.files_json);
@@ -167,7 +188,9 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
       receipt: file && receiptAllowed ? { name: file.name, size: file.size, type: file.type } : null,
       hasReceipt: Boolean(file),
       repeats: repeats.results.map(item => ({ id: item.id, reference: submissionReference(item.id), status: item.status, submittedAt: item.submitted_at })),
-      decisions: decisions.results.map(item => ({ id: item.id, decision: item.decision, fromStatus: item.from_status, reason: item.reason, actorName: item.actor_name ?? "Removed account", decidedAt: item.decided_at })),
+      decisions: decisions.results.map(item => ({ id: item.id, decision: item.decision, fromStatus: item.from_status, reason: item.reason, actorName: item.actor_name ?? "Removed account", decidedAt: item.decided_at,
+        // The approver's tick that the actual payment was verified (plan 0039); null for older decisions and for a rejection or change request.
+        paymentCheck: item.payment_check === 1 ? true : null })),
       canDecide: canDecide(user), canViewReceipt: receiptAllowed, approvers, approverConfigured: approvers.length > 0,
     }, 200);
   } catch {
@@ -268,6 +291,8 @@ export async function decideApproval(request: Request, deps: ApprovalDeps, id: s
     const parsed = decisionSchema.safeParse(await request.json().catch(() => undefined));
     if (!parsed.success) return denied(400, parsed.error.issues[0]?.message ?? "Invalid request.");
     const { decision, version } = parsed.data;
+    // The schema has already required the tick for an approval, so a request without it never reaches the lookup or GHL.
+    const paymentCheck = decision === "approve" && parsed.data.paymentCheck === true ? 1 : null;
     const db = deps.database;
     const row = await db.prepare("SELECT id, status, version, answers_json, files_json FROM onboarding_submissions WHERE id = ?").bind(id).first<SubmissionRow>();
     if (!row) return denied(404, "Submission not found.");
@@ -292,9 +317,9 @@ export async function decideApproval(request: Request, deps: ApprovalDeps, id: s
     const reason = decision === "approve" ? null : (parsed.data.reason ?? "").trim();
     try {
       const results = await db.batch([
-        db.prepare(`INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at,ghl_contact_id)
-          SELECT ?,id,?,'pending_review',?,?,?,? FROM onboarding_submissions WHERE id = ? AND status = 'pending_review' AND version = ?`)
-          .bind(decisionId, toStatus, reason, user.id, decidedAt, contact?.id ?? null, id, version),
+        db.prepare(`INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at,ghl_contact_id,payment_check)
+          SELECT ?,id,?,'pending_review',?,?,?,?,? FROM onboarding_submissions WHERE id = ? AND status = 'pending_review' AND version = ?`)
+          .bind(decisionId, toStatus, reason, user.id, decidedAt, contact?.id ?? null, paymentCheck, id, version),
         db.prepare(`UPDATE onboarding_submissions SET status = ?, version = version + 1, updated_at = ?, decided_at = ?, reviewed_by_user_id = ?, decision_reason = ?,
           ghl_contact_id = COALESCE(?, ghl_contact_id) WHERE id = ? AND status = 'pending_review' AND version = ?`)
           .bind(toStatus, decidedAt, decidedAt, user.id, reason, contact?.id ?? null, id, version),
