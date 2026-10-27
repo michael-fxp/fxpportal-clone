@@ -9,6 +9,11 @@ export function Card({ children, className }: { children: ReactNode; className?:
 }
 
 /** Heading row for a `Card`: the title at the start and its action buttons (`Button`, optionally with an `Icon`) aligned to the end. Wraps on narrow screens. */
+/** Notices (`Alert`s or a hint) shown inside a `Card` under its header: stacked with a gap, and a margin before the content that follows. Render it only when there is something to show. */
+export function CardNotices({ children }: { children: ReactNode }) {
+  return <div className="ds-card-notices">{children}</div>;
+}
+
 export function CardHeader({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="ds-card-header"><h2 className="section-title">{title}</h2>{children && <div className="ds-card-header__actions">{children}</div>}</div>;
 }

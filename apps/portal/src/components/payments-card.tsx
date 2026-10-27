@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, CardHeader, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReviewSections, Select, StatusBadge, Textarea } from "@fxp/design-system";
+import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReviewSections, Select, StatusBadge, Textarea } from "@fxp/design-system";
 import type { StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { PAYMENT_CHANNELS, paymentChannelLabel } from "@/lib/onboarding";
@@ -74,10 +74,12 @@ export function PaymentsCard({ id }: { id: string }) {
         {can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"}><Icon name="plus" size={16} /> Add payment</Button>}
         {can.propose && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }}><Icon name="calendar" size={16} /> Propose schedule</Button>}
       </CardHeader>
-      {can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
-      {notice && <Alert tone="success">{notice}</Alert>}
-      {error && <Alert tone="error">{error}</Alert>}
-      {summary.priceMinor === 0 && <Alert tone="info">This registration has no price or currency, so no payments can be recorded.</Alert>}
+      {(can.add === "covered" || notice || error || summary.priceMinor === 0) && <CardNotices>
+        {can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
+        {notice && <Alert tone="success">{notice}</Alert>}
+        {error && <Alert tone="error">{error}</Alert>}
+        {summary.priceMinor === 0 && <Alert tone="info">This registration has no price or currency, so no payments can be recorded.</Alert>}
+      </CardNotices>}
       <ReviewSections sections={[{ title: "Summary", rows: [
         { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "" },
         { label: "Verified", value: money(summary.verifiedMinor) },

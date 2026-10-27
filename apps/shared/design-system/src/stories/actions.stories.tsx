@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Button, Card, CardHeader, Icon, IconButton, IconLink } from "@fxp/design-system";
+import { Alert, Button, Card, CardHeader, CardNotices, Icon, IconButton, IconLink } from "@fxp/design-system";
 
 const meta = {
   title: "Actions/Button",
@@ -47,7 +47,8 @@ export const CardWithHeaderActions: Story = {
         <Button><Icon name="plus" size={16} /> Add payment</Button>
         <Button variant="outline"><Icon name="calendar" size={16} /> Propose schedule</Button>
       </CardHeader>
-      <p>The summary follows the header.</p>
+      <CardNotices><Alert tone="success">Payment verified.</Alert></CardNotices>
+      <p>The summary follows the notice, with a margin between them.</p>
     </Card>
   ),
 };

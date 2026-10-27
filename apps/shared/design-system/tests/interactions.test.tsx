@@ -379,3 +379,9 @@ test("form section: a labelled region with heading, description and fields; the 
   const busy = renderToStaticMarkup(createElement(FormActions, { busy: true }));
   assert.match(busy, /type="submit" class="btn" disabled="" aria-busy="true"/);
 });
+
+test("CardNotices stacks its notices in one block", async () => {
+  const { CardNotices } = await import("../src/components/surfaces");
+  const html = renderToStaticMarkup(createElement(CardNotices, null, createElement("p", null, "One"), createElement("p", null, "Two")));
+  assert.equal(html, '<div class="ds-card-notices"><p>One</p><p>Two</p></div>');
+});
