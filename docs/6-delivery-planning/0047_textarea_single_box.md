@@ -2,7 +2,7 @@
 
 Removes the outer wrapper from the two notes textareas, so each is one bordered box instead of a box inside a box: **Additional notes** on the Closer > Onboarding form and **Receipt or reference note** in the Add payment dialog of Closer > Player Detail. The option is added to the design system's `TextareaField`.
 
-Status: built, 28 Oct 2026 (not committed, not deployed); revised the same day before building (the first version kept an outer wrapper; it is removed completely).
+Status: built and deployed, 28 Oct 2026 (commit 888b545, GitHub run 40635355162: deploy-portal succeeded in 75 s, engine job skipped, health ready); revised the same day before building (the first version kept an outer wrapper; it is removed completely).
 
 ```mermaid
 flowchart TB
