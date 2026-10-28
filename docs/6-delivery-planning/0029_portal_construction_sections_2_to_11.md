@@ -4,7 +4,7 @@ One concise plan per section of [Portal Construction](https://docs.google.com/do
 
 Status: proposed, not built. Each section ends with a **Todo** checklist (tick items as they are done; the first item is the decision the owner has to make). Each section was planned by its own pass against the current code; nothing here writes to the live GHL API unless the owner approves that step, and tests use fakes (as `0025`).
 
-**Shared rules.** Admin-only unless a section says otherwise (Players, Player Approvals and Partners are admin-only; the Closer role sees only onboarding and settings). Build screens from `@fxp/design-system` with Phosphor icons. The portal lists a player when the GHL contact type is "Customer" and the contact has the `pro_pathway` tag (Base, "Existing portal conditions"). Keep the four status families separate (Base): A onboarding and asset production, B player progress, C program status, D payment and access.
+**Shared rules.** Admin-only unless a section says otherwise (Players, Player Approvals and Partners are admin-only; the Closer role sees only Closers (the Closer Dashboard, My Players and the onboarding form, plans 0033 and 0050) and settings). Build screens from `@fxp/design-system` with Phosphor icons. The portal lists a player when the GHL contact type is "Customer" and the contact has the `pro_pathway` tag (Base, "Existing portal conditions"). Keep the four status families separate (Base): A onboarding and asset production, B player progress, C program status, D payment and access.
 
 ## 2. Dashboard: Pending Onboarding Approvals
 

@@ -37,7 +37,7 @@ test("navigation depends on role and hubs", () => {
   assert.ok(staff.includes("Dashboard") && staff.includes("Workspaces") && staff.includes("Messages"));
   assert.ok(!buildNav({ role: "staff", hubs: [] }).some(group => group.title === "Administration"));
 });
-test("closers see only Closers and Settings, in the navigation, the page search and the breadcrumbs; Onboarding is a tab of Closers (plans 0026, 0031, 0033)", () => {
+test("closers see only Closers and Settings, in the navigation, the page search and the breadcrumbs; My Players and the onboarding form hang under Closers (plans 0026, 0031, 0033, 0050)", () => {
   const closer = buildNav({ role: "closer", hubs: [] });
   assert.deepEqual(closer.flatMap(group => group.items).map(item => item.label), ["Closers", "Settings"]);
   assert.deepEqual(searchPages(closer, "").map(row => row.id), ["/closers", "/settings"]);
@@ -45,7 +45,10 @@ test("closers see only Closers and Settings, in the navigation, the page search 
   assert.equal(findDestination(closer, "onboard"), undefined, "Onboarding has no sidebar item");
   assert.equal(findDestination(buildNav({ role: "staff", hubs: ["recruitment"] }), "onboarding"), undefined, "staff are not onboarding users");
   assert.ok(!buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items).some(item => item.href === "/onboarding"), "admins have no Onboarding item either");
-  assert.deepEqual(breadcrumbsFor("/closers/onboarding").map(crumb => crumb.label), ["Dashboard", "Closers", "Onboarding"]);
+  assert.deepEqual(breadcrumbsFor("/closers/onboarding"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "Onboarding" }], "the way back from the form without a tab strip");
+  assert.deepEqual(breadcrumbsFor("/closers/players"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "My Players" }]);
+  assert.deepEqual(breadcrumbsFor("/closers/players/"), breadcrumbsFor("/closers/players"), "a trailing slash does not matter");
+  assert.equal(findDestination(closer, "my players"), undefined, "My Players is a tab, not a sidebar item");
   assert.deepEqual(breadcrumbsFor("/closers").map(crumb => crumb.label), ["Dashboard", "Closers"]);
   assert.deepEqual(breadcrumbsFor("/closers/abc").map(crumb => crumb.label), ["Dashboard", "Closers", "Player"]);
   assert.equal(findDestination(closer, "closers")?.href, "/closers");

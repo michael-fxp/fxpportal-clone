@@ -14,6 +14,8 @@
 .topbar-actions{display:flex;align-items:center;gap:16px}
 .dash-note{margin:12px 0 0;font-size:12px}
 .admin-grid{grid-template-columns:minmax(0,1fr)}
+/* Dashboard parts inside a page grid: the grid's gap spaces them, so they drop their own margins (plan 0050). */
+.admin-grid>.dash-header{margin:8px 0 0}.admin-grid>.dash-panel{margin-top:0}.dash-aside .btn,.dash-panel>header .btn{text-decoration:none}
 
 /* Players: Advanced filters modal. */
 .pf-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px 28px}.pf-col{display:grid;gap:18px;align-content:start}

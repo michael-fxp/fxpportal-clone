@@ -78,7 +78,7 @@ const listQuery = z.object({
 
 type ListRow = { id: string; player_email: string; status: ApprovalStatus; submitted_at: string; first_name: string | null; last_name: string | null; program: string | null; currency: string | null; total: string | null; paid: string | null; closer_name: string | null; closer_email: string | null };
 
-/** The closer's players, one tab at a time, with search and paging; the count of every tab; for admins, the closer filter. */
+/** The closer's players, one tab at a time, with search and paging; the count of every tab (and of submissions sent back for changes, for the dashboard card, plan 0050); for admins, the closer filter. */
 export async function listCloserPlayers(request: Request, deps: CloserDeps) {
   try {
     const denial = await gate(request, deps);
@@ -103,8 +103,9 @@ export async function listCloserPlayers(request: Request, deps: CloserDeps) {
         .bind(...binds, pageSize, (page - 1) * pageSize).all<ListRow>(),
       db.prepare(`SELECT COUNT(*) AS n FROM onboarding_submissions s WHERE ${where}`).bind(...binds).first<{ n: number }>(),
       db.prepare(`SELECT COUNT(*) AS everyone, SUM(CASE WHEN ${TAB_SQL.pending} THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN ${TAB_SQL.approved} THEN 1 ELSE 0 END) AS approved,
-          SUM(CASE WHEN ${OUTSTANDING} THEN 1 ELSE 0 END) AS outstanding FROM onboarding_submissions s WHERE ${scopeWhere}`).bind(...scopeBinds)
-        .first<{ everyone: number; pending: number | null; approved: number | null; outstanding: number | null }>(),
+          SUM(CASE WHEN ${OUTSTANDING} THEN 1 ELSE 0 END) AS outstanding, SUM(CASE WHEN s.status = 'changes_requested' THEN 1 ELSE 0 END) AS changes_requested
+          FROM onboarding_submissions s WHERE ${scopeWhere}`).bind(...scopeBinds)
+        .first<{ everyone: number; pending: number | null; approved: number | null; outstanding: number | null; changes_requested: number | null }>(),
       admin ? db.prepare("SELECT DISTINCT c.id AS id, c.name AS name FROM onboarding_submissions s JOIN account c ON c.id = s.submitted_by_user_id ORDER BY c.name COLLATE NOCASE, c.id").all<{ id: string; name: string }>() : Promise.resolve({ results: [] as { id: string; name: string }[] }),
     ]);
     const rows: CloserPlayerRow[] = results.map(row => {
@@ -116,7 +117,7 @@ export async function listCloserPlayers(request: Request, deps: CloserDeps) {
     });
     const body: CloserListing = {
       rows, total: total?.n ?? 0, page, pageSize,
-      counts: { all: counts?.everyone ?? 0, pending: counts?.pending ?? 0, approved: counts?.approved ?? 0, outstanding: counts?.outstanding ?? 0 },
+      counts: { all: counts?.everyone ?? 0, pending: counts?.pending ?? 0, approved: counts?.approved ?? 0, outstanding: counts?.outstanding ?? 0, changesRequested: counts?.changes_requested ?? 0 },
       closers: closers.results, isAdmin: admin,
     };
     return json(body, 200);

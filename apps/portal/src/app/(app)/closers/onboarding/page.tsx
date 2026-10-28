@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CloserTabs } from "@/components/closer-tabs";
+import { Icon } from "@fxp/design-system";
 import { OnboardingForm } from "@/components/onboarding-form";
 import { canOnboard } from "@/lib/hubs";
 import { withDefaults } from "@/lib/onboarding";
@@ -10,7 +11,7 @@ import { db } from "@/server/db";
 export const dynamic = "force-dynamic";
 
 /**
- * Onboarding tab of Closers (plans 0026, 0033) for admins and closers. Other roles go to /forbidden; the onboarding API checks every request.
+ * Onboarding form (plans 0026, 0033, 0050) for admins and closers, reached by the Onboard player buttons; it has no tab strip, so the page links back to the dashboard. Other roles go to /forbidden; the onboarding API checks every request.
  * `?from=<id>` opens the form with the answers of a submission the approver sent back, for the account that sent it (plan 0031). Anything else opens the empty form.
  */
 export default async function Onboarding({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
@@ -27,8 +28,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   const correcting = initial !== undefined;
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">{current.user.role === "admin" ? "Every closer’s players, approvals and balances" : "Your players, their approval status and what is still owed"}</p><h1>Closer Dashboard</h1></div>
-      <CloserTabs active="onboarding" />
+      <div className="page-title"><Link className="back-link" href="/closers"><Icon name="left" size={16} /> Back to Closer Dashboard</Link><h1>Onboard player</h1></div>
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
         <p className="muted">{correcting ? "The approver asked for changes. Correct the details, choose the payment receipt again and send it for review." : "Enter the player's details and payment receipt. The submission goes to Player Approvals; the player is not added to Approved Players until it is approved."}</p>

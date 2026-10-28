@@ -22,7 +22,7 @@ const card = (page: Page): Locator => page.locator("section, article, div").filt
 const summary = (page: Page, label: string): Locator => card(page).locator(`dt:has-text("${label}") + dd, [data-summary="${label}"]`).first();
 
 async function openPlayer(page: Page) {
-  await page.goto("/closers");
+  await page.goto("/closers/players");
   await page.getByPlaceholder("Search name, email or program").fill(testPlayer.lastName);
   await page.getByRole("link", { name: fullName, exact: true }).click();
   await expect(page).toHaveURL(/\/closers\/[A-Za-z0-9-]+$/);

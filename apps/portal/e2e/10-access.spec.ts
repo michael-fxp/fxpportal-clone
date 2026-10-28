@@ -25,7 +25,7 @@ test.describe("signed out", () => {
     expect(await response.text()).toContain('"ready":true');
   });
   test("the Closers pages send a visitor to sign in", async ({ page }) => {
-    for (const path of ["/closers", "/closers/onboarding", "/onboarding"]) {
+    for (const path of ["/closers", "/closers/players", "/closers/onboarding", "/onboarding"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/login/);
     }

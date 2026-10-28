@@ -1,3 +1,4 @@
+import type { IconName, StatusTone } from "@fxp/design-system";
 import type { ApprovalStatus } from "./player-approvals";
 
 /**
@@ -13,6 +14,9 @@ export const CLOSER_TABS = [
 ] as const;
 export type CloserTab = typeof CLOSER_TABS[number]["value"];
 export const CLOSER_TAB_VALUES = CLOSER_TABS.map(tab => tab.value) as [CloserTab, ...CloserTab[]];
+
+/** The starting tab of My Players from its `?tab=` address (plan 0050): a known tab, else All. Anything else, such as an array or a stray word, is ignored. */
+export const startingTab = (value: unknown): CloserTab => CLOSER_TAB_VALUES.find(tab => tab === value) ?? "all";
 
 /** The money columns of one submission. Amounts are decimal strings as the form stored them ("1200" or "1200.50"), blank when not given. */
 export type Money = { currency: string; totalPrice: string; amountPaid: string };
@@ -43,6 +47,26 @@ export const isOutstanding = (status: ApprovalStatus, money: Pick<Money, "totalP
 /** Registration status as the Construction doc names it, with the review state the portal has (a waiting submission reads "Pending Approval", plan 0039). */
 export const REGISTRATION_LABEL: Record<ApprovalStatus, string> = { pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" };
 
+/** Badge colour of each registration status, in the table and on the dashboard. */
+export const REGISTRATION_TONE: Record<ApprovalStatus, StatusTone> = { pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
+
+/** Date of a submission in the viewer's locale. */
+export const submittedDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** How many of the latest submissions the dashboard lists under Recent Registrations (plan 0050). */
+export const RECENT_REGISTRATIONS = 5;
+
+/** The four stat cards of the Closer Dashboard (plan 0050), from the listing's counts. The first three link to the matching tab of My Players; Needs Changes has no tab. */
+export function dashboardCards(counts: CloserListing["counts"] | undefined): { title: string; value: number | string; caption: string; icon: IconName; href?: string }[] {
+  const value = (count: number | undefined) => count ?? "—";
+  return [
+    { title: "Registrations", value: value(counts?.all), caption: "Submitted players", icon: "players", href: "/closers/players?tab=all" },
+    { title: "Pending Approval", value: value(counts?.pending), caption: "Awaiting admin", icon: "clock", href: "/closers/players?tab=pending" },
+    { title: "Approved", value: value(counts?.approved), caption: "Approved registrations", icon: "check-circle", href: "/closers/players?tab=approved" },
+    { title: "Needs Changes", value: value(counts?.changesRequested), caption: "Require corrections", icon: "warning" },
+  ];
+}
+
 /** One row of the dashboard. */
 export type CloserPlayerRow = {
   id: string; playerName: string; playerEmail: string; program: string; status: ApprovalStatus; submittedAt: string;
@@ -55,7 +79,8 @@ export type CloserPlayerRow = {
 
 export type CloserListing = {
   rows: CloserPlayerRow[]; total: number; page: number; pageSize: number;
-  counts: Record<CloserTab, number>;
+  /** One count per tab, plus the submissions sent back for changes (the dashboard's Needs Changes card; they are also counted under `pending`). */
+  counts: Record<CloserTab, number> & { changesRequested: number };
   /** Admins only: the closers (and admins) who have submitted, for the Closer filter. */
   closers: { id: string; name: string }[];
   isAdmin: boolean;

@@ -4,7 +4,7 @@ import { choose, choosePaymentMethod, field, form, openOnboarding } from "./supp
 import { receipt, testPlayer } from "./support/identity";
 
 /**
- * Writes ONE Pending submission (a PWTest player) and follows it through the dashboard. It never approves, rejects or requests changes, so nothing
+ * Writes ONE Pending submission (a PWTest player) and follows it through My Players. It never approves, rejects or requests changes, so nothing
  * reaches GHL. Remove the row afterwards with `pnpm e2e:cleanup` (only on the owner's word). Serial: later steps use the row created by the first.
  */
 test.use({ storageState: statePath("actor") });
@@ -33,7 +33,7 @@ test("a registration is submitted with the required details and a receipt", asyn
 });
 
 test("the new row is Pending Approval with the program, total, paid and remaining balance", async ({ page }) => {
-  await page.goto("/closers");
+  await page.goto("/closers/players");
   await page.getByPlaceholder("Search name, email or program").fill(testPlayer.lastName);
   const row = page.getByRole("row").filter({ hasText: fullName });
   await expect(row).toHaveCount(1, { timeout: 20_000 });
@@ -46,11 +46,12 @@ test("the new row is Pending Approval with the program, total, paid and remainin
 });
 
 test("the player page shows the summary and no receipt link", async ({ page }) => {
-  await page.goto("/closers");
+  await page.goto("/closers/players");
   await page.getByPlaceholder("Search name, email or program").fill(testPlayer.lastName);
   await page.getByRole("link", { name: fullName, exact: true }).click();
   await expect(page).toHaveURL(/\/closers\/[A-Za-z0-9-]+$/);
   await expect(page.getByRole("heading", { name: fullName })).toBeVisible();
   await expect(page.getByText(testPlayer.email)).toBeVisible();
   await expect(page.getByRole("link", { name: /receipt/i })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to My Players" })).toHaveAttribute("href", "/closers/players");
 });

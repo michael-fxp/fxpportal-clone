@@ -47,8 +47,8 @@ test.describe("closer side (the registering account)", () => {
     await expect(form(page).getByRole("button", { name: "Submit", exact: true })).toHaveCount(0);
   });
 
-  test("the saved registration is shown as Pending Approval on the dashboard and the player page", async ({ page }) => {
-    await page.goto("/closers");
+  test("the saved registration is shown as Pending Approval in My Players and on the player page", async ({ page }) => {
+    await page.goto("/closers/players");
     await search(page).fill(testPlayer.lastName);
     const row = page.getByRole("row").filter({ hasText: fullName });
     await expect(row).toHaveCount(1, { timeout: 20_000 });
@@ -80,7 +80,7 @@ test.describe("closer side (the registering account)", () => {
   });
 
   test("the refused duplicate stored nothing: the player is still listed once", async ({ page }) => {
-    await page.goto("/closers");
+    await page.goto("/closers/players");
     await search(page).fill(testPlayer.lastName);
     await expect(page.getByRole("row").filter({ hasText: fullName })).toHaveCount(1, { timeout: 20_000 });
   });

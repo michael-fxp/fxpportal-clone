@@ -38,6 +38,23 @@ export const StatCards: Story = {
   ),
 };
 
+export const StatCardsWithCaption: Story = {
+  name: "StatCard with caption, four across",
+  render: () => (
+    <StatGrid columns={4}>
+      <StatCard title="Registrations" value={24} caption="Submitted players" icon="players" href="#all" />
+      <StatCard title="Pending Approval" value={5} caption="Awaiting admin" icon="clock" href="#pending" />
+      <StatCard title="Approved" value={17} caption="Approved registrations" icon="check-circle" href="#approved" />
+      <StatCard title="Needs Changes" value={2} caption="Require corrections" icon="warning" />
+    </StatGrid>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Awaiting admin")).toBeInTheDocument();
+    await expect(canvas.getByText("Require corrections")).toBeInTheDocument();
+  },
+};
+
 export const PanelAndLists: Story = {
   name: "Panel, BarList, Metric and chips",
   render: () => (

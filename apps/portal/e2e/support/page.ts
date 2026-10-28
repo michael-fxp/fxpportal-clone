@@ -21,10 +21,10 @@ export async function choosePaymentMethod(page: Page, option: string) {
 export const field = (page: Page, name: string): Locator => page.locator(`input[name="${name}"]`);
 export const form = (page: Page): Locator => page.getByRole("form", { name: "Player Onboarding" });
 
-/** Opens the Onboarding tab of Closers the way a person does: Add New Player on the Players tab. */
+/** Opens the onboarding form the way a person does: the Onboard player button of the Closer Dashboard (plan 0050). */
 export async function openOnboarding(page: Page) {
   await page.goto("/closers");
-  await page.getByRole("button", { name: "Add New Player" }).click();
+  await page.getByRole("link", { name: "Onboard player" }).click();
   await expect(page).toHaveURL(/\/closers\/onboarding$/);
   await expect(form(page)).toBeVisible();
 }

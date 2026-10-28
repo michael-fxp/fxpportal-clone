@@ -19,11 +19,14 @@ export function DashboardHeader({ eyebrow, title, subtitle, aside }: { eyebrow?:
   );
 }
 
-export function StatGrid({ children }: { children: ReactNode }) { return <div className="dash-stats">{children}</div>; }
+/** Row of stat cards: three across by default, `columns={4}` for four (two across below 1100 px, one below 560 px). */
+export function StatGrid({ children, columns = 3 }: { children: ReactNode; columns?: 3 | 4 }) { return <div className={cx("dash-stats", columns === 4 && "dash-stats--4")}>{children}</div>; }
 export function DashboardColumns({ children }: { children: ReactNode }) { return <div className="dash-columns">{children}</div>; }
 
 /** Headline number with a coloured breakdown list. */
-export function StatCard({ title, value, icon, rows = [], comingSoon = false, href }: { title: string; value: number | string; icon?: IconName; rows?: readonly { value: number | string; label: string; tone?: Tone }[]; comingSoon?: boolean;
+export function StatCard({ title, value, caption, icon, rows = [], comingSoon = false, href }: { title: string; value: number | string;
+  /** Small line under the number, such as "Awaiting admin". */
+  caption?: string; icon?: IconName; rows?: readonly { value: number | string; label: string; tone?: Tone }[]; comingSoon?: boolean;
   /** Makes the whole card a link (ignored while `comingSoon`). */
   href?: string }) {
   const link = !!href && !comingSoon, Tag = link ? "a" : "article";
@@ -31,6 +34,7 @@ export function StatCard({ title, value, icon, rows = [], comingSoon = false, hr
     <Tag className={cx("dash-stat", comingSoon && "is-soon", link && "dash-stat--link")} href={link ? href : undefined}>
       <header><h2>{title}</h2>{icon && <span className="dash-stat__icon"><Icon name={icon} size={18} /></span>}</header>
       <p className="dash-stat__value">{value}{link && <span className="sr-only">. Open {title.toLowerCase()}</span>}</p>
+      {caption && <p className="dash-stat__caption">{caption}</p>}
       {rows.length > 0 && <ul>{rows.map(row => <li key={row.label}><span className="dash-dot" data-tone={row.tone ?? "gray"} aria-hidden="true" /><b>{row.value}</b> {row.label}</li>)}</ul>}
       {comingSoon && <ComingSoon />}
     </Tag>

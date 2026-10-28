@@ -35,11 +35,11 @@ export function CloserPlayerView({ id }: { id: string }) {
   }, [id, focusRevision]);
 
   if (loading && !detail) return <p className="muted" role="status">Loading player…</p>;
-  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This player could not be loaded."}</Alert><Link className="btn btn-outline btn-sm" href="/closers">Back to Closer Dashboard</Link></div>;
+  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This player could not be loaded."}</Alert><Link className="btn btn-outline btn-sm" href="/closers/players">Back to My Players</Link></div>;
   const name = detail.groups[0]?.rows.slice(0, 2).map(row => row.value).filter(Boolean).join(" ") || "Player";
   return (
     <div className="admin-grid">
-      <div className="page-title"><Link className="back-link" href="/closers"><Icon name="left" size={16} /> Back to Closer Dashboard</Link><p className="muted">Closer: {detail.closerName || "—"} · Submitted {when(detail.submittedAt)}</p><h1>{name}</h1></div>
+      <div className="page-title"><Link className="back-link" href="/closers/players"><Icon name="left" size={16} /> Back to My Players</Link><p className="muted">Closer: {detail.closerName || "—"} · Submitted {when(detail.submittedAt)}</p><h1>{name}</h1></div>
       <Card>
         <div className="approval-head"><StatusBadge tone={TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
         {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "info"}>{detail.status === "rejected" ? "Rejected" : "Changes requested"}: {detail.decisionReason}</Alert>}

@@ -10,7 +10,7 @@ const soon = { disabled: true, hint: "Soon" } as const;
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Approved Players (the page at /approved-players), Player Approvals and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * Closers (the Closer Dashboard and its Onboarding tab) is for admins and closers; Settings is for everyone. Closers see only what lists the closer role.
+ * Closers (the Closer Dashboard, My Players and the onboarding form) is for admins and closers; Settings is for everyone. Closers see only what lists the closer role.
  */
 const GROUPS: GroupSpec[] = [
   { items: [
@@ -61,6 +61,7 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/approved-players") return [home, { label: "Approved Players" }];
   if (path === "/closers") return [home, { label: "Closers" }];
+  if (path === "/closers/players") return [home, { label: "Closers", href: "/closers" }, { label: "My Players" }];
   if (path === "/closers/onboarding") return [home, { label: "Closers", href: "/closers" }, { label: "Onboarding" }];
   if (path.startsWith("/closers/")) return [home, { label: "Closers", href: "/closers" }, { label: "Player" }];
   if (path === "/player-approvals") return [home, { label: "Player Approvals" }];

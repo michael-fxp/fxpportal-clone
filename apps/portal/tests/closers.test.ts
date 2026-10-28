@@ -5,7 +5,7 @@ import { hashPassword } from "../src/server/password";
 import { GET as listPlayers } from "../src/app/api/closers/players/route";
 import { GET as readPlayer } from "../src/app/api/closers/players/[id]/route";
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
-import { REGISTRATION_LABEL, formatMoney, isOutstanding, remainingBalance } from "../src/lib/closers";
+import { REGISTRATION_LABEL, formatMoney, isOutstanding, remainingBalance, startingTab } from "../src/lib/closers";
 import type { CloserListing, CloserPlayerDetail } from "../src/lib/closers";
 import { applyMigrationFile, openPortalDb } from "./portal-db";
 import { receiptFile, validAnswers } from "./onboarding-fixtures";
@@ -117,7 +117,7 @@ test("tabs, counts, balances and search follow the stored amounts; a corrected s
       await database.prepare("UPDATE onboarding_submissions SET resubmitted_from='old' WHERE id='new'").run();
 
       const all = await list(ann);
-      assert.deepEqual(all.body.counts, { all: 7, pending: 3, approved: 3, outstanding: 1 }, "the replaced submission is not counted");
+      assert.deepEqual(all.body.counts, { all: 7, pending: 3, approved: 3, outstanding: 1, changesRequested: 1 }, "the replaced submission is not counted, nor is it a change still to make");
       assert.deepEqual(all.body.rows.map(row => row.id), ["new", "p1", "c1", "o1", "f1", "n1", "r1"], "newest first");
       assert.deepEqual((await list(ann, "?tab=pending")).body.rows.map(row => row.id), ["new", "p1", "c1"], "pending covers pending review and changes requested");
       assert.deepEqual((await list(ann, "?tab=approved")).body.rows.map(row => row.id), ["o1", "f1", "n1"]);
@@ -137,6 +137,31 @@ test("tabs, counts, balances and search follow the stored amounts; a corrected s
       assert.ok(!JSON.stringify(detail).includes("receipt"), "no receipt data is returned");
     });
   } finally { await proxy.dispose(); }
+});
+
+test("the Needs Changes count (plan 0050) covers only submissions sent back and not yet corrected, in the viewer's scope", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const [ann, bob, admin] = [await signedIn(database, "ann", "closer"), await signedIn(database, "bob", "closer"), await signedIn(database, "ada", "admin")];
+      await seed(database, [
+        { id: "a1", by: "ann", status: "changes_requested" }, { id: "a2", by: "ann", status: "changes_requested" }, { id: "a3", by: "ann", status: "pending_review" },
+        { id: "a4", by: "ann", status: "approved" }, { id: "b1", by: "bob", status: "changes_requested" }, { id: "b2", by: "bob", status: "rejected" },
+        { id: "a5", by: "ann", status: "pending_review" },
+      ]);
+      await database.prepare("UPDATE onboarding_submissions SET resubmitted_from='a2' WHERE id='a5'").run();
+      assert.deepEqual((await list(ann)).body.counts, { all: 4, pending: 3, approved: 1, outstanding: 0, changesRequested: 1 }, "a closer counts their own: a2 was corrected, so only a1 is left");
+      assert.deepEqual((await list(bob)).body.counts, { all: 2, pending: 1, approved: 0, outstanding: 0, changesRequested: 1 });
+      assert.equal((await list(admin)).body.counts.changesRequested, 2, "an admin counts everyone's");
+      assert.equal((await list(admin, "?closer=bob")).body.counts.changesRequested, 1, "narrowing to one closer narrows the count, like the other counts");
+      assert.equal((await list(ann, "?tab=approved&q=nobody")).body.counts.changesRequested, 1, "the tab and the search do not change it");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("My Players opens on the tab in the address when it is one of the four, else on All (plan 0050)", () => {
+  for (const tab of ["all", "pending", "approved", "outstanding"] as const) assert.equal(startingTab(tab), tab);
+  for (const bad of [undefined, "", "commissions", "ALL", "constructor", "pending ", ["pending", "approved"], 7]) assert.equal(startingTab(bad), "all", `${String(bad)} is ignored`);
 });
 
 test("a closer corrects a sent-back submission: only their own, only while changes are requested, only once", async () => {

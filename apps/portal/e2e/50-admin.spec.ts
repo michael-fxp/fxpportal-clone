@@ -7,8 +7,8 @@ import { testPlayer } from "./support/identity";
 test.use({ storageState: statePath("admin") });
 test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
 
-test("the Closers table shows the new row to the admin, with its closer", async ({ page }) => {
-  await page.goto("/closers");
+test("the My Players table shows the new row to the admin, with its closer", async ({ page }) => {
+  await page.goto("/closers/players");
   await expect(page.getByRole("columnheader", { name: "Closer" })).toBeVisible();
   await page.getByPlaceholder("Search name, email or program").fill(testPlayer.lastName);
   await expect(page.getByRole("row").filter({ hasText: `${testPlayer.firstName} ${testPlayer.lastName}` })).toHaveCount(1, { timeout: 20_000 });
