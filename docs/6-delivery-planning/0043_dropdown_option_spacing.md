@@ -2,7 +2,7 @@
 
 Fixes the highlight of a dropdown option that is hovered next to the selected option: today the two fills touch and read as one block, and the selected one cannot be told from a hovered one. The fix is a gap between options plus a check mark on the selected option. It is in the shared design system, so every dropdown in the portal gets it.
 
-Status: built, 28 Oct 2026 (not committed, not deployed); decisions made (see **Decisions**). See **As built**. Spacing is CSS only; the check mark adds one icon to `Dropdown`. No behaviour, API or data change.
+Status: built and deployed, 28 Oct 2026 (commit 3843a60); decisions made (see **Decisions**). See **As built**. Spacing is CSS only; the check mark adds one icon to `Dropdown`. No behaviour, API or data change.
 
 ## Problem
 
