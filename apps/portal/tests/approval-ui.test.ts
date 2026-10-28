@@ -5,7 +5,7 @@ import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ApproveDialog } from "../src/components/player-approval-detail";
-import { approvalColumns } from "../src/components/player-approvals-page";
+import { approvalColumns, rowMenuItems } from "../src/components/player-approvals-page";
 import { OnboardingForm } from "../src/components/onboarding-form";
 import { PAYMENT_CHECK_LABEL } from "../src/lib/player-approvals";
 import type { ApprovalRow } from "../src/lib/player-approvals";
@@ -55,9 +55,9 @@ const row: ApprovalRow = {
   currency: "USD", totalPrice: "1200.00", amountReported: "600.00", paymentPlan: "split", receipt: { type: "image/png", size: 1024 },
 };
 
-test("the queue has the plan's columns; money is shown like the rest of the portal, the agreement as Full, Split or Custom, and the proof opens the viewer only when there is a receipt", () => {
-  const opened: string[] = [], columns = approvalColumns(item => opened.push(item.id));
-  assert.deepEqual(columns.map(column => column.header), ["Player name", "Program", "Program price", "Amount reported", "Payment agreement", "Proof of payment", "Submission date", "Status", "Action"]);
+test("the queue has the plan's columns; money is shown like the rest of the portal, the agreement as Full, Split or Custom, and the last column is one Action menu", () => {
+  const opened: string[] = [], columns = approvalColumns(item => opened.push(`details ${item.id}`), item => opened.push(`proof ${item.id}`));
+  assert.deepEqual(columns.map(column => column.header), ["Player name", "Program", "Program price", "Amount reported", "Payment agreement", "Submission date", "Status", "Action"]);
   const cell = (key: string, item = row) => html(columns.find(column => column.key === key)!.render(item) as ReactNode);
   assert.match(cell("name"), /Ada Lovelace[\s\S]*ada@example\.com/);
   assert.equal(cell("price"), "USD 1,200");
@@ -65,14 +65,30 @@ test("the queue has the plan's columns; money is shown like the rest of the port
   assert.equal(cell("agreement"), "Split");
   assert.match(cell("status"), /Pending Approval/);
   assert.match(cell("status"), /Repeat/);
-  assert.match(cell("view"), /href="\/player-approvals\/s1"/);
-  assert.match(cell("proof"), /<button[^>]*aria-label="View proof of payment for Ada Lovelace"[^>]*>View<\/button>/);
+  assert.deepEqual(columns.map(column => column.key), ["name", "program", "price", "reported", "agreement", "submitted", "status", "actions"]);
+  const trigger = cell("actions");
+  assert.match(trigger, /<button[^>]*aria-label="Actions for Ada Lovelace"[^>]*>/);
+  assert.match(trigger, /<button[^>]*aria-haspopup="menu"[^>]*>/);
+  assert.match(trigger, /aria-expanded="false"/);
+  assert.doesNotMatch(trigger, /role="menu"|role="menuitem"|View details|View proof of payment/, "the menu is not rendered until it is opened");
+  assert.match(cell("actions", { ...row, playerName: "" }), /aria-label="Actions for ada@example\.com"/, "without a name the email labels the menu");
   const empty = { ...row, receipt: null, totalPrice: "", amountReported: "", paymentPlan: "", currency: "" };
-  assert.match(cell("proof", empty), /None/); assert.doesNotMatch(cell("proof", empty), /<button/);
   for (const key of ["price", "reported", "agreement"]) assert.match(cell(key, empty), /—/, `${key} shows a dash when not given`);
   assert.equal(cell("agreement", { ...row, paymentPlan: "custom" }), "Custom");
   assert.equal(cell("reported", { ...row, amountReported: "600.50" }), "USD 600.50");
-  assert.deepEqual(opened, [], "nothing opens until the button is pressed");
+  assert.deepEqual(opened, [], "nothing opens until a menu item is chosen");
+});
+
+test("the Action menu offers View details and View proof of payment in that order; the proof item is disabled without a receipt", () => {
+  const opened: string[] = [], details = (item: ApprovalRow) => opened.push(`details ${item.id}`), proof = (item: ApprovalRow) => opened.push(`proof ${item.id}`);
+  const items = rowMenuItems(row, details, proof);
+  assert.deepEqual(items.map(item => item.label), ["View details", "View proof of payment"]);
+  assert.deepEqual(items.map(item => Boolean(item.disabled)), [false, false], "a row with a receipt has both items enabled");
+  items[0].onSelect(); items[1].onSelect();
+  assert.deepEqual(opened, ["details s1", "proof s1"]);
+  const without = rowMenuItems({ ...row, receipt: null }, details, proof);
+  assert.deepEqual(without.map(item => item.label), ["View details", "View proof of payment"], "every menu has the same shape");
+  assert.deepEqual(without.map(item => Boolean(item.disabled)), [false, true], "View details stays enabled, the proof is off without a receipt");
 });
 
 test("the registration form says Submit for Admin Approval, not Submit", () => {

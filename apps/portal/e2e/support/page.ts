@@ -34,3 +34,12 @@ export function needs(role: Role, testInfo: { skip: (condition: boolean, reason:
   testInfo.skip(!ready(role), `no usable ${role} session (see the warning of the setup step)`);
 }
 
+
+/** The "···" button of a table row's Action menu (labelled "Actions for <player>"). */
+export const rowMenuTrigger = (row: Locator): Locator => row.getByRole("button", { name: /^Actions for / });
+
+/** Opens a table row's Action menu and chooses the item with that name (the menu is rendered inside the row). */
+export async function openRowMenu(row: Locator, item: string | RegExp) {
+  await rowMenuTrigger(row).click();
+  await row.getByRole("menuitem", { name: item }).click();
+}

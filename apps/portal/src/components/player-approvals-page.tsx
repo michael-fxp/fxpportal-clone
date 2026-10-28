@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Badge, Button, Card, FileViewerModal, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
-import type { DataTableColumn, StatusTone } from "@fxp/design-system";
+import { useRouter } from "next/navigation";
+import { ActionMenu, Badge, Card, FileViewerModal, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
+import type { ActionMenuItem, DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatMoney } from "@/lib/closers";
 import { formatBytes, paymentPlanLabel } from "@/lib/onboarding";
@@ -21,24 +21,27 @@ export const submittedText = (iso: string) => new Date(iso).toLocaleString(undef
 
 const dash = <span className="muted">—</span>;
 
-/** The queue's columns (plan 0039). Money is shown as the rest of the portal shows it (`formatMoney`); the proof of payment opens the receipt viewer, for admins only (the row carries no receipt for anyone else). */
-export const approvalColumns = (onProof: (row: ApprovalRow) => void): DataTableColumn<ApprovalRow>[] => [
+/** The items of a row's Action menu (plan 0042). The proof of payment opens the receipt viewer, for admins only (the row carries no receipt for anyone else); without a receipt the item stays, disabled. */
+export const rowMenuItems = (row: ApprovalRow, onDetails: (row: ApprovalRow) => void, onProof: (row: ApprovalRow) => void): ActionMenuItem[] => [
+  { label: "View details", onSelect: () => onDetails(row) },
+  { label: "View proof of payment", onSelect: () => onProof(row), disabled: !row.receipt },
+];
+
+/** The queue's columns (plan 0039; one Action menu per row since plan 0042). Money is shown as the rest of the portal shows it (`formatMoney`). */
+export const approvalColumns = (onDetails: (row: ApprovalRow) => void, onProof: (row: ApprovalRow) => void): DataTableColumn<ApprovalRow>[] => [
   { key: "name", header: "Player name", render: row => <><strong>{row.playerName}</strong><br /><span className="muted approval-email">{row.playerEmail}</span></> },
   { key: "program", header: "Program", render: row => row.program || dash },
   { key: "price", header: "Program price", render: row => formatMoney(row.totalPrice, row.currency) ?? dash },
   { key: "reported", header: "Amount reported", render: row => formatMoney(row.amountReported, row.currency) ?? dash },
   { key: "agreement", header: "Payment agreement", render: row => paymentPlanLabel(row.paymentPlan) || dash },
-  { key: "proof", header: "Proof of payment", render: row => (row.receipt
-    ? <Button type="button" variant="outline" size="small" onClick={() => onProof(row)} aria-label={`View proof of payment for ${row.playerName || row.playerEmail}`}>View</Button>
-    : <span className="muted">None</span>) },
   { key: "submitted", header: "Submission date", render: row => submittedText(row.submittedAt) },
   { key: "status", header: "Status", render: row => <span className="approval-status"><StatusBadge tone={TONE[row.status]}>{approvalStatusLabel(row.status)}</StatusBadge>{row.repeatCount > 0 && <Badge muted>Repeat</Badge>}</span> },
-  { key: "view", header: "Action", render: row => <Link className="btn btn-outline btn-sm" href={`/player-approvals/${row.id}`} aria-label={`View ${row.playerName}`}>View</Link> },
+  { key: "actions", header: "Action", render: row => <ActionMenu label={`Actions for ${row.playerName || row.playerEmail}`} items={rowMenuItems(row, onDetails, onProof)} /> },
 ];
 
-/** Player Approvals queue: submissions by status, searchable and paged. Every row opens its review page. */
+/** Player Approvals queue: submissions by status, searchable and paged. Every row has an Action menu: its review page and its proof of payment. */
 export function PlayerApprovalsPage() {
-  const focusRevision = usePageFocus();
+  const focusRevision = usePageFocus(), router = useRouter();
   const [view, setView] = useState<ApprovalStatus>("pending_review"), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const [search, setSearch] = useState(""), [q, setQ] = useState("");
   const [data, setData] = useState<Listing>(EMPTY), [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
@@ -71,7 +74,7 @@ export function PlayerApprovalsPage() {
       {!loading && !error && <PlayerApproverStatus approvers={data.approvers} />}
       <Card className="users-table-card">
         <RecordDataTable label="Player approvals" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as ApprovalStatus); setPage(1); }} label="Approval status" id="approvals-tabs" />}
-          columns={approvalColumns(setProof)} rows={data.rows} rowKey={row => row.id}
+          columns={approvalColumns(row => router.push(`/player-approvals/${row.id}`), setProof)} rows={data.rows} rowKey={row => row.id}
           search={search} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["submission", "submissions"]}

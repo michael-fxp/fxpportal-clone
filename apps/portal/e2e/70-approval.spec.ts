@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { actorRole, statePath } from "./support/accounts";
-import { choose, choosePaymentMethod, field, form, needs, openOnboarding } from "./support/page";
+import { choose, choosePaymentMethod, field, form, needs, openOnboarding, openRowMenu, rowMenuTrigger } from "./support/page";
 import { receipt, testPlayer } from "./support/identity";
 
 /**
@@ -108,7 +108,8 @@ test.describe("admin side (read only)", () => {
   test("the Player Approvals dashboard has the approval columns and the new row's figures", async ({ page }) => {
     const row = await openQueueRow(page);
     const headers = await page.getByRole("columnheader").allInnerTexts();
-    for (const header of ["Player name", "Program", "Program price", "Amount reported", "Payment agreement", "Proof of payment", "Submission date", "Status", "Action"]) expect(headers, header).toContain(header);
+    for (const header of ["Player name", "Program", "Program price", "Amount reported", "Payment agreement", "Submission date", "Status", "Action"]) expect(headers, header).toContain(header);
+    expect(headers).not.toContain("Proof of payment"); // plan 0042: it moved into the Action menu
     await expect(row).toContainText(testPlayer.program);
     await expect(row).toContainText("USD 1,200");
     await expect(row).toContainText("USD 500");
@@ -116,9 +117,24 @@ test.describe("admin side (read only)", () => {
     await expect(row).toContainText("Pending Approval");
   });
 
-  test("Proof of payment opens the receipt for an admin and closes again", async ({ page }) => {
+  test("the Action menu lists View details and View proof of payment, enables the proof for a row with a receipt, and Escape closes it", async ({ page }) => {
     const row = await openQueueRow(page);
-    await row.getByRole("button", { name: /^View proof of payment/ }).click();
+    const trigger = rowMenuTrigger(row);
+    await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    await expect(row.getByRole("menu")).toHaveCount(0);
+    await trigger.click();
+    await expect(row.getByRole("menu")).toBeVisible();
+    await expect(row.getByRole("menuitem")).toHaveText(["View details", "View proof of payment"]);
+    await expect(row.getByRole("menuitem", { name: "View details" })).toBeEnabled();
+    await expect(row.getByRole("menuitem", { name: "View proof of payment" })).toBeEnabled(); // the PWTest submission carries a receipt
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("menu")).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+
+  test("View proof of payment opens the receipt for an admin and closes again", async ({ page }) => {
+    const row = await openQueueRow(page);
+    await openRowMenu(row, "View proof of payment");
     const viewer = page.getByRole("dialog");
     await expect(viewer).toBeVisible();
     await expect(viewer.locator("img, iframe").first()).toBeVisible();
@@ -128,7 +144,7 @@ test.describe("admin side (read only)", () => {
 
   test("the review page shows the payment agreement and a Payments summary with reported and verified amounts", async ({ page }) => {
     const row = await openQueueRow(page);
-    await row.getByRole("link", { name: new RegExp(`View ${fullName}`) }).click();
+    await openRowMenu(row, "View details");
     await expect(page).toHaveURL(/\/player-approvals\/[A-Za-z0-9-]+$/);
     await expect(page.getByText("Payment plan").first()).toBeVisible();
     const payments = card(page, "Payments");
@@ -140,7 +156,7 @@ test.describe("admin side (read only)", () => {
 
   test("the approval dialog asks for the payment tick and is left without deciding", async ({ page }) => {
     const row = await openQueueRow(page);
-    await row.getByRole("link", { name: new RegExp(`View ${fullName}`) }).click();
+    await openRowMenu(row, "View details");
     const approve = page.getByRole("button", { name: "Approve", exact: true });
     test.skip(await approve.count() === 0, "the admin is not flagged as Player Approver: only a flagged approver sees Approve");
     await approve.click();
@@ -161,7 +177,7 @@ test.describe("admin side (read only)", () => {
 
   test("Reject and Request Changes need a reason before they can be confirmed (cancelled, never confirmed)", async ({ page }) => {
     const row = await openQueueRow(page);
-    await row.getByRole("link", { name: new RegExp(`View ${fullName}`) }).click();
+    await openRowMenu(row, "View details");
     const reject = page.getByRole("button", { name: "Reject", exact: true });
     test.skip(await reject.count() === 0, "the admin is not flagged as Player Approver");
     await reject.click();
@@ -174,9 +190,9 @@ test.describe("admin side (read only)", () => {
   test("the decision history shows who decided and when once a decision exists", async ({ page }) => {
     await page.goto("/player-approvals");
     await page.getByRole("tab", { name: /^Approved/ }).click();
-    const first = page.getByRole("link", { name: /^View / }).first();
+    const first = page.getByRole("row").filter({ has: page.getByRole("button", { name: /^Actions for / }) }).first();
     test.skip(await first.count() === 0, "no approved registration to look at yet");
-    await first.click();
+    await openRowMenu(first, "View details");
     await expect(page.getByRole("heading", { name: "Decision history" })).toBeVisible();
     // Who decided and when; "Payment verified by approver" follows it on approvals made after plan 0039 (older ones carry no tick).
     await expect(page.locator(".decision-item .decision-meta").first()).toContainText(" · ", { timeout: 20_000 });
