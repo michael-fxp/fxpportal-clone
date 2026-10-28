@@ -37,12 +37,18 @@ test.describe("registration form (nothing is submitted here)", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("the Payment method list keeps 2px between its options", async ({ page }) => {
+  test("the Payment method list keeps 2px between its options, fits its content and is lighter than the card in dark mode", async ({ page }) => {
     await openOnboarding(page);
-    await page.locator('[role="combobox"]', { hasText: /Select a payment method/ }).first().click();
+    const trigger = page.locator('[role="combobox"]', { hasText: /Select a payment method/ }).first();
+    await trigger.click();
     const menu = page.locator(".fxp-dropdown__menu:not([hidden])");
     await expect(menu.getByRole("option").first()).toBeVisible();
     await expect(menu).toHaveCSS("row-gap", "2px");
+    const box = await trigger.boundingBox(), list = await menu.boundingBox();
+    expect(list!.width, "the list is as wide as its longest option, not its field").toBeLessThan(box!.width);
+    expect(list!.width).toBeGreaterThanOrEqual(200);
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await expect(menu).toHaveCSS("background-color", "rgb(42, 48, 58)");
     await page.keyboard.press("Escape");
   });
 });

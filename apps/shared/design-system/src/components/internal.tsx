@@ -12,8 +12,18 @@ export function Chevron({ className }: { className: string }) {
 }
 
 /**
+ * Horizontal placement of a dropdown list: as wide as its content (at least `minWidth`, at most the
+ * window less `edge` each side), left edge on the anchor and pulled back so it stays inside the window.
+ */
+export function menuBox({ anchorLeft, contentWidth, viewportWidth, edge, minWidth }: { anchorLeft: number; contentWidth: number; viewportWidth: number; edge: number; minWidth: number }) {
+  const width = Math.min(Math.max(contentWidth, minWidth), Math.max(0, viewportWidth - edge * 2));
+  return { left: Math.max(edge, Math.min(anchorLeft, viewportWidth - width - edge)), width };
+}
+
+/**
  * Positions a fixed menu under (or above, when space is short) its anchor and keeps it
- * there while the page scrolls or resizes. Mirrors the onboarding dropdown placement.
+ * there while the page scrolls or resizes. The list is as wide as its longest option (200px at least),
+ * not as wide as its field. Mirrors the onboarding dropdown placement.
  */
 export function useFloatingMenu(open: boolean, anchor: RefObject<HTMLElement | null>, menu: RefObject<HTMLElement | null>, flipBelow: number, maxHeight: number) {
   useEffect(() => {
@@ -25,9 +35,11 @@ export function useFloatingMenu(open: boolean, anchor: RefObject<HTMLElement | n
       const width = document.documentElement.clientWidth, height = window.innerHeight;
       const below = height - rect.bottom - gap - edge, above = rect.top - gap - edge;
       const flip = below < flipBelow && above > below;
-      menuEl.style.width = Math.min(rect.width, width - edge * 2) + "px";
-      menuEl.style.left = Math.max(edge, Math.min(rect.left, width - menuEl.offsetWidth - edge)) + "px";
+      menuEl.style.width = "max-content";
       menuEl.style.maxHeight = Math.max(0, Math.min(maxHeight, flip ? above : below)) + "px";
+      const box = menuBox({ anchorLeft: rect.left, contentWidth: Math.ceil(menuEl.getBoundingClientRect().width), viewportWidth: width, edge, minWidth: 200 });
+      menuEl.style.width = box.width + "px";
+      menuEl.style.left = box.left + "px";
       menuEl.style.top = flip ? "auto" : Math.max(edge, rect.bottom + gap) + "px";
       menuEl.style.bottom = flip ? Math.max(edge, height - rect.top + gap) + "px" : "auto";
     };

@@ -1,14 +1,18 @@
 /* Semantic theme tokens. Light remains the existing onboarding palette. */
 :root{--surface-subtle:#f2f3f6;--text-secondary:#41434a;--gold-surface:#fff4d9;--gold-text:#765313;--error-surface:#fff5f5;--success:#067647}
-:root[data-theme=dark]{color-scheme:dark;--canvas:#14171c;--surface:#1e232b;--surface-subtle:#2a303a;--ink:#edf0f5;--text-secondary:#d0d6e0;--muted:#a5afbf;--line:#424c5c;--soft:#cda249;--pressed:#e1b75f;--focus:#e1b75f;--error:#ff9ba8;--error-surface:#3a252e;--accent:#e1b75f;--action:#cda249;--gold-surface:#393123;--gold-text:#f0ce83;--success:#6bdd9c}
+:root[data-theme=dark]{color-scheme:dark;--canvas:#14171c;--surface:#1e232b;--surface-subtle:#2a303a;--ink:#edf0f5;--text-secondary:#d0d6e0;--muted:#a5afbf;--line:#424c5c;--soft:#cda249;--pressed:#e1b75f;--focus:#e1b75f;--error:#ff9ba8;--error-surface:#3a252e;--accent:#e1b75f;--action:#cda249;--gold-surface:#393123;--gold-text:#f0ce83;--success:#6bdd9c;--menu-surface:#2a303a;--menu-hover:#353c49}
 :root[data-theme=light]{color-scheme:light}
 /* Shared surfaces and menus retain their semantic roles in either theme. */
 [data-theme=dark] :is(.app-shell){background:var(--canvas)}
-[data-theme=dark] :is(.app-sidebar,.dash-stat,.dash-panel,.form-card,dialog.modal,.fxp-dialog,.ds-action-menu,.fxp-dropdown__menu,.fxp-selection__menu,.ds-tags__menu,.ds-tags,.ds-segmented,.fxp-dropdown__trigger,.fxp-selection__control,.wizard-field input,.wizard-field textarea,.wizard-field select,.ds-table-pagination button,.ds-table-check input){background:var(--surface);color:var(--ink);border-color:var(--line)}
+[data-theme=dark] :is(.app-sidebar,.dash-stat,.dash-panel,.form-card,dialog.modal,.fxp-dialog,.ds-tags,.ds-segmented,.fxp-dropdown__trigger,.fxp-selection__control,.wizard-field input,.wizard-field textarea,.wizard-field select,.ds-table-pagination button,.ds-table-check input){background:var(--surface);color:var(--ink);border-color:var(--line)}
 [data-theme=dark] :is(.app-topbar,.dash-metrics .dash-metric+.dash-metric,.ds-record-table th,.ds-record-table td,.ds-segmented button+button){border-color:var(--line)}
 [data-theme=dark] :is(.app-nav-item,.app-icon-button,.ds-action-trigger,.ds-action-menu button,.ds-table-person,.ds-table-date,.ds-table-tool.btn,.ds-table-page,.ds-segmented button,.fxp-dropdown__trigger,.fxp-selection__trigger,.fxp-selection__option,.fxp-dropdown__option){color:var(--ink)}
 [data-theme=dark] :is(.app-nav-title,.app-sidebar__hint,.app-user__text small,.navbar__crumbs a,.navbar__crumbs ol,.dash-stat li,.dash-metric>span,.modal__description,.modal__close,.ds-record-table th,.ds-table-count,.ds-table-size,.ds-table-person small,.ds-table-state,.field-label,.field-help,.fxp-dropdown__placeholder){color:var(--muted)}
-[data-theme=dark] :is(.app-nav-item.is-active,.app-nav-item:hover:not(.is-disabled),.app-icon-button:hover,.app-user__trigger:hover,.app-user__trigger[aria-expanded=true],.dash-stat__icon,.dash-bar,.dash-chip,.ds-table-toolbar,.ds-hub-chip,.ds-tags__list li,.ds-table-pagination button[aria-current=page],.ds-table-pagination button:hover:not(:disabled),.ds-action-trigger:hover,.ds-action-trigger[aria-expanded=true],.ds-action-menu button:hover:not(:disabled),.ds-action-menu button:focus-visible,.modal__close:hover,.fxp-dropdown__option.is-highlighted,.fxp-selection__option:hover,.ds-tags__menu li:hover,.ds-segmented button:hover:not(:disabled)){background:var(--surface-subtle);color:var(--ink)}
+[data-theme=dark] :is(.app-nav-item.is-active,.app-nav-item:hover:not(.is-disabled),.app-icon-button:hover,.app-user__trigger:hover,.app-user__trigger[aria-expanded=true],.dash-stat__icon,.dash-bar,.dash-chip,.ds-table-toolbar,.ds-hub-chip,.ds-tags__list li,.ds-table-pagination button[aria-current=page],.ds-table-pagination button:hover:not(:disabled),.ds-action-trigger:hover,.ds-action-trigger[aria-expanded=true],.modal__close:hover,.ds-segmented button:hover:not(:disabled)){background:var(--surface-subtle);color:var(--ink)}
+/* Popup menus sit one step above the card they open over; hover, keyboard highlight and the active suggestion one step above that. */
+[data-theme=dark] :is(.ds-action-menu,.fxp-dropdown__menu,.fxp-selection__menu,.ds-tags__menu,.search-field__results,.email-lookup__results){background:var(--menu-surface);color:var(--ink);border-color:var(--line)}
+[data-theme=dark] :is(.ds-action-menu button:hover:not(:disabled),.ds-action-menu button:focus-visible,.fxp-dropdown__option.is-highlighted,.fxp-selection__option:hover,.ds-tags__menu li:hover,.search-field__results li.is-active,.email-lookup__option.is-active){background:var(--menu-hover);color:var(--ink)}
+[data-theme=dark] .search-field__results li:not(.is-disabled){color:var(--ink)}
 [data-theme=dark] .app-nav-item.is-disabled{color:var(--muted)}
 [data-theme=dark] .dash-bar>span{background:var(--muted)}
 [data-theme=dark] .dash-bar>[data-tone=gold]{background:var(--action)}
@@ -45,7 +49,7 @@
 /* Brand artwork keeps its supplied light backing. */
 [data-theme=dark] .app-sidebar__logo .brand-logo{background:#fff}
 [data-theme=dark] :is(.fxp-selection__menu>.fxp-selection__option,.fxp-selection__trigger,.wizard-label,.dash-eyebrow,.dash-subtitle,.dash-aside,.ds-hub-chip,.dash-stat__icon){color:var(--text-secondary)}
-[data-theme=dark] :is(.fxp-selection__menu>.fxp-selection__option:hover,.fxp-selection__menu>.fxp-selection__option:focus-within,.fxp-dropdown__option:hover){background:var(--surface-subtle)}
+[data-theme=dark] :is(.fxp-selection__menu>.fxp-selection__option:hover,.fxp-selection__menu>.fxp-selection__option:focus-within,.fxp-dropdown__option:hover){background:var(--menu-hover)}
 [data-theme=dark] .fxp-selection__menu>.fxp-selection__option.is-selected{background:var(--gold-surface);color:var(--gold-text)}
 [data-theme=dark] .fxp-selection__option>input[type=radio]{background:var(--surface);border-color:var(--line)}
 [data-theme=dark] .fxp-selection__option>input[type=radio]:checked{border-color:var(--accent)}
