@@ -2,7 +2,7 @@
 
 Replaces the CV, Video, TM and Profile columns and the workflow icon buttons of **Approved Players** (`/approved-players`) with one **Actions** dropdown per row: the links, the profile copy and the current workflow actions in one menu. Copies are confirmed with a new toast.
 
-Status: built, 28 Oct 2026 (not committed, not deployed); decisions made (see **Decisions**). See **As built**. Same idea as `0042` for Player Approvals.
+Status: built and deployed, 28 Oct 2026 (commit e1c0c16, GitHub run 40626952384: deploy-portal succeeded in 74 s, engine job skipped, health ready); decisions made (see **Decisions**). See **As built**. Same idea as `0042` for Player Approvals.
 
 ```mermaid
 flowchart LR
