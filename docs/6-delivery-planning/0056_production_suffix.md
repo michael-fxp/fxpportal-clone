@@ -2,7 +2,7 @@
 
 Gives every production resource of the portal and the contact search engine a `-production` name, to match the `-staging` names of plan 0055. Cloudflare cannot rename a Worker, a D1 database, an R2 bucket or a queue, so each one is **created new, filled from the old one, switched to, and the old one deleted later**.
 
-Status: built and deployed, 28 Oct 2026 (commit 7c8046f, GitHub run 40694285734: engine and portal jobs succeeded); the old resources are deleted after 4 Nov 2026 (7 days). **The Cloudflare Worker `portal-production` is not renamed** (owner's instruction): it keeps its name, address and runtime secret; only its bindings and the search engine side change. Decisions made (see **Decisions**).
+Status: built and deployed, 28 Oct 2026 (commit 7c8046f, GitHub run 40694285734: engine and portal jobs succeeded); all old resources were deleted on 29 Oct 2026, earlier than the 7 days planned (owner's instruction). **The Cloudflare Worker `portal-production` is not renamed** (owner's instruction): it keeps its name, address and runtime secret; only its bindings and the search engine side change. Decisions made (see **Decisions**).
 
 ```mermaid
 flowchart LR
@@ -79,7 +79,7 @@ The top-level (local development) names stay: `portal-db-local`, `portal-files`,
 - [x] The cutover window: export, import, count rows per table, deploy, health check, spot checks, old-database row-count comparison.
 - [x] `PLAN_STATUS.md` row; record the date 7 days after the cutover, after which the old resources can be deleted.
 - [x] Old engine deleted early on 29 Oct 2026 (owner's instruction): Worker `portal-search-engine`, queues `portal-search-engine-queue` and `portal-search-engine-queue-dlq`, D1 `portal-search-engine-db`.
-- [ ] After the 7 days (4 Nov 2026): delete the old portal database `portal-db` and bucket `portal-files`.
+- [x] Old portal database `portal-db` and bucket `portal-files` deleted early on 29 Oct 2026 (owner's instruction), after row counts matched in all 17 tables and both buckets held the same 5 objects.
 
 **Done when:** production runs on `portal-production` with `portal-db-production`, `portal-files-production` and `portal-search-engine-production` (its own `-production` database and queues), every old receipt opens, no row is missing, and the old resources are deleted.
 
@@ -93,7 +93,7 @@ The top-level (local development) names stay: `portal-db-local`, `portal-files`,
 - Cutover: pushed 7c8046f (portal `env.production` bindings, workflow commands with `--env production`, READMEs, tests). Health `{"ready":true,"version":"0.2.0"}`; as admin (saved session still valid): contact suggestions 200, search status 200 (run done, 253 contacts), approvals 200, users 200. Old and new databases had equal counts after the deploy (nothing written in the window).
 - Renamed later the same day: the dead-letter queue is `portal-search-engine-dlq-production` (a new queue, the engine redeployed with it as the main queue's dead-letter queue and its second consumer; `isDeadLetterQueue` matches `portal-search-engine-dlq-<environment>` as well as the local name); the first one, `portal-search-engine-queue-dlq-production`, had no messages (created that day, 0 failed runs) and was deleted.
 - Old engine deleted 29 Oct 2026, before the 7 days (owner's instruction; its index was only a copy of GHL, so the new engine's own index is the rollback): consumers removed from both queues (Cloudflare refuses to delete a consumer Worker), then Worker, both queues and `portal-search-engine-db`. Production health stayed `ready`, version 0.2.0.
-- Still in place as rollback until 4 Nov 2026: `portal-db` and `portal-files`. Rollback: point `wrangler.jsonc` back and redeploy.
+- Old `portal-db` and `portal-files` deleted 29 Oct 2026, before the 7 days (owner's instruction). Checked first: 17 tables with equal row counts (no rollback copy remains, the production database is the only one); the bucket's 5 objects (keys from `files_json`) were deleted, then the empty bucket. No rollback to the old names is possible now.
 - Not checked: a write through the new database from a browser (only reads were checked); R2 objects that no row points to.
 
 ## Decisions (made 28 Oct 2026)
