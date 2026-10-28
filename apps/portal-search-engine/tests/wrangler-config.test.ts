@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { unstable_readConfig } from "wrangler";
-import { DEAD_LETTER_QUEUE } from "../src/indexer";
+import { DEAD_LETTER_QUEUE, isDeadLetterQueue } from "../src/indexer";
 
 const config = unstable_readConfig({ config: "wrangler.jsonc" });
 
@@ -29,3 +29,32 @@ test("one queue message at a time, 3 retries, a dead-letter queue that this Work
   assert.equal(dead.queue, DEAD_LETTER_QUEUE, "the handler marks a run failed for what arrives here");
   assert.equal(config.queues.consumers?.length, 2);
 });
+
+// Plan 0056: the production Worker is portal-search-engine-production with its own database and queues. wrangler gives the env block no inheritance for
+// bindings, so every one is repeated; nothing may point at the local development names.
+const production = unstable_readConfig({ config: "wrangler.jsonc", env: "production" });
+
+test("the production Worker is private and has its own -production name", () => {
+  assert.equal(production.name, "portal-search-engine-production");
+  assert.equal(production.workers_dev, false);
+  assert.equal(production.preview_urls, false);
+  assert.deepEqual(production.routes ?? [], []);
+});
+
+test("production has its own database, queues and the hourly cron, shared with no other environment", () => {
+  assert.deepEqual(production.triggers.crons, ["0 * * * *"]);
+  assert.deepEqual(production.d1_databases.map((database: { binding: string; database_name?: string }) => ({ binding: database.binding, database_name: database.database_name })), [{ binding: "DB", database_name: "portal-search-engine-db-production" }]);
+  assert.deepEqual(production.queues.producers, [{ binding: "QUEUE", queue: "portal-search-engine-queue-production" }]);
+  const [main, dead] = production.queues.consumers ?? [];
+  assert.deepEqual(main, { queue: "portal-search-engine-queue-production", max_batch_size: 1, max_concurrency: 1, max_retries: 3, dead_letter_queue: "portal-search-engine-queue-dlq-production" });
+  assert.deepEqual(dead, { queue: "portal-search-engine-queue-dlq-production", max_batch_size: 10 });
+  assert.equal(production.queues.consumers?.length, 2);
+  assert.notEqual(production.d1_databases[0].database_id, config.d1_databases[0].database_id);
+});
+
+test("the handler treats the dead-letter queue of every environment as dead letters, and no other queue", () => {
+  for (const name of [DEAD_LETTER_QUEUE, "portal-search-engine-queue-dlq-production", dead(production)]) assert.equal(isDeadLetterQueue(name), true, name);
+  for (const name of ["portal-search-engine-queue", "portal-search-engine-queue-production", "other-queue-dlq"]) assert.equal(isDeadLetterQueue(name), false, name);
+});
+
+function dead(c: typeof production): string { return c.queues.consumers?.[1]?.queue ?? ""; }

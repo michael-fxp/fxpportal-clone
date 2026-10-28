@@ -12,6 +12,8 @@ export const STALE_AFTER_MS = 2 * 60 * 60 * 1000;
 /** A chain of pages longer than this is a loop (GHL ignoring the page number), not a contact list: the run fails instead of finishing on partial data. */
 export const MAX_PAGES = 1000;
 export const DEAD_LETTER_QUEUE = "portal-search-engine-queue-dlq";
+/** The dead-letter queue by name, with or without an environment suffix (portal-search-engine-queue-dlq-production, plan 0056). */
+export const isDeadLetterQueue = (name: string) => name === DEAD_LETTER_QUEUE || name.startsWith(`${DEAD_LETTER_QUEUE}-`);
 
 export type Trigger = "cron" | "seed";
 export type Deps = { fetchImpl?: typeof fetch; now?: () => number };
@@ -111,7 +113,7 @@ export async function handleBatch(batch: MessageBatch<unknown>, env: Env, deps: 
   for (const message of batch.messages) {
     const body = parseMessage(message.body);
     if (!body) { log("index_message_invalid"); message.ack(); continue; }
-    if (batch.queue === DEAD_LETTER_QUEUE) {
+    if (isDeadLetterQueue(batch.queue)) {
       try { await closeRun(env.DB, body.runId, "failed", now()); log("run_dead_lettered", { runId: body.runId }); message.ack(); }
       catch { log("run_dead_letter_failed"); message.retry(); }
       continue;

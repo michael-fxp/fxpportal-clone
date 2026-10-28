@@ -28,4 +28,25 @@
       { "queue": "portal-search-engine-queue-dlq", "max_batch_size": 10 },
     ],
   },
+  // Production (plan 0056): the Worker is portal-search-engine-production (name + env). Bindings, queues and the cron are not inherited, so they are repeated.
+  // workers_dev, preview_urls and observability are inherited, so it stays private. The top level above is the local development setup.
+  "env": {
+    "production": {
+      "triggers": { "crons": ["0 * * * *"] },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "portal-search-engine-db-production",
+          "database_id": "f7676189-a369-4f1e-9826-2d6900275bcb",
+        },
+      ],
+      "queues": {
+        "producers": [{ "binding": "QUEUE", "queue": "portal-search-engine-queue-production" }],
+        "consumers": [
+          { "queue": "portal-search-engine-queue-production", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "portal-search-engine-queue-dlq-production" },
+          { "queue": "portal-search-engine-queue-dlq-production", "max_batch_size": 10 },
+        ],
+      },
+    },
+  },
 }

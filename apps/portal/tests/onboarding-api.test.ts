@@ -325,7 +325,7 @@ test("wrangler config binds the private PORTAL_FILES bucket in the default, stag
   const config = JSON.parse(text.replace(/,(\s*[}\]])/g, "$1")) as { r2_buckets?: Bucket[]; env: Record<string, { r2_buckets?: Bucket[] }> };
   assert.deepEqual(config.r2_buckets, [{ binding: "PORTAL_FILES", bucket_name: "portal-files" }], "default (local development and tests)");
   assert.deepEqual(config.env.staging.r2_buckets, [{ binding: "PORTAL_FILES", bucket_name: "portal-files-staging" }]);
-  assert.deepEqual(config.env.production.r2_buckets, [{ binding: "PORTAL_FILES", bucket_name: "portal-files" }]);
+  assert.deepEqual(config.env.production.r2_buckets, [{ binding: "PORTAL_FILES", bucket_name: "portal-files-production" }]);
   const types = await readFile(resolve("src/cloudflare.d.ts"), "utf8");
   assert.match(types, /PORTAL_FILES: R2Bucket;/);
   const workflow = await readFile(resolve("../../.github/workflows/deploy-portal.yml"), "utf8");

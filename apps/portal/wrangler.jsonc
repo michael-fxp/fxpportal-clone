@@ -38,12 +38,12 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "portal-db",
-          "database_id": "066184e9-400f-4355-8447-1f55ab022ca6",
+          "database_name": "portal-db-production",
+          "database_id": "3a794ee2-e4a4-4160-a63c-6e572430151a",
         },
       ],
-      "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files" }],
-      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }],
+      "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-production" }],
+      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-production" }],
       // Workers Logs for production (Cloudflare dashboard > Workers > portal-production > Observability).
       "observability": { "enabled": true },
     },

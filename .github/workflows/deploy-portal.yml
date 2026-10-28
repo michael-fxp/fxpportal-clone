@@ -2,14 +2,14 @@ name: Deploy portal
 
 # CD only (plan 0041): the checks (typecheck, lint, tests) run locally in the pre-push hook (`pnpm run check`), not here. It deploys what changed on main, decided by directory:
 #   apps/portal/** or apps/shared/**   -> the portal (Worker portal-production)
-#   apps/portal-search-engine/**       -> the contact search engine (Worker portal-search-engine, plan 0034)
+#   apps/portal-search-engine/**       -> the contact search engine (Worker portal-search-engine-production, plans 0034 and 0056)
 # The lockfile, pnpm-workspace.yaml, the root package.json and this file count as a change to both. A manual run (workflow_dispatch) deploys both.
 # When both change in one push the engine goes first, because the portal calls it through the service binding SEARCH_ENGINE (a portal deploy fails when
 # that Worker does not exist yet); the portal still deploys alone when only it changed, and a failed engine deploy stops the portal deploy.
 # Needs two repository secrets: CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, D1: Edit, Queues: Edit) and CLOUDFLARE_ACCOUNT_ID.
-# The R2 bucket portal-files (receipts uploaded at Players > Onboarding Player, binding PORTAL_FILES) must already exist in the Cloudflare account before the
-# next production deploy, or the Deploy step fails. Create it once with: wrangler r2 bucket create portal-files (not done by this workflow).
-# Likewise the engine's D1 database portal-search-engine-db and its queues portal-search-engine-queue and portal-search-engine-queue-dlq must exist (created once by hand).
+# The R2 bucket portal-files-production (receipts uploaded at Players > Onboarding Player, binding PORTAL_FILES) must already exist in the Cloudflare account before the
+# next production deploy, or the Deploy step fails. Create it once with: wrangler r2 bucket create portal-files-production (not done by this workflow).
+# Likewise the engine's D1 database portal-search-engine-db-production and its queues portal-search-engine-queue-production and portal-search-engine-queue-dlq-production must exist (created once by hand).
 # The dotenvx private keys are NOT used here: each Worker has its own runtime secret DOTENV_PRIVATE_KEY (pnpm secrets:upload in each app). The builds only embed the encrypted .env files.
 
 on:
@@ -89,17 +89,17 @@ jobs:
       # Migrations only add to the schema, so the Worker that is still live keeps working until the deploy below replaces it.
       - name: Apply D1 migrations
         working-directory: apps/portal-search-engine
-        run: pnpm exec wrangler d1 migrations apply portal-search-engine-db --remote
+        run: pnpm exec wrangler d1 migrations apply portal-search-engine-db-production --remote --env production
 
       # Embeds the encrypted .env (ciphertext only), then wrangler deploy. The cron trigger and the queue consumers go live with it.
       - name: Deploy
         working-directory: apps/portal-search-engine
-        run: pnpm run deploy
+        run: pnpm run deploy --env production
 
       # The Worker is private (no public address), so there is no URL to health-check: show the deployment instead.
       - name: Show deployment
         working-directory: apps/portal-search-engine
-        run: pnpm exec wrangler deployments list
+        run: pnpm exec wrangler deployments list --env production
 
   deploy-portal:
     needs: [changes, deploy-search-engine]
@@ -138,7 +138,7 @@ jobs:
 
       - name: Apply D1 migrations
         working-directory: apps/portal
-        run: pnpm exec wrangler d1 migrations apply portal-db --remote --env production
+        run: pnpm exec wrangler d1 migrations apply portal-db-production --remote --env production
 
       - name: Deploy
         working-directory: apps/portal
