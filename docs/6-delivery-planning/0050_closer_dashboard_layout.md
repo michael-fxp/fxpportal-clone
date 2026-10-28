@@ -84,11 +84,11 @@ Built as designed, with these differences and additions:
 - **Looked at in a browser** with a Vite harness (the real `PortalShell`, `CloserDashboard`, `CloserPlayers` and design system, `next/link` and `next/navigation` stubbed, `fetch` stubbed), as a closer and as an admin, light and dark, 1440 px and 390 px, with data, empty, loading and error. Four cards sit in one row at 1440 px and stack at 390 px; no horizontal page overflow. At 390 px the Recent Registrations table scrolls sideways inside its card (price, status and date are off screen), like the other tables. The dash shown for a figure that has not loaded is a heavy bar at 44 px. The harness and its files were removed.
 - **Not verified:** the real routes in `next dev` or production (that `/closers/players` wins over `/closers/[id]`, and `?tab=` on a live request), the Playwright specs, and the dashboard against real data.
 
-## Follow-up: Closers sidebar group (28 Oct 2026, built, not pushed)
+## Follow-up: Closers sidebar group (28 Oct 2026, deployed: commit 6d6d74a, GitHub run 40644002491)
 
 On request, the sidebar gets a **Closers** group (below the home Dashboard) with **Dashboard** (`/closers`), **Onboard Player** (`/closers/onboarding`) and **My Players** (`/closers/players`), replacing the single Closers item; admins and closers see it, staff do not. The Dashboard | My Players tab strip on those pages stays.
 
 - The sidebar marks one item as current, the most specific match (`activeHref` in the design system), so `/closers/players` lights up My Players only; a player page (`/closers/<id>`) lights up the group's Dashboard.
 - The go-to-page search now finds these items; typing `players` reaches My Players first (menu order), and `closers` alone no longer matches an item (the group title is not searched).
 - Tests: `tests/dashboard.test.ts` (menu order and search), `e2e/10-access.spec.ts` and `50-admin.spec.ts` (the menu lists), design-system `tests/active-href.test.tsx`.
-
+- Checked on production, read only, as admin and closer: the group shows under the home Dashboard, the current item is Dashboard on `/closers`, My Players on `/closers/players` and Onboard Player on `/closers/onboarding`, and a closer's menu is the three items plus Settings.
