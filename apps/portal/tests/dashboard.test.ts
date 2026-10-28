@@ -30,7 +30,12 @@ test("navigation depends on role and hubs", () => {
   const labels = (groups: ReturnType<typeof buildNav>) => groups.flatMap(g => g.items.map(i => i.label));
   const admin = labels(buildNav({ role: "admin", hubs: [] }));
   assert.ok(admin.includes("Users") && admin.includes("Approved Players") && admin.includes("Dashboard"));
-  assert.deepEqual(admin.slice(0, 11), ["Dashboard", "Dashboard", "Onboard Player", "My Players", "Player Approvals", "Approved Players", "Assets", "Requests", "Partners", "Messages", "Users"], "the Closers group follows the home Dashboard, and Approved Players sits directly under Player Approvals (plans 0038, 0050)");
+  assert.deepEqual(admin.slice(0, 11), ["Dashboard", "Dashboard", "Onboard Player", "My Players", "Player Approvals", "Approved Players", "Assets", "Requests", "Partners", "Messages", "Users"], "the Closers group follows the home Dashboard, and Approved Players sits directly under Player Approvals (plans 0038, 0050, 0051)");
+  const adminGroups = buildNav({ role: "admin", hubs: [] });
+  assert.deepEqual(adminGroups[1].items.map(item => item.label), ["Dashboard", "Onboard Player", "My Players", "Player Approvals"], "Player Approvals sits in the Closers group after My Players (plan 0051)");
+  assert.equal(adminGroups[1].title, "Closers");
+  assert.equal(adminGroups[2].items[0].label, "Approved Players", "Approved Players stays top-level, first of the next group");
+  assert.ok(!adminGroups[2].items.some(item => item.label === "Player Approvals"));
   assert.ok(!admin.includes("Players"), "the item is called Approved Players");
   const staff = labels(buildNav({ role: "staff", hubs: ["closers"] }));
   assert.ok(!staff.includes("Users")); assert.ok(!staff.includes("Requests") && !staff.includes("My Players") && !staff.includes("Onboard Player"), "the Closers group and Requests are not for staff"); assert.ok(!staff.includes("Approved Players") && !staff.includes("Partners"));
@@ -41,6 +46,7 @@ test("closers see only the Closers group and Settings, in the navigation, the pa
   const closer = buildNav({ role: "closer", hubs: [] });
   assert.deepEqual(closer.flatMap(group => group.items).map(item => item.label), ["Dashboard", "Onboard Player", "My Players", "Settings"]);
   assert.deepEqual(closer.map(group => group.title), ["Closers", undefined], "the three Closers items sit under a Closers heading");
+  assert.ok(!closer.flatMap(group => group.items).some(item => item.href === "/player-approvals"), "a closer never gets Player Approvals (plan 0051)");
   assert.ok(closer.every(group => !group.collapsible), "a closer's Closers group stays open and flat");
   const adminGroups = buildNav({ role: "admin", hubs: [] });
   assert.deepEqual(adminGroups.filter(group => group.collapsible).map(group => group.title), ["Closers"], "for admins only the Closers group collapses");
@@ -96,6 +102,8 @@ test("Player Approvals: shown to admins only, with the pending count as its badg
   assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: null }))?.badge, undefined, "an unreadable count is left out");
   assert.equal(item(buildNav({ role: "staff", hubs: ["closers"] }, { pendingApprovals: 3 })), undefined, "staff never see it");
   assert.equal(item(buildNav({ role: "admin", hubs: [] }))?.href, "/player-approvals", "admins always see it");
+  assert.equal(item(buildNav({ role: "closer", hubs: [] }, { pendingApprovals: 3 })), undefined, "closers never see it");
+  assert.equal(item(buildNav({ role: "staff", hubs: [] }, { pendingApprovals: 3 })), undefined);
   assert.deepEqual(breadcrumbsFor("/player-approvals").map(crumb => crumb.label), ["Dashboard", "Player Approvals"]);
   assert.deepEqual(breadcrumbsFor("/player-approvals/abc123").map(crumb => crumb.label), ["Dashboard", "Player Approvals", "Review"]);
 });

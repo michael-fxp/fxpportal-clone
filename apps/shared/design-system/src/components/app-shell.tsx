@@ -108,7 +108,22 @@ function SidebarItem({ item, current }: { item: SidebarItemData; current?: strin
   return <Link href={item.href} className={cx("app-nav-item", active && "is-active")} aria-current={active ? "page" : undefined} aria-label={collapsed ? item.label : undefined} title={title}>{body}</Link>;
 }
 
-/** One group of the sidebar. A `collapsible` group has a toggle title (open by default, and opened again whenever the current page is inside it) and indented items. */
+/** Total of the numeric badges of `items` (text badges such as "Soon" are ignored), shown on a collapsible group's toggle while it is closed. 0 when there is nothing to show. */
+export function closedBadgeTotal(items: readonly SidebarItemData[]) {
+  return items.reduce((sum, item) => sum + (typeof item.badge === "number" && item.badge > 0 ? item.badge : 0), 0);
+}
+
+/** The toggle of a collapsible group: the title, the badge total only while the group is closed (open, the count sits on its item), and the chevron. The badge is part of the button's name. */
+export function SidebarGroupToggle({ title, items, open, controls, onToggle }: { title: string; items: readonly SidebarItemData[]; open: boolean; controls: string; onToggle: () => void }) {
+  const total = open ? 0 : closedBadgeTotal(items);
+  return (
+    <button type="button" className="app-nav-title app-nav-toggle app-sidebar__label" aria-expanded={open} aria-controls={controls} onClick={onToggle}>
+      <span>{title}</span>{total > 0 && <span className="app-badge app-nav-toggle__badge">{total}</span>}<Icon name="chevron" size={16} />
+    </button>
+  );
+}
+
+/** One group of the sidebar. A `collapsible` group has a toggle title (open by default, and opened again whenever the current page is inside it) and indented items. While it is closed the toggle carries the total of its items' numeric badges. */
 export function SidebarGroup({ group, current }: { group: SidebarGroupData; current?: string }) {
   const { collapsed, Link } = useContext(Shell);
   const id = useId(), foldable = !!group.collapsible && !!group.title;
@@ -128,9 +143,7 @@ export function SidebarGroup({ group, current }: { group: SidebarGroupData; curr
   }
   return (
     <div className="app-nav-group app-nav-group--collapsible">
-      <button type="button" className="app-nav-title app-nav-toggle app-sidebar__label" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
-        <span>{group.title}</span><Icon name="chevron" size={16} />
-      </button>
+      <SidebarGroupToggle title={group.title as string} items={group.items} open={open} controls={id} onToggle={() => setOpen(value => !value)} />
       <div id={id} className="app-nav-sub" hidden={!open && !collapsed}>{items}</div>
     </div>
   );

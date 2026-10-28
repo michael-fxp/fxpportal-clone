@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SidebarGroup } from "../src/components/app-shell";
+import { SidebarGroup, SidebarGroupToggle, closedBadgeTotal } from "../src/components/app-shell";
 import type { SidebarGroupData } from "../src/components/app-shell";
 
 const items: SidebarGroupData["items"] = [{ label: "Dashboard", icon: "briefcase", href: "/closers" }, { label: "My Players", icon: "players", href: "/closers/players" }];
@@ -27,4 +27,33 @@ test("a collapsible group has a toggle button that controls an indented list, op
 test("collapsible without a title is a plain group, since there is nothing to click", () => {
   const html = render({ collapsible: true, items });
   assert.doesNotMatch(html, /app-nav-toggle/);
+});
+
+// The open state is client state, so the closed toggle is rendered through its presentational piece.
+const counted: SidebarGroupData["items"] = [...items, { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", badge: 3 }, { label: "Review", icon: "players", href: "/review", badge: 4 }, { label: "Messages", icon: "messages", badge: "Soon", disabled: true }];
+const toggle = (list: SidebarGroupData["items"], open: boolean) => renderToStaticMarkup(createElement(SidebarGroupToggle, { title: "Closers", items: list, open, controls: "sub", onToggle: () => {} }));
+
+test("closed: the toggle shows the total of its items' numeric badges, and stays a button that is not expanded", () => {
+  const html = toggle(counted, false);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /<span>Closers<\/span><span class="app-badge app-nav-toggle__badge">7<\/span><svg/, "3 + 4, between the title and the chevron, so the button's name is Closers 7");
+});
+
+test("open: the count sits on the item only, not on the toggle", () => {
+  const html = toggle(counted, true);
+  assert.match(html, /aria-expanded="true"/);
+  assert.doesNotMatch(html, /app-badge/);
+  const group = render({ title: "Closers", collapsible: true, items: counted }, "/closers");
+  assert.equal(group.match(/app-badge/g)?.length, 3, "open group: only the three items carry a badge (3, 4 and Soon), the toggle none");
+  assert.match(group, /<span class="app-badge">3<\/span>/);
+});
+
+test("text badges such as Soon are ignored, and no badge or a zero total shows nothing", () => {
+  assert.equal(closedBadgeTotal(counted), 7);
+  assert.equal(closedBadgeTotal([{ label: "Messages", icon: "messages", badge: "Soon" }]), 0);
+  assert.equal(closedBadgeTotal(items), 0);
+  assert.equal(closedBadgeTotal([{ label: "A", icon: "players", badge: 0 }]), 0);
+  assert.doesNotMatch(toggle([{ label: "Messages", icon: "messages", badge: "Soon" }], false), /app-badge/);
+  assert.doesNotMatch(toggle(items, false), /app-badge/);
+  assert.doesNotMatch(toggle([{ label: "A", icon: "players", badge: 0 }], false), /app-badge/, "zero is not shown");
 });

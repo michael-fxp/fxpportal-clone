@@ -10,7 +10,7 @@ const soon = { disabled: true, hint: "Soon" } as const;
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Approved Players (the page at /approved-players), Player Approvals and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * The Closers group (its Dashboard, Onboard Player and My Players) is for admins and closers; Settings is for everyone. Closers see only what lists the closer role.
+ * The Closers group (its Dashboard, Onboard Player and My Players, plus Player Approvals for admins only, plan 0051) is for admins and closers; Settings is for everyone. Closers see only what lists the closer role, so Player Approvals (no role list, admin-only) never reaches them.
  */
 const GROUPS: GroupSpec[] = [
   { items: [
@@ -20,9 +20,9 @@ const GROUPS: GroupSpec[] = [
     { label: "Dashboard", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
     { label: "Onboard Player", icon: "user-plus", href: "/closers/onboarding", roles: CLOSER_DASHBOARD_ROLES },
     { label: "My Players", icon: "players", href: "/closers/players", roles: CLOSER_DASHBOARD_ROLES },
+    { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", adminOnly: true, count: "pendingApprovals" },
   ] },
   { items: [
-    { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", adminOnly: true, count: "pendingApprovals" },
     { label: "Approved Players", icon: "players", href: "/approved-players", adminOnly: true },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", adminOnly: true, ...soon },
