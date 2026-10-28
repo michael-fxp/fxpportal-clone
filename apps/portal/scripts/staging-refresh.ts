@@ -136,7 +136,9 @@ export async function refresh(options: Options): Promise<Summary> {
 
     log("4/6 Comparing row counts and indexes with the snapshot ...");
     const names = Object.keys(plan.expected);
-    const counts = new Map(query("count staging rows", countQuery(names)).map(row => [String(row.t), Number(row.n)]));
+    // D1 allows only a few SELECTs in one compound query (5 at the time of writing; 18 tables failed with SQLITE_ERROR 7500), so the counts are read in batches.
+    const batches = Array.from({ length: Math.ceil(names.length / 5) }, (_, index) => names.slice(index * 5, index * 5 + 5));
+    const counts = new Map(batches.flatMap(batch => query("count staging rows", countQuery(batch))).map(row => [String(row.t), Number(row.n)]));
     for (const name of names) {
       const have = counts.get(name), want = plan.expected[name];
       if (have !== want) problems.push(`${name}: staging has ${have ?? "no count"}, the snapshot has ${want}`);
