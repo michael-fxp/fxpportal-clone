@@ -2,7 +2,7 @@
 
 Two changes to the shared popups in the design system: in dark mode every popup menu gets a lighter background than the card it opens over, and the open list of a `Dropdown` and `SelectionDropdown` is as wide as its longest option instead of as wide as its field. Both apply to every dropdown in the portal through the shared CSS and hook.
 
-Status: built, 28 Oct 2026; not committed or deployed. Decisions made (see **Decisions**). Follows `0043` (option spacing and check mark).
+Status: built and deployed, 28 Oct 2026 (commit 4499048, GitHub run 40628953263: deploy-portal succeeded in 89 s, engine job skipped, health ready). Decisions made (see **Decisions**). Follows `0043` (option spacing and check mark).
 
 ## Problem
 
