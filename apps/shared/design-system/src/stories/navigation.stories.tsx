@@ -93,6 +93,30 @@ export const RowActions: Story = {
   },
 };
 
+export const GroupedActionMenu: Story = {
+  name: "ActionMenu with divider",
+  render: () => (
+    <div className="story-row">
+      <ActionMenu label="Actions for Jordan Ellis" items={[
+        { label: "Open CV", onSelect: () => undefined },
+        { label: "Copy CV link", onSelect: () => undefined },
+        { label: "Open video", onSelect: () => undefined, disabled: true },
+        { label: "Copy video link", onSelect: () => undefined, disabled: true },
+        { label: "Copy profile", onSelect: () => undefined },
+        { divider: true },
+        { label: "Mark complete", onSelect: () => undefined },
+        { label: "Pause", onSelect: () => undefined },
+      ]} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Actions for Jordan Ellis" }));
+    await expect(within(document.body).getByRole("separator")).toBeInTheDocument();
+    await expect(canvas.getAllByRole("menuitem")).toHaveLength(7);
+  },
+};
+
 export const TooltipStory: Story = {
   name: "Tooltip",
   render: () => (

@@ -1,8 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Card, ConfirmModal, Dropdown, Icon, IconButton, IconLink, ReasonModal, RecordDataTable, Tabs, Tooltip } from "@fxp/design-system";
-import type { IconName } from "@fxp/design-system";
-import type { DataTableColumn } from "@fxp/design-system";
+import { ActionMenu, Card, ConfirmModal, Dropdown, ReasonModal, RecordDataTable, Tabs, Tooltip, useToast } from "@fxp/design-system";
+import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { countAdvanced, filtersToParams, PAUSE_REASON_MAX, PLAYER_TABS, profileText, tabLabels } from "@/lib/players";
 import type { AdvancedFilters, Player, PlayerTab, WorkflowAction } from "@/lib/players";
@@ -18,60 +17,44 @@ const CONFIRM: Record<Exclude<WorkflowAction, "pause">, { title: string; icon: I
 };
 const tabs = PLAYER_TABS.map(value => ({ value, label: tabLabels[value] }));
 
-/** External-link action opens the link in a new tab, copy puts it on the clipboard. Both are disabled without a link. */
-function LinkPair({ url, kind, name }: { url: string; kind: string; name: string }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ }
-  }
-  return (
-    <span className="ds-icon-pair">
-      <Tooltip content={url ? `Open ${kind}` : `${kind} not available`}>
-        <IconLink href={url || null} className="ds-icon-action" aria-label={url ? `Open ${name} ${kind}` : `${name} ${kind} not available`}><Icon name="external-link" size={16} /></IconLink>
-      </Tooltip>
-      <Tooltip content={copied ? "Copied" : url ? `Copy ${kind} link` : `No ${kind} link to copy`}>
-        <IconButton className="ds-icon-action" aria-label={copied ? `${name} ${kind} link copied` : `Copy ${name} ${kind} link`} disabled={!url} onClick={() => void copy()}><Icon name={copied ? "check" : "copy"} size={16} /></IconButton>
-      </Tooltip>
-    </span>
-  );
-}
-
-/** Copies the player's name with CV, video and TM links. */
-function ProfileCopy({ player }: { player: Player }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try { await navigator.clipboard.writeText(profileText(player)); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ }
-  }
-  return (
-    <Tooltip content={copied ? "Copied" : "Copy profile"}>
-      <IconButton className="ds-icon-action" aria-label={copied ? `${player.name} profile copied` : `Copy ${player.name} profile`} onClick={() => void copy()}><Icon name={copied ? "check" : "copy"} size={16} /></IconButton>
-    </Tooltip>
-  );
-}
-
 const dash = <span className="muted">—</span>;
-/** Buttons per tab: Active completes or pauses, Paused resumes, Completed renews. Onboarding has none yet. */
-const ROW_ACTIONS: Partial<Record<PlayerTab, { action: WorkflowAction; icon: IconName; label: string }[]>> = {
-  active: [{ action: "complete", icon: "check", label: "Mark complete" }, { action: "pause", icon: "pause", label: "Pause" }],
-  paused: [{ action: "unpause", icon: "play", label: "Unpause" }],
-  completed: [{ action: "renew", icon: "renew", label: "Renew" }],
+/** Workflow items per tab: Active completes or pauses, Paused resumes, Completed renews. Onboarding has none yet. */
+const WORKFLOW_ITEMS: Partial<Record<PlayerTab, { action: WorkflowAction; label: string }[]>> = {
+  active: [{ action: "complete", label: "Mark complete" }, { action: "pause", label: "Pause" }],
+  paused: [{ action: "unpause", label: "Unpause" }],
+  completed: [{ action: "renew", label: "Renew" }],
+};
+const LINKS = [
+  { kind: "CV", url: "cvUrl", copied: "CV link copied" },
+  { kind: "video", url: "videoUrl", copied: "Video link copied" },
+  { kind: "TM", url: "tmUrl", copied: "TM link copied" },
+] as const;
+
+export type PlayerMenuHandlers = {
+  /** Opens a link in a new tab. */
+  open: (url: string) => void;
+  /** Puts text on the clipboard, then shows the message as a toast (or "Could not copy"). */
+  copy: (text: string, message: string) => void;
+  /** Starts a workflow action (opens its confirm or reason dialog). */
+  workflow: (player: Player, action: WorkflowAction) => void;
 };
 
-function RowActions({ player, tab, onAction }: { player: Player; tab: PlayerTab; onAction: (player: Player, action: WorkflowAction) => void }) {
-  const actions = ROW_ACTIONS[tab];
-  if (!actions) return <span className="muted">Not available for onboarding players</span>;
-  return (
-    <span className="ds-icon-pair">
-      {actions.map(({ action, icon, label }) => (
-        <Tooltip key={action} content={label}>
-          <IconButton className="ds-icon-action" aria-label={`${label} ${player.name}`} onClick={() => onAction(player, action)}><Icon name={icon} size={16} /></IconButton>
-        </Tooltip>
-      ))}
-    </span>
-  );
+/**
+ * The items of a row's Actions menu (plan 0044): Open and Copy for the CV, video and TM links (disabled without that link),
+ * Copy profile (always), then a divider and the workflow actions of the tab. Onboarding has no workflow, so no divider either.
+ */
+export function playerMenuItems(player: Player, tab: PlayerTab, handlers: PlayerMenuHandlers): ActionMenuEntry[] {
+  const links = LINKS.flatMap(({ kind, url, copied }): ActionMenuItem[] => [
+    { label: `Open ${kind}`, onSelect: () => handlers.open(player[url]), disabled: !player[url] },
+    { label: `Copy ${kind} link`, onSelect: () => handlers.copy(player[url], copied), disabled: !player[url] },
+  ]);
+  links.push({ label: "Copy profile", onSelect: () => handlers.copy(profileText(player), "Profile copied") });
+  const workflow = (WORKFLOW_ITEMS[tab] ?? []).map(({ action, label }): ActionMenuItem => ({ label, onSelect: () => handlers.workflow(player, action) }));
+  return workflow.length ? [...links, { divider: true }, ...workflow] : links;
 }
 
-const columns = (tab: PlayerTab, onAction: (player: Player, action: WorkflowAction) => void): DataTableColumn<Player>[] => [
+/** The table's columns: six read-only fields, then one Actions menu per row. */
+export const playerColumns = (tab: PlayerTab, handlers: PlayerMenuHandlers): DataTableColumn<Player>[] => [
   { key: "name", header: "Player name", render: row => tab === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}><strong>{row.name}</strong></Tooltip> : <strong>{row.name}</strong> },
   // Window and partner edits arrive in a later phase; until then they are shown read-only.
   { key: "window", header: "Window", render: row => <Dropdown className="players-window" options={WINDOWS} value={row.window} disabled aria-label={`Window for ${row.name}`} /> },
@@ -79,11 +62,7 @@ const columns = (tab: PlayerTab, onAction: (player: Player, action: WorkflowActi
   { key: "country", header: "Passport country", render: row => row.passportCountry.join(", ") || dash },
   { key: "position", header: "Player position", render: row => row.positions.join(", ") || dash },
   { key: "partners", header: "Partners", render: row => row.partners.length ? <span className="ds-hub-chips">{row.partners.slice(0, 2).map(name => <span className="ds-hub-chip" key={name}>{name}</span>)}{row.partners.length > 2 && <span className="ds-hub-chip" title={row.partners.slice(2).join(", ")}>+{row.partners.length - 2}</span>}</span> : dash },
-  { key: "cv", header: "CV", render: row => <LinkPair url={row.cvUrl} kind="CV" name={row.name} /> },
-  { key: "video", header: "Video", render: row => <LinkPair url={row.videoUrl} kind="video" name={row.name} /> },
-  { key: "tm", header: "TM", render: row => <LinkPair url={row.tmUrl} kind="Transfermarkt" name={row.name} /> },
-  { key: "profile", header: "Profile", render: row => <ProfileCopy player={row} /> },
-  { key: "actions", header: "Actions", render: row => <RowActions player={row} tab={tab} onAction={onAction} /> },
+  { key: "actions", header: "Actions", render: row => <ActionMenu label={`Actions for ${row.name}`} items={playerMenuItems(row, tab, handlers)} /> },
 ];
 
 export function PlayersPage() {
@@ -91,6 +70,7 @@ export function PlayersPage() {
   const [search, setSearch] = useState(""), [q, setQ] = useState(""), [advanced, setAdvanced] = useState<AdvancedFilters>({}), [filtersOpen, setFiltersOpen] = useState(false);
   const [data, setData] = useState<{ rows: Player[]; total: number }>({ rows: [], total: 0 });
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
+  const { toast } = useToast();
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
 
   // Typing waits briefly so each keystroke is not a GHL request.
@@ -116,6 +96,14 @@ export function PlayersPage() {
     return () => controller.abort();
   }, [tab, page, pageSize, q, advanced, retry]);
 
+  const handlers: PlayerMenuHandlers = {
+    open: url => { window.open(url, "_blank", "noopener,noreferrer"); },
+    copy: async (text, message) => {
+      try { await navigator.clipboard.writeText(text); toast(message); } catch { toast("Could not copy", { tone: "error" }); }
+    },
+    workflow: (player, action) => { setNotice(""); setActionError(""); setPending({ player, action }); },
+  };
+
   function closeAction() { setPending(null); setActionError(""); }
   async function runAction(reason?: string) {
     if (!pending || busy) return;
@@ -136,7 +124,7 @@ export function PlayersPage() {
     <div className="admin-grid">
       <Card className="users-table-card">
         {notice && <p className="muted" role="status">{notice}</p>}
-        <RecordDataTable label="Players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as PlayerTab); setPage(1); }} label="Player lists" id="players-tabs" />} columns={columns(tab, (player, action) => { setNotice(""); setActionError(""); setPending({ player, action }); })} rows={data.rows} rowKey={row => row.id}
+        <RecordDataTable label="Players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as PlayerTab); setPage(1); }} label="Player lists" id="players-tabs" />} columns={playerColumns(tab, handlers)} rows={data.rows} rowKey={row => row.id}
           search={search} onSearchChange={setSearch} searchPlaceholder="Search players"
           onFilterClick={() => setFiltersOpen(true)} activeFilters={countAdvanced(advanced)}
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}

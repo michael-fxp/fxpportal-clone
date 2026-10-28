@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ActionMenuEntry, ActionMenuItem } from "@fxp/design-system";
+import { playerColumns, playerMenuItems } from "../src/components/players-page";
+import type { PlayerMenuHandlers } from "../src/components/players-page";
+import { profileText } from "../src/lib/players";
+import type { Player, PlayerTab, WorkflowAction } from "../src/lib/players";
+
+/*
+ * Plan 0044: the Approved Players row menu as data (no browser here). The items by tab, the link items that switch off without a URL,
+ * Copy profile and the divider. Opening the menu, the toast and the dialogs are covered by the Playwright spec.
+ */
+// The design-system sources compiled by tsx use the classic JSX runtime and look up a global React.
+Object.assign(globalThis, { React });
+
+const player: Player = {
+  id: "c1", name: "Ada Lovelace", window: "Single", passportRegion: "Europe", passportCountry: ["England"], positions: ["CM"], partners: [],
+  cvUrl: "https://example.test/cv", videoUrl: "https://example.test/video", tmUrl: "https://example.test/tm", age: 20, preferredCountries: [], club: "",
+};
+const noLinks: Player = { ...player, cvUrl: "", videoUrl: "", tmUrl: "" };
+
+const isItem = (entry: ActionMenuEntry): entry is ActionMenuItem => !("divider" in entry);
+const labels = (entries: ActionMenuEntry[]) => entries.map(entry => isItem(entry) ? entry.label : "---");
+const item = (entries: ActionMenuEntry[], label: string) => {
+  const found = entries.find(entry => isItem(entry) && entry.label === label);
+  assert.ok(found && isItem(found), `${label} is in the menu`);
+  return found;
+};
+/** Handlers that only record what was asked of them. */
+function recorder() {
+  const calls: string[] = [];
+  const handlers: PlayerMenuHandlers = {
+    open: url => calls.push(`open ${url}`),
+    copy: (text, message) => calls.push(`copy ${JSON.stringify(text)} -> ${message}`),
+    workflow: (target: Player, action: WorkflowAction) => calls.push(`${action} ${target.id}`),
+  };
+  return { calls, handlers };
+}
+const menu = (tab: PlayerTab, target: Player = player) => playerMenuItems(target, tab, recorder().handlers);
+
+const LINKS = ["Open CV", "Copy CV link", "Open video", "Copy video link", "Open TM", "Copy TM link", "Copy profile"];
+
+test("Active: the links, a divider, then Mark complete and Pause", () => {
+  assert.deepEqual(labels(menu("active")), [...LINKS, "---", "Mark complete", "Pause"]);
+});
+
+test("Paused offers Unpause and Completed offers Renew, each after the divider", () => {
+  assert.deepEqual(labels(menu("paused")), [...LINKS, "---", "Unpause"]);
+  assert.deepEqual(labels(menu("completed")), [...LINKS, "---", "Renew"]);
+});
+
+test("Onboarding has the links only: no workflow and no divider", () => {
+  const entries = menu("onboarding");
+  assert.deepEqual(labels(entries), LINKS);
+  assert.ok(entries.every(isItem));
+});
+
+test("the divider appears exactly when both groups exist, and never first or last", () => {
+  for (const tab of ["active", "paused", "completed", "onboarding"] as const) {
+    const entries = menu(tab), dividers = entries.filter(entry => !isItem(entry)).length, hasWorkflow = tab !== "onboarding";
+    assert.equal(dividers, hasWorkflow ? 1 : 0, tab);
+    if (dividers) assert.ok(isItem(entries[0]) && isItem(entries[entries.length - 1]), `${tab}: the divider is between groups`);
+  }
+});
+
+test("a missing link disables its Open and Copy items only; Copy profile and the workflow stay enabled", () => {
+  const entries = menu("active", noLinks);
+  for (const label of ["Open CV", "Copy CV link", "Open video", "Copy video link", "Open TM", "Copy TM link"]) assert.equal(item(entries, label).disabled, true, label);
+  for (const label of ["Copy profile", "Mark complete", "Pause"]) assert.ok(!item(entries, label).disabled, label);
+  const partial = menu("active", { ...player, videoUrl: "" });
+  assert.deepEqual(partial.filter(entry => isItem(entry) && entry.disabled).map(entry => (entry as ActionMenuItem).label), ["Open video", "Copy video link"]);
+});
+
+test("a present link enables its items", () => {
+  const entries = menu("active");
+  for (const label of LINKS) assert.ok(!item(entries, label).disabled, label);
+});
+
+test("Open hands the URL to the opener; each Copy sends its URL with its toast message", () => {
+  const { calls, handlers } = recorder(), entries = playerMenuItems(player, "active", handlers);
+  for (const label of ["Open CV", "Open video", "Open TM", "Copy CV link", "Copy video link", "Copy TM link"]) item(entries, label).onSelect();
+  assert.deepEqual(calls, [
+    "open https://example.test/cv", "open https://example.test/video", "open https://example.test/tm",
+    'copy "https://example.test/cv" -> CV link copied', 'copy "https://example.test/video" -> Video link copied', 'copy "https://example.test/tm" -> TM link copied',
+  ]);
+});
+
+test("Copy profile copies profileText (name plus the three links, n/a for a missing one)", () => {
+  const { calls, handlers } = recorder();
+  item(playerMenuItems(player, "onboarding", handlers), "Copy profile").onSelect();
+  assert.deepEqual(calls, [`copy ${JSON.stringify(profileText(player))} -> Profile copied`]);
+  assert.match(profileText(player), /^Ada Lovelace\n- CV - https:\/\/example\.test\/cv\n- Video - https:\/\/example\.test\/video\n- TM - https:\/\/example\.test\/tm$/);
+  const none = recorder();
+  item(playerMenuItems(noLinks, "active", none.handlers), "Copy profile").onSelect();
+  assert.deepEqual(none.calls, [`copy ${JSON.stringify("Ada Lovelace\n- CV - n/a\n- Video - n/a\n- TM - n/a")} -> Profile copied`]);
+});
+
+test("workflow items start their action for this player", () => {
+  const { calls, handlers } = recorder();
+  for (const [tab, label] of [["active", "Mark complete"], ["active", "Pause"], ["paused", "Unpause"], ["completed", "Renew"]] as const) item(playerMenuItems(player, tab, handlers), label).onSelect();
+  assert.deepEqual(calls, ["complete c1", "pause c1", "unpause c1", "renew c1"]);
+});
+
+test("the table has the six read-only columns and one Actions column holding a menu labelled with the player's name", () => {
+  const columns = playerColumns("active", recorder().handlers);
+  assert.deepEqual(columns.map(column => column.header), ["Player name", "Window", "Passport region", "Passport country", "Player position", "Partners", "Actions"]);
+  const markup = renderToStaticMarkup(columns[columns.length - 1].render(player) as never);
+  assert.match(markup, /aria-label="Actions for Ada Lovelace"/);
+  assert.match(markup, /aria-haspopup="menu"/);
+});

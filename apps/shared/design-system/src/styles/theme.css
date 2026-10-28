@@ -18,6 +18,8 @@
 [data-theme=dark] :is(.fxp-dropdown__option[aria-selected=true],.fxp-selection__chip,.fxp-selection__option[aria-selected=true],.ds-segmented button[aria-pressed=true],.app-avatar,.fxp-badge,.fxp-alert:not(.fxp-alert--error):not(.fxp-alert--success)){background:var(--gold-surface);color:var(--gold-text);border-color:var(--line)}
 [data-theme=dark] .fxp-alert--error{background:var(--error-surface);color:var(--error);border-color:var(--error)}
 [data-theme=dark] :is(.ds-action-menu button.is-danger,.field-error){color:var(--error)}
+[data-theme=dark] .ds-action-menu__divider{background:var(--line)}
+[data-theme=dark] .ds-action-menu button:disabled{color:var(--muted);opacity:.6}
 [data-theme=dark] .btn-danger{background:#a92b43;color:#fff}
 [data-theme=dark] .btn-danger:hover{background:#c03953}
 [data-theme=dark] .btn:not(.btn-outline):not(.btn-text):not(.btn-icon):not(.btn-danger){color:#211a0c}

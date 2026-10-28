@@ -5,12 +5,23 @@ import { Icon } from "./icons";
 import { cx, useOutside } from "./internal";
 
 export type ActionMenuItem = { label: string; onSelect: () => void; tone?: "danger"; disabled?: boolean };
+/** A line between two groups of items. */
+export type ActionMenuDivider = { divider: true };
+export type ActionMenuEntry = ActionMenuItem | ActionMenuDivider;
+
+/** The card's contents: a button per item and a `role="separator"` line per divider. Dividers are keyed by position, items by label. */
+export function ActionMenuList({ items, onSelect }: { items: readonly ActionMenuEntry[]; onSelect: (item: ActionMenuItem) => void }) {
+  return items.map((entry, index) => "divider" in entry
+    ? <div key={`divider-${index}`} className="ds-action-menu__divider" role="separator" />
+    : <button key={entry.label} type="button" role="menuitem" className={entry.tone === "danger" ? "is-danger" : undefined} disabled={entry.disabled} onClick={() => onSelect(entry)}>{entry.label}</button>);
+}
 
 /**
  * Button that opens a floating card of commands. By default it is a "···" button for table rows;
  * pass `children` for a custom trigger (for example a user chip) and `placement="start"` to align the card to its left edge.
+ * `items` may hold `{ divider: true }` entries to separate groups; the keys move across the buttons only. A tall card scrolls inside the window.
  */
-export function ActionMenu({ label, items, className, children, placement = "end" }: { label: string; items: readonly ActionMenuItem[]; className?: string; children?: ReactNode; placement?: "start" | "end" }) {
+export function ActionMenu({ label, items, className, children, placement = "end" }: { label: string; items: readonly ActionMenuEntry[]; className?: string; children?: ReactNode; placement?: "start" | "end" }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null), trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -22,12 +33,16 @@ export function ActionMenu({ label, items, className, children, placement = "end
       const anchor = trigger.current, card = menu.current;
       if (!anchor || !card) return;
       const rect = anchor.getBoundingClientRect(), edge = 12, gap = 6;
-      const flip = window.innerHeight - rect.bottom - gap - edge < card.offsetHeight && rect.top > window.innerHeight - rect.bottom;
+      card.style.maxHeight = "";
+      const below = window.innerHeight - rect.bottom - gap - edge, above = rect.top - gap - edge;
+      const flip = below < card.offsetHeight && above > below;
       if (placement === "start") {
         card.style.left = Math.max(edge, rect.left) + "px"; card.style.right = "auto"; card.style.minWidth = rect.width + "px";
       } else card.style.right = Math.max(edge, document.documentElement.clientWidth - rect.right) + "px";
       card.style.top = flip ? "auto" : rect.bottom + gap + "px";
       card.style.bottom = flip ? window.innerHeight - rect.top + gap + "px" : "auto";
+      // A card taller than the room on its side scrolls instead of running off the window.
+      if (card.offsetHeight > (flip ? above : below)) card.style.maxHeight = Math.max(flip ? above : below, 120) + "px";
     };
     place();
     window.addEventListener("resize", place);
@@ -58,10 +73,7 @@ export function ActionMenu({ label, items, className, children, placement = "end
       </button>
       {open && (
         <div ref={menu} id={id} className="ds-action-menu" role="menu" aria-label={label} onKeyDown={onMenuKey}>
-          {items.map(item => (
-            <button key={item.label} type="button" role="menuitem" className={cx(item.tone === "danger" && "is-danger")} disabled={item.disabled}
-              onClick={() => { close(); item.onSelect(); }}>{item.label}</button>
-          ))}
+          <ActionMenuList items={items} onSelect={item => { close(); item.onSelect(); }} />
         </div>
       )}
     </span>

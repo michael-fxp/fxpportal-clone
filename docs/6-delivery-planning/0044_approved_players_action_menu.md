@@ -2,7 +2,7 @@
 
 Replaces the CV, Video, TM and Profile columns and the workflow icon buttons of **Approved Players** (`/approved-players`) with one **Actions** dropdown per row: the links, the profile copy and the current workflow actions in one menu. Copies are confirmed with a new toast.
 
-Status: proposed, 28 Oct 2026; decisions made (see **Decisions**). The toast is built in the design system (28 Oct, not yet used by the menu); the menu is not built. Same idea as `0042` for Player Approvals.
+Status: built, 28 Oct 2026 (not committed, not deployed); decisions made (see **Decisions**). See **As built**. Same idea as `0042` for Player Approvals.
 
 ```mermaid
 flowchart LR
@@ -42,16 +42,32 @@ flowchart LR
 
 ## Todo
 
-- [ ] Design system: divider entry and `max-height` in `ActionMenu` (+ dark theme rule, story, test).
+- [x] Design system: divider entry and `max-height` in `ActionMenu` (+ dark theme rule, story, test).
 - [x] Design system: `Toast`, `ToastProvider` and `useToast` (`components/toast.tsx`, `styles/toast.css`, Storybook stories Toast and Toast provider, `tests/toast.test.tsx`). Built 28 Oct ahead of the menu; shown in Storybook, light and dark; replaced the unused `Toast = Alert` alias.
-- [ ] `PortalShell`: mount `ToastProvider`.
-- [ ] `players-page.tsx`: `playerMenuItems`, one `actions` column, drop the four columns and the old components; copy handlers call `toast`.
-- [ ] Portal tests: items by tab (Active, Paused, Completed, Onboarding), disabled link items without a URL, copy profile text, divider only when both groups exist.
-- [ ] `e2e` (new spec, read-only): open the Actions menu of the first Active row, see the items and the divider, Copy profile shows the toast (grant clipboard permission), Escape closes the menu. Never click a workflow item in production (it writes to GHL).
-- [ ] Look at it in a browser at 1440×900 and a phone width, light and dark: a row near the bottom (menu flips or scrolls), a row with no links, each tab.
-- [ ] README, `PLAN_STATUS.md` row; `pnpm run check`; deploy through the normal push.
+- [x] `PortalShell`: mount `ToastProvider`.
+- [x] `players-page.tsx`: `playerMenuItems`, one `actions` column, drop the four columns and the old components; copy handlers call `toast`.
+- [x] Portal tests: items by tab (Active, Paused, Completed, Onboarding), disabled link items without a URL, copy profile text, divider only when both groups exist.
+- [x] `e2e` (new spec, read-only): open the Actions menu of the first Active row, see the items and the divider, Copy profile shows the toast (grant clipboard permission), Escape closes the menu. Never click a workflow item in production (it writes to GHL).
+- [x] Look at it in a browser at 1440×900 and a phone width, light and dark: a row near the bottom (menu flips or scrolls), a row with no links, each tab.
+- [x] README, `PLAN_STATUS.md` row; `pnpm run check`.
+- [ ] Deploy through the normal push (the owner commits and pushes).
 
 **Done when:** every Approved Players row has one Actions menu with the link items, Copy profile and the workflow actions of its tab, the four old columns and the icon buttons are gone, copying shows a toast, and the tests, typecheck and lint pass.
+
+## As built
+
+- **Design system.** `action-menu.tsx`: `ActionMenuDivider` (`{ divider: true }`) and `ActionMenuEntry` (item or divider) are exported; `ActionMenu` takes `readonly ActionMenuEntry[]`, and `ActionMenuItem` is unchanged, so the Users table, widgets, app shell, stories and the brochure preview typecheck as they were. The card's contents moved into an exported `ActionMenuList({ items, onSelect })` (a button per item, a `<div class="ds-action-menu__divider" role="separator">` per divider; items are keyed by label, dividers by position), which is how the tests see the markup of a menu that renders only when open. The arrow keys, Home and End still query `button:not(:disabled)`, so they skip the separator. `admin.css`: `.ds-action-menu` has `max-height: calc(100vh - 24px)` and `overflow-y: auto`, and `.ds-action-menu__divider` is a 1 px line; `theme.css`: the dark divider uses `--line`. Story **ActionMenu with divider** (Navigation) and `tests/action-menu.test.tsx` (4 tests).
+- **`PortalShell`** wraps `AppShell` in `ToastProvider`.
+- **`players-page.tsx`.** `playerMenuItems(player, tab, handlers)` (pure, exported) returns the entries; `handlers` is `{ open, copy, workflow }`. `columns` is now the exported `playerColumns(tab, handlers)` with seven columns (Player name, Window, Passport region, Passport country, Player position, Partners, Actions). The page builds the handlers: `open` is `window.open(url, "_blank", "noopener,noreferrer")`, `copy` is `navigator.clipboard.writeText` then `toast("<CV|Video|TM> link copied")` or `toast("Profile copied")`, and `toast("Could not copy", { tone: "error" })` when the write fails or there is no clipboard; `workflow` clears the notice and opens the existing confirm or reason dialog. `LinkPair`, `ProfileCopy`, `RowActions` and the icon `ROW_ACTIONS` are gone; the label and action list stays as `WORKFLOW_ITEMS`.
+- **Tests.** `apps/portal/tests/players-menu.test.ts` (10 tests): items per tab, divider only with both groups, disabled link items without a URL (per link), the Open and Copy calls and their toast messages, Copy profile equal to `profileText`, the workflow calls, and the column headers plus the menu label. `e2e/80-approved-players.spec.ts` (read-only): no CV, Video, TM or Profile columns, the items and the separator of the first Active row, Copy profile (toast, clipboard text, toast gone, menu closed), Escape returns focus, and the Onboarding menu has no separator. It never clicks a workflow or Open item. Typecheck and lint only; it was not run (no Playwright against production).
+- **Looked at** in Chromium through a throwaway Vite harness (the real `PlayersPage` and design system, `fetch` stubbed with fake players, removed afterwards) at 1440×900 and 390×844, light and dark: the menu with both groups and the divider, a row without links (six disabled items, Copy profile and the workflow enabled), the last row (the menu opens above it), each tab, the toast after a copy and the error toast with a blocked clipboard, End moving to Pause across the separator, Open calling `window.open` with `noopener,noreferrer`. In a 420 px high window the menu is capped to the room and scrolls.
+
+**Deviations from the plan**
+
+- `ActionMenu` positioning also sets an inline `max-height` to the room on the side it opens (at least 120 px), so a card taller than the window scrolls instead of running off it; the CSS `max-height` alone only covers the window height.
+- Dark theme: a disabled menu item was not dimmed (the dark text colour rule beat the disabled colour), which the disabled link items made visible; `theme.css` now dims disabled items in dark (`--muted`, 60 % opacity). This also fixes the disabled "View proof of payment" in Player Approvals.
+- `.ds-icon-pair` is removed (nothing used it). `.ds-icon-action` and its dark rules stay: they are the table icon-button style of the design system, kept with `IconButton` and `IconLink` as planned, although no screen uses the class now.
+- `columns` was renamed `playerColumns` and exported, so tests can reach it.
 
 ## Decisions (made 28 Oct 2026)
 

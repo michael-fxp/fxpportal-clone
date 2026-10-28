@@ -16,7 +16,8 @@
 .ds-action-menu-wrap{display:inline-flex}
 .ds-action-trigger{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:#41434a;cursor:pointer}
 .ds-action-trigger:hover,.ds-action-trigger[aria-expanded="true"]{background:#e6e7e9}
-.ds-action-menu{position:fixed;z-index:60;min-width:200px;display:grid;gap:2px;padding:8px;border-radius:20px;background:#fff;box-shadow:0 12px 32px rgba(16,24,40,.14),0 0 0 1px rgba(16,24,40,.04);text-align:left}
+.ds-action-menu{position:fixed;z-index:60;min-width:200px;display:grid;gap:2px;padding:8px;border-radius:20px;background:#fff;box-shadow:0 12px 32px rgba(16,24,40,.14),0 0 0 1px rgba(16,24,40,.04);text-align:left;max-height:calc(100vh - 24px);overflow-y:auto}
+.ds-action-menu__divider{height:1px;margin:4px 10px;background:#e6e7ea}
 .ds-action-menu button{display:block;width:100%;padding:12px 18px;border:0;border-radius:14px;background:transparent;color:#17191c;font:inherit;font-size:15px;text-align:left;cursor:pointer}
 .ds-action-menu button:hover:not(:disabled),.ds-action-menu button:focus-visible{background:#f2f2f4;outline:none}
 .ds-action-menu button.is-danger{color:#b42318}
@@ -31,7 +32,6 @@
 .ds-hub-chip{display:inline-block;padding:3px 10px;border-radius:999px;background:#f2f2f4;color:#41434a;font-size:12px;font-weight:500;white-space:nowrap}
 @media(min-width:541px){.ds-table-search{width:240px;max-width:300px;min-width:120px;flex:none}}
 /* Small square icon actions for table cells. */
-.ds-icon-pair{display:inline-flex;gap:6px}
 .ds-icon-action.btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:1px solid #e3e5ea;border-radius:8px;background:#fff;color:#41434a;text-decoration:none;line-height:1}
 .ds-icon-action.btn:hover:not(:disabled):not(.is-disabled){background:#f4f4f6}
 .ds-icon-action.is-on,.ds-icon-action.is-on:hover:not(:disabled){background:#f7db68;border-color:#e8c94c;color:#2a2410}
