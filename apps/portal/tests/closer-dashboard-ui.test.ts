@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
@@ -88,4 +89,9 @@ test("the tab strip is Dashboard and My Players, with no Onboarding tab, and mar
     const selected = [...markup.matchAll(/<button[^>]*aria-selected="true"[^>]*>([^<]*)<\/button>/g)].map(match => match[1]);
     assert.deepEqual(selected, [active === "dashboard" ? "Dashboard" : "My Players"]);
   }
+});
+
+// Every tab of the strip is a route: the dashboard, My Players and the onboarding form each need their own page, or the address falls through to /closers/[id] ("Player not found").
+test("each page of the Closers area has its own route file", () => {
+  for (const route of ["closers/page.tsx", "closers/players/page.tsx", "closers/onboarding/page.tsx"]) assert.ok(existsSync(new URL(`../src/app/(app)/${route}`, import.meta.url)), route);
 });
