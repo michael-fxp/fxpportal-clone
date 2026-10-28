@@ -38,6 +38,7 @@ export * from "./email-lookup-field";
 export * from "./modal";
 export * from "./controls";
 export * from "./tooltip";
+export * from "./toast";
 export * from "./theme";
 export * from "./theme-preference";
 export * from "./charts";

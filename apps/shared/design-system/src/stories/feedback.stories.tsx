@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Alert, Badge, EmptyState, ErrorState, LoadingState, Pagination, Progress, StatusBadge } from "@fxp/design-system";
+import { Alert, Badge, Button, EmptyState, ErrorState, LoadingState, Pagination, Progress, StatusBadge, Toast, ToastProvider, useToast } from "@fxp/design-system";
 
 const meta = {
   title: "Feedback",
@@ -60,4 +60,32 @@ export const ProgressBars: Story = {
 export const PaginationStory: Story = {
   name: "Pagination",
   render: () => <Pagination page={3} pages={12} onPageChange={() => undefined} />,
+};
+
+export const Toasts: Story = {
+  name: "Toast",
+  render: () => (
+    <div className="story-stack" style={{ justifyItems: "start", alignItems: "flex-start" }}>
+      <Toast>Done</Toast>
+      <Toast tone="error">Something Wrong</Toast>
+      <Toast size="sm">Done</Toast>
+      <Toast size="sm" tone="error">Something Wrong</Toast>
+    </div>
+  ),
+};
+
+function ToastButtons() {
+  const { toast } = useToast();
+  return (
+    <div className="story-row">
+      <Button type="button" onClick={() => toast("CV link copied")}>Show a toast</Button>
+      <Button type="button" variant="outline" onClick={() => toast("Profile copied", { size: "sm" })}>Show a small toast</Button>
+      <Button type="button" variant="outline" onClick={() => toast("Could not copy", { tone: "error" })}>Show an error toast</Button>
+    </div>
+  );
+}
+
+export const ToastHost: Story = {
+  name: "Toast provider",
+  render: () => <ToastProvider><ToastButtons /></ToastProvider>,
 };

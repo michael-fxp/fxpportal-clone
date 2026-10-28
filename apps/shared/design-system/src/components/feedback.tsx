@@ -19,4 +19,3 @@ export function Pagination({ page, pages, onPageChange }: { page: number; pages:
 export function EmptyState({ children }: { children: ReactNode }) { return <div className="fxp-empty">{children}</div>; }
 export function LoadingState() { return <div className="fxp-empty" role="status">Loading…</div>; }
 export function ErrorState({ children }: { children: ReactNode }) { return <Alert tone="error">{children}</Alert>; }
-export const Toast = Alert;
