@@ -36,4 +36,13 @@ test.describe("registration form (nothing is submitted here)", () => {
     expect(await page.getByRole("option").allInnerTexts()).toEqual(["Single Window", "Double Window", "VSL"]);
     await page.keyboard.press("Escape");
   });
+
+  test("the Payment method list keeps 2px between its options", async ({ page }) => {
+    await openOnboarding(page);
+    await page.locator('[role="combobox"]', { hasText: /Select a payment method/ }).first().click();
+    const menu = page.locator(".fxp-dropdown__menu:not([hidden])");
+    await expect(menu.getByRole("option").first()).toBeVisible();
+    await expect(menu).toHaveCSS("row-gap", "2px");
+    await page.keyboard.press("Escape");
+  });
 });

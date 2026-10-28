@@ -1,8 +1,9 @@
 "use client";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "./icons";
 import { Chevron, cx, normalizeOptions, useFloatingMenu, useOutside } from "./internal";
-import type { Option } from "./internal";
+import type { NormalizedOption, Option } from "./internal";
 
 export type DropdownProps = {
   options: readonly Option[];
@@ -12,6 +13,20 @@ export type DropdownProps = {
   "aria-describedby"?: string; "aria-invalid"?: boolean; "aria-label"?: string;
   className?: string;
 };
+
+/** The open list of a `Dropdown`. The selected option (`aria-selected`) also shows a check mark at the right edge. Split out so the markup can be tested without opening the menu. */
+export function DropdownOptions({ id, items, current, index, iconSlot, onChoose }: { id: string; items: readonly NormalizedOption[]; current: string; index: number; iconSlot: (icon: ReactNode) => ReactNode; onChoose: (position: number) => void }) {
+  return items.map((item, position) => (
+    <div key={item.value} id={id + "-option-" + position} role="option"
+      className={cx("fxp-dropdown__option", position === index && "is-highlighted")}
+      aria-selected={item.value === current} aria-disabled={!!item.disabled}
+      onPointerDown={event => event.preventDefault()} onClick={() => onChoose(position)}>
+      {iconSlot(item.icon)}
+      <span className="fxp-dropdown__label">{item.label}</span>
+      {item.value === current && <Icon name="check" size={18} className="fxp-dropdown__check" />}
+    </div>
+  ));
+}
 
 /**
  * Single-select custom listbox. A hidden native select carries the value for forms and validation.
@@ -118,15 +133,7 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
       </button>
       <div ref={menu} id={id + "-menu"} className="fxp-dropdown__menu" role="listbox" hidden={!open}
         aria-labelledby={labelId} aria-label={labelId ? undefined : aria["aria-label"] || name || "Options"}>
-        {open && items.map((item, position) => (
-          <div key={item.value} id={id + "-option-" + position} role="option"
-            className={cx("fxp-dropdown__option", position === index && "is-highlighted")}
-            aria-selected={item.value === current} aria-disabled={!!item.disabled}
-            onPointerDown={event => event.preventDefault()} onClick={() => choose(position)}>
-            {iconSlot(item.icon)}
-            <span className="fxp-dropdown__label">{item.label}</span>
-          </div>
-        ))}
+        {open && <DropdownOptions id={id} items={items} current={current} index={index} iconSlot={iconSlot} onChoose={choose} />}
       </div>
     </div>
   );

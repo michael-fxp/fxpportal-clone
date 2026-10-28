@@ -1,7 +1,14 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { ButtonGroup, Dropdown, RangeSlider, RadioGroup, SegmentedControl, SelectionDropdown, Switch, TagInput } from "@fxp/design-system";
+import { ButtonGroup, Dropdown, PaymentChannelField, RangeSlider, RadioGroup, SegmentedControl, SelectionDropdown, Switch, TagInput } from "@fxp/design-system";
+
+const channels = [
+  { value: "zoho", label: "Zoho", icon: "zoho", url: "https://www.zoho.com/" },
+  { value: "shopify", label: "Shopify", icon: "shopify", url: "https://www.shopify.com/" },
+  { value: "wise", label: "Wise", icon: "wise", url: "https://wise.com/" },
+  { value: "bank_transfer", label: "Bank transfer", icon: "bank" },
+];
 
 const positions = ["GK", "CB", "LB", "RB", "CDM", "CM", "CAM", "LW", "RW", "ST"];
 
@@ -43,6 +50,23 @@ export const SelectionMenus: Story = {
       return <SelectionDropdown label="Primary position" options={positions} required value={value} onChange={next => setValue(next as string)} />;
     }
     return <div className="story-grid"><Single /><MultiDemo /></div>;
+  },
+};
+
+export const PaymentMethodDropdown: Story = {
+  name: "Dropdown with logos and a selected option",
+  render: () => {
+    function Demo() {
+      const [value, setValue] = useState("zoho");
+      return <PaymentChannelField channels={channels} value={value} onChange={setValue} label="Payment method" wide={false} />;
+    }
+    return <Demo />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("combobox"));
+    await expect(canvas.getByRole("option", { name: "Zoho" }).querySelector(".fxp-dropdown__check")).not.toBeNull();
+    await expect(canvas.getByRole("option", { name: "Wise" }).querySelector(".fxp-dropdown__check")).toBeNull();
   },
 };
 

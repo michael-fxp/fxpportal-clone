@@ -385,3 +385,17 @@ test("CardNotices stacks its notices in one block", async () => {
   const html = renderToStaticMarkup(createElement(CardNotices, null, createElement("p", null, "One"), createElement("p", null, "Two")));
   assert.equal(html, '<div class="ds-card-notices"><p>One</p><p>Two</p></div>');
 });
+
+test("dropdown options: only the selected one shows the check mark, and it follows the value", async () => {
+  // Dropdown renders its options only while open (state), so the open list is rendered through DropdownOptions, which Dropdown uses.
+  const { DropdownOptions } = await import("../src/components/dropdown");
+  const items = [{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }, { value: "c", label: "Gamma" }];
+  const list = (current: string) => renderToStaticMarkup(createElement(DropdownOptions, { id: "d", items, current, index: -1, iconSlot: () => null, onChoose: () => undefined }));
+  const rows = (html: string) => html.split('<div ').slice(1);
+  const checked = (html: string) => rows(html).map(row => /<svg/.test(row) && /fxp-dropdown__check/.test(row));
+  const first = list("a");
+  assert.deepEqual(checked(first), [true, false, false]);
+  assert.match(rows(first)[0], /aria-selected="true"[^>]*>.*<span class="fxp-dropdown__label">Alpha<\/span><svg[^>]*aria-hidden="true"/, "the check is after the label and hidden from assistive technology");
+  assert.deepEqual(checked(list("c")), [false, false, true], "a changed value moves the check");
+  assert.deepEqual(checked(list("")), [false, false, false], "no value, no check");
+});
