@@ -64,7 +64,7 @@ Settings live in `apps/portal-search-engine/.env`, **committed with every value 
 
 ## Deploy and first run
 
-`.github/workflows/deploy-portal.yml` is the only deploy workflow: a push that changes `apps/portal-search-engine/**` (or the lockfile, workspace file, root `package.json` or the workflow) runs the `deploy-search-engine` job: `wrangler d1 migrations apply portal-search-engine-db-production --remote --env production`, deploy, `wrangler deployments list`. When the portal changes in the same push, the engine deploys first. The repository secrets are the portal's two (`CLOUDFLARE_API_TOKEN`, now also with **Queues: Edit**, and `CLOUDFLARE_ACCOUNT_ID`); no dotenvx key is used.
+The deploy workflows are `.github/workflows/deploy-production.yml` (a GitHub release on `main`) and `.github/workflows/deploy-staging.yml` (a pre-release on `staging`); a push deploys nothing (plan 0055). Each runs the `deploy-search-engine` job first: `wrangler d1 migrations apply portal-search-engine-db-production --remote --env production`, deploy, `wrangler deployments list`. The portal job runs after it. The repository secrets are the portal's two (`CLOUDFLARE_API_TOKEN`, now also with **Queues: Edit**, and `CLOUDFLARE_ACCOUNT_ID`); no dotenvx key is used.
 
 Once by hand, before the first deploy: the D1 database `portal-search-engine-db-production` and the queues `portal-search-engine-queue-production` and `portal-search-engine-dlq-production` exist (created, plan 0056); run `pnpm secrets:upload --env production` in this directory so the Worker can open its `.env`; and make sure the Workers plan includes Queues.
 

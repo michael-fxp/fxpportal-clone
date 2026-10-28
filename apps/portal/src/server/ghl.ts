@@ -4,23 +4,39 @@ import type { AdvancedFilters, FieldDefs, GhlContact, GhlField, GhlFilter, Playe
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
 
-export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string };
+/** `readOnly` (the setting GHL_READ_ONLY, plan 0055) makes `ghl()` skip every request that would change GHL; reads still go through. */
+export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string; readOnly?: boolean };
 
 /** Only a loopback address may replace the GHL API address (to point a local run at a stub); anything else is ignored. */
 export const localBaseUrl = (value: string | undefined) => (value && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value.trim()) ? value.trim() : undefined);
 /** `status` is what the portal answers with; `upstream` is the status GHL itself returned, when it answered. */
 export class GhlError extends Error { constructor(message: string, readonly status = 502, readonly upstream?: number) { super(message); } }
 
+/**
+ * The GHL_READ_ONLY setting. Absent or empty means off (production). Anything else means on, except an explicit false, 0, no or off, so a mistyped value
+ * in staging fails safe (writes stay skipped) instead of letting a write reach the production location.
+ */
+export const isReadOnly = (value: string | undefined) => value !== undefined && !/^(false|0|no|off)?$/i.test(value.trim());
+
 /** GHL settings (Worker secrets or the encrypted .env, see runtime-env.ts). The token never leaves the server. */
 export async function ghlConfig(): Promise<GhlConfig> {
-  let token, locationId, contactType, baseUrl;
-  try { [token, locationId, contactType, baseUrl] = await Promise.all([envValue("GHL_PRIVATE_TOKEN"), envValue("GHL_LOCATION_ID"), envValue("REQUIRED_CONTACT_TYPE"), envValue("GHL_API_BASE")]); }
+  let token, locationId, contactType, baseUrl, readOnly;
+  try { [token, locationId, contactType, baseUrl, readOnly] = await Promise.all([envValue("GHL_PRIVATE_TOKEN"), envValue("GHL_LOCATION_ID"), envValue("REQUIRED_CONTACT_TYPE"), envValue("GHL_API_BASE"), envValue("GHL_READ_ONLY")]); }
   catch { console.error(JSON.stringify({ event: "env_decrypt_failed" })); throw new GhlError("Player data is not configured.", 503); }
   if (!token || !locationId) throw new GhlError("Player data is not configured.", 503);
-  return { token, locationId, contactType: (contactType || "Customer").toLowerCase(), baseUrl: localBaseUrl(baseUrl) };
+  return { token, locationId, contactType: (contactType || "Customer").toLowerCase(), baseUrl: localBaseUrl(baseUrl), readOnly: isReadOnly(readOnly) };
 }
 
+/** A request that only reads: a GET, or the POST to /contacts/search (GHL's search takes a body, but changes nothing). Everything else writes. */
+export const isGhlRead = (method: string, path: string) => { const verb = method.toUpperCase(); return verb === "GET" || verb === "HEAD" || (verb === "POST" && path.split("?")[0] === "/contacts/search"); };
+
 async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, failure?: string): Promise<unknown> {
+  const method = (init.method ?? "GET").toUpperCase();
+  if (config.readOnly && !isGhlRead(method, path)) {
+    // Staging uses the production location (plan 0055), so a write is not sent: it is logged (method and path only, never the body) and answered with an empty success.
+    console.log(JSON.stringify({ event: "ghl_write_skipped", method, path }));
+    return {};
+  }
   const call = config.fetchImpl ?? fetch;
   for (let attempt = 0; ; attempt++) {
     let response: Response;
@@ -193,6 +209,8 @@ export async function findContactByEmail(config: GhlConfig, email: string): Prom
 /** Create a contact in this location. Tags are not sent here because GHL replaces the whole tag list when they are; add them with `updateTags`. */
 export async function createContact(config: GhlConfig, contact: ContactInput): Promise<{ id: string }> {
   const data = await ghl(config, "/contacts/", { method: "POST", body: JSON.stringify({ ...contact, locationId: config.locationId }) }, APPROVAL_FAILED) as { contact?: { id?: string } };
+  // Read-only (staging): nothing was created, so the id is made up. It never matches a GHL contact, which is why such a player is not in the Players list.
+  if (config.readOnly) return { id: `skipped-${crypto.randomUUID()}` };
   const id = data.contact?.id;
   if (!id) throw new GhlError(APPROVAL_FAILED, 502);
   return { id };

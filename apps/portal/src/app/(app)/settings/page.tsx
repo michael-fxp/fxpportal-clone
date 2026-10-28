@@ -3,8 +3,10 @@ import { SignInSessions } from "@/components/sign-in-sessions";
 import { Card, ThemeSelector } from "@fxp/design-system";
 import { SettingsPasswordForm } from "@/components/settings-password-form";
 import { APP_VERSION } from "@/lib/version";
+import { appEnvironment } from "@/server/environment";
 
-export default function Settings() {
+export default async function Settings() {
+  const environment = await appEnvironment();
   return (
     <div className="admin-grid">
       <div className="page-title"><h1>Settings</h1></div>
@@ -19,7 +21,7 @@ export default function Settings() {
         <SettingsPasswordForm />
       </Card>
       <SignInSessions />
-      <AboutCard version={APP_VERSION} />
+      <AboutCard version={APP_VERSION} environment={environment} />
     </div>
   );
 }

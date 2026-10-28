@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PrivateKey, encrypt } from "eciesjs";
 import { ConfigError, openValue, searchEngineToken, setting } from "../src/env";
-import { parseEnvFile } from "../src/env-file";
+import { envFile, parseEnvFile, plaintextSettings, requireTarget, takeEnv } from "../src/env-file";
 import type { Env } from "../src/types";
 
 const seal = (key: PrivateKey, secret: string) => `encrypted:${Buffer.from(encrypt(key.publicKey.toHex(), Buffer.from(secret))).toString("base64")}`;
@@ -54,10 +54,25 @@ test("the bearer token must be configured; without it the Worker refuses to serv
   });
 });
 
-test("the committed .env holds ciphertext only (AGENTS.md): every value but the public key is encrypted, and the five settings are there", () => {
-  const file = parseEnvFile(readFileSync(resolve(".env"), "utf8"));
-  const { DOTENV_PUBLIC_KEY: publicKey, ...values } = file;
-  assert.match(publicKey, /^[0-9a-f]{66}$/);
-  assert.deepEqual(Object.keys(values).sort(), ["GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"]);
-  for (const [name, value] of Object.entries(values)) assert.ok(value.startsWith("encrypted:"), `${name} is encrypted`);
+for (const target of ["production", "staging"] as const) {
+  test(`the committed .env.${target} holds ciphertext only (AGENTS.md): every value but the public key is encrypted, and the five settings are there`, () => {
+    const file = parseEnvFile(readFileSync(resolve(envFile(target)), "utf8"));
+    assert.deepEqual(plaintextSettings(file), []);
+    const { [`DOTENV_PUBLIC_KEY_${target.toUpperCase()}`]: publicKey, ...values } = file;
+    assert.match(publicKey, /^[0-9a-f]{66}$/);
+    assert.deepEqual(Object.keys(values).sort(), ["GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"]);
+    for (const [name, value] of Object.entries(values)) assert.ok(value.startsWith("encrypted:"), `${name} is encrypted`);
+  });
+}
+
+test("a plain .env is not read any more: the target decides the file, and a name that is not an environment stops", () => {
+  assert.equal(envFile("staging"), ".env.staging");
+  assert.equal(requireTarget("production", "deploy"), "production");
+  assert.throws(() => requireTarget(undefined, "deploy"), /deploy needs --env production or --env staging/);
+  assert.throws(() => requireTarget("preview", "deploy"), /got "preview"/);
+  assert.deepEqual(takeEnv(["--env", "staging", "--port", "1"]), { target: "staging", rest: ["--port", "1"] });
+  assert.deepEqual(takeEnv(["--env=production"]), { target: "production", rest: [] });
+  assert.deepEqual(takeEnv(["--port", "1"]), { target: undefined, rest: ["--port", "1"] });
+  assert.throws(() => takeEnv(["--env"]), /--env needs a name/);
+  assert.throws(() => takeEnv(["--env", "--port"]), /--env needs a name/);
 });

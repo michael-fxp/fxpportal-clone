@@ -1,0 +1,144 @@
+name: Deploy staging
+
+# CD only (plans 0041 and 0055): the checks (typecheck, lint, tests) run locally in the pre-push hook (`pnpm run check`). A push deploys nothing, on any branch.
+# This workflow runs when a GitHub PRE-RELEASE is published (target branch staging, tag v{version}-staging, where {version} is the version in apps/portal/package.json).
+# It deploys BOTH Workers for staging, the search engine first because the portal calls it through the service binding SEARCH_ENGINE:
+#   portal-search-engine-staging   (portal-search-engine-db-staging, its queues; no cron)
+#   portal-staging   (portal-db-staging, receipts bucket portal-files-staging)
+# The Cloudflare resources must already exist (created once by hand). The dotenvx private keys are NOT used here: each Worker has its own runtime secret DOTENV_PRIVATE_KEY
+# (pnpm secrets:upload --env staging in each app). The builds only embed the encrypted .env.staging files.
+# Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, D1: Edit, Queues: Edit) and CLOUDFLARE_ACCOUNT_ID (and, once Cloudflare Access protects staging, CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET for the health check).
+
+on:
+  release:
+    types: [prereleased]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-search-engine:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    # One deploy at a time; a newer release waits instead of cancelling a deploy halfway.
+    concurrency:
+      group: deploy-staging-search-engine
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0 # the branch check below needs the history
+
+      # The tag has to be v + the version in apps/portal/package.json (-staging), and its commit has to be on the staging branch, so a release cut from the wrong branch or with a stale version deploys nothing.
+      - name: Check the release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          version=$(node -p "require('./apps/portal/package.json').version")
+          expected="v$version-staging"
+          test "$TAG" = "$expected" || { echo "::error::The tag is $TAG but apps/portal/package.json says $expected. Bump the version or fix the tag."; exit 1; }
+          test "$PRERELEASE" = "true" || { echo "::error::A pre-release is expected here (prerelease=true)."; exit 1; }
+          git merge-base --is-ancestor HEAD origin/staging || { echo "::error::The tagged commit is not on the staging branch."; exit 1; }
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Check secrets
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."; exit 1; }
+
+      - run: pnpm install --frozen-lockfile
+
+      # Migrations only add to the schema, so the Worker that is still live keeps working until the deploy below replaces it.
+      - name: Apply D1 migrations
+        working-directory: apps/portal-search-engine
+        run: pnpm exec wrangler d1 migrations apply portal-search-engine-db-staging --remote --env staging
+
+      # Embeds the encrypted .env.staging (ciphertext only), then wrangler deploy.
+      - name: Deploy
+        working-directory: apps/portal-search-engine
+        run: pnpm run deploy --env staging
+
+      # The Worker is private (no public address), so there is no URL to health-check: show the deployment instead.
+      - name: Show deployment
+        working-directory: apps/portal-search-engine
+        run: pnpm exec wrangler deployments list --env staging
+
+  deploy-portal:
+    needs: deploy-search-engine
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PORTAL_URL: https://portal-staging.futxperform1.workers.dev
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0 # the branch check below needs the history
+
+      # The tag has to be v + the version in apps/portal/package.json (-staging), and its commit has to be on the staging branch, so a release cut from the wrong branch or with a stale version deploys nothing.
+      - name: Check the release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          version=$(node -p "require('./apps/portal/package.json').version")
+          expected="v$version-staging"
+          test "$TAG" = "$expected" || { echo "::error::The tag is $TAG but apps/portal/package.json says $expected. Bump the version or fix the tag."; exit 1; }
+          test "$PRERELEASE" = "true" || { echo "::error::A pre-release is expected here (prerelease=true)."; exit 1; }
+          git merge-base --is-ancestor HEAD origin/staging || { echo "::error::The tagged commit is not on the staging branch."; exit 1; }
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Check secrets
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."; exit 1; }
+
+      - run: pnpm install --frozen-lockfile
+
+      # Build first, so a build that fails never leaves the database migrated. scripts/opennext.ts embeds .env.staging only (plan 0055).
+      - name: Build
+        working-directory: apps/portal
+        run: pnpm exec tsx scripts/opennext.ts build --env staging
+
+      - name: Apply D1 migrations
+        working-directory: apps/portal
+        run: pnpm exec wrangler d1 migrations apply portal-db-staging --remote --env staging
+
+      - name: Deploy
+        working-directory: apps/portal
+        run: pnpm exec opennextjs-cloudflare deploy --env staging
+
+      - name: Health check
+        run: |
+          # Staging sits behind Cloudflare Access: the service token is sent when the two repository secrets exist.
+          headers=()
+          if [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ]; then
+            headers=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+          fi
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS "${headers[@]}" "$PORTAL_URL/api/health" | grep -q '"ready":true'; then echo "Healthy"; exit 0; fi
+            echo "Attempt $attempt: not ready yet"; sleep 10
+          done
+          echo "::error::$PORTAL_URL/api/health did not report ready"; exit 1

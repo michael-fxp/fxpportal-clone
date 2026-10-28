@@ -20,21 +20,28 @@
   "vars": {
     "APP_URL": "http://localhost:3000",
     "BUSINESS_TIME_ZONE": "Asia/Manila",
+    // Which environment this is, shown by /api/health and Settings > About (plan 0055). Each env block sets its own, because vars are not inherited.
+    "APP_ENV": "local",
   },
   "env": {
+    // Staging (plan 0055): portal-staging, with its own database and bucket and the staging engine. Settings (APP_URL, the GHL values, GHL_READ_ONLY) come from the
+    // encrypted .env.staging, like production's from .env.production, so only APP_ENV is a variable here.
     "staging": {
+      "vars": { "APP_ENV": "staging" },
       "d1_databases": [
         {
           "binding": "DB",
           "database_name": "portal-db-staging",
-          "database_id": "REPLACE_STAGING_DATABASE_ID",
+          "database_id": "2213a469-69bd-4987-8f78-f624bc176fc9",
         },
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-staging" }],
-      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }],
+      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-staging" }],
+      "observability": { "enabled": true },
     },
     "production": {
-      // No vars here: APP_URL and BUSINESS_TIME_ZONE come from the encrypted .env (src/server/runtime-env.ts).
+      // Only APP_ENV is a variable: APP_URL and BUSINESS_TIME_ZONE come from the encrypted .env.production (src/server/runtime-env.ts).
+      "vars": { "APP_ENV": "production" },
       "d1_databases": [
         {
           "binding": "DB",

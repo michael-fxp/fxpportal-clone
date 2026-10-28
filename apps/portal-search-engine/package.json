@@ -10,7 +10,8 @@
     "lint": "eslint src tests scripts --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "env:encrypt": "dotenvx encrypt -f .env",
+    "env:encrypt": "dotenvx encrypt -f .env.production",
+    "env:encrypt:staging": "dotenvx encrypt -f .env.staging",
     "secrets:upload": "tsx scripts/upload-secrets.ts"
   },
   "dependencies": {

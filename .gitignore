@@ -2,9 +2,12 @@
 .env
 .env.*
 !.env.example
-# apps/portal/.env and apps/portal-search-engine/.env may be committed, but only dotenvx-encrypted (keep .env.keys out).
-!apps/portal/.env
-!apps/portal-search-engine/.env
+# Each app commits one dotenvx-encrypted file per environment (plan 0055): .env.production and .env.staging, ciphertext only (a test enforces it). A plain .env,
+# .env.local and .env.keys stay ignored.
+!apps/portal/.env.production
+!apps/portal/.env.staging
+!apps/portal-search-engine/.env.production
+!apps/portal-search-engine/.env.staging
 .env.keys
 .env.keys.*
 .dev.vars

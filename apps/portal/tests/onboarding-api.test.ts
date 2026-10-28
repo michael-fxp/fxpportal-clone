@@ -328,6 +328,6 @@ test("wrangler config binds the private PORTAL_FILES bucket in the default, stag
   assert.deepEqual(config.env.production.r2_buckets, [{ binding: "PORTAL_FILES", bucket_name: "portal-files-production" }]);
   const types = await readFile(resolve("src/cloudflare.d.ts"), "utf8");
   assert.match(types, /PORTAL_FILES: R2Bucket;/);
-  const workflow = await readFile(resolve("../../.github/workflows/deploy-portal.yml"), "utf8");
+  const workflow = await readFile(resolve("../../.github/workflows/deploy-production.yml"), "utf8");
   assert.match(workflow, /portal-files[\s\S]*must already exist/, "the deploy workflow says the bucket has to exist first");
 });

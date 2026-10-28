@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { parseEnvFile } from "../src/lib/env-file";
+import { ENV_TARGETS, envFile, envTarget, isPublicKeyName, plaintextSettings } from "../src/lib/env-target";
+
+/*
+ * Plan 0055: each app commits one dotenvx file per environment, and only ciphertext may be committed (AGENTS.md). This reads all four files, so a plaintext value
+ * in any of them fails the suite before it can be pushed. The public-key header (DOTENV_PUBLIC_KEY_<ENV>) is the one line that is not a setting.
+ */
+const APPS = { portal: resolve("."), "portal-search-engine": resolve("../portal-search-engine") } as const;
+const SETTINGS = {
+  portal: {
+    production: ["APP_URL", "BUSINESS_TIME_ZONE", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "RESEND_API_KEY", "SEARCH_ENGINE_TOKEN"],
+    staging: ["APP_URL", "BUSINESS_TIME_ZONE", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "GHL_READ_ONLY", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"],
+  },
+  "portal-search-engine": {
+    production: ["GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"],
+    staging: ["GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"],
+  },
+} as const;
+const read = (app: keyof typeof APPS, target: (typeof ENV_TARGETS)[number]) => parseEnvFile(readFileSync(resolve(APPS[app], envFile(target)), "utf8"));
+const cases = (Object.keys(APPS) as (keyof typeof APPS)[]).flatMap(app => ENV_TARGETS.map(target => [app, target] as const));
+
+for (const [app, target] of cases) {
+  test(`${app}/${envFile(target)} holds only ciphertext, apart from the public-key header`, () => {
+    const file = read(app, target);
+    assert.deepEqual(plaintextSettings(file), [], "every value is encrypted:...");
+    const headers = Object.keys(file).filter(isPublicKeyName);
+    assert.deepEqual(headers, [`DOTENV_PUBLIC_KEY_${target.toUpperCase()}`], "one header, named for the file's environment");
+    assert.match(file[headers[0]], /^[0-9a-f]{66}$/, "a compressed public key");
+    assert.deepEqual(Object.keys(file).filter(name => !isPublicKeyName(name)).sort(), [...SETTINGS[app][target]]);
+    for (const [name, value] of Object.entries(file)) if (!isPublicKeyName(name)) assert.match(value, /^encrypted:[A-Za-z0-9+/=]{40,}$/, `${name} is a dotenvx ciphertext`);
+  });
+}
+
+test("staging has its own key pair in each app, and production's file does not carry staging-only settings", () => {
+  for (const app of Object.keys(APPS) as (keyof typeof APPS)[]) {
+    assert.notEqual(read(app, "production").DOTENV_PUBLIC_KEY_PRODUCTION, read(app, "staging").DOTENV_PUBLIC_KEY_STAGING, `${app}: different key pairs`);
+    assert.equal("GHL_READ_ONLY" in read(app, "production"), false, `${app}: GHL_READ_ONLY is staging only`);
+    for (const name of ["MAIL_FROM", "RESEND_API_KEY"]) assert.equal(name in read(app, "staging"), false, `${app}: staging sends no email (${name})`);
+  }
+  assert.notEqual(read("portal", "staging").DOTENV_PUBLIC_KEY_STAGING, read("portal-search-engine", "staging").DOTENV_PUBLIC_KEY_STAGING, "the apps do not share a key either");
+});
+
+test("the ciphertext of staging's settings is not production's", () => {
+  for (const app of Object.keys(APPS) as (keyof typeof APPS)[]) for (const name of SETTINGS[app].staging) {
+    const production = read(app, "production")[name];
+    if (production !== undefined) assert.notEqual(read(app, "staging")[name], production, `${app} ${name}`);
+  }
+});
+
+test("git ignores a plain .env, .env.local and .env.keys, and not the four committed files", () => {
+  const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+  const ignored = (path: string) => spawnSync("git", ["check-ignore", "--no-index", "-q", path], { cwd: root }).status === 0;
+  for (const app of ["apps/portal", "apps/portal-search-engine"]) {
+    for (const name of [".env", ".env.local", ".env.production.local", ".env.keys"]) assert.equal(ignored(`${app}/${name}`), true, `${app}/${name} stays ignored`);
+    for (const target of ENV_TARGETS) assert.equal(ignored(`${app}/${envFile(target)}`), false, `${app}/${envFile(target)} can be committed`);
+    assert.equal(ignored(`${app}/.env.example`), false);
+  }
+});
+
+test("envTarget: production when unset (a local run), staging or production by name, anything else is an error", () => {
+  assert.equal(envTarget(undefined), "production");
+  assert.equal(envTarget(""), "production");
+  assert.equal(envTarget(" staging "), "staging");
+  assert.equal(envTarget("production"), "production");
+  assert.throws(() => envTarget("preview"), /Unknown environment "preview"/);
+  assert.throws(() => envTarget("Staging"), /Unknown environment/);
+  assert.equal(envFile("staging"), ".env.staging");
+});
+
+test("plaintextSettings finds a value that is not ciphertext and ignores the public-key header", () => {
+  assert.deepEqual(plaintextSettings({ DOTENV_PUBLIC_KEY_STAGING: "02abc", A: "encrypted:xyz", B: "plain", C: "" }), ["B", "C"]);
+  assert.deepEqual(plaintextSettings({ DOTENV_PUBLIC_KEY: "02abc", A: "encrypted:xyz" }), []);
+});

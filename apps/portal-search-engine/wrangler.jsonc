@@ -28,8 +28,9 @@
       { "queue": "portal-search-engine-queue-dlq", "max_batch_size": 10 },
     ],
   },
-  // Production (plan 0056): the Worker is portal-search-engine-production (name + env). Bindings, queues and the cron are not inherited, so they are repeated.
-  // workers_dev, preview_urls and observability are inherited, so it stays private. The top level above is the local development setup.
+  // Production (plan 0056): the Worker is portal-search-engine-production (name + env). D1 and queue bindings are not inherited, so each block repeats them.
+  // "triggers" IS inherited, so production repeats the cron for clarity and staging overrides it with an empty list.
+  // workers_dev, preview_urls and observability are inherited, so both stay private. The top level above is the local development setup.
   "env": {
     "production": {
       "triggers": { "crons": ["0 * * * *"] },
@@ -45,6 +46,27 @@
         "consumers": [
           { "queue": "portal-search-engine-queue-production", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "portal-search-engine-dlq-production" },
           { "queue": "portal-search-engine-dlq-production", "max_batch_size": 10 },
+        ],
+      },
+    },
+    // Staging (plan 0055): the Worker is portal-search-engine-staging (name + env), a copy of the production block with the -staging names. Private like production.
+    // No cron: a staging run is started by the admin's seed button (POST /api/search/seed), so staging never reads GHL on its own.
+    // The empty list is deliberate: wrangler INHERITS "triggers" from the top level (checked with unstable_readConfig), so leaving it out would give staging the hourly cron.
+    // The handler treats any portal-search-engine-dlq-<environment> queue as dead letters (isDeadLetterQueue), so the staging dead-letter queue needs no code.
+    "staging": {
+      "triggers": { "crons": [] },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "portal-search-engine-db-staging",
+          "database_id": "7b0688fb-9a36-4d11-8df5-732be0d5304b",
+        },
+      ],
+      "queues": {
+        "producers": [{ "binding": "QUEUE", "queue": "portal-search-engine-queue-staging" }],
+        "consumers": [
+          { "queue": "portal-search-engine-queue-staging", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "portal-search-engine-dlq-staging" },
+          { "queue": "portal-search-engine-dlq-staging", "max_batch_size": 10 },
         ],
       },
     },

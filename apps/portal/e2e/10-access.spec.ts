@@ -15,13 +15,14 @@ test.describe("signed out", () => {
       expect((await request.get(path)).status(), path).toBe(401);
     }
   });
-  test("GET /api/health is public and answers ready true with the version", async ({ request }) => {
+  test("GET /api/health is public and answers ready true with the version and the environment", async ({ request }) => {
     const response = await request.get("/api/health");
     expect(response.status()).toBe(200);
-    const body = await response.json() as { ready: boolean; version: unknown };
+    const body = await response.json() as { ready: boolean; version: unknown; environment: unknown };
     expect(body.ready).toBe(true);
     expect(typeof body.version).toBe("string");
     expect(body.version).toBe(portalVersion);
+    expect(["production", "staging"]).toContain(body.environment); // plan 0055: the suite targets a deployed portal, never a local run
     expect(await response.text()).toContain('"ready":true');
   });
   test("the Closers pages send a visitor to sign in", async ({ page }) => {
@@ -69,12 +70,13 @@ test.describe("closer", () => {
 // Any signed-in user (the admin, or the closer when one signs in): Settings ends with the About card.
 test.describe("settings About card", () => {
   test.use({ storageState: statePath("actor") });
-  test("Settings shows the portal name and the version from package.json", async ({ page }) => {
+  test("Settings shows the portal name, the version from package.json and the environment", async ({ page }) => {
     await page.goto("/settings");
     const card = page.locator("section.form-card", { has: page.getByRole("heading", { name: "About", exact: true }) });
     await expect(card).toBeVisible();
     await expect(card.getByText("FutXPerform Portal", { exact: true })).toBeVisible();
     await expect(card.getByText(`Version ${portalVersion}`, { exact: true })).toBeVisible();
+    await expect(card.getByText(/^Environment (production|staging)$/)).toBeVisible();
     await expect(page.locator("h2").last()).toHaveText("About");
   });
 });
