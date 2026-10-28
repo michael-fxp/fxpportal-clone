@@ -1,8 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Button, DashboardHeader, DataTable, EmptyState, Icon, Panel, StatCard, StatGrid, StatusBadge } from "@fxp/design-system";
-import { CloserTabs } from "@/components/closer-tabs";
+import { Button, DashboardHeader, DataTable, EmptyState, Panel, StatCard, StatGrid, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { RECENT_REGISTRATIONS, REGISTRATION_LABEL, REGISTRATION_TONE, dashboardCards, formatMoney, submittedDate } from "@/lib/closers";
 import type { CloserListing, CloserPlayerRow } from "@/lib/closers";
@@ -10,12 +9,9 @@ import { usePageFocus } from "@/hooks/use-page-focus";
 
 const dash = <span className="muted">—</span>;
 
-/** Title, subtitle and the Onboard player button (it goes to the form, which has no tab of its own). */
+/** Title and subtitle. The form is reached from the sidebar (Onboard Player), not from a button here. */
 export function CloserDashboardHeader() {
-  return (
-    <DashboardHeader title="Closer Dashboard" subtitle="Player registrations, approvals and payment tracking."
-      aside={<Link className="btn" href="/closers/onboarding"><Icon name="plus" size={18} /> Onboard player</Link>} />
-  );
+  return <DashboardHeader title="Closer Dashboard" subtitle="Player registrations, approvals and payment tracking." />;
 }
 
 /** Registrations, Pending Approval, Approved and Needs Changes. The figures show a dash until the listing has loaded. */
@@ -77,7 +73,6 @@ export function CloserDashboard() {
   return (
     <div className="admin-grid">
       <CloserDashboardHeader />
-      <CloserTabs active="dashboard" />
       <RegistrationStats counts={data?.counts} />
       <RecentRegistrations rows={data?.rows} loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} />
     </div>

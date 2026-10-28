@@ -5,9 +5,7 @@ import * as React from "react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { CloserDashboardHeader, RecentRegistrations, RegistrationStats } from "../src/components/closer-dashboard";
-import { CLOSER_PAGES, CloserTabs } from "../src/components/closer-tabs";
 import { RECENT_REGISTRATIONS, dashboardCards } from "../src/lib/closers";
 import type { CloserListing, CloserPlayerRow } from "../src/lib/closers";
 
@@ -25,12 +23,11 @@ const row = (over: Partial<CloserPlayerRow> = {}): CloserPlayerRow => ({
 });
 const recent = (props: Partial<Parameters<typeof RecentRegistrations>[0]> = {}) => html(createElement(RecentRegistrations, { rows: [row()], loading: false, error: "", onRetry: () => undefined, ...props }));
 
-test("the header has the title, the subtitle and an Onboard player link to the form", () => {
+test("the header has the title and the subtitle, and no Onboard player button (the sidebar has the link)", () => {
   const markup = html(createElement(CloserDashboardHeader));
   assert.match(markup, /<h1>Closer Dashboard<\/h1>/);
   assert.match(markup, /Player registrations, approvals and payment tracking\./);
-  assert.match(markup, /<a class="btn" href="\/closers\/onboarding">[\s\S]*?Onboard player<\/a>/);
-  assert.doesNotMatch(markup, /Add New Player/);
+  assert.doesNotMatch(markup, /Onboard player|Add New Player|<a /);
 });
 
 test("four cards with their captions and counts; the first three link to the matching My Players tab, Needs Changes does not", () => {
@@ -78,20 +75,7 @@ test("Recent Registrations has an empty state, a loading state and an error with
 
 test("the dashboard asks for the latest five registrations", () => assert.equal(RECENT_REGISTRATIONS, 5));
 
-const tabs = (active: "dashboard" | "players") => html(createElement(AppRouterContext.Provider, { value: { push: () => undefined } as never }, createElement(CloserTabs, { active })));
-
-test("the tab strip is Dashboard and My Players, with no Onboarding tab, and marks the current page", () => {
-  assert.deepEqual(CLOSER_PAGES.map(page => [page.label, page.href]), [["Dashboard", "/closers"], ["My Players", "/closers/players"]]);
-  for (const active of ["dashboard", "players"] as const) {
-    const markup = tabs(active);
-    assert.equal(markup.match(/role="tab"/g)?.length, 2);
-    assert.doesNotMatch(markup, /Onboarding/);
-    const selected = [...markup.matchAll(/<button[^>]*aria-selected="true"[^>]*>([^<]*)<\/button>/g)].map(match => match[1]);
-    assert.deepEqual(selected, [active === "dashboard" ? "Dashboard" : "My Players"]);
-  }
-});
-
-// Every tab of the strip is a route: the dashboard, My Players and the onboarding form each need their own page, or the address falls through to /closers/[id] ("Player not found").
+// The sidebar links to three pages: the dashboard, My Players and the onboarding form each need their own page, or the address falls through to /closers/[id] ("Player not found").
 test("each page of the Closers area has its own route file", () => {
   for (const route of ["closers/page.tsx", "closers/players/page.tsx", "closers/onboarding/page.tsx"]) assert.ok(existsSync(new URL(`../src/app/(app)/${route}`, import.meta.url)), route);
 });

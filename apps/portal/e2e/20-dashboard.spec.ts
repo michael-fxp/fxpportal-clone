@@ -11,14 +11,13 @@ const recent = (page: Page): Locator => page.locator(".dash-panel").filter({ has
 const listing = async (page: Page) => await (await page.request.get("/api/closers/players?tab=all&page=1&pageSize=5")).json() as Listing;
 
 test.describe("Closer Dashboard (plan 0050)", () => {
-  test("the header, the Dashboard and My Players tabs (no Onboarding tab) and the Onboard player button", async ({ page }) => {
+  test("the header, no tab strip and no Onboard player button (the sidebar has it)", async ({ page }) => {
     await page.goto("/closers");
     await expect(page.getByRole("heading", { name: "Closer Dashboard", level: 1 })).toBeVisible();
     await expect(page.getByText("Player registrations, approvals and payment tracking.")).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Dashboard", exact: true })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tab", { name: "My Players", exact: true })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Onboarding" })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Onboard player" })).toHaveAttribute("href", "/closers/onboarding");
+    await expect(page.getByRole("tablist", { name: "Closers sections" })).toHaveCount(0); // the sidebar replaces the tab strip
+    await expect(page.getByRole("main").getByRole("link", { name: "Onboard player" })).toHaveCount(0);
+    await expect(page.getByRole("navigation").getByRole("link", { name: "Onboard Player", exact: true })).toHaveAttribute("href", "/closers/onboarding");
     await expect(page.getByText("Add New Player")).toHaveCount(0);
   });
 
@@ -65,13 +64,13 @@ test.describe("Closer Dashboard (plan 0050)", () => {
     await expect(page).toHaveURL(/\/closers\/players$/);
   });
 
-  test("Onboard player opens the form, which has no tab strip and a way back to the dashboard", async ({ page }) => {
+  test("Onboard Player in the sidebar opens the form, which has no tab strip and a way back to the dashboard", async ({ page }) => {
     await openOnboarding(page);
     await expect(page.getByRole("heading", { name: "Onboard player", level: 1 })).toBeVisible();
     await expect(page.getByRole("tablist", { name: "Closers sections" })).toHaveCount(0);
     await page.getByRole("link", { name: "Back to Closer Dashboard" }).click();
     await expect(page).toHaveURL(/\/closers$/);
-    await expect(page.getByRole("tab", { name: "Dashboard", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("heading", { name: "Closer Dashboard", level: 1 })).toBeVisible();
   });
 
   test("the old onboarding address still reaches the form", async ({ page }) => {
@@ -81,12 +80,10 @@ test.describe("Closer Dashboard (plan 0050)", () => {
 });
 
 test.describe("My Players (plan 0050)", () => {
-  test("My Players tab, the status tabs and the table columns", async ({ page }) => {
+  test("My Players: no page tab strip, the status tabs and the table columns", async ({ page }) => {
     await page.goto("/closers/players");
     await expect(page.getByRole("heading", { name: "My Players", level: 1 })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "My Players", exact: true })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tab", { name: "Dashboard", exact: true })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Onboarding" })).toHaveCount(0);
+    await expect(page.getByRole("tablist", { name: "Closers sections" })).toHaveCount(0);
     if (actorRole() === "closer") await expect(page.getByText("All submissions assigned to your account.")).toBeVisible();
     for (const tab of ["All Players", "Pending Approvals", "Approved Players", "Outstanding Payments"]) await expect(page.getByRole("tab", { name: new RegExp(`^${tab} \\(\\d+\\)$`) })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Commissions" })).toBeDisabled();
