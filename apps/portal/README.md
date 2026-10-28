@@ -9,7 +9,7 @@ Hub access is stored per user in `user_hub_access`, with the hub list defined in
 1. Install Node 20.9+ and pnpm 10.
 2. Settings live in the committed, dotenvx-encrypted `.env` (see Environment below). Ask for the private key (`.env.keys`) or generate your own `.env` from `.env.example` and run `pnpm env:encrypt`. Do not create `.dev.vars` for this app.
 3. From the repository root run `pnpm install --frozen-lockfile`, then `pnpm --filter @fxp/portal db:migrate:local` and `pnpm dev:portal`.
-4. Check the production-equivalent runtime with `pnpm preview:portal`; its `/api/health` endpoint must return `{ "ready": true }`.
+4. Check the production-equivalent runtime with `pnpm preview:portal`; its `/api/health` endpoint must return `{ "ready": true, "version": "<package version>" }`.
 
 ## Environment (dotenvx)
 
@@ -174,6 +174,10 @@ Settings shows the current user’s login history with location, browser/OS, IP 
 ### Appearance
 
 Settings → Appearance offers Light, Dark, and System (default). The preference is stored per browser in the `fxp_theme` cookie for one year. The server reads explicit preferences and a head initializer resolves System before first paint. System mode follows OS appearance changes. Shared theme tokens cover the signed-in shell, dashboard, forms, tables, menus, and dialogs.
+
+### Version and health (plan 0048)
+
+The portal version is the `version` in `apps/portal/package.json`; nothing bumps it automatically, so edit it (or run `pnpm version`) when a release should be told apart. `src/lib/version.ts` exports it as `APP_VERSION` (a JSON import, bundled by the OpenNext build) and `healthBody(ready)`. Settings ends with an **About** card ("FutXPerform Portal", "Version x.y.z") for every signed-in user. The public `GET /api/health` answers `{"ready":true,"version":"x.y.z"}` after `SELECT 1` on D1, or 503 `{"ready":false,"version":"x.y.z"}`; `ready` stays the first key because the deploy workflow greps for `"ready":true`. The search engine reports its own version at its token-protected `GET /health` (see its README).
 
 ## Production tests (Playwright, plan 0035)
 

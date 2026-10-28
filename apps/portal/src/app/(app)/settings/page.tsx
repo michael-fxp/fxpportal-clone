@@ -1,6 +1,8 @@
+import { AboutCard } from "@/components/about-card";
 import { SignInSessions } from "@/components/sign-in-sessions";
 import { Card, ThemeSelector } from "@fxp/design-system";
 import { SettingsPasswordForm } from "@/components/settings-password-form";
+import { APP_VERSION } from "@/lib/version";
 
 export default function Settings() {
   return (
@@ -17,6 +19,7 @@ export default function Settings() {
         <SettingsPasswordForm />
       </Card>
       <SignInSessions />
+      <AboutCard version={APP_VERSION} />
     </div>
   );
 }

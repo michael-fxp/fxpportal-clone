@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import pkg from "../package.json";
 import { app } from "../src/app";
 import worker from "../src/index";
 import { startRun } from "../src/indexer";
@@ -19,6 +20,37 @@ const seedContacts = (database: D1Database) => database.batch([
   ["a", "Maria", "Lopez", "ml@example.com"], ["b", "Mark", "Stone", "mark@example.com"], ["c", "Zed", "Marin", "zed@example.com"],
 ].map(([id, first, last, email]) => database.prepare("INSERT INTO search_contact (id, first_name, last_name, email, first_name_lc, last_name_lc, email_lc, run_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'r')")
   .bind(id, first, last, email, first.toLowerCase(), last.toLowerCase(), email.toLowerCase())));
+
+test("GET /health answers ready and the package version with no-store", async () => {
+  const { proxy, call } = await setup();
+  try {
+    const response = await call("/health", { headers: auth });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { ready: true, version: pkg.version });
+    assert.match(pkg.version, /^\d+\.\d+\.\d+/);
+  } finally { await proxy.dispose(); }
+});
+
+test("GET /health answers 503 with ready false and the version when the database fails", async () => {
+  const { proxy, env } = await setup();
+  try {
+    const broken = { ...env, DB: { prepare: () => { throw new Error("database down"); } } as unknown as D1Database };
+    const response = await app.request("/health", { headers: auth }, broken);
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { ready: false, version: pkg.version });
+  } finally { await proxy.dispose(); }
+});
+
+test("GET /health without the token is 401 and shows no version", async () => {
+  const { proxy, call } = await setup();
+  try {
+    const response = await call("/health");
+    assert.equal(response.status, 401);
+    assert.equal((await response.text()).includes(pkg.version), false);
+  } finally { await proxy.dispose(); }
+});
 
 test("GET /suggest answers the matches with id, email, firstName and lastName only", async () => {
   const { proxy, database, call } = await setup();
@@ -53,7 +85,7 @@ test("GET /suggest refuses a missing, short, long or many-worded query with 400"
 test("every route needs the bearer token: missing, wrong, or another scheme is 401 (a malformed header 400)", async () => {
   const { proxy, call } = await setup();
   try {
-    for (const [method, path] of [["GET", "/suggest?q=mar"], ["GET", "/status"], ["POST", "/seed"], ["GET", "/nothing-here"]]) {
+    for (const [method, path] of [["GET", "/health"], ["GET", "/suggest?q=mar"], ["GET", "/status"], ["POST", "/seed"], ["GET", "/nothing-here"]]) {
       assert.equal((await call(path, { method })).status, 401, `${method} ${path} without a token`);
       assert.equal((await call(path, { method, headers: { authorization: "Bearer not-the-token" } })).status, 401, `${method} ${path} with a wrong token`);
       assert.equal((await call(path, { method, headers: { authorization: `Bearer ${TOKEN}x` } })).status, 401, `${method} ${path} with a longer token`);
@@ -72,10 +104,10 @@ test("a wrong token never reaches the search or starts a run", async () => {
   } finally { await proxy.dispose(); }
 });
 
-test("anything else is 404: unknown paths, and other methods on the three routes", async () => {
+test("anything else is 404: unknown paths, and other methods on the four routes", async () => {
   const { proxy, call } = await setup();
   try {
-    for (const [method, path] of [["GET", "/"], ["GET", "/nothing-here"], ["GET", "/admin"], ["POST", "/suggest?q=mar"], ["POST", "/status"], ["GET", "/seed"], ["DELETE", "/seed"], ["PUT", "/suggest"]]) {
+    for (const [method, path] of [["GET", "/"], ["GET", "/nothing-here"], ["GET", "/admin"], ["POST", "/health"], ["POST", "/suggest?q=mar"], ["POST", "/status"], ["GET", "/seed"], ["DELETE", "/seed"], ["PUT", "/suggest"]]) {
       const response = await call(path, { method, headers: auth });
       assert.equal(response.status, 404, `${method} ${path}`);
       assert.deepEqual(await response.json(), { error: "Not found." });

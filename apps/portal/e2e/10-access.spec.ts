@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { test, expect } from "@playwright/test";
 import { statePath } from "./support/accounts";
 import { needs } from "./support/page";
+
+// Plan 0048: the version the deployed portal reports is the one in apps/portal/package.json (the tests run from apps/portal).
+const portalVersion = (JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")) as { version: string }).version;
 
 // Signed out: the Closer and suggestion APIs answer 401 and the pages send you to sign in.
 test.describe("signed out", () => {
@@ -9,6 +14,15 @@ test.describe("signed out", () => {
     for (const path of ["/api/closers/players", "/api/closers/players/x", "/api/onboarding/contacts/suggest?q=jo"]) {
       expect((await request.get(path)).status(), path).toBe(401);
     }
+  });
+  test("GET /api/health is public and answers ready true with the version", async ({ request }) => {
+    const response = await request.get("/api/health");
+    expect(response.status()).toBe(200);
+    const body = await response.json() as { ready: boolean; version: unknown };
+    expect(body.ready).toBe(true);
+    expect(typeof body.version).toBe("string");
+    expect(body.version).toBe(portalVersion);
+    expect(await response.text()).toContain('"ready":true');
   });
   test("the Closers pages send a visitor to sign in", async ({ page }) => {
     for (const path of ["/closers", "/closers/onboarding", "/onboarding"]) {
@@ -47,5 +61,18 @@ test.describe("closer", () => {
     const foreign = all.rows.find(row => !mine.has(row.id));
     test.skip(!foreign, "no other player exists to try");
     expect((await page.request.get(`/api/closers/players/${foreign!.id}`)).status()).toBe(404);
+  });
+});
+
+// Any signed-in user (the admin, or the closer when one signs in): Settings ends with the About card.
+test.describe("settings About card", () => {
+  test.use({ storageState: statePath("actor") });
+  test("Settings shows the portal name and the version from package.json", async ({ page }) => {
+    await page.goto("/settings");
+    const card = page.locator("section.form-card", { has: page.getByRole("heading", { name: "About", exact: true }) });
+    await expect(card).toBeVisible();
+    await expect(card.getByText("FutXPerform Portal", { exact: true })).toBeVisible();
+    await expect(card.getByText(`Version ${portalVersion}`, { exact: true })).toBeVisible();
+    await expect(page.locator("h2").last()).toHaveText("About");
   });
 });
