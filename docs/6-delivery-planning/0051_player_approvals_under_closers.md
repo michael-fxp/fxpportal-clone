@@ -2,7 +2,7 @@
 
 Moves the **Player Approvals** item of the admin sidebar into the **Closers** group (the collapsible group of `0050`), after My Players. Only the menu changes: the pages, addresses and API stay where they are.
 
-Status: built, 28 Oct 2026, not committed or deployed; decisions made (see **Decisions**), deviations in **As built**.
+Status: built and deployed, 28 Oct 2026 (commit 083c0e0, GitHub run 40650057453: deploy-portal succeeded in 77 s, engine job skipped; checked on production as admin and closer); decisions made (see **Decisions**), deviations in **As built**.
 
 ```mermaid
 flowchart TB
