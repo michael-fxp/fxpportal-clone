@@ -2,7 +2,7 @@
 
 Follow-up to `0045`. Two changes: the dark-mode popup menus go up one more shade, and the open list of a `Dropdown` and `SelectionDropdown` is again exactly as wide as its field (the fit-content rule of `0045` is undone). Both apply to every dropdown in the portal through the shared CSS and hook.
 
-Status: built, 28 Oct 2026, not committed or deployed; decisions made (see **Decisions**). Replaces the width rule of `0045`; its dark tokens keep their names.
+Status: built and deployed, 28 Oct 2026 (commit e60f1f3, GitHub run 40630776752: deploy-portal succeeded in 89 s, engine job skipped, health ready); decisions made (see **Decisions**). Replaces the width rule of `0045`; its dark tokens keep their names.
 
 ## Current state (after `0045`, deployed 28 Oct, commit 4499048)
 
