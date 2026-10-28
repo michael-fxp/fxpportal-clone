@@ -2,7 +2,7 @@
 
 Rebuilds `/closers` as a dashboard that follows the layout of the supplied screenshots, using design-system components: a header with **Onboard player**, four stat cards (Registrations, Pending Approval, Approved, Needs Changes) and a **Recent Registrations** card. The full players table moves to a new **My Players** page.
 
-Status: built, 28 Oct 2026 (not yet deployed); decisions made (see **Decisions**), deviations in **As built**. Follows `0029` (closers dashboard) and `0033` (closer tabs).
+Status: built and deployed, 28 Oct 2026 (commit 96fc97c, then d09d5f1 which added the My Players route page that the first push was missing; GitHub run 40642675758: deploy-portal succeeded in 78 s, engine job skipped; checked on production as admin and closer); decisions made (see **Decisions**), deviations in **As built**. Follows `0029` (closers dashboard) and `0033` (closer tabs).
 
 ```mermaid
 flowchart TB
