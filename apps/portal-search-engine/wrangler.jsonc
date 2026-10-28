@@ -43,8 +43,8 @@
       "queues": {
         "producers": [{ "binding": "QUEUE", "queue": "portal-search-engine-queue-production" }],
         "consumers": [
-          { "queue": "portal-search-engine-queue-production", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "portal-search-engine-queue-dlq-production" },
-          { "queue": "portal-search-engine-queue-dlq-production", "max_batch_size": 10 },
+          { "queue": "portal-search-engine-queue-production", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "portal-search-engine-dlq-production" },
+          { "queue": "portal-search-engine-dlq-production", "max_batch_size": 10 },
         ],
       },
     },

@@ -43,7 +43,7 @@ flowchart LR
 | Engine Worker | `portal-search-engine` | `portal-search-engine-production` |
 | Engine D1 | `portal-search-engine-db` | `portal-search-engine-db-production` |
 | Engine queue | `portal-search-engine-queue` | `portal-search-engine-queue-production` |
-| Engine dead-letter queue | `portal-search-engine-queue-dlq` | `portal-search-engine-queue-dlq-production` |
+| Engine dead-letter queue | `portal-search-engine-queue-dlq` | `portal-search-engine-dlq-production` |
 
 The top-level (local development) names stay: `portal-db-local`, `portal-files`, the local engine `portal-search-engine`. They never reach Cloudflare.
 
@@ -90,6 +90,7 @@ The top-level (local development) names stay: `portal-db-local`, `portal-files`,
 - Receipts: 5 objects copied with the same keys, size and sha256 verified in both buckets.
 - Portal database: copied with `d1 export` and loaded in parent-first order (a plain import failed on foreign keys, because D1 checks them per statement); a final export at 13:09 UTC replaced the earlier copy. All 18 tables had equal row counts, 47 indexes in each.
 - Cutover: pushed 7c8046f (portal `env.production` bindings, workflow commands with `--env production`, READMEs, tests). Health `{"ready":true,"version":"0.2.0"}`; as admin (saved session still valid): contact suggestions 200, search status 200 (run done, 253 contacts), approvals 200, users 200. Old and new databases had equal counts after the deploy (nothing written in the window).
+- Renamed later the same day: the dead-letter queue is `portal-search-engine-dlq-production` (a new queue, the engine redeployed with it as the main queue's dead-letter queue and its second consumer; `isDeadLetterQueue` matches `portal-search-engine-dlq-<environment>` as well as the local name); the first one, `portal-search-engine-queue-dlq-production`, had no messages (created that day, 0 failed runs) and was deleted.
 - Old resources left in place as rollback until 4 Nov 2026: Worker `portal-search-engine` (still runs its hourly cron), queues, `portal-db`, `portal-search-engine-db`, `portal-files`. Rollback: point `wrangler.jsonc` back and redeploy.
 - Not checked: a write through the new database from a browser (only reads were checked); R2 objects that no row points to.
 

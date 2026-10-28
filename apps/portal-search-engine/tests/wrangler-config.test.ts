@@ -46,15 +46,15 @@ test("production has its own database, queues and the hourly cron, shared with n
   assert.deepEqual(production.d1_databases.map((database: { binding: string; database_name?: string }) => ({ binding: database.binding, database_name: database.database_name })), [{ binding: "DB", database_name: "portal-search-engine-db-production" }]);
   assert.deepEqual(production.queues.producers, [{ binding: "QUEUE", queue: "portal-search-engine-queue-production" }]);
   const [main, dead] = production.queues.consumers ?? [];
-  assert.deepEqual(main, { queue: "portal-search-engine-queue-production", max_batch_size: 1, max_concurrency: 1, max_retries: 3, dead_letter_queue: "portal-search-engine-queue-dlq-production" });
-  assert.deepEqual(dead, { queue: "portal-search-engine-queue-dlq-production", max_batch_size: 10 });
+  assert.deepEqual(main, { queue: "portal-search-engine-queue-production", max_batch_size: 1, max_concurrency: 1, max_retries: 3, dead_letter_queue: "portal-search-engine-dlq-production" });
+  assert.deepEqual(dead, { queue: "portal-search-engine-dlq-production", max_batch_size: 10 });
   assert.equal(production.queues.consumers?.length, 2);
   assert.notEqual(production.d1_databases[0].database_id, config.d1_databases[0].database_id);
 });
 
 test("the handler treats the dead-letter queue of every environment as dead letters, and no other queue", () => {
-  for (const name of [DEAD_LETTER_QUEUE, "portal-search-engine-queue-dlq-production", dead(production)]) assert.equal(isDeadLetterQueue(name), true, name);
-  for (const name of ["portal-search-engine-queue", "portal-search-engine-queue-production", "other-queue-dlq"]) assert.equal(isDeadLetterQueue(name), false, name);
+  for (const name of [DEAD_LETTER_QUEUE, "portal-search-engine-dlq-production", "portal-search-engine-dlq-staging", dead(production)]) assert.equal(isDeadLetterQueue(name), true, name);
+  for (const name of ["portal-search-engine-queue", "portal-search-engine-queue-production", "portal-search-engine-queue-dlq-production", "other-queue-dlq", "portal-search-engine-dlq-production-old"]) assert.equal(isDeadLetterQueue(name), false, name);
 });
 
 function dead(c: typeof production): string { return c.queues.consumers?.[1]?.queue ?? ""; }

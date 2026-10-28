@@ -1,6 +1,6 @@
 # Plan: Staging environment for the portal and the search engine
 
-A second, separate copy of the portal and of the contact search engine on Cloudflare, every resource named with a `-staging` suffix. Changes (code, migrations, settings) are tried there before they reach production. Production keeps its names and is not touched.
+A second, separate copy of the portal and of the contact search engine on Cloudflare, every resource named with a `-staging` suffix. Changes (code, migrations, settings) are tried there before they reach production. Production already uses the `-production` names of plan 0056 (`portal-production` with `portal-db-production`, `portal-files-production` and `portal-search-engine-production`) and is not touched.
 
 Status: written, 28 Oct 2026; not built; decisions made (see **Decisions**).
 
@@ -8,47 +8,47 @@ Status: written, 28 Oct 2026; not built; decisions made (see **Decisions**).
 flowchart LR
   Branch["branch staging<br/>(push: nothing deploys)"] --> Pre["GitHub pre-release<br/>deploy-staging.yml"]
   Pre --> SE["search engine<br/>portal-search-engine-staging"]
-  SE --> P["portal<br/>portal-staging"]
+  SE --> P["portal-staging"]
   P -->|"service binding SEARCH_ENGINE"| SE
   P --- D1P[("D1 portal-db-staging")]
   P --- R2[("R2 portal-files-staging")]
   SE --- D1S[("D1 portal-search-engine-db-staging")]
-  SE --- Q[["queues<br/>portal-search-engine-queue-staging<br/>portal-search-engine-queue-dlq-staging"]]
+  SE --- Q[["queues<br/>portal-search-engine-queue-staging<br/>portal-search-engine-dlq-staging"]]
   SE -->|"reads"| GHL["GoHighLevel<br/>production location"]
   P -->|"reads; writes skipped"| GHL
   Access["Cloudflare Access<br/>(email allow-list)"] --> P
   Branch -->|"merge when staging is good"| Main["branch main<br/>(push: nothing deploys)"]
   Main --> Rel["GitHub release<br/>deploy-production.yml"]
-  Rel --> Prod["portal-production +<br/>portal-search-engine"]
+  Rel --> Prod["portal-production +<br/>portal-search-engine-production"]
 ```
 
 ## Current state (from the code)
 
-- `apps/portal/wrangler.jsonc` already has an `env.staging` block, but it is a stub: the D1 id is `REPLACE_STAGING_DATABASE_ID`, and its `SEARCH_ENGINE` binding points at `portal-search-engine`, which is the **production** engine. Nothing uses it: the workflow and the scripts only know `production`. A deploy of it today would give `portal-staging` talking to production's engine and index.
-- `apps/portal-search-engine/wrangler.jsonc` has no env blocks at all. Bindings, queues and the cron are not inherited by an env, so they must be repeated.
+- `apps/portal/wrangler.jsonc` already has an `env.staging` block, but it is a stub: the D1 id is `REPLACE_STAGING_DATABASE_ID`, and its `SEARCH_ENGINE` binding points at `portal-search-engine`, the local-development name of the engine and (until the old Worker is deleted on 4 Nov 2026) the retired non-suffixed production engine. Nothing uses it: the workflow and the scripts only know `production`. A deploy of it today would give `portal-staging` talking to that engine and its index.
+- `apps/portal-search-engine/wrangler.jsonc` has an `env.production` block (plan 0056: `portal-search-engine-production`, its own D1 and queues, the hourly cron) and no staging block. Bindings, queues and the cron are not inherited by an env, so they must be repeated; staging copies the production block with the `-staging` names and no cron.
 - Production Worker names come from wrangler: `portal` + `--env production` = `portal-production`. The same rule gives `portal-staging`, and `portal-search-engine` + `--env staging` = `portal-search-engine-staging`, with no `name` override.
-- Settings are one dotenvx file per app (`.env`), embedded as ciphertext at build time (`next.config.ts`, `scripts/wrangler.ts`) and opened with the Worker secret `DOTENV_PRIVATE_KEY`. `scripts/upload-secrets.ts` already accepts `--env staging` (key `DOTENV_PRIVATE_KEY_STAGING`).
-- The only workflow, `.github/workflows/deploy-portal.yml`, runs on every push to main and deploys production: a path filter, the engine first, then the portal; the health check uses `portal-production.futxperform1.workers.dev`. There is only the `main` branch.
+- Settings are one dotenvx file per app (`.env`), embedded as ciphertext at build time (`next.config.ts`, `scripts/wrangler.ts`) and opened with the Worker secret `DOTENV_PRIVATE_KEY`. `scripts/upload-secrets.ts` accepts `--env staging` in both apps (key `DOTENV_PRIVATE_KEY_STAGING`, the engine's since plan 0056).
+- The only workflow, `.github/workflows/deploy-portal.yml`, runs on every push to main and deploys production with `--env production` (D1 `portal-db-production` and `portal-search-engine-db-production`): a path filter, the engine first, then the portal; the health check uses `portal-production.futxperform1.workers.dev`. There is only the `main` branch.
 - The approval writes to GoHighLevel (upsert, tags, note). A staging portal with the production GHL token would write to real contacts.
 
 ## Design
 
-**1. Names** (same pattern for everything; production names are unchanged):
+**1. Names** (same pattern for everything; the production column is what plan 0056 deployed on 28 Oct 2026):
 
-| Resource | Production (today) | Staging (new) |
+| Resource | Production | Staging (new) |
 |---|---|---|
 | Portal Worker | `portal-production` | `portal-staging` |
-| Portal D1 | `portal-db` | `portal-db-staging` |
-| Receipts R2 bucket | `portal-files` | `portal-files-staging` |
-| Engine Worker | `portal-search-engine` | `portal-search-engine-staging` |
-| Engine D1 | `portal-search-engine-db` | `portal-search-engine-db-staging` |
-| Engine queue | `portal-search-engine-queue` | `portal-search-engine-queue-staging` |
-| Engine dead-letter queue | `portal-search-engine-queue-dlq` | `portal-search-engine-queue-dlq-staging` |
+| Portal D1 | `portal-db-production` | `portal-db-staging` |
+| Receipts R2 bucket | `portal-files-production` | `portal-files-staging` |
+| Engine Worker | `portal-search-engine-production` | `portal-search-engine-staging` |
+| Engine D1 | `portal-search-engine-db-production` | `portal-search-engine-db-staging` |
+| Engine queue | `portal-search-engine-queue-production` | `portal-search-engine-queue-staging` |
+| Engine dead-letter queue | `portal-search-engine-dlq-production` | `portal-search-engine-dlq-staging` |
 | Portal address | `portal-production.futxperform1.workers.dev` | `portal-staging.futxperform1.workers.dev` |
 
 **2. `wrangler.jsonc`, portal:** finish `env.staging` (real D1 id after creation; `SEARCH_ENGINE` -> `portal-search-engine-staging`; observability on, like production). Nothing else about production changes.
 
-**3. `wrangler.jsonc`, engine:** add `env.staging` with its own D1, queue producer, the two queue consumers (same limits and retry settings) and the dead-letter queue. `workers_dev`, `preview_urls` and `observability` are inherited, so the engine stays private. **No cron trigger in staging** (a run is started by the admin's seed button, `POST /api/search/seed`), so staging never reads GHL on its own.
+**3. `wrangler.jsonc`, engine:** add `env.staging`, a copy of the `env.production` block with the staging names, with its own D1, queue producer, the two queue consumers (same limits and retry settings) and the dead-letter queue. `workers_dev`, `preview_urls` and `observability` are inherited, so the engine stays private. The handler already treats any `portal-search-engine-dlq-<environment>` queue as dead letters, so the staging dead-letter queue needs no code change. **No cron trigger in staging** (a run is started by the admin's seed button, `POST /api/search/seed`), so staging never reads GHL on its own.
 
 **4. Settings and secrets, separate from production:**
 - `apps/portal/.env.staging` and `apps/portal-search-engine/.env.staging`, dotenvx-encrypted with their own keys (`.env.keys`, never committed). `.gitignore` gets the same two exceptions as `.env`.
@@ -65,7 +65,7 @@ flowchart LR
 | Try a change | `staging` (new, long-lived; work is pushed or merged here) | Publish a **pre-release** whose target is `staging` (tag such as `v0.2.1-rc.1`) | `.github/workflows/deploy-staging.yml`, **Deploy staging** (`on: release: types: [prereleased]`) | Staging: engine first, then the portal |
 | Go live | `main` (staging is merged into it when staging is good) | Publish a **release** whose target is `main` (tag such as `v0.2.1`), or promote the pre-release | `.github/workflows/deploy-production.yml`, **Deploy production** (`on: release: types: [released]`) | Production: engine first, then the portal |
 
-- **Rename:** `deploy-portal.yml` becomes `deploy-production.yml` (workflow name **Deploy production**; `git mv`). Its `push` trigger and its path-filter `changes` job go (a release has no diff to compare, so each release deploys both Workers). The steps stay the same: secrets check, install, build, migrations, deploy, health check. Concurrency groups become `deploy-production` and `deploy-production-search-engine`.
+- **Rename:** `deploy-portal.yml` becomes `deploy-production.yml` (workflow name **Deploy production**; `git mv`). Its `push` trigger and its path-filter `changes` job go (a release has no diff to compare, so each release deploys both Workers). The steps stay the same (they already use `--env production`, `portal-db-production` and `portal-search-engine-db-production` since plan 0056): secrets check, install, build, migrations, deploy, health check. Concurrency groups become `deploy-production` and `deploy-production-search-engine`.
 - **`deploy-staging.yml`:** the same steps with `--env staging`, `portal-db-staging` and `portal-search-engine-db-staging`, groups `deploy-staging` and `deploy-staging-search-engine`, and the staging address for the health check. Both workflows check out the release tag (`github.event.release.tag_name`), not a branch head.
 - **Guards:** a first step fails the run when the release target is not the right branch (`staging` for the pre-release, `main` for the release), so a production release cannot be cut from the staging branch by mistake.
 - **References to update:** the rename touches the test in `apps/portal/tests/onboarding-api.test.ts` (reads the workflow file for the bucket note), the comments in `apps/portal/README.md` and the engine README, and the comment block at the top of the workflow. Older plans keep the old file name, as history.
@@ -80,13 +80,13 @@ flowchart LR
 
 **9. Data:** staging starts empty. `pnpm bootstrap:admin` creates the first admin; a small seed script adds a test closer and a few players. No production data is copied (it holds players' personal details).
 
-**10. Not changed:** production resources and names, the database schema, the app's behaviour. The nightly backup of plan 0054 covers production only.
+**10. Not changed:** production resources and their `-production` names (plan 0056), the database schema, the app's behaviour. The nightly backup of plan 0054 covers production only.
 
 ## Todo
 
 - [ ] Create the Cloudflare resources: `portal-db-staging`, `portal-search-engine-db-staging`, the two staging queues, the private bucket `portal-files-staging`.
 - [ ] `apps/portal/wrangler.jsonc`: real D1 id, `SEARCH_ENGINE` -> `portal-search-engine-staging`, observability.
-- [ ] `apps/portal-search-engine/wrangler.jsonc`: `env.staging` (D1, queue producer, consumers, no cron).
+- [ ] `apps/portal-search-engine/wrangler.jsonc`: `env.staging`, copied from `env.production` (D1, queue producer, consumers) with the staging names and no cron; extend `tests/wrangler-config.test.ts`.
 - [ ] `GHL_READ_ONLY`: `ghl()` skips writes when it is true; `createContact` returns a made-up id; tests (every write skipped and logged without contact data, reads and `/contacts/search` unaffected, off by default).
 - [ ] `.env.staging` for both apps (encrypted), `.gitignore` exceptions, `next.config.ts` and `scripts/wrangler.ts` pick the file by target; `.env.example` notes.
 - [ ] `pnpm secrets:upload --env staging` in both apps (the owner runs it; it changes live Workers).

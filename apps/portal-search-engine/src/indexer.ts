@@ -12,8 +12,8 @@ export const STALE_AFTER_MS = 2 * 60 * 60 * 1000;
 /** A chain of pages longer than this is a loop (GHL ignoring the page number), not a contact list: the run fails instead of finishing on partial data. */
 export const MAX_PAGES = 1000;
 export const DEAD_LETTER_QUEUE = "portal-search-engine-queue-dlq";
-/** The dead-letter queue by name, with or without an environment suffix (portal-search-engine-queue-dlq-production, plan 0056). */
-export const isDeadLetterQueue = (name: string) => name === DEAD_LETTER_QUEUE || name.startsWith(`${DEAD_LETTER_QUEUE}-`);
+/** The dead-letter queue by name: the local one, or the one of an environment (portal-search-engine-dlq-production, plan 0056). */
+export const isDeadLetterQueue = (name: string) => name === DEAD_LETTER_QUEUE || /^portal-search-engine-dlq(-[a-z]+)?$/.test(name);
 
 export type Trigger = "cron" | "seed";
 export type Deps = { fetchImpl?: typeof fetch; now?: () => number };

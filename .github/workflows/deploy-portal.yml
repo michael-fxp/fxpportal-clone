@@ -9,7 +9,7 @@ name: Deploy portal
 # Needs two repository secrets: CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, D1: Edit, Queues: Edit) and CLOUDFLARE_ACCOUNT_ID.
 # The R2 bucket portal-files-production (receipts uploaded at Players > Onboarding Player, binding PORTAL_FILES) must already exist in the Cloudflare account before the
 # next production deploy, or the Deploy step fails. Create it once with: wrangler r2 bucket create portal-files-production (not done by this workflow).
-# Likewise the engine's D1 database portal-search-engine-db-production and its queues portal-search-engine-queue-production and portal-search-engine-queue-dlq-production must exist (created once by hand).
+# Likewise the engine's D1 database portal-search-engine-db-production and its queues portal-search-engine-queue-production and portal-search-engine-dlq-production must exist (created once by hand).
 # The dotenvx private keys are NOT used here: each Worker has its own runtime secret DOTENV_PRIVATE_KEY (pnpm secrets:upload in each app). The builds only embed the encrypted .env files.
 
 on:
