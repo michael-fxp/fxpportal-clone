@@ -2,7 +2,7 @@
 
 Gives every production resource of the portal and the contact search engine a `-production` name, to match the `-staging` names of plan 0055. Cloudflare cannot rename a Worker, a D1 database, an R2 bucket or a queue, so each one is **created new, filled from the old one, switched to, and the old one deleted later**.
 
-Status: written, 28 Oct 2026; not built. **The Cloudflare Worker `portal-production` is not renamed** (owner's instruction): it keeps its name, address and runtime secret; only its bindings and the search engine side change. Decisions made (see **Decisions**).
+Status: built and deployed, 28 Oct 2026 (commit 7c8046f, GitHub run 40694285734: engine and portal jobs succeeded); the old resources are deleted after 4 Nov 2026 (7 days). **The Cloudflare Worker `portal-production` is not renamed** (owner's instruction): it keeps its name, address and runtime secret; only its bindings and the search engine side change. Decisions made (see **Decisions**).
 
 ```mermaid
 flowchart LR
@@ -68,19 +68,30 @@ The top-level (local development) names stay: `portal-db-local`, `portal-files`,
 
 ## Todo
 
-- [ ] Count the receipts (`wrangler r2 object list`) and pick the copy method.
-- [ ] Create the six Cloudflare resources.
-- [ ] `apps/portal-search-engine/wrangler.jsonc`: `env.production`; deploy scripts and docs take `--env production`.
-- [ ] Engine: apply migration, deploy, upload the secret (owner), fill the index, check suggestions through the new Worker.
-- [ ] Copy the receipts and verify count, size and checksums.
-- [ ] `apps/portal/wrangler.jsonc`: `env.production` D1 (new id), bucket, `SEARCH_ENGINE`.
-- [ ] Workflow commands and comments, READMEs, the three tests above.
-- [ ] `pnpm run check`.
-- [ ] The cutover window: export, import, count rows per table, deploy, health check, spot checks, old-database row-count comparison.
-- [ ] `PLAN_STATUS.md` row; record the date 7 days after the cutover, after which the old resources can be deleted.
-- [ ] After the 7 days: delete the old Worker, queues, databases and bucket.
+- [x] Count the receipts (`wrangler r2 object list`) and pick the copy method.
+- [x] Create the six Cloudflare resources.
+- [x] `apps/portal-search-engine/wrangler.jsonc`: `env.production`; deploy scripts and docs take `--env production`.
+- [x] Engine: apply migration, deploy, upload the secret (owner), fill the index, check suggestions through the new Worker.
+- [x] Copy the receipts and verify count, size and checksums.
+- [x] `apps/portal/wrangler.jsonc`: `env.production` D1 (new id), bucket, `SEARCH_ENGINE`.
+- [x] Workflow commands and comments, READMEs, the three tests above.
+- [x] `pnpm run check`.
+- [x] The cutover window: export, import, count rows per table, deploy, health check, spot checks, old-database row-count comparison.
+- [x] `PLAN_STATUS.md` row; record the date 7 days after the cutover, after which the old resources can be deleted.
+- [ ] After the 7 days (4 Nov 2026): delete the old Worker, queues, databases and bucket.
 
 **Done when:** production runs on `portal-production` with `portal-db-production`, `portal-files-production` and `portal-search-engine-production` (its own `-production` database and queues), every old receipt opens, no row is missing, and the old resources are deleted.
+
+## As built
+
+- Created 28 Oct: D1 `portal-db-production` (3a794ee2) and `portal-search-engine-db-production` (f7676189), R2 `portal-files-production`, queues `portal-search-engine-queue-production` and `-dlq-production`. The `portal-production` Worker keeps its name.
+- Engine: `env.production` in `wrangler.jsonc`; deployed as `portal-search-engine-production` with its own `DOTENV_PRIVATE_KEY`. `scripts/upload-secrets.ts` ignored `--env` and re-put the same key on the old Worker once (same value, no effect); it now honours `--env`. **Found and fixed:** the handler recognised its dead-letter queue by the exact name `portal-search-engine-queue-dlq`, so the new Worker would have run dead letters as pages; `isDeadLetterQueue` accepts any `-dlq` suffix (tests added).
+- Index: filled from GHL by the new engine's first cron run (13:00 UTC): 253 contacts, 3 pages, 0 failures, 253 distinct ids, equal to the old index.
+- Receipts: 5 objects copied with the same keys, size and sha256 verified in both buckets.
+- Portal database: copied with `d1 export` and loaded in parent-first order (a plain import failed on foreign keys, because D1 checks them per statement); a final export at 13:09 UTC replaced the earlier copy. All 18 tables had equal row counts, 47 indexes in each.
+- Cutover: pushed 7c8046f (portal `env.production` bindings, workflow commands with `--env production`, READMEs, tests). Health `{"ready":true,"version":"0.2.0"}`; as admin (saved session still valid): contact suggestions 200, search status 200 (run done, 253 contacts), approvals 200, users 200. Old and new databases had equal counts after the deploy (nothing written in the window).
+- Old resources left in place as rollback until 4 Nov 2026: Worker `portal-search-engine` (still runs its hourly cron), queues, `portal-db`, `portal-search-engine-db`, `portal-files`. Rollback: point `wrangler.jsonc` back and redeploy.
+- Not checked: a write through the new database from a browser (only reads were checked); R2 objects that no row points to.
 
 ## Decisions (made 28 Oct 2026)
 
