@@ -83,3 +83,12 @@ Built as designed, with these differences and additions:
 - **Playwright (typechecked and linted, not run).** `20-dashboard.spec.ts` rewritten (dashboard: header, tabs without Onboarding, four cards against the API's counts, a card opening its tab, Recent Registrations at most five and its empty state only when the API has no rows, Onboard player and the way back; My Players: tabs, counts, `?tab=` including bad values, Closer column, the toolbar button); `10`, `40`, `50`, `60`, `70` and `support/page.ts` point at `/closers/players` or the new button; `90` and `35` needed nothing. `80`'s "Onboarding" tab is the Approved Players tab and is unchanged.
 - **Looked at in a browser** with a Vite harness (the real `PortalShell`, `CloserDashboard`, `CloserPlayers` and design system, `next/link` and `next/navigation` stubbed, `fetch` stubbed), as a closer and as an admin, light and dark, 1440 px and 390 px, with data, empty, loading and error. Four cards sit in one row at 1440 px and stack at 390 px; no horizontal page overflow. At 390 px the Recent Registrations table scrolls sideways inside its card (price, status and date are off screen), like the other tables. The dash shown for a figure that has not loaded is a heavy bar at 44 px. The harness and its files were removed.
 - **Not verified:** the real routes in `next dev` or production (that `/closers/players` wins over `/closers/[id]`, and `?tab=` on a live request), the Playwright specs, and the dashboard against real data.
+
+## Follow-up: Closers sidebar group (28 Oct 2026, built, not pushed)
+
+On request, the sidebar gets a **Closers** group (below the home Dashboard) with **Dashboard** (`/closers`), **Onboard Player** (`/closers/onboarding`) and **My Players** (`/closers/players`), replacing the single Closers item; admins and closers see it, staff do not. The Dashboard | My Players tab strip on those pages stays.
+
+- The sidebar marks one item as current, the most specific match (`activeHref` in the design system), so `/closers/players` lights up My Players only; a player page (`/closers/<id>`) lights up the group's Dashboard.
+- The go-to-page search now finds these items; typing `players` reaches My Players first (menu order), and `closers` alone no longer matches an item (the group title is not searched).
+- Tests: `tests/dashboard.test.ts` (menu order and search), `e2e/10-access.spec.ts` and `50-admin.spec.ts` (the menu lists), design-system `tests/active-href.test.tsx`.
+

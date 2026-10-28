@@ -15,5 +15,10 @@ export function isActivePath(pathname: string, href: string) {
   return target === "/" ? path === "/" : path === target || path.startsWith(target + "/");
 }
 
+/** The href that marks the current page among several: the longest one that matches, so /closers/players lights up its own item and not also /closers. */
+export function activeHref(pathname: string, hrefs: readonly string[]) {
+  return hrefs.filter(href => isActivePath(pathname, href)).sort((a, b) => b.length - a.length)[0];
+}
+
 /** Up to two initials for an avatar. */
 export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join("").toUpperCase() || "?";

@@ -37,11 +37,11 @@ test.describe("closer", () => {
   test.use({ storageState: statePath("closer") });
   test.beforeEach(async ({}, testInfo) => needs("closer", testInfo));
 
-  test("the closer lands on the Closer Dashboard and the menu has only Closers and Settings", async ({ page }) => {
+  test("the closer lands on the Closer Dashboard and the menu has only the Closers items and Settings", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/closers$/);
     const links = await page.getByRole("navigation").getByRole("link").allInnerTexts();
-    expect(links.filter(text => !/^Dashboard$/.test(text))).toEqual(["Closers", "Settings"]);
+    expect(links).toEqual(["Dashboard", "Onboard Player", "My Players", "Settings"]);
   });
 
   test("admin pages refuse the closer", async ({ page }) => {

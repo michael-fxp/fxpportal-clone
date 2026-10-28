@@ -7,7 +7,7 @@ import { Icon } from "./icons";
 import { Navbar } from "./navbar";
 import type { IconName } from "./icons";
 import { Logo } from "./logo";
-import { cx, initials, isActivePath } from "./utils";
+import { activeHref, cx, initials } from "./utils";
 
 export type ShellLink = ComponentType<AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }> | "a";
 type ShellContext = { collapsed: boolean; pathname: string; Link: ShellLink; toggle: () => void; openMenu: () => void };
@@ -90,8 +90,8 @@ export function SidebarUser({ name, role, menu }: { name: string; role: string; 
   );
 }
 
-function SidebarItem({ item }: { item: SidebarItemData }) {
-  const { collapsed, pathname, Link } = useContext(Shell);
+function SidebarItem({ item, current }: { item: SidebarItemData; current?: string }) {
+  const { collapsed, Link } = useContext(Shell);
   const body = <>
     <Icon name={item.icon} />
     <span className="app-sidebar__label">{item.label}</span>
@@ -100,13 +100,15 @@ function SidebarItem({ item }: { item: SidebarItemData }) {
   </>;
   const title = collapsed ? item.label : item.disabled ? item.hint : undefined;
   if (item.disabled || !item.href) return <span className="app-nav-item is-disabled" aria-disabled="true" title={title}>{body}</span>;
-  const active = isActivePath(pathname, item.href);
+  const active = item.href === current;
   return <Link href={item.href} className={cx("app-nav-item", active && "is-active")} aria-current={active ? "page" : undefined} aria-label={collapsed ? item.label : undefined} title={title}>{body}</Link>;
 }
 
 /** Navigation groups. */
 export function SidebarNav({ groups }: { groups: readonly SidebarGroupData[] }) {
-  const { Link } = useContext(Shell);
+  const { Link, pathname } = useContext(Shell);
+  // One item is current: the most specific match, so a parent address and its child pages are not both lit.
+  const current = activeHref(pathname, groups.flatMap(group => group.items).filter(item => item.href && !item.disabled).map(item => item.href as string));
   return (
     <nav className="app-nav" aria-label="Sections">
       {groups.map((group, index) => (
@@ -114,7 +116,7 @@ export function SidebarNav({ groups }: { groups: readonly SidebarGroupData[] }) 
           {group.title && (
             <div className="app-nav-title app-sidebar__label"><span>{group.title}</span>{group.action && <Link href={group.action.href} aria-label={group.action.label}><Icon name="plus" size={16} /></Link>}</div>
           )}
-          {group.items.map(item => <SidebarItem key={item.label} item={item} />)}
+          {group.items.map(item => <SidebarItem key={item.label} item={item} current={current} />)}
         </div>
       ))}
     </nav>

@@ -23,11 +23,12 @@ test("Player Approvals lists the submission as pending (not opened for a decisio
 });
 
 // Plan 0038: the Players page is now Approved Players, directly under Player Approvals in the menu.
-test("the sidebar lists Approved Players directly under Player Approvals and opens the page", async ({ page }) => {
+test("the sidebar lists the Closers items and Approved Players directly under Player Approvals, and opens the page", async ({ page }) => {
   await page.goto("/");
   const labels = await page.getByRole("navigation").getByRole("link").allInnerTexts();
   const names = labels.map(text => text.replace(/\s+\d+$/, "").trim());
   expect(names.indexOf("Approved Players"), `menu: ${names.join(", ")}`).toBe(names.indexOf("Player Approvals") + 1);
+  expect(names.slice(names.indexOf("Onboard Player") - 1, names.indexOf("My Players") + 1), `menu: ${names.join(", ")}`).toEqual(["Dashboard", "Onboard Player", "My Players"]);
   await page.getByRole("navigation").getByRole("link", { name: "Approved Players", exact: true }).click();
   await expect(page).toHaveURL(/\/approved-players$/);
   await expect(page.getByRole("heading", { name: "Approved Players" })).toBeVisible();
