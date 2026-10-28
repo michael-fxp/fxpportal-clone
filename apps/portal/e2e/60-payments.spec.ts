@@ -11,7 +11,7 @@ import { testPlayer } from "./support/identity";
  * Date paid, Method and "Receipt or reference note", the button "Save payment") and may still need a small adjustment on the first run.
  *
  * It looks at the PWTest submission written by 40-submit.spec.ts in the same run, or at an existing one when E2E_RUN_ID names its run id. Production rules of plan 0035
- * apply: it never clicks Verify, Approve or Reverse; the only write is one reported (unverified) payment of USD 100 from the closer; the cleanup script removes it
+ * apply: it never clicks Verify, Approve, Reverse or Save price (plan 0049: Edit price only opens its dialog and cancels it); the only write is one reported (unverified) payment of USD 100 from the closer; the cleanup script removes it
  * (once it also deletes the PWTest rows of `payments` and `payment_installments`, see the plan).
  */
 test.describe.configure({ mode: "serial" });
@@ -103,6 +103,19 @@ test.describe("as the registering account (closer, or the admin when the closer 
   });
 });
 
+test.describe("Edit price (plan 0049), as the registering account", () => {
+  test.use({ storageState: statePath("actor") });
+
+  test("a closer is not offered Edit price, and the server refuses the call before looking at it", async ({ page }) => {
+    test.skip(actorRole() !== "closer", "the registering account is the admin: Edit price is theirs");
+    await openPlayer(page);
+    await expect(card(page).getByRole("button", { name: "Edit price" })).toHaveCount(0);
+    // A closer is refused before the id or the body is looked up, so this call can change nothing even in production.
+    const status = await page.evaluate(async () => (await fetch(`${location.pathname.replace("/closers/", "/api/closers/players/")}/payments/price`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ amount: "1", reason: "closer attempt" }) })).status);
+    expect(status).toBe(403);
+  });
+});
+
 test.describe("signed out", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
   test("the payment routes refuse without a session", async ({ request }) => {
@@ -120,6 +133,30 @@ test.describe("as the admin (read only)", () => {
     await expect(row.getByRole("button", { name: "Verify" })).toBeVisible();
     await expect(row.getByRole("button", { name: "Reverse" })).toBeVisible();
     // Plan 0035: nothing here ever clicks Verify, Approve or Reverse in production.
+  });
+
+  test("Edit price opens for the admin on a pending row, asks for a price and a reason, and is cancelled (never saved)", async ({ page }) => {
+    await openPlayer(page);
+    await expect(summary(page, "Total price")).toContainText("USD", { timeout: 20_000 });
+    const edit = card(page).getByRole("button", { name: "Edit price" });
+    test.skip(await edit.count() === 0, "the PWTest row has been decided: the price is fixed");
+    await edit.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("USD 1,200");
+    const reason = dialog.getByLabel("Reason");
+    await expect(reason.locator("xpath=following-sibling::*[1]")).toHaveText(/^0\/\d+$/); // plan 0047: the bare textarea with its counter
+    // Every check below is answered by the dialog itself: no request is sent, so nothing is changed in production.
+    await dialog.getByRole("button", { name: "Save price" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(/number above zero/);
+    await dialog.getByLabel("New price").fill("1200");
+    await dialog.getByRole("button", { name: "Save price" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(/already/);
+    await dialog.getByLabel("New price").fill("1500");
+    await dialog.getByRole("button", { name: "Save price" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(/Give a reason/);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(summary(page, "Total price")).toContainText("USD 1,200");
   });
 
   test("the payments API answers the admin with the summary and the entries", async ({ page }) => {

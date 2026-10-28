@@ -12,7 +12,7 @@ import { openPortalDb } from "./portal-db";
 import { formatMoney } from "../src/lib/closers";
 import { approvalStatusLabel } from "../src/lib/player-approvals";
 import { handleOnboarding } from "../src/server/onboarding";
-import { addPayment, listPayments, verifyPayment } from "../src/server/payments";
+import { addPayment, editPrice, listPayments, verifyPayment } from "../src/server/payments";
 import type { PaymentsDeps } from "../src/server/payments";
 import { LEDGER_CHECK_SQL } from "../src/server/payments-ledger";
 import type { PaymentsDetail } from "../src/lib/payments";
@@ -814,5 +814,31 @@ test("the proof of payment is for admins: every admin's row carries it, and clos
       assert.doesNotMatch(await response.text(), /receipt|image\/png/);
       assert.equal((await getReceipt(get("/api/player-approvals/pf/receipt"), deps({ database, files: bucket, viewer }), "pf")).status, 403, "and the receipt");
     }
+  } finally { await proxy.dispose(); }
+});
+
+test("after an admin edits the price, approval still sends no price to GHL, the answers keep what the closer entered, and the review page shows both prices", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    const id = await register(database, bucket, "edit@example.com", { totalPrice: "1200", amountPaid: "600", paymentPlan: "full" });
+    const edited = await editPrice(payRequest(`/api/closers/players/${id}/payments/price`, { amount: "1500", reason: "The program was upgraded" }), paymentsAs(database, ADMIN), id);
+    assert.equal(edited.status, 200);
+    const review = await (await getApproval(get(`/api/player-approvals/${id}`), deps({ database, files: bucket, viewer: ADMIN }), id)).json() as { answers: OnboardingAnswers; groups: { title: string; rows: { label: string; value: string }[] }[] };
+    assert.equal(review.answers.totalPrice, "1200", "the closer's answers are not rewritten");
+    assert.deepEqual(review.groups.find(group => group.title === "Payment details")!.rows.filter(row => row.label.startsWith("Total program price")).map(row => [row.label, row.value]),
+      [["Total program price (as entered)", "USD 1200"], ["Total program price (current)", "USD 1,500"]]);
+    assert.equal((await database.prepare("SELECT answers_json FROM onboarding_submissions WHERE id=?").bind(id).first<{ answers_json: string }>())!.answers_json.includes('"totalPrice":"1200"'), true);
+    const queue = await (await listApprovals(get("/api/player-approvals?view=pending_review"), deps({ database, files: bucket, viewer: ADMIN }))).json() as { rows: { id: string; totalPrice: string }[] };
+    assert.equal(queue.rows.find(row => row.id === id)!.totalPrice, "1500.00");
+
+    // The GHL write is built from the answers and carries names, phone and the tag only: the price, edited or not, is never in it.
+    const ghl = mockGhl();
+    assert.equal((await decideApproval(decide(id, { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl }), id)).status, 200);
+    assert.deepEqual(writes(ghl.calls), [CREATE, TAG]);
+    assert.doesNotMatch(JSON.stringify(ghl.calls), /1500|1,500|1200|price/i);
+    const after = await paymentsOf(database, ADMIN, id);
+    assert.equal(after.summary.priceMinor, 150000); assert.equal(after.can.editPrice, false, "after approval the price is fixed");
+    assert.equal((await editPrice(payRequest(`/api/closers/players/${id}/payments/price`, { amount: "1600", reason: "Too late" }), paymentsAs(database, ADMIN), id)).status, 409);
+    assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, []);
   } finally { await proxy.dispose(); }
 });

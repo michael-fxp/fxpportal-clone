@@ -30,6 +30,11 @@ export function postingsFor(type: EntryType, reverses?: BaseEntryType): Posting 
 export const SPLIT_GAP_DAYS = 28, MAX_INSTALLMENTS = 12, NOTE_MAX = 1000;
 /** Only a pending or approved registration takes new payments (not changes requested, rejected or replaced). */
 export const PAYABLE_STATUSES = ["pending_review", "approved"] as const;
+/** The price can be corrected by an admin only before the decision: pending or changes requested (plan 0049). After approval it is fixed. */
+export const PRICE_EDIT_STATUSES = ["pending_review", "changes_requested"] as const;
+/** The key of the price entry a price edit posts. It names the edit's reversal, which is how the history pairs the two ("Price corrected") and why a key never repeats. */
+export const PRICE_EDIT_PREFIX = "price-edit:";
+export const priceEditKey = (reversalEntryId: string) => `${PRICE_EDIT_PREFIX}${reversalEntryId}`;
 
 /** "1200.50" or "1,200.50" to 120050. Undefined unless it is an amount above zero with at most two decimals. */
 export function parseMinor(text: string): number | undefined {
@@ -76,6 +81,12 @@ export function entriesOf(lines: readonly LedgerLine[]): LedgerEntry[] {
       method: debit.method, note: debit.note, actorUserId: debit.actorUserId, createdAt: debit.createdAt, entryKey: debit.entryKey, debit: debit.account, credit: credit.account,
     }];
   });
+}
+
+/** The price entry that still counts: the latest one that no reversal names (a price edit reverses the old one and posts a new one). Undefined when there is none. */
+export function livePriceEntry(lines: readonly LedgerLine[]): LedgerEntry | undefined {
+  const entries = entriesOf(lines), reversed = new Set(entries.filter(entry => entry.type === "reversal").map(entry => entry.relatedEntryId));
+  return entries.filter(entry => entry.type === "price" && !reversed.has(entry.entryId)).pop();
 }
 
 /** Debits minus credits per account. */
@@ -225,14 +236,15 @@ export function openingPlan(answers: Pick<OnboardingAnswers, "currency" | "total
 
 /** The payments API shape, shared by the route and the page. */
 export type PaymentRowView = {
-  entryId: string; kind: HistoryKind; amountMinor: number; paidOn: string | null; createdAt: string; method: string; note: string; state: PaymentState; enteredBy: string;
+  /** `price_change` is a price edit (plan 0049): the reversal of the old price and the new price entry shown as one row, `amountMinor` the new price. */
+  entryId: string; kind: HistoryKind | "price_change"; amountMinor: number; previousMinor?: number; paidOn: string | null; createdAt: string; method: string; note: string; state: PaymentState; enteredBy: string;
   canVerify: boolean; canReverse: boolean;
 };
 export type PaymentsDetail = {
   currency: string; plan: string; today: string; summary: Summary; status: PaymentStatus; nextDue: Installment | null;
   entries: PaymentRowView[];
   schedule: { upfrontMinor: number; items: CoveredInstallment[]; pending: { revision: number; installments: Installment[] } | null };
-  can: { add: "yes" | "covered" | "no"; maxMinor: number; approve: boolean; propose: boolean; admin: boolean };
+  can: { add: "yes" | "covered" | "no"; maxMinor: number; approve: boolean; propose: boolean; admin: boolean; editPrice: boolean };
 };
 
 /** The ledger as one viewer may see and act on it. `own` is true when the viewer submitted the registration. */
@@ -244,17 +256,25 @@ export function paymentsDetail(input: {
   const result = paymentStatus({ priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, installments: schedule.effective, today: input.today });
   const may = input.admin || input.own, payable = (PAYABLE_STATUSES as readonly string[]).includes(input.submissionStatus) && !input.replaced && summary.priceMinor > 0 && may;
   const nameOf = (id: string) => input.names[id] ?? (id.startsWith("system") ? "System" : "Removed account");
+  // A price edit is a reversal of the old price plus a price entry keyed by that reversal; a reversal without one (a correction) stays a plain reversal.
+  const entries = entriesOf(input.lines), priceIds = new Set(entries.filter(entry => entry.type === "price").map(entry => entry.entryId));
+  const edits = new Map(entries.flatMap(entry => entry.type === "price" && entry.entryKey?.startsWith(PRICE_EDIT_PREFIX) ? [[entry.entryKey.slice(PRICE_EDIT_PREFIX.length), entry] as const] : []));
   return {
     currency: summary.currency, plan: input.plan, today: input.today, summary, status: result.status, nextDue: result.nextDue,
-    entries: history.map(row => ({
-      entryId: row.entryId, kind: row.kind, amountMinor: row.amountMinor, paidOn: row.paidOn, createdAt: row.createdAt, method: row.method ?? "", note: row.note ?? "", state: row.state, enteredBy: nameOf(row.actorUserId),
-      canVerify: row.kind === "payment" && row.state === "provisional" && input.admin,
-      canReverse: row.kind === "payment" && row.state !== "reversed" && may && (input.admin || row.state === "provisional"),
-    })),
+    entries: history.map(row => {
+      const edit = row.kind === "reversal" && row.relatedEntryId && priceIds.has(row.relatedEntryId) ? edits.get(row.entryId) : undefined;
+      return {
+        entryId: row.entryId, kind: edit ? "price_change" as const : row.kind, amountMinor: edit ? edit.amountMinor : row.amountMinor, ...(edit ? { previousMinor: row.amountMinor } : {}),
+        paidOn: row.paidOn, createdAt: row.createdAt, method: row.method ?? "", note: row.note ?? "", state: row.state, enteredBy: nameOf(row.actorUserId),
+        canVerify: row.kind === "payment" && row.state === "provisional" && input.admin,
+        canReverse: row.kind === "payment" && row.state !== "reversed" && may && (input.admin || row.state === "provisional"),
+      };
+    }),
     schedule: { upfrontMinor: result.upfrontMinor, items: result.items, pending: schedule.pending },
     can: {
       add: !payable || summary.verifiedMinor >= summary.priceMinor ? "no" : summary.unreportedMinor <= 0 ? "covered" : "yes", maxMinor: summary.unreportedMinor,
       approve: input.admin && schedule.pending !== null, propose: payable && input.plan === "custom", admin: input.admin,
+      editPrice: input.admin && !input.replaced && (PRICE_EDIT_STATUSES as readonly string[]).includes(input.submissionStatus) && summary.priceMinor > 0,
     },
   };
 }

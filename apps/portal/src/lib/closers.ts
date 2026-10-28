@@ -20,7 +20,10 @@ export type Money = { currency: string; totalPrice: string; amountPaid: string }
 const cents = (value: string) => Math.round(Number(value.replace(/[,\s]/g, "")) * 100);
 const valid = (value: string) => /\S/.test(value) && Number.isFinite(cents(value));
 
-/** What is still owed: total price minus amount paid. Undefined unless both are given. Never below zero (an overpayment shows as 0). */
+/**
+ * What is still owed: total price minus amount paid. Undefined unless both are given. Never below zero (an overpayment shows as 0).
+ * The server passes the live ledger price as `totalPrice` while the ledger holds one (an admin's price edit, plan 0049), else the price as typed.
+ */
 export function remainingBalance(money: Pick<Money, "totalPrice" | "amountPaid">): number | undefined {
   if (!valid(money.totalPrice) || !valid(money.amountPaid)) return undefined;
   return Math.max(0, cents(money.totalPrice) - cents(money.amountPaid)) / 100;

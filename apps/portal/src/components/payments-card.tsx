@@ -10,12 +10,12 @@ import { usePageFocus } from "@/hooks/use-page-focus";
 
 const STATUS_TONE: Record<PaymentStatus, StatusTone> = { Unverified: "neutral", "Partially Paid": "warning", "Fully Paid": "success", Overdue: "danger" };
 const STATE: Record<PaymentState, { tone: StatusTone; label: string }> = { provisional: { tone: "warning", label: "Provisional" }, verified: { tone: "success", label: "Verified" }, reversed: { tone: "neutral", label: "Reversed" } };
-const KIND = { payment: "Payment", verification: "Verification", reversal: "Reversal" } as const;
+const KIND = { payment: "Payment", verification: "Verification", reversal: "Reversal", price_change: "Price corrected" } as const;
 const HEADERS = ["Date paid", "Entry", "Amount", "Method", "Note", "Status", "Entered by", "Actions"];
 const dash = <span className="muted">—</span>;
 const day = (date: string) => new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
-type Dialog = { type: "add" } | { type: "propose" } | { type: "approve" } | { type: "verify" | "reverse"; row: PaymentRowView };
+type Dialog = { type: "add" } | { type: "propose" } | { type: "approve" } | { type: "price" } | { type: "verify" | "reverse"; row: PaymentRowView };
 
 /** A POST to the payments API: an empty string on success, else a message to show. */
 async function send(path: string, payload: unknown, fallback: string): Promise<string> {
@@ -30,10 +30,12 @@ async function send(path: string, payload: unknown, fallback: string): Promise<s
  * Everything shown comes from the API, which decides what the viewer may do; the buttons only reflect that. Amounts typed here are unverified until an admin verifies them.
  * The `review` variant is the Payments section of a Player Approvals review page (plan 0039): the same figures and the Verify action, but nothing that changes what the
  * closer reported (no Add payment, Reverse or schedule changes). `onLoaded` hands the page every freshly loaded detail, so the approve dialog shows the same figures.
+ * An admin also gets Edit price (both variants) while the application is pending or has changes requested (plan 0049). `initial` is a detail to show before the first
+ * load finishes (the markup tests render with it; the page does not pass it).
  */
-export function PaymentsCard({ id, variant = "full", onLoaded }: { id: string; variant?: "full" | "review"; onLoaded?: (detail: PaymentsDetail) => void }) {
+export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: string; variant?: "full" | "review"; onLoaded?: (detail: PaymentsDetail) => void; initial?: PaymentsDetail }) {
   const focusRevision = usePageFocus();
-  const [detail, setDetail] = useState<PaymentsDetail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0);
+  const [detail, setDetail] = useState<PaymentsDetail | null>(initial ?? null), [loading, setLoading] = useState(!initial), [error, setError] = useState(""), [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
   const base = `/api/closers/players/${encodeURIComponent(id)}`, review = variant === "review";
 
@@ -75,6 +77,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded }: { id: string; v
       <CardHeader title="Payments">
         {!review && can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"}><Icon name="plus" size={16} /> Add payment</Button>}
         {!review && can.propose && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }}><Icon name="calendar" size={16} /> Propose schedule</Button>}
+        {can.editPrice && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "price" }); }}><Icon name="edit" size={16} /> Edit price</Button>}
       </CardHeader>
       {(review || can.add === "covered" || notice || error || summary.priceMinor === 0) && <CardNotices>
         {review && <p className="muted">Reported payments are the closer's report. Verify each one against the actual payment, not only the receipt.</p>}
@@ -100,10 +103,10 @@ export function PaymentsCard({ id, variant = "full", onLoaded }: { id: string; v
             <tr key={row.entryId}>
               <td>{row.paidOn ? day(row.paidOn) : <span className="muted">{day(row.createdAt)}</span>}</td>
               <td>{KIND[row.kind]}</td>
-              <td>{money(row.amountMinor)}</td>
+              <td>{row.kind === "price_change" && row.previousMinor !== undefined ? <>{money(row.previousMinor)} to {money(row.amountMinor)}</> : money(row.amountMinor)}</td>
               <td>{row.method ? paymentChannelLabel(row.method) : dash}</td>
               <td>{row.note || dash}</td>
-              <td><StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge></td>
+              <td>{row.kind === "price_change" ? dash : <StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge>}</td>
               <td>{row.enteredBy}</td>
               <td><span className="actions">
                 {row.canVerify && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "verify", row }); }}><Icon name="check-circle" size={16} /> Verify</Button>}
@@ -159,6 +162,8 @@ export function PaymentsCard({ id, variant = "full", onLoaded }: { id: string; v
           {detail.schedule.pending.installments.map(item => <Item key={item.seq} size="sm" variant="outline" icon="calendar" title={money(item.amountMinor)} description={`Due ${day(item.dueDate)}`} />)}
         </ItemGroup>
       </ConfirmModal>}
+      {dialog?.type === "price" && <EditPriceDialog detail={detail} busy={busy} error={actionError} onClose={close}
+        onSave={payload => act("/payments/price", payload, "The price could not be saved. Try again.", `Price changed to ${formatMinor(parseMinor(payload.amount) ?? 0, detail.currency)}. The old price stays in the payment history.`)} />}
       {dialog?.type === "propose" && <ProposeDialog detail={detail} busy={busy} error={actionError} onClose={close}
         onSave={payload => act("/schedule", payload, "The schedule could not be saved. Try again.", "Schedule proposed. It counts once an admin approves it.")} />}
     </Card>
@@ -188,6 +193,37 @@ function AddPaymentDialog({ detail, busy, error, onClose, onSave }: { detail: Pa
         <ModalFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={busy}>Save payment</Button>
+        </ModalFooter>
+      </form>
+    </Modal>
+  );
+}
+
+/** The new total program price and the reason for it (plan 0049). It cannot go below the payments already reported; the old price stays in the history. */
+export function EditPriceDialog({ detail, busy, error, onClose, onSave }: { detail: PaymentsDetail; busy: boolean; error: string; onClose: () => void; onSave: (payload: { amount: string; reason: string }) => void }) {
+  const [amount, setAmount] = useState(""), [reason, setReason] = useState(""), [problem, setProblem] = useState("");
+  const { priceMinor, reportedMinor } = detail.summary, money = (minor: number) => formatMinor(minor, detail.currency);
+  function submit() {
+    const minor = parseMinor(amount);
+    if (minor === undefined) return setProblem("Enter the price as a number above zero with up to two decimals.");
+    if (minor === priceMinor) return setProblem(`The price is already ${money(priceMinor)}.`);
+    if (minor < reportedMinor) return setProblem(`The price cannot be below the payments already reported (${money(reportedMinor)}).`);
+    if (!reason.trim()) return setProblem("Give a reason.");
+    setProblem("");
+    onSave({ amount: minorToDecimal(minor), reason: reason.trim() });
+  }
+  return (
+    <Modal open onClose={() => { if (!busy) onClose(); }} title="Edit price" icon="edit" description="The old price stays in the payment history with your reason. What the closer entered is not changed.">
+      <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (!busy) submit(); }}>
+        <ItemGroup aria-label="Current price">
+          <Item size="sm" variant="outline" icon="tag" title={money(priceMinor)} description={reportedMinor > 0 ? `Current total program price. ${money(reportedMinor)} is reported as paid.` : "Current total program price"} />
+        </ItemGroup>
+        <FormField label="New price" required help={reportedMinor > 0 ? `In ${detail.currency}, at least ${money(reportedMinor)}.` : `In ${detail.currency}.`}><Input inputMode="decimal" autoComplete="off" value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></FormField>
+        <FormField label="Reason" required><TextareaField bare rows={3} maxLength={NOTE_MAX} placeholder="Why is the price being changed?" value={reason} disabled={busy} onChange={event => setReason(event.target.value)} /></FormField>
+        {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
+        <ModalFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" loading={busy}>Save price</Button>
         </ModalFooter>
       </form>
     </Modal>

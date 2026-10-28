@@ -9,11 +9,15 @@ import { listPayments } from "../src/server/payments";
 import { GET as readPayments, POST as postPayment } from "../src/app/api/closers/players/[id]/payments/route";
 import { POST as verifyRoute } from "../src/app/api/closers/players/[id]/payments/[entryId]/verify/route";
 import { POST as reverseRoute } from "../src/app/api/closers/players/[id]/payments/[entryId]/reverse/route";
+import { POST as priceRoute } from "../src/app/api/closers/players/[id]/payments/price/route";
+import { GET as listPlayers } from "../src/app/api/closers/players/route";
+import { GET as readPlayer } from "../src/app/api/closers/players/[id]/route";
 import { POST as proposeRoute } from "../src/app/api/closers/players/[id]/schedule/route";
 import { POST as approveRoute } from "../src/app/api/closers/players/[id]/schedule/approve/route";
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
 import { addDays, businessToday } from "../src/lib/payments";
 import type { PaymentsDetail } from "../src/lib/payments";
+import type { CloserListing, CloserPlayerDetail } from "../src/lib/closers";
 import type { OnboardingAnswers } from "../src/lib/onboarding";
 import { LEDGER_CHECK_SQL, loadInstallments, loadLedger } from "../src/server/payments-ledger";
 import { inlineSql, runBackfill } from "../src/server/payments-backfill";
@@ -58,6 +62,7 @@ const postJson = (path: string, cookie: string, payload: unknown, extra: Record<
 const add = (id: string, cookie: string, payload: Record<string, string>) => postPayment(postJson(`/api/closers/players/${id}/payments`, cookie, payload), params(id));
 const verify = (id: string, entryId: string, cookie: string) => verifyRoute(postJson(`/api/closers/players/${id}/payments/${entryId}/verify`, cookie, {}), params(id, entryId));
 const reverse = (id: string, entryId: string, cookie: string, payload: unknown = { reason: "Entered by mistake" }) => reverseRoute(postJson(`/api/closers/players/${id}/payments/${entryId}/reverse`, cookie, payload), params(id, entryId));
+const editPrice = (id: string, cookie: string, payload: unknown, extra: Record<string, string> = {}) => priceRoute(postJson(`/api/closers/players/${id}/payments/price`, cookie, payload, extra), params(id));
 const propose = (id: string, cookie: string, installments: { dueDate: string; amount: string }[]) => proposeRoute(postJson(`/api/closers/players/${id}/schedule`, cookie, { installments }), params(id));
 const approve = (id: string, cookie: string, revision: number) => approveRoute(postJson(`/api/closers/players/${id}/schedule/approve`, cookie, { revision }), params(id));
 
@@ -387,4 +392,208 @@ test("source scan: nothing in src/ updates or deletes a payments row, and only t
   const ledger = await readFile(resolve("src/server/payments-ledger.ts"), "utf8");
   assert.equal((ledger.match(/UPDATE\s+payment_installments/gi) ?? []).length, 1, "the one update stamps the approval");
   assert.match(ledger, /UPDATE payment_installments SET approved_at = \?, approved_by_user_id = \?[^`]*approved_at IS NULL/);
+});
+
+const errorOf = async (response: Response) => (await response.json() as { error?: string }).error ?? "";
+const priceLines = async (database: D1Database, id: string) => (await loadLedger(database, id)).filter(line => ["price", "reversal"].includes(line.entryType)).length;
+
+test("Edit price is admin only: a closer, even on their own player, staff, signed-out and cross-origin callers are refused before anything is looked up or written", async () => {
+  await scenario(async ({ DB: database }) => {
+    const [ann, bob, admin, staff] = [await signedIn(database, "ann", "closer"), await signedIn(database, "bob", "closer"), await signedIn(database, "ada", "admin"), await signedIn(database, "sam", "staff")];
+    const id = (await submit(database, ann, "a1")).id, payload = { amount: "1500", reason: "Upgrade" };
+    assert.equal((await editPrice(id, ann, payload)).status, 403, "the registering closer");
+    assert.equal((await editPrice(id, bob, payload)).status, 403, "another closer, same answer");
+    assert.equal((await editPrice("nope", ann, payload)).status, 403, "refused before the id is looked up");
+    assert.equal((await editPrice(id, staff, payload)).status, 403);
+    assert.equal((await editPrice(id, "", payload)).status, 401);
+    assert.equal((await editPrice(id, admin, payload, { origin: "https://evil.test" })).status, 403, "cross-origin write");
+    assert.equal((await editPrice("..%2Fx", admin, payload)).status, 404);
+    assert.equal((await editPrice("missing", admin, payload)).status, 404);
+    assert.equal(await priceLines(database, id), 2, "nothing was written");
+    assert.equal((await detailOf(id, ann)).can.editPrice, false, "a closer is not offered the button");
+    assert.equal((await detailOf(id, admin)).can.editPrice, true);
+    await database.prepare("UPDATE account SET must_change_password=1 WHERE id='ada'").run();
+    assert.equal((await editPrice(id, admin, payload)).status, 403, "an admin on the default password");
+    await check(database);
+  });
+});
+
+test("Edit price checks the amount and the reason (400), the status (409) and the reported payments; every refusal writes nothing", async () => {
+  await scenario(async ({ DB: database }) => {
+    const [ann, admin] = [await signedIn(database, "ann", "closer"), await signedIn(database, "ada", "admin")];
+    const id = (await submit(database, ann, "a1")).id, before = (await loadLedger(database, id)).length;
+    const refused = async (payload: unknown, status: number, message?: RegExp) => {
+      const response = await editPrice(id, admin, payload);
+      assert.equal(response.status, status, JSON.stringify(payload));
+      if (message) assert.match(await errorOf(response), message);
+    };
+    await refused({ amount: "1500" }, 400);
+    await refused({ amount: "1500", reason: "   " }, 400, /Give a reason/);
+    await refused({ reason: "x" }, 400);
+    await refused({ amount: "", reason: "x" }, 400);
+    await refused({ amount: "abc", reason: "x" }, 400, /number above zero/);
+    await refused({ amount: "0", reason: "x" }, 400);
+    await refused({ amount: "-5", reason: "x" }, 400);
+    await refused({ amount: "1500.555", reason: "x" }, 400, /two decimals/);
+    await refused({ amount: "1500", reason: "x", currency: "EUR" }, 400);
+    await refused({ amount: "1200", reason: "same" }, 400, /already USD 1,200/);
+    await refused({ amount: "1,200.00", reason: "same, typed differently" }, 400, /already USD 1,200/);
+    await refused({ amount: "499.99", reason: "below the USD 500 reported" }, 400, /below the payments already reported \(USD 500\)/);
+    await refused({ amount: "1500", reason: "x".repeat(1001) }, 400);
+    assert.equal((await loadLedger(database, id)).length, before, "no refusal wrote anything");
+    // Verified money counts as reported too, and so does money reported later.
+    assert.equal((await verify(id, await paymentId(id, admin), admin)).status, 200);
+    assert.equal((await add(id, ann, { amount: "250", paidOn: TODAY })).status, 200);
+    await refused({ amount: "749.99", reason: "x" }, 400);
+    await refused({ amount: "750", reason: "exactly the reported total" }, 200);
+    assert.deepEqual((await detailOf(id, admin)).summary, { ...(await detailOf(id, admin)).summary, priceMinor: 75000, reportedMinor: 75000, verifiedMinor: 50000, provisionalMinor: 25000, remainingMinor: 25000, unreportedMinor: 0, currency: "USD" });
+
+    // Status: only before the decision.
+    const states: [string, number][] = [["approved", 409], ["rejected", 409], ["changes_requested", 200], ["pending_review", 200]];
+    const other = (await submit(database, ann, "b1")).id;
+    for (const [index, [status, expected]] of states.entries()) {
+      await database.prepare("UPDATE onboarding_submissions SET status=?, ghl_contact_id=? WHERE id=?").bind(status, status === "approved" ? "contact-1" : null, other).run();
+      const response = await editPrice(other, admin, { amount: String(1300 + index), reason: `as ${status}` });
+      assert.equal(response.status, expected, status);
+      if (expected === 409) assert.match(await errorOf(response), /pending or has changes requested/);
+    }
+    // A submission replaced by a correction is closed to edits too.
+    const old = (await submit(database, ann, "c1")).id;
+    await database.prepare("UPDATE onboarding_submissions SET status='changes_requested' WHERE id=?").bind(old).run();
+    assert.equal((await submit(database, ann, "c2", {}, old)).status, 200);
+    assert.equal((await editPrice(old, admin, { amount: "1700", reason: "x" })).status, 409);
+    const none = (await submit(database, ann, "d1", { currency: "", totalPrice: "", amountPaid: "" })).id;
+    assert.equal((await editPrice(none, admin, { amount: "1700", reason: "x" })).status, 409, "no price entry to correct");
+    await check(database);
+  });
+});
+
+test("an admin's price edit: reversal + new price in one batch, history says Price corrected with admin and reason, the closer sees both, a second edit reverses the first, currency stays", async () => {
+  await scenario(async ({ DB: database }) => {
+    const [ann, admin, admin2] = [await signedIn(database, "ann", "closer"), await signedIn(database, "ada", "admin"), await signedIn(database, "bea", "admin")];
+    const id = (await submit(database, ann, "a1", { currency: "EUR" })).id;
+    const first = await editPrice(id, admin, { amount: " 1,500.50 ", reason: " Upgraded to the full program " });
+    assert.equal(first.status, 200);
+    const returned = await first.json() as PaymentsDetail;
+    assert.deepEqual([returned.summary.priceMinor, returned.currency, returned.can.maxMinor, returned.can.editPrice], [150050, "EUR", 100050, true], "the response is the new payments detail");
+    const lines = await loadLedger(database, id);
+    assert.deepEqual(lines.filter(line => line.entryKey?.startsWith("price-edit:")).map(line => [line.entryType, line.side, line.account, line.amountMinor, line.currency, line.actorUserId]), [["price", "debit", "receivable", 150050, "EUR", "ada"], ["price", "credit", "sales", 150050, "EUR", "ada"]]);
+    const reversal = lines.filter(line => line.entryType === "reversal");
+    assert.deepEqual(reversal.map(line => [line.side, line.account, line.amountMinor, line.note, line.actorUserId]), [["debit", "sales", 120000, "Upgraded to the full program", "ada"], ["credit", "receivable", 120000, "Upgraded to the full program", "ada"]]);
+    assert.ok(lines.some(line => line.entryKey === `open-price:${id}`), "the opening key stays on the first price entry");
+    await check(database);
+
+    for (const cookie of [ann, admin]) {
+      const detail = await detailOf(id, cookie);
+      const change = detail.entries.find(row => row.kind === "price_change")!;
+      assert.deepEqual([change.previousMinor, change.amountMinor, change.note, change.enteredBy, change.canVerify, change.canReverse], [120000, 150050, "Upgraded to the full program", "ada", false, false]);
+      assert.equal(detail.summary.priceMinor, 150050);
+    }
+    assert.equal((await detailOf(id, ann)).can.editPrice, false);
+
+    // A second edit, by another admin, reverses the first edit's price entry (not the opening one again).
+    assert.equal((await editPrice(id, admin2, { amount: "900", reason: "Discount agreed" })).status, 200);
+    const detail = await detailOf(id, admin);
+    assert.deepEqual(detail.entries.filter(row => row.kind === "price_change").map(row => [row.previousMinor, row.amountMinor, row.enteredBy]), [[120000, 150050, "ada"], [150050, 90000, "bea"]]);
+    assert.deepEqual([detail.summary.priceMinor, detail.summary.reportedMinor, detail.can.maxMinor, detail.currency], [90000, 50000, 40000, "EUR"]);
+    const reversed = (await loadLedger(database, id)).filter(line => line.entryType === "reversal" && line.side === "debit").map(line => line.amountMinor);
+    assert.deepEqual(reversed, [120000, 150050]);
+    await check(database);
+
+    // Payments follow the new price: the new room is 400, and a payment above it is refused.
+    assert.equal((await add(id, ann, { amount: "400.01", paidOn: TODAY })).status, 400);
+    assert.equal((await add(id, ann, { amount: "400", paidOn: TODAY })).status, 200);
+  });
+});
+
+test("a double click on Save price changes the price once: the second request is refused and the ledger holds one edit", async () => {
+  await scenario(async ({ DB: database }) => {
+    const [ann, admin] = [await signedIn(database, "ann", "closer"), await signedIn(database, "ada", "admin")];
+    const id = (await submit(database, ann, "a1")).id, payload = { amount: "1500", reason: "Upgrade" };
+    const statuses = (await Promise.all([editPrice(id, admin, payload), editPrice(id, admin, payload)])).map(response => response.status).sort();
+    assert.equal(statuses[0], 200); assert.ok([400, 409].includes(statuses[1]), `the second click is refused (${statuses[1]})`);
+    assert.equal((await loadLedger(database, id)).filter(line => line.entryType === "reversal").length, 2, "one reversal entry, two lines");
+    assert.equal((await detailOf(id, admin)).summary.priceMinor, 150000);
+    assert.equal((await editPrice(id, admin, payload)).status, 400, "and a later repeat is the same price");
+    await check(database);
+  });
+});
+
+test("Edit price on a Split plan recalculates the second payment in the same batch; a price at the first payment leaves nothing to schedule and is refused", async () => {
+  await scenario(async ({ DB: database }) => {
+    const [ann, admin] = [await signedIn(database, "ann", "closer"), await signedIn(database, "ada", "admin")];
+    const id = (await submit(database, ann, "s1", { paymentPlan: "split", paymentDate: "2026-10-01" })).id, cut = await submit(database, ann, "s2", { paymentPlan: "split", paymentDate: "2026-10-01", amountPaid: "" });
+    assert.deepEqual((await loadInstallments(database, id)).map(row => [row.revision, row.amountMinor]), [[1, 70000]]);
+    assert.equal((await editPrice(id, admin, { amount: "1500", reason: "Upgrade" })).status, 200);
+    assert.deepEqual((await loadInstallments(database, id)).map(row => [row.revision, row.seq, row.dueDate, row.amountMinor, row.requiresApproval]), [[1, 1, "2026-10-29", 70000, false], [2, 1, "2026-10-29", 100000, false]], "price 1,500 minus the 500 first payment, still 28 days after it");
+    const detail = await detailOf(id, ann);
+    assert.deepEqual(detail.schedule.items.map(item => [item.dueDate, item.amountMinor]), [["2026-10-29", 100000]]);
+    // Down to exactly the first payment: no second payment would remain, and the old installment cannot be cleared.
+    const refused = await editPrice(id, admin, { amount: "500", reason: "Paid in full" });
+    assert.equal(refused.status, 400); assert.match(await errorOf(refused), /second payment of the Split plan/);
+    assert.equal((await editPrice(id, admin, { amount: "500.01", reason: "Nearly" })).status, 200);
+    assert.deepEqual((await loadInstallments(database, id)).filter(row => row.revision === 3).map(row => row.amountMinor), [1]);
+    // A refused edit leaves the schedule alone, and a Split registration with no payment has none to recalculate.
+    assert.equal((await loadInstallments(database, id)).length, 3);
+    assert.equal((await loadInstallments(database, cut.id)).length, 0);
+    assert.equal((await editPrice(cut.id, admin, { amount: "1000", reason: "x" })).status, 200);
+    assert.equal((await loadInstallments(database, cut.id)).length, 0);
+    await check(database);
+  });
+});
+
+test("Edit price on a Custom plan: an approved or proposed schedule larger than the new price is refused until a new schedule is proposed; Full needs none", async () => {
+  await scenario(async ({ DB: database }) => {
+    const [ann, admin] = [await signedIn(database, "ann", "closer"), await signedIn(database, "ada", "admin")];
+    const id = (await submit(database, ann, "c1", { paymentPlan: "custom", amountPaid: "400" })).id, future = addDays(TODAY, 30);
+    assert.equal((await propose(id, ann, [{ dueDate: future, amount: "500" }, { dueDate: addDays(future, 30), amount: "300" }])).status, 200);
+    assert.equal((await approve(id, admin, 1)).status, 200);
+    const refused = await editPrice(id, admin, { amount: "799.99", reason: "Discount" });
+    assert.equal(refused.status, 400); assert.match(await errorOf(refused), /installment schedule adds up to more than the new price\. Propose a new schedule first/);
+    assert.equal((await detailOf(id, admin)).summary.priceMinor, 120000, "nothing changed");
+    assert.equal((await editPrice(id, admin, { amount: "800", reason: "The schedule exactly fits" })).status, 200);
+    assert.equal((await editPrice(id, admin, { amount: "1000", reason: "Back up" })).status, 200, "a bigger price always fits");
+    // A proposal waiting for approval is checked too, or approving it later would exceed the price.
+    assert.equal((await propose(id, ann, [{ dueDate: future, amount: "900" }])).status, 200);
+    assert.equal((await editPrice(id, admin, { amount: "850", reason: "x" })).status, 400);
+    assert.equal((await propose(id, ann, [{ dueDate: future, amount: "300" }])).status, 200);
+    assert.equal((await editPrice(id, admin, { amount: "850", reason: "Now it fits" })).status, 200);
+    assert.deepEqual((await loadInstallments(database, id)).map(row => row.revision), [1, 1, 2, 3], "no schedule row was added or changed by an edit");
+    const full = (await submit(database, ann, "f1")).id;
+    assert.equal((await editPrice(full, admin, { amount: "600", reason: "Smaller program" })).status, 200);
+    assert.equal((await loadInstallments(database, full)).length, 0);
+    await check(database);
+  });
+});
+
+test("everything that reads the price follows the ledger: the dashboard list and counts, the player page and the remaining balance; the answers keep what the closer typed", async () => {
+  await scenario(async ({ DB: database }) => {
+    const [ann, admin] = [await signedIn(database, "ann", "closer"), await signedIn(database, "ada", "admin")];
+    const id = (await submit(database, ann, "a1", { totalPrice: "1000", amountPaid: "400" })).id, plain = (await submit(database, ann, "b1", { totalPrice: "1000", amountPaid: "400" })).id;
+    const noPrice = (await submit(database, ann, "n1", { currency: "", totalPrice: "", amountPaid: "" })).id;
+    const list = async (cookie: string, query = "") => (await (await listPlayers(new Request(`${ORIGIN}/api/closers/players${query}`, { headers: { host: "portal.test", cookie } }))).json()) as CloserListing;
+    const rowOf = async (rowId: string, cookie = ann) => (await list(cookie, "?pageSize=100")).rows.find(row => row.id === rowId)!;
+    assert.deepEqual([(await rowOf(id)).totalPrice, (await rowOf(id)).remaining], ["1000.00", 600], "the ledger price, formatted as a decimal");
+    assert.equal((await rowOf(noPrice)).totalPrice, "", "no ledger price and no answer: blank");
+    assert.equal((await editPrice(id, admin, { amount: "1500.50", reason: "Upgrade" })).status, 200);
+    const edited = await rowOf(id), untouched = await rowOf(plain);
+    assert.deepEqual([edited.currency, edited.totalPrice, edited.amountPaid, edited.remaining], ["USD", "1500.50", "400", 1100.5], "price from the ledger, amount paid as typed");
+    assert.deepEqual([untouched.totalPrice, untouched.remaining], ["1000.00", 600]);
+    assert.deepEqual([(await rowOf(id, admin)).totalPrice, (await rowOf(id, admin)).remaining], ["1500.50", 1100.5], "an admin sees the same");
+    // Outstanding follows the ledger price: approved, 400 paid, price 1,500.50.
+    await database.prepare("UPDATE onboarding_submissions SET status='approved', ghl_contact_id='c-1' WHERE id IN (?,?)").bind(id, plain).run();
+    assert.equal((await list(ann)).counts.outstanding, 2);
+    const player = await (await readPlayer(new Request(`${ORIGIN}/api/closers/players/${id}`, { headers: { host: "portal.test", cookie: ann } }), params(id))).json() as CloserPlayerDetail;
+    assert.deepEqual([player.remaining, player.currency], [1100.5, "USD"]);
+    const priceRows = player.groups.find(group => group.title === "Payment details")!.rows.filter(row => row.label.startsWith("Total program price"));
+    assert.deepEqual(priceRows.map(row => [row.label, row.value]), [["Total program price (as entered)", "USD 1000"], ["Total program price (current)", "USD 1,500.50"]]);
+    const untouchedPlayer = await (await readPlayer(new Request(`${ORIGIN}/api/closers/players/${plain}`, { headers: { host: "portal.test", cookie: ann } }), params(plain))).json() as CloserPlayerDetail;
+    assert.deepEqual(untouchedPlayer.groups.find(group => group.title === "Payment details")!.rows.filter(row => row.label.startsWith("Total program price")).map(row => row.label), ["Total program price"], "no edit: the sheet is as before");
+    assert.equal((await database.prepare("SELECT json_extract(answers_json,'$.totalPrice') t FROM onboarding_submissions WHERE id=?").bind(id).first<{ t: string }>())!.t, "1000", "the closer's answers are not rewritten");
+    // Lowering the price below the typed amount paid shows a zero balance, not a negative one (the edit needs the application open again).
+    await database.prepare("UPDATE onboarding_submissions SET status='pending_review', ghl_contact_id=NULL WHERE id=?").bind(id).run();
+    assert.equal((await editPrice(id, admin, { amount: "400", reason: "Fully paid already" })).status, 200);
+    assert.deepEqual([(await rowOf(id)).remaining, (await list(ann)).counts.outstanding], [0, 1]);
+    await check(database);
+  });
 });

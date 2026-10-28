@@ -3,7 +3,7 @@ import { PAYMENT_CHANNEL_VALUES, dateOk, withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { canView } from "@/lib/player-approvals";
 import type { ApprovalStatus } from "@/lib/player-approvals";
-import { MAX_INSTALLMENTS, NOTE_MAX, PAYABLE_STATUSES, businessToday, formatMinor, historyOf, livePayments, parseMinor, paymentsDetail, scheduleOf, summarize, validateSchedule } from "@/lib/payments";
+import { MAX_INSTALLMENTS, NOTE_MAX, PAYABLE_STATUSES, PRICE_EDIT_STATUSES, businessToday, formatMinor, historyOf, livePayments, livePriceEntry, parseMinor, paymentsDetail, priceEditKey, scheduleOf, splitInstallment, summarize, validateSchedule } from "@/lib/payments";
 import type { HistoryRow } from "@/lib/payments";
 import { ID, denied, gate, json, log } from "./closers";
 import type { CloserDeps, CloserViewer } from "./closers";
@@ -22,6 +22,7 @@ type Submission = { id: string; status: ApprovalStatus; answers_json: string; su
 /** Who may verify, approve and reverse anything: the same rule as reviewing applications. */
 const isAdmin = (user: CloserViewer) => canView({ ...user, hubs: [], isPlayerApprover: false });
 const planOf = (submission: Submission) => withDefaults(JSON.parse(submission.answers_json) as Partial<OnboardingAnswers>).paymentPlan;
+const priceEditable = (submission: Submission) => (PRICE_EDIT_STATUSES as readonly string[]).includes(submission.status) && submission.replaced === 0;
 const payable = (submission: Submission) => (PAYABLE_STATUSES as readonly string[]).includes(submission.status) && submission.replaced === 0;
 const STALE = "This payment changed while you were working. Reload to see its current status.";
 
@@ -47,14 +48,19 @@ async function stateOf(database: D1Database, submissionId: string) {
 const body = (request: Request) => request.json().catch(() => undefined);
 const paymentRow = (history: readonly HistoryRow[], entryId: string) => history.find(row => row.kind === "payment" && row.entryId === entryId);
 
+/** The payments detail as the viewer may see and act on it. */
+async function detailFor(deps: PaymentsDeps, found: Exclude<Awaited<ReturnType<typeof access>>, Response>) {
+  const { user, admin, submission, today } = found, id = submission.id;
+  const [state, names] = await Promise.all([stateOf(deps.database, id), loadActorNames(deps.database, id)]);
+  return paymentsDetail({ lines: state.lines, installments: state.installments, plan: planOf(submission), submissionStatus: submission.status, replaced: submission.replaced === 1, own: submission.submitted_by_user_id === user.id, admin, today, names });
+}
+
 /** Summary, history, schedule and what this viewer may do. */
 export async function listPayments(request: Request, deps: PaymentsDeps, id: string) {
   try {
     const found = await access(request, deps, id);
     if (found instanceof Response) return found;
-    const { user, admin, submission, today } = found;
-    const [state, names] = await Promise.all([stateOf(deps.database, id), loadActorNames(deps.database, id)]);
-    return json(paymentsDetail({ lines: state.lines, installments: state.installments, plan: planOf(submission), submissionStatus: submission.status, replaced: submission.replaced === 1, own: submission.submitted_by_user_id === user.id, admin, today, names }), 200);
+    return json(await detailFor(deps, found), 200);
   } catch {
     log("payments_read_failed");
     return denied(500, "Payments could not be loaded. Try again.");
@@ -143,6 +149,49 @@ export async function reversePayment(request: Request, deps: PaymentsDeps, id: s
   } catch {
     log("payment_reverse_failed");
     return denied(500, "The payment could not be removed. Try again.");
+  }
+}
+
+const priceSchema = z.strictObject({ amount: z.string().trim().min(1).max(30), reason: z.string().trim().min(1, "Give a reason.").max(NOTE_MAX) });
+
+/**
+ * An admin corrects the total program price before the decision (plan 0049), with a reason: the live price entry is reversed and a new price entry in the same currency
+ * is posted in one batch (the closer's answers are not touched). Refused when the new price is not above zero, equals the current one, is below the payments already reported
+ * (verified or not), or leaves a schedule larger than the price. A Split schedule is recalculated from the new price in the same batch.
+ */
+export async function editPrice(request: Request, deps: PaymentsDeps, id: string) {
+  try {
+    const found = await access(request, deps, id, { admin: true });
+    if (found instanceof Response) return found;
+    const { user, submission, at, newId } = found;
+    const parsed = priceSchema.safeParse(await body(request));
+    if (!parsed.success) return denied(400, parsed.error.issues[0]?.message === "Give a reason." ? "Give a reason." : "Enter the new price and a reason.");
+    const { amount, reason } = parsed.data, minor = parseMinor(amount);
+    if (minor === undefined) return denied(400, "Enter the price as a number above zero with up to two decimals.");
+    if (!priceEditable(submission)) return denied(409, "The price can only be changed while the application is pending or has changes requested.");
+    const state = await stateOf(deps.database, id), { summary } = state, price = livePriceEntry(state.lines);
+    if (!price) return denied(409, "This application has no price and currency to change.");
+    if (minor === price.amountMinor) return denied(400, `The price is already ${formatMinor(price.amountMinor, price.currency)}.`);
+    if (minor < summary.reportedMinor) return denied(400, `The price cannot be below the payments already reported (${formatMinor(summary.reportedMinor, price.currency)}).`);
+    const plan = planOf(submission), payments = livePayments(state.history);
+    // A schedule that is replaced in this batch needs no check; any other has to fit the new price (a proposed Custom one too, or approving it later would exceed the price).
+    const replaced = plan === "split" && splitInstallment(minor, payments) !== null, total = (items: readonly { amountMinor: number }[]) => items.reduce((sum, item) => sum + item.amountMinor, 0);
+    if (!replaced && Math.max(total(state.schedule.effective), total(state.schedule.pending?.installments ?? [])) > minor) {
+      return denied(400, plan === "custom" ? "The installment schedule adds up to more than the new price. Propose a new schedule first." : "The new price leaves nothing for the second payment of the Split plan. Enter a price above the first payment.");
+    }
+    const reversalId = newId(), priceId = newId();
+    const common = { submissionId: id, currency: price.currency, actorUserId: user.id, at, ghlContactId: submission.ghl_contact_id };
+    const entries: NewEntry[] = [
+      { ...common, entryId: reversalId, type: "reversal", reverses: "price", relatedEntryId: price.entryId, amountMinor: price.amountMinor, note: reason, priceEdit: { newPriceMinor: minor } },
+      { ...common, entryId: priceId, type: "price", amountMinor: minor, entryKey: priceEditKey(reversalId), after: reversalId },
+    ];
+    const result = await postEntries(deps.database, entries, { after: splitScheduleStatements(deps.database, { submissionId: id, priceMinor: minor, plan, payments, installments: state.installments, actorUserId: user.id, at, guardEntryId: priceId }) });
+    // Zero changes mean a guard refused: the price was already changed, a payment went in meanwhile, or the application was decided. A unique index means a double click.
+    if (result.conflict || result.posted.some(done => !done)) return denied(409, "The price or the payments changed while you were working. Reload and try again.");
+    return json(await detailFor(deps, found).catch(() => ({ ok: true })), 200);
+  } catch {
+    log("price_edit_failed");
+    return denied(500, "The price could not be saved. Try again.");
   }
 }
 

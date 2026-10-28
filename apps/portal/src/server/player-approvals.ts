@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { RECEIPT_TYPES, submissionReference, withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
-import { minorToDecimal } from "@/lib/payments";
+import { minorToDecimal, summarize } from "@/lib/payments";
 import { APPROVAL_STATUSES, DECISION_STATUS, approvalStatusLabel, applicantName, canDecide, canView, canViewReceipt, decisionSchema, inlineDisposition, reviewGroups } from "@/lib/player-approvals";
 import type { ApprovalFile, ApprovalRow, ApprovalStatus, ApprovalViewer, PlayerApprover } from "@/lib/player-approvals";
 import { APPROVAL_TAG, buildContact, parentEmailField } from "./onboarding-ghl";
 import type { ContactMatch } from "./onboarding-ghl";
+import { LEDGER_CURRENCY, LEDGER_PRICE, LEDGER_REPORTED, loadLedger } from "./payments-ledger";
 import { GhlError, createContact, deleteContact, findContactByEmail, getContactFields, updateContact, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
@@ -84,12 +85,9 @@ const SEARCH = `(lower(s.player_email) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.gu
 
 /**
  * The queue shows the price and the reported money from the payments ledger (plan 0037, the same figures as the review page) while the ledger holds a price for the
- * submission, else the answers as typed. Sales is credited by the price; unverified receipts plus bank are the reported money, verified or not. A submission replaced by a
- * correction had its lines reversed (price 0), so it falls back to its own answers.
+ * submission, else the answers as typed (the LEDGER_* fragments are in payments-ledger.ts). A submission replaced by a correction had its lines reversed (price 0),
+ * so it falls back to its own answers.
  */
-const LEDGER_CURRENCY = "(SELECT p.currency FROM payments p WHERE p.submission_id = s.id AND p.account = 'sales' LIMIT 1)";
-const LEDGER_PRICE = "(SELECT COALESCE(SUM(CASE p.side WHEN 'credit' THEN p.amount_minor ELSE -p.amount_minor END), 0) FROM payments p WHERE p.submission_id = s.id AND p.account = 'sales')";
-const LEDGER_REPORTED = "(SELECT COALESCE(SUM(CASE p.side WHEN 'debit' THEN p.amount_minor ELSE -p.amount_minor END), 0) FROM payments p WHERE p.submission_id = s.id AND p.account IN ('unverified_receipts', 'bank'))";
 
 const listQuery = z.object({
   view: z.enum(APPROVAL_STATUSES).default("pending_review"),
@@ -178,13 +176,14 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
     const receiptAllowed = canViewReceipt(user);
     const approvers = await currentApprovers(db);
     const parentEmailMissing = await parentEmailFieldMissing(deps, row.status, answers);
+    const ledger = summarize(await loadLedger(db, id));
     return json({
       id: row.id, reference: submissionReference(row.id), status: row.status, statusLabel: approvalStatusLabel(row.status), version: row.version,
       submittedAt: row.submitted_at, updatedAt: row.updated_at, decidedAt: row.decided_at, decisionReason: row.decision_reason, reviewer: row.reviewer_name,
       linked: row.ghl_contact_id !== null,
       // Who entered it: an admin since plan 0022; null for older submissions that came from the public form.
       submittedBy: row.submitted_by_email ? { name: row.submitter_name ?? row.submitted_by_email, email: row.submitted_by_email } : null,
-      applicantName: applicantName(answers), answers, groups: reviewGroups(answers), parentEmailMissing,
+      applicantName: applicantName(answers), answers, groups: reviewGroups(answers, ledger), parentEmailMissing,
       receipt: file && receiptAllowed ? { name: file.name, size: file.size, type: file.type } : null,
       hasReceipt: Boolean(file),
       repeats: repeats.results.map(item => ({ id: item.id, reference: submissionReference(item.id), status: item.status, submittedAt: item.submitted_at })),

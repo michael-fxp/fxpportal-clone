@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addDays, businessToday, formatMinor, historyOf, minorToDecimal, parseMinor, paymentStatus, paymentsDetail, postingsFor, scheduleOf, splitInstallment, summarize, validateSchedule } from "../src/lib/payments";
+import { addDays, businessToday, formatMinor, historyOf, livePriceEntry, minorToDecimal, parseMinor, paymentStatus, paymentsDetail, postingsFor, priceEditKey, scheduleOf, splitInstallment, summarize, validateSchedule } from "../src/lib/payments";
 import type { Installment, InstallmentRow, LedgerLine } from "../src/lib/payments";
 import { LEDGER_CHECK_SQL, installmentStatements, loadInstallments, loadLedger, postEntries, postEntry } from "../src/server/payments-ledger";
 import type { NewEntry } from "../src/server/payments-ledger";
@@ -276,4 +276,100 @@ test("detail for a viewer: Add payment is offered, disabled or hidden by what is
   assert.equal(paymentsDetail({ lines: verified.entries.length ? [...lines, ...pair("v1", "payment_verified", "bank", "unverified_receipts", 50000, { relatedEntryId: "r1" })] : [], installments: [], plan: "full", submissionStatus: "approved", replaced: false, own: true, admin: true, today: "2026-10-27", names: {} }).entries[0].canReverse, true, "an admin can");
   assert.equal(view({ plan: "custom" }).can.propose, true); assert.equal(view().can.propose, false);
   assert.equal(view({ lines: [] }).can.add, "no", "no price, nothing to pay");
+});
+
+/** A price edit as the service posts it: the reversal of the price entry `of`, then the new price entry that goes in only after it. */
+const edit = (n: number, of: string, oldMinor: number, newMinor: number, patch: Partial<NewEntry> = {}): NewEntry[] => [
+  make({ entryId: `edit${n}`, type: "reversal", reverses: "price", relatedEntryId: of, amountMinor: oldMinor, note: "Typo in the price", priceEdit: { newPriceMinor: newMinor }, ...patch }),
+  make({ entryId: `price${n + 1}`, type: "price", amountMinor: newMinor, entryKey: priceEditKey(`edit${n}`), after: `edit${n}`, currency: patch.currency ?? "USD" }),
+];
+const figures = async (database: D1Database) => { const sum = summarize(await loadLedger(database, "s1")); return [sum.priceMinor, sum.reportedMinor, sum.unreportedMinor, sum.remainingMinor]; };
+
+test("a price edit reverses the live price and posts the new one in one balanced batch, even with payments reported; the old rule still blocks a plain price reversal", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    await seedSubmission(database, "s1");
+    await postEntries(database, [price, report("r1", 50000), verify("v1", "r1", 50000)]);
+    assert.equal((await postEntry(database, reverse("plain", "price1", "price", 120000))).posted, false, "without the price edit flag a live payment still blocks reversing the price");
+    assert.deepEqual(await postEntries(database, edit(1, "price1", 120000, 150000)), { posted: [true, true], conflict: false });
+    assert.deepEqual(await figures(database), [150000, 50000, 100000, 100000], "price 1,500, reported 500 (verified), room 1,000, remaining = price - verified");
+    const lines = await loadLedger(database, "s1");
+    assert.deepEqual(lines.filter(line => line.entryId === "edit1").map(line => [line.side, line.account, line.amountMinor, line.note, line.actorUserId]), [["debit", "sales", 120000, "Typo in the price", "u1"], ["credit", "receivable", 120000, "Typo in the price", "u1"]]);
+    assert.deepEqual(lines.filter(line => line.entryId === "price2").map(line => [line.side, line.account, line.amountMinor, line.entryKey]), [["debit", "receivable", 150000, "price-edit:edit1"], ["credit", "sales", 150000, "price-edit:edit1"]]);
+    assert.equal(livePriceEntry(lines)?.entryId, "price2"); assert.equal(livePriceEntry(lines)?.amountMinor, 150000);
+    assert.equal(lines.find(line => line.entryKey === "open-price:s1")?.entryId, "price1", "the opening key is untouched");
+    assert.deepEqual(await ledgerCheck(database), [], "debits equal credits for every entry");
+    // A payment up to the new price goes in; the old room was only 700.
+    assert.equal((await postEntry(database, report("r2", 100000))).posted, true);
+    assert.equal((await postEntry(database, report("r3", 1))).posted, false);
+  } finally { await proxy.dispose(); }
+});
+
+test("a refused price edit writes nothing: below the reported payments (verified or not), the same price, zero, a decided or replaced submission, another currency", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    await seedSubmission(database, "s1");
+    await postEntries(database, [price, report("r1", 50000), report("r2", 30000), verify("v1", "r1", 50000)]);
+    const before = (await loadLedger(database, "s1")).length;
+    const refuse = async (label: string, entries: NewEntry[]) => {
+      assert.deepEqual(await postEntries(database, entries), { posted: [false, false], conflict: false }, label);
+      assert.equal((await loadLedger(database, "s1")).length, before, `${label}: the reversal was not left behind without its price`);
+    };
+    await refuse("one unit below the reported total (500 verified + 300 unverified)", edit(1, "price1", 120000, 79999));
+    await refuse("same price", edit(2, "price1", 120000, 120000));
+    await refuse("zero", edit(3, "price1", 120000, 0));
+    await refuse("another currency than the price entry", edit(4, "price1", 120000, 150000, { currency: "EUR" }));
+    await refuse("a wrong stored amount", edit(5, "price1", 110000, 150000));
+    await database.prepare("UPDATE onboarding_submissions SET status='approved', ghl_contact_id='contact-1' WHERE id='s1'").run();
+    await refuse("approved", edit(6, "price1", 120000, 150000));
+    await database.prepare("UPDATE onboarding_submissions SET status='rejected' WHERE id='s1'").run();
+    await refuse("rejected", edit(7, "price1", 120000, 150000));
+    await database.prepare("UPDATE onboarding_submissions SET status='changes_requested' WHERE id='s1'").run();
+    await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,answers_json,files_json,status,submitted_by_user_id,resubmitted_from) VALUES ('s2',?,?,?,'s2@example.test','{}','[]','pending_review','u1','s1')").bind(AT, AT, AT).run();
+    await refuse("replaced by a correction", edit(8, "price1", 120000, 150000));
+    await database.prepare("DELETE FROM onboarding_submissions WHERE id='s2'").run();
+    assert.deepEqual(await postEntries(database, edit(9, "price1", 120000, 80000)), { posted: [true, true], conflict: false }, "exactly the reported total is allowed, and changes requested is editable");
+    assert.deepEqual(await figures(database), [80000, 80000, 0, 30000]);
+    assert.deepEqual(await ledgerCheck(database), []);
+  } finally { await proxy.dispose(); }
+});
+
+test("a second price edit reverses the first edit's price; a stale edit of the already reversed price and a double click are refused whole", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    await seedSubmission(database, "s1");
+    await postEntries(database, [price, report("r1", 50000)]);
+    assert.equal((await postEntries(database, edit(1, "price1", 120000, 150000))).posted.every(Boolean), true);
+    assert.equal((await postEntries(database, edit(2, "price2", 150000, 90000))).posted.every(Boolean), true);
+    const lines = await loadLedger(database, "s1"), live = livePriceEntry(lines);
+    assert.deepEqual([live?.entryId, live?.amountMinor], ["price3", 90000]);
+    assert.deepEqual(historyOf(lines).filter(row => row.kind === "reversal").map(row => [row.entryId, row.relatedEntryId, row.amountMinor]), [["edit1", "price1", 120000], ["edit2", "price2", 150000]]);
+    assert.deepEqual(await figures(database), [90000, 50000, 40000, 90000]);
+    const before = lines.length;
+    // Someone else still holds the first price: it is reversed already, so the edit is refused whole (the guard, then the unique index).
+    assert.deepEqual(await postEntries(database, edit(3, "price1", 120000, 100000)), { posted: [false, false], conflict: false });
+    assert.deepEqual(await postEntries(database, edit(4, "price1", 120000, 100000, { priceEdit: undefined })), { posted: [false, false], conflict: false });
+    // A reversal id that exists already hits the unique index: the whole batch rolls back, the reversal included.
+    const clash = await postEntries(database, [make({ entryId: "edit2", type: "reversal", reverses: "price", relatedEntryId: "price3", amountMinor: 90000, note: "again", priceEdit: { newPriceMinor: 95000 } }), make({ entryId: "price9", type: "price", amountMinor: 95000, entryKey: priceEditKey("edit9"), after: "edit2" })]);
+    assert.equal(clash.conflict, true);
+    assert.equal((await loadLedger(database, "s1")).length, before, "nothing was written");
+    assert.deepEqual(await ledgerCheck(database), []);
+  } finally { await proxy.dispose(); }
+});
+
+test("the detail shows a price edit as one Price corrected row; a plain price reversal stays a reversal; Edit price follows role, status and price", () => {
+  const line = (entryId: string, side: LedgerLine["side"], account: LedgerLine["account"], entryType: LedgerLine["entryType"], amountMinor: number, extra: Partial<LedgerLine> = {}): LedgerLine => ({
+    entryId, side, account, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: null, method: null, note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
+  });
+  const pair = (entryId: string, entryType: LedgerLine["entryType"], debit: LedgerLine["account"], credit: LedgerLine["account"], amount: number, extra: Partial<LedgerLine> = {}) => [line(entryId, "debit", debit, entryType, amount, extra), line(entryId, "credit", credit, entryType, amount, extra)];
+  const base = pair("p1", "price", "receivable", "sales", 120000);
+  const edited = [...base, ...pair("x1", "reversal", "sales", "receivable", 120000, { relatedEntryId: "p1", note: "Typo" }), ...pair("p2", "price", "receivable", "sales", 150000, { entryKey: "price-edit:x1" })];
+  const view = (lines: LedgerLine[], over: Partial<Parameters<typeof paymentsDetail>[0]> = {}) => paymentsDetail({ lines, installments: [], plan: "full", submissionStatus: "pending_review", replaced: false, own: false, admin: true, today: "2026-10-27", names: { u1: "Ada" }, ...over });
+  const detail = view(edited);
+  assert.deepEqual(detail.entries.map(row => [row.kind, row.previousMinor, row.amountMinor, row.note, row.enteredBy, row.canVerify, row.canReverse]), [["price_change", 120000, 150000, "Typo", "Ada", false, false]]);
+  assert.equal(detail.summary.priceMinor, 150000);
+  assert.deepEqual(view([...base, ...pair("x1", "reversal", "sales", "receivable", 120000, { relatedEntryId: "p1", note: "Corrected" })]).entries.map(row => row.kind), ["reversal"], "a correction's reversal has no new price after it");
+  const can = (over: Partial<Parameters<typeof paymentsDetail>[0]>) => view(base, over).can.editPrice;
+  assert.deepEqual([can({}), can({ submissionStatus: "changes_requested" }), can({ submissionStatus: "approved" }), can({ submissionStatus: "rejected" }), can({ replaced: true }), can({ admin: false, own: true })], [true, true, false, false, false, false]);
+  assert.equal(view([]).can.editPrice, false, "no price, nothing to edit");
 });

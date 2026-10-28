@@ -1,4 +1,4 @@
-import { entriesOf, historyOf, livePayments, openingPlan, postingsFor, scheduleOf, splitInstallment } from "@/lib/payments";
+import { PRICE_EDIT_STATUSES, historyOf, livePayments, livePriceEntry, openingPlan, postingsFor, scheduleOf, splitInstallment } from "@/lib/payments";
 import type { BaseEntryType, EntryType, HistoryRow, Installment, InstallmentRow, LedgerLine, OpeningPlan, Side } from "@/lib/payments";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 
@@ -6,11 +6,23 @@ import type { OnboardingAnswers } from "@/lib/onboarding";
  * The only writer of the payments ledger (plan 0037). `entryStatements` builds the two lines of an entry and `postEntries` runs them in one
  * `database.batch`, so debits equal credits. Each line is a conditional insert (INSERT ... SELECT ... WHERE guard): the credit line only goes in
  * when the debit line did, a payment only when the price leaves room for it, a verification or reversal only when the entry it names exists with
- * that amount and is not already settled. A refused guard inserts nothing (zero changes); a unique index violation (a double verify or reverse,
+ * that amount and is not already settled, and a price edit (plan 0049: the reversal of the live price, then a new price entry that goes in only after it) only
+ * while the submission is undecided and the new price differs from the old and covers the reported payments. A refused guard inserts nothing (zero changes); a unique index violation (a double verify or reverse,
  * a repeated entry key) rolls the whole batch back. Nothing here updates or deletes a ledger row; the one update in this file stamps an
  * installment approval once. The ledger check query (LEDGER_CHECK_SQL) must return no rows.
  */
 export const LEDGER_CHECK_SQL = "SELECT entry_id FROM payments GROUP BY entry_id HAVING COUNT(*) <> 2 OR COUNT(DISTINCT side) <> 2 OR SUM(CASE side WHEN 'debit' THEN amount_minor ELSE -amount_minor END) <> 0";
+
+/**
+ * Read-only SQL fragments for a query on `onboarding_submissions s`: the ledger's currency, price and reported money (plan 0037), for screens that show them while the
+ * ledger holds a price and fall back to the answers as typed otherwise. Sales is credited by the price, net of reversals, so a price edit (plan 0049) shows as the
+ * new price; unverified receipts plus bank are the reported money, verified or not. A submission replaced by a correction had its lines reversed (price 0).
+ */
+export const LEDGER_CURRENCY = "(SELECT p.currency FROM payments p WHERE p.submission_id = s.id AND p.account = 'sales' LIMIT 1)";
+export const LEDGER_PRICE = "(SELECT COALESCE(SUM(CASE p.side WHEN 'credit' THEN p.amount_minor ELSE -p.amount_minor END), 0) FROM payments p WHERE p.submission_id = s.id AND p.account = 'sales')";
+/** The ledger price as a plain decimal ("1200.00") while it is above zero, else NULL: `COALESCE(LEDGER_TOTAL, <the answers>)` is the price a list shows. */
+export const LEDGER_TOTAL = "(SELECT printf('%.2f', SUM(CASE p.side WHEN 'credit' THEN p.amount_minor ELSE -p.amount_minor END) / 100.0) FROM payments p WHERE p.submission_id = s.id AND p.account = 'sales' HAVING SUM(CASE p.side WHEN 'credit' THEN p.amount_minor ELSE -p.amount_minor END) > 0)";
+export const LEDGER_REPORTED = "(SELECT COALESCE(SUM(CASE p.side WHEN 'debit' THEN p.amount_minor ELSE -p.amount_minor END), 0) FROM payments p WHERE p.submission_id = s.id AND p.account IN ('unverified_receipts', 'bank'))";
 
 type Bind = string | number | null;
 /** One entry to post. A verification or reversal names the entry it acts on (`relatedEntryId`) and a reversal also its type (`reverses`); the amount must be the stored one. */
@@ -21,6 +33,8 @@ export type NewEntry = {
   actorUserId: string; at: string; entryKey?: string; ghlContactId?: string | null;
   /** Post only if this other entry exists: a repost that replaces an entry reversed in the same batch. */
   after?: string;
+  /** On the reversal of a price: it is a price edit (plan 0049) to this new price, so it may go in while payments are reported, if they all fit the new price. */
+  priceEdit?: { newPriceMinor: number };
 };
 
 const REVERSAL_OF = (id: string) => `EXISTS (SELECT 1 FROM payments r WHERE r.related_entry_id = ${id} AND r.entry_type = 'reversal')`;
@@ -28,6 +42,8 @@ const REVERSAL_OF = (id: string) => `EXISTS (SELECT 1 FROM payments r WHERE r.re
 const LIVE_VERIFICATION = "EXISTS (SELECT 1 FROM payments v WHERE v.related_entry_id = ? AND v.entry_type = 'payment_verified' AND v.side = 'debit' AND NOT EXISTS (SELECT 1 FROM payments r WHERE r.related_entry_id = v.entry_id AND r.entry_type = 'reversal'))";
 const LIVE_REPORT = `EXISTS (SELECT 1 FROM payments p WHERE p.submission_id = ? AND p.entry_type = 'payment_reported' AND p.side = 'debit' AND NOT ${REVERSAL_OF("p.entry_id")})`;
 const RECEIVABLE = "(SELECT COALESCE(SUM(CASE side WHEN 'debit' THEN amount_minor ELSE -amount_minor END), 0) FROM payments WHERE submission_id = ? AND account = 'receivable')";
+/** The statuses a price edit is allowed in, as an SQL condition on the submission (not replaced by a correction either). */
+const PRICE_EDITABLE = `EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND s.status IN (${PRICE_EDIT_STATUSES.map(status => `'${status}'`).join(", ")}) AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id))`;
 const COLUMNS = "id,entry_id,side,account,amount_minor,currency,submission_id,ghl_contact_id,entry_type,related_entry_id,paid_on,method,note,actor_user_id,entry_key,created_at";
 
 /** The conditions under which the debit line of this entry may be inserted. */
@@ -46,7 +62,16 @@ function guards(entry: NewEntry): { sql: string[]; binds: Bind[] } {
     if (entry.type === "payment_verified") add(`NOT ${REVERSAL_OF("?")}`, entry.relatedEntryId ?? "");
     // A payment cannot be reversed while its verification stands (reverse the verification first, in the same batch), and the price only once no payment is live.
     if (entry.type === "reversal" && acts === "payment_reported") add(`NOT ${LIVE_VERIFICATION}`, entry.relatedEntryId ?? "");
-    if (entry.type === "reversal" && acts === "price") add(`NOT ${LIVE_REPORT}`, entry.submissionId);
+    if (entry.type === "reversal" && acts === "price" && !entry.priceEdit) add(`NOT ${LIVE_REPORT}`, entry.submissionId);
+    // A price edit replaces that rule: the new price is real, differs from the old one and is not below the reported payments (receivable would go negative), only before the
+    // decision. Everything is checked here, on the reversal, because the new price entry goes in only after it (`after`), so a refusal leaves both out.
+    if (entry.type === "reversal" && acts === "price" && entry.priceEdit) {
+      const { newPriceMinor } = entry.priceEdit;
+      add(`NOT ${REVERSAL_OF("?")}`, entry.relatedEntryId ?? "");
+      add("? > 0 AND ? <> ?", newPriceMinor, newPriceMinor, entry.amountMinor);
+      add(`${RECEIVABLE} + ? >= ?`, entry.submissionId, newPriceMinor, entry.amountMinor);
+      add(PRICE_EDITABLE, entry.submissionId);
+    }
   }
   return { sql, binds };
 }
@@ -131,13 +156,13 @@ export async function loadActorNames(database: D1Database, submissionId: string)
  * A Split registration's second payment follows its first payment. Given the payments that will be live, this returns the statements for a new auto-approved
  * revision when the schedule would change (none otherwise). It cannot clear a schedule: when no payment is left the old one stays until a new payment is posted.
  */
-export function splitScheduleStatements(database: D1Database, input: { submissionId: string; priceMinor: number; plan: string; payments: readonly { entryId: string; amountMinor: number; paidOn: string | null }[]; installments: readonly InstallmentRow[]; actorUserId: string; at: string }): D1PreparedStatement[] {
+export function splitScheduleStatements(database: D1Database, input: { submissionId: string; priceMinor: number; plan: string; payments: readonly { entryId: string; amountMinor: number; paidOn: string | null }[]; installments: readonly InstallmentRow[]; actorUserId: string; at: string; guardEntryId?: string }): D1PreparedStatement[] {
   if (input.plan !== "split") return [];
   const wanted = splitInstallment(input.priceMinor, input.payments);
   if (!wanted) return [];
   const schedule = scheduleOf(input.installments), same = schedule.effective.length === 1 && schedule.effective[0].dueDate === wanted.installment.dueDate && schedule.effective[0].amountMinor === wanted.installment.amountMinor;
   if (same && !schedule.pending) return [];
-  return installmentStatements(database, { submissionId: input.submissionId, revision: schedule.latestRevision + 1, installments: [wanted.installment], requiresApproval: false, actorUserId: input.actorUserId, at: input.at, guardEntryId: input.payments[wanted.from].entryId });
+  return installmentStatements(database, { submissionId: input.submissionId, revision: schedule.latestRevision + 1, installments: [wanted.installment], requiresApproval: false, actorUserId: input.actorUserId, at: input.at, guardEntryId: input.guardEntryId ?? input.payments[wanted.from].entryId });
 }
 
 export type OpeningInput = { submissionId: string; answers: OnboardingAnswers; actorUserId: string; at: string; replaces: string | null; newId: () => string };
@@ -169,8 +194,8 @@ export async function openingLedger(database: D1Database, input: OpeningInput): 
       entries.push(entry);
       if (isOpening(row)) openingReversalId = entry.entryId; else moved.push({ original: row, reversalId: entry.entryId });
     }
-    const price = entriesOf(lines).find(entry => entry.type === "price");
-    if (price && !history.some(row => row.kind === "reversal" && row.relatedEntryId === price.entryId)) entries.push(reversal(price, "price"));
+    const price = livePriceEntry(lines);
+    if (price) entries.push(reversal(price, "price"));
   }
   const posted: { entryId: string; amountMinor: number; paidOn: string | null }[] = [];
   if (plan.price) {

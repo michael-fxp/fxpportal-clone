@@ -4,10 +4,12 @@ import type { OnboardingAnswers } from "@/lib/onboarding";
 import { canUseCloserDashboard } from "@/lib/hubs";
 import { CLOSER_TAB_VALUES, remainingBalance } from "@/lib/closers";
 import type { CloserListing, CloserPlayerDetail, CloserPlayerRow, CloserTab } from "@/lib/closers";
+import { minorToDecimal, summarize } from "@/lib/payments";
 import { applicantName, reviewGroups } from "@/lib/player-approvals";
 import type { ApprovalStatus } from "@/lib/player-approvals";
 import { requireSameOrigin } from "./security";
 import { withinRateLimit } from "./onboarding";
+import { LEDGER_CURRENCY, LEDGER_TOTAL, loadLedger } from "./payments-ledger";
 
 /**
  * Closer Dashboard API (plan 0031): the signed-in closer's players with their approval status and balance, and one player's read-only summary.
@@ -50,8 +52,12 @@ const SEARCH = `(lower(s.player_email) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.gu
   OR lower(trim(COALESCE(json_extract(s.answers_json, '$.firstName'), '') || ' ' || COALESCE(json_extract(s.answers_json, '$.lastName'), ''))) LIKE ? ESCAPE '\\'
   OR lower(COALESCE(json_extract(s.answers_json, '$.program'), '')) LIKE ? ESCAPE '\\')`;
 
-/** Amounts are stored as plain decimals ("1200.50"), so SQLite can compare them. Both must be given for a balance to exist. */
-const TOTAL = "json_extract(s.answers_json, '$.totalPrice')", PAID = "json_extract(s.answers_json, '$.amountPaid')";
+/**
+ * Amounts are stored as plain decimals ("1200.50"), so SQLite can compare them. Both must be given for a balance to exist. The price and its currency come from the
+ * payments ledger while it holds a price (so an admin's price edit shows, plan 0049), else from the answers as typed, like the Player Approvals queue.
+ */
+const TOTAL = `COALESCE(${LEDGER_TOTAL}, json_extract(s.answers_json, '$.totalPrice'))`, PAID = "json_extract(s.answers_json, '$.amountPaid')";
+const CURRENCY = `CASE WHEN ${LEDGER_TOTAL} IS NOT NULL THEN ${LEDGER_CURRENCY} ELSE json_extract(s.answers_json, '$.currency') END`;
 const OUTSTANDING = `(s.status = 'approved' AND COALESCE(${TOTAL}, '') <> '' AND COALESCE(${PAID}, '') <> '' AND CAST(${TOTAL} AS REAL) > CAST(${PAID} AS REAL))`;
 /** A submission the closer has already corrected and resent is replaced by the new one, so it drops out of the list. */
 const NOT_REPLACED = "NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)";
@@ -92,7 +98,7 @@ export async function listCloserPlayers(request: Request, deps: CloserDeps) {
     const scopeWhere = scope.join(" AND ");
     const [{ results }, total, counts, closers] = await Promise.all([
       db.prepare(`SELECT s.id, s.player_email, s.status, s.submitted_at, json_extract(s.answers_json, '$.firstName') AS first_name, json_extract(s.answers_json, '$.lastName') AS last_name,
-          json_extract(s.answers_json, '$.program') AS program, json_extract(s.answers_json, '$.currency') AS currency, ${TOTAL} AS total, ${PAID} AS paid, c.name AS closer_name, s.submitted_by_email AS closer_email
+          json_extract(s.answers_json, '$.program') AS program, ${CURRENCY} AS currency, ${TOTAL} AS total, ${PAID} AS paid, c.name AS closer_name, s.submitted_by_email AS closer_email
         FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id WHERE ${where} ORDER BY s.submitted_at DESC, s.id DESC LIMIT ? OFFSET ?`)
         .bind(...binds, pageSize, (page - 1) * pageSize).all<ListRow>(),
       db.prepare(`SELECT COUNT(*) AS n FROM onboarding_submissions s WHERE ${where}`).bind(...binds).first<{ n: number }>(),
@@ -133,12 +139,13 @@ export async function getCloserPlayer(request: Request, deps: CloserDeps, id: st
       .first<{ id: string; status: ApprovalStatus; answers_json: string; submitted_at: string; decided_at: string | null; decision_reason: string | null; submitted_by_user_id: string | null; submitted_by_email: string | null; closer_name: string | null; replaced: number }>();
     if (!row || (!admin && row.submitted_by_user_id !== user.id)) return denied(404, "Player not found.");
     const answers = withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>);
-    const remaining = remainingBalance(answers) ?? null;
+    const ledger = summarize(await loadLedger(deps.database, id)), money = ledger.priceMinor > 0 ? { currency: ledger.currency, totalPrice: minorToDecimal(ledger.priceMinor), amountPaid: answers.amountPaid } : answers;
+    const remaining = remainingBalance(money) ?? null;
     const detail: CloserPlayerDetail = {
       id: row.id, status: row.status, submittedAt: row.submitted_at, decidedAt: row.decided_at,
       decisionReason: row.status === "changes_requested" || row.status === "rejected" ? row.decision_reason : null,
       closerName: row.closer_name ?? row.submitted_by_email ?? "", canResubmit: row.status === "changes_requested" && row.replaced === 0 && row.submitted_by_user_id === user.id,
-      groups: reviewGroups(answers), remaining, currency: answers.currency,
+      groups: reviewGroups(answers, ledger), remaining, currency: money.currency,
     };
     return json(detail, 200);
   } catch {

@@ -187,6 +187,25 @@ test.describe("admin side (read only)", () => {
     await expect(dialog).toBeHidden();
   });
 
+  test("Edit price is on the review page of a pending row; its dialog asks for a price and a reason and is cancelled (plan 0049, never saved)", async ({ page }) => {
+    const row = await openQueueRow(page);
+    await openRowMenu(row, "View details");
+    const payments = card(page, "Payments");
+    await expect(payments).toContainText("USD 500", { timeout: 20_000 });
+    const edit = payments.getByRole("button", { name: "Edit price" });
+    test.skip(await edit.count() === 0, "the PWTest row has been decided: the price is fixed");
+    await edit.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("USD 1,200");
+    // Answered by the dialog itself: no request is sent, so nothing is changed in production.
+    await dialog.getByLabel("New price").fill("1500");
+    await dialog.getByRole("button", { name: "Save price" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(/Give a reason/);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(payments).toContainText("USD 1,200");
+  });
+
   test("the decision history shows who decided and when once a decision exists", async ({ page }) => {
     await page.goto("/player-approvals");
     await page.getByRole("tab", { name: /^Approved/ }).click();

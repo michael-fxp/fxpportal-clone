@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { RECEIPT_TYPES, RESPONDENT_ROLES, formatBytes, paymentChannelLabel, paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
+import { formatMinor, parseMinor } from "./payments";
 
 /**
  * Player Approvals: the review queue for public onboarding submissions. Shared by the API and the pages, so it is pure (no server APIs, no React).
@@ -103,16 +104,18 @@ export type ApprovalFile = { name: string; size: number; type: string };
  */
 export type ReviewLine = { label: string; value: string };
 export type ReviewGroup = { title: string; rows: ReviewLine[] };
-export function reviewGroups(stored: Partial<OnboardingAnswers>): ReviewGroup[] {
+export function reviewGroups(stored: Partial<OnboardingAnswers>, ledger?: { priceMinor: number; currency: string }): ReviewGroup[] {
   const answers = withDefaults(stored);
+  // After an admin's price edit (plan 0049) the answers still say what the closer entered; the sheet then shows both, so it does not contradict the Payments card.
+  const edited = ledger !== undefined && ledger.priceMinor > 0 && (ledger.priceMinor !== parseMinor(answers.totalPrice) || ledger.currency !== answers.currency);
   const role = RESPONDENT_ROLES.find(item => item.value === answers.respondentRole)?.label ?? answers.respondentRole;
   const money = (value: string) => (value ? [answers.currency, value].filter(Boolean).join(" ") : "");
   const groups: ReviewGroup[] = [
     { title: "Player", rows: [{ label: "First name", value: answers.firstName }, { label: "Last name", value: answers.lastName }, { label: "Player email", value: answers.playerEmail }, { label: "WhatsApp", value: whatsappNumber(answers) || answers.whatsappNational }] },
     { title: "Program and payment", rows: [{ label: "Program", value: answers.program }, { label: "Payment method", value: paymentChannelLabel(answers.paymentChannel) }, { label: "Form completed by", value: role }] },
     { title: "Payment details", rows: [
-      { label: "Payment plan", value: paymentPlanLabel(answers.paymentPlan) }, { label: "Currency", value: answers.currency }, { label: "Total program price", value: money(answers.totalPrice) },
-      { label: "Amount paid", value: money(answers.amountPaid) }, { label: "Payment date", value: answers.paymentDate }, { label: "Additional notes", value: answers.paymentNotes },
+      { label: "Payment plan", value: paymentPlanLabel(answers.paymentPlan) }, { label: "Currency", value: answers.currency }, { label: edited ? "Total program price (as entered)" : "Total program price", value: money(answers.totalPrice) },
+      ...(edited ? [{ label: "Total program price (current)", value: formatMinor(ledger.priceMinor, ledger.currency) }] : []), { label: "Amount paid", value: money(answers.amountPaid) }, { label: "Payment date", value: answers.paymentDate }, { label: "Additional notes", value: answers.paymentNotes },
     ] },
   ];
   if (answers.respondentRole === "guardian") groups.push({ title: "Guardian details", rows: [{ label: "Parent name", value: answers.parentName }, { label: "Parent email", value: answers.guardianEmail }] });
