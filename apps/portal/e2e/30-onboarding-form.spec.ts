@@ -37,7 +37,7 @@ test.describe("registration form (nothing is submitted here)", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("the Payment method list keeps 2px between its options, fits its content and is lighter than the card in dark mode", async ({ page }) => {
+  test("the Payment method list keeps 2px between its options, is as wide as its field and is lighter than the card in dark mode", async ({ page }) => {
     await openOnboarding(page);
     const trigger = page.locator('[role="combobox"]', { hasText: /Select a payment method/ }).first();
     await trigger.click();
@@ -45,10 +45,9 @@ test.describe("registration form (nothing is submitted here)", () => {
     await expect(menu.getByRole("option").first()).toBeVisible();
     await expect(menu).toHaveCSS("row-gap", "2px");
     const box = await trigger.boundingBox(), list = await menu.boundingBox();
-    expect(list!.width, "the list is as wide as its longest option, not its field").toBeLessThan(box!.width);
-    expect(list!.width).toBeGreaterThanOrEqual(200);
+    expect(Math.abs(list!.width - box!.width), "the list is as wide as its field").toBeLessThanOrEqual(1);
     await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
-    await expect(menu).toHaveCSS("background-color", "rgb(42, 48, 58)");
+    await expect(menu).toHaveCSS("background-color", "rgb(54, 61, 74)");
     await page.keyboard.press("Escape");
   });
 });

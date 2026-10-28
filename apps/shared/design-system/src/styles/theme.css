@@ -1,6 +1,6 @@
 /* Semantic theme tokens. Light remains the existing onboarding palette. */
 :root{--surface-subtle:#f2f3f6;--text-secondary:#41434a;--gold-surface:#fff4d9;--gold-text:#765313;--error-surface:#fff5f5;--success:#067647}
-:root[data-theme=dark]{color-scheme:dark;--canvas:#14171c;--surface:#1e232b;--surface-subtle:#2a303a;--ink:#edf0f5;--text-secondary:#d0d6e0;--muted:#a5afbf;--line:#424c5c;--soft:#cda249;--pressed:#e1b75f;--focus:#e1b75f;--error:#ff9ba8;--error-surface:#3a252e;--accent:#e1b75f;--action:#cda249;--gold-surface:#393123;--gold-text:#f0ce83;--success:#6bdd9c;--menu-surface:#2a303a;--menu-hover:#353c49}
+:root[data-theme=dark]{color-scheme:dark;--canvas:#14171c;--surface:#1e232b;--surface-subtle:#2a303a;--ink:#edf0f5;--text-secondary:#d0d6e0;--muted:#a5afbf;--line:#424c5c;--soft:#cda249;--pressed:#e1b75f;--focus:#e1b75f;--error:#ff9ba8;--error-surface:#3a252e;--accent:#e1b75f;--action:#cda249;--gold-surface:#393123;--gold-text:#f0ce83;--success:#6bdd9c;--menu-surface:#363d4a;--menu-hover:#424a58}
 :root[data-theme=light]{color-scheme:light}
 /* Shared surfaces and menus retain their semantic roles in either theme. */
 [data-theme=dark] :is(.app-shell){background:var(--canvas)}
