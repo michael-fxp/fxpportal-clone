@@ -28,10 +28,13 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   const correcting = initial !== undefined;
   return (
     <div className="admin-grid">
-      <div className="page-title"><Link className="back-link" href="/closers"><Icon name="left" size={16} /> Back to Closer Dashboard</Link><h1>Onboard player</h1></div>
+      <div className="page-title">
+        <Link className="back-link" href="/closers"><Icon name="left" size={16} /> Back to Closer Dashboard</Link>
+        <h1>Onboard player</h1>
+        <p className="muted">{correcting ? "The approver asked for changes. Correct the details, choose the payment receipt again and send it for review." : "Enter the player's details and payment receipt. The submission goes to Player Approvals; the player is not added to Approved Players until it is approved."}</p>
+      </div>
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
-        <p className="muted">{correcting ? "The approver asked for changes. Correct the details, choose the payment receipt again and send it for review." : "Enter the player's details and payment receipt. The submission goes to Player Approvals; the player is not added to Approved Players until it is approved."}</p>
         <OnboardingForm initial={initial} replaces={correcting ? from : undefined} />
       </div>
     </div>

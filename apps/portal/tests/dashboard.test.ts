@@ -41,6 +41,9 @@ test("closers see only the Closers group and Settings, in the navigation, the pa
   const closer = buildNav({ role: "closer", hubs: [] });
   assert.deepEqual(closer.flatMap(group => group.items).map(item => item.label), ["Dashboard", "Onboard Player", "My Players", "Settings"]);
   assert.deepEqual(closer.map(group => group.title), ["Closers", undefined], "the three Closers items sit under a Closers heading");
+  assert.ok(closer.every(group => !group.collapsible), "a closer's Closers group stays open and flat");
+  const adminGroups = buildNav({ role: "admin", hubs: [] });
+  assert.deepEqual(adminGroups.filter(group => group.collapsible).map(group => group.title), ["Closers"], "for admins only the Closers group collapses");
   assert.deepEqual(searchPages(closer, "").map(row => row.id), ["/closers", "/closers/onboarding", "/closers/players", "/settings"]);
   assert.equal(findDestination(closer, "users"), undefined); assert.equal(findDestination(closer, "workspaces"), undefined);
   assert.equal(findDestination(closer, "onboard")?.href, "/closers/onboarding");

@@ -34,6 +34,20 @@ test("the sidebar lists the Closers items and Approved Players directly under Pl
   await expect(page.getByRole("heading", { name: "Approved Players" })).toBeVisible();
 });
 
+// The Closers group of the admin sidebar is a collapsible with indented items (plan 0050 follow-up); it is open to start with.
+test("the Closers group of the sidebar collapses and opens again", async ({ page }) => {
+  await page.goto("/");
+  const toggle = page.getByRole("navigation").getByRole("button", { name: "Closers", exact: true });
+  const mine = page.getByRole("navigation").getByRole("link", { name: "My Players", exact: true });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(mine).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(mine).toBeHidden();
+  await toggle.click();
+  await expect(mine).toBeVisible();
+});
+
 test("the old Players address redirects to Approved Players", async ({ page }) => {
   await page.goto("/players");
   await expect(page).toHaveURL(/\/approved-players$/);

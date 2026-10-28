@@ -3,7 +3,7 @@ import { CLOSER_DASHBOARD_ROLES, ROLES } from "./hubs";
 import type { HubKey, Role } from "./hubs";
 
 type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
-type GroupSpec = { title?: string; adminOnly?: boolean; items: NavSpec[] };
+type GroupSpec = { title?: string; adminOnly?: boolean; /** Collapsible for admins only (the closer's menu is only this group, so it stays open and flat). */ collapsible?: boolean; items: NavSpec[] };
 
 const soon = { disabled: true, hint: "Soon" } as const;
 
@@ -16,7 +16,7 @@ const GROUPS: GroupSpec[] = [
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
   ] },
-  { title: "Closers", items: [
+  { title: "Closers", collapsible: true, items: [
     { label: "Dashboard", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
     { label: "Onboard Player", icon: "user-plus", href: "/closers/onboarding", roles: CLOSER_DASHBOARD_ROLES },
     { label: "My Players", icon: "players", href: "/closers/players", roles: CLOSER_DASHBOARD_ROLES },
@@ -47,8 +47,9 @@ export function buildNav(user: { role: string; hubs: readonly string[] }, counts
   const admin = user.role === "admin";
   return GROUPS
     .filter(group => admin || !group.adminOnly)
-    .map(({ title, items }) => ({
+    .map(({ title, collapsible, items }) => ({
       title,
+      collapsible: admin && collapsible ? true : undefined,
       items: items.filter(item => visible(item, user)).map(item => {
         const count = item.count ? counts[item.count] : undefined;
         return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint };

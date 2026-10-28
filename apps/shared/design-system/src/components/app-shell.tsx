@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useId, useState } from "react";
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from "react";
 import { ActionMenu } from "./action-menu";
 import type { ActionMenuItem } from "./action-menu";
@@ -14,7 +14,11 @@ type ShellContext = { collapsed: boolean; pathname: string; Link: ShellLink; tog
 const Shell = createContext<ShellContext>({ collapsed: false, pathname: "/", Link: "a", toggle: () => {}, openMenu: () => {} });
 
 export type SidebarItemData = { label: string; icon: IconName; href?: string; badge?: number | string; disabled?: boolean; hint?: string };
-export type SidebarGroupData = { title?: string; action?: { label: string; href: string }; items: readonly SidebarItemData[] };
+export type SidebarGroupData = {
+  title?: string; action?: { label: string; href: string }; items: readonly SidebarItemData[];
+  /** The title becomes a button that shows or hides the items, which are indented under it. Needs a `title`; ignored while the sidebar is collapsed to icons. */
+  collapsible?: boolean;
+};
 
 /**
  * Application frame: a collapsible sidebar card plus the page area. Below 900 px the sidebar is a drawer opened from the navbar's `SidebarToggle`.
@@ -104,6 +108,34 @@ function SidebarItem({ item, current }: { item: SidebarItemData; current?: strin
   return <Link href={item.href} className={cx("app-nav-item", active && "is-active")} aria-current={active ? "page" : undefined} aria-label={collapsed ? item.label : undefined} title={title}>{body}</Link>;
 }
 
+/** One group of the sidebar. A `collapsible` group has a toggle title (open by default, and opened again whenever the current page is inside it) and indented items. */
+export function SidebarGroup({ group, current }: { group: SidebarGroupData; current?: string }) {
+  const { collapsed, Link } = useContext(Shell);
+  const id = useId(), foldable = !!group.collapsible && !!group.title;
+  const [open, setOpen] = useState(true);
+  const holdsCurrent = current !== undefined && group.items.some(item => item.href === current);
+  useEffect(() => { if (holdsCurrent) setOpen(true); }, [holdsCurrent]);
+  const items = group.items.map(item => <SidebarItem key={item.label} item={item} current={current} />);
+  if (!foldable) {
+    return (
+      <div className="app-nav-group">
+        {group.title && (
+          <div className="app-nav-title app-sidebar__label"><span>{group.title}</span>{group.action && <Link href={group.action.href} aria-label={group.action.label}><Icon name="plus" size={16} /></Link>}</div>
+        )}
+        {items}
+      </div>
+    );
+  }
+  return (
+    <div className="app-nav-group app-nav-group--collapsible">
+      <button type="button" className="app-nav-title app-nav-toggle app-sidebar__label" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
+        <span>{group.title}</span><Icon name="chevron" size={16} />
+      </button>
+      <div id={id} className="app-nav-sub" hidden={!open && !collapsed}>{items}</div>
+    </div>
+  );
+}
+
 /** Navigation groups. */
 export function SidebarNav({ groups }: { groups: readonly SidebarGroupData[] }) {
   const { Link, pathname } = useContext(Shell);
@@ -111,14 +143,7 @@ export function SidebarNav({ groups }: { groups: readonly SidebarGroupData[] }) 
   const current = activeHref(pathname, groups.flatMap(group => group.items).filter(item => item.href && !item.disabled).map(item => item.href as string));
   return (
     <nav className="app-nav" aria-label="Sections">
-      {groups.map((group, index) => (
-        <div className="app-nav-group" key={group.title ?? index}>
-          {group.title && (
-            <div className="app-nav-title app-sidebar__label"><span>{group.title}</span>{group.action && <Link href={group.action.href} aria-label={group.action.label}><Icon name="plus" size={16} /></Link>}</div>
-          )}
-          {group.items.map(item => <SidebarItem key={item.label} item={item} current={current} />)}
-        </div>
-      ))}
+      {groups.map((group, index) => <SidebarGroup key={group.title ?? index} group={group} current={current} />)}
     </nav>
   );
 }
