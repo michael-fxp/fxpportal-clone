@@ -31,7 +31,7 @@ permissions:
 jobs:
   # Which of the two Workers has to be deployed. A manual run skips the comparison and deploys both.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     outputs:
       portal: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.portal == 'true' }}
@@ -61,7 +61,7 @@ jobs:
   deploy-search-engine:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     # One deploy at a time; a newer push waits instead of cancelling a deploy halfway.
     concurrency:
@@ -105,7 +105,7 @@ jobs:
     needs: [changes, deploy-search-engine]
     # Runs when the portal changed and the engine job succeeded or was skipped (a failed or cancelled engine deploy stops it).
     if: ${{ !cancelled() && !failure() && needs.changes.outputs.portal == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     # One deploy at a time; a newer push waits instead of cancelling a deploy halfway.
     concurrency:
