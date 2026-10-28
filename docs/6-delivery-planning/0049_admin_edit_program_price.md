@@ -2,7 +2,7 @@
 
 Lets an admin correct the **total program price** the closer entered, from the Payments card on the Player Approvals review page and on Closer > Player Detail. The change is a ledger correction (reverse the old price, post the new one, with a reason), so who changed it, when and why stays in the payment history.
 
-Status: built, 28 Oct 2026 (not committed, not deployed); decisions made (see **Decisions**). See **As built** for what differs from the plan.
+Status: built and deployed, 28 Oct 2026 (commit 1008cd2, GitHub run 40639760718: deploy-portal succeeded in 74 s, engine job skipped, health ready, portal version 0.2.0); decisions made (see **Decisions**). No migration. See **As built** for what differs from the plan.
 
 ```mermaid
 flowchart LR
