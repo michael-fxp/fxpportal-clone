@@ -9,8 +9,9 @@ const soon = { disabled: true, hint: "Soon" } as const;
 
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
- * Approved Players (the page at /approved-players), Player Approvals and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * The Closers group (its Dashboard, Onboard Player and My Players, plus Player Approvals for admins only, plan 0051) is for admins and closers; Settings is for everyone. Closers see only what lists the closer role, so Player Approvals (no role list, admin-only) never reaches them.
+ * Approved Players (the page at /approved-players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
+ * The Closers group (its Dashboard, Onboard Player, My Players and Player Approvals, plans 0051 and 0053) is for admins and closers; Settings is for everyone. Closers see only what lists the closer role. Player Approvals lists it
+ * (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
 const GROUPS: GroupSpec[] = [
   { items: [
@@ -20,7 +21,7 @@ const GROUPS: GroupSpec[] = [
     { label: "Dashboard", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
     { label: "Onboard Player", icon: "user-plus", href: "/closers/onboarding", roles: CLOSER_DASHBOARD_ROLES },
     { label: "My Players", icon: "players", href: "/closers/players", roles: CLOSER_DASHBOARD_ROLES },
-    { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", adminOnly: true, count: "pendingApprovals" },
+    { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", roles: CLOSER_DASHBOARD_ROLES, count: "pendingApprovals" },
   ] },
   { items: [
     { label: "Approved Players", icon: "players", href: "/approved-players", adminOnly: true },
@@ -51,7 +52,7 @@ export function buildNav(user: { role: string; hubs: readonly string[] }, counts
       title,
       collapsible: admin && collapsible ? true : undefined,
       items: items.filter(item => visible(item, user)).map(item => {
-        const count = item.count ? counts[item.count] : undefined;
+        const count = admin && item.count ? counts[item.count] : undefined;
         return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint };
       }),
     }))

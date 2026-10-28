@@ -4,11 +4,11 @@ import * as React from "react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ApproveDialog } from "../src/components/player-approval-detail";
+import { ApproveDialog, DecisionControls, READ_ONLY_NOTE } from "../src/components/player-approval-detail";
 import { approvalColumns, rowMenuItems } from "../src/components/player-approvals-page";
 import { OnboardingForm } from "../src/components/onboarding-form";
-import { PAYMENT_CHECK_LABEL } from "../src/lib/player-approvals";
-import type { ApprovalRow } from "../src/lib/player-approvals";
+import { PAYMENT_CHECK_LABEL, canDecide, canView, canViewApprovals, canViewReceipt } from "../src/lib/player-approvals";
+import type { ApprovalRow, ApprovalViewer } from "../src/lib/player-approvals";
 import type { PaymentsDetail } from "../src/lib/payments";
 
 /*
@@ -89,6 +89,53 @@ test("the Action menu offers View details and View proof of payment in that orde
   const without = rowMenuItems({ ...row, receipt: null }, details, proof);
   assert.deepEqual(without.map(item => item.label), ["View details", "View proof of payment"], "every menu has the same shape");
   assert.deepEqual(without.map(item => Boolean(item.disabled)), [false, true], "View details stays enabled, the proof is off without a receipt");
+});
+
+test("a closer's row adds Edit and resubmit only when the server says the submission was sent back and not replaced; the proof item follows the receipt", () => {
+  const opened: string[] = [], on = (label: string) => (item: ApprovalRow) => opened.push(`${label} ${item.id}`);
+  const sentBack: ApprovalRow = { ...row, status: "changes_requested", canResubmit: true };
+  const items = rowMenuItems(sentBack, on("details"), on("proof"), on("resubmit"));
+  assert.deepEqual(items.map(item => item.label), ["View details", "View proof of payment", "Edit and resubmit"]);
+  assert.deepEqual(items.map(item => Boolean(item.disabled)), [false, false, false]);
+  items[2].onSelect();
+  assert.deepEqual(opened, ["resubmit s1"]);
+  for (const other of [{ ...sentBack, canResubmit: false }, { ...row, status: "approved" as const, canResubmit: false }, row]) {
+    assert.deepEqual(rowMenuItems(other, on("details"), on("proof"), on("resubmit")).map(item => item.label), ["View details", "View proof of payment"], "no Edit and resubmit: replaced, another status, or an admin's row");
+  }
+  assert.deepEqual(rowMenuItems(sentBack, on("details"), on("proof")).map(item => item.label), ["View details", "View proof of payment"], "without a handler the item is not offered");
+  assert.deepEqual(rowMenuItems({ ...sentBack, receipt: null }, on("details"), on("proof"), on("resubmit")).map(item => Boolean(item.disabled)), [false, true, false], "a closer's row without a receipt keeps the item, disabled");
+  // The trigger is still one Action menu for a closer, and the link target is built by the page from the row id.
+  const columns = approvalColumns(on("details"), on("proof"), on("resubmit"));
+  assert.match(html(columns.find(column => column.key === "actions")!.render(sentBack) as ReactNode), /aria-label="Actions for Ada Lovelace"/);
+});
+
+test("the review page: a closer sees the read-only note and no decision button; the approver sees the buttons while pending; an admin who is not the approver sees the explanation", () => {
+  const controls = (patch: Partial<Parameters<typeof DecisionControls>[0]> = {}) => html(createElement(DecisionControls, { pending: true, canDecide: false, readOnly: false, onDecide: () => undefined, ...patch }));
+  assert.equal(READ_ONLY_NOTE, "Read only. The approver decides; the reason appears here.");
+  for (const pending of [true, false]) {
+    const closer = controls({ readOnly: true, pending });
+    assert.match(closer, /Read only\. The approver decides; the reason appears here\./);
+    assert.doesNotMatch(closer, /<button|Approve|Request changes|Reject|Player Approver/, `a closer gets no decision control (pending: ${pending})`);
+  }
+  assert.doesNotMatch(controls({ readOnly: true, canDecide: true }), /<button/, "even a mistaken canDecide cannot show a button to a read-only view");
+  const approver = controls({ canDecide: true });
+  assert.match(approver, />Approve<\/button>[\s\S]*>Request changes<\/button>[\s\S]*>Reject<\/button>/);
+  assert.doesNotMatch(approver, /Read only/);
+  assert.match(controls(), /Only a Player Approver can record a decision/);
+  assert.equal(controls({ pending: false }), "", "nothing to decide once decided");
+});
+
+const viewer = (patch: Partial<ApprovalViewer>): ApprovalViewer => ({ id: "u1", email: "u@example.com", name: "U", role: "admin", status: "active", mustChangePassword: false, hubs: [], isPlayerApprover: false, ...patch });
+
+test("who may open the queue: active admins and closers past the default password; only admins keep the other permissions", () => {
+  assert.deepEqual([canViewApprovals(viewer({})), canViewApprovals(viewer({ role: "closer" }))], [true, true]);
+  for (const patch of [{ role: "staff" }, { role: "staff", hubs: ["closers"] }, { status: "disabled" }, { mustChangePassword: true }, { role: "closer", mustChangePassword: true }, { role: "closer", status: "disabled" }, { role: "other" }]) {
+    assert.equal(canViewApprovals(viewer(patch)), false, JSON.stringify(patch));
+  }
+  const closer = viewer({ role: "closer", isPlayerApprover: true });
+  assert.deepEqual([canView(closer), canDecide(closer), canViewReceipt(closer)], [false, false, true], "a closer is not an admin: no decision, no pending badge; the receipt is theirs through the owner filter");
+  assert.deepEqual([canView(viewer({})), canDecide(viewer({})), canDecide(viewer({ isPlayerApprover: true })), canViewReceipt(viewer({}))], [true, false, true, true], "admins are unchanged");
+  assert.equal(canViewReceipt(viewer({ role: "staff" })), false);
 });
 
 test("the registration form says Submit for Admin Approval, not Submit", () => {

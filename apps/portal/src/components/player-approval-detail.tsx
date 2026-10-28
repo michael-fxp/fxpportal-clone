@@ -23,7 +23,9 @@ type Detail = {
   repeats: { id: string; reference: string; status: ApprovalStatus; submittedAt: string }[];
   /** `paymentCheck` is true when the approver ticked that they verified the actual payment (plan 0039); null for older decisions and for rejections and change requests. */
   decisions: { id: string; decision: ApprovalStatus; fromStatus: string; reason: string | null; actorName: string; decidedAt: string; paymentCheck: true | null }[];
-  canDecide: boolean; canViewReceipt: boolean; approvers: PlayerApprover[];
+  canDecide: boolean; canViewReceipt: boolean;
+  /** A closer's view of their own submission (plan 0053): read only. No approver list is sent with it. */
+  readOnly: boolean; approvers?: PlayerApprover[];
   /** A guardian's parent email that the location has no field for (plan 0027): it is not sent on approval. */
   parentEmailMissing: boolean;
 };
@@ -37,6 +39,9 @@ const REASON: Record<Exclude<Decision, "approve">, { title: string; label: strin
   request_changes: { title: "Request changes", label: "What should the applicant correct?", placeholder: "Say what is missing or unclear, so the applicant knows what to send again.", confirm: "Request changes", tone: "brand" },
   reject: { title: "Reject application", label: "Reason for rejecting", placeholder: "Why this application is being rejected.", confirm: "Reject", tone: "danger" },
 };
+
+/** What a closer sees where the decision buttons are (plan 0053). */
+export const READ_ONLY_NOTE = "Read only. The approver decides; the reason appears here.";
 
 /** One submission: review sections, the receipt, the Payments section with Verify, the decision buttons (approver only) and the decision history. */
 export function PlayerApprovalDetail({ id }: { id: string }) {
@@ -98,7 +103,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   return (
     <div className="admin-grid">
       <div className="page-title"><Link className="back-link" href="/player-approvals"><Icon name="left" size={16} /> Back to Player Approvals</Link><p className="muted">Player Approvals · {detail.reference} · Submitted {submittedText(detail.submittedAt)}{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</p><h1>{detail.applicantName}</h1></div>
-      {!loading && !error && <PlayerApproverStatus approvers={detail.approvers} />}
+      {!loading && !error && !detail.readOnly && detail.approvers && <PlayerApproverStatus approvers={detail.approvers} />}
       {error && <Alert tone="error">{error}</Alert>}
       {stale && <Alert tone="error">{stale}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
@@ -111,14 +116,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
           <Alert tone="info">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map(item => `${item.reference} (${approvalStatusLabel(item.status)})`).join(", ")}. Each one is kept separately.</Alert>
         )}
         {pending && detail.parentEmailMissing && <Alert tone="info">The GHL contact has no Parent Email field, so the parent's email is not sent to GHL on approval. It stays in the portal only.</Alert>}
-        {pending && !detail.canDecide && <Alert tone="info">Only a Player Approver can record a decision. You can review the details and verify payments below.</Alert>}
-        {pending && detail.canDecide && (
-          <div className="approval-actions">
-            <Button type="button" onClick={() => setDialog("approve")}>Approve</Button>
-            <Button type="button" variant="outline" onClick={() => setDialog("request_changes")}>Request changes</Button>
-            <Button type="button" variant="danger" onClick={() => setDialog("reject")}>Reject</Button>
-          </div>
-        )}
+        <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog} />
       </Card>
       <Card>
         <h2 className="section-title">Application</h2>
@@ -146,6 +144,23 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         placeholder={REASON[dialog].placeholder} maxLength={REASON_MAX} confirmLabel={REASON[dialog].confirm} busy={busy} error={actionError}
         description={`${DECISION_LABEL[dialog]} for ${detail.applicantName}. The reason is kept in the decision history.`}
         onSubmit={reason => void decide(dialog, reason)} onClose={closeDialog} />}
+    </div>
+  );
+}
+
+/**
+ * What the status card offers about deciding: a closer gets the read-only note (plan 0053) and never a button; an admin who is not the Player Approver gets the explanation;
+ * the approver gets Approve, Request changes and Reject while the submission is pending.
+ */
+export function DecisionControls({ pending, canDecide, readOnly, onDecide }: { pending: boolean; canDecide: boolean; readOnly: boolean; onDecide: (decision: Decision) => void }) {
+  if (readOnly) return <Alert tone="info">{READ_ONLY_NOTE}</Alert>;
+  if (!pending) return null;
+  if (!canDecide) return <Alert tone="info">Only a Player Approver can record a decision. You can review the details and verify payments below.</Alert>;
+  return (
+    <div className="approval-actions">
+      <Button type="button" onClick={() => onDecide("approve")}>Approve</Button>
+      <Button type="button" variant="outline" onClick={() => onDecide("request_changes")}>Request changes</Button>
+      <Button type="button" variant="danger" onClick={() => onDecide("reject")}>Reject</Button>
     </div>
   );
 }

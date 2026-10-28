@@ -14,6 +14,8 @@ import { POST as resetPassword } from "../src/app/api/users/[id]/reset-password/
 import { DELETE as revokeSessions } from "../src/app/api/users/[id]/sessions/route";
 import { GET as approvalQueue } from "../src/app/api/player-approvals/route";
 import { GET as approvalDetail } from "../src/app/api/player-approvals/[id]/route";
+import { GET as approvalReceipt } from "../src/app/api/player-approvals/[id]/receipt/route";
+import { POST as approvalDecision } from "../src/app/api/player-approvals/[id]/decision/route";
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
 import { GET as signInHistory } from "../src/app/api/sign-in-sessions/route";
 import { openPortalDb } from "./portal-db";
@@ -66,23 +68,59 @@ function adminRoutes(cookie: string): Record<string, () => Promise<Response>> {
     "set the approver flag": () => setApprover(request("/api/users/staff-a/player-approver", { method: "PUT", cookie, body: { enabled: true } }), params("staff-a")),
     "reset a password": () => resetPassword(request("/api/users/staff-a/reset-password", { method: "POST", cookie }), params("staff-a")),
     "revoke sessions": () => revokeSessions(request("/api/users/staff-a/sessions", { method: "DELETE", cookie }), params("staff-a")),
-    "approval queue": () => approvalQueue(request("/api/player-approvals", { cookie })),
-    "approval detail": () => approvalDetail(request("/api/player-approvals/s1", { cookie }), params("s1")),
   };
 }
 
-test("a closer gets 403 from every Players, Users and Player Approvals route, as staff do; signed-out callers are refused too", async () => {
+/** The Player Approvals routes. A closer may read their own (plan 0053) but never decide; staff and signed-out callers are refused everywhere. */
+function approvalRoutes(cookie: string): Record<string, () => Promise<Response>> {
+  return {
+    "approval queue": () => approvalQueue(request("/api/player-approvals", { cookie })),
+    "approval detail": () => approvalDetail(request("/api/player-approvals/s1", { cookie }), params("s1")),
+    "approval receipt": () => approvalReceipt(request("/api/player-approvals/s1/receipt", { cookie }), params("s1")),
+    "approval decision": () => approvalDecision(request("/api/player-approvals/s1/decision", { method: "POST", cookie, body: { decision: "reject", reason: "no", version: 1 } }), params("s1")),
+  };
+}
+
+test("a closer gets 403 from every Players and Users route, as staff do, and from the Player Approvals decision; signed-out callers are refused too", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
       await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('staff-a','Sam','staff-a@example.test','staff','active',1,0)").run();
       const closer = await signedIn(database, "closer-a", "closer"), staff = await signedIn(database, "staff-b", "staff");
       for (const [name, call] of Object.entries(adminRoutes(closer))) assert.equal((await call()).status, 403, `closer: ${name}`);
-      for (const [name, call] of Object.entries(adminRoutes(staff))) assert.equal((await call()).status, 403, `staff: ${name}`);
-      for (const [name, call] of Object.entries(adminRoutes(""))) assert.ok([401, 403].includes((await call()).status), `signed out: ${name}`);
+      for (const [name, call] of Object.entries({ ...adminRoutes(staff), ...approvalRoutes(staff) })) assert.equal((await call()).status, 403, `staff: ${name}`);
+      for (const [name, call] of Object.entries({ ...adminRoutes(""), ...approvalRoutes("") })) assert.ok([401, 403].includes((await call()).status), `signed out: ${name}`);
+      assert.equal((await approvalRoutes(closer)["approval decision"]()).status, 403, "a closer cannot decide");
       assert.equal((await database.prepare("SELECT count(*) n FROM account WHERE email='new@example.test'").first<{ n: number }>())?.n, 0, "a refused invite creates nothing");
       assert.equal((await database.prepare("SELECT role FROM account WHERE id='staff-a'").first<{ role: string }>())?.role, "staff", "a refused role change changes nothing");
       assert.equal((await database.prepare("SELECT is_player_approver n FROM account WHERE id='staff-a'").first<{ n: number }>())?.n, 0, "a refused approver change changes nothing");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("a closer reads their own Player Approvals through the real routes (plan 0053): the queue and their own submission open, another closer's is a 404, and a closer on the default password is refused", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const closer = await signedIn(database, "closer-a", "closer"), other = await signedIn(database, "closer-b", "closer");
+      const answers = (email: string) => JSON.stringify(validAnswers({ playerEmail: email }));
+      for (const [id, by, email] of [["mine", "closer-a", "mine@example.com"], ["theirs", "closer-b", "theirs@example.com"]]) {
+        await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email) VALUES (?,?,?,?,?,?,'[]','pending_review',1,?,?)")
+          .bind(id, "2026-10-20T09:00:00.000Z", "2026-10-20T09:00:00.000Z", "2026-10-20T09:00:00.000Z", email, answers(email), by, `${by}@example.test`).run();
+      }
+      const queue = await approvalQueue(request("/api/player-approvals", { cookie: closer }));
+      assert.equal(queue.status, 200);
+      const body = await queue.json() as { rows: { id: string }[]; counts: Record<string, number>; approvers?: unknown };
+      assert.deepEqual([body.rows.map(row => row.id), body.counts.pending_review, "approvers" in body], [["mine"], 1, false]);
+      assert.equal((await approvalDetail(request("/api/player-approvals/mine", { cookie: closer }), params("mine"))).status, 200);
+      assert.equal((await approvalDetail(request("/api/player-approvals/theirs", { cookie: closer }), params("theirs"))).status, 404);
+      assert.equal((await approvalReceipt(request("/api/player-approvals/theirs/receipt", { cookie: closer }), params("theirs"))).status, 404);
+      assert.equal((await approvalDetail(request("/api/player-approvals/theirs", { cookie: other }), params("theirs"))).status, 200, "and it is open to its own closer");
+      const decision = await approvalDecision(request("/api/player-approvals/mine/decision", { method: "POST", cookie: closer, body: { decision: "approve", version: 1, paymentCheck: true } }), params("mine"));
+      assert.equal(decision.status, 403);
+      assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='mine'").first<{ status: string }>())?.status, "pending_review");
+      await database.prepare("UPDATE account SET must_change_password=1 WHERE id='closer-a'").run();
+      assert.equal((await approvalQueue(request("/api/player-approvals", { cookie: closer }))).status, 403, "a closer on the default password is refused");
     });
   } finally { await proxy.dispose(); }
 });

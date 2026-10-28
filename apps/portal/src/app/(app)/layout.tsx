@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!current?.user || current.user.status === "disabled") redirect("/login");
   if (current.user.mustChangePassword) redirect("/change-password");
   const { user } = current, collapsed = (await cookies()).get("fxp_sidebar")?.value === "1";
-  // The approvals badge is only counted for people who can open the queue.
+  // The approvals badge is the admins' work queue: it is not counted for closers, who can open the queue read only (plan 0053).
   const pendingApprovals = canView(user) ? await pendingApprovalCount(await db()) : undefined;
   return <PortalShell user={{ name: user.name, role: roleLabels[user.role as Role] ?? user.role }} groups={buildNav(user, { pendingApprovals })} defaultCollapsed={collapsed}>{children}</PortalShell>;
 }

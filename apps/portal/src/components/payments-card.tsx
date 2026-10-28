@@ -30,7 +30,7 @@ async function send(path: string, payload: unknown, fallback: string): Promise<s
  * Everything shown comes from the API, which decides what the viewer may do; the buttons only reflect that. Amounts typed here are unverified until an admin verifies them.
  * The `review` variant is the Payments section of a Player Approvals review page (plan 0039): the same figures and the Verify action, but nothing that changes what the
  * closer reported (no Add payment, Reverse or schedule changes). `onLoaded` hands the page every freshly loaded detail, so the approve dialog shows the same figures.
- * An admin also gets Edit price (both variants) while the application is pending or has changes requested (plan 0049). `initial` is a detail to show before the first
+ * A closer opening their own submission in Player Approvals (plan 0053) sees the figures and the history only: Verify and Edit price are admin-only in the API too. An admin also gets Edit price (both variants) while the application is pending or has changes requested (plan 0049). `initial` is a detail to show before the first
  * load finishes (the markup tests render with it; the page does not pass it).
  */
 export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: string; variant?: "full" | "review"; onLoaded?: (detail: PaymentsDetail) => void; initial?: PaymentsDetail }) {
@@ -80,7 +80,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         {can.editPrice && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "price" }); }}><Icon name="edit" size={16} /> Edit price</Button>}
       </CardHeader>
       {(review || can.add === "covered" || notice || error || summary.priceMinor === 0) && <CardNotices>
-        {review && <p className="muted">Reported payments are the closer's report. Verify each one against the actual payment, not only the receipt.</p>}
+        {review && <p className="muted">{can.admin ? "Reported payments are the closer's report. Verify each one against the actual payment, not only the receipt." : "Reported payments stay provisional until an admin verifies them against the actual payment."}</p>}
         {!review && can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert tone="error">{error}</Alert>}

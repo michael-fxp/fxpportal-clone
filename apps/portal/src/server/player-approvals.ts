@@ -2,7 +2,7 @@ import { z } from "zod";
 import { RECEIPT_TYPES, submissionReference, withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { minorToDecimal, summarize } from "@/lib/payments";
-import { APPROVAL_STATUSES, DECISION_STATUS, approvalStatusLabel, applicantName, canDecide, canView, canViewReceipt, decisionSchema, inlineDisposition, reviewGroups } from "@/lib/player-approvals";
+import { APPROVAL_STATUSES, DECISION_STATUS, approvalStatusLabel, applicantName, canDecide, canViewApprovals, canViewReceipt, decisionSchema, inlineDisposition, reviewGroups } from "@/lib/player-approvals";
 import type { ApprovalFile, ApprovalRow, ApprovalStatus, ApprovalViewer, PlayerApprover } from "@/lib/player-approvals";
 import { APPROVAL_TAG, buildContact, parentEmailField } from "./onboarding-ghl";
 import type { ContactMatch } from "./onboarding-ghl";
@@ -13,8 +13,9 @@ import { requireSameOrigin } from "./security";
 
 /**
  * Player Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
- * same origin (POST) or not cross-site (GET), a session (401), an admin (403), and for decisions and receipts the
- * approver rules (403). Bodies are validated with zod. An approval must carry the approver's tick that the actual payment was verified (plan 0039), checked before GHL is touched and stored with the decision. Errors are generic; logs carry an event name and a status, never answers, emails or file names.
+ * same origin (POST) or not cross-site (GET), a session (401), an admin or a closer (403, plan 0053), and for decisions and receipts the
+ * approver rules (403). A closer is read only and only ever reaches the submissions they onboarded: the owner filter is in every query (the list, the tab counts, the detail, the
+ * receipt), another closer's id answers 404, and no approver name or list is sent to them. Decisions are for the Player Approver alone. Bodies are validated with zod. An approval must carry the approver's tick that the actual payment was verified (plan 0039), checked before GHL is touched and stored with the decision. Errors are generic; logs carry an event name and a status, never answers, emails or file names.
  * Approval is the only path that writes to GHL: the contact is looked up by player email, then parent email, and updated (or created when neither
  * matches), tagged, and given the mapped fields (plan 0027), and only then is the decision recorded in D1, in one batch that is conditional on the version
  * the approver saw. A failed D1 write after GHL undoes a contact the approval created.
@@ -55,11 +56,14 @@ async function gate(request: Request, deps: ApprovalDeps, need: "view" | "decide
   } catch { return denied(403, "Forbidden."); }
   const user = await deps.session(request);
   if (!user || user.status !== "active") return denied(401, "Sign in required.");
-  if (!canView(user)) return denied(403, "Not allowed.");
+  if (!canViewApprovals(user)) return denied(403, "Not allowed.");
   if (need === "decide" && !canDecide(user)) return denied(403, "Only the Player Approver can record a decision.");
-  if (need === "receipt" && !canViewReceipt(user)) return denied(403, "Receipts are open to admins.");
-  return { user };
+  if (need === "receipt" && !canViewReceipt(user)) return denied(403, "Receipts are open to admins and to the closer who onboarded the player.");
+  return { user, owner: ownerOf(user) };
 }
+
+/** The account a query is limited to: undefined for an admin (everything), the account itself for anyone else (a closer), so a new role would start out scoped. */
+const ownerOf = (user: ApprovalViewer) => user.role === "admin" ? undefined : user.id;
 
 /** Current assigned admins, without exposing email addresses or credential values. */
 async function currentApprovers(database: D1Database): Promise<PlayerApprover[]> {
@@ -101,13 +105,15 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
   try {
     const denial = await gate(request, deps, "view");
     if (denial instanceof Response) return denial;
-    const { user } = denial;
+    const { user, owner } = denial;
     const parsed = listQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
     if (!parsed.success) return denied(400, "Invalid request.");
     const { view, q, page, pageSize } = parsed.data;
     const term = q ? likePattern(q) : undefined;
-    const where = `s.status = ?${term ? ` AND ${SEARCH}` : ""}`;
-    const binds: (string | number)[] = [view, ...(term ? [term, term, term, term] : [])];
+    // A closer's scope is part of every query below: the rows, the total, the tab counts and the repeat count (which must not reveal another closer's submissions of the same email).
+    const scope = owner ? " AND s.submitted_by_user_id = ?" : "";
+    const where = `s.status = ?${scope}${term ? ` AND ${SEARCH}` : ""}`;
+    const binds: (string | number)[] = [view, ...(owner ? [owner] : []), ...(term ? [term, term, term, term] : [])];
     const db = deps.database;
     const receiptAllowed = canViewReceipt(user);
     const [{ results }, count, counts, approvers] = await Promise.all([
@@ -115,13 +121,15 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
           json_extract(s.answers_json, '$.program') AS program, json_extract(s.answers_json, '$.currency') AS currency, json_extract(s.answers_json, '$.totalPrice') AS total_price,
           json_extract(s.answers_json, '$.amountPaid') AS amount_paid, json_extract(s.answers_json, '$.paymentPlan') AS payment_plan, s.files_json,
           ${LEDGER_CURRENCY} AS ledger_currency, ${LEDGER_PRICE} AS ledger_price, ${LEDGER_REPORTED} AS ledger_reported,
-          (SELECT COUNT(*) FROM onboarding_submissions o WHERE o.player_email = s.player_email AND o.id <> s.id) AS repeats
-        FROM onboarding_submissions s WHERE ${where} ORDER BY s.submitted_at DESC, s.id DESC LIMIT ? OFFSET ?`).bind(...binds, pageSize, (page - 1) * pageSize)
+          (SELECT COUNT(*) FROM onboarding_submissions o WHERE o.player_email = s.player_email AND o.id <> s.id${owner ? " AND o.submitted_by_user_id = ?" : ""}) AS repeats,
+          EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced
+        FROM onboarding_submissions s WHERE ${where} ORDER BY s.submitted_at DESC, s.id DESC LIMIT ? OFFSET ?`).bind(...(owner ? [owner] : []), ...binds, pageSize, (page - 1) * pageSize)
         .all<{ id: string; player_email: string; status: ApprovalStatus; submitted_at: string; first_name: string; last_name: string; program: string; currency: string | null; total_price: string | null; amount_paid: string | null;
-          payment_plan: string | null; files_json: string; ledger_currency: string | null; ledger_price: number; ledger_reported: number; repeats: number }>(),
+          payment_plan: string | null; files_json: string; ledger_currency: string | null; ledger_price: number; ledger_reported: number; repeats: number; replaced: number }>(),
       db.prepare(`SELECT COUNT(*) AS n FROM onboarding_submissions s WHERE ${where}`).bind(...binds).first<{ n: number }>(),
-      db.prepare("SELECT status, COUNT(*) AS n FROM onboarding_submissions GROUP BY status").all<{ status: ApprovalStatus; n: number }>(),
-      currentApprovers(db),
+      db.prepare(`SELECT s.status, COUNT(*) AS n FROM onboarding_submissions s WHERE 1 = 1${scope} GROUP BY s.status`).bind(...(owner ? [owner] : [])).all<{ status: ApprovalStatus; n: number }>(),
+      // The approver names are for the people who work the queue; a closer is sent none.
+      owner ? Promise.resolve(undefined) : currentApprovers(db),
     ]);
     const rows: ApprovalRow[] = results.map(row => {
       const ledger = row.ledger_currency !== null && row.ledger_price > 0, file = receiptAllowed ? storedFile(row.files_json) : undefined;
@@ -131,11 +139,13 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
         currency: ledger ? row.ledger_currency! : row.currency ?? "", totalPrice: ledger ? minorToDecimal(row.ledger_price) : row.total_price ?? "",
         amountReported: ledger ? (row.ledger_reported > 0 ? minorToDecimal(row.ledger_reported) : "") : row.amount_paid ?? "", paymentPlan: row.payment_plan ?? "",
         receipt: file ? { type: file.type, size: file.size } : null,
+        // Same rule as My Players: sent back for changes and not already replaced by a corrected form. Rows are the closer's own, so ownership holds.
+        ...(owner ? { canResubmit: row.status === "changes_requested" && row.replaced === 0 } : {}),
       };
     });
     const byStatus = Object.fromEntries(APPROVAL_STATUSES.map(status => [status, 0])) as Record<ApprovalStatus, number>;
     for (const row of counts.results) byStatus[row.status] = row.n;
-    return json({ rows, total: count?.n ?? 0, page, pageSize, counts: byStatus, approvers, approverConfigured: approvers.length > 0 }, 200);
+    return json({ rows, total: count?.n ?? 0, page, pageSize, counts: byStatus, ...(approvers ? { approvers, approverConfigured: approvers.length > 0 } : {}) }, 200);
   } catch {
     log("player_approvals_list_failed");
     return generic();
@@ -157,16 +167,16 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
   try {
     const denial = await gate(request, deps, "view");
     if (denial instanceof Response) return denial;
-    const { user } = denial;
+    const { user, owner } = denial;
     if (!ID.test(id)) return denied(404, "Submission not found.");
     const db = deps.database;
     const row = await db.prepare(`SELECT s.id, s.status, s.version, s.answers_json, s.files_json, s.submitted_at, s.updated_at, s.decided_at, s.decision_reason, s.ghl_contact_id, s.submitted_by_email,
-        a.name AS reviewer_name, sb.name AS submitter_name FROM onboarding_submissions s LEFT JOIN account a ON a.id = s.reviewed_by_user_id LEFT JOIN account sb ON sb.id = s.submitted_by_user_id WHERE s.id = ?`).bind(id)
+        a.name AS reviewer_name, sb.name AS submitter_name FROM onboarding_submissions s LEFT JOIN account a ON a.id = s.reviewed_by_user_id LEFT JOIN account sb ON sb.id = s.submitted_by_user_id WHERE s.id = ?${owner ? " AND s.submitted_by_user_id = ?" : ""}`).bind(id, ...(owner ? [owner] : []))
       .first<SubmissionRow & { submitted_at: string; updated_at: string; decided_at: string | null; decision_reason: string | null; ghl_contact_id: string | null; reviewer_name: string | null; submitted_by_email: string | null; submitter_name: string | null }>();
     if (!row) return denied(404, "Submission not found.");
     const [repeats, decisions] = await Promise.all([
-      db.prepare("SELECT id, status, submitted_at FROM onboarding_submissions WHERE player_email = (SELECT player_email FROM onboarding_submissions WHERE id = ?) AND id <> ? ORDER BY submitted_at DESC")
-        .bind(id, id).all<{ id: string; status: ApprovalStatus; submitted_at: string }>(),
+      db.prepare(`SELECT id, status, submitted_at FROM onboarding_submissions WHERE player_email = (SELECT player_email FROM onboarding_submissions WHERE id = ?) AND id <> ?${owner ? " AND submitted_by_user_id = ?" : ""} ORDER BY submitted_at DESC`)
+        .bind(id, id, ...(owner ? [owner] : [])).all<{ id: string; status: ApprovalStatus; submitted_at: string }>(),
       db.prepare(`SELECT d.id, d.decision, d.from_status, d.reason, d.decided_at, d.payment_check, a.name AS actor_name FROM onboarding_decisions d
         LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id = ? ORDER BY d.decided_at ASC, d.id ASC`).bind(id)
         .all<{ id: string; decision: Exclude<ApprovalStatus, "pending_review">; from_status: string; reason: string | null; decided_at: string; payment_check: number | null; actor_name: string | null }>(),
@@ -174,12 +184,13 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
     const answers = answersOf(row);
     const file = storedFile(row.files_json);
     const receiptAllowed = canViewReceipt(user);
-    const approvers = await currentApprovers(db);
-    const parentEmailMissing = await parentEmailFieldMissing(deps, row.status, answers);
+    // A closer is sent no approver names and the GHL field check is not theirs to see (it only matters to the approval).
+    const approvers = owner ? undefined : await currentApprovers(db);
+    const parentEmailMissing = owner ? false : await parentEmailFieldMissing(deps, row.status, answers);
     const ledger = summarize(await loadLedger(db, id));
     return json({
       id: row.id, reference: submissionReference(row.id), status: row.status, statusLabel: approvalStatusLabel(row.status), version: row.version,
-      submittedAt: row.submitted_at, updatedAt: row.updated_at, decidedAt: row.decided_at, decisionReason: row.decision_reason, reviewer: row.reviewer_name,
+      submittedAt: row.submitted_at, updatedAt: row.updated_at, decidedAt: row.decided_at, decisionReason: row.decision_reason, reviewer: owner ? null : row.reviewer_name,
       linked: row.ghl_contact_id !== null,
       // Who entered it: an admin since plan 0022; null for older submissions that came from the public form.
       submittedBy: row.submitted_by_email ? { name: row.submitter_name ?? row.submitted_by_email, email: row.submitted_by_email } : null,
@@ -187,10 +198,10 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
       receipt: file && receiptAllowed ? { name: file.name, size: file.size, type: file.type } : null,
       hasReceipt: Boolean(file),
       repeats: repeats.results.map(item => ({ id: item.id, reference: submissionReference(item.id), status: item.status, submittedAt: item.submitted_at })),
-      decisions: decisions.results.map(item => ({ id: item.id, decision: item.decision, fromStatus: item.from_status, reason: item.reason, actorName: item.actor_name ?? "Removed account", decidedAt: item.decided_at,
+      decisions: decisions.results.map(item => ({ id: item.id, decision: item.decision, fromStatus: item.from_status, reason: item.reason, actorName: owner ? "Approver" : item.actor_name ?? "Removed account", decidedAt: item.decided_at,
         // The approver's tick that the actual payment was verified (plan 0039); null for older decisions and for a rejection or change request.
         paymentCheck: item.payment_check === 1 ? true : null })),
-      canDecide: canDecide(user), canViewReceipt: receiptAllowed, approvers, approverConfigured: approvers.length > 0,
+      canDecide: canDecide(user), canViewReceipt: receiptAllowed, ...(approvers ? { approvers, approverConfigured: approvers.length > 0 } : {}), readOnly: owner !== undefined,
     }, 200);
   } catch {
     log("player_approval_read_failed");
@@ -198,13 +209,14 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
   }
 }
 
-/** Private receipt, streamed from R2 to an approver or admin. Inline, under the file's own name, never cached or stored by a shared cache. */
+/** Private receipt, streamed from R2 to an admin, or to the closer who onboarded the player (another closer's answers 404). Inline, under the file's own name, never cached or stored by a shared cache. */
 export async function getReceipt(request: Request, deps: ApprovalDeps, id: string) {
   try {
     const denial = await gate(request, deps, "receipt");
     if (denial instanceof Response) return denial;
+    const { owner } = denial;
     if (!ID.test(id)) return denied(404, "Receipt not found.");
-    const row = await deps.database.prepare("SELECT files_json FROM onboarding_submissions WHERE id = ?").bind(id).first<{ files_json: string }>();
+    const row = await deps.database.prepare(`SELECT files_json FROM onboarding_submissions WHERE id = ?${owner ? " AND submitted_by_user_id = ?" : ""}`).bind(id, ...(owner ? [owner] : [])).first<{ files_json: string }>();
     const file = row ? storedFile(row.files_json) : undefined;
     if (!file) return denied(404, "Receipt not found.");
     if (!deps.files) { log("receipt_storage_unconfigured"); return denied(503, "The receipt is unavailable right now."); }

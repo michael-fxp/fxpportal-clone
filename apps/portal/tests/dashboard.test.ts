@@ -42,17 +42,18 @@ test("navigation depends on role and hubs", () => {
   assert.ok(staff.includes("Dashboard") && staff.includes("Workspaces") && staff.includes("Messages"));
   assert.ok(!buildNav({ role: "staff", hubs: [] }).some(group => group.title === "Administration"));
 });
-test("closers see only the Closers group and Settings, in the navigation, the page search and the breadcrumbs (plans 0026, 0031, 0033, 0050)", () => {
+test("closers see only the Closers group and Settings, in the navigation, the page search and the breadcrumbs (plans 0026, 0031, 0033, 0050, 0053)", () => {
   const closer = buildNav({ role: "closer", hubs: [] });
-  assert.deepEqual(closer.flatMap(group => group.items).map(item => item.label), ["Dashboard", "Onboard Player", "My Players", "Settings"]);
-  assert.deepEqual(closer.map(group => group.title), ["Closers", undefined], "the three Closers items sit under a Closers heading");
-  assert.ok(!closer.flatMap(group => group.items).some(item => item.href === "/player-approvals"), "a closer never gets Player Approvals (plan 0051)");
+  assert.deepEqual(closer.flatMap(group => group.items).map(item => item.label), ["Dashboard", "Onboard Player", "My Players", "Player Approvals", "Settings"]);
+  assert.deepEqual(closer.map(group => group.title), ["Closers", undefined], "the four Closers items sit under a Closers heading");
+  assert.deepEqual(closer[0].items.map(item => item.href), ["/closers", "/closers/onboarding", "/closers/players", "/player-approvals"], "Player Approvals is the fourth item, after My Players (plan 0053)");
   assert.ok(closer.every(group => !group.collapsible), "a closer's Closers group stays open and flat");
   const adminGroups = buildNav({ role: "admin", hubs: [] });
   assert.deepEqual(adminGroups.filter(group => group.collapsible).map(group => group.title), ["Closers"], "for admins only the Closers group collapses");
-  assert.deepEqual(searchPages(closer, "").map(row => row.id), ["/closers", "/closers/onboarding", "/closers/players", "/settings"]);
+  assert.deepEqual(searchPages(closer, "").map(row => row.id), ["/closers", "/closers/onboarding", "/closers/players", "/player-approvals", "/settings"]);
   assert.equal(findDestination(closer, "users"), undefined); assert.equal(findDestination(closer, "workspaces"), undefined);
   assert.equal(findDestination(closer, "onboard")?.href, "/closers/onboarding");
+  assert.equal(findDestination(closer, "approvals")?.href, "/player-approvals", "the page search finds it for a closer (plan 0053)");
   assert.equal(findDestination(buildNav({ role: "staff", hubs: ["recruitment"] }), "onboarding"), undefined, "staff are not onboarding users");
   assert.ok(!buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items).some(item => item.href === "/onboarding"), "admins have no Onboarding item either");
   assert.deepEqual(breadcrumbsFor("/closers/onboarding"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "Onboarding" }], "the way back from the form without a tab strip");
@@ -95,14 +96,16 @@ test("navbar page search lists matches, keeps placeholders disabled and respects
   assert.deepEqual(searchPages(buildNav({ role: "staff", hubs: [] }), "users"), [], "staff never see Users");
 });
 
-test("Player Approvals: shown to admins only, with the pending count as its badge when it is above zero", () => {
+test("Player Approvals: shown to admins and closers but not staff; only admins get the pending count as its badge, when it is above zero", () => {
   const item = (groups: ReturnType<typeof buildNav>) => groups.flatMap(group => group.items).find(entry => entry.href === "/player-approvals");
   assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 3 }))?.badge, 3);
   assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 0 }))?.badge, undefined, "zero is not shown");
   assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: null }))?.badge, undefined, "an unreadable count is left out");
   assert.equal(item(buildNav({ role: "staff", hubs: ["closers"] }, { pendingApprovals: 3 })), undefined, "staff never see it");
   assert.equal(item(buildNav({ role: "admin", hubs: [] }))?.href, "/player-approvals", "admins always see it");
-  assert.equal(item(buildNav({ role: "closer", hubs: [] }, { pendingApprovals: 3 })), undefined, "closers never see it");
+  assert.equal(item(buildNav({ role: "closer", hubs: [] }, { pendingApprovals: 3 }))?.href, "/player-approvals", "closers see it (plan 0053) ...");
+  assert.equal(item(buildNav({ role: "closer", hubs: [] }, { pendingApprovals: 3 }))?.badge, undefined, "... without the admins' pending badge, even if a count is passed");
+  assert.equal(item(buildNav({ role: "closer", hubs: [] }))?.badge, undefined);
   assert.equal(item(buildNav({ role: "staff", hubs: [] }, { pendingApprovals: 3 })), undefined);
   assert.deepEqual(breadcrumbsFor("/player-approvals").map(crumb => crumb.label), ["Dashboard", "Player Approvals"]);
   assert.deepEqual(breadcrumbsFor("/player-approvals/abc123").map(crumb => crumb.label), ["Dashboard", "Player Approvals", "Review"]);

@@ -12,7 +12,7 @@ import { openPortalDb } from "./portal-db";
 import { formatMoney } from "../src/lib/closers";
 import { approvalStatusLabel } from "../src/lib/player-approvals";
 import { handleOnboarding } from "../src/server/onboarding";
-import { addPayment, editPrice, listPayments, verifyPayment } from "../src/server/payments";
+import { addPayment, approvePaymentSchedule, editPrice, listPayments, verifyPayment } from "../src/server/payments";
 import type { PaymentsDeps } from "../src/server/payments";
 import { LEDGER_CHECK_SQL } from "../src/server/payments-ledger";
 import type { PaymentsDetail } from "../src/lib/payments";
@@ -24,6 +24,8 @@ const NOW = Date.parse("2026-10-22T10:00:00Z");
 const ADMIN: ApprovalViewer = { id: "admin-1", email: "admin@example.com", name: "Ada Admin", role: "admin", status: "active", mustChangePassword: false, hubs: HUB_KEYS, isPlayerApprover: false };
 const APPROVER: ApprovalViewer = { id: "approver-1", email: "Jaden@Example.com", name: "Jaden Approver", role: "admin", status: "active", mustChangePassword: false, hubs: HUB_KEYS, isPlayerApprover: true };
 const STAFF: ApprovalViewer = { id: "staff-1", email: "staff@example.com", name: "Sam Staff", role: "staff", status: "active", mustChangePassword: false, hubs: ["recruitment"], isPlayerApprover: false };
+const CLOSER: ApprovalViewer = { id: "closer-9", email: "closer9@example.com", name: "Cy Closer", role: "closer", status: "active", mustChangePassword: false, hubs: [], isPlayerApprover: false };
+const CLOSER_B: ApprovalViewer = { ...CLOSER, id: "closer-8", email: "closer8@example.com", name: "Bo Closer" };
 const NO_HUB: ApprovalViewer = { ...STAFF, id: "closer-1", email: "closer@example.com", hubs: ["closers"] };
 const PROGRAM_STATUS = [{ id: "f_status", name: "Program Status" }, { id: "f_prog", name: "Program" }, { id: "f_pay", name: "Payment Method" }, { id: "f_guard", name: "Guardian Email" }];
 const LOOKUP = "/contacts/search/duplicate";
@@ -84,7 +86,7 @@ const PAYMENT_KEYS = ["currency", "totalPrice", "paymentPlan", "amountPaid", "pa
 
 /** Inserts a submission the way the submit route does, plus an optional receipt in the private bucket. */
 async function seed(database: D1Database, files: R2Bucket | undefined, row: {
-  id: string; status?: string; version?: number; email?: string; first?: string; last?: string; program?: string; submitted?: string; guardian?: boolean; ghl?: string; receipt?: boolean; decidedBy?: string;
+  id: string; status?: string; version?: number; email?: string; first?: string; last?: string; program?: string; submitted?: string; guardian?: boolean; ghl?: string; receipt?: boolean; decidedBy?: string; /** The closer who onboarded it (plan 0053) and the submission it replaces. */ by?: string; from?: string;
   payment?: Partial<OnboardingAnswers>; legacy?: boolean;
 }) {
   const answers: Partial<OnboardingAnswers> = validAnswers({ firstName: row.first ?? "Test", lastName: row.last ?? "Player", playerEmail: row.email ?? `${row.id}@example.com`, program: row.program ?? "Single Window", ...(row.guardian ? { respondentRole: "guardian", guardianEmail: "parent@example.com" } : {}), ...row.payment });
@@ -100,6 +102,7 @@ async function seed(database: D1Database, files: R2Bucket | undefined, row: {
   }
   await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,ghl_contact_id,answers_json,files_json,status,version,reviewed_by_user_id,decided_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .bind(row.id, at, at, at, answers.playerEmail!, answers.guardianEmail || null, row.ghl ?? null, JSON.stringify(answers), files_json, row.status ?? "pending_review", row.version ?? 1, row.decidedBy ?? null, row.status && row.status !== "pending_review" ? at : null).run();
+  if (row.by || row.from) await database.prepare("UPDATE onboarding_submissions SET submitted_by_user_id = ?, submitted_by_email = ?, resubmitted_from = ? WHERE id = ?").bind(row.by ?? null, row.by ? `${row.by}@example.com` : null, row.from ?? null, row.id).run();
 }
 /** Inserts the account a viewer stands for, so the database side of the approver banner sees the flag. */
 async function seedAccount(database: D1Database, viewer: ApprovalViewer) {
@@ -162,23 +165,22 @@ test("authorisation: 401 without a session, 403 without the hub, 403 for a hub u
   } finally { await proxy.dispose(); }
 });
 
-test("a closer (plan 0026) is refused the queue, the detail, every decision and the receipt, even with the approver flag; nothing reaches GHL", async () => {
+test("a closer (plans 0026, 0053) can never decide, even with the approver flag; nothing reaches GHL and nothing is recorded", async () => {
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
-    await seed(database, bucket, { id: "s3" });
-    const CLOSER: ApprovalViewer = { id: "closer-role-1", email: "closer-role@example.com", name: "Cy Closer", role: "closer", status: "active", mustChangePassword: false, hubs: [], isPlayerApprover: false };
+    await seed(database, bucket, { id: "s3", by: CLOSER.id });
     const ghl = mockGhl();
     for (const viewer of [CLOSER, { ...CLOSER, isPlayerApprover: true }]) {
       const closer = deps({ database, files: bucket, viewer, ghl });
-      assert.equal((await listApprovals(get("/api/player-approvals"), closer)).status, 403);
-      assert.equal((await getApproval(get("/api/player-approvals/s3"), closer, "s3")).status, 403);
       assert.equal((await decideApproval(decide("s3", { decision: "approve", version: 1 }), closer, "s3")).status, 403);
       assert.equal((await decideApproval(decide("s3", { decision: "reject", reason: "no", version: 1 }), closer, "s3")).status, 403);
-      assert.equal((await getReceipt(get("/api/player-approvals/s3/receipt"), closer, "s3")).status, 403);
+      assert.equal((await decideApproval(decide("s3", { decision: "request_changes", reason: "no", version: 1 }), closer, "s3")).status, 403);
+      assert.equal((await decideApproval(decide("nope", { decision: "reject", reason: "no", version: 1 }), closer, "nope")).status, 403, "refused before the id is looked up");
     }
     assert.equal(ghl.calls.length, 0, "nothing reaches GHL");
     assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0);
     assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_submissions WHERE status = 'pending_review'"), 1, "the submission stays pending");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_submissions WHERE reviewed_by_user_id IS NOT NULL"), 0);
   } finally { await proxy.dispose(); }
 });
 
@@ -801,16 +803,16 @@ test("the queue shows price, amount reported, payment agreement and a proof of p
   } finally { await proxy.dispose(); }
 });
 
-test("the proof of payment is for admins: every admin's row carries it, and closers and staff cannot even list the queue or open a receipt", async () => {
+test("the proof of payment is for admins and the closer who onboarded it: staff, an unfinished account and a closer on the default password cannot list the queue or open a receipt", async () => {
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
     await seed(database, bucket, { id: "pf", receipt: true });
     const rows = async (viewer: ApprovalViewer) => ((await (await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer }))).json()) as { rows: { receipt: unknown }[] }).rows;
     assert.deepEqual((await rows(ADMIN)).map(item => item.receipt), [{ type: "image/png", size: 2048 }], "a plain admin sees it");
     assert.deepEqual((await rows(APPROVER)).map(item => item.receipt), [{ type: "image/png", size: 2048 }], "and so does the approver");
-    for (const viewer of [STAFF, NO_HUB, { ...STAFF, role: "closer", hubs: [] }, { ...ADMIN, mustChangePassword: true }]) {
+    for (const viewer of [STAFF, NO_HUB, { ...CLOSER, mustChangePassword: true }, { ...ADMIN, mustChangePassword: true }]) {
       const response = await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer }));
-      assert.equal(response.status, 403, `${viewer.role} is refused the queue`);
+      assert.equal(response.status, 403, `${viewer.role} (${viewer.id}) is refused the queue`);
       assert.doesNotMatch(await response.text(), /receipt|image\/png/);
       assert.equal((await getReceipt(get("/api/player-approvals/pf/receipt"), deps({ database, files: bucket, viewer }), "pf")).status, 403, "and the receipt");
     }
@@ -839,6 +841,147 @@ test("after an admin edits the price, approval still sends no price to GHL, the 
     const after = await paymentsOf(database, ADMIN, id);
     assert.equal(after.summary.priceMinor, 150000); assert.equal(after.can.editPrice, false, "after approval the price is fixed");
     assert.equal((await editPrice(payRequest(`/api/closers/players/${id}/payments/price`, { amount: "1600", reason: "Too late" }), paymentsAs(database, ADMIN), id)).status, 409);
+    assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, []);
+  } finally { await proxy.dispose(); }
+});
+
+/* ---------- A closer's read-only view (plan 0053) ---------- */
+
+type ClosersList = { rows: { id: string; playerName: string; status: string; repeatCount: number; receipt: unknown; canResubmit?: boolean }[]; total: number; counts: Record<string, number>; approvers?: unknown; approverConfigured?: unknown };
+
+/** Two closers and an admin each with submissions: closer-9 has pending, approved, changes requested (one replaced by a corrected form) and rejected rows; closer-8 has rows of the same shape and one for the same player email. */
+async function seedScope(database: D1Database, bucket: R2Bucket) {
+  await seedAccount(database, APPROVER);
+  await seed(database, bucket, { id: "own-pending", by: CLOSER.id, first: "Olive", last: "Own", email: "shared@example.com", receipt: true, submitted: "2026-10-21T09:00:00.000Z" });
+  await seed(database, bucket, { id: "own-approved", by: CLOSER.id, first: "Abe", last: "Own", status: "approved", version: 2, decidedBy: APPROVER.id, ghl: "c-1", submitted: "2026-10-19T09:00:00.000Z" });
+  await seed(database, bucket, { id: "own-changes", by: CLOSER.id, first: "Cleo", last: "Own", status: "changes_requested", version: 2, decidedBy: APPROVER.id, submitted: "2026-10-18T09:00:00.000Z" });
+  await seed(database, bucket, { id: "own-replaced", by: CLOSER.id, first: "Rex", last: "Own", status: "changes_requested", version: 2, decidedBy: APPROVER.id, submitted: "2026-10-17T09:00:00.000Z" });
+  await seed(database, bucket, { id: "own-fixed", by: CLOSER.id, first: "Rex", last: "Own", email: "own-replaced@example.com", from: "own-replaced", submitted: "2026-10-22T09:00:00.000Z" });
+  await seed(database, bucket, { id: "own-rejected", by: CLOSER.id, first: "Rita", last: "Own", status: "rejected", version: 2, decidedBy: APPROVER.id, submitted: "2026-10-16T09:00:00.000Z" });
+  await seed(database, bucket, { id: "other-pending", by: CLOSER_B.id, first: "Otto", last: "Other", email: "shared@example.com", receipt: true, program: "Secret Program", submitted: "2026-10-23T09:00:00.000Z" });
+  await seed(database, bucket, { id: "other-changes", by: CLOSER_B.id, first: "Cora", last: "Other", status: "changes_requested", version: 2, decidedBy: APPROVER.id, submitted: "2026-10-15T09:00:00.000Z" });
+  await seed(database, bucket, { id: "public-form", first: "Pia", last: "Public", submitted: "2026-10-14T09:00:00.000Z" });
+  await database.prepare("INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at) VALUES ('d1','own-changes','changes_requested','pending_review','Add a clearer receipt.',?,'2026-10-19T10:00:00.000Z')").bind(APPROVER.id).run();
+}
+
+test("a closer's queue holds only their own submissions: rows, total, tab counts, search, paging and the repeat count; no approver is sent; admins see everything as before", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seedScope(database, bucket);
+    const as = (viewer: ApprovalViewer) => deps({ database, files: bucket, viewer });
+    const list = async (query: string, viewer: ApprovalViewer = CLOSER) => { const response = await listApprovals(get(`/api/player-approvals?${query}`), as(viewer)); assert.equal(response.status, 200); return await response.json() as ClosersList; };
+
+    const pending = await list("view=pending_review");
+    assert.deepEqual(pending.rows.map(row => row.id), ["own-fixed", "own-pending"], "newest first, theirs only");
+    assert.equal(pending.total, 2);
+    assert.deepEqual(pending.counts, { pending_review: 2, approved: 1, changes_requested: 2, rejected: 1 }, "the tab counts are theirs, not the whole queue's");
+    assert.ok(!("approvers" in pending) && !("approverConfigured" in pending), "no approver names or list are sent to a closer");
+    assert.doesNotMatch(JSON.stringify(pending), /Jaden|Approver|Other|Secret Program/, "nothing of the other closer or of the approver");
+    assert.equal(pending.rows.find(row => row.id === "own-pending")!.repeatCount, 0, "another closer's submission of the same email is not revealed as a repeat");
+    assert.deepEqual(pending.rows.find(row => row.id === "own-pending")!.receipt, { type: "image/png", size: 2048 }, "their own receipt is listed");
+    for (const [view, ids] of [["approved", ["own-approved"]], ["changes_requested", ["own-changes", "own-replaced"]], ["rejected", ["own-rejected"]]] as const) {
+      assert.deepEqual((await list(`view=${view}`)).rows.map(row => row.id), ids, view);
+    }
+    const sentBack = await list("view=changes_requested");
+    assert.deepEqual(sentBack.rows.map(row => [row.id, row.canResubmit]), [["own-changes", true], ["own-replaced", false]], "Edit and resubmit only on a sent-back row that has not been replaced");
+    assert.equal((await list("view=approved")).rows[0].canResubmit, false, "and never on another status");
+
+    assert.equal((await list("view=pending_review&q=otto")).total, 0, "search cannot find another closer's player by name");
+    assert.equal((await list("view=pending_review&q=secret")).total, 0, "or by program");
+    assert.equal((await list("view=pending_review&q=other-pending")).total, 0, "or by email");
+    assert.deepEqual((await list("view=pending_review&q=shared%40example")).rows.map(row => row.id), ["own-pending"], "a shared email finds only their row");
+    assert.deepEqual((await list("view=pending_review&q=olive")).rows.map(row => row.id), ["own-pending"], "search works inside the scope");
+    const paged = await list("view=pending_review&pageSize=1&page=2");
+    assert.deepEqual([paged.rows.map(row => row.id), paged.total], [["own-pending"], 2], "paging works inside the scope");
+
+    // The other closer sees theirs; a closer with no submissions sees none, with zero counts.
+    assert.deepEqual((await list("view=pending_review", CLOSER_B)).rows.map(row => row.id), ["other-pending"]);
+    assert.deepEqual((await list("view=pending_review", { ...CLOSER, id: "closer-new" })).counts, { pending_review: 0, approved: 0, changes_requested: 0, rejected: 0 });
+
+    // Admins, the approver included, are unchanged: every submission, the whole counts, the approver list, no per-row flag.
+    for (const viewer of [ADMIN, APPROVER]) {
+      const all = await list("view=pending_review", viewer);
+      assert.deepEqual(all.rows.map(row => row.id), ["other-pending", "own-fixed", "own-pending", "public-form"], "all of them, newest first");
+      assert.equal(all.total, 4);
+      assert.deepEqual(all.counts, { pending_review: 4, approved: 1, changes_requested: 3, rejected: 1 });
+      assert.deepEqual(all.approvers, [{ name: "Jaden Approver", ready: true }], "admins still get the approvers");
+      assert.equal(all.approverConfigured, true);
+      assert.ok(all.rows.every(row => !("canResubmit" in row)), "the flag is for closers only");
+      assert.equal(all.rows.find(row => row.id === "own-pending")!.repeatCount, 1, "the admin sees the repeat across closers");
+    }
+  } finally { await proxy.dispose(); }
+});
+
+test("a closer's review page and receipt: their own only, another closer's id answers 404 like a missing one, read only, no approver names", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seedScope(database, bucket);
+    const as = (viewer: ApprovalViewer, ghl = mockGhl()) => deps({ database, files: bucket, viewer, ghl });
+    type Review = { id: string; readOnly: boolean; canDecide: boolean; canViewReceipt: boolean; receipt: { name: string } | null; hasReceipt: boolean; approvers?: unknown; approverConfigured?: unknown; reviewer: string | null;
+      repeats: { id: string }[]; decisions: { actorName: string; reason: string | null }[]; submittedBy: { name: string } | null; groups: unknown[] };
+    const review = async (id: string, viewer: ApprovalViewer = CLOSER) => (await getApproval(get(`/api/player-approvals/${id}`), as(viewer), id)).json() as Promise<Review>;
+
+    const own = await review("own-pending");
+    assert.deepEqual([own.readOnly, own.canDecide, own.canViewReceipt, own.hasReceipt, own.receipt?.name], [true, false, true, true, "Slip (Ünïcode).png"]);
+    assert.ok(!("approvers" in own) && !("approverConfigured" in own), "no approver list");
+    assert.equal(own.submittedBy?.name, "closer-9@example.com", "the closer is shown as the submitter");
+    assert.ok(own.groups.length > 0, "the application is shown in full");
+    assert.deepEqual(own.repeats, [], "another closer's submission of the same email is not listed as a repeat");
+    assert.doesNotMatch(JSON.stringify(own), /submissions\/|0123456789abcdef/, "no storage key");
+
+    const sentBack = await review("own-changes");
+    assert.deepEqual(sentBack.decisions.map(item => [item.reason, item.actorName]), [["Add a clearer receipt.", "Approver"]], "the reason is shown, the approver's name is not");
+    assert.equal(sentBack.reviewer, null);
+    assert.doesNotMatch(JSON.stringify(sentBack), /Jaden/);
+    const adminView = await review("own-changes", ADMIN);
+    assert.deepEqual([adminView.readOnly, adminView.decisions[0].actorName, adminView.approvers], [false, "Jaden Approver", [{ name: "Jaden Approver", ready: true }]], "admins still see who decided");
+
+    // Another closer's submission, the public form's and a missing one all answer the same 404.
+    const missing = await getApproval(get("/api/player-approvals/nope"), as(CLOSER), "nope");
+    for (const id of ["other-pending", "other-changes", "public-form"]) {
+      const response = await getApproval(get(`/api/player-approvals/${id}`), as(CLOSER), id);
+      assert.equal(response.status, 404, `detail ${id}`);
+      assert.deepEqual(await response.json(), await missing.clone().json());
+      assert.equal((await getReceipt(get(`/api/player-approvals/${id}/receipt`), as(CLOSER), id)).status, 404, `receipt ${id}`);
+    }
+    assert.equal(missing.status, 404);
+
+    // Their own receipt streams, with the same private headers; an admin can still open anyone's.
+    const receipt = await getReceipt(get("/api/player-approvals/own-pending/receipt"), as(CLOSER), "own-pending");
+    assert.equal(receipt.status, 200);
+    assert.deepEqual([receipt.headers.get("content-type"), receipt.headers.get("cache-control")], ["image/png", "private, no-store"]);
+    assert.equal((await receipt.arrayBuffer()).byteLength, 2048);
+    assert.equal((await getReceipt(get("/api/player-approvals/other-pending/receipt"), as(ADMIN), "other-pending")).status, 200);
+    assert.equal((await getReceipt(get("/api/player-approvals/own-approved/receipt"), as(CLOSER), "own-approved")).status, 404, "their own submission without a receipt");
+    assert.equal((await getReceipt(get("/api/player-approvals/own-pending/receipt", { "sec-fetch-site": "cross-site" }), as(CLOSER), "own-pending")).status, 403, "cross-site read");
+    assert.equal((await getReceipt(get("/api/player-approvals/own-pending/receipt"), as({ ...CLOSER, mustChangePassword: true }), "own-pending")).status, 403, "default password");
+    assert.equal((await getReceipt(get("/api/player-approvals/own-pending/receipt"), as({ ...CLOSER, status: "disabled" }), "own-pending")).status, 401);
+  } finally { await proxy.dispose(); }
+});
+
+test("a closer cannot decide, verify or edit a price from the review page: the decision, verify, price and schedule-approval routes answer 403 and change nothing", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    const id = await register(database, bucket, "ro@example.com");
+    const other = await register(database, bucket, "ro-other@example.com");
+    await database.prepare("UPDATE onboarding_submissions SET submitted_by_user_id = 'closer-8' WHERE id = ?").bind(other).run();
+    const ghl = mockGhl();
+    const closer = paymentsAs(database, CLOSER), before = await paymentsOf(database, ADMIN, id);
+    const entry = before.entries.find(item => item.kind === "payment")!.entryId;
+    // The review page reads the figures (allowed for their own, 404 for another's) ...
+    assert.equal((await listPayments(get(`/api/closers/players/${id}/payments`), closer, id)).status, 200);
+    assert.equal((await listPayments(get(`/api/closers/players/${other}/payments`), closer, other)).status, 404);
+    const own = await paymentsOf(database, CLOSER, id);
+    assert.deepEqual([own.can.editPrice, own.can.approve, own.entries.some(row => row.canVerify)], [false, false, false], "the card is told to offer none of the admin actions");
+    // ... and every admin-only write is refused, before the id is looked up.
+    assert.equal((await verifyPayment(payRequest("/x"), closer, id, entry)).status, 403, "verify");
+    assert.equal((await editPrice(payRequest("/x", { amount: "1500", reason: "Upgraded" }), closer, id)).status, 403, "edit price");
+    assert.equal((await approvePaymentSchedule(payRequest("/x", { version: 1 }), closer, id)).status, 403, "approve schedule");
+    assert.equal((await decideApproval(decide(id, { decision: "approve", version: 1 }), deps({ database, files: bucket, viewer: CLOSER, ghl }), id)).status, 403, "decision");
+    assert.equal(ghl.calls.length, 0);
+    const after = await paymentsOf(database, ADMIN, id);
+    assert.deepEqual([after.summary, after.entries.length], [before.summary, before.entries.length], "the ledger is untouched");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM onboarding_decisions"), 0);
     assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, []);
   } finally { await proxy.dispose(); }
 });

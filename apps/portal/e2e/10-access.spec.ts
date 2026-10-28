@@ -37,18 +37,20 @@ test.describe("closer", () => {
   test.use({ storageState: statePath("closer") });
   test.beforeEach(async ({}, testInfo) => needs("closer", testInfo));
 
-  test("the closer lands on the Closer Dashboard and the menu has only the Closers items and Settings", async ({ page }) => {
+  test("the closer lands on the Closer Dashboard and the menu has only the Closers items (including Player Approvals, plan 0053) and Settings", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/closers$/);
     const links = await page.getByRole("navigation").getByRole("link").allInnerTexts();
-    expect(links).toEqual(["Dashboard", "Onboard Player", "My Players", "Settings"]);
+    expect(links).toEqual(["Dashboard", "Onboard Player", "My Players", "Player Approvals", "Settings"]);
   });
 
-  test("admin pages refuse the closer", async ({ page }) => {
-    for (const path of ["/users", "/approved-players", "/players", "/player-approvals"]) {
+  test("admin pages refuse the closer (Player Approvals is not one of them since plan 0053: it opens read only, see 75-closer-approval.spec.ts)", async ({ page }) => {
+    for (const path of ["/users", "/approved-players", "/players"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/forbidden/);
     }
+    await page.goto("/player-approvals");
+    await expect(page).toHaveURL(/\/player-approvals$/);
   });
 
   test("a closer's list holds only their own rows and another closer's player is not found", async ({ page, browser }) => {

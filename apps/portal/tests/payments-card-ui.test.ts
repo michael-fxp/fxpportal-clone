@@ -76,3 +76,13 @@ test("the Edit price dialog shows the current price, asks for a new price and a 
   assert.match(dialog({ error: "The price or the payments changed while you were working. Reload and try again." }), /role="alert"[\s\S]*changed while you were working/, "a refusal shows in the dialog");
   assert.match(dialog({ busy: true }), /<button[^>]*disabled=""[^>]*>Cancel<\/button>/);
 });
+
+test("a closer opening their own submission in Player Approvals sees the figures and history, with no Verify, Edit price, Add payment or Reverse, and a note that fits them (plan 0053)", () => {
+  const mine = card(detail({ admin: false, own: true }), "review");
+  assert.match(mine, /Reported payments stay provisional until an admin verifies them/);
+  assert.doesNotMatch(mine, /Verify each one|>Verify<|Edit price|Add payment|Propose schedule|Reverse|Remove/, "the Verify, Edit price and write buttons are absent");
+  assert.match(mine, /Payment history/);
+  assert.match(mine, /USD 500/, "the reported payment is listed");
+  assert.match(card(detail(), "review"), /Verify each one against the actual payment/, "the admin keeps the original note");
+  assert.match(card(detail(), "review"), />[^<]*Verify<\/button>/, "and the Verify button");
+});

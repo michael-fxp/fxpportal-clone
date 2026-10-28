@@ -65,7 +65,7 @@ test.describe("closer side (the registering account)", () => {
     await expect(refusal).toBeVisible({ timeout: 20_000 });
     await expect(refusal).toContainText("Pending Approval"); // names the status ...
     await expect(refusal).toContainText(/submitted by \S+/); // ... and the closer who sent it
-    // An admin also gets the link to the existing submission; a closer cannot open it, so is not offered it.
+    // An admin also gets the link to the existing submission; the link is for admins only (a closer's own queue is at the sidebar), so a closer is not offered it.
     await expect(page.getByRole("link", { name: "Open it in Player Approvals" })).toHaveCount(actorRole() === "admin" ? 1 : 0);
     await expect(page.getByText("Sent for review")).toHaveCount(0);
     await expect(page).toHaveURL(/\/closers\/onboarding$/);
@@ -85,10 +85,13 @@ test.describe("closer side (the registering account)", () => {
     await expect(page.getByRole("row").filter({ hasText: fullName })).toHaveCount(1, { timeout: 20_000 });
   });
 
-  test("the closer cannot open the approvals queue", async ({ page }, testInfo) => {
+  // Plan 0053: a closer opens the queue read only (their own rows, no decision); 75-closer-approval.spec.ts covers it in full.
+  test("the closer opens the approvals queue but not a decision", async ({ page }, testInfo) => {
     needs("closer", testInfo);
     await page.goto("/player-approvals");
-    await expect(page).toHaveURL(/\/forbidden/);
+    await expect(page).toHaveURL(/\/player-approvals$/);
+    await expect(page.getByRole("heading", { name: "Player Approvals", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(Approve|Reject|Request changes)$/ })).toHaveCount(0);
   });
 });
 

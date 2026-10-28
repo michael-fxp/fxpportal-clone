@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canUseCloserDashboard } from "./hubs";
 import { RECEIPT_TYPES, RESPONDENT_ROLES, formatBytes, paymentChannelLabel, paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
 import { formatMinor, parseMinor } from "./payments";
@@ -64,12 +65,17 @@ export function playerApproverStatus(approvers: readonly PlayerApprover[]): { to
   return { tone: "success", message: `Player ${ready.length === 1 ? "Approver" : "Approvers"}: ${names(ready)}. Can approve, reject or request changes.${waitingMessage ? ` ${waitingMessage}` : ""}` };
 }
 
-/** Only active admins can open the queue and the details (Approved Players is not a hub). */
+/** Only active admins decide, verify, see the pending badge and manage users (Approved Players is not a hub). The queue itself is wider: see `canViewApprovals`. */
 export const canView = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && user.role === "admin";
+/**
+ * Who may open the queue, the review page and the receipt (plan 0053): an active admin, or an active closer past the default password (the Closer Dashboard's rule).
+ * A closer is read only and limited to their own submissions: the server adds the owner filter to every query for anyone who is not an admin.
+ */
+export const canViewApprovals = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && canUseCloserDashboard(user.role);
 /** Only an active admin with the Player Approver flag records decisions. Approvers are always admins (the flag is cleared when an account stops being one). */
 export const canDecide = (user: ApprovalViewer) => canView(user) && user.role === "admin" && user.isPlayerApprover;
-/** Receipts are payment proofs: admins only. Every approver is an admin, so this covers them too. */
-export const canViewReceipt = (user: ApprovalViewer) => canView(user) && user.role === "admin";
+/** Receipts are payment proofs: admins, and a closer for the submissions they onboarded (the owner filter makes it their own). */
+export const canViewReceipt = (user: ApprovalViewer) => canViewApprovals(user);
 
 /** Why an account cannot hold the Player Approver flag, or undefined when it can. Only an active admin can. */
 export function approverIneligibility(account: { role: string; status: string }): string | undefined {
@@ -92,8 +98,10 @@ export type ApprovalRow = {
   amountReported: string;
   /** Full, Split or Custom as stored ("full", "split", "custom"), blank when not given. */
   paymentPlan: string;
-  /** The stored receipt's type and size when there is one and the viewer may open it (admins), else null. The file name and the storage key stay out of the list. */
+  /** The stored receipt's type and size when there is one and the viewer may open it (admins, and a closer for their own), else null. The file name and the storage key stay out of the list. */
   receipt: Pick<ApprovalFile, "type" | "size"> | null;
+  /** Sent to a closer only (plan 0053): the submission was sent back for changes, is theirs and has not been replaced, so the menu offers Edit and resubmit. */
+  canResubmit?: boolean;
 };
 
 export type ApprovalFile = { name: string; size: number; type: string };
