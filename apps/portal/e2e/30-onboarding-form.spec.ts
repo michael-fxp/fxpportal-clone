@@ -50,4 +50,17 @@ test.describe("registration form (nothing is submitted here)", () => {
     await expect(menu).toHaveCSS("background-color", "rgb(54, 61, 74)");
     await page.keyboard.press("Escape");
   });
+
+  test("Additional notes is one bordered textarea with the counter below it (no outer wrapper)", async ({ page }) => {
+    await openOnboarding(page);
+    const notes = form(page).locator('textarea[name="paymentNotes"]');
+    await notes.scrollIntoViewIfNeeded();
+    await expect(notes.locator("xpath=..")).not.toHaveClass(/(^|\s)field(\s|$)/); // not inside the .field box
+    await expect(notes).toHaveCSS("border-top-width", "1px");
+    await expect(notes.locator("xpath=following-sibling::*[1]")).toHaveText(/^0\/\d+$/);
+    const box = await notes.boundingBox(), counter = await notes.locator("xpath=following-sibling::*[1]").boundingBox();
+    expect(counter!.y, "the counter is below the box").toBeGreaterThanOrEqual(box!.y + box!.height);
+    await form(page).locator("label", { hasText: /^Additional notes/ }).click();
+    await expect(notes, "clicking the label focuses the textarea").toBeFocused();
+  });
 });

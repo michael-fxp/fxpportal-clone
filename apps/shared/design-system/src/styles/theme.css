@@ -125,6 +125,8 @@
 [data-theme=dark] .btn:hover:not(.btn-outline):not(.btn-text):not(.btn-icon):not(.btn-danger):not(:disabled):not([aria-disabled=true]){background:var(--pressed)}
 [data-theme=dark] .notice{color:var(--gold-text);border-color:var(--line)}
 [data-theme=dark] .field:has(:disabled){background:var(--surface-subtle)}
+/* Bare textarea: the dark wizard-field textarea rule above would otherwise set these (same values) at the same specificity. Its hover, focus, invalid and disabled rules in onboarding.css are one class stronger and still win. */
+[data-theme=dark] .textarea-bare>.textarea-bare__box{background:var(--surface);color:var(--ink);border-color:var(--line);color-scheme:dark}
 [data-theme=dark] .field::placeholder,[data-theme=dark] :is(.field,.wizard-field) :is(input,textarea)::placeholder{color:var(--muted)}
 [data-theme=dark] .context-card{background:var(--surface-subtle);border-color:var(--line);color:var(--ink)}
 [data-theme=dark] .context-card p,[data-theme=dark] .confirmation ul{color:var(--text-secondary)}

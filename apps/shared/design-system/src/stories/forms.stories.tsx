@@ -57,6 +57,19 @@ export const Textarea: Story = {
   render: () => <TextareaField aria-label="Bio" maxLength={200} defaultValue="Left-footed midfielder with five seasons in the academy." />,
 };
 
+export const TextareaSingleBox: Story = {
+  name: "Textarea, single box",
+  render: () => (
+    <div style={{ display: "grid", gap: 20, maxWidth: 480 }}>
+      <FormField label="Additional notes" wide><TextareaField bare rows={3} maxLength={1000} placeholder="Anything the team should know." /></FormField>
+      <FormField label="Filled to the limit" wide><TextareaField bare rows={3} maxLength={40} defaultValue="Receipt 4471 from the club office, paid." /></FormField>
+      <FormField label="Invalid" error="Keep the note under 1000 characters." wide><TextareaField bare rows={3} maxLength={1000} invalid defaultValue="Too long" /></FormField>
+      <FormField label="Disabled" wide><TextareaField bare rows={3} maxLength={1000} disabled defaultValue="Locked while saving" /></FormField>
+      <TextareaField bare aria-label="Without a counter" rows={3} placeholder="No maxLength, no counter" />
+    </div>
+  ),
+};
+
 function TypeDemo() {
   const [value, setValue] = useState("");
   return (

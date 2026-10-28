@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReviewSections, Select, StatusBadge, Textarea } from "@fxp/design-system";
+import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReviewSections, Select, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { PAYMENT_CHANNELS, paymentChannelLabel } from "@/lib/onboarding";
@@ -183,7 +183,7 @@ function AddPaymentDialog({ detail, busy, error, onClose, onSave }: { detail: Pa
         <FormField label="Amount" help={`In ${detail.currency}, up to ${limit}.`}><Input inputMode="decimal" autoComplete="off" value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></FormField>
         <FormField label="Date paid"><Input type="date" max={detail.today} value={paidOn} disabled={busy} onChange={event => setPaidOn(event.target.value)} /></FormField>
         <FormField label="Method"><Select value={method} disabled={busy} onChange={event => setMethod(event.target.value)}><option value="">Not given</option>{PAYMENT_CHANNELS.map(channel => <option key={channel.value} value={channel.value}>{channel.label}</option>)}</Select></FormField>
-        <FormField label="Receipt or reference note"><Textarea rows={3} maxLength={NOTE_MAX} value={note} disabled={busy} onChange={event => setNote(event.target.value)} /></FormField>
+        <FormField label="Receipt or reference note"><TextareaField bare rows={3} maxLength={NOTE_MAX} value={note} disabled={busy} onChange={event => setNote(event.target.value)} /></FormField>
         {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
         <ModalFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>

@@ -247,7 +247,7 @@ export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnsw
             {text("paymentDate", "Payment date", { type: "date", max: latestPaymentDate(), required: false, wide: true })}
           </div>
           <FormField label="Additional notes" error={err("paymentNotes")} wide>
-            <TextareaField name="paymentNotes" rows={3} value={answers.paymentNotes} maxLength={PAYMENT_NOTES_MAX} placeholder="Anything about the payment the team should know (goes to the GHL payment note)."
+            <TextareaField bare name="paymentNotes" rows={3} value={answers.paymentNotes} maxLength={PAYMENT_NOTES_MAX} placeholder="Anything about the payment the team should know (goes to the GHL payment note)."
               invalid={Boolean(err("paymentNotes"))} onChange={event => update({ paymentNotes: event.target.value })} />
           </FormField>
           <div>

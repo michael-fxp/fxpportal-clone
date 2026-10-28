@@ -28,15 +28,29 @@ export function Field({ label, variant = "stacked", state = "default", invalid, 
   );
 }
 
-type TextareaFieldProps = TextareaHTMLAttributes<HTMLTextAreaElement> & { state?: FieldState; invalid?: boolean; counter?: boolean };
+type TextareaFieldProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  state?: FieldState; invalid?: boolean; counter?: boolean;
+  /** One bordered textarea with the counter right-aligned below it, instead of the `.field` box around both. */
+  bare?: boolean;
+};
 
 /** Boxed textarea with a live character counter when `maxLength` is set. */
-export function TextareaField({ state = "default", invalid, counter = true, maxLength, className, onChange, defaultValue, ...props }: TextareaFieldProps) {
+export function TextareaField({ state = "default", invalid, counter = true, bare = false, maxLength, className, onChange, defaultValue, ...props }: TextareaFieldProps) {
   const [length, setLength] = useState(String(props.value ?? defaultValue ?? "").length);
+  const count = counter && maxLength !== undefined && <span className="counter">{length}/{maxLength}</span>;
+  const textarea = (boxClass?: string) => <textarea className={boxClass} rows={1} maxLength={maxLength} defaultValue={defaultValue} aria-invalid={invalid || undefined} {...props} onChange={event => { setLength(event.target.value.length); onChange?.(event); }} />;
+  if (bare) {
+    return (
+      <div className={cx("textarea-bare", className)}>
+        {textarea(cx("textarea-bare__box", state !== "default" && "is-" + state))}
+        {count}
+      </div>
+    );
+  }
   return (
     <label className={cx("field", "textarea-wrap", state !== "default" && "is-" + state, invalid && "is-error", className)}>
-      <textarea rows={1} maxLength={maxLength} defaultValue={defaultValue} aria-invalid={invalid || undefined} {...props} onChange={event => { setLength(event.target.value.length); onChange?.(event); }} />
-      {counter && maxLength !== undefined && <span className="counter">{length}/{maxLength}</span>}
+      {textarea()}
+      {count}
     </label>
   );
 }

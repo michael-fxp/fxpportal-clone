@@ -67,6 +67,9 @@ test.describe("as the registering account (closer, or the admin when the closer 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     for (const label of ["Amount", "Date paid", "Method"]) await expect(dialog.getByLabel(label).first(), label).toBeVisible();
+    const note = dialog.getByLabel("Receipt or reference note"); // plan 0047: one bordered textarea with a counter below it, not a box in a box
+    await expect(note.locator("xpath=..")).not.toHaveClass(/(^|\s)field(\s|$)/);
+    await expect(note.locator("xpath=following-sibling::*[1]")).toHaveText(/^0\/\d+$/);
     await dialog.getByLabel("Amount").fill("9999");
     await dialog.getByRole("button", { name: "Save payment" }).click();
     await expect(dialog.getByText(/exceed|more than|too much|at most|maximum/i).first()).toBeVisible(); // above price minus reported: refused, nothing written
