@@ -2,7 +2,7 @@
 
 Shows the portal version (from `apps/portal/package.json`) on the Settings page, adds it to the portal's `/api/health`, and gives the search engine Worker (`apps/portal-search-engine`) a health check endpoint that reports its own version (from `apps/portal-search-engine/package.json`).
 
-Status: built 28 Oct 2026 (not committed, not deployed); decisions made (see **Decisions**).
+Status: built and deployed, 28 Oct 2026 (commit 8aa8b89, GitHub run 40636675039: engine job 39 s, portal job 79 s, `/api/health` returns `{"ready":true,"version":"0.1.0"}`); decisions made (see **Decisions**).
 
 ```mermaid
 flowchart LR
