@@ -1,17 +1,19 @@
 import type { CSSProperties, FormHTMLAttributes, ReactNode } from "react";
 import { Card } from "./surfaces";
 import { Logo } from "./logo";
+import { ThemeToggle } from "./theme";
 import { cx } from "./utils";
 
 export type AuthFeature = { title: string; description: string };
 
 /**
  * Full-page framed sign-in screen: a photo panel with brand and pitch on the left, the sign-in form on a light panel on the right (footnote under the form).
- * `image` is a URL for the intro background; it stacks under the built-in dark overlay.
+ * `image` is a URL for the intro background; it stacks under the built-in dark overlay. The light/dark switch sits at the top right of the form panel
+ * (the photo panel is dark in both themes); it needs a ThemeProvider above it, unless `themeToggle` is false. With no saved choice the screen follows the system theme.
  */
-export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title, description, features = [], footnote, image, children }: {
+export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title, description, features = [], footnote, image, themeToggle = true, children }: {
   brand: string; brandLabel: string; brandHref?: string; eyebrow: string; title: ReactNode; description: string;
-  features?: readonly AuthFeature[]; footnote?: ReactNode; image?: string; children: ReactNode;
+  features?: readonly AuthFeature[]; footnote?: ReactNode; image?: string; /** Show the light/dark switch in the form panel. */ themeToggle?: boolean; children: ReactNode;
 }) {
   return (
     <main className="auth-screen">
@@ -36,6 +38,8 @@ export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title,
         <section className="auth-signin" aria-labelledby="auth-title">
           {children}
           {footnote && <p className="auth-footnote">{footnote}</p>}
+          {/* Last in the markup so the card stays the first child (it is centered); CSS puts the switch at the top. */}
+          {themeToggle && <div className="auth-signin__theme"><ThemeToggle /></div>}
         </section>
       </div>
     </main>

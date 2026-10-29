@@ -281,6 +281,16 @@ test("public layout: brand, main landmark, the theme switch at the top right, no
   assert.doesNotMatch(bare, /theme-toggle/);
 });
 
+test("sign-in layout shows the theme switch in the form panel by default and hides it on request", async () => {
+  const { AuthLayout } = await import("../src/components/auth");
+  const { ThemeProvider } = await import("../src/components/theme");
+  const props = { brand: "FUTXPERFORM", brandLabel: "Hub", eyebrow: "Access", title: "Title", description: "Text" };
+  const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "system" }, createElement(AuthLayout, props, createElement("p", null, "Card"))));
+  assert.match(html, /<section class="auth-signin"[^>]*><p>Card<\/p><div class="auth-signin__theme"><button type="button" class="theme-toggle" aria-label="Dark mode" aria-pressed="false"/, "the card stays the first child; the switch follows it in the markup");
+  const bare = renderToStaticMarkup(createElement(AuthLayout, { ...props, themeToggle: false }, null));
+  assert.doesNotMatch(bare, /theme-toggle/);
+});
+
 test("theme toggle needs a provider and carries a fixed name with a pressed state", async () => {
   const { ThemeToggle, ThemeProvider } = await import("../src/components/theme");
   assert.throws(() => renderToStaticMarkup(createElement(ThemeToggle)), /requires ThemeProvider/);

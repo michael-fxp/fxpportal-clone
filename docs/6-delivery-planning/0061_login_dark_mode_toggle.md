@@ -2,7 +2,7 @@
 
 Shows the light/dark switch on the sign-in screen (and the other signed-out portal screens). The screen follows the visitor's system color theme until they press the switch; then their choice is saved and used everywhere in the portal.
 
-Status: proposed.
+Status: built, not deployed (29 Oct 2026, PR #3); browser check in the PR's `/fxp-verify-behavior` report.
 
 ```mermaid
 flowchart LR
@@ -42,12 +42,19 @@ flowchart LR
 
 ## Todo
 
-- [ ] `AuthLayout`: `themeToggle` prop and header row; `auth.css` styles.
-- [ ] Design-system test and Storybook story.
-- [ ] `PLAN_STATUS.md` row and an "As built" section here.
-- [ ] `pnpm run check`.
-- [ ] Make a PR when it is done.
-- [ ] Run `/fxp-verify-behavior` on the PR when it is created (screenshots uploaded).
+- [x] `AuthLayout`: `themeToggle` prop and header row; `auth.css` styles.
+- [x] Design-system test (Storybook's existing sign-in story shows the switch; its toolbar provides the `ThemeProvider`).
+- [x] `PLAN_STATUS.md` row and an "As built" section here.
+- [x] `pnpm run check`.
+- [x] Make a PR when it is done (#3, reused).
+- [ ] Run `/fxp-verify-behavior` on the PR (screenshots uploaded).
+
+## As built
+
+- `AuthLayout` has `themeToggle` (default `true`) and renders `<ThemeToggle />` in `.auth-signin__theme`. It is the **last** child in the markup so the card stays `.auth-signin>:first-child` (the centering rule), and `order:-1` with `align-self:flex-end` puts it at the top right of the form panel. It also sits at the top in the stacked layout.
+- No portal change: `PortalAuthLayout` passes nothing, so login, set-password, accept-invite and change-password all show it. `ThemeProvider` is already in the root layout.
+- Keyboard order: the switch comes after the form and footnote.
+- Test: `tests/interactions.test.tsx` (present by default, card still first, absent with `themeToggle={false}`).
 
 ## Decisions
 
