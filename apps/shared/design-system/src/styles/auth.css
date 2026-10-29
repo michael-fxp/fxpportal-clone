@@ -17,6 +17,7 @@
 .auth-feature h2{font-family:inherit;color:#fff;font-size:12px;line-height:1.4;font-weight:800;text-transform:uppercase;margin:0 0 4px;letter-spacing:.01em}
 .auth-feature p{color:#b8c1c1;font-size:12.5px;line-height:1.6;margin:0}
 .auth-signin{border-radius:0 24px 24px 0;display:flex;flex-direction:column;justify-content:space-between;gap:32px;padding:clamp(28px,4vw,56px) clamp(24px,5vw,72px);background:#fff}
+.auth-signin__theme{order:-1;align-self:flex-end;margin-bottom:-12px}
 .auth-signin>:first-child{margin:auto 0;width:100%;max-width:400px;align-self:center}
 .auth-card.form-card{width:100%;max-width:400px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
 .auth-card>.brand-logo{display:block;margin-bottom:28px}
