@@ -1,6 +1,6 @@
 # Plan: dark mode toggle on the login screen
 
-Shows the light/dark switch on the sign-in screen (and the other signed-out portal screens). The screen follows the visitor's system color theme until they press the switch; then their choice is saved and used everywhere in the portal.
+Shows the light/dark switch on the sign-in screen (and the change-password screen that shares its layout). The screen follows the visitor's system color theme until they press the switch; then their choice is saved and used everywhere in the portal.
 
 Status: built, not deployed (29 Oct 2026, PR #3); browser check in the PR's `/fxp-verify-behavior` report.
 
@@ -19,20 +19,20 @@ flowchart LR
 
 - Dark mode is built (plan 0013): `ThemeProvider` in `apps/portal/src/app/layout.tsx` reads the `fxp_theme` cookie (`light`, `dark`, else `system`) and `THEME_INIT_SCRIPT` sets `data-theme` before first paint, so a System preference already follows the browser.
 - `theme.css` already styles the sign-in screen for dark (`[data-theme=dark] .auth-screen`, `.auth-frame`, `.auth-signin`, `.auth-card`).
-- `ThemeToggle` (one icon button, sun and moon in the markup so there is no flash) is shown by `PublicLayout` on player onboarding. `AuthLayout` (sign-in, set password, accept invite, change password) has no toggle, so the only places to change the theme are Settings (signed in) and onboarding.
+- `ThemeToggle` (one icon button, sun and moon in the markup so there is no flash) is shown by `PublicLayout` on player onboarding. `AuthLayout` (sign-in and change-password) has no toggle, so the only places to change the theme are Settings (signed in) and onboarding.
 - Pressing `ThemeToggle` saves an explicit Light or Dark; only the Settings dropdown can go back to System.
 
 ## Design
 
 1. **`AuthLayout`** (`apps/shared/design-system/src/components/auth.tsx`): new prop `themeToggle` (default `true`, like `PublicLayout`) renders `<ThemeToggle />` in the sign-in panel, top right, above the card. The photo panel stays as it is (it is dark in both themes).
 2. **Style** in `auth.css`: a small header row in `.auth-signin` that right-aligns the toggle; on screens up to 1000 px (panels stacked) it stays in the form panel, not over the photo.
-3. **Default:** nothing to change. No cookie means System. The toggle does not write the cookie until it is pressed.
-4. **Portal:** `PortalAuthLayout` needs no change; the four auth pages get the toggle through `AuthLayout`.
+3. **Default:** nothing to change. No saved choice means System (`ThemeProvider` stores `fxp_theme=system` on load); pressing the toggle saves Light or Dark.
+4. **Portal:** `PortalAuthLayout` needs no change; sign-in and change-password get the toggle through `AuthLayout`. Reset-password and accept-invite use their own plain page (no `AuthLayout`) and are left as they are.
 5. **Tests and docs:** design-system test (toggle present by default, absent with `themeToggle={false}`), a Storybook story state, `PLAN_STATUS.md` row. Phosphor sun and moon icons already exist in the `Icon` map.
 
 ## Acceptance criteria
 
-1. `/login` shows a "Dark mode" toggle at the top right of the sign-in panel; it is also on set-password, accept-invite and change-password.
+1. `/login` shows a "Dark mode" toggle at the top right of the sign-in panel; it is also on change-password, which shares the layout.
 2. With no saved choice, the screen is light when the browser or system is light and dark when it is dark, with no flash of the other theme on load.
 3. Pressing the toggle switches the theme at once and sets the `fxp_theme` cookie; reloading `/login` keeps it, and the portal (and Settings) shows the same choice after sign-in.
 4. The toggle is keyboard reachable, has the accessible name "Dark mode" and `aria-pressed` that matches the theme, and a visible focus ring.
@@ -52,7 +52,7 @@ flowchart LR
 ## As built
 
 - `AuthLayout` has `themeToggle` (default `true`) and renders `<ThemeToggle />` in `.auth-signin__theme`. It is the **last** child in the markup so the card stays `.auth-signin>:first-child` (the centering rule), and `order:-1` with `align-self:flex-end` puts it at the top right of the form panel. It also sits at the top in the stacked layout.
-- No portal change: `PortalAuthLayout` passes nothing, so login, set-password, accept-invite and change-password all show it. `ThemeProvider` is already in the root layout.
+- No portal change: `PortalAuthLayout` passes nothing, so login and change-password show it. Reset-password and accept-invite do not use `AuthLayout`, so they have no switch (the plan first assumed they did). `ThemeProvider` is already in the root layout.
 - Keyboard order: the switch comes after the form and footnote.
 - Test: `tests/interactions.test.tsx` (present by default, card still first, absent with `themeToggle={false}`).
 
@@ -61,7 +61,7 @@ flowchart LR
 | Question | Decision | Why |
 |---|---|---|
 | Where the toggle sits | **Top right of the sign-in panel** | Same side as onboarding; the photo panel is dark in both themes, so an icon button there would not follow the theme |
-| Which screens | **All four signed-out portal screens** (they share `AuthLayout`) | One component, one behavior |
+| Which screens | **Screens that use `AuthLayout`**: sign-in and change-password | One component, one behavior; reset-password and accept-invite are separate pages and stay out of scope |
 | Return to System from the toggle | **No**: use Settings | Same as onboarding; a three-way control on a login screen adds noise |
 
 ## To confirm
