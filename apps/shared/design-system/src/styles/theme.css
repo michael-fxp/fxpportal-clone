@@ -82,7 +82,6 @@
 [data-theme=dark] .btn-text{color:var(--text-secondary)}
 [data-theme=dark] .fxp-checkbox{background:var(--surface);border-color:var(--line)}
 [data-theme=dark] .phone-country{background:var(--surface-subtle);color:var(--ink)}
-[data-theme=dark] .choice-option{background:var(--surface);border-color:var(--line)}
 [data-theme=dark] .field{background:var(--surface);color:var(--ink)}
 [data-theme=dark] .field input,[data-theme=dark] .field textarea,[data-theme=dark] .field select{background:var(--surface);color:var(--ink);border-color:var(--line)}
 [data-theme=dark] .field-label{color:var(--text-secondary)}

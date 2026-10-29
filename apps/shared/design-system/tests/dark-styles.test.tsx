@@ -53,3 +53,8 @@ test("the audited fixed light colors each have a dark rule that uses tokens", ()
     assert.doesNotMatch(found[1], /#[0-9a-fA-F]{3,8}\b/, `${selector} uses tokens, not hex`);
   }
 });
+
+test("no dark rule paints the .choice-option label: it sits inside the rounded pill and a square background would cover the pill's corners and selected fill", () => {
+  const painted = rules(read("theme.css")).filter(([sel, body]) => sel.split(",").some(part => /\.choice-option\b/.test(part)) && /background/.test(body));
+  assert.deepEqual(painted, []);
+});

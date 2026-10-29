@@ -49,7 +49,9 @@ flowchart LR
 - [x] Tests (step 5), `PLAN_STATUS.md` row, "As built" section.
 - [x] `pnpm run check`.
 - [x] Make a PR when it is done.
-- [ ] Run `/fxp-verify-behavior` on the PR (screenshots uploaded).
+- [x] Run `/fxp-verify-behavior` on the PR (screenshots uploaded).
+
+- **Follow-up after the browser check:** the audit missed `[data-theme=dark] .choice-option{background:var(--surface)}` (`theme.css`). It painted the square `<label class="choice-option">` over the rounded `.choice-item` pill, so only straight border pieces and ticks showed and the selected fill was hidden. The rule is removed (the label sits inside `.choice-item`, which carries the background), and a test fails if any dark rule paints `.choice-option` again.
 
 ## Decisions
 
