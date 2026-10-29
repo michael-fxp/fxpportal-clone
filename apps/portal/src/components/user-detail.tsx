@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Alert, Badge, Button, Card, FormField, Input, Select, SelectionDropdown, Switch } from "@fxp/design-system";
+import Link from "next/link";
+import { Alert, Badge, Button, Card, FormField, Icon, Input, Select, SelectionDropdown, Switch } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { allHubOptions, HUB_KEYS, hubOptions, roleLabels, ROLES, STAFF_HUBS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
@@ -9,6 +10,19 @@ type AuditEvent = { id: string; action: string; created_at: string; actor_name?:
 type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; audit?: AuditEvent[] };
 const JSON_HEADERS = { "content-type": "application/json" };
 
+/** Always goes to the list, not browser history, like the other detail pages (plan 0062). */
+export function BackToUsers() {
+  return <div className="page-title"><Link className="back-link" href="/users"><Icon name="left" size={16} /> Back to Users</Link></div>;
+}
+
+/** What shows until the account has loaded: the back link, then "Loading user…" or the reason it could not be loaded. */
+export function UserDetailPending({ message }: { message: string }) {
+  return <>
+    <BackToUsers />
+    {message ? <Alert tone="error">{message}</Alert> : <p>Loading user…</p>}
+  </>;
+}
+
 export function UserDetail({ id }: { id: string }) {
   const [u, setU] = useState<User>(), [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
   async function load() {
@@ -16,7 +30,7 @@ export function UserDetail({ id }: { id: string }) {
     if (r.ok) setU(await r.json()); else setMessage("Could not load this account.");
   }
   useEffect(() => { void load(); }, [id]);
-  if (!u) return <p>Loading user…</p>;
+  if (!u) return <UserDetailPending message={message} />;
 
   async function update(values: object, confirmation?: string) {
     if (confirmation && !window.confirm(confirmation)) return;
@@ -55,6 +69,8 @@ export function UserDetail({ id }: { id: string }) {
   const approverNote = u.isPlayerApprover ? " Its Player Approver setting will also be removed." : "";
 
   return (
+    <>
+    <BackToUsers />
     <div className="detail-grid">
       <Card>
         <div className="fxp-stack">
@@ -98,5 +114,6 @@ export function UserDetail({ id }: { id: string }) {
         {u.audit?.length ? <ol className="audit-list">{u.audit.map(event => <li key={event.id}><strong>{event.action}</strong><br /><span className="muted">{new Date(event.created_at).toLocaleString()} · {event.actor_name || event.actor_email || "System"}</span></li>)}</ol> : <p className="muted">No audit events yet.</p>}
       </Card>
     </div>
+    </>
   );
 }

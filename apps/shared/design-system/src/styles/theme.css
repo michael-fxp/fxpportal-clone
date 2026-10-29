@@ -1,6 +1,6 @@
 /* Semantic theme tokens. Light remains the existing onboarding palette. */
 :root{--surface-subtle:#f2f3f6;--text-secondary:#41434a;--gold-surface:#fff4d9;--gold-text:#765313;--error-surface:#fff5f5;--success:#067647}
-:root[data-theme=dark]{color-scheme:dark;--canvas:#14171c;--surface:#1e232b;--surface-subtle:#2a303a;--ink:#edf0f5;--text-secondary:#d0d6e0;--muted:#a5afbf;--line:#424c5c;--soft:#cda249;--pressed:#e1b75f;--focus:#e1b75f;--error:#ff9ba8;--error-surface:#3a252e;--accent:#e1b75f;--action:#cda249;--gold-surface:#393123;--gold-text:#f0ce83;--success:#6bdd9c;--menu-surface:#363d4a;--menu-hover:#424a58}
+:root[data-theme=dark]{color-scheme:dark;--canvas:#14171c;--surface:#1e232b;--surface-subtle:#2a303a;--ink:#edf0f5;--text-secondary:#d0d6e0;--muted:#a5afbf;--line:#424c5c;--soft:#cda249;--pressed:#e1b75f;--focus:#e1b75f;--error:#ff9ba8;--error-surface:#3a252e;--accent:#e1b75f;--action:#cda249;--gold-surface:#393123;--gold-text:#f0ce83;--success:#6bdd9c;--menu-surface:#363d4a;--menu-hover:#424a58;--gold-selected:#4d3f1d;--control-off:#667386}
 :root[data-theme=light]{color-scheme:light}
 /* Shared surfaces and menus retain their semantic roles in either theme. */
 [data-theme=dark] :is(.app-shell){background:var(--canvas)}
@@ -171,9 +171,10 @@
 [data-theme=dark] .fxp-selection__remove{color:inherit}
 [data-theme=dark] .fxp-selection__remove:hover{background:var(--surface-subtle)}
 [data-theme=dark] .fxp-selection__trigger,[data-theme=dark] .fxp-selection__control,[data-theme=dark] .fxp-selection{color:var(--ink)}
-[data-theme=dark] .choice-item{background:var(--surface);border-color:var(--line);color:var(--ink)}
-[data-theme=dark] .choice-item:hover{background:var(--surface-subtle);border-color:var(--muted)}
-[data-theme=dark] .choice-item:has(input:checked){background:var(--gold-surface);border-color:var(--accent);color:var(--gold-text)}
+/* Choice pills: a visible outline on the dialog surface, and a selected pill that is clearly filled (plan 0062). */
+[data-theme=dark] .choice-item{background:var(--surface-subtle);border-color:var(--muted);color:var(--ink)}
+[data-theme=dark] .choice-item:hover{background:var(--menu-surface);border-color:var(--text-secondary)}
+[data-theme=dark] .choice-item:has(input:checked){background:var(--gold-selected);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--gold-text)}
 [data-theme=dark] .channel-link{border-color:var(--line)}
 [data-theme=dark] .channel-link:hover{background:var(--surface-subtle)}
 [data-theme=dark] .channel-logo-revolut{box-shadow:none}
@@ -184,3 +185,16 @@
 
 /* Light theme: the step number is small text, so it uses a gold that reaches 4.5:1 on the light card. */
 :root:not([data-theme=dark]) .checklist-number{color:#85621a}
+
+/* Plan 0062 audit: fixed light colors that had no dark rule. */
+[data-theme=dark] .fxp-badge--muted{background:var(--surface-subtle);color:var(--muted)}
+[data-theme=dark] .ds-table-actions a{color:var(--ink)}
+[data-theme=dark] .ds-table-actions a:hover{background:var(--surface-subtle)}
+[data-theme=dark] .ds-table-avatar{background:var(--gold-surface);color:var(--gold-text)}
+[data-theme=dark] .ds-switch:not([aria-checked=true]){background:var(--control-off)}
+[data-theme=dark] .ds-range__track{background:var(--control-off)}
+[data-theme=dark] .wizard-track{background:var(--line)}
+[data-theme=dark] .search-field__empty{color:var(--muted)}
+[data-theme=dark] .welcome-unavailable{background:var(--surface-subtle);border-color:var(--line)}
+[data-theme=dark] .fxp-empty{border-color:var(--line)}
+[data-theme=dark] button:focus-visible{outline-color:var(--focus)}
