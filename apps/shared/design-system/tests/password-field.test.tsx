@@ -1,0 +1,23 @@
+// Markup checks for PasswordField. Run with `pnpm test` in this package.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PasswordField } from "../src/components/password-field";
+
+test("the field is masked by default, with only the show button", () => {
+  const html = renderToStaticMarkup(createElement(PasswordField, { name: "password" }));
+  assert.match(html, /type="password"/);
+  assert.match(html, /aria-label="Show password" aria-pressed="false"/);
+  assert.doesNotMatch(html, /Copy password|auth-password--copy/);
+});
+
+test("defaultVisible shows the text and copyable adds the copy button before the show button", () => {
+  const html = renderToStaticMarkup(createElement(PasswordField, { label: "Default password", value: "Secret-1", readOnly: true, defaultVisible: true, copyable: true }));
+  assert.match(html, /type="text"/);
+  assert.match(html, /value="Secret-1"/);
+  assert.match(html, /readOnly=""|readonly=""/);
+  assert.match(html, /class="auth-password auth-password--copy"/);
+  assert.match(html, /aria-pressed="true"/);
+  assert.ok(html.indexOf("Copy password") > -1 && html.indexOf("Copy password") < html.indexOf("Show password"));
+});
