@@ -11,13 +11,13 @@ const recent = (page: Page): Locator => page.locator(".dash-panel").filter({ has
 const listing = async (page: Page) => await (await page.request.get("/api/closers/players?tab=all&page=1&pageSize=5")).json() as Listing;
 
 test.describe("Closer Dashboard (plan 0050)", () => {
-  test("the header, no tab strip and no Onboard player button (the sidebar has it)", async ({ page }) => {
+  test("the header, no tab strip and no Onboard player button", async ({ page }) => {
     await page.goto("/closers");
     await expect(page.getByRole("heading", { name: "Closer Dashboard", level: 1 })).toBeVisible();
     await expect(page.getByText("Player registrations, approvals and payment tracking.")).toBeVisible();
     await expect(page.getByRole("tablist", { name: "Closers sections" })).toHaveCount(0); // the sidebar replaces the tab strip
     await expect(page.getByRole("main").getByRole("link", { name: "Onboard player" })).toHaveCount(0);
-    await expect(page.getByRole("navigation").getByRole("link", { name: "Onboard Player", exact: true })).toHaveAttribute("href", "/closers/onboarding");
+    await expect(page.getByRole("navigation").getByRole("link", { name: "Onboard Player", exact: true }), "the admin sidebar has no Closers group").toHaveCount(0);
     await expect(page.getByText("Add New Player")).toHaveCount(0);
   });
 
@@ -64,7 +64,7 @@ test.describe("Closer Dashboard (plan 0050)", () => {
     await expect(page).toHaveURL(/\/closers\/players$/);
   });
 
-  test("Onboard Player in the sidebar opens the form, which has no tab strip and a way back to the dashboard", async ({ page }) => {
+  test("the onboarding form has no tab strip and a way back to the dashboard", async ({ page }) => {
     await openOnboarding(page);
     await expect(page.getByRole("heading", { name: "Onboard player", level: 1 })).toBeVisible();
     await expect(page.getByRole("tablist", { name: "Closers sections" })).toHaveCount(0);

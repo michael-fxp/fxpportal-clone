@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
 import { statePath } from "./support/accounts";
 import { needs } from "./support/page";
 import { testPlayer } from "./support/identity";
@@ -23,55 +22,28 @@ test("Player Approvals lists the submission as pending (not opened for a decisio
   await expect(page.getByText(`${testPlayer.firstName} ${testPlayer.lastName}`).first()).toBeVisible({ timeout: 20_000 });
 });
 
-// Plan 0038: the Players page is now Approved Players, directly under Player Approvals in the menu.
-test("the sidebar lists the Closers items and Approved Players directly under Player Approvals, and opens the page", async ({ page }) => {
+// Admin sidebar: no Closers group; Player Approvals is a top-level item under Dashboard, Approved Players follows it.
+test("the admin sidebar has no Closers group, lists Player Approvals under Dashboard and Approved Players after it, and opens the page", async ({ page }) => {
   await page.goto("/");
-  const labels = await page.getByRole("navigation").getByRole("link").allInnerTexts();
+  const nav = page.getByRole("navigation");
+  const labels = await nav.getByRole("link").allInnerTexts();
   const names = labels.map(text => text.replace(/\s+\d+$/, "").trim());
-  expect(names.indexOf("Approved Players"), `menu: ${names.join(", ")}`).toBe(names.indexOf("Player Approvals") + 1);
-  expect(names.slice(names.indexOf("Onboard Player") - 1, names.indexOf("Player Approvals") + 1), `menu: ${names.join(", ")}`).toEqual(["Dashboard", "Onboard Player", "My Players", "Player Approvals"]);
-  await page.getByRole("navigation").getByRole("link", { name: "Approved Players", exact: true }).click();
+  expect(names.slice(0, 3), `menu: ${names.join(", ")}`).toEqual(["Dashboard", "Player Approvals", "Approved Players"]);
+  expect(names, `menu: ${names.join(", ")}`).not.toContain("Onboard Player");
+  expect(names).not.toContain("My Players");
+  await expect(nav.getByRole("button", { name: /^Closers(\s+\d+)?$/ }), "no Closers heading for admins").toHaveCount(0);
+  await nav.getByRole("link", { name: "Approved Players", exact: true }).click();
   await expect(page).toHaveURL(/\/approved-players$/);
   await expect(page.getByRole("heading", { name: "Approved Players" })).toBeVisible();
 });
 
-// The Closers group of the admin sidebar is a collapsible with indented items (plan 0050 follow-up); it is open to start with.
-// While it is collapsed its toggle also carries the pending approvals count, so the button's name is "Closers" or "Closers <count>" (plan 0051).
-const closersToggle = (page: Page) => page.getByRole("navigation").getByRole("button", { name: /^Closers(\s+\d+)?$/ });
-
-test("the Closers group of the sidebar collapses and opens again", async ({ page }) => {
+test("Player Approvals in the admin sidebar opens the page and carries the pending count", async ({ page }) => {
   await page.goto("/");
-  const toggle = closersToggle(page);
-  const mine = page.getByRole("navigation").getByRole("link", { name: "My Players", exact: true });
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(mine).toBeVisible();
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(mine).toBeHidden();
-  await toggle.click();
-  await expect(mine).toBeVisible();
-});
-
-// Plan 0051: Player Approvals moved into the Closers group, after My Players, and its count moves to the heading while the group is collapsed.
-test("Player Approvals sits in the Closers group and its pending count shows on the heading while the group is collapsed", async ({ page }) => {
-  await page.goto("/");
-  const nav = page.getByRole("navigation");
-  const toggle = closersToggle(page);
-  const group = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
-  const approvals = group.getByRole("link", { name: /^Player Approvals(\s+\d+)?$/ });
-  await expect(approvals, "Player Approvals is inside the Closers group").toBeVisible();
-  expect((await group.getByRole("link").allInnerTexts()).map(text => text.replace(/\s+\d+$/, "").trim())).toEqual(["Dashboard", "Onboard Player", "My Players", "Player Approvals"]);
-  const pending = Number(/(\d+)$/.exec((await approvals.innerText()).trim())?.[1] ?? 0);
-  await expect(toggle.locator(".app-badge"), "open: the count is on the item only").toHaveCount(0);
-  test.skip(pending === 0, "no pending approvals, so there is no count to show on the heading");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(approvals).toBeHidden();
-  await expect(toggle.locator(".app-badge")).toHaveText(String(pending));
-  await expect(nav.getByRole("link", { name: "Approved Players", exact: true }), "Approved Players stays in the main group").toBeVisible();
-  await toggle.click();
+  const approvals = page.getByRole("navigation").getByRole("link", { name: /^Player Approvals(\s+\d+)?$/ });
   await expect(approvals).toBeVisible();
-  await expect(toggle.locator(".app-badge")).toHaveCount(0);
+  await approvals.click();
+  await expect(page).toHaveURL(/\/player-approvals$/);
+  await expect(page.getByRole("heading", { name: "Player Approvals" })).toBeVisible();
 });
 
 test("the old Players address redirects to Approved Players", async ({ page }) => {

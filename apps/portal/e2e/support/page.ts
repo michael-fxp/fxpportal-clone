@@ -21,10 +21,9 @@ export async function choosePaymentMethod(page: Page, option: string) {
 export const field = (page: Page, name: string): Locator => page.locator(`input[name="${name}"]`);
 export const form = (page: Page): Locator => page.getByRole("form", { name: "Player Onboarding" });
 
-/** Opens the onboarding form the way a person does: Onboard Player in the Closers group of the sidebar (plan 0050). */
+/** Opens the onboarding form by its address: the test user is an admin, and the admin sidebar has no Closers group (closers reach it from Onboard Player in theirs). */
 export async function openOnboarding(page: Page) {
-  await page.goto("/closers");
-  await page.getByRole("navigation").getByRole("link", { name: "Onboard Player", exact: true }).click();
+  await page.goto("/closers/onboarding");
   await expect(page).toHaveURL(/\/closers\/onboarding$/);
   await expect(form(page)).toBeVisible();
 }

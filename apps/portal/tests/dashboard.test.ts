@@ -30,12 +30,12 @@ test("navigation depends on role and hubs", () => {
   const labels = (groups: ReturnType<typeof buildNav>) => groups.flatMap(g => g.items.map(i => i.label));
   const admin = labels(buildNav({ role: "admin", hubs: [] }));
   assert.ok(admin.includes("Users") && admin.includes("Approved Players") && admin.includes("Dashboard"));
-  assert.deepEqual(admin.slice(0, 11), ["Dashboard", "Dashboard", "Onboard Player", "My Players", "Player Approvals", "Approved Players", "Assets", "Requests", "Partners", "Messages", "Users"], "the Closers group follows the home Dashboard, and Approved Players sits directly under Player Approvals (plans 0038, 0050, 0051)");
+  assert.deepEqual(admin.slice(0, 8), ["Dashboard", "Player Approvals", "Approved Players", "Assets", "Requests", "Partners", "Messages", "Users"], "admins have no Closers group: Player Approvals is a top-level item under Dashboard, then Approved Players");
   const adminGroups = buildNav({ role: "admin", hubs: [] });
-  assert.deepEqual(adminGroups[1].items.map(item => item.label), ["Dashboard", "Onboard Player", "My Players", "Player Approvals"], "Player Approvals sits in the Closers group after My Players (plan 0051)");
-  assert.equal(adminGroups[1].title, "Closers");
-  assert.equal(adminGroups[2].items[0].label, "Approved Players", "Approved Players stays top-level, first of the next group");
-  assert.ok(!adminGroups[2].items.some(item => item.label === "Player Approvals"));
+  assert.ok(!adminGroups.some(group => group.title === "Closers"), "admins do not see the Closers group");
+  assert.deepEqual(["Onboard Player", "My Players"].filter(label => admin.includes(label)), [], "none of the closer-only items show for admins");
+  assert.deepEqual(adminGroups[0].items.map(item => item.href), ["/", "/player-approvals"]);
+  assert.equal(adminGroups[1].items[0].label, "Approved Players");
   assert.ok(!admin.includes("Players"), "the item is called Approved Players");
   const staff = labels(buildNav({ role: "staff", hubs: ["closers"] }));
   assert.ok(!staff.includes("Users")); assert.ok(!staff.includes("Requests") && !staff.includes("My Players") && !staff.includes("Onboard Player"), "the Closers group and Requests are not for staff"); assert.ok(!staff.includes("Approved Players") && !staff.includes("Partners"));
@@ -47,9 +47,6 @@ test("closers see only the Closers group and Settings, in the navigation, the pa
   assert.deepEqual(closer.flatMap(group => group.items).map(item => item.label), ["Dashboard", "Onboard Player", "My Players", "Player Approvals", "Settings"]);
   assert.deepEqual(closer.map(group => group.title), ["Closers", undefined], "the four Closers items sit under a Closers heading");
   assert.deepEqual(closer[0].items.map(item => item.href), ["/closers", "/closers/onboarding", "/closers/players", "/player-approvals"], "Player Approvals is the fourth item, after My Players (plan 0053)");
-  assert.ok(closer.every(group => !group.collapsible), "a closer's Closers group stays open and flat");
-  const adminGroups = buildNav({ role: "admin", hubs: [] });
-  assert.deepEqual(adminGroups.filter(group => group.collapsible).map(group => group.title), ["Closers"], "for admins only the Closers group collapses");
   assert.deepEqual(searchPages(closer, "").map(row => row.id), ["/closers", "/closers/onboarding", "/closers/players", "/player-approvals", "/settings"]);
   assert.equal(findDestination(closer, "users"), undefined); assert.equal(findDestination(closer, "workspaces"), undefined);
   assert.equal(findDestination(closer, "onboard")?.href, "/closers/onboarding");
@@ -63,7 +60,7 @@ test("closers see only the Closers group and Settings, in the navigation, the pa
   assert.deepEqual(breadcrumbsFor("/closers").map(crumb => crumb.label), ["Dashboard", "Closers"]);
   assert.deepEqual(breadcrumbsFor("/closers/abc").map(crumb => crumb.label), ["Dashboard", "Closers", "Player"]);
   assert.equal(findDestination(closer, "dashboard")?.href, "/closers", "a closer's Dashboard is the Closers one");
-  assert.ok(buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items).some(item => item.href === "/closers"), "admins see the Closers items");
+  assert.ok(!buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items).some(item => item.href === "/closers"), "admins do not see the Closers items");
 });
 test("breadcrumbs end at the current page and link back up", () => {
   assert.deepEqual(breadcrumbsFor("/approved-players"), [{ label: "Dashboard", href: "/" }, { label: "Approved Players" }]);
@@ -77,7 +74,8 @@ test("go-to-page search finds enabled destinations only", () => {
   const groups = buildNav({ role: "admin", hubs: [] });
   assert.equal(findDestination(groups, "users")?.href, "/users");
   assert.equal(findDestination(groups, "  WORK ")?.href, "/workspaces");
-  assert.equal(findDestination(groups, "players")?.href, "/closers/players", "the first match in menu order: My Players comes before the approval pages (plan 0050)");
+  assert.equal(findDestination(groups, "players")?.href, "/approved-players", "the first match in menu order for an admin: Approved Players (no Closers group for admins)");
+  assert.equal(findDestination(groups, "approvals")?.href, "/player-approvals", "admins find Player Approvals in the top-level item");
   assert.equal(findDestination(groups, "approved players")?.href, "/approved-players");
   assert.equal(findDestination(groups, "approved")?.href, "/approved-players");
   assert.equal(findDestination(groups, "partners"), undefined); // placeholder, not enabled
@@ -89,7 +87,7 @@ test("navbar page search lists matches, keeps placeholders disabled and respects
   const admin = buildNav({ role: "admin", hubs: [] });
   assert.equal(searchPages(admin, "").length, admin.flatMap(g => g.items).length, "empty query lists every page");
   assert.deepEqual(searchPages(admin, "user").map(r => [r.id, r.disabled]), [["/users", false]]);
-  const players = searchPages(admin, "PLAY"); assert.deepEqual(players.map(r => r.id), ["/closers/onboarding", "/closers/players", "/player-approvals", "/approved-players"]);
+  const players = searchPages(admin, "PLAY"); assert.deepEqual(players.map(r => r.id), ["/player-approvals", "/approved-players"]);
   assert.deepEqual(searchPages(admin, "approved").map(r => r.id), ["/approved-players"]);
   const soon = searchPages(admin, "assets"); assert.equal(soon[0].disabled, true); assert.equal(soon[0].hint, "Soon");
   assert.deepEqual(searchPages(admin, "zzz"), []);
