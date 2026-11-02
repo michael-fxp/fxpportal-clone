@@ -3,21 +3,22 @@ import { CLOSER_DASHBOARD_ROLES, ROLES } from "./hubs";
 import type { HubKey, Role } from "./hubs";
 
 type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
-type GroupSpec = { title?: string; adminOnly?: boolean; /** Collapsible for admins only (the closer's menu is only this group, so it stays open and flat). */ collapsible?: boolean; items: NavSpec[] };
+type GroupSpec = { title?: string; adminOnly?: boolean; /** Hidden from admins (closers only). */ hideForAdmin?: boolean; items: NavSpec[] };
 
 const soon = { disabled: true, hint: "Soon" } as const;
 
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Approved Players (the page at /approved-players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * The Closers group (its Dashboard, Onboard Player, My Players and Player Approvals, plans 0051 and 0053) is for admins and closers; Settings is for everyone. Closers see only what lists the closer role. Player Approvals lists it
- * (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
+ * The Closers group (its Dashboard, Onboard Player, My Players and Player Approvals, plans 0051 and 0053) is for closers only: admins do not see the group, and get Player Approvals as a top-level item under Dashboard instead. Settings is for everyone.
+ * Closers see only what lists the closer role. Player Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
 const GROUPS: GroupSpec[] = [
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
+    { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", adminOnly: true, count: "pendingApprovals" },
   ] },
-  { title: "Closers", collapsible: true, items: [
+  { title: "Closers", hideForAdmin: true, items: [
     { label: "Dashboard", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
     { label: "Onboard Player", icon: "user-plus", href: "/closers/onboarding", roles: CLOSER_DASHBOARD_ROLES },
     { label: "My Players", icon: "players", href: "/closers/players", roles: CLOSER_DASHBOARD_ROLES },
@@ -47,10 +48,9 @@ function visible(item: NavSpec, user: { role: string; hubs: readonly string[] })
 export function buildNav(user: { role: string; hubs: readonly string[] }, counts: Partial<Record<"pendingApprovals", number | null>> = {}): SidebarGroupData[] {
   const admin = user.role === "admin";
   return GROUPS
-    .filter(group => admin || !group.adminOnly)
-    .map(({ title, collapsible, items }) => ({
+    .filter(group => admin ? !group.hideForAdmin : !group.adminOnly)
+    .map(({ title, items }) => ({
       title,
-      collapsible: admin && collapsible ? true : undefined,
       items: items.filter(item => visible(item, user)).map(item => {
         const count = admin && item.count ? counts[item.count] : undefined;
         return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint };
