@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ActionMenu, Card, ConfirmModal, Dropdown, ReasonModal, RecordDataTable, Tabs, Tooltip, useToast } from "@fxp/design-system";
+import { ActionMenu, Card, ConfirmModal, ReasonModal, RecordDataTable, Tabs, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { countAdvanced, filtersToParams, PAUSE_REASON_MAX, PLAYER_TABS, profileText, tabLabels } from "@/lib/players";
@@ -8,7 +8,6 @@ import type { AdvancedFilters, Player, PlayerTab, WorkflowAction } from "@/lib/p
 import { PlayerFiltersModal } from "./player-filters-modal";
 
 const PAGE_SIZES = [20, 50, 100] as const;
-const WINDOWS = ["Single", "Double"];
 const DONE: Record<WorkflowAction, string> = { complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
 const CONFIRM: Record<Exclude<WorkflowAction, "pause">, { title: string; icon: IconName; confirm: string; text: (name: string) => string }> = {
   complete: { title: "Mark player complete", icon: "check", confirm: "Mark complete", text: name => `Mark ${name} as completed? They move to the Completed Players list and any pause is lifted.` },
@@ -57,7 +56,7 @@ export function playerMenuItems(player: Player, tab: PlayerTab, handlers: Player
 export const playerColumns = (tab: PlayerTab, handlers: PlayerMenuHandlers): DataTableColumn<Player>[] => [
   { key: "name", header: "Player name", render: row => tab === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}><strong>{row.name}</strong></Tooltip> : <strong>{row.name}</strong> },
   // Window and partner edits arrive in a later phase; until then they are shown read-only.
-  { key: "window", header: "Window", render: row => <Dropdown className="players-window" options={WINDOWS} value={row.window} disabled aria-label={`Window for ${row.name}`} /> },
+  { key: "window", header: "Window", render: row => row.window || dash },
   { key: "region", header: "Passport region", render: row => row.passportRegion || dash },
   { key: "country", header: "Passport country", render: row => row.passportCountry.join(", ") || dash },
   { key: "position", header: "Player position", render: row => row.positions.join(", ") || dash },
@@ -83,9 +82,9 @@ export function PlayersPage() {
         const params = new URLSearchParams({ tab, page: String(page), pageSize: String(pageSize) });
         if (q) params.set("q", q);
         filtersToParams(advanced, params);
-        let response = await fetch(`/api/approved-players?${params}`, { signal: controller.signal });
+        let response = await fetch(`/api/players?${params}`, { signal: controller.signal });
         // A server error (a cold start that ran out of CPU time, a GHL hiccup) is retried once before the error shows.
-        if (response.status >= 500) { await new Promise(resolve => setTimeout(resolve, 700)); response = await fetch(`/api/approved-players?${params}`, { signal: controller.signal }); }
+        if (response.status >= 500) { await new Promise(resolve => setTimeout(resolve, 700)); response = await fetch(`/api/players?${params}`, { signal: controller.signal }); }
         if (!response.ok) throw new Error(await failureMessage(response, "Players could not be loaded."));
         const result = await response.json() as { rows: Player[]; total: number };
         if (!controller.signal.aborted) setData(result);
@@ -109,7 +108,7 @@ export function PlayersPage() {
     if (!pending || busy) return;
     setBusy(true); setActionError("");
     try {
-      const response = await fetch(`/api/approved-players/${encodeURIComponent(pending.player.id)}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: pending.action, reason }) });
+      const response = await fetch(`/api/players/${encodeURIComponent(pending.player.id)}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: pending.action, reason }) });
       if (!response.ok) throw new Error(await failureMessage(response, "The player could not be updated. Try again."));
       // The player now belongs to another tab: drop the row here, then reload for fresh totals.
       const { player, action } = pending;

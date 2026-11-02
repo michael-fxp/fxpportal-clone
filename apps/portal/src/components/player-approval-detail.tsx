@@ -34,7 +34,7 @@ const TONE: Record<ApprovalStatus, StatusTone> = { pending_review: "warning", ap
 const ICON: Record<Decision, IconName> = { approve: "check-circle", request_changes: "edit", reject: "x-circle" };
 /** What each decision is called once recorded, in the history. */
 const RECORDED: Record<ApprovalStatus, string> = { pending_review: "Submitted", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" };
-const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Approved Players.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Rejected." };
+const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Players.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Rejected." };
 const REASON: Record<Exclude<Decision, "approve">, { title: string; label: string; placeholder: string; confirm: string; tone: "brand" | "danger" }> = {
   request_changes: { title: "Request changes", label: "What should the applicant correct?", placeholder: "Say what is missing or unclear, so the applicant knows what to send again.", confirm: "Request changes", tone: "brand" },
   reject: { title: "Reject application", label: "Reason for rejecting", placeholder: "Why this application is being rejected.", confirm: "Reject", tone: "danger" },

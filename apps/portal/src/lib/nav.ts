@@ -9,7 +9,7 @@ const soon = { disabled: true, hint: "Soon" } as const;
 
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
- * Approved Players (the page at /approved-players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
+ * Players (the page at /players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
  * The Closers group (its Dashboard, Onboard Player, My Players and Player Approvals, plans 0051 and 0053) is for closers only: admins do not see the group, and get Player Approvals as a top-level item under Dashboard instead. Settings is for everyone.
  * Closers see only what lists the closer role. Player Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
@@ -25,7 +25,7 @@ const GROUPS: GroupSpec[] = [
     { label: "Player Approvals", icon: "check-circle", href: "/player-approvals", roles: CLOSER_DASHBOARD_ROLES, count: "pendingApprovals" },
   ] },
   { items: [
-    { label: "Approved Players", icon: "players", href: "/approved-players", adminOnly: true },
+    { label: "Players", icon: "players", href: "/players", adminOnly: true },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", adminOnly: true, ...soon },
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
@@ -67,7 +67,7 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
   if (path === "/settings") return [home, { label: "Settings" }];
-  if (path === "/approved-players") return [home, { label: "Approved Players" }];
+  if (path === "/players") return [home, { label: "Players" }];
   if (path === "/closers") return [home, { label: "Closers" }];
   if (path === "/closers/players") return [home, { label: "Closers", href: "/closers" }, { label: "My Players" }];
   if (path === "/closers/onboarding") return [home, { label: "Closers", href: "/closers" }, { label: "Onboarding" }];

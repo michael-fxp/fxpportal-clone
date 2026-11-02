@@ -65,7 +65,7 @@ export function playerApproverStatus(approvers: readonly PlayerApprover[]): { to
   return { tone: "success", message: `Player ${ready.length === 1 ? "Approver" : "Approvers"}: ${names(ready)}. Can approve, reject or request changes.${waitingMessage ? ` ${waitingMessage}` : ""}` };
 }
 
-/** Only active admins decide, verify, see the pending badge and manage users (Approved Players is not a hub). The queue itself is wider: see `canViewApprovals`. */
+/** Only active admins decide, verify, see the pending badge and manage users (Players is not a hub). The queue itself is wider: see `canViewApprovals`. */
 export const canView = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && user.role === "admin";
 /**
  * Who may open the queue, the review page and the receipt (plan 0053): an active admin, or an active closer past the default password (the Closer Dashboard's rule).

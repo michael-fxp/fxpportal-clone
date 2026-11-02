@@ -46,7 +46,7 @@ test.describe("closer", () => {
   });
 
   test("admin pages refuse the closer (Player Approvals is not one of them since plan 0053: it opens read only, see 75-closer-approval.spec.ts)", async ({ page }) => {
-    for (const path of ["/users", "/approved-players", "/players"]) {
+    for (const path of ["/users", "/players"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/forbidden/);
     }

@@ -26,7 +26,7 @@ export function PlayerFiltersModal({ applied, onApply, onClose }: { applied: Adv
   const [facets, setFacets] = useState<Facets>({ countries: [], partners: [], preferred: [] });
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/approved-players/facets", { signal: controller.signal }).then(response => (response.ok ? response.json() as Promise<Facets> : null)).then(data => { if (data) setFacets(data); }).catch(() => {});
+    fetch("/api/players/facets", { signal: controller.signal }).then(response => (response.ok ? response.json() as Promise<Facets> : null)).then(data => { if (data) setFacets(data); }).catch(() => {});
     return () => controller.abort();
   }, []);
   const set = <K extends keyof FilterDraft>(key: K, value: FilterDraft[K]) => setDraft(current => ({ ...current, [key]: value }));

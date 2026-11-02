@@ -21,7 +21,7 @@ export default async function Dashboard() {
     <>
       <DashboardHeader title={`${greeting(hourIn(now, zone))}, ${firstName(user.name)}.`} subtitle="Here’s what needs attention today." aside={formatLongDate(now, zone)} />
       <StatGrid>{stats.map(stat => counts && stat.title === "Players"
-        ? <StatCard key={stat.title} title="Players" icon="players" href="/approved-players" value={counts.active + counts.completed + counts.paused + counts.onboarding}
+        ? <StatCard key={stat.title} title="Players" icon="players" href="/players" value={counts.active + counts.completed + counts.paused + counts.onboarding}
             rows={[{ value: counts.active, label: "Active", tone: "green" }, { value: counts.paused, label: "Paused", tone: "amber" }, { value: counts.completed, label: "Completed", tone: "blue" }, { value: counts.onboarding, label: "Onboarding", tone: "gray" }]} />
         : <StatCard key={stat.title} {...stat} comingSoon />)}</StatGrid>
       <DashboardColumns>

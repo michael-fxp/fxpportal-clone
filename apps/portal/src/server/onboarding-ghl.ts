@@ -6,7 +6,7 @@ import type { GhlField } from "@/lib/players";
 /**
  * GHL mapping of an approved submission (plans 0025 and 0027). Only player approval writes to GHL (see player-approvals.ts); this file is pure, so it is tested
  * without network. Approval writes First Name, Last Name, Phone (WhatsApp), the Parent Email custom field for a guardian, and adds the `pro_pathway` tag
- * so the player lands in the Onboarding tab of Approved Players. Nothing else is sent: the other answers stay in D1.
+ * so the player lands in the Onboarding tab of Players. Nothing else is sent: the other answers stay in D1.
  */
 export const APPROVAL_TAG = "pro_pathway";
 
