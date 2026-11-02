@@ -22,19 +22,19 @@ test("Player Approvals lists the submission as pending (not opened for a decisio
   await expect(page.getByText(`${testPlayer.firstName} ${testPlayer.lastName}`).first()).toBeVisible({ timeout: 20_000 });
 });
 
-// Admin sidebar: no Closers group; Player Approvals is a top-level item under Dashboard, Approved Players follows it.
-test("the admin sidebar has no Closers group, lists Player Approvals under Dashboard and Approved Players after it, and opens the page", async ({ page }) => {
+// Admin sidebar: no Closers group; Player Approvals is a top-level item under Dashboard, Players follows it.
+test("the admin sidebar has no Closers group, lists Player Approvals under Dashboard and Players after it, and opens the page", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation");
   const labels = await nav.getByRole("link").allInnerTexts();
   const names = labels.map(text => text.replace(/\s+\d+$/, "").trim());
-  expect(names.slice(0, 3), `menu: ${names.join(", ")}`).toEqual(["Dashboard", "Player Approvals", "Approved Players"]);
+  expect(names.slice(0, 3), `menu: ${names.join(", ")}`).toEqual(["Dashboard", "Player Approvals", "Players"]);
   expect(names, `menu: ${names.join(", ")}`).not.toContain("Onboard Player");
   expect(names).not.toContain("My Players");
   await expect(nav.getByRole("button", { name: /^Closers(\s+\d+)?$/ }), "no Closers heading for admins").toHaveCount(0);
-  await nav.getByRole("link", { name: "Approved Players", exact: true }).click();
-  await expect(page).toHaveURL(/\/approved-players$/);
-  await expect(page.getByRole("heading", { name: "Approved Players" })).toBeVisible();
+  await nav.getByRole("link", { name: "Players", exact: true }).click();
+  await expect(page).toHaveURL(/\/players$/);
+  await expect(page.getByRole("heading", { name: "Players", level: 1 })).toBeVisible();
 });
 
 test("Player Approvals in the admin sidebar opens the page and carries the pending count", async ({ page }) => {
@@ -46,7 +46,7 @@ test("Player Approvals in the admin sidebar opens the page and carries the pendi
   await expect(page.getByRole("heading", { name: "Player Approvals" })).toBeVisible();
 });
 
-test("the old Players address redirects to Approved Players", async ({ page }) => {
-  await page.goto("/players");
-  await expect(page).toHaveURL(/\/approved-players$/);
+test("the old Approved Players address is gone (no redirect, plan 0064)", async ({ page }) => {
+  const response = await page.goto("/approved-players");
+  expect(response?.status()).toBe(404);
 });

@@ -4,7 +4,7 @@ import { statePath } from "./support/accounts";
 import { needs, rowMenuTrigger } from "./support/page";
 
 /**
- * The Actions menu of Approved Players (plan 0044). Read only: it opens the menu of the first Active row, looks at the items, copies the profile and closes the menu.
+ * The Actions menu of Players (plan 0044, renamed in plan 0064). Read only: it opens the menu of the first Active row, looks at the items, copies the profile and closes the menu.
  * It never clicks a workflow item (Mark complete, Pause), because that writes to GHL, and never clicks an Open item, which would leave the page.
  */
 test.use({ storageState: statePath("admin"), permissions: ["clipboard-read", "clipboard-write"] });
@@ -18,8 +18,8 @@ const rowsWithMenu = (page: Page): Locator => page.getByRole("row").filter({ has
 
 /** Loads the Active list and returns the first row that has an Actions menu. */
 async function firstActiveRow(page: Page): Promise<Locator> {
-  await page.goto("/approved-players");
-  await expect(page.getByRole("heading", { name: "Approved Players" })).toBeVisible();
+  await page.goto("/players");
+  await expect(page.getByRole("heading", { name: "Players", level: 1 })).toBeVisible();
   const row = rowsWithMenu(page).first();
   await expect(row, "the Active list has at least one player").toBeVisible({ timeout: 30_000 });
   return row;

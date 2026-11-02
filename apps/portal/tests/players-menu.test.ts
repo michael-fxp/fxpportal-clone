@@ -9,7 +9,7 @@ import { profileText } from "../src/lib/players";
 import type { Player, PlayerTab, WorkflowAction } from "../src/lib/players";
 
 /*
- * Plan 0044: the Approved Players row menu as data (no browser here). The items by tab, the link items that switch off without a URL,
+ * Plan 0044: the Players row menu as data (no browser here). The items by tab, the link items that switch off without a URL,
  * Copy profile and the divider. Opening the menu, the toast and the dialogs are covered by the Playwright spec.
  */
 // The design-system sources compiled by tsx use the classic JSX runtime and look up a global React.
@@ -109,4 +109,12 @@ test("the table has the six read-only columns and one Actions column holding a m
   const markup = renderToStaticMarkup(columns[columns.length - 1].render(player) as never);
   assert.match(markup, /aria-label="Actions for Ada Lovelace"/);
   assert.match(markup, /aria-haspopup="menu"/);
+});
+
+test("the Window cell is plain text, not a dropdown, and a dash when empty (plan 0064)", () => {
+  const window = playerColumns("active", recorder().handlers).find(column => column.header === "Window")!;
+  const markup = renderToStaticMarkup(window.render(player) as never);
+  assert.equal(markup, "Single");
+  assert.doesNotMatch(markup, /combobox|<button|<select|aria-haspopup/);
+  assert.match(renderToStaticMarkup(window.render({ ...player, window: "" }) as never), /—/);
 });

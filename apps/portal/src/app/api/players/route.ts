@@ -20,7 +20,7 @@ const query = z.object({
   status: z.enum(["EU", "Non-EU"]).optional(),
 });
 
-/** Admins only (Approved Players is not a hub). */
+/** Admins only (Players is not a hub). */
 export async function GET(request: Request) {
   try {
     const current = await (await getAuth()).api.getSession({ headers: request.headers });
