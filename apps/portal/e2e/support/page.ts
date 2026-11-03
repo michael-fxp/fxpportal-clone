@@ -12,19 +12,13 @@ export async function choose(page: Page, name: string, option: string | RegExp) 
   await page.getByRole("option", { name: option }).first().click();
 }
 
-/** The payment method field has its own trigger (a combobox showing the placeholder until one is chosen). */
-export async function choosePaymentMethod(page: Page, option: string) {
-  await page.locator('[role="combobox"]', { hasText: /Select a payment method|Zoho|Shopify|Wise|Revolut|Airwallex|Bank transfer/ }).first().click();
-  await page.getByRole("option", { name: option }).first().click();
-}
-
 export const field = (page: Page, name: string): Locator => page.locator(`input[name="${name}"]`);
 export const form = (page: Page): Locator => page.getByRole("form", { name: "Player Onboarding" });
 
 /** Opens the onboarding form by its address: the test user is an admin, and the admin sidebar has no Closers group (closers reach it from Onboard Player in theirs). */
 export async function openOnboarding(page: Page) {
   await page.goto("/onboarding");
-  await expect(page).toHaveURL(/\/closers\/onboarding$/);
+  await expect(page).toHaveURL(/\/onboarding$/);
   await expect(form(page)).toBeVisible();
 }
 

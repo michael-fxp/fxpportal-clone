@@ -16,7 +16,7 @@ test.fixme(process.env.E2E_CLOSER_APPROVALS !== "1", "plan 0053 (read-only Appro
 test.use({ storageState: statePath("closer") });
 test.beforeEach(async ({}, testInfo) => needs("closer", testInfo));
 
-const STATUSES = ["pending_review", "approved", "changes_requested", "rejected"] as const;
+const STATUSES = ["pending_review", "awaiting_payment", "approved", "changes_requested", "rejected"] as const;
 type Listing = { rows: { id: string; canResubmit?: boolean }[]; total: number; counts: Record<string, number>; approvers?: unknown };
 const rowsWithMenu = (page: Page): Locator => page.getByRole("row").filter({ has: page.getByRole("button", { name: /^Actions for / }) });
 const card = (page: Page, heading: string): Locator => page.locator("section.form-card").filter({ has: page.getByRole("heading", { name: heading, exact: true }) });
@@ -35,6 +35,7 @@ test("the queue is read only: no approver banner, the tabs and columns of the ad
   await page.goto("/approvals");
   await expect(page.getByRole("heading", { name: "Approvals", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: /^Pending \(\d+\)$/ })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("tab", { name: /^Awaiting payment \(\d+\)$/ })).toBeVisible(); // plan 0067: closers see their own awaiting rows, read only
   await expect(page.getByText(/Player Approvers?:|No active Player Approver/)).toHaveCount(0);
   const headers = await page.getByRole("columnheader").allInnerTexts();
   for (const header of ["Player name", "Program", "Program price", "Amount reported", "Payment agreement", "Submission date", "Status", "Action"]) expect(headers, header).toContain(header);
@@ -75,6 +76,7 @@ test("the review page shows the read-only note and no decision button, no Verify
   await page.goto(`/approvals/${id}`);
   await expect(page.getByText("Read only. The approver decides; the reason appears here.")).toBeVisible({ timeout: 20_000 });
   for (const name of ["Approve", "Request changes", "Reject"]) await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /payment link/i }), "plan 0067: a closer sends the link from their player page, not from Approvals").toHaveCount(0);
   await expect(page.getByText(/Player Approvers?:|No active Player Approver|Only a Player Approver can record/)).toHaveCount(0);
   const payments = card(page, "Payments");
   await expect(payments).toBeVisible({ timeout: 20_000 });
@@ -95,11 +97,19 @@ test("a Changes requested row that was not replaced offers Edit and resubmit, wh
     const edit = candidate.getByRole("menuitem", { name: "Edit and resubmit" });
     if (await edit.count()) {
       await edit.click();
-      await expect(page).toHaveURL(/\/closers\/onboarding\?from=[A-Za-z0-9-]+$/);
+      await expect(page).toHaveURL(/\/onboarding\?from=[A-Za-z0-9-]+$/);
       await expect(page.getByRole("form", { name: "Player Onboarding" })).toBeVisible({ timeout: 20_000 });
       return;
     }
     await page.keyboard.press("Escape");
   }
   throw new Error("no row offered Edit and resubmit");
+});
+
+test("plan 0067: on the player page of their own Awaiting payment registration the closer is offered Send payment link (looked at, never clicked: it would email the player)", async ({ page }) => {
+  const awaiting = (await list(page, "awaiting_payment")).rows[0]?.id;
+  test.skip(!awaiting, "the closer has no registration waiting for payment");
+  await page.goto(`/closers/${awaiting}`);
+  await expect(page.getByText("Awaiting payment").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /^(Send|Resend) payment link$/ })).toBeVisible();
 });

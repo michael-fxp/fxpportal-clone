@@ -1,6 +1,6 @@
 # Plan: Send payment link from Approvals; Payment method leaves the product; Welcome PDF by worker
 
-Status: decisions made, not built (3 Nov 2026). Branch `feat/0067-send_payment_link_from_approvals`.
+Status: built, not deployed (3 Nov 2026, portal 0.3.6); decisions made (see **Decisions**). See **As built**. Branch `feat/0067-send_payment_link_from_approvals`.
 
 Follow the Admin to Player flowchart: onboarding, admin sends a one-time payment link, player pays and uploads the receipt, admin verifies and approves, player gets the Welcome PDF and an activation link by email, player logs in. On top of it: **Payment method** is removed everywhere, **Send payment link** sits on the Approvals detail page (new **Awaiting payment** tab), and a small **welcome-pdf** Worker makes the Welcome PDF and gives back a public R2 link. Email goes out through the Resend key already in `apps/portal`, from staging too.
 
@@ -103,15 +103,16 @@ Out: invoices (0060); Player Details rename (0063); Resend webhook and delivered
 ## Todo
 
 - [ ] Owner: Resend domain verified; `MAIL_FROM` (production) and a staging `MAIL_FROM`; `SUPPORT_CONTACT`; `MAIL_TEST_RECIPIENTS` (staging); public R2 buckets `portal-welcome-staging` and `portal-welcome-production` created, public access on, `PUBLIC_BASE_URL` given, 30-day lifecycle rule; encrypted env files committed by the owner in their own commit.
-- [ ] Migrations `0018_player_role.sql`, `0019_awaiting_payment_and_payment_links.sql`; test the chain from empty.
-- [ ] Form and rules: drop Payment method and receipt; review row; ledger display and entry; clean-up of unused channel helpers.
-- [ ] Payment link: server, `/pay/<token>`, `lib/receipt.ts`, `PaymentLinkDialog`, send button, closer route.
-- [ ] Approvals: `awaiting_payment` tab, count rules, detail page, shared send function, `POST /api/approvals/[id]/payment-link`, Phosphor icon.
-- [ ] Player role, approval hook, activation email, `/accept-invite` to `/player`, Resend invite for players.
-- [ ] `apps/welcome-pdf` Worker, template from `/tmp/fxp-welcome-source.md`, `SUPPORT_CONTACT`, binding, workflows, README.
-- [ ] Mailer guard, `[staging]` prefix, env-files test, plan 0055 text, `cloudflare.d.ts`.
-- [ ] Tests, e2e 20/30/40/70/75, portal README, `PLAN_STATUS.md` (0067; 0059 and 0063 superseded), version bump, `pnpm run check`.
-- [ ] PR (no co-author, no `.env.*` file), `/fxp-verify-behavior` with screenshots uploaded.
+- [x] Migrations `0018_player_role.sql`, `0019_awaiting_payment_and_payment_links.sql`; test the chain from empty.
+- [x] Form and rules: drop Payment method and receipt; review row; ledger display and entry; clean-up of unused channel helpers.
+- [x] Payment link: server, `/pay/<token>`, `lib/receipt.ts`, `PaymentLinkDialog`, send button, closer route.
+- [x] Approvals: `awaiting_payment` tab, count rules, detail page, shared send function, `POST /api/approvals/[id]/payment-link`, Phosphor icon.
+- [x] Player role, approval hook, activation email, `/accept-invite` to `/player`, Resend invite for players.
+- [x] `apps/welcome-pdf` Worker, template from `/tmp/fxp-welcome-source.md`, `SUPPORT_CONTACT`, binding, workflows, README.
+- [x] Mailer guard, `[staging]` prefix, env-files test, plan 0055 text, `cloudflare.d.ts`.
+- [x] Tests, e2e 20/30/40/70/75, portal README, `PLAN_STATUS.md` (0067; 0059 and 0063 superseded), version bump, `pnpm run check`.
+- [x] PR (no co-author, no `.env.*` file).
+- [ ] `/fxp-verify-behavior` with screenshots uploaded (after the PR; QA).
 - [ ] Owner: close PR #1 and PR #5 after merge.
 
 ## Acceptance
@@ -143,3 +144,27 @@ Answered at gate 1 (3 Nov 2026).
 | 3. Approvals | **(a) New Awaiting payment tab**; admin sends there; closers keep Send on their own player page | Human's choice |
 | 4. Credentials | **Activation link plus Welcome PDF made by a welcome-pdf Worker, public R2 link in the email body, no password.** Closest option (a), but the PDF is generated, not a supplied file. **fits feedback, check** | Free text. Worker is a separate app with a service binding (as asked, like the search engine); pdf-lib renders; "attached" read as a link in the body; template and three placeholders from app values; `SUPPORT_CONTACT` is a new owner-set setting |
 | 5. Resend and env | **(b) Staging sends real email**, own staging `MAIL_FROM`, env-files test and plan 0055 text changed; env files committed by the owner. Added guard `MAIL_TEST_RECIPIENTS` outside production. **guard: fits feedback, check** | Human's choice; the guard stops the production copy of players being emailed from staging or a local run |
+
+## As built
+
+Built 3 Nov 2026 on `feat/0067-send_payment_link_from_approvals` (portal **0.3.6**), from `origin/main`. Nothing deployed, no Cloudflare resource created, no real email sent, GHL never touched. `pnpm run check`: portal 370 tests, portal-search-engine 70, welcome-pdf 30, design-system 97, all green. The owner's prerequisites (Todo, first item) are listed in the PR and in the READMEs.
+
+What was built, against the plan:
+
+- **Migrations** `0018_player_role.sql` (`account` rebuilt with `player`; `invitations.sent_at` and `send_error`; `onboarding_submissions.player_account_id`) and `0019_awaiting_payment_and_payment_links.sql` (`onboarding_submissions` rebuilt with `awaiting_payment`, `payment_links`). Tested from empty with the migration helper and with the real `wrangler d1 migrations apply --local` on a fresh state directory. D1 applies the unapplied files in name order, so the gap 0015 to 0017 is fine. A developer whose local D1 already has the superseded `0015`/`0017` applied (from the 0059 and 0063 branches) gets "duplicate column name: sent_at" on 0018 and needs a fresh local database.
+- **Payment method removed** from the form, the rules (`withDefaults` also drops the key from old answers so an old row can still be corrected and resent), the pay page, the review row and the ledger (display, entry and the API body: `method` is a 400 now). `PAYMENT_CHANNELS`, `PAYMENT_CHANNEL_VALUES` and `paymentChannelLabel` are deleted from the portal; `payments.method` stays, nullable. The receipt rules moved to `lib/receipt.ts`. The form button reads **Save registration** (it no longer submits for approval) and its confirmation says **Saved, awaiting payment** with a **Send the payment link** button.
+- **Payment link:** `lib/payment-link.ts`, `server/payment-links.ts` (`issuePaymentLink`, `sendLink`, `readPayLink`, `uploadReceipt`), `/pay/<token>`, `POST /api/pay/<token>`, `PaymentLinkDialog` (design system, `modal.tsx`, with its story and test), `PaymentLinkButton`. Rules as in the plan; **an email failure revokes the new link** (the plan's "email failure leaves no open link"); a refused or unconfigured send creates no link at all.
+- **Approvals:** the **Awaiting payment** tab (after Pending), admin button **Send / Resend payment link** on the review page, "No receipt yet", `POST /api/approvals/<id>/payment-link` (admin only, closer 403) and `POST /api/closers/players/<id>/payment-link` (admin or the submitting closer; another closer's id 404), both through the one `sendLink`. A closer's read-only review page of an awaiting row links to their player page instead. Not in the sidebar badge; decisions on it are 409 before GHL.
+- **Player role and approval email:** `player` in `ROLES`, not in `MANAGED_ROLES`, no hubs, `/player` plain landing, 403 on every API route that is not public (a test scans `src/app/api`). `server/player-invite.ts` `inviteApprovedPlayer` runs after the approval commits, creates or reuses the account, claims the submission with a conditional update and sends one email: activation link (24 h), Welcome PDF link, contact; no password, no attachment. Users **Resend invite** works for players (link only).
+- **Welcome PDF Worker** `apps/welcome-pdf`: `POST /generate`, pdf-lib, standard Helvetica fonts, A4, template `src/welcome-template.md` (embedded as `src/template-text.ts` by `pnpm run template:embed`, a test fails on drift), public R2 bucket `WELCOME_FILES`, `PUBLIC_BASE_URL` per environment in `wrangler.jsonc` (empty until the owner sets it; empty means no PDF). Bundle checked with `wrangler deploy --dry-run` (860 KiB, 223 KiB gzip) and run in workerd with `wrangler dev` (a real answer and a 400). Deploy workflows run it before the portal. The portal reads `SUPPORT_CONTACT` and calls it through `WELCOME_PDF`; a Worker failure still sends the activation link.
+- **Mail guard** (`lib/mail-guard.ts`, enforced in `resendMailer`): outside production only `MAIL_TEST_RECIPIENTS`; `[staging]` / `[local]` subject prefix; fails closed. Covers the approver notice, the payment link and the approval email. Env-files test: optional mail settings, `MAIL_TEST_RECIPIENTS` staging only, the "staging sends no email" assertion removed; `tests/build-target.test.ts` no longer forbids `RESEND_API_KEY` in the staging bundle. Plan 0055's text changed in the three places the plan names.
+- **Tests:** `payment-links`, `payment-link-ui`, `receipt`, `mail-guard`, `player-invite`, `player-access`, `awaiting-payment-migration` (portal) and `template`, `validate`, `render`, `index`, `wrangler-config` (welcome-pdf); the older tests were adjusted. e2e `20`, `30`, `40`, `70`, `75` and `support/page.ts` adjusted for the new form and tab (not run: they need a deployed portal; the spec 70 tests that need a receipt run only on a Pending row). `/fxp-verify-behavior` is for QA.
+
+Deviations and choices the plan left open (all flagged in the PR):
+
+- **The guard is stricter than the human's "Staging sends real email"**: it refuses every address not listed in `MAIL_TEST_RECIPIENTS`, so a local run and staging cannot reach a real player. To drop it, list the real addresses, or change `mailAllowed` in `src/lib/mail-guard.ts` to return true for staging.
+- **The local run is guarded too** and its subject prefix is `[local]` (the plan names `[staging]` for "outside production").
+- **The public PDF link exposes the player's email**; mitigations are the 128-bit random key, a separate bucket, no listing, one object per approval, minimal content, the owner's 30-day lifecycle rule.
+- **The PDF look is approximated from text only.** The bold and italic spans are my reading of the source's `(bold)` and `(italic)` markers (no end markers there): the italic closing sentence, the bold sentence in section 03, **Deemed Approved** in section 06, the italic sentence in section 01. The owner reviews a sample before production. A previewer that substitutes fonts shows bold as regular; the file names Helvetica-Bold.
+- **My Players has no Awaiting payment tab** (0063 had one); closers see awaiting rows in All Players and in their Approvals tab, and send from the player page. **Edit price and Add payment stay off for awaiting rows** (`PRICE_EDIT_STATUSES` and `PAYABLE_STATUSES` are unchanged): an admin cannot correct the price until the receipt is in.
+- **Not built, as planned:** invoices (0060), the Player Details rename (0063), the Resend webhook and delivery tracking (0059), invitation status columns, the Player Profile & Onboarding Form, Resend domain and DNS, Google Doc sync, any deploy, any GHL change, committing `.env.*` files.
