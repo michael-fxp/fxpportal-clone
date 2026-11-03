@@ -5,7 +5,7 @@ import type { OnboardingAnswers } from "./onboarding";
 import { formatMinor, parseMinor } from "./payments";
 
 /**
- * Player Approvals: the review queue for public onboarding submissions. Shared by the API and the pages, so it is pure (no server APIs, no React).
+ * Approvals: the review queue for public onboarding submissions. Shared by the API and the pages, so it is pure (no server APIs, no React).
  * A submission is pending_review until the approver records a decision; approved is final, and a corrected form is a new submission.
  */
 

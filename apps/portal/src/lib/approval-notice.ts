@@ -17,7 +17,7 @@ export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character
 const oneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
 
 /** The link to the review page of a submission. */
-export const reviewUrl = (baseUrl: string, submissionId: string) => new URL(`/player-approvals/${encodeURIComponent(submissionId)}`, baseUrl).href;
+export const reviewUrl = (baseUrl: string, submissionId: string) => new URL(`/approvals/${encodeURIComponent(submissionId)}`, baseUrl).href;
 
 /** The subject, HTML and text of the notification (without a recipient). */
 export function approvalMail(notice: ApprovalNotice): Omit<Mail, "to"> {
@@ -27,7 +27,7 @@ export function approvalMail(notice: ApprovalNotice): Omit<Mail, "to"> {
     ["Amount reported (not verified)", formatMoney(answers.amountPaid, answers.currency) ?? missing], ["Submitted by", notice.closer || "Unknown"],
   ];
   const url = reviewUrl(notice.baseUrl, notice.submissionId);
-  const lead = notice.resubmitted ? "A registration was corrected and sent again. It is waiting for your decision in Player Approvals." : "A new registration is waiting for your decision in Player Approvals.";
+  const lead = notice.resubmitted ? "A registration was corrected and sent again. It is waiting for your decision in Approvals." : "A new registration is waiting for your decision in Approvals.";
   const html = `<p>${escapeHtml(lead)}</p><table cellpadding="4" cellspacing="0">${rows.map(([label, value]) => `<tr><th align="left">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`).join("")}</table>`
     + `<p><a href="${escapeHtml(url)}">Review the registration</a></p><p>The amount reported is what the closer entered. Verify the actual payment before you approve.</p>`;
   const text = [lead, "", ...rows.map(([label, value]) => `${label}: ${oneLine(value)}`), "", `Review the registration: ${url}`, "", "The amount reported is what the closer entered. Verify the actual payment before you approve."].join("\n");

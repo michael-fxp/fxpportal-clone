@@ -41,12 +41,12 @@ export function UserDetail({ id }: { id: string }) {
   }
   async function setApprover(enabled: boolean) {
     const question = enabled
-      ? "Make this admin a Player Approver? They can approve, reject and request changes in Player Approvals straight away."
-      : "Remove Player Approver from this admin? They will no longer be able to record decisions in Player Approvals.";
+      ? "Make this admin a Player Approver? They can approve, reject and request changes in Approvals straight away."
+      : "Remove Player Approver from this admin? They will no longer be able to record decisions in Approvals.";
     if (!window.confirm(question)) return;
     setBusy(true);
     const r = await fetch(`/api/users/${id}/player-approver`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ enabled }) });
-    if (r.ok) { setU(await r.json()); setMessage(enabled ? "Changes saved. This admin can now record Player Approvals decisions." : "Changes saved. This admin can no longer record Player Approvals decisions."); }
+    if (r.ok) { setU(await r.json()); setMessage(enabled ? "Changes saved. This admin can now record Approvals decisions." : "Changes saved. This admin can no longer record Approvals decisions."); }
     else setMessage(await failureMessage(r, "Could not update the Player Approver setting."));
     setBusy(false);
   }
@@ -84,7 +84,7 @@ export function UserDetail({ id }: { id: string }) {
             <div className="approver-setting">
               <div>
                 <strong>Player Approver</strong>
-                <p className="muted">Grants Approve, Reject and Request Changes in Player Approvals. Only an active admin can hold it, and it is removed if the account stops being an active admin.</p>
+                <p className="muted">Grants Approve, Reject and Request Changes in Approvals. Only an active admin can hold it, and it is removed if the account stops being an active admin.</p>
                 {u.status !== "active" && <p className="muted">Activate this account before designating a Player Approver.</p>}
               </div>
               <Switch label="Player Approver" checked={u.isPlayerApprover} disabled={busy || u.status !== "active"} onChange={value => void setApprover(value)} />

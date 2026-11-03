@@ -54,7 +54,7 @@ const SEARCH = `(lower(s.player_email) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.gu
 
 /**
  * Amounts are stored as plain decimals ("1200.50"), so SQLite can compare them. Both must be given for a balance to exist. The price and its currency come from the
- * payments ledger while it holds a price (so an admin's price edit shows, plan 0049), else from the answers as typed, like the Player Approvals queue.
+ * payments ledger while it holds a price (so an admin's price edit shows, plan 0049), else from the answers as typed, like the Approvals queue.
  */
 const TOTAL = `COALESCE(${LEDGER_TOTAL}, json_extract(s.answers_json, '$.totalPrice'))`, PAID = "json_extract(s.answers_json, '$.amountPaid')";
 const CURRENCY = `CASE WHEN ${LEDGER_TOTAL} IS NOT NULL THEN ${LEDGER_CURRENCY} ELSE json_extract(s.answers_json, '$.currency') END`;

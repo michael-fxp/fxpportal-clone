@@ -26,7 +26,7 @@ test.describe("signed out", () => {
     expect(await response.text()).toContain('"ready":true');
   });
   test("the Closers pages send a visitor to sign in", async ({ page }) => {
-    for (const path of ["/closers", "/closers/players", "/closers/onboarding", "/onboarding"]) {
+    for (const path of ["/closers", "/closers/players", "/onboarding"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/login/);
     }
@@ -38,20 +38,20 @@ test.describe("closer", () => {
   test.use({ storageState: statePath("closer") });
   test.beforeEach(async ({}, testInfo) => needs("closer", testInfo));
 
-  test("the closer lands on the Closer Dashboard and the menu has only the Closers items (including Player Approvals, plan 0053) and Settings", async ({ page }) => {
+  test("the closer lands on the Closer Dashboard and the menu has only the Closers items (including Approvals, plan 0053) and Settings", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/closers$/);
     const links = await page.getByRole("navigation").getByRole("link").allInnerTexts();
-    expect(links).toEqual(["Dashboard", "Onboard Player", "My Players", "Player Approvals", "Settings"]);
+    expect(links).toEqual(["Dashboard", "Onboard Player", "My Players", "Approvals", "Settings"]);
   });
 
-  test("admin pages refuse the closer (Player Approvals is not one of them since plan 0053: it opens read only, see 75-closer-approval.spec.ts)", async ({ page }) => {
+  test("admin pages refuse the closer (Approvals is not one of them since plan 0053: it opens read only, see 75-closer-approval.spec.ts)", async ({ page }) => {
     for (const path of ["/users", "/players"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/forbidden/);
     }
-    await page.goto("/player-approvals");
-    await expect(page).toHaveURL(/\/player-approvals$/);
+    await page.goto("/approvals");
+    await expect(page).toHaveURL(/\/approvals$/);
   });
 
   test("a closer's list holds only their own rows and another closer's player is not found", async ({ page, browser }) => {

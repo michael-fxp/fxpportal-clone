@@ -22,7 +22,7 @@ export function PortalShell({ user, groups, defaultCollapsed, children }: { user
   return (
     <ToastProvider>
       <AppShell brand="FutXPerform" pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed}
-        navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname)}
+        navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname, user.role)}
           search={<SearchField className="navbar__search" value={jump} onChange={value => { setJump(value); setMissed(false); }} onSubmit={go} placeholder="Go to page" label="Go to page" invalid={missed}
             results={searchPages(groups, jump)} onSelectResult={href => { setJump(""); router.push(href); }} emptyText="No page matches" />}
           actions={<button type="button" className="app-icon-button" disabled aria-label="Notifications (none yet)" title="No notifications yet"><Icon name="bell" /></button>} />}

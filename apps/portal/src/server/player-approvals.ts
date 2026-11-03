@@ -12,7 +12,7 @@ import type { GhlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
 
 /**
- * Player Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
+ * Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
  * same origin (POST) or not cross-site (GET), a session (401), an admin or a closer (403, plan 0053), and for decisions and receipts the
  * approver rules (403). A closer is read only and only ever reaches the submissions they onboarded: the owner filter is in every query (the list, the tab counts, the detail, the
  * receipt), another closer's id answers 404, and no approver name or list is sent to them. Decisions are for the Player Approver alone. Bodies are validated with zod. An approval must carry the approver's tick that the actual payment was verified (plan 0039), checked before GHL is touched and stored with the decision. Errors are generic; logs carry an event name and a status, never answers, emails or file names.

@@ -23,7 +23,7 @@ export const form = (page: Page): Locator => page.getByRole("form", { name: "Pla
 
 /** Opens the onboarding form by its address: the test user is an admin, and the admin sidebar has no Closers group (closers reach it from Onboard Player in theirs). */
 export async function openOnboarding(page: Page) {
-  await page.goto("/closers/onboarding");
+  await page.goto("/onboarding");
   await expect(page).toHaveURL(/\/closers\/onboarding$/);
   await expect(form(page)).toBeVisible();
 }

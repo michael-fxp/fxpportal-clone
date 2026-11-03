@@ -43,7 +43,7 @@ export function CloserPlayerView({ id }: { id: string }) {
       <Card>
         <div className="approval-head"><StatusBadge tone={TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
         {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "info"}>{detail.status === "rejected" ? "Rejected" : "Changes requested"}: {detail.decisionReason}</Alert>}
-        {detail.canResubmit && <p><Link className="btn" href={`/closers/onboarding?from=${detail.id}`}>Edit and resubmit</Link></p>}
+        {detail.canResubmit && <p><Link className="btn" href={`/onboarding?from=${detail.id}`}>Edit and resubmit</Link></p>}
       </Card>
       <Card>
         <h2 className="section-title">Registration summary</h2>

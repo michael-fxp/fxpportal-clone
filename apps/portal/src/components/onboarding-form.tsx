@@ -15,7 +15,7 @@ import { useContactSuggest } from "./use-contact-suggest";
  * validated on submit and sent as one multipart request. Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnswers; /** The id of the sent-back submission this one corrects (plan 0031). The receipt has to be chosen again. */ replaces?: string } = {}) {
+export function OnboardingForm({ initial, replaces, back = { href: "/closers", label: "Back to Closer Dashboard" } }: { initial?: OnboardingAnswers; /** Where the confirmation of a correction sends the user back to (plan 0065: Players for admins). */ back?: { href: string; label: string }; /** The id of the sent-back submission this one corrects (plan 0031). The receipt has to be chosen again. */ replaces?: string } = {}) {
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial ?? emptyAnswers());
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
@@ -204,11 +204,11 @@ export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnsw
   if (reference) {
     return (
       <div ref={root}><h2 className="sr-only">Player Onboarding</h2><ConfirmationPanel status="Pending Approval" title="Sent for review" reference={reference} referenceLabel="Reference"
-        description={`${submittedFor.name ? submittedFor.name + "'s" : "The player's"} registration is Pending Approval in Player Approvals. The player is not added to Players until the approver approves it.`}>
+        description={`${submittedFor.name ? submittedFor.name + "'s" : "The player's"} registration is Pending Approval in Approvals. The player is not added to Players until the approver approves it.`}>
         <h3 className="mini-heading">What happens next</h3>
-        <p>The approver reviews the submission{submittedFor.email ? <> for <strong>{submittedFor.email}</strong></> : ""} in Player Approvals. You can enter another player now.</p>
+        <p>The approver reviews the submission{submittedFor.email ? <> for <strong>{submittedFor.email}</strong></> : ""} in Approvals. You can enter another player now.</p>
         {replaces
-          ? <a className="btn" href="/closers">Back to Closer Dashboard</a>
+          ? <a className="btn" href={back.href}>{back.label}</a>
           : <Button type="button" onClick={() => { setReference(""); setSubmittedFor({ name: "", email: "" }); }}>Onboard another player</Button>}
       </ConfirmationPanel></div>
     );
@@ -256,7 +256,7 @@ export function OnboardingForm({ initial, replaces }: { initial?: OnboardingAnsw
               checked={answers.consent} aria-invalid={err("consent") ? true : undefined} onChange={event => update({ consent: event.target.checked })} />
             {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
           </div>
-          {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Player Approvals</a></>}</p>}
+          {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Approvals</a></>}</p>}
           <FormActions submitLabel={busy ? "Submitting…" : "Submit for Admin Approval"} busy={busy || !restored} />
           <DraftStatus>{draftStatus}</DraftStatus>
         </FormSection>

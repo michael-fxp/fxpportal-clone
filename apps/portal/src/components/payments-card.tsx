@@ -28,9 +28,9 @@ async function send(path: string, payload: unknown, fallback: string): Promise<s
 /**
  * The Payments card of Closer > Player Detail (plan 0037): the figures from the ledger, the payment history, the installment schedule and the actions each viewer may take.
  * Everything shown comes from the API, which decides what the viewer may do; the buttons only reflect that. Amounts typed here are unverified until an admin verifies them.
- * The `review` variant is the Payments section of a Player Approvals review page (plan 0039): the same figures and the Verify action, but nothing that changes what the
+ * The `review` variant is the Payments section of an Approvals review page (plan 0039): the same figures and the Verify action, but nothing that changes what the
  * closer reported (no Add payment, Reverse or schedule changes). `onLoaded` hands the page every freshly loaded detail, so the approve dialog shows the same figures.
- * A closer opening their own submission in Player Approvals (plan 0053) sees the figures and the history only: Verify and Edit price are admin-only in the API too. An admin also gets Edit price (both variants) while the application is pending or has changes requested (plan 0049). `initial` is a detail to show before the first
+ * A closer opening their own submission in Approvals (plan 0053) sees the figures and the history only: Verify and Edit price are admin-only in the API too. An admin also gets Edit price (both variants) while the application is pending or has changes requested (plan 0049). `initial` is a detail to show before the first
  * load finishes (the markup tests render with it; the page does not pass it).
  */
 export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: string; variant?: "full" | "review"; onLoaded?: (detail: PaymentsDetail) => void; initial?: PaymentsDetail }) {

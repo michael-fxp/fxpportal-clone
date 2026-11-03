@@ -5,7 +5,7 @@ import { choose, choosePaymentMethod, field, form, needs, openOnboarding, openRo
 import { receipt, testPlayer } from "./support/identity";
 
 /**
- * Closer submission and admin approval (plan 0039): the "Submit for Admin Approval" button, the Pending Approval wording, the duplicate refusal, the Player Approvals
+ * Closer submission and admin approval (plan 0039): the "Submit for Admin Approval" button, the Pending Approval wording, the duplicate refusal, the Approvals
  * dashboard columns, the proof of payment, the Payments summary and the approval dialog's payment tick. Written ahead of the build and adjusted to the built pages:
  * every test is skipped (reported as fixme) until the feature is deployed with migration 0014, then run with E2E_APPROVAL=1. Not run against production yet.
  *
@@ -66,7 +66,7 @@ test.describe("closer side (the registering account)", () => {
     await expect(refusal).toContainText("Pending Approval"); // names the status ...
     await expect(refusal).toContainText(/submitted by \S+/); // ... and the closer who sent it
     // An admin also gets the link to the existing submission; the link is for admins only (a closer's own queue is at the sidebar), so a closer is not offered it.
-    await expect(page.getByRole("link", { name: "Open it in Player Approvals" })).toHaveCount(actorRole() === "admin" ? 1 : 0);
+    await expect(page.getByRole("link", { name: "Open it in Approvals" })).toHaveCount(actorRole() === "admin" ? 1 : 0);
     await expect(page.getByText("Sent for review")).toHaveCount(0);
     await expect(page).toHaveURL(/\/closers\/onboarding$/);
   });
@@ -88,9 +88,9 @@ test.describe("closer side (the registering account)", () => {
   // Plan 0053: a closer opens the queue read only (their own rows, no decision); 75-closer-approval.spec.ts covers it in full.
   test("the closer opens the approvals queue but not a decision", async ({ page }, testInfo) => {
     needs("closer", testInfo);
-    await page.goto("/player-approvals");
-    await expect(page).toHaveURL(/\/player-approvals$/);
-    await expect(page.getByRole("heading", { name: "Player Approvals", exact: true })).toBeVisible();
+    await page.goto("/approvals");
+    await expect(page).toHaveURL(/\/approvals$/);
+    await expect(page.getByRole("heading", { name: "Approvals", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /^(Approve|Reject|Request changes)$/ })).toHaveCount(0);
   });
 });
@@ -100,15 +100,15 @@ test.describe("admin side (read only)", () => {
   test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
 
   async function openQueueRow(page: Page): Promise<Locator> {
-    await page.goto("/player-approvals");
-    await expect(page.getByRole("heading", { name: "Player Approvals", exact: true })).toBeVisible();
+    await page.goto("/approvals");
+    await expect(page.getByRole("heading", { name: "Approvals", exact: true })).toBeVisible();
     await search(page).fill(testPlayer.lastName);
     const row = page.getByRole("row").filter({ hasText: fullName });
     await expect(row).toHaveCount(1, { timeout: 20_000 });
     return row;
   }
 
-  test("the Player Approvals dashboard has the approval columns and the new row's figures", async ({ page }) => {
+  test("the Approvals dashboard has the approval columns and the new row's figures", async ({ page }) => {
     const row = await openQueueRow(page);
     const headers = await page.getByRole("columnheader").allInnerTexts();
     for (const header of ["Player name", "Program", "Program price", "Amount reported", "Payment agreement", "Submission date", "Status", "Action"]) expect(headers, header).toContain(header);
@@ -148,7 +148,7 @@ test.describe("admin side (read only)", () => {
   test("the review page shows the payment agreement and a Payments summary with reported and verified amounts", async ({ page }) => {
     const row = await openQueueRow(page);
     await openRowMenu(row, "View details");
-    await expect(page).toHaveURL(/\/player-approvals\/[A-Za-z0-9-]+$/);
+    await expect(page).toHaveURL(/\/approvals\/[A-Za-z0-9-]+$/);
     await expect(page.getByText("Payment plan").first()).toBeVisible();
     const payments = card(page, "Payments");
     await expect(payments).toContainText("USD 500", { timeout: 20_000 });
@@ -210,7 +210,7 @@ test.describe("admin side (read only)", () => {
   });
 
   test("the decision history shows who decided and when once a decision exists", async ({ page }) => {
-    await page.goto("/player-approvals");
+    await page.goto("/approvals");
     await page.getByRole("tab", { name: /^Approved/ }).click();
     const first = page.getByRole("row").filter({ has: page.getByRole("button", { name: /^Actions for / }) }).first();
     test.skip(await first.count() === 0, "no approved registration to look at yet");

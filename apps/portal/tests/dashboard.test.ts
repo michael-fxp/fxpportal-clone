@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import test from "node:test";
 import { initials, isActivePath } from "@fxp/design-system";
 import { firstName, formatLongDate, greeting, hourIn } from "../src/lib/dashboard";
@@ -30,12 +31,18 @@ test("navigation depends on role and hubs", () => {
   const labels = (groups: ReturnType<typeof buildNav>) => groups.flatMap(g => g.items.map(i => i.label));
   const admin = labels(buildNav({ role: "admin", hubs: [] }));
   assert.ok(admin.includes("Users") && admin.includes("Players") && admin.includes("Dashboard"));
-  assert.deepEqual(admin.slice(0, 8), ["Dashboard", "Player Approvals", "Players", "Assets", "Requests", "Partners", "Messages", "Users"], "admins have no Closers group: Player Approvals is a top-level item under Dashboard, then Players");
+  assert.deepEqual(admin.slice(0, 9), ["Dashboard", "Onboard Player", "Approvals", "Players", "Assets", "Requests", "Partners", "Messages", "Users"], "admins have no Closers group: Onboard Player, Approvals and Players are one section under Dashboard (plan 0065)");
   const adminGroups = buildNav({ role: "admin", hubs: [] });
   assert.ok(!adminGroups.some(group => group.title === "Closers"), "admins do not see the Closers group");
-  assert.deepEqual(["Onboard Player", "My Players"].filter(label => admin.includes(label)), [], "none of the closer-only items show for admins");
-  assert.deepEqual(adminGroups[0].items.map(item => item.href), ["/", "/player-approvals"]);
-  assert.equal(adminGroups[1].items[0].label, "Players");
+  assert.deepEqual(adminGroups[1], { title: undefined, items: [
+    { label: "Onboard Player", icon: "user-plus", href: "/onboarding", badge: undefined, disabled: undefined, hint: undefined },
+    { label: "Approvals", icon: "check-circle", href: "/approvals", badge: undefined, disabled: undefined, hint: undefined },
+    { label: "Players", icon: "players", href: "/players", badge: undefined, disabled: undefined, hint: undefined },
+  ] }, "the admin section is untitled: Onboard Player, then Approvals, then Players");
+  assert.deepEqual(["My Players"].filter(label => admin.includes(label)), [], "the other closer-only items stay hidden from admins");
+  assert.deepEqual(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 4 })[1].items.map(item => item.badge), [undefined, 4, undefined], "the pending count is the badge of Approvals");
+  assert.deepEqual(adminGroups[0].items.map(item => item.href), ["/"], "Dashboard stands alone");
+  assert.equal(adminGroups[2].items[0].label, "Assets", "Players left the last group for the admin section");
   assert.ok(!admin.includes("Approved Players"), "the item is called Players (plan 0064)");
   const staff = labels(buildNav({ role: "staff", hubs: ["closers"] }));
   assert.ok(!staff.includes("Users")); assert.ok(!staff.includes("Requests") && !staff.includes("My Players") && !staff.includes("Onboard Player"), "the Closers group and Requests are not for staff"); assert.ok(!staff.includes("Approved Players") && !staff.includes("Partners"));
@@ -44,16 +51,16 @@ test("navigation depends on role and hubs", () => {
 });
 test("closers see only the Closers group and Settings, in the navigation, the page search and the breadcrumbs (plans 0026, 0031, 0033, 0050, 0053)", () => {
   const closer = buildNav({ role: "closer", hubs: [] });
-  assert.deepEqual(closer.flatMap(group => group.items).map(item => item.label), ["Dashboard", "Onboard Player", "My Players", "Player Approvals", "Settings"]);
+  assert.deepEqual(closer.flatMap(group => group.items).map(item => item.label), ["Dashboard", "Onboard Player", "My Players", "Approvals", "Settings"]);
   assert.deepEqual(closer.map(group => group.title), ["Closers", undefined], "the four Closers items sit under a Closers heading");
-  assert.deepEqual(closer[0].items.map(item => item.href), ["/closers", "/closers/onboarding", "/closers/players", "/player-approvals"], "Player Approvals is the fourth item, after My Players (plan 0053)");
-  assert.deepEqual(searchPages(closer, "").map(row => row.id), ["/closers", "/closers/onboarding", "/closers/players", "/player-approvals", "/settings"]);
+  assert.deepEqual(closer[0].items.map(item => item.href), ["/closers", "/onboarding", "/closers/players", "/approvals"], "Approvals is the fourth item, after My Players (plan 0053)");
+  assert.deepEqual(searchPages(closer, "").map(row => row.id), ["/closers", "/onboarding", "/closers/players", "/approvals", "/settings"]);
   assert.equal(findDestination(closer, "users"), undefined); assert.equal(findDestination(closer, "workspaces"), undefined);
-  assert.equal(findDestination(closer, "onboard")?.href, "/closers/onboarding");
-  assert.equal(findDestination(closer, "approvals")?.href, "/player-approvals", "the page search finds it for a closer (plan 0053)");
+  assert.equal(findDestination(closer, "onboard")?.href, "/onboarding");
+  assert.equal(findDestination(closer, "approvals")?.href, "/approvals", "the page search finds it for a closer (plan 0053)");
   assert.equal(findDestination(buildNav({ role: "staff", hubs: ["recruitment"] }), "onboarding"), undefined, "staff are not onboarding users");
-  assert.ok(!buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items).some(item => item.href === "/onboarding"), "admins have no Onboarding item either");
-  assert.deepEqual(breadcrumbsFor("/closers/onboarding"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "Onboarding" }], "the way back from the form without a tab strip");
+  assert.ok(buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items).some(item => item.href === "/onboarding"), "admins have Onboard Player in their own section (plan 0065)");
+  assert.deepEqual(breadcrumbsFor("/onboarding"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "Onboarding" }], "the way back from the form without a tab strip");
   assert.deepEqual(breadcrumbsFor("/closers/players"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "My Players" }]);
   assert.deepEqual(breadcrumbsFor("/closers/players/"), breadcrumbsFor("/closers/players"), "a trailing slash does not matter");
   assert.equal(findDestination(closer, "my players")?.href, "/closers/players");
@@ -75,7 +82,7 @@ test("go-to-page search finds enabled destinations only", () => {
   assert.equal(findDestination(groups, "users")?.href, "/users");
   assert.equal(findDestination(groups, "  WORK ")?.href, "/workspaces");
   assert.equal(findDestination(groups, "players")?.href, "/players", "an exact label match: Players (plan 0064)");
-  assert.equal(findDestination(groups, "approvals")?.href, "/player-approvals", "admins find Player Approvals in the top-level item");
+  assert.equal(findDestination(groups, "approvals")?.href, "/approvals", "admins find Approvals in their section");
   assert.equal(findDestination(groups, "approved players"), undefined, "the old name finds nothing");
   assert.equal(findDestination(groups, "approved"), undefined);
   assert.equal(findDestination(groups, "partners"), undefined); // placeholder, not enabled
@@ -87,31 +94,34 @@ test("navbar page search lists matches, keeps placeholders disabled and respects
   const admin = buildNav({ role: "admin", hubs: [] });
   assert.equal(searchPages(admin, "").length, admin.flatMap(g => g.items).length, "empty query lists every page");
   assert.deepEqual(searchPages(admin, "user").map(r => [r.id, r.disabled]), [["/users", false]]);
-  const players = searchPages(admin, "PLAY"); assert.deepEqual(players.map(r => r.id), ["/player-approvals", "/players"]);
+  const players = searchPages(admin, "PLAY"); assert.deepEqual(players.map(r => r.id), ["/onboarding", "/players"]);
   assert.deepEqual(searchPages(admin, "approved").map(r => r.id), [], "no page is called Approved any more");
   const soon = searchPages(admin, "assets"); assert.equal(soon[0].disabled, true); assert.equal(soon[0].hint, "Soon");
   assert.deepEqual(searchPages(admin, "zzz"), []);
   assert.deepEqual(searchPages(buildNav({ role: "staff", hubs: [] }), "users"), [], "staff never see Users");
 });
 
-test("Player Approvals: shown to admins and closers but not staff; only admins get the pending count as its badge, when it is above zero", () => {
-  const item = (groups: ReturnType<typeof buildNav>) => groups.flatMap(group => group.items).find(entry => entry.href === "/player-approvals");
+test("Approvals: shown to admins and closers but not staff; only admins get the pending count as its badge, when it is above zero", () => {
+  const item = (groups: ReturnType<typeof buildNav>) => groups.flatMap(group => group.items).find(entry => entry.href === "/approvals");
   assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 3 }))?.badge, 3);
   assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 0 }))?.badge, undefined, "zero is not shown");
   assert.equal(item(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: null }))?.badge, undefined, "an unreadable count is left out");
   assert.equal(item(buildNav({ role: "staff", hubs: ["closers"] }, { pendingApprovals: 3 })), undefined, "staff never see it");
-  assert.equal(item(buildNav({ role: "admin", hubs: [] }))?.href, "/player-approvals", "admins always see it");
-  assert.equal(item(buildNav({ role: "closer", hubs: [] }, { pendingApprovals: 3 }))?.href, "/player-approvals", "closers see it (plan 0053) ...");
+  assert.equal(item(buildNav({ role: "admin", hubs: [] }))?.href, "/approvals", "admins always see it");
+  assert.equal(item(buildNav({ role: "closer", hubs: [] }, { pendingApprovals: 3 }))?.href, "/approvals", "closers see it (plan 0053) ...");
   assert.equal(item(buildNav({ role: "closer", hubs: [] }, { pendingApprovals: 3 }))?.badge, undefined, "... without the admins' pending badge, even if a count is passed");
   assert.equal(item(buildNav({ role: "closer", hubs: [] }))?.badge, undefined);
   assert.equal(item(buildNav({ role: "staff", hubs: [] }, { pendingApprovals: 3 })), undefined);
-  assert.deepEqual(breadcrumbsFor("/player-approvals").map(crumb => crumb.label), ["Dashboard", "Player Approvals"]);
-  assert.deepEqual(breadcrumbsFor("/player-approvals/abc123").map(crumb => crumb.label), ["Dashboard", "Player Approvals", "Review"]);
+  assert.deepEqual(breadcrumbsFor("/approvals").map(crumb => crumb.label), ["Dashboard", "Approvals"]);
+  assert.deepEqual(breadcrumbsFor("/approvals/abc123").map(crumb => crumb.label), ["Dashboard", "Approvals", "Review"]);
 });
-test("the old /onboarding route redirects to the Onboarding tab of Closers and keeps a valid correction id (plan 0033)", async () => {
-  const { default: Onboarding } = await import("../src/app/(app)/onboarding/page");
-  const target = async (from?: string) => { try { await Onboarding({ searchParams: Promise.resolve({ from }) }); } catch (error) { return String((error as { digest?: string }).digest).split(";")[2]; } };
-  assert.equal(await target(), "/closers/onboarding");
-  assert.equal(await target("abc-123"), "/closers/onboarding?from=abc-123");
-  assert.equal(await target("../x?y"), "/closers/onboarding", "an invalid id is dropped");
+test("the onboarding form lives at /onboarding and the old addresses are gone (plan 0065)", () => {
+  const exists = (route: string) => existsSync(new URL(`../src/app/(app)/${route}`, import.meta.url));
+  assert.ok(exists("onboarding/page.tsx") && exists("approvals/page.tsx") && exists("approvals/[id]/page.tsx"));
+  assert.ok(!exists("closers/onboarding") && !exists("player-approvals"), "no page, and so no redirect, at the old addresses");
+  assert.ok(!existsSync(new URL("../src/app/api/player-approvals", import.meta.url)) && existsSync(new URL("../src/app/api/approvals/route.ts", import.meta.url)));
+});
+test("the onboarding breadcrumb leads back to Players for an admin and to the Closer Dashboard for a closer (plan 0065)", () => {
+  assert.deepEqual(breadcrumbsFor("/onboarding", "admin"), [{ label: "Dashboard", href: "/" }, { label: "Players", href: "/players" }, { label: "Onboard Player" }]);
+  assert.deepEqual(breadcrumbsFor("/onboarding", "closer"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "Onboarding" }]);
 });
