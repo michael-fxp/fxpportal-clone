@@ -8,7 +8,7 @@ import type { ShellLink, SidebarGroupData } from "@fxp/design-system";
 import { breadcrumbsFor, findDestination, searchPages } from "@/lib/nav";
 
 /** Sidebar frame for every signed-in page. The server layout supplies the user and navigation. */
-export function PortalShell({ user, groups, defaultCollapsed, children }: { user: { name: string; role: string }; groups: SidebarGroupData[]; defaultCollapsed: boolean; children: ReactNode }) {
+export function PortalShell({ user, groups, defaultCollapsed, children }: { user: { name: string; role: string; /** The role key (admin, staff, closer); `role` is the label shown in the sidebar. */ key: string }; groups: SidebarGroupData[]; defaultCollapsed: boolean; children: ReactNode }) {
   const pathname = usePathname(), router = useRouter(), [jump, setJump] = useState(""), [missed, setMissed] = useState(false);
   async function signOut() {
     await fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
@@ -22,7 +22,7 @@ export function PortalShell({ user, groups, defaultCollapsed, children }: { user
   return (
     <ToastProvider>
       <AppShell brand="FutXPerform" pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed}
-        navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname, user.role)}
+        navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname, user.key)}
           search={<SearchField className="navbar__search" value={jump} onChange={value => { setJump(value); setMissed(false); }} onSubmit={go} placeholder="Go to page" label="Go to page" invalid={missed}
             results={searchPages(groups, jump)} onSelectResult={href => { setJump(""); router.push(href); }} emptyText="No page matches" />}
           actions={<button type="button" className="app-icon-button" disabled aria-label="Notifications (none yet)" title="No notifications yet"><Icon name="bell" /></button>} />}
