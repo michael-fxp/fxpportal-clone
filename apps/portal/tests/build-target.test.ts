@@ -62,7 +62,8 @@ test("next.config.ts embeds .env.<CLOUDFLARE_ENV>: production by default, stagin
     assert.equal(staging.status, 0, staging.err.slice(0, 300));
     assert.match(staging.out, /DOTENV_PUBLIC_KEY_STAGING/);
     assert.match(staging.out, /GHL_READ_ONLY/);
-    assert.doesNotMatch(staging.out, /PRODUCTION|RESEND_API_KEY/, "no production header or setting in the staging bundle");
+    // Staging sends email since plan 0067 and may hold its own RESEND_API_KEY (the owner's commit); what must never appear is production's header.
+    assert.doesNotMatch(staging.out, /PRODUCTION/, "no production header in the staging bundle");
     const unknown = embeddedNames(copy, "preview");
     assert.notEqual(unknown.status, 0);
     assert.match(unknown.err, /Unknown environment "preview"/);

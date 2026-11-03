@@ -1,5 +1,7 @@
 import { approvalMail } from "@/lib/approval-notice";
 import type { ApprovalNotice, Mail } from "@/lib/approval-notice";
+import { MailRefusedError, mailAllowed, subjectPrefix } from "@/lib/mail-guard";
+import type { AppEnvironment } from "@/lib/version";
 
 /**
  * Email to the Player Approvers (plan 0039). `notifyApprovers` finds everyone who can decide (every active admin with the Player Approver flag, the same
@@ -33,13 +35,18 @@ export async function notifyApprovers(database: D1Database, mailer: Mailer | und
 
 /** Resend's send-email endpoint. Only the status is ever looked at: the response body, which may echo the message, is not read or logged. */
 const RESEND_URL = "https://api.resend.com/emails";
-/** A `Mailer` that sends through Resend's REST API from `from` (an address on a domain verified in Resend). `fetchImpl` is injectable so tests never reach the network. */
-export function resendMailer(settings: { apiKey: string; from: string; fetchImpl?: typeof fetch }): Mailer {
-  const call = settings.fetchImpl ?? fetch;
+/**
+ * A `Mailer` that sends through Resend's REST API from `from` (an address on a domain verified in Resend). `fetchImpl` is injectable so tests never reach the network.
+ * Outside production (plan 0067) it is also the recipient guard: an address that is not in `testRecipients` is refused with a `MailRefusedError` before anything is sent,
+ * and the subject starts with `[staging]` (or `[local]`). The guard is here, in the one function every email goes through, so no sender can skip it.
+ */
+export function resendMailer(settings: { apiKey: string; from: string; environment?: AppEnvironment; testRecipients?: readonly string[]; fetchImpl?: typeof fetch }): Mailer {
+  const call = settings.fetchImpl ?? fetch, environment = settings.environment ?? "production";
   return async mail => {
+    if (!mailAllowed(environment, settings.testRecipients ?? [], mail.to)) throw new MailRefusedError(environment);
     const response = await call(RESEND_URL, {
       method: "POST", headers: { Authorization: `Bearer ${settings.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: settings.from, to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text }), signal: AbortSignal.timeout(8_000),
+      body: JSON.stringify({ from: settings.from, to: [mail.to], subject: subjectPrefix(environment) + mail.subject, html: mail.html, text: mail.text }), signal: AbortSignal.timeout(8_000),
     });
     if (!response.ok) throw new Error(`Resend answered ${response.status}`);
   };
