@@ -2,8 +2,9 @@ name: Deploy staging
 
 # CD only (plans 0041 and 0055): the checks (typecheck, lint, tests) run locally in the pre-push hook (`pnpm run check`). A push deploys nothing, on any branch.
 # This workflow runs when a GitHub PRE-RELEASE is published (target branch staging, tag v{version}-staging, where {version} is the version in apps/portal/package.json).
-# It deploys BOTH Workers for staging, the search engine first because the portal calls it through the service binding SEARCH_ENGINE:
+# It deploys THREE Workers for staging; the search engine and the Welcome PDF Worker first (they run side by side) because the portal calls them through the service bindings SEARCH_ENGINE and WELCOME_PDF (plan 0067):
 #   portal-search-engine-staging   (portal-search-engine-db-staging, its queues; no cron)
+#   welcome-pdf-staging   (writes the Welcome PDFs to the public bucket portal-welcome-staging; no database, no secret)
 #   portal-staging   (portal-db-staging, receipts bucket portal-files-staging)
 # The Cloudflare resources must already exist (created once by hand). The dotenvx private keys are NOT used here: each Worker has its own runtime secret DOTENV_PRIVATE_KEY
 # (pnpm secrets:upload --env staging in each app). The builds only embed the encrypted .env.staging files.
@@ -73,8 +74,59 @@ jobs:
         working-directory: apps/portal-search-engine
         run: pnpm exec wrangler deployments list --env staging
 
+  deploy-welcome-pdf:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    # One deploy at a time; a newer release waits instead of cancelling a deploy halfway.
+    concurrency:
+      group: deploy-staging-welcome-pdf
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0 # the branch check below needs the history
+
+      # The tag has to be v + the version in apps/portal/package.json (-staging), and its commit has to be on the staging branch, so a release cut from the wrong branch or with a stale version deploys nothing.
+      - name: Check the release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          version=$(node -p "require('./apps/portal/package.json').version")
+          expected="v$version-staging"
+          test "$TAG" = "$expected" || { echo "::error::The tag is $TAG but apps/portal/package.json says $expected. Bump the version or fix the tag."; exit 1; }
+          test "$PRERELEASE" = "true" || { echo "::error::A pre-release is expected here (prerelease=true)."; exit 1; }
+          git merge-base --is-ancestor HEAD origin/staging || { echo "::error::The tagged commit is not on the staging branch."; exit 1; }
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Check secrets
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."; exit 1; }
+
+      - run: pnpm install --frozen-lockfile
+
+      # Deploys the Worker only (no database, no queue, no secret: it reads nothing from the encrypted .env files). The public bucket portal-welcome-staging must already exist.
+      - name: Deploy
+        working-directory: apps/welcome-pdf
+        run: pnpm exec wrangler deploy --env staging
+
+      # The Worker is private (no public address), so there is no URL to health-check: show the deployment instead.
+      - name: Show deployment
+        working-directory: apps/welcome-pdf
+        run: pnpm exec wrangler deployments list --env staging
+
   deploy-portal:
-    needs: deploy-search-engine
+    needs: [deploy-search-engine, deploy-welcome-pdf]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     concurrency:

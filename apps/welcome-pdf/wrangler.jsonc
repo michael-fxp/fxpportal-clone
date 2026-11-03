@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "welcome-pdf",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-20",
+  // Private (plan 0067): no workers.dev address, no preview URLs and no route. The only caller is the portal, through its service binding WELCOME_PDF.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Workers Logs: the Worker logs event names only (never an email, a contact or a link).
+  "observability": { "enabled": true },
+  // The PUBLIC bucket the PDFs are written to. It is NOT the portal's private receipts bucket (portal-files-*), and a bucket with public access must never be that one.
+  // The top level is the local setup: wrangler's local R2 simulation and no public address, so no PDF link is made on a laptop. Each environment's bucket has to exist, with public
+  // access turned on and a 30 day lifecycle rule, before a deploy (see the README). PUBLIC_BASE_URL is the bucket's public address (a custom domain is recommended for production);
+  // while it is empty the Worker makes nothing and the portal sends the approval email without the PDF link.
+  "r2_buckets": [{ "binding": "WELCOME_FILES", "bucket_name": "portal-welcome-local" }],
+  "vars": { "PUBLIC_BASE_URL": "" },
+  // Production and staging are welcome-pdf-production and welcome-pdf-staging (name + env). r2_buckets and vars are not inherited, so each block repeats them.
+  // workers_dev, preview_urls and observability are inherited, so both stay private.
+  "env": {
+    "staging": {
+      "r2_buckets": [{ "binding": "WELCOME_FILES", "bucket_name": "portal-welcome-staging" }],
+      "vars": { "PUBLIC_BASE_URL": "" },
+    },
+    "production": {
+      "r2_buckets": [{ "binding": "WELCOME_FILES", "bucket_name": "portal-welcome-production" }],
+      "vars": { "PUBLIC_BASE_URL": "" },
+    },
+  },
+}
