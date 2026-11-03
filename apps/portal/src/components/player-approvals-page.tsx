@@ -5,17 +5,18 @@ import { ActionMenu, Badge, Card, FileViewerModal, RecordDataTable, StatusBadge,
 import type { ActionMenuItem, DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatMoney } from "@/lib/closers";
-import { formatBytes, paymentPlanLabel } from "@/lib/onboarding";
+import { paymentPlanLabel } from "@/lib/onboarding";
+import { formatBytes } from "@/lib/receipt";
 import { APPROVAL_VIEWS, approvalStatusLabel, receiptTypeLabel } from "@/lib/player-approvals";
 import type { ApprovalRow, ApprovalStatus, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
 import { PlayerApproverStatus } from "./player-approver-status";
 
 const PAGE_SIZES = [25, 50, 100] as const;
-const TONE: Record<ApprovalStatus, StatusTone> = { pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
+const TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
 /** `approvers` is left out for a closer (plan 0053). */
 type Listing = { rows: ApprovalRow[]; total: number; counts: Record<ApprovalStatus, number>; approvers?: PlayerApprover[] };
-const EMPTY: Listing = { rows: [], total: 0, counts: { pending_review: 0, approved: 0, changes_requested: 0, rejected: 0 } };
+const EMPTY: Listing = { rows: [], total: 0, counts: { pending_review: 0, awaiting_payment: 0, approved: 0, changes_requested: 0, rejected: 0 } };
 
 /** Date and time of a submission in the viewer's locale. */
 export const submittedText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });

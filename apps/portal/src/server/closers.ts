@@ -5,6 +5,8 @@ import { canUseCloserDashboard } from "@/lib/hubs";
 import { CLOSER_TAB_VALUES, remainingBalance } from "@/lib/closers";
 import type { CloserListing, CloserPlayerDetail, CloserPlayerRow, CloserTab } from "@/lib/closers";
 import { minorToDecimal, summarize } from "@/lib/payments";
+import { canManagePaymentLink, canSendPaymentLink, paymentLinkState } from "@/lib/payment-link";
+import type { PaymentLinkSummary } from "@/lib/payment-link";
 import { applicantName, reviewGroups } from "@/lib/player-approvals";
 import type { ApprovalStatus } from "@/lib/player-approvals";
 import { requireSameOrigin } from "./security";
@@ -142,11 +144,16 @@ export async function getCloserPlayer(request: Request, deps: CloserDeps, id: st
     const answers = withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>);
     const ledger = summarize(await loadLedger(deps.database, id)), money = ledger.priceMinor > 0 ? { currency: ledger.currency, totalPrice: minorToDecimal(ledger.priceMinor), amountPaid: answers.amountPaid } : answers;
     const remaining = remainingBalance(money) ?? null;
+    // The payment link (plan 0067): the newest one's state (never its token) and whether this viewer may send another. A submission a correction has replaced has no link to send.
+    const link = await deps.database.prepare("SELECT sent_at, send_error, used_at, revoked_at, expires_at, payment_url FROM payment_links WHERE submission_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(id)
+      .first<{ sent_at: string | null; send_error: string | null; used_at: string | null; revoked_at: string | null; expires_at: string; payment_url: string | null }>();
+    const latest: PaymentLinkSummary | null = link ? { state: paymentLinkState(link, (deps.now ?? Date.now)()), sentAt: link.sent_at, expiresAt: link.expires_at, usedAt: link.used_at, paymentUrl: link.payment_url } : null;
     const detail: CloserPlayerDetail = {
       id: row.id, status: row.status, submittedAt: row.submitted_at, decidedAt: row.decided_at,
       decisionReason: row.status === "changes_requested" || row.status === "rejected" ? row.decision_reason : null,
       closerName: row.closer_name ?? row.submitted_by_email ?? "", canResubmit: row.status === "changes_requested" && row.replaced === 0 && row.submitted_by_user_id === user.id,
       groups: reviewGroups(answers, ledger), remaining, currency: money.currency,
+      paymentLink: { canSend: canManagePaymentLink(user, row.submitted_by_user_id) && canSendPaymentLink(row.status) && row.replaced === 0, latest },
     };
     return json(detail, 200);
   } catch {

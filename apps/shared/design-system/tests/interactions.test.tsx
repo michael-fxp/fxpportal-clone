@@ -356,6 +356,20 @@ test("payment channel field: logos in the dropdown, a provider button that opens
   assert.match(failing, /aria-invalid="true"/);
 });
 
+test("payment link dialog: the optional URL field, the send and resend wording, and the inline error", async () => {
+  const { PaymentLinkDialog } = await import("../src/components/modal");
+  const render = (extra = {}) => renderToStaticMarkup(createElement(PaymentLinkDialog, { open: false, playerName: "Ada Lovelace", onSend: () => undefined, onClose: () => undefined, ...extra }));
+  const first = render();
+  assert.match(first, /Send payment link/); assert.match(first, /Ada Lovelace gets a one-time link by email/); assert.match(first, /24 hours/);
+  assert.match(first, /Payment link \(optional\)/); assert.match(first, /type="url"/); assert.match(first, /placeholder="https:\/\/"/);
+  assert.match(first, /Pay now button/);
+  assert.match(first, /<button[^>]*type="submit"[^>]*>Send link<\/button>/);
+  const again = render({ resend: true, initialUrl: "https://pay.example.test/x", error: "The email could not be sent." });
+  assert.match(again, /Resend payment link/); assert.match(again, /The link sent before stops working/);
+  assert.match(again, /value="https:\/\/pay.example.test\/x"/); assert.match(again, /The email could not be sent\./);
+  assert.match(again, /Resend link<\/button>/);
+});
+
 test("confirmation panel shows the status, reference and next steps", async () => {
   const { ConfirmationPanel } = await import("../src/components/wizard-flow");
   const html = renderToStaticMarkup(createElement(ConfirmationPanel, { title: "Application received", reference: "FXP-1A2B3C4D", description: "Pending." }, createElement("p", null, "Next")));

@@ -1,21 +1,28 @@
 import { z } from "zod";
-import { RECEIPT_TYPES, submissionReference, withDefaults } from "@/lib/onboarding";
+import { submissionReference, withDefaults } from "@/lib/onboarding";
+import { RECEIPT_TYPES } from "@/lib/receipt";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { minorToDecimal, summarize } from "@/lib/payments";
 import { APPROVAL_STATUSES, DECISION_STATUS, approvalStatusLabel, applicantName, canDecide, canViewApprovals, canViewReceipt, decisionSchema, inlineDisposition, reviewGroups } from "@/lib/player-approvals";
-import type { ApprovalFile, ApprovalRow, ApprovalStatus, ApprovalViewer, PlayerApprover } from "@/lib/player-approvals";
+import type { ApprovalFile, ApprovalRow, ApprovalStatus, ApprovalViewer, DecidedStatus, PlayerApprover } from "@/lib/player-approvals";
+import { canSendPaymentLink, paymentLinkState } from "@/lib/payment-link";
+import type { PaymentLinkInfo, PaymentLinkSummary } from "@/lib/payment-link";
 import { APPROVAL_TAG, buildContact, parentEmailField } from "./onboarding-ghl";
 import type { ContactMatch } from "./onboarding-ghl";
 import { LEDGER_CURRENCY, LEDGER_PRICE, LEDGER_REPORTED, loadLedger } from "./payments-ledger";
 import { GhlError, createContact, deleteContact, findContactByEmail, getContactFields, updateContact, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
+import { loadLinkTarget, parseSendBody, sendLink } from "./payment-links";
+import type { IssueDeps } from "./payment-links";
 
 /**
  * Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
  * same origin (POST) or not cross-site (GET), a session (401), an admin or a closer (403, plan 0053), and for decisions and receipts the
  * approver rules (403). A closer is read only and only ever reaches the submissions they onboarded: the owner filter is in every query (the list, the tab counts, the detail, the
  * receipt), another closer's id answers 404, and no approver name or list is sent to them. Decisions are for the Player Approver alone. Bodies are validated with zod. An approval must carry the approver's tick that the actual payment was verified (plan 0039), checked before GHL is touched and stored with the decision. Errors are generic; logs carry an event name and a status, never answers, emails or file names.
+ * Plan 0067: a submission starts as Awaiting payment (its own tab, not counted in the sidebar badge; a decision on it is a 409 before GHL is touched). An admin sends or resends its
+ * payment link from the review page (`sendApprovalPaymentLink`); a closer never can here. After an approval commits, `afterApproval` creates the player's account and sends the activation email.
  * Approval is the only path that writes to GHL: the contact is looked up by player email, then parent email, and updated (or created when neither
  * matches), tagged, and given the mapped fields (plan 0027), and only then is the decision recorded in D1, in one batch that is conditional on the version
  * the approver saw. A failed D1 write after GHL undoes a contact the approval created.
@@ -30,6 +37,11 @@ export type ApprovalDeps = {
   ghl: () => Promise<GhlConfig>;
   now?: () => number;
   newId?: () => string;
+  /**
+   * Runs after an approval is committed (plan 0067: the player's account, the activation link and the Welcome PDF email). It must not throw; whatever it does, the approval stays
+   * recorded, so a throw or a rejection here is swallowed and logged.
+   */
+  afterApproval?: (approval: { submissionId: string; email: string; answers: OnboardingAnswers }) => Promise<void> | void;
 };
 
 /** The database row of one submission, as the decision and receipt handlers read it. */
@@ -49,7 +61,7 @@ const log = (event: string, extra: Record<string, string | number> = {}) => cons
  * Checks that run before any handler logic. Returns the viewer and the approver list, or the response to send.
  * POST must come from this origin. GET may not come from another site, so a page on another site cannot load a receipt with the staff cookie.
  */
-async function gate(request: Request, deps: ApprovalDeps, need: "view" | "decide" | "receipt") {
+async function gate(request: Request, deps: ApprovalDeps, need: "view" | "decide" | "receipt" | "send") {
   try {
     if (request.method === "POST") requireSameOrigin(request);
     else if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) throw new Response("Forbidden", { status: 403 });
@@ -58,6 +70,7 @@ async function gate(request: Request, deps: ApprovalDeps, need: "view" | "decide
   if (!user || user.status !== "active") return denied(401, "Sign in required.");
   if (!canViewApprovals(user)) return denied(403, "Not allowed.");
   if (need === "decide" && !canDecide(user)) return denied(403, "Only the Player Approver can record a decision.");
+  if (need === "send" && user.role !== "admin") return denied(403, "Only an admin can send a payment link from Approvals.");
   if (need === "receipt" && !canViewReceipt(user)) return denied(403, "Receipts are open to admins and to the closer who onboarded the player.");
   return { user, owner: ownerOf(user) };
 }
@@ -162,6 +175,13 @@ async function parentEmailFieldMissing(deps: ApprovalDeps, status: ApprovalStatu
   catch { return false; }
 }
 
+/** The newest payment link of a submission as the page shows it (state, times, the optional provider link), or null when none was ever made. */
+async function latestLink(db: D1Database, id: string, now: number): Promise<PaymentLinkSummary | null> {
+  const link = await db.prepare("SELECT sent_at, send_error, used_at, revoked_at, expires_at, payment_url FROM payment_links WHERE submission_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(id)
+    .first<{ sent_at: string | null; send_error: string | null; used_at: string | null; revoked_at: string | null; expires_at: string; payment_url: string | null }>();
+  return link ? { state: paymentLinkState(link, now), sentAt: link.sent_at, expiresAt: link.expires_at, usedAt: link.used_at, paymentUrl: link.payment_url } : null;
+}
+
 /** One submission: answers in review sections, its repeats and decision history, and what this viewer may do. */
 export async function getApproval(request: Request, deps: ApprovalDeps, id: string) {
   try {
@@ -179,7 +199,7 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
         .bind(id, id, ...(owner ? [owner] : [])).all<{ id: string; status: ApprovalStatus; submitted_at: string }>(),
       db.prepare(`SELECT d.id, d.decision, d.from_status, d.reason, d.decided_at, d.payment_check, a.name AS actor_name FROM onboarding_decisions d
         LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id = ? ORDER BY d.decided_at ASC, d.id ASC`).bind(id)
-        .all<{ id: string; decision: Exclude<ApprovalStatus, "pending_review">; from_status: string; reason: string | null; decided_at: string; payment_check: number | null; actor_name: string | null }>(),
+        .all<{ id: string; decision: DecidedStatus; from_status: string; reason: string | null; decided_at: string; payment_check: number | null; actor_name: string | null }>(),
     ]);
     const answers = answersOf(row);
     const file = storedFile(row.files_json);
@@ -188,6 +208,9 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
     const approvers = owner ? undefined : await currentApprovers(db);
     const parentEmailMissing = owner ? false : await parentEmailFieldMissing(deps, row.status, answers);
     const ledger = summarize(await loadLedger(db, id));
+    // The payment link (plan 0067): only an admin sends one here. The newest link's state is shown (never its token), and the button only while a link can still be sent.
+    const replaced = (await db.prepare("SELECT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = ?) AS replaced").bind(id).first<{ replaced: number }>())?.replaced === 1;
+    const paymentLink: PaymentLinkInfo = { canSend: !owner && canSendPaymentLink(row.status) && !replaced, latest: owner ? null : await latestLink(db, id, (deps.now ?? Date.now)()) };
     return json({
       id: row.id, reference: submissionReference(row.id), status: row.status, statusLabel: approvalStatusLabel(row.status), version: row.version,
       submittedAt: row.submitted_at, updatedAt: row.updated_at, decidedAt: row.decided_at, decisionReason: row.decision_reason, reviewer: owner ? null : row.reviewer_name,
@@ -201,7 +224,7 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
       decisions: decisions.results.map(item => ({ id: item.id, decision: item.decision, fromStatus: item.from_status, reason: item.reason, actorName: owner ? "Approver" : item.actor_name ?? "Removed account", decidedAt: item.decided_at,
         // The approver's tick that the actual payment was verified (plan 0039); null for older decisions and for a rejection or change request.
         paymentCheck: item.payment_check === 1 ? true : null })),
-      canDecide: canDecide(user), canViewReceipt: receiptAllowed, ...(approvers ? { approvers, approverConfigured: approvers.length > 0 } : {}), readOnly: owner !== undefined,
+      canDecide: canDecide(user), canViewReceipt: receiptAllowed, paymentLink, ...(approvers ? { approvers, approverConfigured: approvers.length > 0 } : {}), readOnly: owner !== undefined,
     }, 200);
   } catch {
     log("player_approval_read_failed");
@@ -292,6 +315,13 @@ async function undoCreatedContact(db: D1Database, id: string, version: number, d
   await deleteContact(contact.config, contact.id).catch(() => log("ghl_undo_failed"));
 }
 
+/** Hands a committed approval to the player's account and email. Nothing it does can change the response: a failure is logged by event name only. */
+async function afterApproval(deps: ApprovalDeps, decision: string, row: SubmissionRow) {
+  if (decision !== "approve" || !deps.afterApproval) return;
+  try { const answers = answersOf(row); await deps.afterApproval({ submissionId: row.id, email: answers.playerEmail, answers }); }
+  catch { log("player_invite_hook_failed"); }
+}
+
 /** Record a decision. Approval writes GHL first; both D1 statements carry the same status and version condition, so a race loses cleanly. */
 export async function decideApproval(request: Request, deps: ApprovalDeps, id: string) {
   try {
@@ -308,6 +338,7 @@ export async function decideApproval(request: Request, deps: ApprovalDeps, id: s
     const row = await db.prepare("SELECT id, status, version, answers_json, files_json FROM onboarding_submissions WHERE id = ?").bind(id).first<SubmissionRow>();
     if (!row) return denied(404, "Submission not found.");
     // Duplicate decisions are refused before GHL is touched, so a second approval never writes GHL again.
+    if (row.status === "awaiting_payment") return denied(409, "This registration is waiting for the player's payment receipt. It can be decided once the receipt is uploaded.");
     if (row.status !== "pending_review") return denied(409, "This submission has already been decided. Reload to see its status.");
     if (row.version !== version) return denied(409, "This submission changed since you opened it. Reload and review it again.");
 
@@ -341,7 +372,7 @@ export async function decideApproval(request: Request, deps: ApprovalDeps, id: s
       let recorded: boolean | undefined;
       try { recorded = (await db.prepare("SELECT id FROM onboarding_decisions WHERE id = ?").bind(decisionId).first()) !== null; }
       catch { recorded = undefined; }
-      if (recorded === true) return json({ ok: true, status: toStatus, statusLabel: approvalStatusLabel(toStatus), version: row.version + 1 }, 200);
+      if (recorded === true) { await afterApproval(deps, decision, row); return json({ ok: true, status: toStatus, statusLabel: approvalStatusLabel(toStatus), version: row.version + 1 }, 200); }
       if (recorded === undefined) {
         // Unknown state: leave GHL as it is (the retry is safe) and tell the approver to check.
         log("player_approval_state_unknown", { decision });
@@ -358,6 +389,7 @@ export async function decideApproval(request: Request, deps: ApprovalDeps, id: s
       log("player_approval_record_failed", { decision });
       return denied(500, "The decision could not be recorded. Reload and check the status before trying again.");
     }
+    await afterApproval(deps, decision, row);
     return json({ ok: true, status: toStatus, statusLabel: approvalStatusLabel(toStatus), version: row.version + 1 }, 200);
   } catch {
     log("player_approval_decision_failed");
@@ -371,4 +403,25 @@ export async function pendingApprovalCount(database: D1Database): Promise<number
     const row = await database.prepare("SELECT COUNT(*) AS n FROM onboarding_submissions WHERE status = 'pending_review'").first<{ n: number }>();
     return row?.n ?? 0;
   } catch { return null; }
+}
+
+/**
+ * POST /api/approvals/<id>/payment-link: an admin sends (or sends again) the payment link from the review page. Same checks as the other Approvals routes (same origin, a session, an
+ * admin: a closer's Approvals view is read only and gets 403). Body: `{ paymentUrl? }`, https only. The send itself is `sendLink` (payment-links.ts), the same function the player page uses.
+ */
+export async function sendApprovalPaymentLink(request: Request, deps: ApprovalDeps, id: string, issue: () => Promise<IssueDeps>) {
+  try {
+    const denial = await gate(request, deps, "send");
+    if (denial instanceof Response) return denial;
+    const { user } = denial;
+    if (!ID.test(id)) return denied(404, "Submission not found.");
+    const body = parseSendBody(await request.json().catch(() => ({})));
+    if (!body.ok) return body.response;
+    const target = await loadLinkTarget(deps.database, id);
+    if (!target) return denied(404, "Submission not found.");
+    return await sendLink(issue, { userId: user.id, target, paymentUrl: body.url });
+  } catch {
+    log("payment_link_approvals_failed");
+    return denied(500, "The payment link could not be sent. Try again.");
+  }
 }

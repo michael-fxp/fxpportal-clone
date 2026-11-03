@@ -2,21 +2,20 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Alert, Card, Icon, ReviewSections, StatusBadge } from "@fxp/design-system";
-import type { StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { REGISTRATION_LABEL } from "@/lib/closers";
+import { REGISTRATION_LABEL, REGISTRATION_TONE } from "@/lib/closers";
 import type { CloserPlayerDetail } from "@/lib/closers";
-import type { ApprovalStatus } from "@/lib/player-approvals";
+import { PAYMENT_LINK_STATE_LABEL } from "@/lib/payment-link";
+import { PaymentLinkButton } from "@/components/payment-link-button";
 import { PaymentsCard } from "@/components/payments-card";
 import { usePageFocus } from "@/hooks/use-page-focus";
 
-const TONE: Record<ApprovalStatus, StatusTone> = { pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** One player's summary for the closer who submitted it, or any admin, with the Payments card (plan 0037). Invoices and onboarding progress are not tracked yet. */
 export function CloserPlayerView({ id }: { id: string }) {
   const focusRevision = usePageFocus();
-  const [detail, setDetail] = useState<CloserPlayerDetail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
+  const [detail, setDetail] = useState<CloserPlayerDetail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -32,7 +31,7 @@ export function CloserPlayerView({ id }: { id: string }) {
       } finally { if (!controller.signal.aborted) setLoading(false); }
     })();
     return () => controller.abort();
-  }, [id, focusRevision]);
+  }, [id, focusRevision, reload]);
 
   if (loading && !detail) return <p className="muted" role="status">Loading player…</p>;
   if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This player could not be loaded."}</Alert><Link className="btn btn-outline btn-sm" href="/closers/players">Back to My Players</Link></div>;
@@ -41,9 +40,16 @@ export function CloserPlayerView({ id }: { id: string }) {
     <div className="admin-grid">
       <div className="page-title"><Link className="back-link" href="/closers/players"><Icon name="left" size={16} /> Back to My Players</Link><p className="muted">Closer: {detail.closerName || "—"} · Submitted {when(detail.submittedAt)}</p><h1>{name}</h1></div>
       <Card>
-        <div className="approval-head"><StatusBadge tone={TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
+        <div className="approval-head"><StatusBadge tone={REGISTRATION_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
         {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "info"}>{detail.status === "rejected" ? "Rejected" : "Changes requested"}: {detail.decisionReason}</Alert>}
+        {detail.status === "awaiting_payment" && <Alert tone="info">The player has not uploaded a payment receipt yet. Send them the payment link; the registration goes to Approvals once the receipt is in.</Alert>}
         {detail.canResubmit && <p><Link className="btn" href={`/onboarding?from=${detail.id}`}>Edit and resubmit</Link></p>}
+        {detail.paymentLink.latest && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? ` · sent ${when(detail.paymentLink.latest.sentAt)}` : ""}{detail.paymentLink.latest.state === "sent" ? ` · expires ${when(detail.paymentLink.latest.expiresAt)}` : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
+        {detail.paymentLink.canSend && (
+          <div className="approval-actions">
+            <PaymentLinkButton id={detail.id} playerName={name} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""} variant={detail.status === "awaiting_payment" ? "primary" : "outline"} onSent={() => setReload(value => value + 1)} />
+          </div>
+        )}
       </Card>
       <Card>
         <h2 className="section-title">Registration summary</h2>

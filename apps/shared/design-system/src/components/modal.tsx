@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert } from "./feedback";
-import { TextareaField } from "./field";
+import { FormField, Input, TextareaField } from "./field";
 import { Button } from "./button";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
@@ -80,6 +80,35 @@ export function ReasonModal({ open, title, description, icon, tone = "brand", la
         <ModalFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={busy} disabled={!reason.trim()}>{confirmLabel}</Button>
+        </ModalFooter>
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * Modal for sending a player their one-time payment link (plan 0067). The only field is the optional provider payment URL (shown to the player as "Pay now"); `validate` returns
+ * a message for a URL that is not acceptable, which blocks the send. Mount it only while needed so the field starts from `initialUrl` every time. A failure shows inline in `error`.
+ */
+export function PaymentLinkDialog({ open, resend = false, playerName, initialUrl = "", busy = false, error, validate, onSend, onClose }: {
+  open: boolean; /** Sending a new link to replace the one already sent: the old one stops working. */ resend?: boolean; playerName: string; initialUrl?: string;
+  busy?: boolean; error?: string; validate?: (url: string) => string; onSend: (paymentUrl: string) => void; onClose: () => void;
+}) {
+  const [url, setUrl] = useState(initialUrl), [touched, setTouched] = useState(false);
+  const problem = touched && validate ? validate(url.trim()) : "";
+  return (
+    <Modal open={open} onClose={() => { if (!busy) onClose(); }} icon="paper-plane" title={resend ? "Resend payment link" : "Send payment link"}
+      description={resend
+        ? `${playerName} gets a new link by email. The link sent before stops working, and the new upload replaces the receipt for the review.`
+        : `${playerName} gets a one-time link by email to check their details, pay and upload their payment receipt. It works for 24 hours.`}>
+      <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (busy) return; setTouched(true); if (validate?.(url.trim())) return; onSend(url.trim()); }}>
+        <FormField label="Payment link (optional)" help="A full https:// link from the payment provider. The player sees it as a Pay now button." error={problem}>
+          <Input type="url" name="paymentUrl" inputMode="url" autoComplete="off" placeholder="https://" maxLength={2000} value={url} disabled={busy} onChange={event => setUrl(event.target.value)} />
+        </FormField>
+        {error && <Alert tone="error">{error}</Alert>}
+        <ModalFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" loading={busy}>{resend ? "Resend link" : "Send link"}</Button>
         </ModalFooter>
       </form>
     </Modal>

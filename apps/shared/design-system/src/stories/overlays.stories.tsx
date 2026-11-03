@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Button, ConfirmModal, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, ReasonModal } from "@fxp/design-system";
+import { Button, ConfirmModal, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, PaymentLinkDialog, ReasonModal } from "@fxp/design-system";
 
 const meta = {
   title: "Overlays",
@@ -91,6 +91,25 @@ function ReasonDemo() {
 export const Reason: Story = {
   name: "ReasonModal",
   render: () => <ReasonDemo />,
+};
+
+function PaymentLinkDemo({ resend = false }: { resend?: boolean }) {
+  const [open, setOpen] = useState(false), [sent, setSent] = useState("");
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>{resend ? "Resend payment link" : "Send payment link"}</Button>
+      <p className="story-note">Last link: {sent || "none"}</p>
+      {open && <PaymentLinkDialog open resend={resend} playerName="Ada Lovelace" validate={value => (value && !/^https:\/\//i.test(value) ? "Enter a full https:// link, or leave this blank." : "")} onSend={value => { setSent(value || "no payment link"); setOpen(false); }} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+export const PaymentLink: Story = {
+  name: "PaymentLinkDialog",
+  render: () => <PaymentLinkDemo />,
+};
+export const PaymentLinkResend: Story = {
+  name: "PaymentLinkDialog, resend",
+  render: () => <PaymentLinkDemo resend />,
 };
 
 function SurfacesDemo() {

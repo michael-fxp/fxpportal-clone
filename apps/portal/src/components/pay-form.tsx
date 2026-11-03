@@ -1,0 +1,75 @@
+"use client";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { Alert, Checkbox, ConfirmationPanel, FormActions, UploadDropzone } from "@fxp/design-system";
+import { PAYMENT_LINK_INVALID } from "@/lib/payment-link";
+import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile } from "@/lib/receipt";
+
+/**
+ * The player's receipt form on /pay/<token> (plan 0067). The file is checked here with the same helper the server uses (type, size, first bytes), then sent with the consent tick.
+ * A 410 means the link stopped working (used, replaced or expired): the form is replaced by the one generic message. The token is only in the request address, never shown or stored.
+ */
+export function PayForm({ token, replacing }: { token: string; replacing: boolean }) {
+  const [receipt, setReceipt] = useState<File | undefined>(), [consent, setConsent] = useState(false);
+  const [errors, setErrors] = useState<{ receipt?: string; consent?: string }>({}), [formError, setFormError] = useState("");
+  const [busy, setBusy] = useState(false), [done, setDone] = useState(false), [dead, setDead] = useState(false);
+
+  async function choose(files: File[]) {
+    const file = files[0];
+    setFormError("");
+    const checked = file ? await checkReceiptFile(file) : undefined;
+    setErrors(current => ({ ...current, receipt: checked && !checked.ok ? checked.message : undefined }));
+    setReceipt(file && checked?.ok ? file : undefined);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const problems: { receipt?: string; consent?: string } = {};
+    if (!receipt) problems.receipt = RECEIPT_MESSAGES.missing;
+    else { const checked = await checkReceiptFile(receipt); if (!checked.ok) problems.receipt = checked.message; }
+    if (!consent) problems.consent = "Confirm the privacy agreement to send your receipt.";
+    setErrors(problems);
+    if (problems.receipt || problems.consent || !receipt) { setFormError("Some details need attention. Check the highlighted fields."); return; }
+    setBusy(true); setFormError("");
+    try {
+      const body = new FormData();
+      body.set("receipt", receipt, receipt.name);
+      body.set("consent", "true");
+      let response: Response;
+      try { response = await fetch(`/api/pay/${encodeURIComponent(token)}`, { method: "POST", body }); }
+      catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
+      const data = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; fields?: Record<string, string> };
+      if (response.ok && data.ok) { setDone(true); setReceipt(undefined); return; }
+      if (response.status === 410) { setDead(true); return; }
+      if (data.fields) setErrors(data.fields);
+      setFormError(response.status === 429 ? "Too many attempts. Try again later." : data.error || "The receipt could not be sent. Try again.");
+    } finally { setBusy(false); }
+  }
+
+  if (dead) return <Alert tone="error">{PAYMENT_LINK_INVALID}</Alert>;
+  if (done) {
+    return (
+      <ConfirmationPanel status="Pending Approval" title="Receipt received" description="Thank you. The Fut x Perform team will check your payment and be in touch.">
+        <p>This link has now been used. If the wrong file was sent, ask your closer to send you a new link.</p>
+      </ConfirmationPanel>
+    );
+  }
+  return (
+    <form className="form-card" noValidate onSubmit={submit} aria-label="Payment receipt">
+      <h2 className="section-title">Upload your payment receipt</h2>
+      {replacing && <Alert>A receipt is already on file. The file you send now replaces it for the review.</Alert>}
+      <UploadDropzone id="receipt" label="Payment receipt *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
+        prompt="Drag your receipt here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={receipt ? [receipt] : []} onChange={files => void choose(files)} error={errors.receipt} />
+      <p className="field-help">{RECEIPT_HELP}</p>
+      <div>
+        <Checkbox name="consent" label="I agree to the privacy statement."
+          description="FutXPerform uses these details only to review your application and contact you, and shares them only with the FutXPerform team. If you are under 18, a parent or guardian must be the one who agrees."
+          checked={consent} aria-invalid={errors.consent ? true : undefined} onChange={event => { setConsent(event.target.checked); setErrors(current => ({ ...current, consent: undefined })); }} />
+        {errors.consent && <p className="field-error" role="alert">{errors.consent}</p>}
+      </div>
+      {formError && <p className="notice" role="alert">{formError}</p>}
+      <FormActions submitLabel={busy ? "Sending…" : "Send receipt"} busy={busy} />
+    </form>
+  );
+}
