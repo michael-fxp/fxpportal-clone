@@ -39,7 +39,7 @@ export async function runBackfill(database: D1Database, options: { write: boolea
     const { currency } = plan.price, base = { submissionId: row.id, currency, actorUserId: BACKFILL_ACTOR, at, ghlContactId: row.ghl_contact_id };
     const entries: NewEntry[] = row.has_price ? [] : [{ ...base, entryId: crypto.randomUUID(), type: "price", amountMinor: plan.price.amountMinor, entryKey: OPEN_PRICE_KEY(row.id) }];
     const paidId = crypto.randomUUID();
-    if (plan.paid && !row.has_paid) entries.push({ ...base, entryId: paidId, type: "payment_reported", amountMinor: plan.paid.amountMinor, paidOn: plan.paid.paidOn, method: plan.paid.method, note: plan.paid.note, entryKey: OPEN_PAID_KEY(row.id) });
+    if (plan.paid && !row.has_paid) entries.push({ ...base, entryId: paidId, type: "payment_reported", amountMinor: plan.paid.amountMinor, paidOn: plan.paid.paidOn, note: plan.paid.note, entryKey: OPEN_PAID_KEY(row.id) });
     if (!entries.length) { report.already++; continue; }
     const split = answers.paymentPlan === "split" && plan.paid && !row.has_paid ? splitInstallment(plan.price.amountMinor, [plan.paid]) : null;
     if (split && plan.paid) report.dueDates.push({ id: row.id, plan: "split", currency, paidOn: plan.paid.paidOn, dueDate: split.installment.dueDate, amountMinor: split.installment.amountMinor });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PAYMENT_CHANNEL_VALUES, dateOk, withDefaults } from "@/lib/onboarding";
+import { dateOk, withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { canView } from "@/lib/player-approvals";
 import type { ApprovalStatus } from "@/lib/player-approvals";
@@ -68,7 +68,7 @@ export async function listPayments(request: Request, deps: PaymentsDeps, id: str
 }
 
 const addSchema = z.strictObject({
-  amount: z.string().trim().min(1).max(30), paidOn: z.string().trim().max(10), method: z.string().trim().max(40).default(""),
+  amount: z.string().trim().min(1).max(30), paidOn: z.string().trim().max(10),
   note: z.string().trim().max(NOTE_MAX).default(""), currency: z.string().trim().max(3).optional(),
 });
 
@@ -79,19 +79,18 @@ export async function addPayment(request: Request, deps: PaymentsDeps, id: strin
     if (found instanceof Response) return found;
     const { user, submission, at, today, newId } = found;
     const parsed = addSchema.safeParse(await body(request));
-    if (!parsed.success) return denied(400, "Check the amount, date, method and note and try again.");
-    const { amount, paidOn, method, note, currency } = parsed.data, minor = parseMinor(amount);
+    if (!parsed.success) return denied(400, "Check the amount, date and note and try again.");
+    const { amount, paidOn, note, currency } = parsed.data, minor = parseMinor(amount);
     if (minor === undefined) return denied(400, "Enter the amount as a number above zero with up to two decimals.");
     if (!dateOk(paidOn)) return denied(400, "Enter a real payment date.");
     if (paidOn > today) return denied(400, "The payment date cannot be in the future.");
-    if (method && !PAYMENT_CHANNEL_VALUES.includes(method as never)) return denied(400, "Choose a payment method from the list.");
     if (!payable(submission)) return denied(409, "Payments can only be added to a pending or approved application that has not been replaced.");
     const state = await stateOf(deps.database, id), { summary } = state;
     if (summary.priceMinor <= 0) return denied(409, "This application has no price and currency, so payments cannot be recorded.");
     if (currency && currency !== summary.currency) return denied(400, `Payments are in ${summary.currency}, the currency of the price.`);
     if (minor > summary.unreportedMinor) return denied(400, summary.unreportedMinor > 0 ? `Reported payments cannot be more than the price. Enter at most ${formatMinor(summary.unreportedMinor, summary.currency)}.` : "Reported payments already cover the price.");
     const entryId = newId();
-    const entry: NewEntry = { entryId, type: "payment_reported", submissionId: id, currency: summary.currency, amountMinor: minor, paidOn, method, note, actorUserId: user.id, at, ghlContactId: submission.ghl_contact_id };
+    const entry: NewEntry = { entryId, type: "payment_reported", submissionId: id, currency: summary.currency, amountMinor: minor, paidOn, note, actorUserId: user.id, at, ghlContactId: submission.ghl_contact_id };
     const payments = [...livePayments(state.history), { entryId, amountMinor: minor, paidOn }];
     const result = await postEntry(deps.database, entry, { after: splitScheduleStatements(deps.database, { submissionId: id, priceMinor: summary.priceMinor, plan: planOf(submission), payments, installments: state.installments, actorUserId: user.id, at }) });
     // Zero changes means the price no longer left room (another payment went in first).
@@ -113,7 +112,7 @@ export async function verifyPayment(request: Request, deps: PaymentsDeps, id: st
     const { history } = await stateOf(deps.database, id), row = paymentRow(history, entryId);
     if (!row) return denied(404, "Payment not found.");
     if (row.state !== "provisional") return denied(409, row.state === "verified" ? "This payment is already verified." : "This payment was removed and cannot be verified.");
-    const result = await postEntry(deps.database, { entryId: newId(), type: "payment_verified", relatedEntryId: entryId, submissionId: id, currency: row.currency, amountMinor: row.amountMinor, paidOn: row.paidOn, method: row.method, actorUserId: user.id, at, ghlContactId: submission.ghl_contact_id });
+    const result = await postEntry(deps.database, { entryId: newId(), type: "payment_verified", relatedEntryId: entryId, submissionId: id, currency: row.currency, amountMinor: row.amountMinor, paidOn: row.paidOn, actorUserId: user.id, at, ghlContactId: submission.ghl_contact_id });
     if (result.conflict || !result.posted) return denied(409, STALE);
     return json({ ok: true }, 200);
   } catch {

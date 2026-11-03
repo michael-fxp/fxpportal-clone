@@ -119,7 +119,7 @@ async function seedSubmission(database: D1Database, id: string) {
 const ledgerCheck = async (database: D1Database) => (await database.prepare(LEDGER_CHECK_SQL).all()).results;
 const make = (patch: Partial<NewEntry> & Pick<NewEntry, "entryId" | "type">): NewEntry => ({ submissionId: "s1", currency: "USD", amountMinor: 120000, actorUserId: "u1", at: AT, ...patch });
 const price = make({ entryId: "price1", type: "price", entryKey: "open-price:s1" });
-const report = (entryId: string, amountMinor: number, patch: Partial<NewEntry> = {}) => make({ entryId, type: "payment_reported", amountMinor, paidOn: "2026-10-19", method: "wise", ...patch });
+const report = (entryId: string, amountMinor: number, patch: Partial<NewEntry> = {}) => make({ entryId, type: "payment_reported", amountMinor, paidOn: "2026-10-19", ...patch });
 const verify = (entryId: string, of: string, amountMinor: number) => make({ entryId, type: "payment_verified", relatedEntryId: of, amountMinor, paidOn: "2026-10-19" });
 const reverse = (entryId: string, of: string, reverses: NewEntry["reverses"], amountMinor: number) => make({ entryId, type: "reversal", relatedEntryId: of, reverses, amountMinor, note: "Entered by mistake" });
 
@@ -135,7 +135,7 @@ test("every entry is two balanced lines, one per side; all four entry types post
       const pair = lines.filter(line => line.entryId === id);
       assert.deepEqual(pair.map(line => line.side).sort(), ["credit", "debit"], id);
       assert.equal(pair[0].amountMinor, pair[1].amountMinor, `${id} has equal amounts`);
-      for (const field of ["entryType", "relatedEntryId", "paidOn", "method", "note", "actorUserId", "createdAt"] as const) assert.equal(pair[0][field], pair[1][field], `${id}.${field} is the same on both lines`);
+      for (const field of ["entryType", "relatedEntryId", "paidOn", "note", "actorUserId", "createdAt"] as const) assert.equal(pair[0][field], pair[1][field], `${id}.${field} is the same on both lines`);
     }
     const accounts = (id: string) => Object.fromEntries(lines.filter(line => line.entryId === id).map(line => [line.side, line.account]));
     assert.deepEqual(accounts("price1"), { debit: "receivable", credit: "sales" });
@@ -256,7 +256,7 @@ test("installments: unique per revision and seq, checked amounts and dates, an a
 
 test("detail for a viewer: Add payment is offered, disabled or hidden by what is verified and reported; verify and reverse follow the role", () => {
   const line = (entryId: string, side: LedgerLine["side"], account: LedgerLine["account"], entryType: LedgerLine["entryType"], amountMinor: number, extra: Partial<LedgerLine> = {}): LedgerLine => ({
-    entryId, side, account, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: "2026-10-19", method: "wise", note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
+    entryId, side, account, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: "2026-10-19", note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
   });
   const pair = (entryId: string, entryType: LedgerLine["entryType"], debit: LedgerLine["account"], credit: LedgerLine["account"], amount: number, extra: Partial<LedgerLine> = {}) => [line(entryId, "debit", debit, entryType, amount, extra), line(entryId, "credit", credit, entryType, amount, extra)];
   const lines = [...pair("p", "price", "receivable", "sales", 120000), ...pair("r1", "payment_reported", "unverified_receipts", "receivable", 50000)];
@@ -359,7 +359,7 @@ test("a second price edit reverses the first edit's price; a stale edit of the a
 
 test("the detail shows a price edit as one Price corrected row; a plain price reversal stays a reversal; Edit price follows role, status and price", () => {
   const line = (entryId: string, side: LedgerLine["side"], account: LedgerLine["account"], entryType: LedgerLine["entryType"], amountMinor: number, extra: Partial<LedgerLine> = {}): LedgerLine => ({
-    entryId, side, account, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: null, method: null, note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
+    entryId, side, account, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: null, note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
   });
   const pair = (entryId: string, entryType: LedgerLine["entryType"], debit: LedgerLine["account"], credit: LedgerLine["account"], amount: number, extra: Partial<LedgerLine> = {}) => [line(entryId, "debit", debit, entryType, amount, extra), line(entryId, "credit", credit, entryType, amount, extra)];
   const base = pair("p1", "price", "receivable", "sales", 120000);

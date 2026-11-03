@@ -17,7 +17,7 @@ Object.assign(globalThis, { React });
 const html = (node: ReactNode) => renderToStaticMarkup(node as never);
 const AT = "2026-10-20T10:00:00.000Z";
 const line = (entryId: string, side: LedgerLine["side"], account: LedgerLine["account"], entryType: LedgerLine["entryType"], amountMinor: number, extra: Partial<LedgerLine> = {}): LedgerLine => ({
-  entryId, side, account, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: null, method: null, note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
+  entryId, side, account, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: null, note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
 });
 const pair = (entryId: string, entryType: LedgerLine["entryType"], debit: LedgerLine["account"], credit: LedgerLine["account"], amount: number, extra: Partial<LedgerLine> = {}) =>
   [line(entryId, "debit", debit, entryType, amount, extra), line(entryId, "credit", credit, entryType, amount, extra)];

@@ -5,10 +5,10 @@ import { hashPassword } from "../src/server/password";
 import { GET as listPlayers } from "../src/app/api/closers/players/route";
 import { GET as readPlayer } from "../src/app/api/closers/players/[id]/route";
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
-import { REGISTRATION_LABEL, formatMoney, isOutstanding, remainingBalance, startingTab } from "../src/lib/closers";
+import { REGISTRATION_LABEL, REGISTRATION_TONE, formatMoney, isOutstanding, remainingBalance, startingTab } from "../src/lib/closers";
 import type { CloserListing, CloserPlayerDetail } from "../src/lib/closers";
 import { applyMigrationFile, openPortalDb } from "./portal-db";
-import { receiptFile, validAnswers } from "./onboarding-fixtures";
+import { validAnswers } from "./onboarding-fixtures";
 
 /*
  * Closer Dashboard (plan 0031), checked through the real route handlers with a real session cookie from the local D1. No GHL call is made.
@@ -47,8 +47,9 @@ async function seed(database: D1Database, rows: Seed[]) {
   }
 }
 
-test("a waiting submission reads Pending Approval on the dashboard and the player page; the other labels and the stored value are unchanged (plan 0039)", () => {
-  assert.deepEqual(REGISTRATION_LABEL, { pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" });
+test("a waiting submission reads Pending Approval on the dashboard and the player page; the other labels and the stored value are unchanged (plan 0039); Awaiting payment is new (plan 0067)", () => {
+  assert.deepEqual(REGISTRATION_LABEL, { awaiting_payment: "Awaiting payment", pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" });
+  assert.deepEqual(Object.keys(REGISTRATION_TONE).sort(), Object.keys(REGISTRATION_LABEL).sort(), "every status has a badge tone");
 });
 
 test("balance maths: price minus paid, never negative, blank when either is missing; outstanding means approved with a balance", () => {
@@ -172,7 +173,7 @@ test("a closer corrects a sent-back submission: only their own, only while chang
       await seed(database, [{ id: "c1", by: "ann", status: "changes_requested" }, { id: "p1", by: "ann", status: "pending_review" }]);
       // The route needs a content length, so the form is encoded first.
       const post = async (cookie: string, from?: string) => {
-        const probe = new Request(`${ORIGIN}/x`, { method: "POST", body: (() => { const form = new FormData(); form.set("answers", JSON.stringify(validAnswers({ playerEmail: "fixed@example.test" }))); form.set("receipt", receiptFile(), "receipt.png"); if (from !== undefined) form.set("from", from); return form; })() });
+        const probe = new Request(`${ORIGIN}/x`, { method: "POST", body: (() => { const form = new FormData(); form.set("answers", JSON.stringify(validAnswers({ playerEmail: "fixed@example.test" }))); if (from !== undefined) form.set("from", from); return form; })() });
         const bytes = new Uint8Array(await probe.arrayBuffer());
         return submitOnboarding(new Request(`${ORIGIN}/api/onboarding`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": probe.headers.get("content-type")!, "content-length": String(bytes.length) }, body: bytes }));
       };
@@ -185,7 +186,7 @@ test("a closer corrects a sent-back submission: only their own, only while chang
       const accepted = await post(ann, "c1");
       assert.equal(accepted.status, 200);
       const stored = await database.prepare("SELECT status,resubmitted_from,submitted_by_user_id FROM onboarding_submissions WHERE resubmitted_from='c1'").first();
-      assert.deepEqual(stored, { status: "pending_review", resubmitted_from: "c1", submitted_by_user_id: "ann" });
+      assert.deepEqual(stored, { status: "awaiting_payment", resubmitted_from: "c1", submitted_by_user_id: "ann" });
       assert.deepEqual((await list(ann)).body.rows.map(row => row.id).includes("c1"), false, "the corrected one drops out of the list");
       assert.equal((await post(ann, "c1")).status, 409, "it can be corrected once");
     });

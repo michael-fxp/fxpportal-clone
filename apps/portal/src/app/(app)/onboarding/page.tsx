@@ -11,7 +11,7 @@ import { db } from "@/server/db";
 export const dynamic = "force-dynamic";
 
 /**
- * Onboarding form (plans 0026, 0033, 0050) for admins and closers, reached from the Onboard Player sidebar item (plan 0065: `/onboarding`; it was `/closers/onboarding`); it has no tab strip, so the page links back to Players (admins) or the Closer Dashboard (closers). Other roles go to /forbidden; the onboarding API checks every request.
+ * Onboarding form (plans 0026, 0033, 0050, 0067: no payment method or receipt) for admins and closers, reached from the Onboard Player sidebar item (plan 0065: `/onboarding`; it was `/closers/onboarding`); it has no tab strip, so the page links back to Players (admins) or the Closer Dashboard (closers). Other roles go to /forbidden; the onboarding API checks every request.
  * `?from=<id>` opens the form with the answers of a submission the approver sent back, for the account that sent it (plan 0031). Anything else opens the empty form.
  */
 export default async function Onboarding({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
@@ -33,11 +33,11 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
       <div className="page-title">
         <Link className="back-link" href={back.href}><Icon name="left" size={16} /> {back.label}</Link>
         <h1>Onboard player</h1>
-        <p className="muted">{correcting ? "The approver asked for changes. Correct the details, choose the payment receipt again and send it for review." : "Enter the player's details and payment receipt. The submission goes to Approvals; the player is not added to Players until it is approved."}</p>
+        <p className="muted">{correcting ? "The approver asked for changes. Correct the details and save them, then send the player a new payment link so they can upload their receipt again." : "Enter the player's details, then send them a payment link. The player pays and uploads their own receipt, and the registration goes to Approvals; the player is not added to Players until it is approved."}</p>
       </div>
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
-        <OnboardingForm initial={initial} back={back} replaces={correcting ? from : undefined} />
+        <OnboardingForm initial={initial} back={back} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} />
       </div>
     </div>
   );

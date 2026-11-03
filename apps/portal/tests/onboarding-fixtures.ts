@@ -5,7 +5,7 @@ import type { OnboardingAnswers } from "../src/lib/onboarding";
 export function validAnswers(patch: Partial<OnboardingAnswers> = {}): OnboardingAnswers {
   return {
     ...emptyAnswers(),
-    firstName: "Test", lastName: "Player", program: "Single Window", paymentChannel: "wise", respondentRole: "player",
+    firstName: "Test", lastName: "Player", program: "Single Window", respondentRole: "player",
     playerEmail: "Test.Player@Example.com", guardianEmail: "", phoneCountry: "us", whatsappNational: "202 555 0147",
     consent: true,
     ...patch,
@@ -26,4 +26,15 @@ export const SIGNATURES = {
 export function receiptFile(patch: { name?: string; type?: string; head?: readonly number[]; size?: number } = {}): File {
   const content = bytes([...(patch.head ?? SIGNATURES.png)], patch.size ?? 1024);
   return new File([content], patch.name ?? "receipt.png", { type: patch.type ?? "image/png" });
+}
+
+/**
+ * What the player's upload does to a saved registration (plan 0063), done by hand for the tests of other areas (the real route is tested in payment-links.test.ts): the receipt is
+ * listed in files_json (and stored when a bucket is given) and the status becomes pending_review. The version is left alone, so tests can still decide at version 1.
+ */
+export async function receiptUploaded(database: D1Database, id: string, files?: R2Bucket) {
+  const key = `submissions/${id}/${crypto.randomUUID().replaceAll("-", "")}.png`, content = receiptFile();
+  if (files) await files.put(key, await content.arrayBuffer(), { httpMetadata: { contentType: "image/png" } });
+  await database.prepare("UPDATE onboarding_submissions SET status = 'pending_review', files_json = ? WHERE id = ? AND status = 'awaiting_payment'")
+    .bind(JSON.stringify([{ key, name: "receipt.png", size: content.size, type: "image/png" }]), id).run();
 }

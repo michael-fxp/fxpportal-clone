@@ -22,7 +22,7 @@ import type { OnboardingAnswers } from "../src/lib/onboarding";
 import { LEDGER_CHECK_SQL, loadInstallments, loadLedger } from "../src/server/payments-ledger";
 import { inlineSql, runBackfill } from "../src/server/payments-backfill";
 import { openPortalDb } from "./portal-db";
-import { receiptFile, validAnswers } from "./onboarding-fixtures";
+import { receiptUploaded, validAnswers } from "./onboarding-fixtures";
 
 /*
  * Payments API (plan 0037) through the real route handlers with real sessions from the local D1: access, admin-only actions, the schedule, opening
@@ -69,12 +69,12 @@ const approve = (id: string, cookie: string, revision: number) => approveRoute(p
 /** Sends a registration through the real onboarding route. Returns the response status and the stored submission id. */
 async function submit(database: D1Database, cookie: string, tag: string, patch: Partial<OnboardingAnswers> = {}, from?: string) {
   const form = new FormData();
-  form.set("answers", JSON.stringify(validAnswers({ playerEmail: `${tag}@example.test`, currency: "USD", totalPrice: "1200", amountPaid: "500", paymentPlan: "full", paymentChannel: "wise", ...patch })));
-  form.set("receipt", receiptFile(), "receipt.png");
+  form.set("answers", JSON.stringify(validAnswers({ playerEmail: `${tag}@example.test`, currency: "USD", totalPrice: "1200", amountPaid: "500", paymentPlan: "full", ...patch })));
   if (from !== undefined) form.set("from", from);
   const probe = new Request(`${ORIGIN}/x`, { method: "POST", body: form }), bytes = new Uint8Array(await probe.arrayBuffer());
   const response = await submitOnboarding(new Request(`${ORIGIN}/api/onboarding`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": probe.headers.get("content-type")!, "content-length": String(bytes.length) }, body: bytes }));
   const row = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_email = ?").bind(`${tag}@example.test`).first<{ id: string }>();
+  if (row) await receiptUploaded(database, row.id); // the player's upload (plan 0063): the registration is then pending, as the payment rules below expect
   return { status: response.status, id: row?.id ?? "", body: await response.clone().json() as { error?: string } };
 }
 const check = async (database: D1Database) => assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, [], "the ledger check query returns no rows");
@@ -89,7 +89,7 @@ test("a new submission posts its price and a provisional reported payment in the
     assert.deepEqual(lines.map(line => [line.entryType, line.side, line.account, line.amountMinor]), [
       ["price", "debit", "receivable", 120000], ["price", "credit", "sales", 120000], ["payment_reported", "debit", "unverified_receipts", 50000], ["payment_reported", "credit", "receivable", 50000],
     ]);
-    assert.deepEqual(lines.filter(line => line.entryType === "payment_reported").map(line => [line.paidOn, line.method, line.actorUserId]), [["2026-10-01", "wise", "ann"], ["2026-10-01", "wise", "ann"]]);
+    assert.deepEqual(lines.filter(line => line.entryType === "payment_reported").map(line => [line.paidOn, line.actorUserId]), [["2026-10-01", "ann"], ["2026-10-01", "ann"]]);
     assert.deepEqual(lines.map(line => line.entryKey).filter(Boolean).sort(), [`open-paid:${full.id}`, `open-paid:${full.id}`, `open-price:${full.id}`, `open-price:${full.id}`]);
     const detail = await detailOf(full.id, ann);
     assert.deepEqual([detail.summary.priceMinor, detail.summary.verifiedMinor, detail.summary.provisionalMinor, detail.summary.remainingMinor, detail.status], [120000, 0, 50000, 120000, "Unverified"]);
@@ -157,15 +157,15 @@ test("a closer adds payments to their own player: unverified, capped by the pric
     assert.equal((await add(id, ann, { amount: "100", paidOn: "2026-02-30" })).status, 400);
     assert.equal((await add(id, ann, { amount: "0", paidOn: TODAY })).status, 400);
     assert.equal((await add(id, ann, { amount: "12.345", paidOn: TODAY })).status, 400);
-    assert.equal((await add(id, ann, { amount: "100", paidOn: TODAY, method: "cash" })).status, 400);
+    assert.equal((await add(id, ann, { amount: "100", paidOn: TODAY, method: "cash" })).status, 400, "a payment method is no longer accepted (plan 0067)");
     assert.equal((await add(id, ann, { amount: "100", paidOn: TODAY, extra: "x" })).status, 400, "unknown fields are refused");
     assert.equal((await loadLedger(database, id)).length, 4, "every refusal wrote nothing");
 
-    const ok = await add(id, ann, { amount: "100.50", paidOn: TODAY, method: "revolut", note: "Ref 123", currency: "USD" });
+    const ok = await add(id, ann, { amount: "100.50", paidOn: TODAY, note: "Ref 123", currency: "USD" });
     assert.equal(ok.status, 200);
     let detail = await detailOf(id, ann);
     assert.deepEqual([detail.summary.provisionalMinor, detail.summary.verifiedMinor, detail.summary.remainingMinor, detail.can.maxMinor, detail.can.add], [60050, 0, 120000, 59950, "yes"], "reported money leaves the remaining balance alone");
-    assert.deepEqual(detail.entries[1], { ...detail.entries[1], kind: "payment", amountMinor: 10050, paidOn: TODAY, method: "revolut", note: "Ref 123", state: "provisional", enteredBy: "ann", canVerify: false, canReverse: true });
+    assert.deepEqual(detail.entries[1], { ...detail.entries[1], kind: "payment", amountMinor: 10050, paidOn: TODAY, note: "Ref 123", state: "provisional", enteredBy: "ann", canVerify: false, canReverse: true });
     assert.equal((await add(id, ann, { amount: "599.50", paidOn: TODAY })).status, 200, "exactly the rest");
     detail = await detailOf(id, ann);
     assert.equal(detail.can.add, "covered", "reported payments cover the price: the button is disabled");
@@ -292,7 +292,7 @@ test("a correction moves the replaced submission's unverified payments to the ne
   await scenario(async ({ DB: database }) => {
     const [ann, admin] = [await signedIn(database, "ann", "closer"), await signedIn(database, "ada", "admin")];
     const old = (await submit(database, ann, "c1")).id;
-    assert.equal((await add(old, ann, { amount: "100", paidOn: "2026-10-05", method: "wise", note: "second" })).status, 200);
+    assert.equal((await add(old, ann, { amount: "100", paidOn: "2026-10-05", note: "second" })).status, 200);
     await database.prepare("UPDATE onboarding_submissions SET status='changes_requested' WHERE id=?").bind(old).run();
     const fixed = await submit(database, ann, "c2", { amountPaid: "450", totalPrice: "1300" }, old);
     assert.equal(fixed.status, 200);
@@ -331,7 +331,7 @@ test("the backfill is a dry run unless asked, posts unverified payments once, li
       await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,answers_json,files_json,status,ghl_contact_id,submitted_by_user_id) VALUES (?,?,?,?,?,?,?,?,?,?)")
         .bind(id, at, at, at, `${id}@example.test`, JSON.stringify(validAnswers({ playerEmail: `${id}@example.test`, ...patch })), "[]", extra || "pending_review", extra === "approved" ? "contact-1" : null, "ann").run();
     };
-    await row("paid", { currency: "USD", totalPrice: "1200", amountPaid: "500", paymentDate: "2026-09-30", paymentChannel: "wise", paymentNotes: "ref" });
+    await row("paid", { currency: "USD", totalPrice: "1200", amountPaid: "500", paymentDate: "2026-09-30", paymentNotes: "ref" });
     await row("split", { currency: "EUR", totalPrice: "900", amountPaid: "300", paymentPlan: "split", paymentDate: "2026-01-31" });
     await row("unpaid", { currency: "USD", totalPrice: "700" });
     await row("nodate", { currency: "USD", totalPrice: "700", amountPaid: "100" });
@@ -354,7 +354,7 @@ test("the backfill is a dry run unless asked, posts unverified payments once, li
     assert.equal(lines.length, 2 * (6 + 5), "six prices and five reported payments");
     assert.ok(lines.every(line => line.actor_user_id === "system:backfill"), "all backfilled by the script");
     assert.ok(!lines.some(line => line.entry_type === "payment_verified"), "every backfilled payment stays unverified");
-    assert.deepEqual(lines.filter(line => line.submission_id === "paid" && line.entry_type === "payment_reported").map(line => [line.paid_on, line.method, line.note, line.created_at]), [["2026-09-30", "wise", "ref", "2026-10-01T09:00:00.000Z"], ["2026-09-30", "wise", "ref", "2026-10-01T09:00:00.000Z"]]);
+    assert.deepEqual(lines.filter(line => line.submission_id === "paid" && line.entry_type === "payment_reported").map(line => [line.paid_on, line.note, line.created_at]), [["2026-09-30", "ref", "2026-10-01T09:00:00.000Z"], ["2026-09-30", "ref", "2026-10-01T09:00:00.000Z"]]);
     assert.equal(lines.find(line => line.submission_id === "nodate" && line.entry_type === "payment_reported")?.paid_on, "2026-10-01", "no payment date: the submission date");
     assert.equal(lines.find(line => line.submission_id === "approved")?.ghl_contact_id, "contact-1");
     assert.deepEqual((await loadInstallments(database, "split")).map(item => [item.dueDate, item.amountMinor, item.requiresApproval]), [["2026-02-28", 60000, false]]);

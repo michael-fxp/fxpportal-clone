@@ -29,7 +29,7 @@ type Bind = string | number | null;
 export type NewEntry = {
   entryId: string; type: EntryType; submissionId: string; currency: string; amountMinor: number;
   relatedEntryId?: string; reverses?: BaseEntryType;
-  paidOn?: string | null; method?: string | null; note?: string | null;
+  paidOn?: string | null; note?: string | null;
   actorUserId: string; at: string; entryKey?: string; ghlContactId?: string | null;
   /** Post only if this other entry exists: a repost that replaces an entry reversed in the same batch. */
   after?: string;
@@ -44,7 +44,7 @@ const LIVE_REPORT = `EXISTS (SELECT 1 FROM payments p WHERE p.submission_id = ? 
 const RECEIVABLE = "(SELECT COALESCE(SUM(CASE side WHEN 'debit' THEN amount_minor ELSE -amount_minor END), 0) FROM payments WHERE submission_id = ? AND account = 'receivable')";
 /** The statuses a price edit is allowed in, as an SQL condition on the submission (not replaced by a correction either). */
 const PRICE_EDITABLE = `EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND s.status IN (${PRICE_EDIT_STATUSES.map(status => `'${status}'`).join(", ")}) AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id))`;
-const COLUMNS = "id,entry_id,side,account,amount_minor,currency,submission_id,ghl_contact_id,entry_type,related_entry_id,paid_on,method,note,actor_user_id,entry_key,created_at";
+const COLUMNS = "id,entry_id,side,account,amount_minor,currency,submission_id,ghl_contact_id,entry_type,related_entry_id,paid_on,note,actor_user_id,entry_key,created_at";
 
 /** The conditions under which the debit line of this entry may be inserted. */
 function guards(entry: NewEntry): { sql: string[]; binds: Bind[] } {
@@ -80,9 +80,9 @@ function guards(entry: NewEntry): { sql: string[]; binds: Bind[] } {
 export function entryStatements(database: D1Database, entry: NewEntry): D1PreparedStatement[] {
   const posting = postingsFor(entry.type, entry.reverses);
   const line = (side: Side, conditions: { sql: string[]; binds: Bind[] }) => database.prepare(
-    `INSERT INTO payments(${COLUMNS}) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${conditions.sql.join(" AND ") || "1"}`)
+    `INSERT INTO payments(${COLUMNS}) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${conditions.sql.join(" AND ") || "1"}`)
     .bind(crypto.randomUUID(), entry.entryId, side, side === "debit" ? posting.debit : posting.credit, entry.amountMinor, entry.currency, entry.submissionId, entry.ghlContactId ?? null,
-      entry.type, entry.relatedEntryId ?? null, entry.paidOn ?? null, entry.method || null, entry.note || null, entry.actorUserId, entry.entryKey ?? null, entry.at, ...conditions.binds);
+      entry.type, entry.relatedEntryId ?? null, entry.paidOn ?? null, entry.note || null, entry.actorUserId, entry.entryKey ?? null, entry.at, ...conditions.binds);
   return [
     line("debit", guards(entry)),
     line("credit", { sql: ["EXISTS (SELECT 1 FROM payments WHERE entry_id = ? AND side = 'debit')"], binds: [entry.entryId] }),
@@ -129,14 +129,14 @@ export async function approveSchedule(database: D1Database, input: { submissionI
   return result.meta.changes;
 }
 
-type LineRow = { entry_id: string; side: Side; account: LedgerLine["account"]; amount_minor: number; currency: string; entry_type: EntryType; related_entry_id: string | null; paid_on: string | null; method: string | null; note: string | null; actor_user_id: string; created_at: string; entry_key: string | null };
+type LineRow = { entry_id: string; side: Side; account: LedgerLine["account"]; amount_minor: number; currency: string; entry_type: EntryType; related_entry_id: string | null; paid_on: string | null; note: string | null; actor_user_id: string; created_at: string; entry_key: string | null };
 /** Every line of one submission in the order posted. */
 export async function loadLedger(database: D1Database, submissionId: string): Promise<LedgerLine[]> {
-  const { results } = await database.prepare("SELECT entry_id,side,account,amount_minor,currency,entry_type,related_entry_id,paid_on,method,note,actor_user_id,created_at,entry_key FROM payments WHERE submission_id = ? ORDER BY created_at, rowid")
+  const { results } = await database.prepare("SELECT entry_id,side,account,amount_minor,currency,entry_type,related_entry_id,paid_on,note,actor_user_id,created_at,entry_key FROM payments WHERE submission_id = ? ORDER BY created_at, rowid")
     .bind(submissionId).all<LineRow>();
   return results.map(row => ({
     entryId: row.entry_id, side: row.side, account: row.account, amountMinor: row.amount_minor, currency: row.currency, entryType: row.entry_type, relatedEntryId: row.related_entry_id,
-    paidOn: row.paid_on, method: row.method, note: row.note, actorUserId: row.actor_user_id, createdAt: row.created_at, entryKey: row.entry_key,
+    paidOn: row.paid_on, note: row.note, actorUserId: row.actor_user_id, createdAt: row.created_at, entryKey: row.entry_key,
   }));
 }
 
@@ -203,11 +203,11 @@ export async function openingLedger(database: D1Database, input: OpeningInput): 
     entries.push({ entryId: input.newId(), type: "price", submissionId, currency, amountMinor: plan.price.amountMinor, entryKey: OPEN_PRICE_KEY(submissionId), ...base });
     const payments = [
       ...(plan.paid ? [{ ...plan.paid, key: OPEN_PAID_KEY(submissionId), after: openingReversalId }] : []),
-      ...moved.map(({ original, reversalId }) => ({ amountMinor: original.amountMinor, paidOn: original.paidOn ?? "", method: original.method ?? "", note: original.note ?? "", key: MOVED_KEY(original.entryId), after: reversalId })),
+      ...moved.map(({ original, reversalId }) => ({ amountMinor: original.amountMinor, paidOn: original.paidOn ?? "", note: original.note ?? "", key: MOVED_KEY(original.entryId), after: reversalId })),
     ];
     for (const payment of payments) {
       const entryId = input.newId();
-      entries.push({ entryId, type: "payment_reported", submissionId, currency, amountMinor: payment.amountMinor, paidOn: payment.paidOn || null, method: payment.method, note: payment.note, entryKey: payment.key, after: payment.after, ...base });
+      entries.push({ entryId, type: "payment_reported", submissionId, currency, amountMinor: payment.amountMinor, paidOn: payment.paidOn || null, note: payment.note, entryKey: payment.key, after: payment.after, ...base });
       posted.push({ entryId, amountMinor: payment.amountMinor, paidOn: payment.paidOn || null });
     }
   }
