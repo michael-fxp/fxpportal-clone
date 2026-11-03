@@ -2,10 +2,10 @@ import { getAuth } from "@/server/auth";
 import { audit, hubStatements, listUsers } from "@/server/users";
 import { db } from "@/server/db";
 import { requireSameOrigin } from "@/server/security";
-import { ROLES, validateHubs } from "@/lib/hubs";
+import { MANAGED_ROLES, validateHubs } from "@/lib/hubs";
 import { z } from "zod";
 
-const body = z.object({ email: z.string().email(), name: z.string().min(1).max(120), role: z.enum(ROLES), hubs: z.array(z.string()).optional() });
+const body = z.object({ email: z.string().email(), name: z.string().min(1).max(120), role: z.enum(MANAGED_ROLES), hubs: z.array(z.string()).optional() });
 
 async function admin(request: Request) {
   const auth = await getAuth(), current = await auth.api.getSession({ headers: request.headers });

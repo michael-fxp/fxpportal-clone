@@ -10,7 +10,10 @@ export async function resetDefaultPassword(database: D1Database, auth: ReturnTyp
     const current = await auth.api.getSession({ headers: request.headers });
     if (!current) return Response.json({ error: "Sign in required." }, { status: 401 });
     if (current.user.role !== "admin" || current.user.status !== "active" || current.user.mustChangePassword) return Response.json({ error: "Not allowed." }, { status: 403 });
-    if (!await database.prepare("SELECT id FROM account WHERE id=?").bind(id).first()) return Response.json({ error: "User not found." }, { status: 404 });
+    const target = await database.prepare("SELECT role FROM account WHERE id=?").bind(id).first<{ role: string }>();
+    if (!target) return Response.json({ error: "User not found." }, { status: 404 });
+    // A player never gets a shared password (plan 0059): they set their own from an activation link, which an admin can resend.
+    if (target.role === "player") return Response.json({ error: "Players do not use the default password. Resend the invite instead." }, { status: 409 });
     const hash = await hashPassword(DEFAULT_PASSWORD);
     await database.batch([
       database.prepare("UPDATE account SET password_hash=?,must_change_password=1,password_reset_required=0,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(hash, id),

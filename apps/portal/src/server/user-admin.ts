@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { createAccountAuth } from "./account-auth";
 import { FINAL_APPROVER_MESSAGE, approverIneligibility } from "@/lib/player-approvals";
-import { ROLES, validateHubs } from "@/lib/hubs";
+import { MANAGED_ROLES, validateHubs } from "@/lib/hubs";
 import { audit, auditEvents, hubStatements, otherActiveApprovers, userById } from "./users";
 import { requireSameOrigin } from "./security";
 
@@ -15,7 +15,7 @@ export type UserAdminDeps = { database: D1Database; auth: ReturnType<typeof crea
 const patch = z.object({
   name: z.string().min(1).max(120).optional(),
   email: z.string().email().optional(),
-  role: z.enum(ROLES).optional(),
+  role: z.enum(MANAGED_ROLES).optional(),
   status: z.enum(["invited", "active", "disabled"]).optional(),
   hubs: z.array(z.string()).optional(),
 });

@@ -66,7 +66,8 @@ export function UsersPage({ defaultPassword }: { defaultPassword: string }) {
           pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["user", "users"]}
           selectable rowActions={row => <ActionMenu label={`Actions for ${row.name}`} items={[
             { label: "Edit", onSelect: () => setEditing(row) },
-            { label: "Reset to default password", onSelect: () => setConfirming({ row, action: "reset-password" }) },
+            ...(row.role === "player" ? (row.status === "invited" ? [{ label: "Resend invite", onSelect: () => setConfirming({ row, action: "resend-invite" }) }] : [])
+              : [{ label: "Reset to default password", onSelect: () => setConfirming({ row, action: "reset-password" }) }]),
             { label: actionCopy(row, "revoke").title, onSelect: () => setConfirming({ row, action: "revoke" }) },
             { label: "Disable", tone: "danger", disabled: row.status === "disabled", onSelect: () => setConfirming({ row, action: "disable" }) },
           ]} />}
@@ -78,7 +79,7 @@ export function UsersPage({ defaultPassword }: { defaultPassword: string }) {
       {editing && <Modal open size="lg" icon="edit" title="Edit user" description="Update name, email, role and hub access." onClose={() => setEditing(null)}>
         <EditUserForm user={editing} onSaved={name => finish(`Changes saved for ${name}.`)} onCancel={() => setEditing(null)} />
       </Modal>}
-      {confirming && <Modal open icon="warning" tone="danger" title={actionCopy(confirming.row, confirming.action).title} description={actionCopy(confirming.row, confirming.action).body} onClose={() => setConfirming(null)}>
+      {confirming && <Modal open icon={confirming.action === "resend-invite" ? "info" : "warning"} tone={confirming.action === "resend-invite" ? "brand" : "danger"} title={actionCopy(confirming.row, confirming.action).title} description={actionCopy(confirming.row, confirming.action).body} onClose={() => setConfirming(null)}>
         <ConfirmUserAction user={confirming.row} action={confirming.action} onDone={finish} onCancel={() => setConfirming(null)} />
       </Modal>}
     </div>

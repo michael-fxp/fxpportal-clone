@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { readdirSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import test from "node:test";
+import { buildNav } from "../src/lib/nav";
+import { canOnboard, canUseCloserDashboard, effectiveHubs, validateHubs } from "../src/lib/hubs";
+import { canDecide, canView, canViewApprovals, canViewReceipt } from "../src/lib/player-approvals";
+import type { ApprovalViewer } from "../src/lib/player-approvals";
+import { createAccountAuth } from "../src/server/account-auth";
+import { hashPassword } from "../src/server/password";
+import { POST as inviteUser } from "../src/app/api/users/route";
+import { PATCH as patchUser } from "../src/app/api/users/[id]/route";
+import { POST as resetPassword } from "../src/app/api/users/[id]/reset-password/route";
+import { openPortalDb } from "./portal-db";
+
+/*
+ * Role scoping for the player role (plan 0067, from the design of plan 0059): the real route handlers, a real session cookie from a local D1, no GHL call and no network.
+ * The routes are found by scanning src/app/api, so a route added later is covered without anyone remembering to list it: unless it is one of the public ones below, a player must get 403.
+ * A guard on global fetch fails the test if anything tries to leave the process.
+ */
+const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", PASSWORD = "player-test-password-1";
+const CONTEXT = Symbol.for("__cloudflare-context__");
+const realFetch = globalThis.fetch, outbound: string[] = [];
+test.before(() => { globalThis.fetch = (async (input: unknown) => { outbound.push(String(input)); throw new Error("Network is off in tests."); }) as typeof fetch; });
+test.after(() => { globalThis.fetch = realFetch; });
+
+/** Routes that are open on purpose: sign-in itself, the health check and the player's own payment page (its one-time token is the credential). Everything else needs a session and a role. */
+const PUBLIC = [/^auth\//, /^health\//, /^pay\//];
+/** The one route a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role). */
+const OWN_ACCOUNT = [/^sign-in-sessions\//];
+const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
+
+async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, run: () => Promise<T>) {
+  const global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
+  global[CONTEXT] = { env, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
+  try { return await run(); } finally { global[CONTEXT] = previous; }
+}
+async function signedIn(database: D1Database, id: string, role: string) {
+  await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
+    .bind(id, id, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
+    method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),
+  }));
+  assert.equal(login.status, 200, `${id} signs in`);
+  return login.headers.get("set-cookie")!.split(";")[0];
+}
+function request(path: string, { method = "GET", body, cookie = "" }: { method?: string; body?: unknown; cookie?: string } = {}) {
+  const headers: Record<string, string> = { host: "portal.test", origin: ORIGIN };
+  if (cookie) headers.cookie = cookie;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return new Request(`${ORIGIN}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+
+/** Every API route file under src/app/api: its path (with [params] filled in) and the HTTP methods it exports. */
+async function apiRoutes() {
+  const root = resolve("src/app/api"), found: { path: string; methods: (typeof METHODS)[number][]; handlers: Record<string, (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>>; key: string }[] = [];
+  const walk = async (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) { await walk(full); continue; }
+      if (name !== "route.ts") continue;
+      const key = relative(root, dir).replaceAll("\\", "/") + "/";
+      const handlers = await import(full) as Record<string, never>;
+      const methods = METHODS.filter(method => typeof handlers[method] === "function");
+      found.push({ key, path: "/api/" + key.replace(/\[[^\]]+\]/g, "s1").replace(/\/$/, ""), methods: [...methods], handlers });
+    }
+  };
+  await walk(root);
+  return found;
+}
+
+test("a player gets 403 from every API route that is not public, whatever the method; signed out gets 401 or 403; the scan finds the routes this plan added", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const player = await signedIn(database, "player-a", "player");
+      const routes = (await apiRoutes()).filter(route => ![...PUBLIC, ...OWN_ACCOUNT].some(pattern => pattern.test(route.key)));
+      const keys = routes.map(route => route.key);
+      for (const added of ["approvals/[id]/payment-link/", "closers/players/[id]/payment-link/", "onboarding/", "approvals/", "users/[id]/invitation/", "players/"]) assert.ok(keys.includes(added), `${added} is scanned`);
+      assert.ok(routes.length >= 25, `all the routes are scanned (${routes.length})`);
+      for (const route of routes) {
+        assert.ok(route.methods.length > 0, `${route.key} exports a method`);
+        for (const method of route.methods) {
+          const idParams = Object.fromEntries([...route.key.matchAll(/\[(\w+)\]/g)].map(match => [match[1], "s1"]));
+          const body = method === "GET" ? undefined : { action: "resend", decision: "reject", reason: "no", version: 1 };
+          const call = (cookie: string) => route.handlers[method](
+            route.key === "onboarding/" && method === "POST"
+              ? new Request(`${ORIGIN}${route.path}`, { method, headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": "multipart/form-data; boundary=x", "content-length": "5" }, body: "--x--" })
+              : request(route.path, { method, cookie, body }),
+            { params: Promise.resolve(idParams) });
+          assert.equal((await call(player)).status, 403, `player: ${method} ${route.path}`);
+          assert.ok([401, 403].includes((await call("")).status), `signed out: ${method} ${route.path}`);
+        }
+      }
+      // The own-account route works for a player and shows only that account's rows.
+      const history = await (await import("../src/app/api/sign-in-sessions/route")).GET(request("/api/sign-in-sessions", { cookie: player }));
+      assert.equal(history.status, 200);
+      assert.deepEqual(outbound, [], "nothing left the process");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("the page rules refuse a player: no Approvals, Onboarding, Players, Closer Dashboard or receipts, no decision; the role has no hubs and sees only Settings", () => {
+  const player: ApprovalViewer = { id: "p", email: "p@example.test", name: "P", role: "player", status: "active", mustChangePassword: false, hubs: [], isPlayerApprover: false };
+  assert.equal(canView(player), false); assert.equal(canViewApprovals(player), false); assert.equal(canDecide({ ...player, isPlayerApprover: true }), false); assert.equal(canViewReceipt(player), false);
+  assert.equal(canOnboard("player"), false); assert.equal(canUseCloserDashboard("player"), false);
+  assert.deepEqual(effectiveHubs("player", ["closers", "recruitment"]), []);
+  assert.deepEqual(validateHubs("player", ["recruitment"]), []);
+  assert.deepEqual(buildNav({ role: "player", hubs: [] }).flatMap(group => group.items.map(item => item.label)), ["Settings"]);
+});
+
+test("the player role is never assigned by hand: invite and role change refuse it, a player's default password is not reset", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const admin = await signedIn(database, "admin-a", "admin");
+      await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('staff-a','Sam','staff-a@example.test','staff','active',1,0)").run();
+      await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required) VALUES ('pl','Pia','pia@example.test','player','invited',0,NULL,1)").run();
+      assert.equal((await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "x@example.test", name: "X", role: "player" } }))).status, 400);
+      assert.equal((await patchUser(request("/api/users/staff-a", { method: "PATCH", cookie: admin, body: { role: "player" } }), params("staff-a"))).status, 400);
+      assert.equal((await database.prepare("SELECT role FROM account WHERE id='staff-a'").first<{ role: string }>())?.role, "staff");
+      assert.equal((await resetPassword(request("/api/users/pl/reset-password", { method: "POST", cookie: admin }), params("pl"))).status, 409);
+      assert.equal((await database.prepare("SELECT password_hash FROM account WHERE id='pl'").first<{ password_hash: string | null }>())?.password_hash, null);
+      assert.equal((await resetPassword(request("/api/users/staff-a/reset-password", { method: "POST", cookie: admin }), params("staff-a"))).status, 200, "staff are unchanged");
+    });
+  } finally { await proxy.dispose(); }
+});

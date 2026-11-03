@@ -3,7 +3,7 @@ import { requireSameOrigin } from "./security";
 import { recordSignIn } from "./sign-in-sessions";
 import type { SignInCfMetadata } from "./sign-in-sessions";
 import { DEFAULT_PASSWORD } from "./default-password";
-import { effectiveHubs, ROLES } from "../lib/hubs";
+import { effectiveHubs, MANAGED_ROLES } from "../lib/hubs";
 import type { HubKey } from "../lib/hubs";
 
 export type Account = { id: string; email: string; name: string; role: string; status: string; emailVerified: number };
@@ -60,7 +60,7 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
   async function createUser({ headers, body }: { headers: Headers; body: { email: string; name: string; role: string; data?: { status?: string } } }) {
     const current = await getSession({ headers });
     if (current?.user.role !== "admin") throw new Response("Forbidden", { status: 403 });
-    if (!(ROLES as readonly string[]).includes(body.role)) throw new Error("Invalid role.");
+    if (!(MANAGED_ROLES as readonly string[]).includes(body.role)) throw new Error("Invalid role.");
     const id = crypto.randomUUID();
     await database.prepare("INSERT INTO account(id,name,email,emailVerified,role,status,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,0,?,'invited',?,0,1)").bind(id, body.name, body.email.trim().toLowerCase(), body.role, await hashPassword(DEFAULT_PASSWORD)).run();
     return { user: { id } };
@@ -140,7 +140,7 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
         await throttle(`reset-confirm:${ip}`, 20);
         if (typeof body.token !== "string" || !/^[a-f0-9]{64}$/.test(body.token) || typeof body.newPassword !== "string" || body.newPassword.length < 8 || body.newPassword.length > 256) return Response.json({ error: "Invalid password or reset link" }, { status: 400 });
         const digest = await tokenHash(body.token);
-        const token = await database.prepare("SELECT t.account_id,t.kind,a.status FROM auth_tokens t JOIN account a ON a.id=t.account_id WHERE t.token_hash=? AND t.claim IS NULL AND t.expires_at>? AND a.status<>'disabled'").bind(digest, now()).first<{ account_id: string; kind: string; status: string }>();
+        const token = await database.prepare("SELECT t.account_id,t.kind,a.status,a.role FROM auth_tokens t JOIN account a ON a.id=t.account_id WHERE t.token_hash=? AND t.claim IS NULL AND t.expires_at>? AND a.status<>'disabled'").bind(digest, now()).first<{ account_id: string; kind: string; status: string; role: string }>();
         if (!token) return Response.json({ error: "Invalid or expired link" }, { status: 400 });
         if (token.status === "invited" && token.kind !== "invite") return Response.json({ error: "Invitation required" }, { status: 400 });
         const password = await hashPassword(body.newPassword), claim = randomToken();
@@ -150,7 +150,14 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
           database.prepare("DELETE FROM session WHERE userId=? AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)").bind(token.account_id, digest, claim),
           database.prepare("UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)").bind(token.account_id, digest, claim),
         ]);
-        return results[0].meta.changes === 1 ? Response.json({ status: true }, { headers: { "set-cookie": cookie("", 0) } }) : Response.json({ error: "Invalid or expired link" }, { status: 400 });
+        if (results[0].meta.changes !== 1) return Response.json({ error: "Invalid or expired link" }, { status: 400 });
+        // A player who accepts the activation link is signed in and sent to the player page (plan 0059). Everyone else signs in with the new password, as before.
+        if (token.kind === "invite" && token.role === "player") {
+          const session = randomToken();
+          await database.prepare("INSERT INTO session(id,expiresAt,token,userId) VALUES (?,?,?,?)").bind(crypto.randomUUID(), new Date((now() + 7 * DAY) * 1000).toISOString(), await tokenHash(session), token.account_id).run();
+          return Response.json({ status: true, redirectTo: "/player" }, { headers: { "set-cookie": cookie(session, 7 * DAY) } });
+        }
+        return Response.json({ status: true }, { headers: { "set-cookie": cookie("", 0) } });
       }
       return new Response("Not found", { status: 404 });
     } catch (error) {

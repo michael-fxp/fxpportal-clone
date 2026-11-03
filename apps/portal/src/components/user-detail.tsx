@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Alert, Badge, Button, Card, FormField, Icon, Input, Select, SelectionDropdown, Switch } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { allHubOptions, HUB_KEYS, hubOptions, roleLabels, ROLES, STAFF_HUBS } from "@/lib/hubs";
+import { allHubOptions, HUB_KEYS, hubOptions, MANAGED_ROLES, roleLabels, STAFF_HUBS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
 
 type AuditEvent = { id: string; action: string; created_at: string; actor_name?: string | null; actor_email?: string | null };
@@ -78,7 +78,7 @@ export function UserDetail({ id }: { id: string }) {
           <FormField label="Display name"><Input defaultValue={u.name} onBlur={e => e.target.value !== u.name && void update({ name: e.target.value })} /></FormField>
           <FormField label="Login email" help="Changing this address does not send an email automatically."><Input type="email" defaultValue={u.email} onBlur={e => e.target.value !== u.email && void update({ email: e.target.value })} /></FormField>
           <FormField label="Role">
-            <Select value={u.role} disabled={busy} onChange={e => void update({ role: e.target.value }, `Change this user’s role? Their sessions will be revoked.${approverNote}`)}>{ROLES.map(x => <option key={x} value={x}>{roleLabels[x]}</option>)}</Select>
+            <Select value={u.role} disabled={busy || u.role === "player"} onChange={e => void update({ role: e.target.value }, `Change this user’s role? Their sessions will be revoked.${approverNote}`)}>{(u.role === "player" ? (["player"] as const) : MANAGED_ROLES).map(x => <option key={x} value={x}>{roleLabels[x]}</option>)}</Select>
           </FormField>
           {admin && (
             <div className="approver-setting">
