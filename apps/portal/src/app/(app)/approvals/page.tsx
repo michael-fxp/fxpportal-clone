@@ -5,7 +5,7 @@ import { session } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
-/** Player Approvals queue. Admins, and closers (read only, their own submissions, plan 0053); only the approver decides. */
+/** Approvals queue. Admins, and closers (read only, their own submissions, plan 0053); only the approver decides. */
 export default async function PlayerApprovals() {
   const current = await session();
   if (!current?.user || !canViewApprovals(current.user)) redirect("/forbidden");

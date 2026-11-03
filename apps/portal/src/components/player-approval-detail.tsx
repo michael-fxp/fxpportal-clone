@@ -59,7 +59,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
     (async () => {
       setLoading(true); setError("");
       try {
-        const response = await fetch(`/api/player-approvals/${encodeURIComponent(id)}`, { signal: controller.signal });
+        const response = await fetch(`/api/approvals/${encodeURIComponent(id)}`, { signal: controller.signal });
         if (!response.ok) throw new Error(await failureMessage(response, "This submission could not be loaded."));
         const result = await response.json() as Detail;
         if (!controller.signal.aborted) setDetail(result);
@@ -75,7 +75,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
     if (!detail || busy) return;
     setBusy(true); setActionError(""); setNotice(""); setStale("");
     try {
-      const response = await fetch(`/api/player-approvals/${encodeURIComponent(id)}/decision`, {
+      const response = await fetch(`/api/approvals/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision, reason, version: detail.version, ...(decision === "approve" ? { paymentCheck: true } : {}) }),
       });
       if (!response.ok) {
@@ -93,16 +93,16 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   }
 
   if (loading && !detail) return <p className="muted" role="status">Loading submission…</p>;
-  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This submission could not be loaded."}</Alert><Link className="btn btn-outline btn-sm" href="/player-approvals">Back to Player Approvals</Link></div>;
+  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This submission could not be loaded."}</Alert><Link className="btn btn-outline btn-sm" href="/approvals">Back to Approvals</Link></div>;
 
-  const pending = detail.status === "pending_review", receiptUrl = `/api/player-approvals/${encodeURIComponent(id)}/receipt`;
+  const pending = detail.status === "pending_review", receiptUrl = `/api/approvals/${encodeURIComponent(id)}/receipt`;
   const items: DecisionItem[] = [...detail.decisions].reverse().map(item => ({
     id: item.id, title: RECORDED[item.decision], tone: TONE[item.decision], reason: item.reason ?? undefined,
     meta: `${item.actorName} · ${submittedText(item.decidedAt)}${item.paymentCheck ? " · Payment verified by approver" : ""}`,
   }));
   return (
     <div className="admin-grid">
-      <div className="page-title"><Link className="back-link" href="/player-approvals"><Icon name="left" size={16} /> Back to Player Approvals</Link><p className="muted">Player Approvals · {detail.reference} · Submitted {submittedText(detail.submittedAt)}{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</p><h1>{detail.applicantName}</h1></div>
+      <div className="page-title"><Link className="back-link" href="/approvals"><Icon name="left" size={16} /> Back to Approvals</Link><p className="muted">Approvals · {detail.reference} · Submitted {submittedText(detail.submittedAt)}{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</p><h1>{detail.applicantName}</h1></div>
       {!loading && !error && !detail.readOnly && detail.approvers && <PlayerApproverStatus approvers={detail.approvers} />}
       {error && <Alert tone="error">{error}</Alert>}
       {stale && <Alert tone="error">{stale}</Alert>}

@@ -14,39 +14,40 @@ test("the My Players table shows the new row to the admin, with its closer", asy
   await expect(page.getByRole("row").filter({ hasText: `${testPlayer.firstName} ${testPlayer.lastName}` })).toHaveCount(1, { timeout: 20_000 });
 });
 
-test("Player Approvals lists the submission as pending (not opened for a decision)", async ({ page }) => {
-  await page.goto("/player-approvals");
-  await expect(page.getByRole("heading", { name: "Player Approvals" })).toBeVisible();
+test("Approvals lists the submission as pending (not opened for a decision)", async ({ page }) => {
+  await page.goto("/approvals");
+  await expect(page.getByRole("heading", { name: "Approvals" })).toBeVisible();
   const search = page.getByPlaceholder(/search/i).first();
   if (await search.count()) await search.fill(testPlayer.lastName);
   await expect(page.getByText(`${testPlayer.firstName} ${testPlayer.lastName}`).first()).toBeVisible({ timeout: 20_000 });
 });
 
-// Admin sidebar: no Closers group; Player Approvals is a top-level item under Dashboard, Players follows it.
-test("the admin sidebar has no Closers group, lists Player Approvals under Dashboard and Players after it, and opens the page", async ({ page }) => {
+// Admin sidebar (plan 0065): no Closers group; Onboard Player, Approvals and Players are one section under Dashboard.
+test("the admin sidebar has no Closers group, lists Onboard Player, Approvals and Players under Dashboard, and opens the pages", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation");
   const labels = await nav.getByRole("link").allInnerTexts();
   const names = labels.map(text => text.replace(/\s+\d+$/, "").trim());
-  expect(names.slice(0, 3), `menu: ${names.join(", ")}`).toEqual(["Dashboard", "Player Approvals", "Players"]);
-  expect(names, `menu: ${names.join(", ")}`).not.toContain("Onboard Player");
+  expect(names.slice(0, 4), `menu: ${names.join(", ")}`).toEqual(["Dashboard", "Onboard Player", "Approvals", "Players"]);
   expect(names).not.toContain("My Players");
   await expect(nav.getByRole("button", { name: /^Closers(\s+\d+)?$/ }), "no Closers heading for admins").toHaveCount(0);
+  await nav.getByRole("link", { name: "Onboard Player", exact: true }).click();
+  await expect(page).toHaveURL(/\/onboarding$/);
+  await expect(page.getByRole("link", { name: "Back to Players" })).toBeVisible();
   await nav.getByRole("link", { name: "Players", exact: true }).click();
   await expect(page).toHaveURL(/\/players$/);
   await expect(page.getByRole("heading", { name: "Players", level: 1 })).toBeVisible();
 });
 
-test("Player Approvals in the admin sidebar opens the page and carries the pending count", async ({ page }) => {
+test("Approvals in the admin sidebar opens the page and carries the pending count", async ({ page }) => {
   await page.goto("/");
-  const approvals = page.getByRole("navigation").getByRole("link", { name: /^Player Approvals(\s+\d+)?$/ });
+  const approvals = page.getByRole("navigation").getByRole("link", { name: /^Approvals(\s+\d+)?$/ });
   await expect(approvals).toBeVisible();
   await approvals.click();
-  await expect(page).toHaveURL(/\/player-approvals$/);
-  await expect(page.getByRole("heading", { name: "Player Approvals" })).toBeVisible();
+  await expect(page).toHaveURL(/\/approvals$/);
+  await expect(page.getByRole("heading", { name: "Approvals" })).toBeVisible();
 });
 
-test("the old Approved Players address is gone (no redirect, plan 0064)", async ({ page }) => {
-  const response = await page.goto("/approved-players");
-  expect(response?.status()).toBe(404);
+test("the old Approved Players and Player Approvals addresses are gone (no redirect, plans 0064 and 0065)", async ({ page }) => {
+  for (const path of ["/approved-players", "/player-approvals", "/api/player-approvals"]) expect((await page.goto(path))?.status(), path).toBe(404);
 });

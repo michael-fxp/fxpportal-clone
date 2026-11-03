@@ -12,10 +12,10 @@ import { GET as readUser, PATCH as patchUser } from "../src/app/api/users/[id]/r
 import { PUT as setApprover } from "../src/app/api/users/[id]/player-approver/route";
 import { POST as resetPassword } from "../src/app/api/users/[id]/reset-password/route";
 import { DELETE as revokeSessions } from "../src/app/api/users/[id]/sessions/route";
-import { GET as approvalQueue } from "../src/app/api/player-approvals/route";
-import { GET as approvalDetail } from "../src/app/api/player-approvals/[id]/route";
-import { GET as approvalReceipt } from "../src/app/api/player-approvals/[id]/receipt/route";
-import { POST as approvalDecision } from "../src/app/api/player-approvals/[id]/decision/route";
+import { GET as approvalQueue } from "../src/app/api/approvals/route";
+import { GET as approvalDetail } from "../src/app/api/approvals/[id]/route";
+import { GET as approvalReceipt } from "../src/app/api/approvals/[id]/receipt/route";
+import { POST as approvalDecision } from "../src/app/api/approvals/[id]/decision/route";
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
 import { GET as signInHistory } from "../src/app/api/sign-in-sessions/route";
 import { openPortalDb } from "./portal-db";
@@ -71,17 +71,17 @@ function adminRoutes(cookie: string): Record<string, () => Promise<Response>> {
   };
 }
 
-/** The Player Approvals routes. A closer may read their own (plan 0053) but never decide; staff and signed-out callers are refused everywhere. */
+/** The Approvals routes. A closer may read their own (plan 0053) but never decide; staff and signed-out callers are refused everywhere. */
 function approvalRoutes(cookie: string): Record<string, () => Promise<Response>> {
   return {
-    "approval queue": () => approvalQueue(request("/api/player-approvals", { cookie })),
-    "approval detail": () => approvalDetail(request("/api/player-approvals/s1", { cookie }), params("s1")),
-    "approval receipt": () => approvalReceipt(request("/api/player-approvals/s1/receipt", { cookie }), params("s1")),
-    "approval decision": () => approvalDecision(request("/api/player-approvals/s1/decision", { method: "POST", cookie, body: { decision: "reject", reason: "no", version: 1 } }), params("s1")),
+    "approval queue": () => approvalQueue(request("/api/approvals", { cookie })),
+    "approval detail": () => approvalDetail(request("/api/approvals/s1", { cookie }), params("s1")),
+    "approval receipt": () => approvalReceipt(request("/api/approvals/s1/receipt", { cookie }), params("s1")),
+    "approval decision": () => approvalDecision(request("/api/approvals/s1/decision", { method: "POST", cookie, body: { decision: "reject", reason: "no", version: 1 } }), params("s1")),
   };
 }
 
-test("a closer gets 403 from every Players and Users route, as staff do, and from the Player Approvals decision; signed-out callers are refused too", async () => {
+test("a closer gets 403 from every Players and Users route, as staff do, and from the Approvals decision; signed-out callers are refused too", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
@@ -98,7 +98,7 @@ test("a closer gets 403 from every Players and Users route, as staff do, and fro
   } finally { await proxy.dispose(); }
 });
 
-test("a closer reads their own Player Approvals through the real routes (plan 0053): the queue and their own submission open, another closer's is a 404, and a closer on the default password is refused", async () => {
+test("a closer reads their own Approvals through the real routes (plan 0053): the queue and their own submission open, another closer's is a 404, and a closer on the default password is refused", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
@@ -108,19 +108,19 @@ test("a closer reads their own Player Approvals through the real routes (plan 00
         await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email) VALUES (?,?,?,?,?,?,'[]','pending_review',1,?,?)")
           .bind(id, "2026-10-20T09:00:00.000Z", "2026-10-20T09:00:00.000Z", "2026-10-20T09:00:00.000Z", email, answers(email), by, `${by}@example.test`).run();
       }
-      const queue = await approvalQueue(request("/api/player-approvals", { cookie: closer }));
+      const queue = await approvalQueue(request("/api/approvals", { cookie: closer }));
       assert.equal(queue.status, 200);
       const body = await queue.json() as { rows: { id: string }[]; counts: Record<string, number>; approvers?: unknown };
       assert.deepEqual([body.rows.map(row => row.id), body.counts.pending_review, "approvers" in body], [["mine"], 1, false]);
-      assert.equal((await approvalDetail(request("/api/player-approvals/mine", { cookie: closer }), params("mine"))).status, 200);
-      assert.equal((await approvalDetail(request("/api/player-approvals/theirs", { cookie: closer }), params("theirs"))).status, 404);
-      assert.equal((await approvalReceipt(request("/api/player-approvals/theirs/receipt", { cookie: closer }), params("theirs"))).status, 404);
-      assert.equal((await approvalDetail(request("/api/player-approvals/theirs", { cookie: other }), params("theirs"))).status, 200, "and it is open to its own closer");
-      const decision = await approvalDecision(request("/api/player-approvals/mine/decision", { method: "POST", cookie: closer, body: { decision: "approve", version: 1, paymentCheck: true } }), params("mine"));
+      assert.equal((await approvalDetail(request("/api/approvals/mine", { cookie: closer }), params("mine"))).status, 200);
+      assert.equal((await approvalDetail(request("/api/approvals/theirs", { cookie: closer }), params("theirs"))).status, 404);
+      assert.equal((await approvalReceipt(request("/api/approvals/theirs/receipt", { cookie: closer }), params("theirs"))).status, 404);
+      assert.equal((await approvalDetail(request("/api/approvals/theirs", { cookie: other }), params("theirs"))).status, 200, "and it is open to its own closer");
+      const decision = await approvalDecision(request("/api/approvals/mine/decision", { method: "POST", cookie: closer, body: { decision: "approve", version: 1, paymentCheck: true } }), params("mine"));
       assert.equal(decision.status, 403);
       assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='mine'").first<{ status: string }>())?.status, "pending_review");
       await database.prepare("UPDATE account SET must_change_password=1 WHERE id='closer-a'").run();
-      assert.equal((await approvalQueue(request("/api/player-approvals", { cookie: closer }))).status, 403, "a closer on the default password is refused");
+      assert.equal((await approvalQueue(request("/api/approvals", { cookie: closer }))).status, 403, "a closer on the default password is refused");
     });
   } finally { await proxy.dispose(); }
 });

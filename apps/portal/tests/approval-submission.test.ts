@@ -68,7 +68,7 @@ test("a pending submission refuses a second one for the same player: 409 naming 
 
     const admin = await submit(database, files, ADMIN, "dup@example.test", PRICED, notifier);
     assert.equal(admin.status, 409);
-    assert.deepEqual(admin.body.duplicate, { status: "pending_review", statusLabel: "Pending Approval", closer: "Ann Closer", reference: "FXP-00000000", reviewPath: `/player-approvals/${first.id}` }, "an admin also gets the reference and the link");
+    assert.deepEqual(admin.body.duplicate, { status: "pending_review", statusLabel: "Pending Approval", closer: "Ann Closer", reference: "FXP-00000000", reviewPath: `/approvals/${first.id}` }, "an admin also gets the reference and the link");
 
     assert.equal(await scalar(database, "SELECT COUNT(*) n FROM onboarding_submissions"), 1, "the refused attempts stored no row");
     assert.equal(await stored(files), 1, "and no receipt");
@@ -213,11 +213,11 @@ test("the email says who, what, how much and where to look, and every interpolat
   const answers = validAnswers({ firstName: hostile, lastName: `O'Neil & "Sons"`, program: "VSL", currency: "USD", totalPrice: "1200", amountPaid: "600.50" });
   const message = approvalMail({ submissionId: "11111111-2222-3333-4444-555555555555", answers, closer: `<script>steal()</script> Ann`, resubmitted: false, baseUrl: BASE });
   assert.equal(message.subject, `New registration awaiting approval: ${hostile} O'Neil & "Sons"`, "the subject is plain text");
-  for (const text of ["VSL", "USD 1,200", "USD 600.50", "not verified", "https://portal.example/player-approvals/11111111-2222-3333-4444-555555555555"]) assert.ok(message.html.includes(text) && message.text.includes(text), text);
+  for (const text of ["VSL", "USD 1,200", "USD 600.50", "not verified", "https://portal.example/approvals/11111111-2222-3333-4444-555555555555"]) assert.ok(message.html.includes(text) && message.text.includes(text), text);
   assert.ok(message.html.includes("&lt;img src=x onerror=alert(1)&gt; O&#39;Neil &amp; &quot;Sons&quot;"), "the player name is escaped");
   assert.ok(message.html.includes("&lt;script&gt;steal()&lt;/script&gt; Ann"), "the closer is escaped");
   assert.doesNotMatch(message.html, /<img|<script/, "no value opens a tag");
-  assert.ok(message.html.includes('<a href="https://portal.example/player-approvals/11111111-2222-3333-4444-555555555555">'));
+  assert.ok(message.html.includes('<a href="https://portal.example/approvals/11111111-2222-3333-4444-555555555555">'));
   assert.equal(escapeHtml(`&<>"'`), "&amp;&lt;&gt;&quot;&#39;");
 
   const noMoney = approvalMail({ submissionId: "s", answers: validAnswers({ currency: "", totalPrice: "", amountPaid: "" }), closer: "Ann", resubmitted: false, baseUrl: BASE });
@@ -243,14 +243,14 @@ test("a new submission emails the approvers, and so does a resubmission; the lin
     assert.match(mail.sent[0].text, /Program price: USD 1,200/);
     assert.match(mail.sent[0].text, /Amount reported \(not verified\): USD 500/);
     assert.match(mail.sent[0].text, /Submitted by: Ann Closer/);
-    assert.ok(mail.sent[0].text.includes(`${BASE}/player-approvals/${first.id}`));
+    assert.ok(mail.sent[0].text.includes(`${BASE}/approvals/${first.id}`));
 
     await setStatus(database, first.id, "changes_requested");
     const second = await submit(database, files, ANN, "mail@example.test", PRICED, { ...extra, from: first.id });
     assert.equal(second.status, 200);
     assert.equal(mail.sent.length, 2, "the resubmission is announced too");
     assert.match(mail.sent[1].subject, /^Corrected registration/);
-    assert.ok(mail.sent[1].text.includes(`${BASE}/player-approvals/${second.id}`), "and links to the new submission");
+    assert.ok(mail.sent[1].text.includes(`${BASE}/approvals/${second.id}`), "and links to the new submission");
   } finally { await proxy.dispose(); }
 });
 

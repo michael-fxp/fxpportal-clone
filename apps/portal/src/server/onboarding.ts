@@ -66,7 +66,7 @@ export async function findDuplicate(database: D1Database, playerEmail: string): 
 function duplicateResponse(duplicate: Duplicate, actor: OnboardingActor) {
   const label = approvalStatusLabel(duplicate.status), closer = duplicate.closer || "the public form", admin = actor.role === "admin";
   const error = `This player is already registered: the registration with this email is ${label}, submitted by ${closer}. It cannot be submitted again.`;
-  return json({ error, duplicate: { status: duplicate.status, statusLabel: label, closer, ...(admin ? { reference: submissionReference(duplicate.id), reviewPath: `/player-approvals/${duplicate.id}` } : {}) } }, 409);
+  return json({ error, duplicate: { status: duplicate.status, statusLabel: label, closer, ...(admin ? { reference: submissionReference(duplicate.id), reviewPath: `/approvals/${duplicate.id}` } : {}) } }, 409);
 }
 
 /** Count this request against the signed-in admin for the current hour, in the bucket of `scope`. True when it is within `limit`. */

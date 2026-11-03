@@ -73,9 +73,12 @@ test.describe("Closer Dashboard (plan 0050)", () => {
     await expect(page.getByRole("heading", { name: "Closer Dashboard", level: 1 })).toBeVisible();
   });
 
-  test("the old onboarding address still reaches the form", async ({ page }) => {
+  test("the form is at /onboarding and the old Closers address is gone (plan 0065)", async ({ page }) => {
     await page.goto("/onboarding");
-    await expect(page).toHaveURL(/\/closers\/onboarding$/);
+    await expect(page).toHaveURL(/\/onboarding$/);
+    await expect(page.getByRole("heading", { name: "Onboard player", level: 1 })).toBeVisible();
+    await page.goto("/closers/onboarding");
+    await expect(page.getByRole("heading", { name: "Onboard player", level: 1 })).toHaveCount(0);
   });
 });
 

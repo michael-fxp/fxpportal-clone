@@ -20,7 +20,7 @@ import { receiptFile } from "./onboarding-fixtures";
 
 const ORIGIN = "https://portal.test";
 const NOW = Date.parse("2026-10-22T10:00:00Z");
-/** The Player Approver is an active admin with the flag. Admins without the flag can read but not decide; staff cannot open Player Approvals at all. */
+/** The Player Approver is an active admin with the flag. Admins without the flag can read but not decide; staff cannot open Approvals at all. */
 const ADMIN: ApprovalViewer = { id: "admin-1", email: "admin@example.com", name: "Ada Admin", role: "admin", status: "active", mustChangePassword: false, hubs: HUB_KEYS, isPlayerApprover: false };
 const APPROVER: ApprovalViewer = { id: "approver-1", email: "Jaden@Example.com", name: "Jaden Approver", role: "admin", status: "active", mustChangePassword: false, hubs: HUB_KEYS, isPlayerApprover: true };
 const STAFF: ApprovalViewer = { id: "staff-1", email: "staff@example.com", name: "Sam Staff", role: "staff", status: "active", mustChangePassword: false, hubs: ["recruitment"], isPlayerApprover: false };
@@ -77,7 +77,7 @@ const get = (path: string, headers: Record<string, string> = {}) => new Request(
  * A test of the tick itself names `paymentCheck` in the body (`undefined` leaves it out of the JSON).
  */
 const withTick = (body: unknown) => (typeof body === "object" && body !== null && (body as { decision?: unknown }).decision === "approve" && !("paymentCheck" in body) ? { ...body, paymentCheck: true } : body);
-const decide = (id: string, body: unknown, headers: Record<string, string> = {}) => new Request(`${ORIGIN}/api/player-approvals/${id}/decision`, {
+const decide = (id: string, body: unknown, headers: Record<string, string> = {}) => new Request(`${ORIGIN}/api/approvals/${id}/decision`, {
   method: "POST", body: JSON.stringify(withTick(body)), headers: { host: "portal.test", origin: ORIGIN, "content-type": "application/json", ...headers },
 });
 
@@ -127,25 +127,25 @@ test("authorisation: 401 without a session, 403 without the hub, 403 for a hub u
   try {
     await seed(database, bucket, { id: "s1" });
     const anonymous = deps({ database, files: bucket, viewer: null });
-    assert.equal((await listApprovals(get("/api/player-approvals"), anonymous)).status, 401);
-    assert.equal((await getApproval(get("/api/player-approvals/s1"), anonymous, "s1")).status, 401);
+    assert.equal((await listApprovals(get("/api/approvals"), anonymous)).status, 401);
+    assert.equal((await getApproval(get("/api/approvals/s1"), anonymous, "s1")).status, 401);
     assert.equal((await decideApproval(decide("s1", { decision: "reject", reason: "x", version: 1 }), anonymous, "s1")).status, 401);
-    assert.equal((await getReceipt(get("/api/player-approvals/s1/receipt"), anonymous, "s1")).status, 401);
+    assert.equal((await getReceipt(get("/api/approvals/s1/receipt"), anonymous, "s1")).status, 401);
 
     const closer = deps({ database, files: bucket, viewer: NO_HUB });
-    assert.equal((await listApprovals(get("/api/player-approvals"), closer)).status, 403);
-    assert.equal((await getApproval(get("/api/player-approvals/s1"), closer, "s1")).status, 403);
+    assert.equal((await listApprovals(get("/api/approvals"), closer)).status, 403);
+    assert.equal((await getApproval(get("/api/approvals/s1"), closer, "s1")).status, 403);
     assert.equal((await decideApproval(decide("s1", { decision: "reject", reason: "x", version: 1 }), closer, "s1")).status, 403);
-    assert.equal((await getReceipt(get("/api/player-approvals/s1/receipt"), closer, "s1")).status, 403);
+    assert.equal((await getReceipt(get("/api/approvals/s1/receipt"), closer, "s1")).status, 403);
 
     const staff = deps({ database, files: bucket, viewer: STAFF });
-    assert.equal((await listApprovals(get("/api/player-approvals"), staff)).status, 403, "staff cannot see the queue, whatever hubs they hold");
-    assert.equal((await getApproval(get("/api/player-approvals/s1"), staff, "s1")).status, 403);
-    assert.equal((await getReceipt(get("/api/player-approvals/s1/receipt"), staff, "s1")).status, 403);
+    assert.equal((await listApprovals(get("/api/approvals"), staff)).status, 403, "staff cannot see the queue, whatever hubs they hold");
+    assert.equal((await getApproval(get("/api/approvals/s1"), staff, "s1")).status, 403);
+    assert.equal((await getReceipt(get("/api/approvals/s1/receipt"), staff, "s1")).status, 403);
 
     const staffNotApprover = deps({ database, files: bucket, viewer: ADMIN });
-    assert.equal((await listApprovals(get("/api/player-approvals"), staffNotApprover)).status, 200, "an admin without the flag can see the queue");
-    const detail = await getApproval(get("/api/player-approvals/s1"), staffNotApprover, "s1");
+    assert.equal((await listApprovals(get("/api/approvals"), staffNotApprover)).status, 200, "an admin without the flag can see the queue");
+    const detail = await getApproval(get("/api/approvals/s1"), staffNotApprover, "s1");
     assert.equal(detail.status, 200);
     const detailBody = await detail.json() as { canDecide: boolean; canViewReceipt: boolean; receipt: unknown };
     assert.equal(detailBody.canDecide, false, "read-only without the flag");
@@ -188,14 +188,14 @@ test("authorisation: a suspended, unverified or password-change-pending account,
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
     await seed(database, bucket, { id: "s2" });
-    assert.equal((await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer: { ...APPROVER, mustChangePassword: true } }))).status, 403);
-    assert.equal((await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer: { ...APPROVER, status: "disabled" } }))).status, 401);
+    assert.equal((await listApprovals(get("/api/approvals"), deps({ database, files: bucket, viewer: { ...APPROVER, mustChangePassword: true } }))).status, 403);
+    assert.equal((await listApprovals(get("/api/approvals"), deps({ database, files: bucket, viewer: { ...APPROVER, status: "disabled" } }))).status, 401);
     const cross = await decideApproval(decide("s2", { decision: "reject", reason: "no", version: 1 }, { origin: "https://evil.test" }), deps({ database, files: bucket }), "s2");
     assert.equal(cross.status, 403, "cross-origin POST");
-    assert.equal((await listApprovals(get("/api/player-approvals", { "sec-fetch-site": "cross-site" }), deps({ database, files: bucket }))).status, 403, "cross-site read");
+    assert.equal((await listApprovals(get("/api/approvals", { "sec-fetch-site": "cross-site" }), deps({ database, files: bucket }))).status, 403, "cross-site read");
     const unset = deps({ database, files: bucket, viewer: ADMIN });
     assert.equal((await decideApproval(decide("s2", { decision: "reject", reason: "no", version: 1 }), unset, "s2")).status, 403, "an admin without the flag cannot decide, and with no Player Approver nobody can");
-    const listUnset = await listApprovals(get("/api/player-approvals"), unset);
+    const listUnset = await listApprovals(get("/api/approvals"), unset);
     assert.equal((await listUnset.json() as { approverConfigured: boolean }).approverConfigured, false, "the page can show the banner");
     assert.equal((await decideApproval(decide("missing", { decision: "reject", reason: "no", version: 1 }), deps({ database, files: bucket }), "bad id!")).status, 404);
     assert.equal((await decideApproval(decide("missing", { decision: "reject", reason: "no", version: 1 }), deps({ database, files: bucket }), "missing")).status, 404);
@@ -508,7 +508,7 @@ test("a submission stored before the payment details existed still renders and a
     await seed(database, bucket, { id: "old1", legacy: true });
     const stored = JSON.parse((await database.prepare("SELECT answers_json FROM onboarding_submissions WHERE id='old1'").first<{ answers_json: string }>())!.answers_json) as Record<string, unknown>;
     for (const key of PAYMENT_KEYS) assert.equal(key in stored, false, `${key} is absent from the stored row`);
-    const detail = await (await getApproval(get("/api/player-approvals/old1"), deps({ database, files: bucket, viewer: ADMIN }), "old1")).json() as { groups: { title: string; rows: { label: string; value: string }[] }[]; answers: Record<string, unknown> };
+    const detail = await (await getApproval(get("/api/approvals/old1"), deps({ database, files: bucket, viewer: ADMIN }), "old1")).json() as { groups: { title: string; rows: { label: string; value: string }[] }[]; answers: Record<string, unknown> };
     const payment = detail.groups.find(group => group.title === "Payment details")!;
     assert.deepEqual(payment.rows.map(row => [row.label, row.value]), [["Payment plan", ""], ["Currency", ""], ["Total program price", ""], ["Amount paid", ""], ["Payment date", ""], ["Additional notes", ""]], "the rows exist and are empty (shown as not given)");
     assert.equal(detail.answers.currency, "", "the answers are completed with blanks for the page");
@@ -525,13 +525,13 @@ test("guardian: the parent name is never sent, the parent email goes to its fiel
     await seed(database, bucket, { id: "gp1", guardian: true, payment: { parentName: "Pat Parent" } });
     // The field list is cached per process, so each scenario starts from a cleared cache.
     const without = mockGhl(() => undefined, [{ id: "f_prog", name: "Program" }]);
-    const flagged = await (await getApproval(get("/api/player-approvals/gp1"), deps({ database, files: bucket, viewer: ADMIN, ghl: without }), "gp1")).json() as { parentEmailMissing: boolean };
+    const flagged = await (await getApproval(get("/api/approvals/gp1"), deps({ database, files: bucket, viewer: ADMIN, ghl: without }), "gp1")).json() as { parentEmailMissing: boolean };
     assert.equal(flagged.parentEmailMissing, true, "the page says the parent email is not sent");
 
     await seed(database, bucket, { id: "gp2", guardian: true, payment: { parentName: "Pat Parent" } });
     resetFieldCache();
     const withField = mockGhl(() => undefined, [...PROGRAM_STATUS, { id: "f_parent", name: "Parent Name" }]);
-    const shown = await (await getApproval(get("/api/player-approvals/gp2"), deps({ database, files: bucket, viewer: ADMIN, ghl: withField }), "gp2")).json() as { parentEmailMissing: boolean };
+    const shown = await (await getApproval(get("/api/approvals/gp2"), deps({ database, files: bucket, viewer: ADMIN, ghl: withField }), "gp2")).json() as { parentEmailMissing: boolean };
     assert.equal(shown.parentEmailMissing, false);
     assert.equal((await decideApproval(decide("gp2", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: withField }), "gp2")).status, 200);
     const create = withField.calls.find(call => call.method === "POST" && call.path === "/contacts/")!.body!;
@@ -562,11 +562,11 @@ test("reject and request changes: D1 only, history kept, the submission can be c
     const history = await database.prepare("SELECT decision, reason FROM onboarding_decisions WHERE submission_id='rc1' ORDER BY decided_at").all<Record<string, string>>();
     assert.deepEqual(history.results, [{ decision: "changes_requested", reason: "Add a clearer receipt." }]);
     // The earlier submission stays in history and is still shown as changes requested.
-    const old = await getApproval(get("/api/player-approvals/rc0"), deps({ database, files: bucket, viewer: APPROVER }), "rc0");
+    const old = await getApproval(get("/api/approvals/rc0"), deps({ database, files: bucket, viewer: APPROVER }), "rc0");
     const oldBody = await old.json() as { status: string; decisions: unknown[]; repeats: { id: string }[] };
     assert.equal(oldBody.status, "changes_requested");
     assert.equal(oldBody.repeats.length, 1, "the other submission is shown as a repeat");
-    const pending = await getApproval(get("/api/player-approvals/rc1"), deps({ database, files: bucket, viewer: APPROVER }), "rc1");
+    const pending = await getApproval(get("/api/approvals/rc1"), deps({ database, files: bucket, viewer: APPROVER }), "rc1");
     const pendingBody = await pending.json() as { status: string; decisions: { decision: string; reason: string }[] };
     assert.equal(pendingBody.status, "changes_requested");
     assert.equal(pendingBody.decisions[0].reason, "Add a clearer receipt.", "history is shown with the reason");
@@ -578,11 +578,11 @@ test("resubmission: a corrected form is a new pending row with the earlier one k
   try {
     await seed(database, bucket, { id: "old", email: "again@example.com", status: "changes_requested", version: 2, decidedBy: "approver-1", submitted: "2026-10-01T09:00:00.000Z" });
     await seed(database, bucket, { id: "new", email: "again@example.com", submitted: "2026-10-22T08:00:00.000Z" });
-    const pending = await listApprovals(get("/api/player-approvals?view=pending_review"), deps({ database, files: bucket, viewer: ADMIN }));
+    const pending = await listApprovals(get("/api/approvals?view=pending_review"), deps({ database, files: bucket, viewer: ADMIN }));
     const body = await pending.json() as { rows: { id: string; repeatCount: number; status: string }[]; counts: Record<string, number> };
     assert.deepEqual(body.rows.map(row => [row.id, row.repeatCount]), [["new", 1]]);
     assert.equal(body.counts.changes_requested, 1);
-    const detail = await (await getApproval(get("/api/player-approvals/new"), deps({ database, files: bucket, viewer: ADMIN }), "new")).json() as { repeats: { id: string; status: string }[] };
+    const detail = await (await getApproval(get("/api/approvals/new"), deps({ database, files: bucket, viewer: ADMIN }), "new")).json() as { repeats: { id: string; status: string }[] };
     assert.deepEqual(detail.repeats.map(item => [item.id, item.status]), [["old", "changes_requested"]]);
   } finally { await proxy.dispose(); }
 });
@@ -598,7 +598,7 @@ test("queue: views, search across name, email, guardian and program, newest firs
     await seed(database, bucket, { id: "rj1", status: "rejected", version: 2, decidedBy: "approver-1", email: "no@example.com" });
     await seedAccount(database, APPROVER);
     const viewer = deps({ database, files: bucket, viewer: ADMIN });
-    const list = async (query: string) => (await listApprovals(get(`/api/player-approvals?${query}`), viewer)).json() as Promise<{ rows: { id: string; playerName: string; status: string }[]; total: number; page: number; pageSize: number; counts: Record<string, number>; approverConfigured: boolean }>;
+    const list = async (query: string) => (await listApprovals(get(`/api/approvals?${query}`), viewer)).json() as Promise<{ rows: { id: string; playerName: string; status: string }[]; total: number; page: number; pageSize: number; counts: Record<string, number>; approverConfigured: boolean }>;
 
     const pendingPage1 = await list("view=pending_review");
     assert.equal(pendingPage1.total, 30);
@@ -617,8 +617,8 @@ test("queue: views, search across name, email, guardian and program, newest firs
     assert.deepEqual((await list("view=rejected")).rows.map(row => row.id), ["rj1"]);
     assert.equal((await list("view=changes_requested")).total, 0);
     assert.equal((await list("")).total, 30, "the default view is pending review");
-    assert.equal((await listApprovals(get("/api/player-approvals?view=bogus"), viewer)).status, 400, "unknown view");
-    assert.equal((await listApprovals(get("/api/player-approvals?pageSize=500"), viewer)).status, 400, "page size is capped");
+    assert.equal((await listApprovals(get("/api/approvals?view=bogus"), viewer)).status, 400, "unknown view");
+    assert.equal((await listApprovals(get("/api/approvals?pageSize=500"), viewer)).status, 400, "page size is capped");
 
     assert.deepEqual((await list("view=pending_review&q=number7")).rows.map(row => row.id), ["p07"], "by name");
     assert.deepEqual((await list("view=pending_review&q=ADA")).rows.map(row => row.id), ["p03"], "case-insensitive first name");
@@ -636,7 +636,7 @@ test("receipt route: 401 and 403 for everyone but an admin or the approver; inli
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
     await seed(database, bucket, { id: "rcpt", receipt: true });
-    const route = (viewer: ApprovalViewer | null, headers: Record<string, string> = {}) => getReceipt(get("/api/player-approvals/rcpt/receipt", headers), deps({ database, files: bucket, viewer }), "rcpt");
+    const route = (viewer: ApprovalViewer | null, headers: Record<string, string> = {}) => getReceipt(get("/api/approvals/rcpt/receipt", headers), deps({ database, files: bucket, viewer }), "rcpt");
     assert.equal((await route(null)).status, 401);
     assert.equal((await route(NO_HUB)).status, 403, "no hub");
     assert.equal((await route(STAFF)).status, 403, "staff");
@@ -653,10 +653,10 @@ test("receipt route: 401 and 403 for everyone but an admin or the approver; inli
     assert.equal(bytes.byteLength, 2048);
     assert.deepEqual([...bytes.slice(0, 8)], [...SIGNATURES.png]);
     assert.equal((await route(APPROVER)).status, 200, "the approver can open it");
-    assert.equal((await getReceipt(get("/api/player-approvals/nope/receipt"), deps({ database, files: bucket, viewer: ADMIN }), "nope")).status, 404);
-    assert.equal((await getReceipt(get("/api/player-approvals/rcpt/receipt"), deps({ database, files: undefined, viewer: ADMIN }), "rcpt")).status, 503, "no bucket is a generic 503");
+    assert.equal((await getReceipt(get("/api/approvals/nope/receipt"), deps({ database, files: bucket, viewer: ADMIN }), "nope")).status, 404);
+    assert.equal((await getReceipt(get("/api/approvals/rcpt/receipt"), deps({ database, files: undefined, viewer: ADMIN }), "rcpt")).status, 503, "no bucket is a generic 503");
 
-    const adminDetail = await (await getApproval(get("/api/player-approvals/rcpt"), deps({ database, files: bucket, viewer: ADMIN }), "rcpt")).json() as { receipt: { name: string } };
+    const adminDetail = await (await getApproval(get("/api/approvals/rcpt"), deps({ database, files: bucket, viewer: ADMIN }), "rcpt")).json() as { receipt: { name: string } };
     assert.equal(adminDetail.receipt.name, "Slip (Ünïcode).png");
     assert.doesNotMatch(JSON.stringify(adminDetail), /submissions\/|0123456789abcdef/);
   } finally { await proxy.dispose(); }
@@ -666,7 +666,7 @@ test("a database error is a generic 500, with no detail in the response", async 
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
     const broken = failing(database, "prepare");
-    const response = await quiet(async () => listApprovals(get("/api/player-approvals"), deps({ database: broken, files: bucket, viewer: ADMIN })));
+    const response = await quiet(async () => listApprovals(get("/api/approvals"), deps({ database: broken, files: bucket, viewer: ADMIN })));
     assert.equal(response.status, 500);
     assert.doesNotMatch(await response.text(), /down|database/);
     assert.equal(await pendingApprovalCount(broken), null, "the sidebar count is left out when it cannot be read");
@@ -723,7 +723,7 @@ test("an approval needs the payment tick: refused with 400 before GHL is touched
     // An older decision (recorded before the column existed) has no tick; the history says so only for the ones that have it.
     await seed(database, bucket, { id: "t4", email: "tick4@example.com", status: "approved", ghl: "c-old", version: 2 });
     await database.prepare("INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at,ghl_contact_id) VALUES ('d-old','t4','approved','pending_review',NULL,'approver-1','2026-10-21T10:00:00.000Z','c-old')").run();
-    const history = async (id: string) => ((await (await getApproval(get(`/api/player-approvals/${id}`), deps({ database, files: bucket, viewer: ADMIN }), id)).json()) as { decisions: { decision: string; paymentCheck: boolean | null }[] }).decisions.map(item => [item.decision, item.paymentCheck]);
+    const history = async (id: string) => ((await (await getApproval(get(`/api/approvals/${id}`), deps({ database, files: bucket, viewer: ADMIN }), id)).json()) as { decisions: { decision: string; paymentCheck: boolean | null }[] }).decisions.map(item => [item.decision, item.paymentCheck]);
     assert.deepEqual(await history("t1"), [["approved", true]], "the history shows the approver's tick");
     assert.deepEqual(await history("t2"), [["rejected", null]]);
     assert.deepEqual(await history("t4"), [["approved", null]]);
@@ -737,7 +737,7 @@ test("the tick is the approver's word, not the ledger's: an approval with nothin
     const unverified = await register(database, bucket, "unverified@example.com"), verified = await register(database, bucket, "verified@example.com");
     const ghl = mockGhl(), approver = deps({ database, files: bucket, ghl });
     // An admin who is not a Player Approver sees the review data and verifies the payment (the Verify action of the Payments card).
-    const review = await (await getApproval(get(`/api/player-approvals/${verified}`), deps({ database, files: bucket, viewer: ADMIN }), verified)).json() as { canDecide: boolean; status: string; statusLabel: string };
+    const review = await (await getApproval(get(`/api/approvals/${verified}`), deps({ database, files: bucket, viewer: ADMIN }), verified)).json() as { canDecide: boolean; status: string; statusLabel: string };
     assert.deepEqual([review.canDecide, review.status, review.statusLabel], [false, "pending_review", "Pending Approval"], "the stored value stays, the label a person reads is Pending Approval");
     const before = await paymentsOf(database, ADMIN, verified);
     assert.deepEqual([before.summary.reportedMinor, before.summary.verifiedMinor, before.entries[0].canVerify], [60000, 0, true]);
@@ -760,7 +760,7 @@ test("the queue shows price, amount reported, payment agreement and a proof of p
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
     const viewer = deps({ database, files: bucket, viewer: ADMIN });
-    const list = async (query = "", as = viewer) => (await (await listApprovals(get(`/api/player-approvals?${query}`), as)).json()) as { rows: Record<string, unknown>[] & { id: string }[] };
+    const list = async (query = "", as = viewer) => (await (await listApprovals(get(`/api/approvals?${query}`), as)).json()) as { rows: Record<string, unknown>[] & { id: string }[] };
     const row = async (id: string, query = "") => (await list(query)).rows.find(item => item.id === id) as Record<string, unknown>;
 
     const split = await register(database, bucket, "split@example.com");
@@ -807,14 +807,14 @@ test("the proof of payment is for admins and the closer who onboarded it: staff,
   const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
   try {
     await seed(database, bucket, { id: "pf", receipt: true });
-    const rows = async (viewer: ApprovalViewer) => ((await (await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer }))).json()) as { rows: { receipt: unknown }[] }).rows;
+    const rows = async (viewer: ApprovalViewer) => ((await (await listApprovals(get("/api/approvals"), deps({ database, files: bucket, viewer }))).json()) as { rows: { receipt: unknown }[] }).rows;
     assert.deepEqual((await rows(ADMIN)).map(item => item.receipt), [{ type: "image/png", size: 2048 }], "a plain admin sees it");
     assert.deepEqual((await rows(APPROVER)).map(item => item.receipt), [{ type: "image/png", size: 2048 }], "and so does the approver");
     for (const viewer of [STAFF, NO_HUB, { ...CLOSER, mustChangePassword: true }, { ...ADMIN, mustChangePassword: true }]) {
-      const response = await listApprovals(get("/api/player-approvals"), deps({ database, files: bucket, viewer }));
+      const response = await listApprovals(get("/api/approvals"), deps({ database, files: bucket, viewer }));
       assert.equal(response.status, 403, `${viewer.role} (${viewer.id}) is refused the queue`);
       assert.doesNotMatch(await response.text(), /receipt|image\/png/);
-      assert.equal((await getReceipt(get("/api/player-approvals/pf/receipt"), deps({ database, files: bucket, viewer }), "pf")).status, 403, "and the receipt");
+      assert.equal((await getReceipt(get("/api/approvals/pf/receipt"), deps({ database, files: bucket, viewer }), "pf")).status, 403, "and the receipt");
     }
   } finally { await proxy.dispose(); }
 });
@@ -825,12 +825,12 @@ test("after an admin edits the price, approval still sends no price to GHL, the 
     const id = await register(database, bucket, "edit@example.com", { totalPrice: "1200", amountPaid: "600", paymentPlan: "full" });
     const edited = await editPrice(payRequest(`/api/closers/players/${id}/payments/price`, { amount: "1500", reason: "The program was upgraded" }), paymentsAs(database, ADMIN), id);
     assert.equal(edited.status, 200);
-    const review = await (await getApproval(get(`/api/player-approvals/${id}`), deps({ database, files: bucket, viewer: ADMIN }), id)).json() as { answers: OnboardingAnswers; groups: { title: string; rows: { label: string; value: string }[] }[] };
+    const review = await (await getApproval(get(`/api/approvals/${id}`), deps({ database, files: bucket, viewer: ADMIN }), id)).json() as { answers: OnboardingAnswers; groups: { title: string; rows: { label: string; value: string }[] }[] };
     assert.equal(review.answers.totalPrice, "1200", "the closer's answers are not rewritten");
     assert.deepEqual(review.groups.find(group => group.title === "Payment details")!.rows.filter(row => row.label.startsWith("Total program price")).map(row => [row.label, row.value]),
       [["Total program price (as entered)", "USD 1200"], ["Total program price (current)", "USD 1,500"]]);
     assert.equal((await database.prepare("SELECT answers_json FROM onboarding_submissions WHERE id=?").bind(id).first<{ answers_json: string }>())!.answers_json.includes('"totalPrice":"1200"'), true);
-    const queue = await (await listApprovals(get("/api/player-approvals?view=pending_review"), deps({ database, files: bucket, viewer: ADMIN }))).json() as { rows: { id: string; totalPrice: string }[] };
+    const queue = await (await listApprovals(get("/api/approvals?view=pending_review"), deps({ database, files: bucket, viewer: ADMIN }))).json() as { rows: { id: string; totalPrice: string }[] };
     assert.equal(queue.rows.find(row => row.id === id)!.totalPrice, "1500.00");
 
     // The GHL write is built from the answers and carries names, phone and the tag only: the price, edited or not, is never in it.
@@ -869,7 +869,7 @@ test("a closer's queue holds only their own submissions: rows, total, tab counts
   try {
     await seedScope(database, bucket);
     const as = (viewer: ApprovalViewer) => deps({ database, files: bucket, viewer });
-    const list = async (query: string, viewer: ApprovalViewer = CLOSER) => { const response = await listApprovals(get(`/api/player-approvals?${query}`), as(viewer)); assert.equal(response.status, 200); return await response.json() as ClosersList; };
+    const list = async (query: string, viewer: ApprovalViewer = CLOSER) => { const response = await listApprovals(get(`/api/approvals?${query}`), as(viewer)); assert.equal(response.status, 200); return await response.json() as ClosersList; };
 
     const pending = await list("view=pending_review");
     assert.deepEqual(pending.rows.map(row => row.id), ["own-fixed", "own-pending"], "newest first, theirs only");
@@ -919,7 +919,7 @@ test("a closer's review page and receipt: their own only, another closer's id an
     const as = (viewer: ApprovalViewer, ghl = mockGhl()) => deps({ database, files: bucket, viewer, ghl });
     type Review = { id: string; readOnly: boolean; canDecide: boolean; canViewReceipt: boolean; receipt: { name: string } | null; hasReceipt: boolean; approvers?: unknown; approverConfigured?: unknown; reviewer: string | null;
       repeats: { id: string }[]; decisions: { actorName: string; reason: string | null }[]; submittedBy: { name: string } | null; groups: unknown[] };
-    const review = async (id: string, viewer: ApprovalViewer = CLOSER) => (await getApproval(get(`/api/player-approvals/${id}`), as(viewer), id)).json() as Promise<Review>;
+    const review = async (id: string, viewer: ApprovalViewer = CLOSER) => (await getApproval(get(`/api/approvals/${id}`), as(viewer), id)).json() as Promise<Review>;
 
     const own = await review("own-pending");
     assert.deepEqual([own.readOnly, own.canDecide, own.canViewReceipt, own.hasReceipt, own.receipt?.name], [true, false, true, true, "Slip (Ünïcode).png"]);
@@ -937,25 +937,25 @@ test("a closer's review page and receipt: their own only, another closer's id an
     assert.deepEqual([adminView.readOnly, adminView.decisions[0].actorName, adminView.approvers], [false, "Jaden Approver", [{ name: "Jaden Approver", ready: true }]], "admins still see who decided");
 
     // Another closer's submission, the public form's and a missing one all answer the same 404.
-    const missing = await getApproval(get("/api/player-approvals/nope"), as(CLOSER), "nope");
+    const missing = await getApproval(get("/api/approvals/nope"), as(CLOSER), "nope");
     for (const id of ["other-pending", "other-changes", "public-form"]) {
-      const response = await getApproval(get(`/api/player-approvals/${id}`), as(CLOSER), id);
+      const response = await getApproval(get(`/api/approvals/${id}`), as(CLOSER), id);
       assert.equal(response.status, 404, `detail ${id}`);
       assert.deepEqual(await response.json(), await missing.clone().json());
-      assert.equal((await getReceipt(get(`/api/player-approvals/${id}/receipt`), as(CLOSER), id)).status, 404, `receipt ${id}`);
+      assert.equal((await getReceipt(get(`/api/approvals/${id}/receipt`), as(CLOSER), id)).status, 404, `receipt ${id}`);
     }
     assert.equal(missing.status, 404);
 
     // Their own receipt streams, with the same private headers; an admin can still open anyone's.
-    const receipt = await getReceipt(get("/api/player-approvals/own-pending/receipt"), as(CLOSER), "own-pending");
+    const receipt = await getReceipt(get("/api/approvals/own-pending/receipt"), as(CLOSER), "own-pending");
     assert.equal(receipt.status, 200);
     assert.deepEqual([receipt.headers.get("content-type"), receipt.headers.get("cache-control")], ["image/png", "private, no-store"]);
     assert.equal((await receipt.arrayBuffer()).byteLength, 2048);
-    assert.equal((await getReceipt(get("/api/player-approvals/other-pending/receipt"), as(ADMIN), "other-pending")).status, 200);
-    assert.equal((await getReceipt(get("/api/player-approvals/own-approved/receipt"), as(CLOSER), "own-approved")).status, 404, "their own submission without a receipt");
-    assert.equal((await getReceipt(get("/api/player-approvals/own-pending/receipt", { "sec-fetch-site": "cross-site" }), as(CLOSER), "own-pending")).status, 403, "cross-site read");
-    assert.equal((await getReceipt(get("/api/player-approvals/own-pending/receipt"), as({ ...CLOSER, mustChangePassword: true }), "own-pending")).status, 403, "default password");
-    assert.equal((await getReceipt(get("/api/player-approvals/own-pending/receipt"), as({ ...CLOSER, status: "disabled" }), "own-pending")).status, 401);
+    assert.equal((await getReceipt(get("/api/approvals/other-pending/receipt"), as(ADMIN), "other-pending")).status, 200);
+    assert.equal((await getReceipt(get("/api/approvals/own-approved/receipt"), as(CLOSER), "own-approved")).status, 404, "their own submission without a receipt");
+    assert.equal((await getReceipt(get("/api/approvals/own-pending/receipt", { "sec-fetch-site": "cross-site" }), as(CLOSER), "own-pending")).status, 403, "cross-site read");
+    assert.equal((await getReceipt(get("/api/approvals/own-pending/receipt"), as({ ...CLOSER, mustChangePassword: true }), "own-pending")).status, 403, "default password");
+    assert.equal((await getReceipt(get("/api/approvals/own-pending/receipt"), as({ ...CLOSER, status: "disabled" }), "own-pending")).status, 401);
   } finally { await proxy.dispose(); }
 });
 

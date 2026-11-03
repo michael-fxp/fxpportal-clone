@@ -44,7 +44,7 @@ export const approvalColumns = (onDetails: (row: ApprovalRow) => void, onProof: 
   { key: "actions", header: "Action", render: row => <ActionMenu label={`Actions for ${row.playerName || row.playerEmail}`} items={rowMenuItems(row, onDetails, onProof, onResubmit)} /> },
 ];
 
-/** Player Approvals queue: submissions by status, searchable and paged. Every row has an Action menu: its review page and its proof of payment. `readOnly` is a closer's view (plan 0053): their own submissions, no approver banner. */
+/** Approvals queue: submissions by status, searchable and paged. Every row has an Action menu: its review page and its proof of payment. `readOnly` is a closer's view (plan 0053): their own submissions, no approver banner. */
 export function PlayerApprovalsPage({ readOnly = false }: { readOnly?: boolean }) {
   const focusRevision = usePageFocus(), router = useRouter();
   const [view, setView] = useState<ApprovalStatus>("pending_review"), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
@@ -61,7 +61,7 @@ export function PlayerApprovalsPage({ readOnly = false }: { readOnly?: boolean }
       try {
         const params = new URLSearchParams({ view, page: String(page), pageSize: String(pageSize) });
         if (q) params.set("q", q);
-        const response = await fetch(`/api/player-approvals?${params}`, { signal: controller.signal });
+        const response = await fetch(`/api/approvals?${params}`, { signal: controller.signal });
         if (!response.ok) throw new Error(await failureMessage(response, "Applications could not be loaded."));
         const result = await response.json() as Listing;
         if (!controller.signal.aborted) setData(result);
@@ -75,17 +75,17 @@ export function PlayerApprovalsPage({ readOnly = false }: { readOnly?: boolean }
   const tabs = APPROVAL_VIEWS.map(item => ({ value: item.value, label: `${item.label} (${data.counts[item.value]})` }));
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">{readOnly ? "Your submissions and where each one stands in approval" : "Onboarding submissions waiting for a decision"}</p><h1>Player Approvals</h1></div>
+      <div className="page-title"><p className="muted">{readOnly ? "Your submissions and where each one stands in approval" : "Onboarding submissions waiting for a decision"}</p><h1>Approvals</h1></div>
       {!readOnly && !loading && !error && data.approvers && <PlayerApproverStatus approvers={data.approvers} />}
       <Card className="users-table-card">
         <RecordDataTable label="Player approvals" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as ApprovalStatus); setPage(1); }} label="Approval status" id="approvals-tabs" />}
-          columns={approvalColumns(row => router.push(`/player-approvals/${row.id}`), setProof, row => router.push(`/closers/onboarding?from=${encodeURIComponent(row.id)}`))} rows={data.rows} rowKey={row => row.id}
+          columns={approvalColumns(row => router.push(`/approvals/${row.id}`), setProof, row => router.push(`/onboarding?from=${encodeURIComponent(row.id)}`))} rows={data.rows} rowKey={row => row.id}
           search={search} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["submission", "submissions"]}
           loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={q ? "No submissions match this search." : `No ${APPROVAL_VIEWS.find(item => item.value === view)?.label.toLowerCase()} submissions.`} />
       </Card>
-      {proof?.receipt && <FileViewerModal key={proof.id} src={`/api/player-approvals/${encodeURIComponent(proof.id)}/receipt`} type={proof.receipt.type} label={`Payment receipt for ${proof.playerName}`} title="Payment receipt"
+      {proof?.receipt && <FileViewerModal key={proof.id} src={`/api/approvals/${encodeURIComponent(proof.id)}/receipt`} type={proof.receipt.type} label={`Payment receipt for ${proof.playerName}`} title="Payment receipt"
         description={`${receiptTypeLabel(proof.receipt.type)} receipt, ${formatBytes(proof.receipt.size)}`} onClose={() => setProof(null)} />}
     </div>
   );

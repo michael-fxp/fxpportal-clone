@@ -132,8 +132,8 @@ test("queue and detail approver status follow current account assignment, role, 
     await database.prepare("INSERT INTO onboarding_submissions(id,player_email,answers_json,files_json) VALUES ('status-test','test@example.test',?,'[]')").bind(JSON.stringify(validAnswers())).run();
     const deps: ApprovalDeps = { database, files: undefined, session: async () => viewer({ isPlayerApprover: false }), ghl: async () => { throw new Error("No GHL writes expected"); } };
     const read = async () => {
-      const queue = await listApprovals(new Request(`${ORIGIN}/api/player-approvals`), deps);
-      const detail = await getApproval(new Request(`${ORIGIN}/api/player-approvals/status-test`), deps, "status-test");
+      const queue = await listApprovals(new Request(`${ORIGIN}/api/approvals`), deps);
+      const detail = await getApproval(new Request(`${ORIGIN}/api/approvals/status-test`), deps, "status-test");
       assert.equal(queue.status, 200); assert.equal(detail.status, 200);
       const listed = await queue.json() as { approvers: { name: string; ready: boolean }[]; approverConfigured: boolean };
       assert.deepEqual((await detail.json() as typeof listed).approvers, listed.approvers);
@@ -296,8 +296,8 @@ test("approval decisions read the stored flag on every request: removing it refu
     for (const id of ["s1", "s2", "s3", "s4", "s5"]) {
       await database.prepare("INSERT INTO onboarding_submissions(id,player_email,answers_json,files_json,submitted_at,updated_at) VALUES (?,?,?,'[]','2026-10-20T09:00:00.000Z','2026-10-20T09:00:00.000Z')").bind(id, `${id}@example.test`, answers).run();
     }
-    const reject = (id: string, cookie: string) => decideApproval(request("POST", `/api/player-approvals/${id}/decision`, { decision: "reject", reason: "Receipt unreadable", version: 1 }, cookie), deps, id);
-    const readQueue = (cookie: string) => listApprovals(new Request(`${ORIGIN}/api/player-approvals`, { headers: { host: "portal.test", cookie } }), deps);
+    const reject = (id: string, cookie: string) => decideApproval(request("POST", `/api/approvals/${id}/decision`, { decision: "reject", reason: "Receipt unreadable", version: 1 }, cookie), deps, id);
+    const readQueue = (cookie: string) => listApprovals(new Request(`${ORIGIN}/api/approvals`, { headers: { host: "portal.test", cookie } }), deps);
 
     assert.equal((await reject("s1", approver)).status, 200, "a flagged active admin decides");
     assert.equal((await reject("s2", plain)).status, 403, "an unflagged admin cannot");
@@ -329,14 +329,14 @@ test("approval decisions read the stored flag on every request: removing it refu
     // Disabled: the session stops working at once.
     await database.prepare("UPDATE account SET status='disabled' WHERE id='approver'").run();
     assert.equal((await reject("s4", approver)).status, 401, "disabled approver");
-    assert.equal((await getApproval(new Request(`${ORIGIN}/api/player-approvals/s4`, { headers: { host: "portal.test", cookie: approver } }), deps, "s4")).status, 401);
+    assert.equal((await getApproval(new Request(`${ORIGIN}/api/approvals/s4`, { headers: { host: "portal.test", cookie: approver } }), deps, "s4")).status, 401);
     await database.prepare("UPDATE account SET status='active' WHERE id='approver'").run();
 
     // With no flagged admin left, the queue says so and nobody decides.
     await database.prepare("UPDATE account SET is_player_approver=0 WHERE id='boss' OR id='approver'").run();
     assert.equal(await (await readQueue(plain)).json().then((body: { approverConfigured: boolean }) => body.approverConfigured), false, "the banner shows");
     assert.equal((await reject("s5", boss)).status, 403);
-    const detail = await (await getApproval(new Request(`${ORIGIN}/api/player-approvals/s5`, { headers: { host: "portal.test", cookie: plain } }), deps, "s5")).json() as { approverConfigured: boolean; canDecide: boolean };
+    const detail = await (await getApproval(new Request(`${ORIGIN}/api/approvals/s5`, { headers: { host: "portal.test", cookie: plain } }), deps, "s5")).json() as { approverConfigured: boolean; canDecide: boolean };
     assert.equal(detail.approverConfigured, false);
     assert.equal(detail.canDecide, false);
   } finally { await proxy.dispose(); }

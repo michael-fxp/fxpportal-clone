@@ -77,5 +77,5 @@ test("the dashboard asks for the latest five registrations", () => assert.equal(
 
 // The sidebar links to three pages: the dashboard, My Players and the onboarding form each need their own page, or the address falls through to /closers/[id] ("Player not found").
 test("each page of the Closers area has its own route file", () => {
-  for (const route of ["closers/page.tsx", "closers/players/page.tsx", "closers/onboarding/page.tsx"]) assert.ok(existsSync(new URL(`../src/app/(app)/${route}`, import.meta.url)), route);
+  for (const route of ["closers/page.tsx", "closers/players/page.tsx", "onboarding/page.tsx"]) assert.ok(existsSync(new URL(`../src/app/(app)/${route}`, import.meta.url)), route);
 });

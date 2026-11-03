@@ -29,7 +29,7 @@ function columns(isAdmin: boolean): DataTableColumn<CloserPlayerRow>[] {
     { key: "actions", header: "Actions", render: row => (
       <span className="actions">
         <Link className="btn btn-outline btn-sm" href={`/closers/${row.id}`} aria-label={`View ${row.playerName || row.playerEmail}`}>View</Link>
-        {row.status === "changes_requested" && !isAdmin && <Link className="btn btn-sm" href={`/closers/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</Link>}
+        {row.status === "changes_requested" && !isAdmin && <Link className="btn btn-sm" href={`/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</Link>}
       </span>
     ) },
   ];
@@ -73,7 +73,7 @@ export function CloserPlayers({ initialTab = "all", admin = false }: { initialTa
       <Card className="users-table-card">
         <RecordDataTable label="Closer players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as CloserTab); setPage(1); }} label="Player view" id="closer-tabs" />}
           columns={columns(data.isAdmin)} rows={data.rows} rowKey={row => row.id}
-          onAdd={() => router.push("/closers/onboarding")} addLabel="Onboard player"
+          onAdd={() => router.push("/onboarding")} addLabel="Onboard player"
           search={search} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
           filters={data.isAdmin ? <FormField label="Closer"><Select value={closer} onChange={event => { setCloser(event.target.value); setPage(1); }}><option value="">All closers</option>{data.closers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></FormField> : undefined}
           activeFilters={closer ? 1 : 0}

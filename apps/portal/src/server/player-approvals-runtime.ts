@@ -3,7 +3,7 @@ import { getAuth } from "./auth";
 import { ghlConfig } from "./ghl";
 import type { ApprovalDeps } from "./player-approvals";
 
-/** The Worker's bindings, session and settings for the Player Approvals handlers. */
+/** The Worker's bindings, session and settings for the Approvals handlers. */
 export async function approvalDeps(): Promise<ApprovalDeps> {
   const { env } = await getCloudflareContext({ async: true });
   return {

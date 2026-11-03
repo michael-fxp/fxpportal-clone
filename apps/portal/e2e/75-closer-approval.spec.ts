@@ -4,7 +4,7 @@ import { statePath } from "./support/accounts";
 import { needs, rowMenuTrigger } from "./support/page";
 
 /**
- * A closer's read-only Player Approvals (plan 0053): the sidebar item, the queue with only their own submissions, the review page without a decision, and another closer's
+ * A closer's read-only Approvals (plan 0053): the sidebar item, the queue with only their own submissions, the review page without a decision, and another closer's
  * submission answering 404. Written ahead of the deploy: every test is skipped (reported as fixme) until it is deployed, then run with E2E_CLOSER_APPROVALS=1.
  *
  * Read only, as in production rules of plan 0035: it never clicks Approve, Reject, Request changes, Verify or Edit price (it checks they are absent) and never submits a form.
@@ -12,7 +12,7 @@ import { needs, rowMenuTrigger } from "./support/page";
  * of another closer, and the test is skipped when none exists.
  */
 test.describe.configure({ mode: "serial" });
-test.fixme(process.env.E2E_CLOSER_APPROVALS !== "1", "plan 0053 (read-only Player Approvals for closers) is built but not deployed yet; set E2E_CLOSER_APPROVALS=1 once it is deployed");
+test.fixme(process.env.E2E_CLOSER_APPROVALS !== "1", "plan 0053 (read-only Approvals for closers) is built but not deployed yet; set E2E_CLOSER_APPROVALS=1 once it is deployed");
 test.use({ storageState: statePath("closer") });
 test.beforeEach(async ({}, testInfo) => needs("closer", testInfo));
 
@@ -20,20 +20,20 @@ const STATUSES = ["pending_review", "approved", "changes_requested", "rejected"]
 type Listing = { rows: { id: string; canResubmit?: boolean }[]; total: number; counts: Record<string, number>; approvers?: unknown };
 const rowsWithMenu = (page: Page): Locator => page.getByRole("row").filter({ has: page.getByRole("button", { name: /^Actions for / }) });
 const card = (page: Page, heading: string): Locator => page.locator("section.form-card").filter({ has: page.getByRole("heading", { name: heading, exact: true }) });
-const list = async (page: Page, view: string) => await (await page.request.get(`/api/player-approvals?view=${view}&pageSize=100`)).json() as Listing;
+const list = async (page: Page, view: string) => await (await page.request.get(`/api/approvals?view=${view}&pageSize=100`)).json() as Listing;
 
-test("Player Approvals is the fourth item of the Closers group, after My Players, with no pending count", async ({ page }) => {
+test("Approvals is the fourth item of the Closers group, after My Players, with no pending count", async ({ page }) => {
   await page.goto("/closers");
   const links = page.getByRole("navigation").getByRole("link");
-  expect(await links.allInnerTexts()).toEqual(["Dashboard", "Onboard Player", "My Players", "Player Approvals", "Settings"]);
-  await links.filter({ hasText: "Player Approvals" }).click();
-  await expect(page).toHaveURL(/\/player-approvals$/);
-  await expect(page.getByRole("heading", { name: "Player Approvals", exact: true })).toBeVisible();
+  expect(await links.allInnerTexts()).toEqual(["Dashboard", "Onboard Player", "My Players", "Approvals", "Settings"]);
+  await links.filter({ hasText: "Approvals" }).click();
+  await expect(page).toHaveURL(/\/approvals$/);
+  await expect(page.getByRole("heading", { name: "Approvals", exact: true })).toBeVisible();
 });
 
 test("the queue is read only: no approver banner, the tabs and columns of the admin queue, and every row has an Action menu", async ({ page }) => {
-  await page.goto("/player-approvals");
-  await expect(page.getByRole("heading", { name: "Player Approvals", exact: true })).toBeVisible();
+  await page.goto("/approvals");
+  await expect(page.getByRole("heading", { name: "Approvals", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: /^Pending \(\d+\)$/ })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/Player Approvers?:|No active Player Approver/)).toHaveCount(0);
   const headers = await page.getByRole("columnheader").allInnerTexts();
@@ -61,18 +61,18 @@ test("only the closer's own submissions are listed, the counts match, and anothe
   }
   const admin = await browser.newContext({ storageState: statePath("admin") });
   let foreign: string | undefined;
-  for (const view of STATUSES) foreign ??= ((await (await admin.request.get(`/api/player-approvals?view=${view}&pageSize=100`)).json()) as Listing).rows.find(row => !own.has(row.id))?.id;
+  for (const view of STATUSES) foreign ??= ((await (await admin.request.get(`/api/approvals?view=${view}&pageSize=100`)).json()) as Listing).rows.find(row => !own.has(row.id))?.id;
   await admin.close();
   test.skip(!foreign, "no other closer's submission exists to try");
-  expect((await page.request.get(`/api/player-approvals/${foreign}`)).status()).toBe(404);
-  expect((await page.request.get(`/api/player-approvals/${foreign}/receipt`)).status()).toBe(404);
+  expect((await page.request.get(`/api/approvals/${foreign}`)).status()).toBe(404);
+  expect((await page.request.get(`/api/approvals/${foreign}/receipt`)).status()).toBe(404);
 });
 
 test("the review page shows the read-only note and no decision button, no Verify, no Edit price and no approver banner", async ({ page }) => {
   let id: string | undefined;
   for (const view of STATUSES) id ??= (await list(page, view)).rows[0]?.id;
   test.skip(!id, "the closer has no submission to look at");
-  await page.goto(`/player-approvals/${id}`);
+  await page.goto(`/approvals/${id}`);
   await expect(page.getByText("Read only. The approver decides; the reason appears here.")).toBeVisible({ timeout: 20_000 });
   for (const name of ["Approve", "Request changes", "Reject"]) await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(0);
   await expect(page.getByText(/Player Approvers?:|No active Player Approver|Only a Player Approver can record/)).toHaveCount(0);
@@ -85,7 +85,7 @@ test("the review page shows the read-only note and no decision button, no Verify
 test("a Changes requested row that was not replaced offers Edit and resubmit, which opens the form for that submission (nothing is submitted)", async ({ page }) => {
   const sentBack = (await list(page, "changes_requested")).rows.some(row => row.canResubmit);
   test.skip(!sentBack, "the closer has no returned submission waiting for a correction");
-  await page.goto("/player-approvals");
+  await page.goto("/approvals");
   await page.getByRole("tab", { name: /^Changes requested/ }).click();
   await expect(rowsWithMenu(page).first()).toBeVisible({ timeout: 20_000 });
   // Open the menu of a row that has the item: not every row in this tab does (a replaced one has none).
