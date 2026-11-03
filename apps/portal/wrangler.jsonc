@@ -16,7 +16,7 @@
   "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files" }],
   // The contact search engine Worker (apps/portal-search-engine, plan 0034) and the Welcome PDF Worker (apps/welcome-pdf, plan 0067). Service bindings are not inherited by the env blocks, so each one repeats them.
   // Both Workers have to be deployed before a portal deploy that carries these bindings (the workflows order them).
-  "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf" }],
+  "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator" }],
   "vars": {
     "APP_URL": "http://localhost:3000",
     "BUSINESS_TIME_ZONE": "Asia/Manila",
@@ -36,7 +36,7 @@
         },
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-staging" }],
-      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-staging" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-staging" }],
+      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-staging" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator-staging" }],
       "observability": { "enabled": true },
     },
     "production": {
@@ -50,7 +50,7 @@
         },
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-production" }],
-      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-production" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-production" }],
+      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-production" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator-production" }],
       // Workers Logs for production (Cloudflare dashboard > Workers > portal-production > Observability).
       "observability": { "enabled": true },
     },

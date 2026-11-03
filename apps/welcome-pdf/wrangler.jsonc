@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "welcome-pdf",
+  "name": "welcome-pdf-generator",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-20",
   // Private (plan 0067): no workers.dev address, no preview URLs and no route. The only caller is the portal, through its service binding WELCOME_PDF.
@@ -13,7 +13,7 @@
   // receipts are `submissions/...`, so they cannot collide), and the portal serves the PDFs itself at /welcome/<id>.pdf. The owner sets an R2 lifecycle rule on the prefix `welcome/`
   // (30 days) in each environment's bucket (see the README). A test checks that these names equal the portal's PORTAL_FILES in every environment.
   "r2_buckets": [{ "binding": "WELCOME_FILES", "bucket_name": "portal-files" }],
-  // Production and staging are welcome-pdf-production and welcome-pdf-staging (name + env). r2_buckets is not inherited, so each block repeats it.
+  // Production and staging are welcome-pdf-generator-production and welcome-pdf-generator-staging (name + env). r2_buckets is not inherited, so each block repeats it.
   // workers_dev, preview_urls and observability are inherited, so both stay private.
   "env": {
     "staging": {

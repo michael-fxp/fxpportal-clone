@@ -1,7 +1,7 @@
 import { WELCOME_ID, welcomeUrl } from "@/lib/welcome-link";
 
 /**
- * The Welcome PDF (plan 0067). A small Worker, `welcome-pdf` (apps/welcome-pdf), makes the PDF and stores it under `welcome/<id>.pdf` in the portal's own PRIVATE bucket (the one bound
+ * The Welcome PDF (plan 0067). A small Worker, `welcome-pdf-generator` (apps/welcome-pdf), makes the PDF and stores it under `welcome/<id>.pdf` in the portal's own PRIVATE bucket (the one bound
  * here as PORTAL_FILES); the portal serves it itself at `/welcome/<id>.pdf` (src/server/welcome-files.ts), so the link is APP_URL plus that route and the bucket is never public. The portal
  * calls the Worker through the service binding WELCOME_PDF, exactly as it calls the search engine, and gets the id back. This is the portal's side: it sends the three values the template
  * needs (the sign-in address, the player's login email, the support text) and returns the link, or undefined when there is no PDF. It never throws: a missing setting logs

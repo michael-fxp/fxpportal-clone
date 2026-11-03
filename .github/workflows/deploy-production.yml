@@ -4,7 +4,7 @@ name: Deploy production
 # This workflow runs when a GitHub RELEASE is published (target branch main, tag v{version}, where {version} is the version in apps/portal/package.json).
 # It deploys THREE Workers for production; the search engine and the Welcome PDF Worker first (they run side by side) because the portal calls them through the service bindings SEARCH_ENGINE and WELCOME_PDF (plan 0067):
 #   portal-search-engine-production   (portal-search-engine-db-production, its queues; hourly cron)
-#   welcome-pdf-production   (writes the Welcome PDFs under welcome/ in the portal's private bucket portal-files-production, which the portal serves; no database, no secret)
+#   welcome-pdf-generator-production   (writes the Welcome PDFs under welcome/ in the portal's private bucket portal-files-production, which the portal serves; no database, no secret)
 #   portal-production   (portal-db-production, receipts bucket portal-files-production)
 # The Cloudflare resources must already exist (created once by hand). The dotenvx private keys are NOT used here: each Worker has its own runtime secret DOTENV_PRIVATE_KEY
 # (pnpm secrets:upload --env production in each app). The builds only embed the encrypted .env.production files.

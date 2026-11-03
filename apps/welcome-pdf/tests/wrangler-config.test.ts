@@ -9,7 +9,7 @@ import { unstable_readConfig } from "wrangler";
  */
 const config = (env?: string) => unstable_readConfig({ config: "wrangler.jsonc", env });
 const portal = (env?: string) => unstable_readConfig({ config: resolve("../portal/wrangler.jsonc"), env });
-const ENVIRONMENTS = [[undefined, "welcome-pdf", "portal-files"], ["staging", "welcome-pdf-staging", "portal-files-staging"], ["production", "welcome-pdf-production", "portal-files-production"]] as const;
+const ENVIRONMENTS = [[undefined, "welcome-pdf-generator", "portal-files"], ["staging", "welcome-pdf-generator-staging", "portal-files-staging"], ["production", "welcome-pdf-generator-production", "portal-files-production"]] as const;
 type Bucket = { binding: string; bucket_name?: string };
 
 for (const [env, name, bucketName] of ENVIRONMENTS) {

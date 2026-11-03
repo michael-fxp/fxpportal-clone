@@ -2,7 +2,7 @@
 
 The Welcome PDF Worker (plan 0067, `docs/6-delivery-planning/0067_send_payment_link_from_approvals.md`). When an admin approves a player, the portal asks this Worker to make that player's Welcome PDF. The Worker draws it, writes it under `welcome/` in the portal's own **private** R2 bucket and answers its id; the portal turns that into the link in the approval email (`APP_URL/welcome/<id>.pdf`) and serves the file itself.
 
-One Cloudflare Worker per environment: `welcome-pdf` (local development), `welcome-pdf-staging` and `welcome-pdf-production`. It has **no public address**: `workers_dev` and preview URLs are off and no route is attached. The only caller is the portal, through its service binding `WELCOME_PDF` (`apps/portal/wrangler.jsonc`, repeated in the staging and production blocks like `SEARCH_ENGINE`), so it needs no bearer token. Deploy it before the portal (the workflows do).
+One Cloudflare Worker per environment: `welcome-pdf-generator` (local development), `welcome-pdf-generator-staging` and `welcome-pdf-generator-production`. It has **no public address**: `workers_dev` and preview URLs are off and no route is attached. The only caller is the portal, through its service binding `WELCOME_PDF` (`apps/portal/wrangler.jsonc`, repeated in the staging and production blocks like `SEARCH_ENGINE`), so it needs no bearer token. Deploy it before the portal (the workflows do).
 
 ## Route
 
@@ -38,7 +38,7 @@ What is in the object: the player's login email, the portal address and the supp
 
 ## Logs
 
-Workers Logs (Cloudflare dashboard > Workers > welcome-pdf-production > Observability). Event names only, never an email, a contact, a portal address or a link: `welcome_pdf_created`, `welcome_pdf_invalid`, `welcome_pdf_unconfigured`, `welcome_pdf_render_failed`, `welcome_pdf_store_failed`, `welcome_pdf_unhandled`.
+Workers Logs (Cloudflare dashboard > Workers > welcome-pdf-generator-production > Observability). Event names only, never an email, a contact, a portal address or a link: `welcome_pdf_created`, `welcome_pdf_invalid`, `welcome_pdf_unconfigured`, `welcome_pdf_render_failed`, `welcome_pdf_store_failed`, `welcome_pdf_unhandled`.
 
 ## Scripts and tests
 

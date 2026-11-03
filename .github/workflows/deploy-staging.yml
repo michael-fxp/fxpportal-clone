@@ -4,7 +4,7 @@ name: Deploy staging
 # This workflow runs when a GitHub PRE-RELEASE is published (target branch staging, tag v{version}-staging, where {version} is the version in apps/portal/package.json).
 # It deploys THREE Workers for staging; the search engine and the Welcome PDF Worker first (they run side by side) because the portal calls them through the service bindings SEARCH_ENGINE and WELCOME_PDF (plan 0067):
 #   portal-search-engine-staging   (portal-search-engine-db-staging, its queues; no cron)
-#   welcome-pdf-staging   (writes the Welcome PDFs under welcome/ in the portal's private bucket portal-files-staging, which the portal serves; no database, no secret)
+#   welcome-pdf-generator-staging   (writes the Welcome PDFs under welcome/ in the portal's private bucket portal-files-staging, which the portal serves; no database, no secret)
 #   portal-staging   (portal-db-staging, receipts bucket portal-files-staging)
 # The Cloudflare resources must already exist (created once by hand). The dotenvx private keys are NOT used here: each Worker has its own runtime secret DOTENV_PRIVATE_KEY
 # (pnpm secrets:upload --env staging in each app). The builds only embed the encrypted .env.staging files.

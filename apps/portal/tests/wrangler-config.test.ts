@@ -4,8 +4,8 @@ import { unstable_readConfig } from "wrangler";
 
 // Service bindings are not inherited by the env blocks, so each environment has to repeat the search engine binding (plan 0034) and the Welcome PDF binding (plan 0067).
 // Production binds portal-search-engine-production (plan 0056) and staging portal-search-engine-staging (plan 0055); the default (local development) keeps portal-search-engine.
-// The Welcome PDF Worker follows the same names: welcome-pdf, welcome-pdf-staging, welcome-pdf-production.
-for (const [env, engine, welcome] of [[undefined, "portal-search-engine", "welcome-pdf"], ["staging", "portal-search-engine-staging", "welcome-pdf-staging"], ["production", "portal-search-engine-production", "welcome-pdf-production"]] as const) {
+// The Welcome PDF Worker follows the same names: welcome-pdf-generator, welcome-pdf-generator-staging, welcome-pdf-generator-production.
+for (const [env, engine, welcome] of [[undefined, "portal-search-engine", "welcome-pdf-generator"], ["staging", "portal-search-engine-staging", "welcome-pdf-generator-staging"], ["production", "portal-search-engine-production", "welcome-pdf-generator-production"]] as const) {
   test(`the ${env ?? "default"} environment binds the search engine Worker as SEARCH_ENGINE and the Welcome PDF Worker as WELCOME_PDF`, () => {
     const config = unstable_readConfig({ config: "wrangler.jsonc", env });
     assert.deepEqual(config.services?.map(({ binding, service }) => ({ binding, service })), [{ binding: "SEARCH_ENGINE", service: engine }, { binding: "WELCOME_PDF", service: welcome }]);
