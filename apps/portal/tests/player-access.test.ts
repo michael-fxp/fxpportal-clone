@@ -8,6 +8,7 @@ import { canDecide, canView, canViewApprovals, canViewReceipt } from "../src/lib
 import type { ApprovalViewer } from "../src/lib/player-approvals";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword } from "../src/server/password";
+import { GET as welcomeFile } from "../src/app/welcome/[file]/route";
 import { POST as inviteUser } from "../src/app/api/users/route";
 import { PATCH as patchUser } from "../src/app/api/users/[id]/route";
 import { POST as resetPassword } from "../src/app/api/users/[id]/reset-password/route";
@@ -123,6 +124,20 @@ test("the player role is never assigned by hand: invite and role change refuse i
       assert.equal((await resetPassword(request("/api/users/pl/reset-password", { method: "POST", cookie: admin }), params("pl"))).status, 409);
       assert.equal((await database.prepare("SELECT password_hash FROM account WHERE id='pl'").first<{ password_hash: string | null }>())?.password_hash, null);
       assert.equal((await resetPassword(request("/api/users/staff-a/reset-password", { method: "POST", cookie: admin }), params("staff-a"))).status, 200, "staff are unchanged");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("the Welcome PDF route is public like /pay and /accept-invite: a signed-in player, a signed-in admin and nobody all get the same answer, and a receipt in the same bucket stays unreachable", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const id = "0123456789abcdef0123456789abcdef";
+      await files.put(`welcome/${id}.pdf`, new TextEncoder().encode("%PDF-1.7"), { httpMetadata: { contentType: "application/pdf" } });
+      await files.put("submissions/s1/abc.png", new Uint8Array([1]), { httpMetadata: { contentType: "image/png" } });
+      const player = await signedIn(database, "player-a", "player"), admin = await signedIn(database, "admin-a", "admin");
+      const ask = (file: string, cookie: string) => welcomeFile(request(`/welcome/${file}`, { cookie }), { params: Promise.resolve({ file }) });
+      for (const cookie of [player, admin, ""]) { assert.equal((await ask(`${id}.pdf`, cookie)).status, 200); assert.equal((await ask("abc.png", cookie)).status, 404); }
     });
   } finally { await proxy.dispose(); }
 });

@@ -1,9 +1,10 @@
 /** The Worker's bindings (wrangler.jsonc). */
 export interface Env {
-  /** The public R2 bucket the PDFs are written to. Separate from the portal's private receipts bucket. */
+  /**
+   * The portal's own R2 bucket (the same one the portal binds as PORTAL_FILES: portal-files, portal-files-staging, portal-files-production). It is PRIVATE and holds payment receipts, so this Worker
+   * writes only under the key prefix `welcome/` and never reads or lists. The portal serves the PDFs itself at /welcome/<id>.pdf.
+   */
   WELCOME_FILES: R2Bucket;
-  /** The public address of that bucket (a custom domain in production). Empty until the owner has turned public access on: nothing is generated without it. */
-  PUBLIC_BASE_URL?: string;
 }
 
 /** What the portal sends to POST /generate. */

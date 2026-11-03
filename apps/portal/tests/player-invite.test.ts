@@ -18,7 +18,7 @@ import { applyMigrationFile, openPortalDb } from "./portal-db";
  * Plan 0067 (from the design of plan 0059): the player's account and approval email. Every send goes to a fake mailer and the Welcome PDF Worker is a fake; nothing here reaches
  * the network, and a guard on global fetch fails the test if anything tries to.
  */
-const ORIGIN = "https://portal.test", BASE = "https://portal.example", PDF_URL = "https://files.example/welcome/0123456789abcdef0123456789abcdef/FUTXPERFORM-Welcome-Guide.pdf";
+const ORIGIN = "https://portal.test", BASE = "https://portal.example", PDF_ID = "0123456789abcdef0123456789abcdef", PDF_URL = `${BASE}/welcome/${PDF_ID}.pdf`;
 const realFetch = globalThis.fetch;
 test.before(() => { globalThis.fetch = (async (input: unknown) => { throw new Error(`Network is off in tests: ${String(input)}`); }) as typeof fetch; });
 test.after(() => { globalThis.fetch = realFetch; });
@@ -117,7 +117,7 @@ test("the portal's side of the PDF Worker: it sends the sign-in address, the log
   const settings = { baseUrl: BASE, contact: " help@fut.example " };
   const quiet = logs();
   try {
-    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ url: PDF_URL })) }, "ana.player@example.com"), PDF_URL);
+    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ id: PDF_ID })) }, "ana.player@example.com"), PDF_URL);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].init.method, "POST");
     assert.deepEqual(JSON.parse(String(calls[0].init.body)), { portalUrl: `${BASE}/login`, playerEmail: "ana.player@example.com", contact: "help@fut.example" });
@@ -125,13 +125,13 @@ test("the portal's side of the PDF Worker: it sends the sign-in address, the log
     assert.equal((calls[0].init.headers as Record<string, string>).authorization, undefined, "the service binding is the only caller: no bearer token");
     const before = calls.length;
     assert.equal(await createWelcomePdf({ ...settings, worker: undefined }, "a@example.com"), undefined, "no binding");
-    assert.equal(await createWelcomePdf({ ...settings, contact: undefined, worker: worker(() => Response.json({ url: PDF_URL })) }, "a@example.com"), undefined, "no SUPPORT_CONTACT");
-    assert.equal(await createWelcomePdf({ ...settings, contact: "   ", worker: worker(() => Response.json({ url: PDF_URL })) }, "a@example.com"), undefined, "a blank SUPPORT_CONTACT");
+    assert.equal(await createWelcomePdf({ ...settings, contact: undefined, worker: worker(() => Response.json({ id: PDF_ID })) }, "a@example.com"), undefined, "no SUPPORT_CONTACT");
+    assert.equal(await createWelcomePdf({ ...settings, contact: "   ", worker: worker(() => Response.json({ id: PDF_ID })) }, "a@example.com"), undefined, "a blank SUPPORT_CONTACT");
     assert.equal(calls.length, before, "the Worker is not called without its settings");
     assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => new Response("nope", { status: 500 })) }, "a@example.com"), undefined, "a failing Worker");
     assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => { throw new Error("binding down"); }) }, "a@example.com"), undefined, "a throwing binding");
-    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ url: "http://files.example/x.pdf" })) }, "a@example.com"), undefined, "a link that is not https");
-    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ other: 1 })) }, "a@example.com"), undefined, "no link in the answer");
+    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ id: "../submissions/abc/receipt.png" })) }, "a@example.com"), undefined, "an id that is not 32 hex characters");
+    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ other: 1 })) }, "a@example.com"), undefined, "no id in the answer");
     assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => new Response("not json")) }, "a@example.com"), undefined, "an answer that is not JSON");
   } finally { quiet.restore(); }
   const text = quiet.lines.join("\n");

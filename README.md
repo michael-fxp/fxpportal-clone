@@ -8,7 +8,7 @@ Operations portal for FUTXPERFORM: sign-in, role-based dashboard, user managemen
 |---|---|
 | `apps/portal` | Next.js 16 app on Cloudflare Workers (OpenNext) with D1. Admin, Staff, Closer and Player roles, hub access, players, payment links. See its [README](apps/portal/README.md). |
 | `apps/portal-search-engine` | Private Hono Worker (plan 0034): a D1 copy of the GHL player contacts, refreshed hourly through a queue, that answers the onboarding form's name and email suggestions. Reached only through the portal's service binding. See its [README](apps/portal-search-engine/README.md). |
-| `apps/welcome-pdf` | Private Worker (plan 0067): draws the player's Welcome PDF (pdf-lib) and stores it in a public R2 bucket. Reached only through the portal's service binding `WELCOME_PDF`. See its [README](apps/welcome-pdf/README.md). |
+| `apps/welcome-pdf` | Private Worker (plan 0067): draws the player's Welcome PDF (pdf-lib) and stores it under `welcome/` in the portal's own private R2 bucket; the portal serves it at `/welcome/<id>.pdf`. Reached only through the portal's service binding `WELCOME_PDF`. See its [README](apps/welcome-pdf/README.md). |
 | `apps/shared/design-system` | `@fxp/design-system`: React components, styles and a gallery. Icons are Phosphor only. |
 | `apps/legacy-admin`, `apps/legacy-affiliate` | Previous Cloudflare apps, kept for reference. Not part of the pnpm workspace. |
 | `docs/` | Specs, process flows, wireframes and delivery plans (`docs/6-delivery-planning`). |
