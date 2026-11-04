@@ -230,7 +230,7 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
             {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
           </div>
           {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Approvals</a></>}</p>}
-          <FormActions submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored} />
+          <FormActions align="start" submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored} />
           <DraftStatus>{draftStatus}</DraftStatus>
         </FormSection>
       </form>

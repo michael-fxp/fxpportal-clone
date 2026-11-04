@@ -400,6 +400,8 @@ test("form section: a labelled region with heading, description and fields; the 
   const actions = renderToStaticMarkup(createElement(FormActions, { submitLabel: "Submit application", onSaveDraft: () => undefined }));
   assert.match(actions, /<button type="button" class="btn btn-text btn-sm">Save draft<\/button><button type="submit" class="btn">Submit application<\/button>/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(FormActions, {})), /Save draft/, "no Save draft without a handler");
+  assert.match(renderToStaticMarkup(createElement(FormActions, {})), /^<div class="form-actions">/, "at the end by default");
+  assert.match(renderToStaticMarkup(createElement(FormActions, { align: "start" })), /^<div class="form-actions form-actions--start">/, "align start moves the buttons to the start");
   const busy = renderToStaticMarkup(createElement(FormActions, { busy: true }));
   assert.match(busy, /type="submit" class="btn" disabled="" aria-busy="true"/);
 });
