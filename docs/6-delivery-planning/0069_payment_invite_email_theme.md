@@ -1,6 +1,6 @@
 # Plan: Portal emails in the FutXPerform look
 
-Status: built, not deployed (4 Nov 2026, portal 0.3.9); decisions made. See **As built**. Branch `feat/0069-payment_invite_email_theme`.
+Status: built, not deployed (4 Nov 2026, portal 0.3.12; 0.3.9 to 0.3.11 were taken by plan 0068, merged in from staging for the pre-release); decisions made. See **As built**. Branch `feat/0069-payment_invite_email_theme`.
 
 Every email the portal builds is bare `<p>` HTML or text only: the player payment link and approval/activation invitation (plan 0067), the admin "awaiting approval" notice (plan 0039), and the staff invite and password reset (text only). Give all of them the design-system look: logo, white card on the grey canvas, gold button, token colours, Inter or system font. Light polish of the copy (shorter lines and button labels, same facts); same links, same rules, subjects unchanged. Staff mails get an HTML part.
 
@@ -60,7 +60,7 @@ Out: the `/pay/[token]` page (already `PublicLayout`); subjects; triggers, token
   - Each mail: text part equals a fixture string of the new wording; HTML contains each sentence of the text; button `href` is the link; no `<script`, `<b>`, `<img` or raw contact markup.
   - Update exact-copy asserts to the new wording, same intent: `payment-link-ui.test.ts` (safety line regex), `player-invite.test.ts` l.65-69, l.324 (PDF line in text, and `href` + label instead of the exact anchor), l.325 (help line); `approval-submission.test.ts` l.219 (check `href="…"` on the button, not the exact `<a href="…">`), lead regexes if their words change; `account-auth.test.ts` l.79/l.90 read the link with a URL regex instead of `replace("Open ", "")`, stub typed with `html`, plus asserts on staff subjects, html present, lifetimes in the text, no password in either part.
   - Keep: player mails have no amount or program words, no `attachments` key, 24-hour constants, escaping and header-cleanup asserts.
-- **Docs:** portal README mail section (one line on the layout, the staff HTML part and `mail:preview`); bump portal to 0.3.9; `PLAN_STATUS.md`.
+- **Docs:** portal README mail section (one line on the layout, the staff HTML part and `mail:preview`); bump portal to 0.3.12; `PLAN_STATUS.md`.
 
 ## Risks
 
@@ -84,7 +84,7 @@ Out: the `/pay/[token]` page (already `PublicLayout`); subjects; triggers, token
 - [x] `approvalMail` polished text and HTML on the layout; update `approval-submission.test.ts`.
 - [x] `lib/staff-auth-mail.ts`; `account-auth.ts` uses it and sends `html`; update `account-auth.test.ts`.
 - [x] `scripts/mail-preview.ts` (nine files) and the `mail:preview` script.
-- [x] README line, portal 0.3.9, `PLAN_STATUS.md` row 0069; `pnpm run check`.
+- [x] README line, portal 0.3.12, `PLAN_STATUS.md` row 0069; `pnpm run check`.
 - [ ] QA: `mail:preview`, screenshots of each file in Helium (desktop and 375px) on the PR.
 
 ## Acceptance

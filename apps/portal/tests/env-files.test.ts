@@ -66,8 +66,8 @@ test("the ciphertext of staging's settings is not production's", () => {
 });
 
 test("git ignores a plain .env, .env.local and .env.keys, and not the four committed files", () => {
-  // Inside a git hook (the pre-push check) git sets GIT_DIR, and then git takes the current directory as the top level; drop it so git finds the repository itself.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"].includes(name)));
+  // Without the hook's GIT_DIR: in a linked worktree the pre-push hook sets it, and git then takes the current folder (apps/portal) as the top level.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env }).trim();
   const ignored = (path: string) => spawnSync("git", ["check-ignore", "--no-index", "-q", path], { cwd: root, env }).status === 0;
   for (const app of ["apps/portal", "apps/portal-search-engine"]) {

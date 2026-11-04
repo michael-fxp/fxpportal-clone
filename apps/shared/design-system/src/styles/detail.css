@@ -1,0 +1,64 @@
+/* Detail pages (plan 0068): DetailHeader, the underline Tabs variant and Timeline. The header band stays dark in both themes; its colours are tokens. */
+:root{--hero-bg:#17191c;--hero-ink:#ffffff;--hero-muted:#c3c8d2;--hero-line:#ffffff33;--hero-hover:#ffffff14}
+[data-theme=dark]{--hero-bg:#0d1014;--hero-ink:var(--ink);--hero-muted:var(--muted);--hero-line:var(--line);--hero-hover:var(--surface-subtle)}
+
+.ds-detail-header{display:grid;gap:18px;min-width:0;padding:22px clamp(18px,3vw,32px) 28px;border:1px solid var(--hero-line);border-radius:20px;background:var(--hero-bg);color:var(--hero-ink)}
+.ds-detail-header__back a,.ds-detail-header__back .back-link{display:inline-flex;align-items:center;gap:8px;margin:0;color:var(--hero-ink);font-size:14px;font-weight:600;text-decoration:none}
+.ds-detail-header__back a:hover,.ds-detail-header__back a:focus-visible{text-decoration:underline;text-underline-offset:4px}
+.ds-detail-header__back a:focus-visible{outline:2px solid var(--focus);outline-offset:4px;border-radius:4px}
+.ds-detail-header__body{display:flex;align-items:center;gap:22px;min-width:0}
+.ds-detail-header__avatar.ds-avatar{width:88px;height:88px;font-size:28px;box-shadow:0 0 0 3px var(--hero-line)}
+.ds-detail-header__identity{display:grid;gap:6px;min-width:0;flex:1}
+.ds-detail-header__title{margin:0 0 4px;color:var(--hero-ink);font-size:28px;line-height:1.2;letter-spacing:-.5px;font-weight:700;overflow-wrap:anywhere}
+.ds-detail-header__meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 0;margin:0;color:var(--hero-muted);font-size:14px;font-weight:500}
+.ds-detail-header__part{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.ds-detail-header__part+.ds-detail-header__part::before{content:"";display:inline-block;width:1px;height:14px;margin:0 4px 0 12px;background:var(--hero-line)}
+.ds-detail-header__badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.ds-detail-header__actions{display:flex;flex:none;align-items:center;gap:10px;margin-left:auto;align-self:flex-start}
+.ds-detail-header__actions .btn-outline{border-color:var(--hero-line);background:transparent;color:var(--hero-ink)}
+.ds-detail-header__actions .btn-outline:hover:not(:disabled){background:var(--hero-hover)}
+.ds-detail-header__actions .btn:disabled{opacity:.6}
+@media(max-width:640px){
+ .ds-detail-header__body{flex-direction:column;align-items:flex-start;gap:16px}
+ .ds-detail-header__avatar.ds-avatar{width:72px;height:72px;font-size:24px}
+ .ds-detail-header__title{font-size:24px}
+ .ds-detail-header__actions{width:100%;margin-left:0}
+ .ds-detail-header__actions>*{flex:1 1 0}
+ .ds-detail-header__actions .ds-tooltip-wrap>.btn{width:100%}
+}
+
+/* Tabs, underline variant: a flat strip under a header; it scrolls sideways when the tabs do not fit (390px). */
+.tabs.tabs--underline{display:flex;flex-wrap:nowrap;gap:4px;padding:0;overflow-x:auto;border:0;border-radius:0;background:transparent;box-shadow:inset 0 -1px 0 var(--line);scrollbar-width:none}
+.tabs.tabs--underline::-webkit-scrollbar{display:none}
+.tabs.tabs--underline .tab{flex:none;padding:12px 14px 11px;border-bottom:2px solid transparent;border-radius:0;background:transparent;box-shadow:none;font-size:14px;font-weight:500;white-space:nowrap}
+.tabs.tabs--underline .tab[aria-selected=true]{background:transparent;color:var(--ink);font-weight:600;border-bottom-color:var(--soft);box-shadow:none}
+.tabs.tabs--underline .tab:hover:not([aria-selected=true]):not(:disabled){color:var(--ink)}
+.tabs.tabs--underline .tab:focus-visible{outline:2px solid var(--focus);outline-offset:-4px;border-radius:6px}
+[data-theme=dark] .tabs.tabs--underline{background:transparent;box-shadow:inset 0 -1px 0 var(--line)}
+[data-theme=dark] .tabs.tabs--underline .tab[aria-selected=true]{background:transparent;color:var(--ink);border-bottom-color:var(--accent)}
+
+/* Timeline: a dot per event on a vertical line, then the date, the description and the relative time. */
+.ds-timeline{display:grid;margin:0;padding:0;list-style:none}
+.ds-timeline__item{--dot:var(--muted);position:relative;display:grid;grid-template-columns:16px minmax(96px,128px) minmax(0,1fr) auto;align-items:center;gap:0 16px;min-height:52px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.ds-timeline__item:last-child{border-bottom:0}
+.ds-timeline__item::before{content:"";position:absolute;top:0;bottom:0;left:7.5px;width:1px;background:var(--line)}
+.ds-timeline__item:first-child::before{top:50%}
+.ds-timeline__item:last-child::before{bottom:50%}
+.ds-timeline__item:only-child::before{display:none}
+.ds-timeline__item--success{--dot:var(--success)}
+.ds-timeline__item--warning{--dot:var(--soft)}
+.ds-timeline__item--danger{--dot:var(--error)}
+.ds-timeline__item--info{--dot:#2e6fd6}
+[data-theme=dark] .ds-timeline__item--info{--dot:#6f9fe6}
+.ds-timeline__dot{position:relative;z-index:1;justify-self:center;width:12px;height:12px;border-radius:50%;background:var(--dot);box-shadow:0 0 0 3px var(--surface),0 0 0 5px color-mix(in srgb,var(--dot) 25%,transparent)}
+.ds-timeline__date{color:var(--muted);white-space:nowrap}
+.ds-timeline__title{min-width:0;color:var(--ink);font-weight:500;overflow-wrap:anywhere}
+.ds-timeline__time{color:var(--muted);font-size:13px;white-space:nowrap}
+.ds-timeline-empty{margin:0;color:var(--muted);font-size:14px}
+@media(max-width:560px){
+ .ds-timeline__item{grid-template-columns:16px minmax(0,1fr) auto;grid-template-rows:auto auto;gap:2px 12px}
+ .ds-timeline__dot{grid-row:1 / span 2}
+ .ds-timeline__date{grid-column:2;grid-row:1;font-size:13px}
+ .ds-timeline__time{grid-column:3;grid-row:1}
+ .ds-timeline__title{grid-column:2 / span 2;grid-row:2}
+}

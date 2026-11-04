@@ -3,7 +3,7 @@ import test from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ActionMenuEntry, ActionMenuItem } from "@fxp/design-system";
-import { playerColumns, playerMenuItems } from "../src/components/players-page";
+import { playerColumns, playerHref, playerMenuItems } from "../src/components/players-page";
 import type { PlayerMenuHandlers } from "../src/components/players-page";
 import { profileText } from "../src/lib/players";
 import type { Player, PlayerTab, WorkflowAction } from "../src/lib/players";
@@ -32,6 +32,7 @@ const item = (entries: ActionMenuEntry[], label: string) => {
 function recorder() {
   const calls: string[] = [];
   const handlers: PlayerMenuHandlers = {
+    view: (target: Player) => calls.push(`view ${target.id}`),
     open: url => calls.push(`open ${url}`),
     copy: (text, message) => calls.push(`copy ${JSON.stringify(text)} -> ${message}`),
     workflow: (target: Player, action: WorkflowAction) => calls.push(`${action} ${target.id}`),
@@ -40,7 +41,7 @@ function recorder() {
 }
 const menu = (tab: PlayerTab, target: Player = player) => playerMenuItems(target, tab, recorder().handlers);
 
-const LINKS = ["Open CV", "Copy CV link", "Open video", "Copy video link", "Open TM", "Copy TM link", "Copy profile"];
+const LINKS = ["View details", "Open CV", "Copy CV link", "Open video", "Copy video link", "Open TM", "Copy TM link", "Copy profile"];
 
 test("Active: the links, a divider, then Mark complete and Pause", () => {
   assert.deepEqual(labels(menu("active")), [...LINKS, "---", "Mark complete", "Pause"]);
@@ -68,7 +69,7 @@ test("the divider appears exactly when both groups exist, and never first or las
 test("a missing link disables its Open and Copy items only; Copy profile and the workflow stay enabled", () => {
   const entries = menu("active", noLinks);
   for (const label of ["Open CV", "Copy CV link", "Open video", "Copy video link", "Open TM", "Copy TM link"]) assert.equal(item(entries, label).disabled, true, label);
-  for (const label of ["Copy profile", "Mark complete", "Pause"]) assert.ok(!item(entries, label).disabled, label);
+  for (const label of ["View details", "Copy profile", "Mark complete", "Pause"]) assert.ok(!item(entries, label).disabled, label);
   const partial = menu("active", { ...player, videoUrl: "" });
   assert.deepEqual(partial.filter(entry => isItem(entry) && entry.disabled).map(entry => (entry as ActionMenuItem).label), ["Open video", "Copy video link"]);
 });
@@ -117,4 +118,26 @@ test("the Window cell is plain text, not a dropdown, and a dash when empty (plan
   assert.equal(markup, "Single");
   assert.doesNotMatch(markup, /combobox|<button|<select|aria-haspopup/);
   assert.match(renderToStaticMarkup(window.render({ ...player, window: "" }) as never), /—/);
+});
+
+test("View details comes first, is always enabled and opens this player's page (plan 0068)", () => {
+  for (const tab of ["active", "paused", "completed", "onboarding"] as const) {
+    const entries = menu(tab, noLinks);
+    assert.equal(labels(entries)[0], "View details", tab);
+    assert.ok(!item(entries, "View details").disabled, tab);
+  }
+  const { calls, handlers } = recorder();
+  item(playerMenuItems(player, "active", handlers), "View details").onSelect();
+  assert.deepEqual(calls, ["view c1"]);
+  assert.equal(playerHref({ id: "a b/c" }), "/players/a%20b%2Fc", "the contact ID is encoded");
+});
+
+test("the player name links to the detail page in the same tab; on the Paused tab it keeps the pause-reason tooltip (plan 0068)", () => {
+  const name = (tab: PlayerTab, target: Player) => renderToStaticMarkup(playerColumns(tab, recorder().handlers)[0].render(target) as never);
+  const active = name("active", player);
+  assert.match(active, /^<a class="player-name-link" href="\/players\/c1">Ada Lovelace<\/a>$/);
+  assert.doesNotMatch(active, /target=/, "same tab");
+  const paused = name("paused", { ...player, pauseReason: "Injured" });
+  assert.match(paused, /^<span class="ds-tooltip-wrap">/, "the tooltip wraps the link");
+  assert.match(paused, /<a class="player-name-link" href="\/players\/c1">Ada Lovelace<\/a>/);
 });

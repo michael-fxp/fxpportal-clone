@@ -5,12 +5,13 @@ import { needs, rowMenuTrigger } from "./support/page";
 
 /**
  * The Actions menu of Players (plan 0044, renamed in plan 0064). Read only: it opens the menu of the first Active row, looks at the items, copies the profile and closes the menu.
+ * Plan 0068: the name and View details open the Player Detail page; the tabs switch with ?tab= and Back to Players returns. Only reads.
  * It never clicks a workflow item (Mark complete, Pause), because that writes to GHL, and never clicks an Open item, which would leave the page.
  */
 test.use({ storageState: statePath("admin"), permissions: ["clipboard-read", "clipboard-write"] });
 test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
 
-const LINKS = ["Open CV", "Copy CV link", "Open video", "Copy video link", "Open TM", "Copy TM link", "Copy profile"];
+const LINKS = ["View details", "Open CV", "Copy CV link", "Open video", "Copy video link", "Open TM", "Copy TM link", "Copy profile"];
 const WORKFLOW = ["Mark complete", "Pause"];
 
 /** The table rows that hold an Actions menu (the header row does not). */
@@ -77,4 +78,33 @@ test("the Onboarding tab's menu has the links only, with no separator", async ({
   await expect(menu.getByRole("menuitem")).toHaveText(LINKS);
   await expect(menu.getByRole("separator")).toHaveCount(0);
   await page.keyboard.press("Escape");
+});
+
+test("the player name opens the detail page: header, seven tabs that change ?tab=, a reload keeps the tab, Back to Players returns (plan 0068)", async ({ page }) => {
+  const row = await firstActiveRow(page);
+  const link = row.getByRole("cell").first().getByRole("link");
+  const name = (await link.innerText()).trim();
+  await link.click();
+  await expect(page).toHaveURL(/\/players\/[^/?]+$/);
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("navigation", { name: /breadcrumb/i }).getByText(name)).toBeVisible();
+  for (const button of [/^Send Message$/, /^Edit/]) await expect(page.getByRole("button", { name: button })).toBeDisabled();
+  const tabs = page.getByRole("tablist", { name: "Player sections" }).getByRole("tab");
+  await expect(tabs).toHaveText(["Overview", "Assets", "Opportunities", "Activity", "Documents", "Social Media", "Payments"]);
+  await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  for (const heading of ["Player Information", "Next Action", "Recent Activity"]) await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+  await page.getByRole("tab", { name: "Assets" }).click();
+  await expect(page).toHaveURL(/\?tab=assets$/);
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Assets" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("link", { name: "Back to Players" }).click();
+  await expect(page).toHaveURL(/\/players$/);
+});
+
+test("View details in the row menu opens the same page (plan 0068)", async ({ page }) => {
+  const row = await firstActiveRow(page);
+  const href = await row.getByRole("cell").first().getByRole("link").getAttribute("href");
+  await rowMenuTrigger(row).click();
+  await page.getByRole("menuitem", { name: "View details" }).click();
+  await expect(page).toHaveURL(new RegExp(`${href}$`));
 });

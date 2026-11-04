@@ -62,8 +62,8 @@ export function buildNav(user: { role: string; hubs: readonly string[] }, counts
     .filter(group => group.items.length);
 }
 
-/** Breadcrumb trail for a path. The last crumb is the current page. */
-export function breadcrumbsFor(pathname: string, role?: string): Crumb[] {
+/** Breadcrumb trail for a path. The last crumb is the current page. `title` names a detail page once it is known (the player's name on /players/<id>, plan 0068). */
+export function breadcrumbsFor(pathname: string, role?: string, title?: string): Crumb[] {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const home: Crumb = { label: "Dashboard", href: "/" };
   if (path === "/") return [{ label: "Dashboard" }];
@@ -72,6 +72,7 @@ export function breadcrumbsFor(pathname: string, role?: string): Crumb[] {
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/player") return [{ label: "Player Portal" }];
   if (path === "/players") return [home, { label: "Players" }];
+  if (path.startsWith("/players/")) return [home, { label: "Players", href: "/players" }, { label: title?.trim() || "Player" }];
   if (path === "/closers") return [home, { label: "Closers" }];
   if (path === "/closers/players") return [home, { label: "Closers", href: "/closers" }, { label: "My Players" }];
   if (path === "/onboarding") return role === "admin" ? [home, { label: "Players", href: "/players" }, { label: "Onboard Player" }] : [home, { label: "Closers", href: "/closers" }, { label: "Onboarding" }];
