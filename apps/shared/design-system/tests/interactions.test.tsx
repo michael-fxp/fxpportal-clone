@@ -266,7 +266,7 @@ test("phone validation is shared with the server entry and checks the national n
 test("public layout: brand, main landmark, the theme switch at the top right, no forced light theme and the secure-connection note", async () => {
   const { PublicLayout } = await import("../src/components/public-layout");
   const { ThemeProvider } = await import("../src/components/theme");
-  const html = renderToStaticMarkup(createElement(ThemeProvider, null, createElement(PublicLayout, null, createElement("p", null, "Content"))));
+  const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "light" }, createElement(PublicLayout, null, createElement("p", null, "Content"))));
   // The name comes from the visible text (no aria-label), so it matches what sighted users read.
   assert.match(html, /<span>FutXPerform <small>Player Onboarding<\/small><\/span>/, "brand in Title Case, small line in Capital Case, with a space so the name reads as two words");
   assert.doesNotMatch(html, /FUTXPERFORM|Player onboarding/);

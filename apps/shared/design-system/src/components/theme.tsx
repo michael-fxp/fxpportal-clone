@@ -7,7 +7,7 @@ import { resolveTheme, THEME_COOKIE } from "./theme-preference";
 import type { ThemePreference } from "./theme-preference";
 
 const ThemeContext = createContext<{ preference: ThemePreference; /** The theme on screen right now (a System preference resolved). */ resolved: "light" | "dark"; setPreference: (value: ThemePreference) => void; setLock: (value: "light" | "dark" | null) => void } | null>(null);
-export function ThemeProvider({ initialPreference = "system", children }: { initialPreference?: ThemePreference; children: ReactNode }) {
+export function ThemeProvider({ initialPreference = "dark", children }: { initialPreference?: ThemePreference; children: ReactNode }) {
   const [preference, setPreference] = useState(initialPreference);
   const [lock, setLock] = useState<"light" | "dark" | null>(null);
   // Matches the server markup (System renders light until the browser's setting is known).
