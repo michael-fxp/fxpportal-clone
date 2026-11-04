@@ -5,7 +5,7 @@ import { failureMessage } from "@/lib/http";
 import { validatePaymentUrl } from "@/lib/payment-link";
 
 /**
- * "Send payment link" / "Resend payment link" (plan 0067): the button, its dialog (the optional provider payment URL) and what happened. Shown only to an admin (Approvals and the player page) or the closer who submitted
+ * "Send payment link" / "Resend payment link" (plan 0067): the button, its dialog (the optional provider payment URL) and what happened. The notice (and any error) sits below the button. Shown only to an admin (Approvals and the player page) or the closer who submitted
  * the player (the player page); the API checks that again. A resend revokes the link sent before. In a local run nothing is emailed and the response carries the link, which is shown here so the flow can be tried.
  */
 export function PaymentLinkButton({ id, playerName, endpoint = "/api/closers/players", resend = false, initialUrl = "", variant = "primary", onSent }: {
@@ -29,11 +29,11 @@ export function PaymentLinkButton({ id, playerName, endpoint = "/api/closers/pla
   }
 
   return (
-    <>
+    <div className="payment-link-action">
       <Button type="button" variant={variant} onClick={() => { setNotice(null); setError(""); setOpen(true); }}><Icon name={resend ? "renew" : "paper-plane"} size={16} /> {resend ? "Resend payment link" : "Send payment link"}</Button>
       {notice && <Alert tone="success">{notice.text}{notice.link && <> Local link: <a className="link" href={notice.link}>{notice.link}</a></>}</Alert>}
       {open && <PaymentLinkDialog open resend={resend} playerName={playerName || "The player"} initialUrl={initialUrl} busy={busy} error={error}
         validate={value => { const checked = validatePaymentUrl(value); return checked.ok ? "" : checked.message; }} onSend={value => void send(value)} onClose={() => setOpen(false)} />}
-    </>
+    </div>
   );
 }
