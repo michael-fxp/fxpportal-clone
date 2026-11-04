@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ActionMenu, Card, ConfirmModal, ReasonModal, RecordDataTable, Tabs, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
@@ -30,6 +32,8 @@ const LINKS = [
 ] as const;
 
 export type PlayerMenuHandlers = {
+  /** Opens the player's detail page (plan 0068). */
+  view: (player: Player) => void;
   /** Opens a link in a new tab. */
   open: (url: string) => void;
   /** Puts text on the clipboard, then shows the message as a toast (or "Could not copy"). */
@@ -38,8 +42,11 @@ export type PlayerMenuHandlers = {
   workflow: (player: Player, action: WorkflowAction) => void;
 };
 
+/** The player's detail page (plan 0068), keyed by GHL contact ID. */
+export const playerHref = (player: Pick<Player, "id">) => `/players/${encodeURIComponent(player.id)}`;
+
 /**
- * The items of a row's Actions menu (plan 0044): Open and Copy for the CV, video and TM links (disabled without that link),
+ * The items of a row's Actions menu (plan 0044): View details (plan 0068), then Open and Copy for the CV, video and TM links (disabled without that link),
  * Copy profile (always), then a divider and the workflow actions of the tab. Onboarding has no workflow, so no divider either.
  */
 export function playerMenuItems(player: Player, tab: PlayerTab, handlers: PlayerMenuHandlers): ActionMenuEntry[] {
@@ -48,13 +55,15 @@ export function playerMenuItems(player: Player, tab: PlayerTab, handlers: Player
     { label: `Copy ${kind} link`, onSelect: () => handlers.copy(player[url], copied), disabled: !player[url] },
   ]);
   links.push({ label: "Copy profile", onSelect: () => handlers.copy(profileText(player), "Profile copied") });
+  links.unshift({ label: "View details", onSelect: () => handlers.view(player) });
   const workflow = (WORKFLOW_ITEMS[tab] ?? []).map(({ action, label }): ActionMenuItem => ({ label, onSelect: () => handlers.workflow(player, action) }));
   return workflow.length ? [...links, { divider: true }, ...workflow] : links;
 }
 
 /** The table's columns: six read-only fields, then one Actions menu per row. */
 export const playerColumns = (tab: PlayerTab, handlers: PlayerMenuHandlers): DataTableColumn<Player>[] => [
-  { key: "name", header: "Player name", render: row => tab === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}><strong>{row.name}</strong></Tooltip> : <strong>{row.name}</strong> },
+  // The name opens the detail page in the same tab (plan 0068); on the Paused tab it still shows the pause reason on hover.
+  { key: "name", header: "Player name", render: row => tab === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}><Link className="player-name-link" href={playerHref(row)}>{row.name}</Link></Tooltip> : <Link className="player-name-link" href={playerHref(row)}>{row.name}</Link> },
   // Window and partner edits arrive in a later phase; until then they are shown read-only.
   { key: "window", header: "Window", render: row => row.window || dash },
   { key: "region", header: "Passport region", render: row => row.passportRegion || dash },
@@ -69,7 +78,7 @@ export function PlayersPage() {
   const [search, setSearch] = useState(""), [q, setQ] = useState(""), [advanced, setAdvanced] = useState<AdvancedFilters>({}), [filtersOpen, setFiltersOpen] = useState(false);
   const [data, setData] = useState<{ rows: Player[]; total: number }>({ rows: [], total: 0 });
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
-  const { toast } = useToast();
+  const { toast } = useToast(), router = useRouter();
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
 
   // Typing waits briefly so each keystroke is not a GHL request.
@@ -96,6 +105,7 @@ export function PlayersPage() {
   }, [tab, page, pageSize, q, advanced, retry]);
 
   const handlers: PlayerMenuHandlers = {
+    view: player => router.push(playerHref(player)),
     open: url => { window.open(url, "_blank", "noopener,noreferrer"); },
     copy: async (text, message) => {
       try { await navigator.clipboard.writeText(text); toast(message); } catch { toast("Could not copy", { tone: "error" }); }

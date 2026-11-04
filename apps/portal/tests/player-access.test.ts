@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import test from "node:test";
 import { buildNav } from "../src/lib/nav";
@@ -78,7 +78,7 @@ test("a player gets 403 from every API route that is not public, whatever the me
       const player = await signedIn(database, "player-a", "player");
       const routes = (await apiRoutes()).filter(route => ![...PUBLIC, ...OWN_ACCOUNT].some(pattern => pattern.test(route.key)));
       const keys = routes.map(route => route.key);
-      for (const added of ["approvals/[id]/payment-link/", "closers/players/[id]/payment-link/", "onboarding/", "approvals/", "users/[id]/invitation/", "players/"]) assert.ok(keys.includes(added), `${added} is scanned`);
+      for (const added of ["approvals/[id]/payment-link/", "closers/players/[id]/payment-link/", "onboarding/", "approvals/", "users/[id]/invitation/", "players/", "players/[id]/"]) assert.ok(keys.includes(added), `${added} is scanned`);
       assert.ok(routes.length >= 25, `all the routes are scanned (${routes.length})`);
       for (const route of routes) {
         assert.ok(route.methods.length > 0, `${route.key} exports a method`);
@@ -140,4 +140,13 @@ test("the Welcome PDF route is public like /pay and /accept-invite: a signed-in 
       for (const cookie of [player, admin, ""]) { assert.equal((await ask(`${id}.pdf`, cookie)).status, 200); assert.equal((await ask("abc.png", cookie)).status, 404); }
     });
   } finally { await proxy.dispose(); }
+});
+
+test("Player Detail (plan 0068) has the Players page's own access rule: anyone but an admin is redirected to /forbidden before anything is loaded", () => {
+  const rule = 'if (current?.user.role !== "admin") redirect("/forbidden");';
+  const list = readFileSync(resolve("src/app/(app)/players/page.tsx"), "utf8"), detail = readFileSync(resolve("src/app/(app)/players/[id]/page.tsx"), "utf8");
+  assert.ok(list.includes(rule), "the list page still uses the rule");
+  assert.ok(detail.includes(rule), "the detail page uses the same rule");
+  assert.ok(detail.indexOf(rule) < detail.indexOf("getPlayerDetail("), "the check runs before GHL or D1 is read");
+  assert.match(detail, /if \(!detail\) notFound\(\);/, "an unknown ID is the not-found page");
 });

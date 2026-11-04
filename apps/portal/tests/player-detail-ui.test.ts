@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PlayerDetailView, RECENT_ACTIVITY } from "../src/components/player-detail";
+import type { DetailTab, PlayerDetail } from "../src/lib/player-detail";
+
+/*
+ * Plan 0068: the Player Detail page as markup (no browser here): header, tabs, the Overview sections, the other tabs, and the "Not recorded" rule.
+ * Tab switching in the URL, the tooltip and the layouts at 1440px and 390px are checked in the browser (e2e 80-players and the verify report).
+ */
+// The design-system sources compiled by tsx use the classic JSX runtime and look up a global React.
+Object.assign(globalThis, { React });
+
+const NOW = Date.parse("2026-09-14T12:00:00.000Z");
+const full: PlayerDetail = {
+  player: {
+    id: "c1", name: "James T.", window: "Single", passportRegion: "Non-EU", passportCountry: ["United States"], positions: ["ST"], partners: ["Club A", "Club B"],
+    cvUrl: "https://example.test/cv", videoUrl: "", tmUrl: "", age: 24, preferredCountries: ["Australia", "Thailand", "Poland"], club: "",
+    dateOfBirth: "2002-02-14", email: "james@example.test", phone: "", programStatus: "", list: "active",
+  },
+  submission: { id: "s1", status: "approved", submittedAt: "2026-09-05T10:00:00.000Z" },
+  closer: { name: "Jaden L." },
+  payment: { label: "Deposit paid", priceMinor: 120000, verifiedMinor: 40000, remainingMinor: 80000, currency: "USD" },
+  pause: null,
+  activity: Array.from({ length: 7 }, (_, index) => ({ id: `e${index}`, at: new Date(NOW - (index + 1) * 2 * 3_600_000 * 24).toISOString(), title: `Event ${index + 1}`, tone: "success" as const })),
+  nextAction: { kind: "payment", title: "Balance outstanding", description: "Verified payments do not cover the program price yet.", action: { label: "View payments", tab: "payments" } },
+};
+const prePortal: PlayerDetail = {
+  ...full,
+  player: { ...full.player, dateOfBirth: null, age: null, positions: [], passportRegion: "", passportCountry: [], preferredCountries: [], partners: [], cvUrl: "", list: null },
+  submission: null, closer: null, payment: null, activity: [],
+  nextAction: { kind: "none", title: "No pending action", description: "Nothing needs your attention for this player." },
+};
+const html = (detail: PlayerDetail, tab: DetailTab = "overview") => renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: NOW, tab, onTabChange: () => undefined }));
+const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`))?.[1] ?? "";
+
+test("header: back link to /players, initials, name, position and age, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
+  const markup = html(full);
+  // Gate 3: the back link is outside the header card, above it, with Onboarding's page-title and back-link classes.
+  assert.match(markup, /^<div class="player-detail"><div class="page-title"><a class="back-link" href="\/players">.*?Back to Players<\/a><\/div><header class="ds-detail-header"/);
+  assert.doesNotMatch(markup, /ds-detail-header__back/);
+  assert.match(markup, /aria-label="James T\.">JT<\/span>/);
+  assert.match(markup, /<h1 [^>]*class="ds-detail-header__title">James T\.<\/h1>/);
+  assert.match(markup, /<span class="ds-detail-header__part">ST<\/span><span class="ds-detail-header__part">Age 24<\/span>/);
+  assert.match(markup, /role="img" aria-label="United States">🇺🇸<\/span>Non-EU/);
+  assert.match(markup, />1-Window Pathway</);
+  assert.match(markup, /fxp-status--success">Active</);
+  assert.match(markup, /<span class="ds-tooltip-wrap"><button class="btn btn-outline" disabled="" type="button"><svg[^>]*>.*?<\/svg>Send Message<\/button><\/span>/);
+  assert.match(markup, /<span class="ds-tooltip-wrap"><button class="btn btn-outline" disabled="" type="button" aria-label="Edit \(coming soon\)">/);
+});
+
+test("seven tabs in order, underline style, Overview selected and the panel labelled by it", () => {
+  const markup = html(full);
+  const tabs = [...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]);
+  assert.deepEqual(tabs, ["Overview", "Assets", "Opportunities", "Activity", "Documents", "Social Media", "Payments"]);
+  assert.match(markup, /class="tabs tabs--underline" role="tablist" aria-label="Player sections"/);
+  assert.match(markup, /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/);
+  assert.match(markup, /id="player-panel" role="tabpanel" aria-labelledby="player-tabs-tab-overview"/);
+});
+
+test("Overview > Player Information: the eight rows with real values; Current Location is always Not recorded", () => {
+  const markup = html(full);
+  const labels = [...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);
+  assert.deepEqual(labels, ["Date of Birth", "Position", "Passport", "Current Location", "Pathway", "Payment Status", "Assigned Staff", "Target Markets"]);
+  assert.equal(row(markup, "Date of Birth"), "Feb 14, 2002 (24)");
+  assert.equal(row(markup, "Position"), "Striker (ST)");
+  assert.equal(row(markup, "Passport"), "Non-EU");
+  assert.match(row(markup, "Current Location"), /Not recorded/);
+  assert.equal(row(markup, "Pathway"), "1-Window");
+  assert.equal(row(markup, "Payment Status"), "Deposit paid");
+  assert.match(row(markup, "Assigned Staff"), /aria-label="Jaden L\.">JL<\/span>Jaden L\./);
+  assert.equal(row(markup, "Target Markets"), "Australia, Thailand, Poland");
+});
+
+test("Overview > Next Action has its title and a button; Recent Activity shows the latest few with dates and relative times", () => {
+  const markup = html(full);
+  assert.match(markup, /<h2 id="player-next-title" class="section-title">Next Action<\/h2><div class="player-next">.*Balance outstanding.*<button class="btn player-next__button" type="button">View payments/);
+  assert.equal(markup.split("ds-timeline__item ").length - 1, RECENT_ACTIVITY);
+  assert.match(markup, /<time class="ds-timeline__date" dateTime="2026-09-12T12:00:00.000Z">Sep 12, 2026<\/time><span class="ds-timeline__title">Event 1<\/span><span class="ds-timeline__time">2 days ago<\/span>/);
+  assert.match(markup, />View all<\/button>/, "more events than fit: a way to the Activity tab");
+  assert.equal(html(full, "activity").split("ds-timeline__item ").length - 1, 7, "the Activity tab shows all");
+});
+
+test("a pre-portal player: every missing value says Not recorded (never blank or undefined), no payment record, no activity, no pending action", () => {
+  const markup = html(prePortal);
+  for (const label of ["Date of Birth", "Position", "Passport", "Current Location", "Assigned Staff", "Target Markets"]) assert.match(row(markup, label), /class="player-info__empty">Not recorded</, label);
+  assert.match(row(markup, "Payment Status"), /No payment record/);
+  assert.match(markup, /No recent activity\./);
+  assert.match(markup, /No pending action/);
+  assert.match(markup, /Position and age not recorded/); assert.match(markup, /Passport not recorded/); assert.match(markup, />Not in a list</);
+  assert.doesNotMatch(markup, /undefined|null|NaN/);
+  assert.doesNotMatch(markup, /player-next__button/, "nothing to do, no button");
+});
+
+test("the other tabs: Assets links or Not recorded, Opportunities partners, Documents and Social Media coming soon, Payments read only or no record", () => {
+  const assets = html(full, "assets");
+  assert.match(row(assets, "CV"), /<a class="player-link" href="https:\/\/example\.test\/cv" target="_blank" rel="noopener noreferrer">Open CV/);
+  assert.match(row(assets, "Highlight video"), /Not recorded/); assert.match(row(assets, "Transfermarkt"), /Not recorded/);
+  assert.match(html(full, "opportunities"), /<li class="ds-hub-chip">Club A<\/li><li class="ds-hub-chip">Club B<\/li>/);
+  assert.match(html(prePortal, "opportunities"), /No partners recorded for this player\./);
+  assert.match(html(full, "documents"), /<strong>Documents<\/strong> is coming soon\./);
+  assert.match(html(full, "social"), /<strong>Social Media<\/strong> is coming soon\./);
+  assert.match(html(full, "payments"), /Loading payments…/, "the Payments card loads the submission's ledger");
+  assert.doesNotMatch(html(full, "payments"), /Add payment|Edit price|Propose schedule/);
+  assert.match(html(prePortal, "payments"), /No payment record in the portal\./);
+});

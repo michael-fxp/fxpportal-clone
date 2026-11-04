@@ -30,13 +30,13 @@ async function send(path: string, payload: unknown, fallback: string): Promise<s
  * The `review` variant is the Payments section of an Approvals review page (plan 0039): the same figures and the Verify action, but nothing that changes what the
  * closer reported (no Add payment, Reverse or schedule changes). `onLoaded` hands the page every freshly loaded detail, so the approve dialog shows the same figures.
  * A closer opening their own submission in Approvals (plan 0053) sees the figures and the history only: Verify and Edit price are admin-only in the API too. An admin also gets Edit price (both variants) while the application is pending or has changes requested (plan 0049). `initial` is a detail to show before the first
- * load finishes (the markup tests render with it; the page does not pass it).
+ * load finishes (the markup tests render with it; the page does not pass it). The `view` variant (Player Detail > Payments, plan 0068) is read only: the figures, the history and the schedule, no button at all.
  */
-export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: string; variant?: "full" | "review"; onLoaded?: (detail: PaymentsDetail) => void; initial?: PaymentsDetail }) {
+export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: string; variant?: "full" | "review" | "view"; onLoaded?: (detail: PaymentsDetail) => void; initial?: PaymentsDetail }) {
   const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<PaymentsDetail | null>(initial ?? null), [loading, setLoading] = useState(!initial), [error, setError] = useState(""), [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
-  const base = `/api/closers/players/${encodeURIComponent(id)}`, review = variant === "review";
+  const base = `/api/closers/players/${encodeURIComponent(id)}`, review = variant === "review", view = variant === "view";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,13 +74,13 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
   return (
     <Card>
       <CardHeader title="Payments">
-        {!review && can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"}><Icon name="plus" size={16} /> Add payment</Button>}
-        {!review && can.propose && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }}><Icon name="calendar" size={16} /> Propose schedule</Button>}
-        {can.editPrice && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "price" }); }}><Icon name="edit" size={16} /> Edit price</Button>}
+        {!review && !view && can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"}><Icon name="plus" size={16} /> Add payment</Button>}
+        {!review && !view && can.propose && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }}><Icon name="calendar" size={16} /> Propose schedule</Button>}
+        {!view && can.editPrice && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "price" }); }}><Icon name="edit" size={16} /> Edit price</Button>}
       </CardHeader>
-      {(review || can.add === "covered" || notice || error || summary.priceMinor === 0) && <CardNotices>
+      {(review || (!view && can.add === "covered") || notice || error || summary.priceMinor === 0) && <CardNotices>
         {review && <p className="muted">{can.admin ? "Reported payments are the closer's report. Verify each one against the actual payment, not only the receipt." : "Reported payments stay provisional until an admin verifies them against the actual payment."}</p>}
-        {!review && can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
+        {!review && !view && can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert tone="error">{error}</Alert>}
         {summary.priceMinor === 0 && <Alert tone="info">This registration has no price or currency, so no payments can be recorded.</Alert>}
@@ -95,9 +95,9 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
       ] }]} />
       <h3>Payment history</h3>
       <DataTable>
-        <thead><tr>{HEADERS.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+        <thead><tr>{(view ? HEADERS.slice(0, -1) : HEADERS).map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
         <tbody>
-          {detail.entries.length === 0 && <tr><td colSpan={HEADERS.length} className="muted">No payments recorded yet.</td></tr>}
+          {detail.entries.length === 0 && <tr><td colSpan={HEADERS.length - (view ? 1 : 0)} className="muted">No payments recorded yet.</td></tr>}
           {detail.entries.map(row => (
             <tr key={row.entryId}>
               <td>{row.paidOn ? day(row.paidOn) : <span className="muted">{day(row.createdAt)}</span>}</td>
@@ -106,16 +106,16 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
               <td>{row.note || dash}</td>
               <td>{row.kind === "price_change" ? dash : <StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge>}</td>
               <td>{row.enteredBy}</td>
-              <td><span className="actions">
+              {!view && <td><span className="actions">
                 {row.canVerify && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "verify", row }); }}><Icon name="check-circle" size={16} /> Verify</Button>}
                 {!review && row.canReverse && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "reverse", row }); }}><Icon name={detail.can.admin ? "renew" : "x-circle"} size={16} /> {reverseLabel}</Button>}
-              </span></td>
+              </span></td>}
             </tr>
           ))}
         </tbody>
         <tfoot>
           {([["Reported", summary.reportedMinor], ["Verified", summary.verifiedMinor], ["Remaining", summary.remainingMinor]] as const).map(([label, minor]) => (
-            <tr key={label}><th scope="row" colSpan={2}>{label}</th><td colSpan={HEADERS.length - 2}><strong>{money(minor)}</strong></td></tr>
+            <tr key={label}><th scope="row" colSpan={2}>{label}</th><td colSpan={HEADERS.length - 2 - (view ? 1 : 0)}><strong>{money(minor)}</strong></td></tr>
           ))}
         </tfoot>
       </DataTable>
@@ -131,7 +131,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         </DataTable>}
         {detail.schedule.pending && <>
           <Item variant="outline" tone="info" icon="info" title="Proposed schedule awaiting approval" description="It changes nothing until an admin approves it."
-            actions={!review && can.approve ? <Button size="small" onClick={() => { setNotice(""); setDialog({ type: "approve" }); }}>Approve schedule</Button> : undefined} />
+            actions={!review && !view && can.approve ? <Button size="small" onClick={() => { setNotice(""); setDialog({ type: "approve" }); }}>Approve schedule</Button> : undefined} />
           <DataTable>
             <thead><tr>{["Due date", "Amount", "Status"].map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
             <tbody>{detail.schedule.pending.installments.map(item => <tr key={item.seq}><td>{day(item.dueDate)}</td><td>{money(item.amountMinor)}</td><td><StatusBadge tone="info">Awaiting approval</StatusBadge></td></tr>)}</tbody>
