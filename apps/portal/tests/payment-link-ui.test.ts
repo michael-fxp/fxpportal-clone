@@ -80,5 +80,24 @@ test("the email names the player by first name only, neutralizes markup and line
   assert.ok(!mail.html.includes("<b>") && !/Ana\nBcc/.test(mail.text));
   assert.ok(mail.text.includes("https://p.example/pay/abc") && mail.html.includes('href="https://p.example/pay/abc"'));
   assert.match(mail.text, /24 hours/); assert.match(mail.text, /We never ask for passwords/);
-  assert.doesNotMatch(mail.text, /password:/i);
+  assert.doesNotMatch(mail.text + mail.html, /password\s*:|your password is|temporary/i);
+  assert.doesNotMatch(mail.text + mail.html, /program|price|amount|USD|EUR/i, "no amount or program in the player's email");
+  assert.ok(!("attachments" in mail));
+});
+
+test("the payment link email: the agreed wording in the text part, the same sentences on the themed layout, the gold button to the link", () => {
+  const link = "https://p.example/pay/abc";
+  const mail = paymentLinkMail({ to: "a@example.test", firstName: "Ana", link });
+  assert.equal(mail.subject, "Fut x Perform: upload your payment receipt", "subject unchanged");
+  assert.equal(mail.text, [
+    "Hi Ana,",
+    "Your secure Fut x Perform page is ready. Check your details, pay and upload your payment receipt there.",
+    `Upload receipt: ${link}`,
+    "The link expires in 24 hours and stops working once your receipt is uploaded. If it has expired, ask the Fut x Perform team for a new one.",
+    "We never ask for passwords or card details by email. If you did not expect this message, you can ignore it.",
+  ].join("\n\n"));
+  for (const sentence of mail.text.split("\n\n").filter(line => !line.includes(link))) assert.ok(mail.html.includes(sentence), sentence);
+  assert.match(mail.html, /<a href="https:\/\/p\.example\/pay\/abc"[^>]*>Upload receipt<\/a>/);
+  assert.ok(mail.html.includes('content="light"') && mail.html.includes("https://p.example/email/futxperform-logo.png"));
+  assert.doesNotMatch(mail.html, /<script|<b>|<img(?![^>]*futxperform-logo\.png)/);
 });
