@@ -12,7 +12,7 @@ import { HUB_KEYS } from "../src/lib/hubs";
 test("account migration and opaque-session/invitation/reset lifecycle", async () => {
   const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: resolve("wrangler.jsonc"), persist: false });
   const database = proxy.env.DB;
-  const emails: { text: string }[] = [];
+  const emails: { to: string; subject: string; html: string; text: string }[] = [];
   try {
     for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql", "0005_sign_in_sessions.sql", "0010_player_approver.sql"]) {
       const sql = await readFile(resolve("migrations", filename), "utf8");
@@ -76,7 +76,15 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal((await post("sign-out", {}, freshCookie)).status, 200);
     assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: freshCookie }) }), null);
     assert.equal((await post("request-password-reset", { email: "admin@example.test", redirectTo: "http://evil.test" })).status, 200);
-    const link = new URL(emails.at(-1)!.text.replace("Open ", ""));
+    const linkOf = (text: string) => new URL(text.match(/http:\/\/localhost:3000\/\S+/)![0]);
+    const resetMail = emails.at(-1)!;
+    assert.equal(resetMail.subject, "Reset your FUTXPERFORM password");
+    assert.ok(resetMail.html.includes("<!doctype html>") && resetMail.text.includes("expires in 1 hour") && resetMail.html.includes("expires in 1 hour"));
+    assert.doesNotMatch(resetMail.text + resetMail.html, /password\s*:|your password is|temporary/i, "no password in the email");
+    const resetLifetime = await database.prepare("SELECT expires_at - created_at seconds FROM auth_tokens WHERE kind='reset' AND account_id='admin'").first<{ seconds: number }>();
+    assert.equal(resetLifetime?.seconds, 3600, "the reset link lasts 1 hour");
+    const link = linkOf(resetMail.text);
+    assert.ok(resetMail.html.includes(`href="${link.href}"`), "the button opens the same link");
     assert.equal(link.origin, "http://localhost:3000");
     const token = link.searchParams.get("token")!;
     const reset = { token, newPassword: "new-password-12345" };
@@ -87,7 +95,13 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     await database.prepare("INSERT INTO account(id,name,email,role,status) VALUES ('invite','Staff','staff@example.test','staff','invited')").run();
     await database.prepare("INSERT INTO invitations(id,user_id,expires_at) VALUES ('invite-token','invite',datetime('now','+7 days'))").run();
     await auth.api.requestPasswordReset({ body: { email: "staff@example.test" } });
-    const inviteToken = new URL(emails.at(-1)!.text.replace("Open ", "")).searchParams.get("token")!;
+    const inviteMail = emails.at(-1)!;
+    assert.equal(inviteMail.subject, "Activate your FUTXPERFORM account");
+    assert.ok(inviteMail.html.includes("<!doctype html>") && inviteMail.text.includes("expires in 7 days") && inviteMail.html.includes("expires in 7 days"));
+    assert.doesNotMatch(inviteMail.text + inviteMail.html, /password\s*:|your password is|temporary/i, "no password in the email");
+    const inviteToken = linkOf(inviteMail.text).searchParams.get("token")!;
+    const inviteLifetime = await database.prepare("SELECT expires_at - created_at seconds FROM auth_tokens WHERE kind='invite' AND account_id='invite'").first<{ seconds: number }>();
+    assert.equal(inviteLifetime?.seconds, 7 * 86400, "the invite link lasts 7 days");
     await database.prepare("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP WHERE user_id='invite'").run();
     assert.equal((await post("reset-password", { token: inviteToken, newPassword: password })).status, 400);
     await database.prepare("UPDATE invitations SET revoked_at=NULL WHERE user_id='invite'").run();

@@ -4,6 +4,7 @@ import { recordSignIn } from "./sign-in-sessions";
 import type { SignInCfMetadata } from "./sign-in-sessions";
 import { DEFAULT_PASSWORD } from "./default-password";
 import { effectiveHubs, MANAGED_ROLES } from "../lib/hubs";
+import { STAFF_INVITE_SECONDS, STAFF_RESET_SECONDS, staffAuthMail } from "../lib/staff-auth-mail";
 import type { HubKey } from "../lib/hubs";
 
 export type Account = { id: string; email: string; name: string; role: string; status: string; emailVerified: number };
@@ -17,7 +18,7 @@ const publicColumns = "a.id,a.email,a.name,a.role,a.status,a.emailVerified,a.mus
 const invitationOpen = (alias: string) => `EXISTS (SELECT 1 FROM invitations i WHERE i.user_id=${alias}.id AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>CURRENT_TIMESTAMP)`;
 /** Accounts that may hold a session: active ones, or invited ones still on their default password (they can only change it). */
 const sessionAllowed = `((a.status='active' AND a.emailVerified=1) OR (a.status='invited' AND a.must_change_password=1 AND ${invitationOpen("a")}))`;
-type MailMessage = { to: string; subject: string; text: string };
+type MailMessage = { to: string; subject: string; html: string; text: string };
 export function createAccountAuth(database: D1Database, config: { APP_URL: string; cf?: SignInCfMetadata }, deliverMail?: (message: MailMessage) => Promise<void>) {
   const cookie = (token: string, maxAge: number) => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(config.APP_URL).protocol === "https:" ? "; Secure" : ""}`;
   async function getSession({ headers }: { headers: Headers }) {
@@ -51,9 +52,9 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
     target.searchParams.set("token", token);
     await database.batch([
       database.prepare("DELETE FROM auth_tokens WHERE account_id=? AND kind=?").bind(account.id, kind),
-      database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES (?,?,?,?,?)").bind(await tokenHash(token), account.id, kind, now() + (kind === "invite" ? 7 * DAY : 3600), now()),
+      database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES (?,?,?,?,?)").bind(await tokenHash(token), account.id, kind, now() + (kind === "invite" ? STAFF_INVITE_SECONDS : STAFF_RESET_SECONDS), now()),
     ]);
-    await deliverMail({ to: account.email, subject: kind === "invite" ? "Activate your FUTXPERFORM account" : "Reset your FUTXPERFORM password", text: `Open ${target.href}` });
+    await deliverMail({ to: account.email, ...staffAuthMail({ kind, link: target.href }) });
     return { status: true };
   }
   /** Admin-only. The account starts with the default password and must change it at first sign-in; no email is needed. */

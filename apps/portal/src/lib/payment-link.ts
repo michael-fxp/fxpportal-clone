@@ -1,5 +1,5 @@
 import { formatMoney } from "./closers";
-import { escapeHtml } from "./approval-notice";
+import { bodyLine, emailButton, emailLayout, emailLogoUrl, emailNote, emailParagraph } from "./email-layout";
 import type { Mail } from "./approval-notice";
 import { paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
@@ -86,17 +86,23 @@ export function payDetails(stored: Partial<OnboardingAnswers>): ReviewGroup[] {
   ];
 }
 
-export const PAYMENT_LINK_SUBJECT = "Fut x Perform: upload your payment receipt";
-/** The email with the link. Plain and short: the link, how long it lasts, and what it is for. Only the player's first name; no amounts, no program, no other detail. */
+export const PAYMENT_LINK_SUBJECT = "FutXPerform: upload your payment receipt";
+export const PAYMENT_LINK_BUTTON = "Upload receipt";
+/**
+ * The email with the link (look: plan 0069). Plain and short: the link, how long it lasts, and what it is for. Only the player's first name; no amounts, no program, no other detail.
+ * The text part is the same sentences in the same order, with the link after the button label.
+ */
 export function paymentLinkMail(input: { to: string; firstName: string; link: string }): Mail {
-  const name = input.firstName.replace(/[\r\n\u2028\u2029<>]+/g, " ").trim() || "there";
-  const lines = [
-    `Hi ${name},`,
-    "The Fut x Perform team sent you a secure page to check your details, pay and upload your payment receipt.",
-    `Open your page: ${input.link}`,
-    `The link expires in ${PAYMENT_LINK_HOURS} hours and stops working once your receipt is uploaded. If it has expired, ask the Fut x Perform team to send a new one.`,
-    "We never ask for passwords or card details by email. If you did not expect this message, you can ignore it.",
-  ];
-  const html = `<p>Hi ${escapeHtml(name)},</p><p>${escapeHtml(lines[1])}</p><p><a href="${escapeHtml(input.link)}">Open your page</a></p><p>${escapeHtml(lines[3])}</p><p>${escapeHtml(lines[4])}</p>`;
-  return { to: input.to, subject: PAYMENT_LINK_SUBJECT, html, text: lines.join("\n\n") };
+  const name = bodyLine(input.firstName) || "there";
+  const greeting = `Hi ${name},`;
+  const intro = "Your secure FutXPerform page is ready. Check your details, pay and upload your payment receipt there.";
+  const expiry = `The link expires in ${PAYMENT_LINK_HOURS} hours and stops working once your receipt is uploaded. If it has expired, ask the FutXPerform team for a new one.`;
+  const safety = "We never ask for passwords or card details by email. If you did not expect this message, you can ignore it.";
+  const html = emailLayout({
+    preheader: "Your secure page to upload your payment receipt.",
+    logoUrl: emailLogoUrl(input.link),
+    blocks: [emailParagraph(greeting), emailParagraph(intro), emailButton(input.link, PAYMENT_LINK_BUTTON), emailNote(expiry), emailNote(safety)],
+  });
+  const text = [greeting, intro, `${PAYMENT_LINK_BUTTON}: ${input.link}`, expiry, safety].join("\n\n");
+  return { to: input.to, subject: PAYMENT_LINK_SUBJECT, html, text };
 }

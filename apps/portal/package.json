@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.11",
+  "version": "0.3.13",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,6 +22,7 @@
     "verify:helium": "tsx scripts/verify/helium.ts",
     "e2e:cleanup": "tsx scripts/e2e-cleanup.ts",
     "payments:backfill": "tsx scripts/payments-backfill.ts",
+    "mail:preview": "tsx scripts/mail-preview.ts",
     "staging:refresh": "tsx scripts/staging-refresh.ts"
   },
   "dependencies": {

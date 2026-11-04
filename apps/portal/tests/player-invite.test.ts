@@ -314,15 +314,42 @@ test("a player cannot sign in or hold a session before accepting, and a staff in
 });
 
 test("the email: exact subject, escaped first name and contact, the link and 24 hours, the PDF link only when given, never a password or an attachment", () => {
-  const mail = playerInviteMail({ to: "a@example.com", firstName: "<b>Ana\nBob", link: "https://p.example/accept-invite?token=abc", contact: "help@fut.example <script>" });
-  assert.equal(mail.subject, PLAYER_INVITE_SUBJECT);
-  assert.ok(!mail.html.includes("<b>") && !mail.html.includes("<script>"), "markup in the name or the contact is neutralised");
+  const contact = `help@fut.example <script>alert("x")</script>`;
+  const mail = playerInviteMail({ to: "a@example.com", firstName: "<b>Ana</b>\nBcc: x@y.test", link: "https://p.example/accept-invite?token=abc", contact });
+  assert.equal(mail.subject, PLAYER_INVITE_SUBJECT, "the name and contact never reach the subject");
+  assert.equal(mail.to, "a@example.com", "nor the recipient header");
+  assert.ok(!mail.html.includes("<b>") && !mail.html.includes("<script>"), "markup in the name or the contact never renders");
+  assert.ok(mail.html.includes("Hi &lt;b&gt;Ana&lt;/b&gt; Bcc: x@y.test,"), "the name shows with its brackets, escaped");
+  assert.ok(mail.html.includes("Contact us: help@fut.example &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"), "the contact shows with its brackets, escaped");
+  assert.ok(mail.text.startsWith("Hi <b>Ana</b> Bcc: x@y.test,\n\n") && mail.text.includes(`Questions? Contact us: ${contact}`), "the text part shows them literally, the name on one line");
   assert.ok(mail.text.includes("token=abc") && mail.text.includes("24 hours"));
   assert.doesNotMatch(mail.text + mail.html, /password:|Welcome guide|\.pdf/i);
   assert.ok(!("attachments" in mail));
   const withPdf = playerInviteMail({ to: "a@example.com", firstName: "Ana", link: "https://p.example/accept-invite?token=abc", welcomePdfUrl: PDF_URL });
-  assert.ok(withPdf.text.includes(`Your Welcome guide (PDF): ${PDF_URL}`) && withPdf.html.includes(`<a href="${PDF_URL}">Open your Welcome guide (PDF)</a>`));
-  assert.match(withPdf.text, /Questions\? Reply to the Fut x Perform team\./, "without SUPPORT_CONTACT it says who to ask in general words");
+  assert.ok(withPdf.text.includes(`Welcome guide (PDF): ${PDF_URL}`));
+  assert.match(withPdf.html, new RegExp(`<a href="${PDF_URL.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}"[^>]*>Welcome guide \\(PDF\\)</a>`), "the PDF link and its label");
+  assert.match(withPdf.text, /Questions\? Reply to the FutXPerform team\./, "without SUPPORT_CONTACT it says who to ask in general words");
+});
+
+test("the invitation email: the agreed wording in the text part, the same sentences on the themed layout, the gold button to the activation link", () => {
+  const link = "https://p.example/accept-invite?token=abc", contact = "help@fut.example / +1 555 0100";
+  const mail = playerInviteMail({ to: "a@example.com", firstName: "Ana", link, welcomePdfUrl: PDF_URL, contact });
+  assert.equal(mail.subject, "Welcome to FutXPerform: activate your Player Portal", "subject in the brand spelling");
+  assert.equal(mail.text, [
+    "Hi Ana,",
+    "Your FutXPerform registration is approved. Activate your Player Portal and choose your own password.",
+    `Activate portal: ${link}`,
+    `Welcome guide (PDF): ${PDF_URL}`,
+    "This link works once and expires in 24 hours. If it has expired, ask the FutXPerform team for a new one.",
+    `Questions? Contact us: ${contact}`,
+    "We never email passwords. If you did not expect this message, you can ignore it.",
+  ].join("\n\n"));
+  for (const sentence of mail.text.split("\n\n").filter(line => !line.includes("https://"))) assert.ok(mail.html.includes(sentence), sentence);
+  assert.ok(mail.html.includes('href="https://p.example/accept-invite?token=abc"') && />Activate portal<\/a>/.test(mail.html));
+  assert.ok(mail.html.includes("https://p.example/email/futxperform-logo.png") && mail.html.includes('content="light"'));
+  assert.doesNotMatch(mail.text + mail.html, /program|price|amount|USD/i, "nothing about the player beyond the first name");
+  const plain = playerInviteMail({ to: "a@example.com", firstName: "Ana", link });
+  assert.equal(plain.text, mail.text.replace(`\n\nWelcome guide (PDF): ${PDF_URL}`, "").replace(`Contact us: ${contact}`, "Reply to the FutXPerform team."));
 });
 
 test("migration 0018 keeps every row and index, adds the player role, the invitation tracking columns and the submission's account link, and still refuses unknown roles", async () => {
