@@ -115,6 +115,11 @@ QA fix round (4 Nov 2026, portal **0.3.10**). `pnpm run check`: portal 397, port
 - **Bug 4, layout:** the dark header band runs straight into the tab panel, whose rounded top overlaps the band's bottom edge (one panel, no gap), as in the reference. The status badge sits at the end of the position and age line instead of its own row. Checked at 1200px light and dark and at 390px.
 - **Push from a worktree:** `tests/env-files.test.ts` failed only inside the pre-push hook of a linked worktree (git sets `GIT_DIR` for hooks, so `rev-parse --show-toplevel` answered `apps/portal`). Its git calls now drop the inherited `GIT_*` variables. The design-system package has no `tsx` of its own, so in this worktree the check ran with the portal's `tsx` on `PATH`.
 
+Gate 3 change round (4 Nov 2026, portal **0.3.11**), asked by the human at the merge gate.
+
+- **Separate header card:** the header (avatar, name, position, age, status, flag, passport, pathway, actions) is its own card again, with the normal 16px gap before the tab card; the joined look from the QA fix round (overlap, square bottom corners) is removed. Both cards keep 20px corners and their borders.
+- **Back to Players above the cards:** the link left the header and sits above it in a `page-title` with the `back-link` class and the `left` icon, the same markup as Onboarding (and the page's own error state). Unit test checks it is outside the header.
+
 ## Decisions
 
 | # | Question | Decision |

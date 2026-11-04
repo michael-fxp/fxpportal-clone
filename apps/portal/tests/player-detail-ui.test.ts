@@ -38,7 +38,9 @@ const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${la
 
 test("header: back link to /players, initials, name, position and age, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
   const markup = html(full);
-  assert.match(markup, /<a href="\/players">.*Back to Players<\/a>/);
+  // Gate 3: the back link is outside the header card, above it, with Onboarding's page-title and back-link classes.
+  assert.match(markup, /^<div class="player-detail"><div class="page-title"><a class="back-link" href="\/players">.*?Back to Players<\/a><\/div><header class="ds-detail-header"/);
+  assert.doesNotMatch(markup, /ds-detail-header__back/);
   assert.match(markup, /aria-label="James T\.">JT<\/span>/);
   assert.match(markup, /<h1 [^>]*class="ds-detail-header__title">James T\.<\/h1>/);
   assert.match(markup, /<span class="ds-detail-header__part">ST<\/span><span class="ds-detail-header__part">Age 24<\/span>/);
