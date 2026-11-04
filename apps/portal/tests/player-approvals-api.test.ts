@@ -16,7 +16,7 @@ import { addPayment, approvePaymentSchedule, editPrice, listPayments, verifyPaym
 import type { PaymentsDeps } from "../src/server/payments";
 import { LEDGER_CHECK_SQL } from "../src/server/payments-ledger";
 import type { PaymentsDetail } from "../src/lib/payments";
-import { receiptFile } from "./onboarding-fixtures";
+import { receiptUploaded } from "./onboarding-fixtures";
 
 const ORIGIN = "https://portal.test";
 const NOW = Date.parse("2026-10-22T10:00:00Z");
@@ -604,7 +604,7 @@ test("queue: views, search across name, email, guardian and program, newest firs
     assert.equal(pendingPage1.total, 30);
     assert.equal(pendingPage1.rows.length, 25, "default page size 25");
     assert.equal(pendingPage1.rows[0].id, "p29", "newest first");
-    assert.deepEqual(pendingPage1.counts, { pending_review: 30, approved: 1, changes_requested: 0, rejected: 1 });
+    assert.deepEqual(pendingPage1.counts, { pending_review: 30, awaiting_payment: 0, approved: 1, changes_requested: 0, rejected: 1 });
     assert.equal(pendingPage1.approverConfigured, true);
     const pendingPage2 = await list("view=pending_review&page=2&pageSize=25");
     assert.equal(pendingPage2.rows.length, 5);
@@ -678,15 +678,16 @@ test("a database error is a generic 500, with no detail in the response", async 
 /** Registers a player through the real submit handler, so the price and the reported payment are in the ledger. Returns the stored submission id. */
 async function register(database: D1Database, files: R2Bucket, email: string, patch: Partial<OnboardingAnswers> = {}, from?: string) {
   const form = new FormData();
-  form.set("answers", JSON.stringify(validAnswers({ playerEmail: email, currency: "USD", totalPrice: "1200", amountPaid: "600", paymentPlan: "split", paymentChannel: "wise", ...patch })));
-  form.set("receipt", receiptFile());
+  form.set("answers", JSON.stringify(validAnswers({ playerEmail: email, currency: "USD", totalPrice: "1200", amountPaid: "600", paymentPlan: "split", ...patch })));
   if (from) form.set("from", from);
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   const request = new Request(`${ORIGIN}/api/onboarding`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
   const closer = { id: "closer-9", email: "closer9@example.com", name: "Cy Closer", role: "closer", status: "active", mustChangePassword: false };
-  const response = await handleOnboarding(request, { database, files, session: async () => closer, now: () => NOW });
+  const response = await handleOnboarding(request, { database, session: async () => closer, now: () => NOW });
   assert.equal(response.status, 200, `${email} is registered`);
-  return (await database.prepare("SELECT id FROM onboarding_submissions WHERE player_email = ? ORDER BY submitted_at DESC, rowid DESC").bind(email).first<{ id: string }>())!.id;
+  const id = (await database.prepare("SELECT id FROM onboarding_submissions WHERE player_email = ? ORDER BY submitted_at DESC, rowid DESC").bind(email).first<{ id: string }>())!.id;
+  await receiptUploaded(database, id, files); // the player's upload (plan 0063): the registration is then pending review
+  return id;
 }
 /** The payments handlers as a signed-in viewer: the same checks as the Payments card on the player page. */
 const paymentsAs = (database: D1Database, viewer: ApprovalViewer): PaymentsDeps => ({ database, session: async () => viewer, now: () => NOW, zone: "UTC" });
@@ -772,7 +773,7 @@ test("the queue shows price, amount reported, payment agreement and a proof of p
     assert.deepEqual([formatMoney(first.totalPrice, first.currency), formatMoney(first.amountReported, first.currency)], ["USD 1,200", "USD 600"], "shown like the rest of the portal");
 
     // A payment added later counts as reported (the review page shows the same figure), and verifying it changes nothing in the reported amount.
-    assert.equal((await addPayment(payRequest(`/api/closers/players/${split}/payments`, { amount: "100", paidOn: "2026-10-22", method: "wise", note: "", currency: "USD" }), paymentsAs(database, ADMIN), split)).status, 200);
+    assert.equal((await addPayment(payRequest(`/api/closers/players/${split}/payments`, { amount: "100", paidOn: "2026-10-22", note: "", currency: "USD" }), paymentsAs(database, ADMIN), split)).status, 200);
     assert.equal((await row(split) as { amountReported: string }).amountReported, "700.00");
     const detail = await paymentsOf(database, ADMIN, split);
     await verifyPayment(payRequest("/x"), paymentsAs(database, ADMIN), split, detail.entries[0].entryId);
@@ -874,7 +875,7 @@ test("a closer's queue holds only their own submissions: rows, total, tab counts
     const pending = await list("view=pending_review");
     assert.deepEqual(pending.rows.map(row => row.id), ["own-fixed", "own-pending"], "newest first, theirs only");
     assert.equal(pending.total, 2);
-    assert.deepEqual(pending.counts, { pending_review: 2, approved: 1, changes_requested: 2, rejected: 1 }, "the tab counts are theirs, not the whole queue's");
+    assert.deepEqual(pending.counts, { pending_review: 2, awaiting_payment: 0, approved: 1, changes_requested: 2, rejected: 1 }, "the tab counts are theirs, not the whole queue's");
     assert.ok(!("approvers" in pending) && !("approverConfigured" in pending), "no approver names or list are sent to a closer");
     assert.doesNotMatch(JSON.stringify(pending), /Jaden|Approver|Other|Secret Program/, "nothing of the other closer or of the approver");
     assert.equal(pending.rows.find(row => row.id === "own-pending")!.repeatCount, 0, "another closer's submission of the same email is not revealed as a repeat");
@@ -896,14 +897,14 @@ test("a closer's queue holds only their own submissions: rows, total, tab counts
 
     // The other closer sees theirs; a closer with no submissions sees none, with zero counts.
     assert.deepEqual((await list("view=pending_review", CLOSER_B)).rows.map(row => row.id), ["other-pending"]);
-    assert.deepEqual((await list("view=pending_review", { ...CLOSER, id: "closer-new" })).counts, { pending_review: 0, approved: 0, changes_requested: 0, rejected: 0 });
+    assert.deepEqual((await list("view=pending_review", { ...CLOSER, id: "closer-new" })).counts, { pending_review: 0, awaiting_payment: 0, approved: 0, changes_requested: 0, rejected: 0 });
 
     // Admins, the approver included, are unchanged: every submission, the whole counts, the approver list, no per-row flag.
     for (const viewer of [ADMIN, APPROVER]) {
       const all = await list("view=pending_review", viewer);
       assert.deepEqual(all.rows.map(row => row.id), ["other-pending", "own-fixed", "own-pending", "public-form"], "all of them, newest first");
       assert.equal(all.total, 4);
-      assert.deepEqual(all.counts, { pending_review: 4, approved: 1, changes_requested: 3, rejected: 1 });
+      assert.deepEqual(all.counts, { pending_review: 4, awaiting_payment: 0, approved: 1, changes_requested: 3, rejected: 1 });
       assert.deepEqual(all.approvers, [{ name: "Jaden Approver", ready: true }], "admins still get the approvers");
       assert.equal(all.approverConfigured, true);
       assert.ok(all.rows.every(row => !("canResubmit" in row)), "the flag is for closers only");

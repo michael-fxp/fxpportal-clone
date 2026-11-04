@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PayForm } from "../src/components/pay-form";
+import { PaymentLinkButton } from "../src/components/payment-link-button";
+import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
+import type { PaymentLinkRow } from "../src/lib/payment-link";
+import { PAYMENT_LINK_STATE_LABEL } from "../src/lib/payment-link";
+
+/* Plan 0067, the pieces of the payment link that have no server: the player's form as markup, the button, and the pure rules. Clicking is covered by the Playwright specs. */
+// tsx applies the portal's tsconfig (automatic JSX) only to files it includes, so the design-system sources it compiles from the workspace use the classic runtime and look up a global React.
+Object.assign(globalThis, { React });
+const html = (node: ReactNode) => renderToStaticMarkup(node as never);
+
+test("the player's form has the Payment receipt dropzone, the privacy tick and a Send receipt button; a replacement says it replaces the receipt on file", () => {
+  const markup = html(createElement(PayForm, { token: "a".repeat(64), replacing: false }));
+  assert.match(markup, /<form[^>]*aria-label="Payment receipt"/);
+  assert.match(markup, /Payment receipt/); assert.match(markup, /type="file"/);
+  assert.match(markup, /accept="application\/pdf,image\/png,image\/jpeg,image\/webp"/, "the same types as the server's rules");
+  assert.match(markup, /Up to 10 MB/);
+  assert.match(markup, /I agree to the privacy statement/); assert.match(markup, /type="checkbox"/);
+  assert.match(markup, /<button type="submit"[^>]*>Send receipt<\/button>/);
+  assert.doesNotMatch(markup, /a{64}/, "the token is never rendered into the form");
+  assert.doesNotMatch(markup, /already on file/);
+  assert.match(html(createElement(PayForm, { token: "a".repeat(64), replacing: true })), /A receipt is already on file\. The file you send now replaces it for the review\./);
+});
+
+test("the sender's button says Send payment link, or Resend payment link when one was already sent; both use Phosphor icons from the design system; it posts to Approvals or to the player page", () => {
+  const send = html(createElement(PaymentLinkButton, { id: "s1", playerName: "Ana Player" }));
+  assert.match(send, /<button[^>]*>.*Send payment link<\/button>/);
+  assert.doesNotMatch(send, /Resend/);
+  const resend = html(createElement(PaymentLinkButton, { id: "s1", playerName: "Ana Player", resend: true }));
+  assert.match(resend, /Resend payment link<\/button>/);
+  assert.match(resend, /<svg[^>]*aria-hidden="true"/, "the icon is the design system's Icon, decorative");
+  assert.match(html(createElement(PaymentLinkButton, { id: "s1", playerName: "Ana Player", endpoint: "/api/approvals" })), /Send payment link<\/button>/, "the Approvals review page uses its own endpoint");
+});
+
+test("the payment URL: blank is none, only an https link without credentials is kept, and it is normalized", () => {
+  assert.deepEqual(validatePaymentUrl(undefined), { ok: true, url: null });
+  assert.deepEqual(validatePaymentUrl("   "), { ok: true, url: null });
+  assert.deepEqual(validatePaymentUrl(" https://pay.example.test/a?b=1 "), { ok: true, url: "https://pay.example.test/a?b=1" });
+  assert.deepEqual(validatePaymentUrl("HTTPS://Pay.Example.test"), { ok: true, url: "https://pay.example.test/" });
+  for (const bad of ["http://pay.example.test", "javascript:alert(1)", "data:text/html,x", "//pay.example.test", "pay.example.test", "https://", "https://u:p@pay.example.test", "https://pay.example.test/a b", "https://pay.example.test/\u0000", 5, {}, `https://x.test/${"a".repeat(2001)}`]) {
+    assert.equal(validatePaymentUrl(bad).ok, false, String(bad).slice(0, 40));
+  }
+});
+
+test("who may manage a link: an admin, and the closer who submitted the player; and in which statuses", () => {
+  assert.equal(canManagePaymentLink({ id: "a", role: "admin" }, "someone"), true);
+  assert.equal(canManagePaymentLink({ id: "a", role: "admin" }, null), true);
+  assert.equal(canManagePaymentLink({ id: "c", role: "closer" }, "c"), true);
+  assert.equal(canManagePaymentLink({ id: "c", role: "closer" }, "other"), false);
+  assert.equal(canManagePaymentLink({ id: "c", role: "closer" }, null), false);
+  assert.equal(canManagePaymentLink({ id: "s", role: "staff" }, "s"), false, "staff never");
+  assert.equal(canManagePaymentLink({ id: "p", role: "player" }, "p"), false);
+  assert.deepEqual(["awaiting_payment", "pending_review", "changes_requested", "approved", "rejected", "x"].map(canSendPaymentLink), [true, true, true, false, false, false]);
+});
+
+test("a link's state: used, then revoked, then expired, then how it was sent; 24 hours", () => {
+  const now = Date.parse("2026-10-29T12:00:00.000Z");
+  const row: PaymentLinkRow = { sent_at: "2026-10-29T10:00:00.000Z", send_error: null, used_at: null, revoked_at: null, expires_at: "2026-10-30T10:00:00.000Z" };
+  assert.equal(paymentLinkState(row, now), "sent");
+  assert.equal(paymentLinkState({ ...row, sent_at: null, send_error: "not_sent_environment" }, now), "unsent");
+  assert.equal(paymentLinkState({ ...row, sent_at: null, send_error: "send_failed" }, now), "send_failed");
+  assert.equal(paymentLinkState({ ...row, used_at: "x", revoked_at: "y" }, now + 99 * 3_600_000), "used");
+  assert.equal(paymentLinkState({ ...row, revoked_at: "y" }, now), "revoked");
+  assert.equal(paymentLinkState(row, Date.parse(row.expires_at)), "expired", "expired the moment it reaches expires_at");
+  assert.deepEqual(Object.keys(PAYMENT_LINK_STATE_LABEL).sort(), ["expired", "revoked", "send_failed", "sent", "unsent", "used"]);
+  assert.deepEqual([paymentLinkUsable(row, now), paymentLinkUsable({ ...row, sent_at: null }, now), paymentLinkUsable({ ...row, revoked_at: "y" }, now), paymentLinkUsable({ ...row, used_at: "y" }, now), paymentLinkUsable(row, now + 24 * 3_600_000)], [true, true, false, false, false]);
+  assert.equal(PAYMENT_LINK_HOURS, 24);
+  assert.equal(PAYMENT_LINK_INVALID, "This link is no longer valid. Ask the Fut x Perform team for a new one.");
+});
+
+test("the email names the player by first name only, neutralizes markup and line breaks, carries the link and the 24 hours, and never a password", () => {
+  const mail = paymentLinkMail({ to: "a@example.test", firstName: "<b>Ana\nBcc: x@y.test", link: "https://p.example/pay/abc" });
+  assert.doesNotMatch(mail.subject, /[\r\n]/);
+  assert.ok(!mail.html.includes("<b>") && !/Ana\nBcc/.test(mail.text));
+  assert.ok(mail.text.includes("https://p.example/pay/abc") && mail.html.includes('href="https://p.example/pay/abc"'));
+  assert.match(mail.text, /24 hours/); assert.match(mail.text, /We never ask for passwords/);
+  assert.doesNotMatch(mail.text, /password:/i);
+});

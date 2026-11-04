@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as onboarding from "../src/lib/onboarding";
-import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, MAX_REQUEST_BYTES, PAYMENT_CHANNELS, PAYMENT_CHANNEL_VALUES, PAYMENT_PLAN_VALUES, PAYMENT_SECTION, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, checkReceipt, checkReceiptMeta, cleanFileName, emptyAnswers, formatBytes, latestPaymentDate, normalizeAnswers, onboardingSchema, parseDraft, sniffReceipt, validateAll, whatsappNumber, withDefaults } from "../src/lib/onboarding";
+import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_ANSWERS_BYTES, MAX_REQUEST_BYTES, PAYMENT_PLAN_VALUES, PAYMENT_SECTION, PROGRAMS, emptyAnswers, latestPaymentDate, normalizeAnswers, onboardingSchema, parseDraft, validateAll, whatsappNumber, withDefaults } from "../src/lib/onboarding";
 import type { OnboardingAnswers } from "../src/lib/onboarding";
 import { reviewGroups } from "../src/lib/player-approvals";
 import { APPROVAL_TAG, ONBOARDING_FIELD_LABELS, buildContact, parentEmailField } from "../src/server/onboarding-ghl";
-import { SIGNATURES, validAnswers } from "./onboarding-fixtures";
+import { validAnswers } from "./onboarding-fixtures";
 
 /** Field errors for the fixture with `patch` applied (empty when the whole form is valid). */
 const errorsOf = (patch: Parameters<typeof validAnswers>[0]): Record<string, string> => { const result = validateAll(validAnswers(patch)); return result.ok ? {} : result.errors; };
 const PAYMENT_KEYS = ["amountPaid", "currency", "paymentDate", "paymentNotes", "paymentPlan", "totalPrice"];
 const GUARDIAN = { respondentRole: "guardian", parentName: "Pat Parent", guardianEmail: "parent@example.com" };
 
-test("the answers are the first step plus the payment details: payment method, contact details, parent name, payment details and consent (the receipt is a file, not an answer)", () => {
-  assert.deepEqual(Object.keys(onboardingSchema.shape).sort(), [...PAYMENT_KEYS, "consent", "firstName", "guardianEmail", "lastName", "parentName", "paymentChannel", "phoneCountry", "playerEmail", "program", "respondentRole", "whatsappNational"].sort());
+test("the answers are the first step plus the payment details: contact details, parent name, payment details and consent (no payment method since plan 0067, and no receipt: the player uploads it)", () => {
+  assert.deepEqual(Object.keys(onboardingSchema.shape).sort(), [...PAYMENT_KEYS, "consent", "firstName", "guardianEmail", "lastName", "parentName", "phoneCountry", "playerEmail", "program", "respondentRole", "whatsappNational"].sort());
   assert.equal(PAYMENT_SECTION.title, "Payment details");
   assert.deepEqual(Object.keys(emptyAnswers()).sort(), Object.keys(onboardingSchema.shape).sort());
   assert.equal(FORM_SECTION.title, "Onboarding");
@@ -22,16 +22,14 @@ test("the answers are the first step plus the payment details: payment method, c
   assert.deepEqual([...PROGRAMS], ["Single Window", "Double Window", "VSL"]);
 });
 
-test("payment method: the legacy channel values are accepted, missing or unknown ones are not", () => {
-  assert.deepEqual([...PAYMENT_CHANNEL_VALUES], ["zoho", "shopify", "wise", "revolut", "airwallex", "bank_transfer"]);
-  for (const value of PAYMENT_CHANNEL_VALUES) assert.equal(errorsOf({ paymentChannel: value }).paymentChannel, undefined, value);
-  assert.equal(errorsOf({ paymentChannel: "" }).paymentChannel, "Choose a payment method.");
-  assert.equal(errorsOf({ paymentChannel: "paypal" }).paymentChannel, "Choose a payment method.");
-  assert.equal(errorsOf({ paymentChannel: "Wise" }).paymentChannel, "Choose a payment method.", "the stored value, not the label");
-  assert.equal(validateAll({ ...validAnswers(), paymentChannel: undefined }).ok, false, "required");
-  assert.equal(validateAll({ ...validAnswers(), paymentChannel: ["wise"] }).ok, false);
-  for (const channel of PAYMENT_CHANNELS) if ("url" in channel) assert.match(channel.url, /^https:\/\//);
-  assert.equal(PAYMENT_CHANNELS.find(channel => channel.value === "bank_transfer")?.hasOwnProperty("url"), false, "bank transfer has no site to open");
+test("payment method (plan 0067): the form no longer has it, an old stored answer is ignored and dropped, and a submission that still carries it is refused", () => {
+  assert.equal("paymentChannel" in onboardingSchema.shape, false);
+  assert.equal("paymentChannel" in emptyAnswers(), false);
+  for (const gone of ["PAYMENT_CHANNELS", "PAYMENT_CHANNEL_VALUES", "paymentChannelLabel"]) assert.equal(gone in onboarding, false, `${gone} was removed`);
+  assert.equal(validateAll({ ...validAnswers(), paymentChannel: "wise" }).ok, false, "the strict schema refuses a key it does not know");
+  const stored = withDefaults({ ...validAnswers(), paymentChannel: "wise" } as never);
+  assert.equal("paymentChannel" in stored, false, "an old row's payment method is not carried into the form");
+  assert.equal(validateAll({ ...stored, consent: true }).ok, true, "so an old row can be corrected and sent again");
 });
 
 test("a complete submission passes the whole schema", () => {
@@ -45,7 +43,7 @@ test("an empty form reports every required field at once", () => {
   const result = validateAll(emptyAnswers());
   assert.ok(!result.ok);
   const errors = result.ok ? {} : result.errors;
-  for (const key of ["firstName", "lastName", "program", "paymentChannel", "playerEmail", "whatsappNational", "consent"]) assert.ok(errors[key], key);
+  for (const key of ["firstName", "lastName", "program", "playerEmail", "whatsappNational", "consent"]) assert.ok(errors[key], key);
   assert.equal(errors.guardianEmail, undefined, "guardian email is optional for a player");
   assert.equal(errors.parentName, undefined, "parent name is optional for a player");
   for (const key of PAYMENT_KEYS) assert.equal(errors[key], undefined, `${key} is optional`);
@@ -119,7 +117,7 @@ test("normalizeAnswers strips separators from amounts and trims the payment deta
   assert.deepEqual([a.currency, a.totalPrice, a.paymentPlan, a.amountPaid, a.paymentDate, a.paymentNotes], ["EUR", "1200.50", "split", "1200", "2026-10-01", "note"]);
   const result = validateAll(validAnswers({ amountPaid: "1,200.50" }));
   assert.ok(result.ok && result.answers.amountPaid === "1200.50", "the stored amount has no separators");
-  const old = { firstName: "Old", lastName: "Row", program: "VSL", paymentChannel: "wise", respondentRole: "player", playerEmail: "old@example.com", guardianEmail: "", phoneCountry: "us", whatsappNational: "202 555 0147", consent: true };
+  const old = { firstName: "Old", lastName: "Row", program: "VSL", respondentRole: "player", playerEmail: "old@example.com", guardianEmail: "", phoneCountry: "us", whatsappNational: "202 555 0147", consent: true };
   const filled = withDefaults(old);
   assert.deepEqual(Object.keys(filled).sort(), Object.keys(emptyAnswers()).sort());
   assert.equal(filled.firstName, "Old");
@@ -159,7 +157,6 @@ test("drafts: round trip, version and shape checks, consent never restored", () 
   assert.deepEqual(Object.keys(parsed ?? {}).sort(), ["answers", "version"]);
   assert.equal(parsed?.answers.firstName, "Test");
   assert.equal(parsed?.answers.program, "Single Window");
-  assert.equal(parsed?.answers.paymentChannel, "wise", "the payment method is restored");
   assert.equal(parsed?.answers.consent, false);
   assert.equal(DRAFT_KEY, "fxp-onboarding-draft");
   assert.equal(parseDraft(null), undefined);
@@ -170,7 +167,7 @@ test("drafts: round trip, version and shape checks, consent never restored", () 
   assert.equal("step" in (odd ?? {}), false);
   assert.equal(odd?.answers.firstName, "", "a value of the wrong type is ignored");
   assert.equal(odd?.answers.lastName, "Kept");
-  assert.equal(odd?.answers.paymentChannel, "", "a payment method that is no longer offered is dropped");
+  assert.equal("paymentChannel" in (odd?.answers ?? {}), false, "a payment method from an older draft is dropped");
   for (const stale of ["clubs", "accuracy", "surprise"]) assert.equal(stale in (odd?.answers ?? {}), false, `${stale} from an older form is dropped`);
   // A draft saved before the payment details existed has none of their keys: it loads with them blank, under the same version.
   const { currency, totalPrice, paymentPlan, amountPaid, paymentDate, paymentNotes, ...before } = validAnswers();
@@ -213,7 +210,7 @@ test("approval contact: Parent Name is never sent, even when the location has fi
 
 test("approval contact: none of the removed answers reach GHL, even when the location has fields with their labels", () => {
   const fields = [{ id: "p", name: "Program" }, { id: "pm", name: "Payment Method" }, { id: "r", name: "Form Completed By" }, { id: "c", name: "Main Currency" }, { id: "pp", name: "Payment Plan" }, { id: "a", name: "FXP Last Payment Amount" }, { id: "d", name: "FXP Last Payment Date" }, { id: "n", name: "FXP Payment Note" }, { id: "ge", name: "Parent Email" }];
-  const built = buildContact(validAnswers({ ...GUARDIAN, program: "VSL", paymentChannel: "wise", currency: "GBP", totalPrice: "900", paymentPlan: "split", amountPaid: "450", paymentDate: "2026-09-30", paymentNotes: "Second half in November." }), fields);
+  const built = buildContact(validAnswers({ ...GUARDIAN, program: "VSL", currency: "GBP", totalPrice: "900", paymentPlan: "split", amountPaid: "450", paymentDate: "2026-09-30", paymentNotes: "Second half in November." }), fields);
   assert.deepEqual(built.contact.customFields, [{ id: "ge", field_value: "parent@example.com" }]);
   assert.doesNotMatch(JSON.stringify(built.contact), /VSL|Wise|GBP|900|450|2026-09-30|Second half|Guardian|Single Window|Pat Parent/);
 });
@@ -262,50 +259,8 @@ test("approval contact: the parent name and email are the only guardian details 
   assert.equal(reviewGroups(validAnswers()).some(group => group.title === "Guardian details"), false);
 });
 
-test("receipt rules: 10 MB, PDF PNG JPEG WebP, name and declared type must agree", () => {
-  assert.equal(MAX_RECEIPT_BYTES, 10 * 1024 * 1024);
-  assert.ok(MAX_REQUEST_BYTES > MAX_RECEIPT_BYTES && MAX_REQUEST_BYTES - MAX_RECEIPT_BYTES <= 128 * 1024, "request cap = receipt cap + small overhead");
-  assert.equal(RECEIPT_ACCEPT, "application/pdf,image/png,image/jpeg,image/webp");
-  assert.equal(RECEIPT_HELP, "Submitting a receipt starts a review. The payment still needs to be confirmed.");
-  const ok = (name: string, type: string, size = 100) => checkReceiptMeta({ name, type, size });
-  assert.deepEqual(ok("a.pdf", "application/pdf"), { ok: true, kind: "pdf" });
-  assert.deepEqual(ok("A.PNG", "IMAGE/PNG"), { ok: true, kind: "png" }, "case does not matter");
-  assert.deepEqual(ok("a.jpg", "image/jpeg"), { ok: true, kind: "jpeg" });
-  assert.deepEqual(ok("a.jpeg", "image/jpeg"), { ok: true, kind: "jpeg" });
-  assert.deepEqual(ok("a.webp", "image/webp"), { ok: true, kind: "webp" });
-  assert.deepEqual(ok("a.png", "image/png", MAX_RECEIPT_BYTES), { ok: true, kind: "png" });
-  assert.deepEqual(ok("a.png", "image/png", MAX_RECEIPT_BYTES + 1), { ok: false, status: 413, message: "Choose a file up to 10 MB." });
-  assert.equal(ok("a.png", "image/png", 0).ok, false);
-  for (const [name, type] of [["a.gif", "image/gif"], ["a.svg", "image/svg+xml"], ["a.docx", "application/msword"], ["a.png", "image/jpeg"], ["a.pdf", "image/png"], ["a.png", ""], ["png", "image/png"], ["a.png.exe", "image/png"], ["a.jfif", "image/jpeg"]]) {
-    const result = ok(name, type);
-    assert.ok(!result.ok && result.status === 415, `${name} ${type}`);
-  }
-});
-
-test("receipt signatures: the first bytes must show the type the name and declared type claim", () => {
-  const head = (bytes: readonly number[]) => Uint8Array.from([...bytes, 0, 0, 0, 0]);
-  assert.equal(sniffReceipt(head(SIGNATURES.pdf)), "pdf");
-  assert.equal(sniffReceipt(head(SIGNATURES.png)), "png");
-  assert.equal(sniffReceipt(head(SIGNATURES.jpeg)), "jpeg");
-  assert.equal(sniffReceipt(head(SIGNATURES.webp)), "webp");
-  assert.equal(sniffReceipt(head([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])), undefined, "RIFF WAVE is not WebP");
-  assert.equal(sniffReceipt(head([0x47, 0x49, 0x46, 0x38])), undefined, "GIF");
-  assert.equal(sniffReceipt(new Uint8Array()), undefined);
-  assert.equal(sniffReceipt(head([0x25, 0x50, 0x44])), undefined, "a truncated signature");
-  const file = { name: "slip.png", type: "image/png", size: 100 };
-  assert.deepEqual(checkReceipt(file, head(SIGNATURES.png)), { ok: true, kind: "png" });
-  const mismatch = checkReceipt(file, head(SIGNATURES.pdf));
-  assert.ok(!mismatch.ok && mismatch.status === 415 && /content does not match/.test(mismatch.message));
-  assert.ok(!checkReceipt({ ...file, size: MAX_RECEIPT_BYTES + 1 }, head(SIGNATURES.png)).ok);
-});
-
-test("stored file names are cleaned and sizes are shown in KB or MB", () => {
-  assert.equal(cleanFileName("C:\\Users\\jane\\slip.png"), "slip.png");
-  assert.equal(cleanFileName("../../etc/passwd.png"), "passwd.png");
-  assert.equal(cleanFileName("a\u0000b\nc.png"), "abc.png");
-  assert.equal(cleanFileName(""), "receipt");
-  assert.equal(cleanFileName("x".repeat(300) + ".png").length, 120);
-  assert.equal(formatBytes(100), "1 KB");
-  assert.equal(formatBytes(2048), "2 KB");
-  assert.equal(formatBytes(1.5 * 1024 * 1024), "1.5 MB");
+test("the form is a small request with no file in it: the answers and a correction id fit with room to spare, and the receipt rules live in receipt.ts", () => {
+  assert.equal(MAX_ANSWERS_BYTES, 16 * 1024);
+  assert.ok(MAX_REQUEST_BYTES > MAX_ANSWERS_BYTES && MAX_REQUEST_BYTES <= 128 * 1024);
+  for (const moved of ["MAX_RECEIPT_BYTES", "RECEIPT_TYPES", "RECEIPT_ACCEPT", "checkReceipt", "checkReceiptMeta", "sniffReceipt", "cleanFileName", "formatBytes", "StoredReceipt"]) assert.equal(moved in onboarding, false, `${moved} moved to receipt.ts`);
 });

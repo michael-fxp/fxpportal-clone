@@ -1,20 +1,26 @@
 import { z } from "zod";
 import { canUseCloserDashboard } from "./hubs";
-import { RECEIPT_TYPES, RESPONDENT_ROLES, formatBytes, paymentChannelLabel, paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
+import { RESPONDENT_ROLES, paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
+import { RECEIPT_TYPES, formatBytes } from "./receipt";
 import type { OnboardingAnswers } from "./onboarding";
 import { formatMinor, parseMinor } from "./payments";
 
 /**
  * Approvals: the review queue for public onboarding submissions. Shared by the API and the pages, so it is pure (no server APIs, no React).
  * A submission is pending_review until the approver records a decision; approved is final, and a corrected form is a new submission.
+ * Since plan 0067 a submission starts as awaiting_payment (the form is saved, no receipt yet) and becomes pending_review when the player uploads their receipt from the
+ * payment link. awaiting_payment has its own tab in the queue, is not counted in the sidebar badge, and cannot be decided (the server answers 409).
  */
 
-export const APPROVAL_STATUSES = ["pending_review", "approved", "changes_requested", "rejected"] as const;
+export const APPROVAL_STATUSES = ["pending_review", "awaiting_payment", "approved", "changes_requested", "rejected"] as const;
 export type ApprovalStatus = typeof APPROVAL_STATUSES[number];
+/** The statuses a decision can move a submission to (the other two are not outcomes of a decision). */
+export type DecidedStatus = Exclude<ApprovalStatus, "pending_review" | "awaiting_payment">;
 
 /** Tab labels, in the order the queue shows them. `status` is the badge text a person reads (the stored value stays `pending_review`, plan 0039). */
 export const APPROVAL_VIEWS: readonly { value: ApprovalStatus; label: string; status: string }[] = [
   { value: "pending_review", label: "Pending", status: "Pending Approval" },
+  { value: "awaiting_payment", label: "Awaiting payment", status: "Awaiting payment" },
   { value: "approved", label: "Approved", status: "Approved" },
   { value: "changes_requested", label: "Changes requested", status: "Changes requested" },
   { value: "rejected", label: "Rejected", status: "Rejected" },
@@ -24,7 +30,7 @@ export const approvalStatusLabel = (status: string) => APPROVAL_VIEWS.find(view 
 /** Decisions the approver can record, the status each one moves the submission to, and the words used for them. */
 export const DECISIONS = ["approve", "request_changes", "reject"] as const;
 export type Decision = typeof DECISIONS[number];
-export const DECISION_STATUS: Record<Decision, Exclude<ApprovalStatus, "pending_review">> = { approve: "approved", request_changes: "changes_requested", reject: "rejected" };
+export const DECISION_STATUS: Record<Decision, DecidedStatus> = { approve: "approved", request_changes: "changes_requested", reject: "rejected" };
 export const DECISION_LABEL: Record<Decision, string> = { approve: "Approve", request_changes: "Request changes", reject: "Reject" };
 /** Reasons for rejecting and for change requests (the same limit as a pause reason). */
 export const REASON_MAX = 1000;
@@ -120,7 +126,7 @@ export function reviewGroups(stored: Partial<OnboardingAnswers>, ledger?: { pric
   const money = (value: string) => (value ? [answers.currency, value].filter(Boolean).join(" ") : "");
   const groups: ReviewGroup[] = [
     { title: "Player", rows: [{ label: "First name", value: answers.firstName }, { label: "Last name", value: answers.lastName }, { label: "Player email", value: answers.playerEmail }, { label: "WhatsApp", value: whatsappNumber(answers) || answers.whatsappNational }] },
-    { title: "Program and payment", rows: [{ label: "Program", value: answers.program }, { label: "Payment method", value: paymentChannelLabel(answers.paymentChannel) }, { label: "Form completed by", value: role }] },
+    { title: "Program and payment", rows: [{ label: "Program", value: answers.program }, { label: "Form completed by", value: role }] },
     { title: "Payment details", rows: [
       { label: "Payment plan", value: paymentPlanLabel(answers.paymentPlan) }, { label: "Currency", value: answers.currency }, { label: edited ? "Total program price (as entered)" : "Total program price", value: money(answers.totalPrice) },
       ...(edited ? [{ label: "Total program price (current)", value: formatMinor(ledger.priceMinor, ledger.currency) }] : []), { label: "Amount paid", value: money(answers.amountPaid) }, { label: "Payment date", value: answers.paymentDate }, { label: "Additional notes", value: answers.paymentNotes },

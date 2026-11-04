@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "../src/components/item";
 import { ConfirmModal } from "../src/components/modal";
 import { Icon } from "../src/components/icons";
+import { ActionGroup } from "../src/components/action-group";
 
 test("the short form renders the icon, title and description in the item parts", () => {
   const html = renderToStaticMarkup(createElement(Item, { icon: "check-circle", title: "Updates GHL", description: "The contact is updated." }));
@@ -59,4 +60,15 @@ test("ConfirmModal keeps the confirm button off while confirmDisabled is set, an
   assert.doesNotMatch(button(off, "Cancel"), /disabled/, "Cancel still works");
   const on = renderToStaticMarkup(createElement(ConfirmModal, { open: false, title: "Approve player", confirmLabel: "Approve", onConfirm: () => {}, onClose: () => {} }));
   assert.doesNotMatch(button(on, "Approve"), /disabled/, "enabled by default");
+});
+
+test("ItemGroup is one column by default; columns={2} adds the two-column class, and ConfirmModal takes a size", () => {
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ItemGroup, null, createElement(Item, { title: "A" }))), /fxp-item-group--2/);
+  assert.match(renderToStaticMarkup(createElement(ItemGroup, { columns: 2 }, createElement(Item, { title: "A" }))), /class="fxp-item-group fxp-item-group--2"/);
+  assert.match(renderToStaticMarkup(createElement(ConfirmModal, { open: true, size: "2xl", title: "T", confirmLabel: "Ok", onConfirm: () => {}, onClose: () => {} })), /modal--2xl/);
+});
+
+test("ActionGroup is a labelled group of buttons with the shared class", () => {
+  const html = renderToStaticMarkup(createElement(ActionGroup, { label: "Actions" }, createElement("button", null, "A"), createElement("button", null, "B")));
+  assert.equal(html, '<div role="group" aria-label="Actions" class="fxp-action-group"><button>A</button><button>B</button></div>');
 });

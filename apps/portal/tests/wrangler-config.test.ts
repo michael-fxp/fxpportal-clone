@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { unstable_readConfig } from "wrangler";
 
-// Service bindings are not inherited by the env blocks, so each environment has to repeat the search engine binding (plan 0034).
+// Service bindings are not inherited by the env blocks, so each environment has to repeat the search engine binding (plan 0034) and the Welcome PDF binding (plan 0067).
 // Production binds portal-search-engine-production (plan 0056) and staging portal-search-engine-staging (plan 0055); the default (local development) keeps portal-search-engine.
-for (const [env, service] of [[undefined, "portal-search-engine"], ["staging", "portal-search-engine-staging"], ["production", "portal-search-engine-production"]] as const) {
-  test(`the ${env ?? "default"} environment binds the search engine Worker as SEARCH_ENGINE`, () => {
+// The Welcome PDF Worker follows the same names: welcome-pdf-generator, welcome-pdf-generator-staging, welcome-pdf-generator-production.
+for (const [env, engine, welcome] of [[undefined, "portal-search-engine", "welcome-pdf-generator"], ["staging", "portal-search-engine-staging", "welcome-pdf-generator-staging"], ["production", "portal-search-engine-production", "welcome-pdf-generator-production"]] as const) {
+  test(`the ${env ?? "default"} environment binds the search engine Worker as SEARCH_ENGINE and the Welcome PDF Worker as WELCOME_PDF`, () => {
     const config = unstable_readConfig({ config: "wrangler.jsonc", env });
-    assert.deepEqual(config.services?.map(({ binding, service }) => ({ binding, service })), [{ binding: "SEARCH_ENGINE", service }]);
+    assert.deepEqual(config.services?.map(({ binding, service }) => ({ binding, service })), [{ binding: "SEARCH_ENGINE", service: engine }, { binding: "WELCOME_PDF", service: welcome }]);
   });
 }
 
@@ -32,13 +33,14 @@ test("staging is portal-staging with its own D1 database, receipts bucket and Wo
   assert.deepEqual(staging.observability, unstable_readConfig({ config: "wrangler.jsonc", env: "production" }).observability);
 });
 
-test("no environment shares a database, a bucket or a search engine with another", () => {
+test("no environment shares a database, a bucket, a search engine or a Welcome PDF Worker with another", () => {
   const configs = [undefined, "staging", "production"].map(env => unstable_readConfig({ config: "wrangler.jsonc", env }));
   for (const pick of [
     (c: (typeof configs)[number]) => c.d1_databases[0].database_id,
     (c: (typeof configs)[number]) => c.d1_databases[0].database_name,
     (c: (typeof configs)[number]) => c.r2_buckets[0].bucket_name,
     (c: (typeof configs)[number]) => c.services?.[0].service,
+    (c: (typeof configs)[number]) => c.services?.[1].service,
     (c: (typeof configs)[number]) => c.name,
   ]) assert.equal(new Set(configs.map(pick)).size, 3, String(pick));
 });

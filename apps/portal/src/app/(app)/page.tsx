@@ -11,6 +11,7 @@ import type { PlayerCounts } from "@/server/ghl";
 export default async function Dashboard() {
   const current = await session(), user = current!.user;
   if (user.role === "closer") redirect("/closers");
+  if (user.role === "player") redirect("/player");
   // Players card is live from GHL for people who can open Players; if that fails, it stays on "Coming soon".
   let counts: PlayerCounts | null = null;
   if (user.role === "admin") {

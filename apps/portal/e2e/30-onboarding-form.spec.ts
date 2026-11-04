@@ -7,12 +7,13 @@ test.use({ storageState: statePath("actor") });
 test.describe("registration form (nothing is submitted here)", () => {
   test("empty submit shows an error on every required field and moves focus into the form", async ({ page }) => {
     await openOnboarding(page);
-    await form(page).getByRole("button", { name: "Submit for Admin Approval" }).click();
-    await expect(page).toHaveURL(/\/closers\/onboarding$/);
+    await form(page).getByRole("button", { name: "Save registration" }).click();
+    await expect(page).toHaveURL(/\/onboarding$/);
     const errors = page.locator(".field-error:not([hidden])");
-    await expect.poll(() => errors.count()).toBeGreaterThanOrEqual(7);
+    await expect.poll(() => errors.count()).toBeGreaterThanOrEqual(5);
     const text = (await errors.allInnerTexts()).join(" | ");
-    for (const needle of [/payment method/i, /first name/i, /last name/i, /program/i, /email/i, /whatsapp|phone/i, /receipt/i]) expect(text, `errors: ${text}`).toMatch(needle);
+    for (const needle of [/first name/i, /last name/i, /program/i, /email/i, /whatsapp|phone/i]) expect(text, `errors: ${text}`).toMatch(needle);
+    expect(text, "plan 0067: no payment method and no receipt to ask for").not.toMatch(/payment method|receipt/i);
     expect(await page.evaluate(() => Boolean(document.activeElement?.closest("form")))).toBe(true);
   });
 
@@ -24,7 +25,7 @@ test.describe("registration form (nothing is submitted here)", () => {
     await choose(page, "respondentRole", "Guardian");
     await expect(field(page, "guardianEmail")).toBeVisible();
     await expect(field(page, "parentName")).toBeVisible();
-    await form(page).getByRole("button", { name: "Submit for Admin Approval" }).click();
+    await form(page).getByRole("button", { name: "Save registration" }).click();
     await expect(page.locator(".field-error:not([hidden])").filter({ hasText: /parent/i }).first()).toBeVisible();
     await choose(page, "respondentRole", "Player");
     await expect(field(page, "guardianEmail")).toHaveCount(0);
@@ -37,18 +38,13 @@ test.describe("registration form (nothing is submitted here)", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("the Payment method list keeps 2px between its options, is as wide as its field and is lighter than the card in dark mode", async ({ page }) => {
+  test("plan 0067: the form has no Payment method (no field, no Open payment provider button) and no receipt upload; the payment plan stays", async ({ page }) => {
     await openOnboarding(page);
-    const trigger = page.locator('[role="combobox"]', { hasText: /Select a payment method/ }).first();
-    await trigger.click();
-    const menu = page.locator(".fxp-dropdown__menu:not([hidden])");
-    await expect(menu.getByRole("option").first()).toBeVisible();
-    await expect(menu).toHaveCSS("row-gap", "2px");
-    const box = await trigger.boundingBox(), list = await menu.boundingBox();
-    expect(Math.abs(list!.width - box!.width), "the list is as wide as its field").toBeLessThanOrEqual(1);
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
-    await expect(menu).toHaveCSS("background-color", "rgb(54, 61, 74)");
-    await page.keyboard.press("Escape");
+    await expect(form(page).getByText("Payment method")).toHaveCount(0);
+    await expect(form(page).getByRole("button", { name: /Open payment provider/ })).toHaveCount(0);
+    await expect(form(page).locator("#receipt, input[type=file]")).toHaveCount(0);
+    await expect(form(page).getByText("Payment receipt")).toHaveCount(0);
+    await expect(form(page).locator('[role="combobox"]', { hasText: /Full, Split or Custom/ })).toBeVisible();
   });
 
   test("Additional notes is one bordered textarea with the counter below it (no outer wrapper)", async ({ page }) => {

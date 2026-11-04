@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Button, Checkbox, ConfirmationPanel, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, PaymentChannelField, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Button, Checkbox, ConfirmationPanel, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, PhoneField, TextareaField } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
-import { CURRENCIES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, MAX_RECEIPT_BYTES, PARENT_NAME_MAX, PAYMENT_CHANNELS, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, RESPONDENT_ROLES, checkReceipt, checkReceiptMeta, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
+import { CURRENCIES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
 import { contactName } from "@/lib/email-lookup";
 import { suggestFields, suggestFillHint, suggestPatch } from "@/lib/contact-suggest";
@@ -11,17 +11,19 @@ import type { SuggestField } from "@/lib/contact-suggest";
 import { useContactSuggest } from "./use-contact-suggest";
 
 /**
- * The admin onboarding form (Players → Onboarding Player): payment method, contact details, payment receipt, the optional payment details and consent,
- * validated on submit and sent as one multipart request. Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
+ * The onboarding form (Onboard Player): contact details, the optional payment details and consent, validated on submit and sent as one multipart request (the answers, and `from` for a
+ * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces, back = { href: "/closers", label: "Back to Closer Dashboard" } }: { initial?: OnboardingAnswers; /** Where the confirmation of a correction sends the user back to (plan 0065: Players for admins). */ back?: { href: string; label: string }; /** The id of the sent-back submission this one corrects (plan 0031). The receipt has to be chosen again. */ replaces?: string } = {}) {
+export function OnboardingForm({ initial, replaces, back = { href: "/closers", label: "Back to Closer Dashboard" }, detailBase = "/closers" }: {
+  initial?: OnboardingAnswers; /** Where the confirmation of a correction sends the user back to (plan 0065: Players for admins). */ back?: { href: string; label: string };
+  /** The id of the sent-back submission this one corrects (plan 0031). The player uploads a new receipt from a new payment link. */ replaces?: string;
+  /** Where the saved registration is opened to send its payment link: `/approvals` for an admin, `/closers` for a closer (plan 0067). */ detailBase?: "/approvals" | "/closers";
+} = {}) {
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial ?? emptyAnswers());
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
-  const [busy, setBusy] = useState(false), [reference, setReference] = useState("");
-  // The receipt is a File, so it is never part of the draft: after a refresh it has to be chosen again.
-  const [receipt, setReceipt] = useState<File | undefined>();
+  const [busy, setBusy] = useState(false), [reference, setReference] = useState(""), [savedId, setSavedId] = useState("");
   const [restored, setRestored] = useState(false), [focusTick, setFocusTick] = useState(0);
   // Who the last submission was for, shown in the confirmation after the form has been cleared.
   const [submittedFor, setSubmittedFor] = useState({ name: "", email: "" });
@@ -102,41 +104,19 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
     update(suggestPatch(answers.respondentRole, contact));
   }
 
-  // A chosen file is checked as the server will: the dropzone has already checked type and size; name, type and size are looked at again here.
-  function chooseReceipt(files: File[]) {
-    const file = files[0];
-    setFormError("");
-    const meta = file ? checkReceiptMeta(file) : undefined;
-    setErrors(current => {
-      const next = { ...current };
-      delete next.receipt;
-      return meta && !meta.ok ? { ...next, receipt: meta.message } : next;
-    });
-    setReceipt(file && meta?.ok ? file : undefined);
-  }
-
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     // Check the whole form at once; show every problem, then move to the first one on the page.
     const checked = validateAll(answers);
-    const problems: FieldErrors = checked.ok ? {} : { ...checked.errors };
-    // The receipt: required, and the file's first bytes must match its type (a renamed file is caught here, as on the server).
-    if (!receipt) problems.receipt = RECEIPT_MESSAGES.missing;
-    else {
-      const head = new Uint8Array(await receipt.slice(0, 16).arrayBuffer().catch(() => new ArrayBuffer(0)));
-      const result = checkReceipt(receipt, head);
-      if (!result.ok) problems.receipt = result.message;
-    }
-    if (Object.keys(problems).length) {
-      // Page order is what the focus effect uses, so the receipt problem is shown with the others and the first of them gets focus.
-      setErrors(problems);
+    if (!checked.ok) {
+      setErrors(checked.errors);
       setFormError("Some answers need attention. Check the highlighted fields.");
       setFocusTick(tick => tick + 1);
       return;
     }
     setErrors({});
-    await send();
+    void send();
   }
 
   async function send() {
@@ -146,14 +126,13 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
       // multipart/form-data: the browser sets the content type and boundary itself.
       const body = new FormData();
       body.set("answers", JSON.stringify(answers));
-      if (receipt) body.set("receipt", receipt, receipt.name);
       if (replaces) body.set("from", replaces);
       try { response = await fetch("/api/onboarding", { method: "POST", body }); }
       catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
-      const data = await response.json().catch(() => ({})) as { ok?: boolean; reference?: string; error?: string; fields?: FieldErrors; duplicate?: { reviewPath?: string } };
+      const data = await response.json().catch(() => ({})) as { ok?: boolean; reference?: string; id?: string; error?: string; fields?: FieldErrors; duplicate?: { reviewPath?: string } };
       if (response.ok && data.ok) {
         try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
-        setReference(data.reference ?? ""); setReceipt(undefined); setSubmittedFor({ name: answers.firstName, email: answers.playerEmail }); setAnswers(emptyAnswers());
+        setReference(data.reference ?? ""); setSavedId(data.id ?? ""); setSubmittedFor({ name: answers.firstName, email: answers.playerEmail }); setAnswers(emptyAnswers());
         return;
       }
       if (response.status === 401) { setFormError("Your session has ended. Sign in again, then submit."); return; }
@@ -162,7 +141,7 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
       if (response.status === 403) { setFormError("Only admins and closers can onboard players."); return; }
       if ((response.status === 400 || response.status === 413 || response.status === 415) && data.fields && Object.keys(data.fields).length) { setErrors(data.fields); setFocusTick(tick => tick + 1); }
       setFormError(response.status === 429 ? "Too many submissions this hour. Try again later."
-        : response.status === 413 && !data.fields ? "The files are too large. Choose a receipt up to 10 MB."
+        : response.status === 413 && !data.fields ? "The request is too large."
         : data.error || "The application could not be sent. Try again.");
     } finally {
       setBusy(false);
@@ -203,13 +182,14 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
 
   if (reference) {
     return (
-      <div ref={root}><h2 className="sr-only">Player Onboarding</h2><ConfirmationPanel status="Pending Approval" title="Sent for review" reference={reference} referenceLabel="Reference"
-        description={`${submittedFor.name ? submittedFor.name + "'s" : "The player's"} registration is Pending Approval in Approvals. The player is not added to Players until the approver approves it.`}>
+      <div ref={root}><h2 className="sr-only">Player Onboarding</h2><ConfirmationPanel status="Awaiting payment" title="Saved, awaiting payment" reference={reference} referenceLabel="Reference"
+        description={`${submittedFor.name ? submittedFor.name + "'s" : "The player's"} registration is saved as Awaiting payment. Send the player a payment link so they can pay and upload their own receipt; it then goes to Approvals.`}>
         <h3 className="mini-heading">What happens next</h3>
-        <p>The approver reviews the submission{submittedFor.email ? <> for <strong>{submittedFor.email}</strong></> : ""} in Approvals. You can enter another player now.</p>
+        <p>{detailBase === "/approvals" ? "Open the registration in Approvals" : "Open the player"} and choose Send payment link{submittedFor.email ? <> to email <strong>{submittedFor.email}</strong></> : ""}. The approver reviews it once the receipt is in. The player is not added to Players until it is approved.</p>
+        {savedId && <p><a className="btn" href={`${detailBase}/${encodeURIComponent(savedId)}`}>Send the payment link</a></p>}
         {replaces
-          ? <a className="btn" href={back.href}>{back.label}</a>
-          : <Button type="button" onClick={() => { setReference(""); setSubmittedFor({ name: "", email: "" }); }}>Onboard another player</Button>}
+          ? <a className="btn btn-outline" href={back.href}>{back.label}</a>
+          : <Button type="button" variant="outline" onClick={() => { setReference(""); setSavedId(""); setSubmittedFor({ name: "", email: "" }); }}>Onboard another player</Button>}
       </ConfirmationPanel></div>
     );
   }
@@ -219,8 +199,6 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
       <form className="form-card" noValidate onSubmit={submit} aria-label="Player Onboarding">
         <FormSection id="contact" {...FORM_SECTION}>
           <div className="wizard-grid">
-            <PaymentChannelField id="payment-channel" name="paymentChannel" channels={PAYMENT_CHANNELS} label="Payment method" placeholder="Select a payment method" required
-              unselectedHint="Choose a payment method first" value={answers.paymentChannel} error={err("paymentChannel")} onChange={value => update({ paymentChannel: value })} />
             {nameField("firstName", "First name", "Player's first name", "given-name")}
             {nameField("lastName", "Last name", "Player's last name", "family-name")}
             {choice("program", "Program", PROGRAMS, "Select a program")}
@@ -231,11 +209,6 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
           </div>
           <PhoneField id="whatsapp" name="whatsapp" label="WhatsApp number" required country={answers.phoneCountry} value={answers.whatsappNational} error={err("whatsappNational")}
             onChange={({ country, national }) => update({ phoneCountry: country, whatsappNational: national })} />
-          <div className="wizard-field wide">
-            <UploadDropzone id="receipt" label="Payment receipt *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
-              prompt="Drag your receipt here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={receipt ? [receipt] : []} onChange={chooseReceipt} error={err("receipt")} />
-            <p className="field-help">{RECEIPT_HELP}</p>
-          </div>
         </FormSection>
         <FormSection id="payment" {...PAYMENT_SECTION}>
           <div className="wizard-grid">
@@ -257,7 +230,7 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
             {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
           </div>
           {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Approvals</a></>}</p>}
-          <FormActions submitLabel={busy ? "Submitting…" : "Submit for Admin Approval"} busy={busy || !restored} />
+          <FormActions submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored} />
           <DraftStatus>{draftStatus}</DraftStatus>
         </FormSection>
       </form>

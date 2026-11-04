@@ -7,6 +7,7 @@ export * from "./phone-field";
 export * from "./upload-dropzone";
 export * from "./file-thumbnail";
 export * from "./button-group";
+export * from "./action-group";
 export * from "./channel-logo";
 export * from "./payment-channel-field";
 export * from "./wizard";

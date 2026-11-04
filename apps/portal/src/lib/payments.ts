@@ -64,7 +64,7 @@ export function businessToday(zone: string, now = Date.now()): string {
 /** One stored line of the ledger. */
 export type LedgerLine = {
   entryId: string; side: Side; account: Account; amountMinor: number; currency: string; entryType: EntryType; relatedEntryId: string | null;
-  paidOn: string | null; method: string | null; note: string | null; actorUserId: string; createdAt: string; entryKey: string | null;
+  paidOn: string | null; note: string | null; actorUserId: string; createdAt: string; entryKey: string | null;
 };
 /** Both lines of an entry joined. */
 export type LedgerEntry = Omit<LedgerLine, "side" | "account" | "entryType"> & { type: EntryType; debit: Account; credit: Account };
@@ -78,7 +78,7 @@ export function entriesOf(lines: readonly LedgerLine[]): LedgerEntry[] {
     const { debit, credit } = pair;
     return [{
       entryId: debit.entryId, type: debit.entryType, amountMinor: debit.amountMinor, currency: debit.currency, relatedEntryId: debit.relatedEntryId, paidOn: debit.paidOn,
-      method: debit.method, note: debit.note, actorUserId: debit.actorUserId, createdAt: debit.createdAt, entryKey: debit.entryKey, debit: debit.account, credit: credit.account,
+      note: debit.note, actorUserId: debit.actorUserId, createdAt: debit.createdAt, entryKey: debit.entryKey, debit: debit.account, credit: credit.account,
     }];
   });
 }
@@ -123,7 +123,7 @@ export function summarize(lines: readonly LedgerLine[]): Summary {
 export type PaymentState = "provisional" | "verified" | "reversed";
 export type HistoryKind = "payment" | "verification" | "reversal";
 export type HistoryRow = {
-  entryId: string; kind: HistoryKind; amountMinor: number; currency: string; paidOn: string | null; method: string | null; note: string | null; actorUserId: string;
+  entryId: string; kind: HistoryKind; amountMinor: number; currency: string; paidOn: string | null; note: string | null; actorUserId: string;
   createdAt: string; state: PaymentState; relatedEntryId: string | null; entryKey: string | null;
 };
 const KIND: Partial<Record<EntryType, HistoryKind>> = { payment_reported: "payment", payment_verified: "verification", reversal: "reversal" };
@@ -138,7 +138,7 @@ export function historyOf(lines: readonly LedgerLine[]): HistoryRow[] {
     if (!kind) return [];
     const liveVerification = verifiedBy.get(entry.entryId);
     const state: PaymentState = kind === "reversal" || reversed.has(entry.entryId) ? "reversed" : kind === "verification" || (liveVerification && !reversed.has(liveVerification)) ? "verified" : "provisional";
-    return [{ entryId: entry.entryId, kind, amountMinor: entry.amountMinor, currency: entry.currency, paidOn: entry.paidOn, method: entry.method, note: entry.note, actorUserId: entry.actorUserId, createdAt: entry.createdAt, state, relatedEntryId: entry.relatedEntryId, entryKey: entry.entryKey }];
+    return [{ entryId: entry.entryId, kind, amountMinor: entry.amountMinor, currency: entry.currency, paidOn: entry.paidOn, note: entry.note, actorUserId: entry.actorUserId, createdAt: entry.createdAt, state, relatedEntryId: entry.relatedEntryId, entryKey: entry.entryKey }];
   });
 }
 /** The payments (reported entries) that still count: not reversed. */
@@ -222,22 +222,22 @@ export function validateSchedule(input: readonly { dueDate: string; amount: stri
 /** What a new submission posts: the price, the amount the closer reports as paid, and for Split the second payment. Nothing when currency or price is missing. */
 export type OpeningPlan = {
   price: { amountMinor: number; currency: string } | null;
-  paid: { amountMinor: number; paidOn: string; method: string; note: string } | null;
+  paid: { amountMinor: number; paidOn: string; note: string } | null;
 };
-export function openingPlan(answers: Pick<OnboardingAnswers, "currency" | "totalPrice" | "amountPaid" | "paymentDate" | "paymentChannel" | "paymentNotes">, defaultPaidOn: string): OpeningPlan {
+export function openingPlan(answers: Pick<OnboardingAnswers, "currency" | "totalPrice" | "amountPaid" | "paymentDate" | "paymentNotes">, defaultPaidOn: string): OpeningPlan {
   const priceMinor = parseMinor(answers.totalPrice);
   if (!CURRENCY_VALUES.includes(answers.currency as never) || priceMinor === undefined) return { price: null, paid: null };
   const paidMinor = parseMinor(answers.amountPaid);
   return {
     price: { amountMinor: priceMinor, currency: answers.currency },
-    paid: paidMinor === undefined ? null : { amountMinor: paidMinor, paidOn: answers.paymentDate && dateOk(answers.paymentDate) ? answers.paymentDate : defaultPaidOn, method: answers.paymentChannel, note: answers.paymentNotes.slice(0, NOTE_MAX) },
+    paid: paidMinor === undefined ? null : { amountMinor: paidMinor, paidOn: answers.paymentDate && dateOk(answers.paymentDate) ? answers.paymentDate : defaultPaidOn, note: answers.paymentNotes.slice(0, NOTE_MAX) },
   };
 }
 
 /** The payments API shape, shared by the route and the page. */
 export type PaymentRowView = {
   /** `price_change` is a price edit (plan 0049): the reversal of the old price and the new price entry shown as one row, `amountMinor` the new price. */
-  entryId: string; kind: HistoryKind | "price_change"; amountMinor: number; previousMinor?: number; paidOn: string | null; createdAt: string; method: string; note: string; state: PaymentState; enteredBy: string;
+  entryId: string; kind: HistoryKind | "price_change"; amountMinor: number; previousMinor?: number; paidOn: string | null; createdAt: string; note: string; state: PaymentState; enteredBy: string;
   canVerify: boolean; canReverse: boolean;
 };
 export type PaymentsDetail = {
@@ -265,7 +265,7 @@ export function paymentsDetail(input: {
       const edit = row.kind === "reversal" && row.relatedEntryId && priceIds.has(row.relatedEntryId) ? edits.get(row.entryId) : undefined;
       return {
         entryId: row.entryId, kind: edit ? "price_change" as const : row.kind, amountMinor: edit ? edit.amountMinor : row.amountMinor, ...(edit ? { previousMinor: row.amountMinor } : {}),
-        paidOn: row.paidOn, createdAt: row.createdAt, method: row.method ?? "", note: row.note ?? "", state: row.state, enteredBy: nameOf(row.actorUserId),
+        paidOn: row.paidOn, createdAt: row.createdAt, note: row.note ?? "", state: row.state, enteredBy: nameOf(row.actorUserId),
         canVerify: row.kind === "payment" && row.state === "provisional" && input.admin,
         canReverse: row.kind === "payment" && row.state !== "reversed" && may && (input.admin || row.state === "provisional"),
       };

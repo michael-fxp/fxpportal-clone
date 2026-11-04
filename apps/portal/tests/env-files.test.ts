@@ -9,6 +9,8 @@ import { ENV_TARGETS, envFile, envTarget, isPublicKeyName, plaintextSettings } f
 /*
  * Plan 0055: each app commits one dotenvx file per environment, and only ciphertext may be committed (AGENTS.md). This reads all four files, so a plaintext value
  * in any of them fails the suite before it can be pushed. The public-key header (DOTENV_PUBLIC_KEY_<ENV>) is the one line that is not a setting.
+ * Plan 0067: staging sends email now (it was off), under the fixed test-inbox guard (lib/mail-guard.ts). The mail settings are OPTIONAL in the lists below: the owner adds them to the encrypted files in
+ * their own commit, so this suite is green both before and after that commit. When present they must be ciphertext like everything else, and no file may carry MAIL_TEST_RECIPIENTS (the test recipient is fixed in code).
  */
 const APPS = { portal: resolve("."), "portal-search-engine": resolve("../portal-search-engine") } as const;
 const SETTINGS = {
@@ -21,6 +23,14 @@ const SETTINGS = {
     staging: ["GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"],
   },
 } as const;
+/** Settings that may be present or absent in a file (plan 0067). Anything not required and not listed here fails the exact-list check. */
+const OPTIONAL = {
+  portal: {
+    production: ["RESEND_MAIL_FROM", "SUPPORT_CONTACT"],
+    staging: ["RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT"],
+  },
+  "portal-search-engine": { production: [], staging: [] },
+} as const;
 const read = (app: keyof typeof APPS, target: (typeof ENV_TARGETS)[number]) => parseEnvFile(readFileSync(resolve(APPS[app], envFile(target)), "utf8"));
 const cases = (Object.keys(APPS) as (keyof typeof APPS)[]).flatMap(app => ENV_TARGETS.map(target => [app, target] as const));
 
@@ -31,7 +41,10 @@ for (const [app, target] of cases) {
     const headers = Object.keys(file).filter(isPublicKeyName);
     assert.deepEqual(headers, [`DOTENV_PUBLIC_KEY_${target.toUpperCase()}`], "one header, named for the file's environment");
     assert.match(file[headers[0]], /^[0-9a-f]{66}$/, "a compressed public key");
-    assert.deepEqual(Object.keys(file).filter(name => !isPublicKeyName(name)).sort(), [...SETTINGS[app][target]]);
+    const names = Object.keys(file).filter(name => !isPublicKeyName(name)).sort();
+    const required: readonly string[] = SETTINGS[app][target], optional: readonly string[] = OPTIONAL[app][target];
+    assert.deepEqual(names.filter(name => required.includes(name)).sort(), [...required].sort(), "every required setting is there");
+    assert.deepEqual(names.filter(name => !required.includes(name) && !optional.includes(name)), [], "nothing else is there (the optional mail settings may be absent)");
     for (const [name, value] of Object.entries(file)) if (!isPublicKeyName(name)) assert.match(value, /^encrypted:[A-Za-z0-9+/=]{40,}$/, `${name} is a dotenvx ciphertext`);
   });
 }
@@ -40,13 +53,13 @@ test("staging has its own key pair in each app, and production's file does not c
   for (const app of Object.keys(APPS) as (keyof typeof APPS)[]) {
     assert.notEqual(read(app, "production").DOTENV_PUBLIC_KEY_PRODUCTION, read(app, "staging").DOTENV_PUBLIC_KEY_STAGING, `${app}: different key pairs`);
     assert.equal("GHL_READ_ONLY" in read(app, "production"), false, `${app}: GHL_READ_ONLY is staging only`);
-    for (const name of ["MAIL_FROM", "RESEND_API_KEY"]) assert.equal(name in read(app, "staging"), false, `${app}: staging sends no email (${name})`);
+    for (const target of ENV_TARGETS) assert.equal("MAIL_TEST_RECIPIENTS" in read(app, target), false, `${app}/${target}: the test recipient is fixed in code (lib/mail-guard.ts), never a setting`);
   }
   assert.notEqual(read("portal", "staging").DOTENV_PUBLIC_KEY_STAGING, read("portal-search-engine", "staging").DOTENV_PUBLIC_KEY_STAGING, "the apps do not share a key either");
 });
 
 test("the ciphertext of staging's settings is not production's", () => {
-  for (const app of Object.keys(APPS) as (keyof typeof APPS)[]) for (const name of SETTINGS[app].staging) {
+  for (const app of Object.keys(APPS) as (keyof typeof APPS)[]) for (const name of [...SETTINGS[app].staging, ...OPTIONAL[app].staging]) {
     const production = read(app, "production")[name];
     if (production !== undefined) assert.notEqual(read(app, "staging")[name], production, `${app} ${name}`);
   }

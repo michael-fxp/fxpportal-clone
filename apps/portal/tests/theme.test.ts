@@ -4,8 +4,8 @@ import { runInNewContext } from "node:vm";
 import { resolveTheme, themePreference, THEME_INIT_SCRIPT } from "../../shared/design-system/src/components/theme-preference";
 
 test("theme preferences accept explicit modes and default to System", () => {
-  assert.equal(themePreference("dark"), "dark"); assert.equal(themePreference("light"), "light");
-  for (const value of [undefined, null, "system", "invalid", "<script>"]) assert.equal(themePreference(value), "system");
+  assert.equal(themePreference("dark"), "dark"); assert.equal(themePreference("light"), "light"); assert.equal(themePreference("system"), "system");
+  for (const value of [undefined, null, "", "invalid", "<script>"]) assert.equal(themePreference(value), "dark", "no saved choice is dark");
   assert.equal(resolveTheme("system", true), "dark"); assert.equal(resolveTheme("system", false), "light");
   assert.equal(resolveTheme("light", true), "light"); assert.equal(resolveTheme("dark", false), "dark");
 });

@@ -1,25 +1,23 @@
-import { MAX_ANSWERS_BYTES, MAX_REQUEST_BYTES, RECEIPT_MESSAGES, checkReceipt, checkReceiptMeta, cleanFileName, receiptType, submissionReference, validateAll } from "@/lib/onboarding";
-import type { FieldErrors, StoredReceipt } from "@/lib/onboarding";
+import { MAX_ANSWERS_BYTES, MAX_REQUEST_BYTES, submissionReference, validateAll } from "@/lib/onboarding";
 import { canOnboard } from "@/lib/hubs";
 import { approvalStatusLabel } from "@/lib/player-approvals";
 import type { ApprovalStatus } from "@/lib/player-approvals";
-import type { ApprovalNotice } from "@/lib/approval-notice";
 import { requireSameOrigin } from "./security";
 import { openingLedger, postEntries } from "./payments-ledger";
 import type { OpeningLedger } from "./payments-ledger";
 
 /**
- * The onboarding submission (plan 0022; closers added by plan 0026): multipart with the answers (a JSON string) and one payment receipt (PDF or image, 10 MB).
+ * The Player Details submission (plan 0022; closers added by plan 0026; receipt removed by plan 0067): multipart with the answers (a JSON string) and, for a correction, `from`. There is no file:
+ * the player uploads their own receipt from the payment link (payment-links.ts), so a new submission is saved as `awaiting_payment` and the approvers are told only when the receipt arrives.
  * Checks, in order: same origin (403), an active session (401), an admin or closer who has finished the first password change (403), a per-account rate limit (D1),
- * a body cap enforced on the bytes actually received, strict validation, and a receipt whose extension, declared type and first bytes must agree.
- * The receipt goes to private R2 storage first, then the D1 row (status pending_review) with the submitting admin; a failed row write deletes the stored file.
- * The same batch posts the opening ledger entries (plan 0037): the price and the amount reported as paid (unverified), and for a correction it moves the replaced submission's unverified lines.
- * One registration per player (plan 0039): a pending or approved submission with the same email (case-insensitive, a plus-alias is a different address) that no correction has replaced
- * refuses a new one with a 409 that names its status and the closer who sent it; a rejected or sent-back one does not. The check is read once before anything is stored, and the insert
+ * a body cap enforced on the bytes actually received, and strict validation.
+ * The row is written with the submitting account. The same batch posts the opening ledger entries (plan 0037): the price and the amount reported as paid (unverified), and for a correction it moves the
+ * replaced submission's unverified lines and revokes the payment link that submission still had open.
+ * One registration per player (plan 0039): an awaiting, pending or approved submission with the same email (case-insensitive, a plus-alias is a different address) that no correction has replaced
+ * refuses a new one with a 409 that names its status and the closer who sent it; a rejected or sent-back one does not. The check is read once before anything is saved, and the insert
  * itself is conditional on it (D1 runs a batch as one transaction), so two requests racing for the same player cannot both be saved.
- * After the save, every active admin with the Player Approver flag is emailed (`notifier`, plan 0039). That never delays or fails the save: it is deferred when the runtime allows and its failures are logged by name only.
  * Nothing is sent to GHL here and the player is not admitted: a submission reaches GHL only when the approver approves it (see player-approvals.ts).
- * Everything the client may see is generic; details go to the log without answers, file names or personal data.
+ * Everything the client may see is generic; details go to the log without answers or personal data.
  */
 export const RATE_LIMIT = 60, RATE_WINDOW_SECONDS = 60 * 60;
 
@@ -28,32 +26,26 @@ export type OnboardingActor = { id: string; email: string; role: string; status:
 
 export type OnboardingDeps = {
   database: D1Database;
-  /** Private R2 bucket (PORTAL_FILES) for receipts. Without it the submission is refused (503) rather than accepted without its receipt. */
-  files: R2Bucket | undefined;
   /** The signed-in account for this request, or null without a valid session. */
   session: (request: Request) => Promise<OnboardingActor | null>;
   now?: () => number;
   newId?: () => string;
-  /** Emails the Player Approvers about the saved submission (plan 0039). Optional: without it nothing is sent. It must not throw (`notifyApprovers` never does). */
-  notifier?: (notice: Omit<ApprovalNotice, "baseUrl">) => Promise<void>;
-  /** Hands the notification to the runtime to finish after the response (`ctx.waitUntil` on the Worker). Without it the handler waits for the notifier. */
-  defer?: (work: Promise<unknown>) => void;
 };
 
 const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 const generic = (status: number, error = "The application could not be sent. Check the form and try again.") => json({ error }, status);
-/** The only parts a submission may carry. Anything else is not our form. `from` is the submission being corrected (plan 0031). */
-const FORM_PARTS = new Set(["answers", "receipt", "from"]);
+/** The only parts a submission may carry. Anything else is not our form (a `receipt` part included: the player uploads that). `from` is the submission being corrected (plan 0031). */
+const FORM_PARTS = new Set(["answers", "from"]);
 const SUBMISSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 const fail = (stage: string, status: number) => console.error(JSON.stringify({ event: "onboarding_failed", stage, status }));
 
-async function digest(value: string) {
+export async function digest(value: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** A submission that stops a new one for the same player: pending or approved, and not replaced by a correction (`resubmitted_from` points at it). */
-const BLOCKING = "lower(s.player_email) = ? AND s.status IN ('pending_review', 'approved') AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)";
+/** A submission that stops a new one for the same player: awaiting payment, pending or approved, and not replaced by a correction (`resubmitted_from` points at it). */
+const BLOCKING = "lower(s.player_email) = ? AND s.status IN ('awaiting_payment', 'pending_review', 'approved') AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)";
 export type Duplicate = { id: string; status: ApprovalStatus; /** The closer (or admin) who submitted it; empty for a row from the old public form. */ closer: string };
 
 /** The newest submission that blocks a new one for this player email, or null. Pass the email as given: it is lower-cased here. */
@@ -78,7 +70,7 @@ export async function withinRateLimit(database: D1Database, adminId: string, now
 }
 
 /** Read the body, giving up as soon as more than `limit` bytes arrive: the declared length is only a claim, so this is what enforces the cap. */
-async function readCapped(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
+export async function readCapped(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];
@@ -135,18 +127,7 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   } catch { return generic(400); }
   const checked = validateAll(parsed);
 
-  // The receipt: present, a supported type by name and declared type, within the size cap, and with matching first bytes.
-  const entry = form.get("receipt");
-  const file = entry !== null && typeof entry !== "string" ? entry : undefined;
-  let receiptStatus: 400 | 413 | 415 = 400, receiptError = "", kind;
-  if (!file) receiptError = RECEIPT_MESSAGES.missing;
-  else {
-    const meta = checkReceiptMeta(file);
-    const full = meta.ok ? checkReceipt(file, new Uint8Array(await file.slice(0, 16).arrayBuffer())) : meta;
-    if (full.ok) kind = full.kind; else { receiptStatus = full.status; receiptError = full.message; }
-  }
-  if (!checked.ok) return json({ error: "Check the form and try again.", fields: { ...checked.errors, ...(receiptError ? { receipt: receiptError } : {}) } satisfies FieldErrors }, 400);
-  if (!file || !kind) return json({ error: receiptError, fields: { receipt: receiptError } satisfies FieldErrors }, receiptStatus);
+  if (!checked.ok) return json({ error: "Check the form and try again.", fields: checked.errors }, 400);
   const answers = checked.answers;
 
   // A correction names the submission the approver sent back. It must be this account's own, still waiting for changes, and not corrected already.
@@ -167,57 +148,40 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     if (duplicate) return duplicateResponse(duplicate, actor);
   } catch { fail("duplicate_lookup", 500); return generic(500, "The application could not be sent. Try again."); }
 
-  if (!deps.files) { fail("files_unconfigured", 503); return generic(503, "The form is unavailable right now. Try again later."); }
-
   const id = (deps.newId ?? (() => crypto.randomUUID()))(), reference = submissionReference(id);
-  const type = receiptType(kind);
-  // Private object: a random name under the submission's folder. The player's file name is kept in files_json only, never in the key.
-  const key = `submissions/${id}/${crypto.randomUUID().replaceAll("-", "")}.${type.ext}`;
-  const stored: StoredReceipt = { key, name: cleanFileName(file.name), size: file.size, type: type.mime };
-  // The opening ledger entries are planned before the upload, so a correction that cannot move its payments stores nothing.
+  // The opening ledger entries are planned before anything is written, so a correction that cannot move its payments stores nothing.
   const at = new Date(now()).toISOString();
   let ledger: OpeningLedger;
   try { ledger = await openingLedger(deps.database, { submissionId: id, answers, actorUserId: actor.id, at, replaces, newId: () => crypto.randomUUID() }); }
   catch { fail("ledger_plan", 500); return generic(500, "The application could not be sent. Try again."); }
   if (!ledger.ok) return generic(409, ledger.message);
-  let uploaded = false, committed = false;
-  try {
-    try { await deps.files.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: type.mime } }); uploaded = true; }
-    catch { fail("storage", 500); return generic(500, "The application could not be sent. Try again later."); }
 
-    // The insert only happens while no pending or approved submission exists for this player. A request that lost a race for the same player inserts nothing, and the
-    // ledger lines behind it then fail on their foreign key, so the whole batch is rolled back: either way the new row is missing and the other submission is looked up again.
-    let raced = false;
-    const saved = async () => (await deps.database.prepare("SELECT 1 AS found FROM onboarding_submissions WHERE id = ?").bind(id).first()) !== null;
-    try {
-      const insert = deps.database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from)
-        SELECT ?,?,?,?,?,?,?,?,'pending_review',1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING})`)
-        .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), JSON.stringify([stored]), actor.id, actor.email, replaces, answers.playerEmail.toLowerCase());
-      const posted = await postEntries(deps.database, ledger.entries, { before: [insert], after: ledger.after });
-      if (posted.conflict) throw new Error("ledger conflict");
-      // The batch went through. Only a refused insert with no ledger line behind it leaves no row; a read that cannot say is taken as "saved", because the batch did commit.
-      raced = !(await saved().catch(() => true));
-      committed = !raced;
-      // A payment the price had no room for (an amount above the price) is left out of the ledger; the answers keep what was typed.
-      if (committed && posted.posted.some(done => !done)) console.error(JSON.stringify({ event: "onboarding_ledger_entry_skipped" }));
-    } catch {
-      // Not saved and another submission now blocks this player: the race was lost. Anything else (or a failed lookup) is a plain failure.
-      try { raced = !(await saved()) && (await findDuplicate(deps.database, answers.playerEmail)) !== null; } catch { raced = false; }
-      if (!raced) { fail("database", 500); return generic(500, "The application could not be sent. Try again later."); }
-    }
-    if (raced) {
-      fail("duplicate_race", 409);
-      const duplicate = await findDuplicate(deps.database, answers.playerEmail).catch(() => null);
-      return duplicate ? duplicateResponse(duplicate, actor) : generic(409, "Another registration for this player was saved at the same moment. Check the dashboard and try again.");
-    }
-    // The approvers are told after the save, and never block it: the notifier does not throw, and the runtime may finish it after the response.
-    if (deps.notifier) {
-      const sending = deps.notifier({ submissionId: id, answers, closer: actor.name?.trim() || actor.email, resubmitted: replaces !== null }).catch(() => fail("notify", 500));
-      if (deps.defer) deps.defer(sending); else await sending;
-    }
-    return json({ ok: true, reference }, 200);
-  } finally {
-    // Any failure after the upload leaves no file behind.
-    if (uploaded && !committed) await deps.files.delete(key).catch(() => fail("storage_cleanup", 500));
+  // The insert only happens while no awaiting, pending or approved submission exists for this player. A request that lost a race for the same player inserts nothing, and the
+  // ledger lines behind it then fail on their foreign key, so the whole batch is rolled back: either way the new row is missing and the other submission is looked up again.
+  let raced = false;
+  const saved = async () => (await deps.database.prepare("SELECT 1 AS found FROM onboarding_submissions WHERE id = ?").bind(id).first()) !== null;
+  try {
+    const insert = deps.database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from)
+      SELECT ?,?,?,?,?,?,?,'[]','awaiting_payment',1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING})`)
+      .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), actor.id, actor.email, replaces, answers.playerEmail.toLowerCase());
+    // A correction replaces the submission it names, so a payment link that one still had open stops working (only once the new row exists).
+    const revoke = replaces ? [deps.database.prepare("UPDATE payment_links SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ?)").bind(at, replaces, id)] : [];
+    const posted = await postEntries(deps.database, ledger.entries, { before: [insert], after: [...ledger.after, ...revoke] });
+    if (posted.conflict) throw new Error("ledger conflict");
+    // The batch went through. Only a refused insert with no ledger line behind it leaves no row; a read that cannot say is taken as "saved", because the batch did commit.
+    raced = !(await saved().catch(() => true));
+    // A payment the price had no room for (an amount above the price) is left out of the ledger; the answers keep what was typed.
+    if (!raced && posted.posted.some(done => !done)) console.error(JSON.stringify({ event: "onboarding_ledger_entry_skipped" }));
+  } catch {
+    // Not saved and another submission now blocks this player: the race was lost. Anything else (or a failed lookup) is a plain failure.
+    try { raced = !(await saved()) && (await findDuplicate(deps.database, answers.playerEmail)) !== null; } catch { raced = false; }
+    if (!raced) { fail("database", 500); return generic(500, "The application could not be sent. Try again later."); }
   }
+  if (raced) {
+    fail("duplicate_race", 409);
+    const duplicate = await findDuplicate(deps.database, answers.playerEmail).catch(() => null);
+    return duplicate ? duplicateResponse(duplicate, actor) : generic(409, "Another registration for this player was saved at the same moment. Check the dashboard and try again.");
+  }
+  // The approvers are not told yet: the submission waits for the player's receipt, and the payment link's upload tells them (payment-links.ts).
+  return json({ ok: true, reference, id }, 200);
 }

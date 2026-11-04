@@ -6,7 +6,12 @@ interface CloudflareEnv {
   BUSINESS_TIME_ZONE?: string;
   /** Resend API key and the sender address for the approvers' notification email (plan 0039). Without both, no email is sent. Read through envValue, which decrypts them. */
   RESEND_API_KEY?: string;
-  MAIL_FROM?: string;
+  RESEND_MAIL_FROM?: string;
+  /** Outside production the portal emails only these addresses (comma separated, exact, case-insensitive), plan 0067. Unset or empty: nothing is sent. Read through envValue. */
+  /** Plain-text support contact (an email and a phone number) shown in the Welcome PDF and the approval email, plan 0067. Read through envValue. */
+  SUPPORT_CONTACT?: string;
+  /** Service binding to the welcome-pdf Worker (apps/welcome-pdf, plan 0067): the portal's only way to make the Welcome PDF. Absent when the Worker is not running locally. */
+  WELCOME_PDF?: Fetcher;
   GHL_PRIVATE_TOKEN?: string;
   GHL_LOCATION_ID?: string;
   REQUIRED_CONTACT_TYPE?: string;

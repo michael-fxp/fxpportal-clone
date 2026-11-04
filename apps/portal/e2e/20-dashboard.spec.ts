@@ -94,6 +94,13 @@ test.describe("My Players (plan 0050)", () => {
     for (const header of ["Player name", "Program", "Total price", "Amount paid", "Remaining balance", "Registration", "Actions"]) expect(headers).toContain(header);
   });
 
+  test("plan 0067: every registration status is one of the five (Awaiting payment is new), and Awaiting payment rows are in All Players only, not in the Pending Approvals tab", async ({ page }) => {
+    const all = await (await page.request.get("/api/closers/players?pageSize=100")).json() as { rows: { id: string; status: string }[] };
+    for (const row of all.rows) expect(["awaiting_payment", "pending_review", "approved", "changes_requested", "rejected"], row.id).toContain(row.status);
+    const pending = await (await page.request.get("/api/closers/players?tab=pending&pageSize=100")).json() as { rows: { status: string }[] };
+    expect(pending.rows.every(row => row.status !== "awaiting_payment")).toBe(true);
+  });
+
   test("the tab counts agree with the API", async ({ page }) => {
     await page.goto("/closers/players");
     const api = await (await page.request.get("/api/closers/players")).json() as Listing;

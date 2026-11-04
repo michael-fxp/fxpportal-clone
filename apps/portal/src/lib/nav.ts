@@ -70,6 +70,7 @@ export function breadcrumbsFor(pathname: string, role?: string): Crumb[] {
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
   if (path === "/settings") return [home, { label: "Settings" }];
+  if (path === "/player") return [{ label: "Player Portal" }];
   if (path === "/players") return [home, { label: "Players" }];
   if (path === "/closers") return [home, { label: "Closers" }];
   if (path === "/closers/players") return [home, { label: "Closers", href: "/closers" }, { label: "My Players" }];

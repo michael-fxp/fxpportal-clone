@@ -1,7 +1,7 @@
 /** Roles and hubs shared by the server, the API and the forms. Keep HUBS in step with migrations/0003_roles_hub_access.sql. */
-export const ROLES = ["admin", "staff", "closer"] as const;
+export const ROLES = ["admin", "staff", "closer", "player"] as const;
 export type Role = typeof ROLES[number];
-export const roleLabels: Record<Role, string> = { admin: "Admin", staff: "Staff", closer: "Closer" };
+export const roleLabels: Record<Role, string> = { admin: "Admin", staff: "Staff", closer: "Closer", player: "Player" };
 /** Roles that may open Onboarding and submit a player (plan 0026). Closers have no hubs; everyone else is refused by the onboarding API. */
 export const ONBOARDING_ROLES: readonly Role[] = ["admin", "closer"];
 export const canOnboard = (role: string) => (ONBOARDING_ROLES as readonly string[]).includes(role);
@@ -31,6 +31,7 @@ const isStaffHub = (value: string): value is HubKey => (STAFF_HUB_KEYS as readon
 /** Admins always have every hub. Staff get exactly their stored hubs among those staff can hold, in the standard order. A closer's only hub is Closers, from the role: it is never stored and cannot be changed (plan 0032). */
 export function effectiveHubs(role: string, stored: readonly string[]): HubKey[] {
   if (role === "closer") return ["closers"];
+  if (role === "player") return [];
   return role === "admin" ? [...HUB_KEYS] : STAFF_HUB_KEYS.filter(key => stored.includes(key));
 }
 
@@ -39,7 +40,7 @@ export function effectiveHubs(role: string, stored: readonly string[]): HubKey[]
  * supplied, must pick at least one, and may only pick known hubs.
  */
 export function validateHubs(role: string, requested?: readonly string[]): HubKey[] {
-  if (role === "closer") return [];
+  if (role === "closer" || role === "player") return [];
   if (role === "admin") return [...HUB_KEYS];
   if (requested === undefined) return [...STAFF_HUB_KEYS];
   const unknown = requested.find(key => !isStaffHub(key));
@@ -48,3 +49,6 @@ export function validateHubs(role: string, requested?: readonly string[]): HubKe
   if (!chosen.length) throw new Error("Select at least one hub for staff.");
   return chosen;
 }
+
+/** Roles an admin can choose when inviting or editing a person. A player account is made by approving a registration (plan 0059), never by hand, and has no hubs. */
+export const MANAGED_ROLES = ["admin", "staff", "closer"] as const;

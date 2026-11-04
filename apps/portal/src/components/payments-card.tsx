@@ -1,9 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReviewSections, Select, StatusBadge, TextareaField } from "@fxp/design-system";
+import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { PAYMENT_CHANNELS, paymentChannelLabel } from "@/lib/onboarding";
 import { MAX_INSTALLMENTS, NOTE_MAX, formatMinor, minorToDecimal, parseMinor } from "@/lib/payments";
 import type { PaymentRowView, PaymentState, PaymentStatus, PaymentsDetail } from "@/lib/payments";
 import { usePageFocus } from "@/hooks/use-page-focus";
@@ -11,7 +10,7 @@ import { usePageFocus } from "@/hooks/use-page-focus";
 const STATUS_TONE: Record<PaymentStatus, StatusTone> = { Unverified: "neutral", "Partially Paid": "warning", "Fully Paid": "success", Overdue: "danger" };
 const STATE: Record<PaymentState, { tone: StatusTone; label: string }> = { provisional: { tone: "warning", label: "Provisional" }, verified: { tone: "success", label: "Verified" }, reversed: { tone: "neutral", label: "Reversed" } };
 const KIND = { payment: "Payment", verification: "Verification", reversal: "Reversal", price_change: "Price corrected" } as const;
-const HEADERS = ["Date paid", "Entry", "Amount", "Method", "Note", "Status", "Entered by", "Actions"];
+const HEADERS = ["Date paid", "Entry", "Amount", "Note", "Status", "Entered by", "Actions"];
 const dash = <span className="muted">—</span>;
 const day = (date: string) => new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
@@ -104,7 +103,6 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
               <td>{row.paidOn ? day(row.paidOn) : <span className="muted">{day(row.createdAt)}</span>}</td>
               <td>{KIND[row.kind]}</td>
               <td>{row.kind === "price_change" && row.previousMinor !== undefined ? <>{money(row.previousMinor)} to {money(row.amountMinor)}</> : money(row.amountMinor)}</td>
-              <td>{row.method ? paymentChannelLabel(row.method) : dash}</td>
               <td>{row.note || dash}</td>
               <td>{row.kind === "price_change" ? dash : <StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge>}</td>
               <td>{row.enteredBy}</td>
@@ -147,7 +145,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         description="Confirm that this money has arrived. Verified payments reduce the remaining balance."
         onConfirm={() => act(`/payments/${encodeURIComponent(dialog.row.entryId)}/verify`, {}, "The payment could not be verified. Try again.", "Payment verified.")}>
         <ItemGroup aria-label="What verifying does">
-          <Item size="sm" variant="outline" icon="receipt" title={money(dialog.row.amountMinor)} description={`${dialog.row.paidOn ? day(dialog.row.paidOn) : "No date"} · ${dialog.row.method ? paymentChannelLabel(dialog.row.method) : "No method"} · entered by ${dialog.row.enteredBy}`} />
+          <Item size="sm" variant="outline" icon="receipt" title={money(dialog.row.amountMinor)} description={`${dialog.row.paidOn ? day(dialog.row.paidOn) : "No date"} · entered by ${dialog.row.enteredBy}`} />
           <Item size="sm" variant="muted" icon="info" title="Only an admin can undo it" description="A verified payment can be reversed by an admin, with a reason. It cannot be edited." />
         </ItemGroup>
       </ConfirmModal>}
@@ -170,9 +168,9 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
   );
 }
 
-/** Amount, date, method and note of a new payment. The amount is capped at the price minus what is already reported. */
+/** Amount, date and note of a new payment. The amount is capped at the price minus what is already reported. */
 function AddPaymentDialog({ detail, busy, error, onClose, onSave }: { detail: PaymentsDetail; busy: boolean; error: string; onClose: () => void; onSave: (payload: Record<string, string>) => void }) {
-  const [amount, setAmount] = useState(""), [paidOn, setPaidOn] = useState(detail.today), [method, setMethod] = useState(""), [note, setNote] = useState(""), [problem, setProblem] = useState("");
+  const [amount, setAmount] = useState(""), [paidOn, setPaidOn] = useState(detail.today), [note, setNote] = useState(""), [problem, setProblem] = useState("");
   const max = detail.can.maxMinor, limit = formatMinor(max, detail.currency);
   function submit() {
     const minor = parseMinor(amount);
@@ -180,14 +178,13 @@ function AddPaymentDialog({ detail, busy, error, onClose, onSave }: { detail: Pa
     if (minor > max) return setProblem(`Enter at most ${limit}: the price minus the payments already reported.`);
     if (!paidOn || paidOn > detail.today) return setProblem("Enter the date the player paid. It cannot be in the future.");
     setProblem("");
-    onSave({ amount: minorToDecimal(minor), paidOn, method, note: note.trim(), currency: detail.currency });
+    onSave({ amount: minorToDecimal(minor), paidOn, note: note.trim(), currency: detail.currency });
   }
   return (
     <Modal open onClose={() => { if (!busy) onClose(); }} title="Add payment" icon="receipt" description="This entry is unverified until an admin verifies it. It does not reduce the remaining balance yet.">
       <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (!busy) submit(); }}>
         <FormField label="Amount" help={`In ${detail.currency}, up to ${limit}.`}><Input inputMode="decimal" autoComplete="off" value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></FormField>
         <FormField label="Date paid"><Input type="date" max={detail.today} value={paidOn} disabled={busy} onChange={event => setPaidOn(event.target.value)} /></FormField>
-        <FormField label="Method"><Select value={method} disabled={busy} onChange={event => setMethod(event.target.value)}><option value="">Not given</option>{PAYMENT_CHANNELS.map(channel => <option key={channel.value} value={channel.value}>{channel.label}</option>)}</Select></FormField>
         <FormField label="Receipt or reference note"><TextareaField bare rows={3} maxLength={NOTE_MAX} value={note} disabled={busy} onChange={event => setNote(event.target.value)} /></FormField>
         {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
         <ModalFooter>

@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ApproveDialog, DecisionControls, READ_ONLY_NOTE } from "../src/components/player-approval-detail";
 import { approvalColumns, rowMenuItems } from "../src/components/player-approvals-page";
 import { OnboardingForm } from "../src/components/onboarding-form";
-import { PAYMENT_CHECK_LABEL, canDecide, canView, canViewApprovals, canViewReceipt } from "../src/lib/player-approvals";
+import { APPROVAL_VIEWS, PAYMENT_CHECK_LABEL, approvalStatusLabel, canDecide, canView, canViewApprovals, canViewReceipt } from "../src/lib/player-approvals";
 import type { ApprovalRow, ApprovalViewer } from "../src/lib/player-approvals";
 import type { PaymentsDetail } from "../src/lib/payments";
 
@@ -138,8 +138,28 @@ test("who may open the queue: active admins and closers past the default passwor
   assert.equal(canViewReceipt(viewer({ role: "staff" })), false);
 });
 
-test("the registration form says Submit for Admin Approval, not Submit", () => {
+test("the onboarding form (plan 0067) saves the registration: its button says Save registration, and it has no Payment method, no Open payment provider button and no receipt field", () => {
   const markup = html(createElement(OnboardingForm));
-  assert.match(markup, /<button type="submit"[^>]*>Submit for Admin Approval<\/button>/);
-  assert.doesNotMatch(markup, />Submit<\/button>/);
+  assert.match(markup, /<button type="submit"[^>]*>Save registration<\/button>/);
+  assert.doesNotMatch(markup, /Submit for Admin Approval|>Submit<\/button>/);
+  assert.doesNotMatch(markup, /Payment method|payment-channel|Open payment provider|channel-open/i, "no payment method");
+  assert.doesNotMatch(markup, /type="file"|Payment receipt|id="receipt"/i, "no receipt field");
+  assert.match(markup, /Payment plan/); assert.match(markup, /Total program price/); assert.match(markup, /Currency/);
+  assert.match(markup, /WhatsApp number/); assert.match(markup, /privacy statement/);
+});
+
+test("the review page's detail controls for an Awaiting payment registration: no decision button for anyone, the admin is told it waits for the receipt", () => {
+  const controls = (patch: Partial<Parameters<typeof DecisionControls>[0]> = {}) => html(createElement(DecisionControls, { pending: false, canDecide: true, readOnly: false, onDecide: () => undefined, ...patch }));
+  assert.doesNotMatch(controls(), /<button/, "an approver sees no Approve, Reject or Request changes while awaiting payment");
+  assert.doesNotMatch(controls({ readOnly: true }), /<button/);
+});
+
+test("the queue has an Awaiting payment tab after Pending, and its badge reads Awaiting payment", () => {
+  assert.deepEqual(APPROVAL_VIEWS.map(view => view.label), ["Pending", "Awaiting payment", "Approved", "Changes requested", "Rejected"]);
+  assert.equal(approvalStatusLabel("awaiting_payment"), "Awaiting payment");
+  assert.equal(approvalStatusLabel("pending_review"), "Pending Approval");
+  const row: ApprovalRow = { id: "w1", playerName: "Wes Waiting", playerEmail: "wes@example.test", program: "VSL", submittedAt: "2026-10-20T10:00:00.000Z", status: "awaiting_payment", repeatCount: 0, currency: "USD", totalPrice: "1200", amountReported: "", paymentPlan: "full", receipt: null };
+  const markup = html(createElement("div", null, ...approvalColumns(() => undefined, () => undefined).map(column => column.render(row) as never)));
+  assert.match(markup, /Awaiting payment/); assert.match(markup, /Wes Waiting/);
+  assert.deepEqual(rowMenuItems(row, () => undefined, () => undefined).map(item => [item.label, Boolean(item.disabled)]), [["View details", false], ["View proof of payment", true]], "no proof of payment yet");
 });

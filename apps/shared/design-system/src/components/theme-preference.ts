@@ -1,7 +1,8 @@
 export type ThemePreference = "light" | "dark" | "system";
 export const THEME_COOKIE = "fxp_theme";
 export function themePreference(value?: string | null): ThemePreference {
-  return value === "light" || value === "dark" ? value : "system";
+  // Dark is the default: no cookie (or a bad value) is dark. A visitor who chose Light or System keeps it.
+  return value === "light" || value === "system" ? value : "dark";
 }
 export function resolveTheme(preference: ThemePreference, systemDark: boolean): "light" | "dark" {
   return preference === "system" ? systemDark ? "dark" : "light" : preference;

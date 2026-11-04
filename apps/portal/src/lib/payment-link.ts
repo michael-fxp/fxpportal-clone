@@ -1,0 +1,102 @@
+import { formatMoney } from "./closers";
+import { escapeHtml } from "./approval-notice";
+import type { Mail } from "./approval-notice";
+import { paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
+import type { OnboardingAnswers } from "./onboarding";
+import type { ReviewGroup } from "./player-approvals";
+
+/**
+ * The one-time payment link (plan 0067, rebuilt from the design of plan 0063). Pure: the rules the API and the pages share, the player's read-only details and the email.
+ * The link is `APP_URL/pay/<token>`: 32 random bytes in hex, only their SHA-256 stored, one open link per submission, valid for 24 hours or until the player uploads
+ * their receipt, whichever comes first. A used, revoked, expired or unknown token all get the same words, so the page never says whether a token ever existed.
+ */
+
+export const PAYMENT_LINK_HOURS = 24;
+/** A token as the portal makes it (`randomToken`): anything else is refused before the database is asked. */
+export const PAYMENT_TOKEN = /^[a-f0-9]{64}$/;
+/** The only words a player gets for a link that does not work. */
+export const PAYMENT_LINK_INVALID = "This link is no longer valid. Ask the Fut x Perform team for a new one.";
+export const PAYMENT_LINK_TOO_MANY = "Too many attempts. Try again later.";
+
+/** Statuses in which a link can be sent or sent again: the receipt is still to come (awaiting_payment), may be replaced (pending_review) or was asked for again (changes_requested). */
+export const PAYMENT_LINK_STATUSES = ["awaiting_payment", "pending_review", "changes_requested"] as const;
+export const canSendPaymentLink = (status: string) => (PAYMENT_LINK_STATUSES as readonly string[]).includes(status);
+
+/**
+ * Who may send a link: an admin, or the closer who submitted the player. Not other closers, not staff. The API enforces this, the buttons only follow it.
+ * `submittedBy` is the account that saved the Player Details.
+ */
+export const canManagePaymentLink = (viewer: { id: string; role: string }, submittedBy: string | null) => viewer.role === "admin" || (viewer.role === "closer" && submittedBy !== null && submittedBy === viewer.id);
+
+export const PAYMENT_URL_MAX = 2000;
+export const PAYMENT_URL_MESSAGE = "Enter a full https:// link, or leave this blank.";
+/** The optional provider payment URL: blank means none, otherwise an https link without credentials. Returns the normalized URL, so what is stored is what the browser opens. */
+export function validatePaymentUrl(value: unknown): { ok: true; url: string | null } | { ok: false; message: string } {
+  if (value === undefined || value === null) return { ok: true, url: null };
+  if (typeof value !== "string") return { ok: false, message: PAYMENT_URL_MESSAGE };
+  const text = value.trim();
+  if (!text) return { ok: true, url: null };
+  if (text.length > PAYMENT_URL_MAX || /[\s\u0000-\u001f\u007f]/.test(text)) return { ok: false, message: PAYMENT_URL_MESSAGE };
+  try {
+    const url = new URL(text);
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return { ok: false, message: PAYMENT_URL_MESSAGE };
+    return { ok: true, url: url.href };
+  } catch { return { ok: false, message: PAYMENT_URL_MESSAGE }; }
+}
+
+/** What the sender sees about a submission's latest link. `unsent` is a link that exists but was not emailed (a local run). */
+export type PaymentLinkState = "sent" | "unsent" | "send_failed" | "used" | "expired" | "revoked";
+export const PAYMENT_LINK_STATE_LABEL: Record<PaymentLinkState, string> = {
+  sent: "Sent", unsent: "Not emailed", send_failed: "Email failed", used: "Receipt uploaded", expired: "Expired", revoked: "Replaced or revoked",
+};
+
+export type PaymentLinkRow = { sent_at: string | null; send_error: string | null; used_at: string | null; revoked_at: string | null; expires_at: string };
+/** `now` is epoch milliseconds. Used wins over revoked, which wins over expired, which wins over the sending outcome. */
+export function paymentLinkState(row: PaymentLinkRow, now: number): PaymentLinkState {
+  if (row.used_at) return "used";
+  if (row.revoked_at) return "revoked";
+  if (Date.parse(row.expires_at) <= now) return "expired";
+  if (row.send_error === "send_failed") return "send_failed";
+  if (row.sent_at) return "sent";
+  return "unsent";
+}
+/** True while a link can still be used for an upload. */
+export const paymentLinkUsable = (row: PaymentLinkRow, now: number) => ["sent", "unsent", "send_failed"].includes(paymentLinkState(row, now));
+
+/** What the sender's page shows about the latest link. Never the token or its hash. */
+export type PaymentLinkSummary = { state: PaymentLinkState; sentAt: string | null; expiresAt: string; usedAt: string | null; paymentUrl: string | null };
+export type PaymentLinkInfo = {
+  /** True when this viewer may send or resend: an admin or the submitting closer, while the status still waits for a receipt or can have it replaced. */
+  canSend: boolean;
+  /** The newest link, whatever its state, or null when none was ever made. */
+  latest: PaymentLinkSummary | null;
+};
+
+/** The read-only details on the player's page: what the closer entered, without the internal notes, the closer's name or anything about the review. */
+export function payDetails(stored: Partial<OnboardingAnswers>): ReviewGroup[] {
+  const answers = withDefaults(stored), money = (value: string) => formatMoney(value, answers.currency) ?? "";
+  return [
+    { title: "Player", rows: [
+      { label: "Name", value: `${answers.firstName} ${answers.lastName}`.trim() }, { label: "Email", value: answers.playerEmail }, { label: "WhatsApp", value: whatsappNumber(answers) || answers.whatsappNational },
+    ] },
+    { title: "Program and payment", rows: [
+      { label: "Program", value: answers.program }, { label: "Payment plan", value: paymentPlanLabel(answers.paymentPlan) },
+      { label: "Total program price", value: money(answers.totalPrice) }, { label: "Amount paid so far", value: money(answers.amountPaid) },
+    ] },
+  ];
+}
+
+export const PAYMENT_LINK_SUBJECT = "Fut x Perform: upload your payment receipt";
+/** The email with the link. Plain and short: the link, how long it lasts, and what it is for. Only the player's first name; no amounts, no program, no other detail. */
+export function paymentLinkMail(input: { to: string; firstName: string; link: string }): Mail {
+  const name = input.firstName.replace(/[\r\n\u2028\u2029<>]+/g, " ").trim() || "there";
+  const lines = [
+    `Hi ${name},`,
+    "The Fut x Perform team sent you a secure page to check your details, pay and upload your payment receipt.",
+    `Open your page: ${input.link}`,
+    `The link expires in ${PAYMENT_LINK_HOURS} hours and stops working once your receipt is uploaded. If it has expired, ask the Fut x Perform team to send a new one.`,
+    "We never ask for passwords or card details by email. If you did not expect this message, you can ignore it.",
+  ];
+  const html = `<p>Hi ${escapeHtml(name)},</p><p>${escapeHtml(lines[1])}</p><p><a href="${escapeHtml(input.link)}">Open your page</a></p><p>${escapeHtml(lines[3])}</p><p>${escapeHtml(lines[4])}</p>`;
+  return { to: input.to, subject: PAYMENT_LINK_SUBJECT, html, text: lines.join("\n\n") };
+}

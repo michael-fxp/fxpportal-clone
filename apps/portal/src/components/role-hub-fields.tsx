@@ -1,9 +1,9 @@
 "use client";
 import { RadioGroup, SelectionDropdown } from "@fxp/design-system";
-import { allHubOptions, HUB_KEYS, hubOptions, ROLES, roleLabels, STAFF_HUBS } from "@/lib/hubs";
+import { allHubOptions, HUB_KEYS, hubOptions, MANAGED_ROLES, roleLabels, STAFF_HUBS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
 
-export const roleOptions = ROLES.map(value => ({ value, label: roleLabels[value] }));
+export const roleOptions = MANAGED_ROLES.map(value => ({ value, label: roleLabels[value] }));
 
 /** Role choice plus hub access. Admins always have every hub and a closer always has Closers, so the dropdown is locked for them (plan 0032). */
 export function RoleHubFields({ role, onRoleChange, hubs, onHubsChange, hubError }: {

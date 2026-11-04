@@ -19,7 +19,7 @@ import { POST as approvalDecision } from "../src/app/api/approvals/[id]/decision
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
 import { GET as signInHistory } from "../src/app/api/sign-in-sessions/route";
 import { openPortalDb } from "./portal-db";
-import { receiptFile, validAnswers } from "./onboarding-fixtures";
+import { validAnswers } from "./onboarding-fixtures";
 
 /*
  * Route-level checks for the closer role (plan 0026). Each test calls the Next route handler itself, with the Worker's bindings
@@ -131,7 +131,7 @@ test("a closer submits onboarding through the real route and is recorded as the 
     await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
       const closer = await signedIn(database, "closer-a", "closer"), staff = await signedIn(database, "staff-b", "staff");
       const form = new FormData();
-      form.set("answers", JSON.stringify(validAnswers())); form.set("receipt", receiptFile());
+      form.set("answers", JSON.stringify(validAnswers()));
       const encoded = new Response(form), bytes = new Uint8Array(await encoded.arrayBuffer());
       const submit = (cookie: string) => new Request(`${ORIGIN}/api/onboarding`, {
         method: "POST", body: bytes, headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": encoded.headers.get("content-type")!, "content-length": String(bytes.byteLength) },
@@ -139,7 +139,7 @@ test("a closer submits onboarding through the real route and is recorded as the 
       assert.equal((await submitOnboarding(submit(staff))).status, 403, "staff are refused");
       const accepted = await submitOnboarding(submit(closer));
       assert.equal(accepted.status, 200, "a closer can submit");
-      assert.deepEqual(await database.prepare("SELECT status,submitted_by_user_id,submitted_by_email FROM onboarding_submissions").first(), { status: "pending_review", submitted_by_user_id: "closer-a", submitted_by_email: "closer-a@example.test" });
+      assert.deepEqual(await database.prepare("SELECT status,submitted_by_user_id,submitted_by_email FROM onboarding_submissions").first(), { status: "awaiting_payment", submitted_by_user_id: "closer-a", submitted_by_email: "closer-a@example.test" });
       await database.prepare("UPDATE account SET must_change_password=1 WHERE id='closer-a'").run();
       assert.equal((await submitOnboarding(submit(closer))).status, 403, "a closer who has not changed the default password is refused");
       assert.equal((await database.prepare("SELECT count(*) n FROM onboarding_submissions").first<{ n: number }>())?.n, 1, "only the accepted submission is stored");
