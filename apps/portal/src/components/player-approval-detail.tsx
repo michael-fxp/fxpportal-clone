@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import type { DecisionItem, IconName, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/receipt";
@@ -51,7 +51,7 @@ export const READ_ONLY_NOTE = "Read only. The approver decides; the reason appea
 /** One submission: review sections, the receipt, the Payments section with Verify, the decision buttons (approver only) and the decision history. */
 export function PlayerApprovalDetail({ id }: { id: string }) {
   const focusRevision = usePageFocus();
-  const [detail, setDetail] = useState<Detail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0);
+  const [detail, setDetail] = useState<Detail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0), [linkNotice, setLinkNotice] = useState<{ text: string; link?: string } | null>(null);
   const router = useRouter();
   const [dialog, setDialog] = useState<Decision | null>(null), [receiptOpen, setReceiptOpen] = useState(false), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
   // The Payments section reports every load here, so the approve dialog shows the figures the approver can see (and has just verified).
@@ -124,13 +124,12 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         {awaiting && !detail.readOnly && <Alert tone="info">Waiting for the player's payment receipt. Send the payment link; the decision buttons appear once the player has uploaded the receipt.</Alert>}
         {awaiting && detail.readOnly && <Alert tone="info">Waiting for the player's payment receipt. To send the payment link, open the player in <Link className="link" href={`/closers/${encodeURIComponent(detail.id)}`}>My Players</Link>.</Alert>}
         {detail.paymentLink.latest && !detail.readOnly && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? ` · sent ${submittedText(detail.paymentLink.latest.sentAt)}` : ""}{detail.paymentLink.latest.state === "sent" ? ` · expires ${submittedText(detail.paymentLink.latest.expiresAt)}` : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
-        {detail.paymentLink.canSend && (
-          <div className="approval-actions">
+        <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog}
+          before={detail.paymentLink.canSend ? (
             <PaymentLinkButton id={detail.id} endpoint="/api/approvals" playerName={detail.applicantName} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""}
-              variant={awaiting ? "primary" : "outline"} onSent={() => setReload(value => value + 1)} />
-          </div>
-        )}
-        <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog} />
+              variant={awaiting ? "primary" : "outline"} onSent={() => setReload(value => value + 1)} onNotice={setLinkNotice} />
+          ) : undefined} />
+        {linkNotice && <Alert tone="success">{linkNotice.text}{linkNotice.link && <> Local link: <a className="link" href={linkNotice.link}>{linkNotice.link}</a></>}</Alert>}
       </Card>
       <Card>
         <h2 className="section-title">Application</h2>
@@ -166,16 +165,18 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
  * What the status card offers about deciding: a closer gets the read-only note (plan 0053) and never a button; an admin who is not the Player Approver gets the explanation;
  * the approver gets Approve, Request changes and Reject while the submission is pending.
  */
-export function DecisionControls({ pending, canDecide, readOnly, onDecide }: { pending: boolean; canDecide: boolean; readOnly: boolean; onDecide: (decision: Decision) => void }) {
-  if (readOnly) return <Alert tone="info">{READ_ONLY_NOTE}</Alert>;
-  if (!pending) return null;
-  if (!canDecide) return <Alert tone="info">Only a Player Approver can record a decision. You can review the details and verify payments below.</Alert>;
+export function DecisionControls({ pending, canDecide, readOnly, onDecide, before }: { pending: boolean; canDecide: boolean; readOnly: boolean; onDecide: (decision: Decision) => void; /** A button that goes first in the same ActionGroup (the payment link). */ before?: ReactNode }) {
+  const lead = before ? <ActionGroup label="Actions">{before}</ActionGroup> : null;
+  if (readOnly) return <>{lead}<Alert tone="info">{READ_ONLY_NOTE}</Alert></>;
+  if (!pending) return lead;
+  if (!canDecide) return <>{lead}<Alert tone="info">Only a Player Approver can record a decision. You can review the details and verify payments below.</Alert></>;
   return (
-    <div className="approval-actions">
+    <ActionGroup label="Actions">
+      {before}
       <Button type="button" onClick={() => onDecide("approve")}>Approve</Button>
       <Button type="button" variant="outline" onClick={() => onDecide("request_changes")}>Request changes</Button>
       <Button type="button" variant="danger" onClick={() => onDecide("reject")}>Reject</Button>
-    </div>
+    </ActionGroup>
   );
 }
 

@@ -13,3 +13,6 @@
 .fxp-item__actions{display:flex;flex:none;align-items:center;gap:8px;margin-left:auto}
 .fxp-item-separator{height:1px;margin:4px 0;border:0;background:var(--line)}
 @media(max-width:480px){.fxp-item{flex-wrap:wrap}.fxp-item__actions{width:100%;margin-left:0;padding-left:30px}}
+/* ActionGroup: related buttons in one wrapping row. */
+.fxp-action-group{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}
+@media(max-width:760px){.fxp-action-group>.btn{flex:1 1 100%}}
