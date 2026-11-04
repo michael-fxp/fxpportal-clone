@@ -18,3 +18,8 @@
 - Icons are used through the design system: add the Phosphor component to the map in `apps/shared/design-system/src/components/icons.tsx` and render it with `<Icon name="..." />`. That file imports from `@phosphor-icons/react/ssr`, so the same icons work in server and client components.
 - Brand logos (for example the messaging provider marks in `src/data/channel-icons.ts`) are not icons from this set and stay as supplied by their owners.
 - Build UI from `@fxp/design-system` components and keep reusable pieces in the design system, not in the app.
+
+## Skills
+
+- `/fxp-plan-build-qa <task>` takes a task from plan to a reviewed PR with a Senior Developer, a Technical Spec Writer, a Full-Stack Developer and QA, and stops for the human at three gates (plan options, staging deploy, merge). It never merges or releases to production (plan 0066).
+- `/fxp-verify-behavior <what to check>` checks a change in a real browser against the local server and posts the report and screenshots on the PR.

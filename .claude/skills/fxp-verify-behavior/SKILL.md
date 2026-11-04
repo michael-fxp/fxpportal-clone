@@ -30,7 +30,8 @@ Run as `/fxp-verify-behavior <what to check>`, for example "closers onboarding: 
 4. Stop recording: `touch /tmp/fxp-verify.json.stop` (or let `--seconds` run out). The helper writes the JSON, quits its Helium and deletes the profile. Confirm the line `Helium stopped, profile deleted.` and that no `helium-verify-*` folder is left in the temp dir.
 5. Read `/tmp/fxp-verify.json`: `summary`, then every `network` entry with a `failure` or a status of 400 or more, every `console` entry of type `error` or `warning`, and all `pageErrors`. Redirects (307) on the way to `/login` are normal.
 6. Stop the dev server if you started it.
-7. Post the report on the PR: find it with `gh pr view --json number,url -q .number` (current branch); if the user gave a PR number, use that. Write the report to a temp file and run `gh pr comment <number> --body-file <file>`. Before posting, check the text holds no token, cookie, header, `.env` value or credential; screenshots are described in text, not uploaded. If the branch has no PR, print the report and say none was posted; do not create a PR. Delete the JSON and the temp file afterwards.
+7. Post the report on the PR: find it with `gh pr view --json number,url -q .number` (current branch); if the user gave a PR number, use that. Write the report to a temp file and run `gh pr comment <number> --body-file <file>`. Before posting, check the text holds no token, cookie, header, `.env` value or credential; always upload the screenshots (see below); never post one that shows a token, cookie, header or credential. If the branch has no PR, print the report and say none was posted; do not create a PR. Delete the JSON and the temp file afterwards.
+8. Upload the screenshots, always: save them as PNG files, then put each on the `verify-screenshots` branch with `gh api -X PUT repos/<owner>/<repo>/contents/pr-<number>/<file>.png -f message=... -f branch=verify-screenshots -f content="$(base64 < file)"` (create the branch from `main` once with `gh api -X POST repos/<owner>/<repo>/git/refs`; the API does not run the pre-push hook and leaves the PR branch alone). Post a second PR comment headed `### fxp-verify-behavior screenshots` with one caption and `![alt](https://github.com/<owner>/<repo>/blob/verify-screenshots/pr-<number>/<file>.png?raw=true)` per image. Delete the local PNGs afterwards. If computer use or the driver gave no screenshot, take them with Playwright over the same debug port.
 
 ## Report format
 
@@ -39,7 +40,7 @@ Print it, and post the same text on the PR (step 7). Start the comment with the 
 ```
 Verify: <what was checked>   Branch: <name>   Date: <date>
 Steps: numbered, what was done and seen
-Screenshots: where each was taken, or "not taken: computer use unavailable"
+Screenshots: what each shows (uploaded in step 8)
 Failed or 4xx/5xx requests: method, URL (redacted), status or failure; "none" if none
 Console errors and warnings: type, text; page errors; "none" if none
 Expectations: one line each, PASS or FAIL with the evidence
