@@ -47,6 +47,6 @@
 .form-section__heading h2{margin:0 0 6px;font-size:22px;font-weight:800;letter-spacing:-.4px;color:var(--ink)}
 .form-section__heading p{margin:0;font-size:13px;color:var(--muted)}
 .form-section .mini-heading{margin:8px 0 0}
-.form-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:6px}
+.form-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:6px}.form-actions--start{justify-content:flex-start}
 .form-actions .btn{border-radius:11px;min-height:45px}
 @media(max-width:540px){.form-section{padding:24px 0}.form-section__heading h2{font-size:20px}.form-actions{flex-direction:column-reverse;align-items:stretch}.form-actions .btn{width:100%}}

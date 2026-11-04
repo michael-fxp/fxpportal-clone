@@ -21,13 +21,13 @@ export function FormSection({ title, description, id, className, children }: { t
 }
 
 /** Footer of a single-page form: an optional quiet Save draft action and the one submit button. The submit button submits the surrounding form. */
-export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "Save draft", busy = false, submitProps }: {
-  submitLabel?: string; onSaveDraft?: () => void; saveLabel?: string;
+export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "Save draft", busy = false, submitProps, align = "end" }: {
+  submitLabel?: string; onSaveDraft?: () => void; saveLabel?: string; /** Where the buttons sit on a wide screen: at the end (default) or the start. On a narrow screen they take the full width either way. */ align?: "start" | "end";
   /** Disable the submit button and mark it busy while a request runs. */
   busy?: boolean; submitProps?: ButtonHTMLAttributes<HTMLButtonElement>;
 }) {
   return (
-    <div className="form-actions">
+    <div className={align === "start" ? "form-actions form-actions--start" : "form-actions"}>
       {onSaveDraft && <button type="button" className="btn btn-text btn-sm" onClick={onSaveDraft}>{saveLabel}</button>}
       <button type="submit" className="btn" disabled={busy} aria-busy={busy || undefined} {...submitProps}>{submitLabel}</button>
     </div>
