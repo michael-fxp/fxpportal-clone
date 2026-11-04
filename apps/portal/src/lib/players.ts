@@ -6,7 +6,7 @@ export type PlayerTab = typeof PLAYER_TABS[number];
 export const tabLabels: Record<PlayerTab, string> = { active: "Active Players", completed: "Completed Players", paused: "Paused Players", onboarding: "Onboarding" };
 
 export type GhlField = { id: string; name?: string; fieldKey?: string };
-export type GhlContact = { id: string; type?: string; dateOfBirth?: string | number | null; tags?: string[]; firstName?: string; lastName?: string; email?: string; contactName?: string; customFields?: { id?: string; value?: unknown }[] };
+export type GhlContact = { id: string; type?: string; dateOfBirth?: string | number | null; tags?: string[]; firstName?: string; lastName?: string; email?: string; phone?: string; contactName?: string; customFields?: { id?: string; value?: unknown }[] };
 export type GhlFilter = { field: string; operator: string; value?: string };
 
 /** GHL custom-field labels per column, best match first. Ported from the legacy admin's FIELD_DEFS. */
@@ -137,6 +137,35 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     partners: text("partnerAccess"),
     age: ageFrom(contact.dateOfBirth), preferredCountries: customValues(contact, defs.preferredCountries), club: toList(customValue(contact, defs.currentClub)).join(", "),
     cvUrl: safeUrl(customValue(contact, defs.cvUrl)), videoUrl: safeUrl(customValue(contact, defs.videoUrl)), tmUrl: safeUrl(customValue(contact, defs.tmUrl)),
+  };
+}
+
+/** Date of birth as YYYY-MM-DD (UTC), or null for a missing or invalid date. Same inputs as `ageFrom`. */
+export function birthDate(dob: string | number | null | undefined): string | null {
+  let born: Date;
+  if (typeof dob === "number") born = new Date(dob);
+  else if (typeof dob === "string" && /^\d{4}-\d{2}-\d{2}/.test(dob)) born = new Date(`${dob.slice(0, 10)}T00:00:00Z`);
+  else return null;
+  return Number.isNaN(born.getTime()) ? null : born.toISOString().slice(0, 10);
+}
+
+/** Which Players list the contact is in, by the same rules as `tabFilters`; null when it is in none (no pro_pathway tag yet). */
+export function playerList(tags: readonly string[], programStatus: string): PlayerTab | null {
+  if (tags.includes("program_completed")) return "completed";
+  if (programStatus === PAUSED_STATUS) return "paused";
+  if (!tags.includes("pro_pathway")) return null;
+  if (tags.includes("shortlist_completed")) return "active";
+  return programStatus ? null : "onboarding";
+}
+
+/** One player for the Player Detail page (plan 0068): the table row plus date of birth, email, phone, Program Status and the list the player is in. */
+export type PlayerDetailFields = Player & { dateOfBirth: string | null; email: string; phone: string; programStatus: string; list: PlayerTab | null };
+
+export function mapPlayerDetail(contact: GhlContact, defs: FieldDefs): PlayerDetailFields {
+  const programStatus = String(customValue(contact, defs.programStatus) ?? "").trim();
+  return {
+    ...mapPlayer(contact, defs), dateOfBirth: birthDate(contact.dateOfBirth), email: (contact.email ?? "").trim(), phone: (contact.phone ?? "").trim(),
+    programStatus, list: playerList(contact.tags ?? [], programStatus),
   };
 }
 

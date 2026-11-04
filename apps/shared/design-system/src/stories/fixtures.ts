@@ -37,3 +37,12 @@ export const kanbanColumns: KanbanColumnData[] = [
     { id: "t4", title: "Approve player profile", tag: "Approved", tagTone: 3, people: [people[3]] },
   ] },
 ];
+
+/** Detail page (plan 0068): a player's recent activity, newest first. */
+export const detailActivity = [
+  { id: "a1", date: "Sep 14, 2026", title: "Highlights uploaded (v3)", time: "2h ago", tone: "success" as const },
+  { id: "a2", date: "Sep 12, 2026", title: "Player data received", time: "2 days ago", tone: "success" as const },
+  { id: "a3", date: "Sep 10, 2026", title: "CV sent for review", time: "4 days ago", tone: "info" as const },
+  { id: "a4", date: "Sep 08, 2026", title: "Payment confirmed", time: "6 days ago", tone: "success" as const },
+  { id: "a5", date: "Sep 05, 2026", title: "Onboarding completed", time: "9 days ago", tone: "success" as const },
+];

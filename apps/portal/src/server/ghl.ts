@@ -1,6 +1,6 @@
 import { envValue } from "./runtime-env";
-import { customValue, hasAdvanced, matchFieldDefs, mapPlayer, matchesAdvanced, tabFilters } from "@/lib/players";
-import type { AdvancedFilters, FieldDefs, GhlContact, GhlField, GhlFilter, Player, PlayerTab } from "@/lib/players";
+import { customValue, hasAdvanced, matchFieldDefs, mapPlayer, mapPlayerDetail, matchesAdvanced, tabFilters } from "@/lib/players";
+import type { AdvancedFilters, FieldDefs, GhlContact, GhlField, GhlFilter, Player, PlayerDetailFields, PlayerTab } from "@/lib/players";
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
 
@@ -152,15 +152,29 @@ export function clearPlayerCaches() { resetFacetCache(); resetCountCache(); }
 
 const WRITE_FAILED = "The player could not be updated. Try again.";
 
-/** The player's tags and Program Status, or undefined when GHL has no such player of the required contact type. */
-export async function getPlayerState(config: GhlConfig, contactId: string): Promise<{ tags: string[]; programStatus: string; name: string } | undefined> {
+/** One contact with the matched fields, or undefined when GHL has no such contact or it is not of the required contact type. Read only. */
+async function playerContact(config: GhlConfig, contactId: string): Promise<{ contact: GhlContact; defs: FieldDefs } | undefined> {
   const defs = await getFieldDefs(config);
   let data: { contact?: GhlContact };
   try { data = await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The player could not be loaded.") as { contact?: GhlContact }; }
   catch (error) { if (error instanceof GhlError && error.status === 404) return undefined; throw error; }
   const contact = data.contact;
   if (!contact || (contact.type ?? "").toLowerCase() !== config.contactType) return undefined;
+  return { contact, defs };
+}
+
+/** The player's tags and Program Status, or undefined when GHL has no such player of the required contact type. */
+export async function getPlayerState(config: GhlConfig, contactId: string): Promise<{ tags: string[]; programStatus: string; name: string } | undefined> {
+  const found = await playerContact(config, contactId);
+  if (!found) return undefined;
+  const { contact, defs } = found;
   return { tags: contact.tags ?? [], programStatus: String(customValue(contact, defs.programStatus) ?? "").trim(), name: mapPlayer(contact, defs).name };
+}
+
+/** One player for the Player Detail page (plan 0068), or undefined when GHL has no such player of the required contact type. Two reads (the cached field list and the contact); never a write. */
+export async function getPlayer(config: GhlConfig, contactId: string): Promise<PlayerDetailFields | undefined> {
+  const found = await playerContact(config, contactId);
+  return found && mapPlayerDetail(found.contact, found.defs);
 }
 
 /** Add or remove tags on one contact. Repeating the call is harmless. */

@@ -71,6 +71,9 @@ test("closers see only the Closers group and Settings, in the navigation, the pa
 });
 test("breadcrumbs end at the current page and link back up", () => {
   assert.deepEqual(breadcrumbsFor("/players"), [{ label: "Dashboard", href: "/" }, { label: "Players" }]);
+  assert.deepEqual(breadcrumbsFor("/players/c1", "admin", "James T."), [{ label: "Dashboard", href: "/" }, { label: "Players", href: "/players" }, { label: "James T." }], "Player Detail ends at the player's name (plan 0068)");
+  assert.equal(breadcrumbsFor("/players/c1/", "admin").at(-1)?.label, "Player", "until the name is known");
+  assert.equal(breadcrumbsFor("/players/c1", "admin", "  ").at(-1)?.label, "Player");
   assert.deepEqual(breadcrumbsFor("/"), [{ label: "Dashboard" }]);
   assert.deepEqual(breadcrumbsFor("/users"), [{ label: "Dashboard", href: "/" }, { label: "Users" }]);
   assert.deepEqual(breadcrumbsFor("/users/new/"), [{ label: "Dashboard", href: "/" }, { label: "Users", href: "/users" }, { label: "Invite user" }]);

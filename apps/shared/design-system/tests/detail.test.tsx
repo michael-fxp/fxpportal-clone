@@ -1,0 +1,66 @@
+// Markup checks for the detail-page pieces of plan 0068: DetailHeader, Timeline and the underline Tabs. Run with `pnpm test` in this package.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createElement, Fragment } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DetailHeader, DetailHeaderMeta } from "../src/components/detail-header";
+import { Timeline } from "../src/components/timeline";
+import { Tabs } from "../src/components/navigation";
+
+const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
+
+test("DetailHeader: back link, initials avatar, the title as the page heading, one paragraph per meta line, badges and actions", () => {
+  const markup = html(createElement(DetailHeader, {
+    title: "James T.", back: createElement("a", { href: "/players" }, "Back to Players"),
+    meta: [createElement(Fragment, null, createElement(DetailHeaderMeta, null, "ST"), createElement(DetailHeaderMeta, null, "Age 24")), "Non-EU"],
+    badges: createElement("span", null, "Active"), actions: createElement("button", { type: "button", disabled: true }, "Edit"),
+  }));
+  assert.match(markup, /^<header class="ds-detail-header" aria-labelledby="([^"]+)">/);
+  const id = markup.match(/aria-labelledby="([^"]+)"/)![1];
+  assert.match(markup, new RegExp(`<h1 id="${id}" class="ds-detail-header__title">James T\\.</h1>`), "the header is named by its title");
+  assert.match(markup, /<div class="ds-detail-header__back"><a href="\/players">Back to Players<\/a><\/div>/);
+  assert.match(markup, /role="img" aria-label="James T\.">JT<\/span>/, "initials without a photo");
+  assert.equal(markup.split('class="ds-detail-header__meta"').length - 1, 2);
+  assert.equal(markup.split('class="ds-detail-header__part"').length - 1, 2);
+  assert.ok(markup.indexOf("Back to Players") < markup.indexOf("James T.") && markup.indexOf("James T.") < markup.indexOf("Active") && markup.indexOf("Active") < markup.indexOf("Edit"));
+});
+
+test("DetailHeader leaves out the slots it is not given", () => {
+  const markup = html(createElement(DetailHeader, { title: "Ada" }));
+  for (const part of ["__back", "__meta", "__badges", "__actions"]) assert.ok(!markup.includes(`ds-detail-header${part}`), part);
+});
+
+test("Timeline: an ordered list in the order given, each row with a decorative dot, the date, the text and the relative time", () => {
+  const markup = html(createElement(Timeline, { label: "Recent activity", items: [
+    { id: "b", title: "Payment verified", date: "Sep 14, 2026", dateTime: "2026-09-14T08:00:00.000Z", time: "2h ago", tone: "success" },
+    { id: "a", title: "Registration submitted", date: "Sep 05, 2026" },
+  ] }));
+  assert.match(markup, /^<ol class="ds-timeline" aria-label="Recent activity">/);
+  assert.match(markup, /<li class="ds-timeline__item ds-timeline__item--success"><span class="ds-timeline__dot" aria-hidden="true"><\/span><time class="ds-timeline__date" dateTime="2026-09-14T08:00:00.000Z">Sep 14, 2026<\/time><span class="ds-timeline__title">Payment verified<\/span><span class="ds-timeline__time">2h ago<\/span><\/li>/);
+  assert.match(markup, /ds-timeline__item--neutral/, "no tone is neutral");
+  assert.ok(markup.indexOf("Payment verified") < markup.indexOf("Registration submitted"));
+  assert.equal(markup.split("ds-timeline__time").length - 1, 1, "no empty time");
+});
+
+test("Timeline without items shows the empty text instead of an empty list", () => {
+  assert.equal(html(createElement(Timeline, { items: [] })), '<p class="ds-timeline-empty">No recent activity.</p>');
+  assert.equal(html(createElement(Timeline, { items: [], empty: "Nothing yet." })), '<p class="ds-timeline-empty">Nothing yet.</p>');
+});
+
+test("Tabs: the underline variant adds its class, the default stays the pill strip", () => {
+  const tabs = [{ label: "Overview", value: "overview" }, { label: "Assets", value: "assets" }];
+  assert.match(html(createElement(Tabs, { tabs, active: "assets", variant: "underline" })), /^<div class="tabs tabs--underline" role="tablist"/);
+  assert.match(html(createElement(Tabs, { tabs, active: "assets" })), /^<div class="tabs" role="tablist"/);
+});
+
+test("detail.css is in the bundle, the header band uses tokens with a dark value, and the underline strip scrolls sideways", () => {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles");
+  const css = fs.readFileSync(path.join(dir, "detail.css"), "utf8");
+  assert.match(fs.readFileSync(path.join(dir, "index.css"), "utf8"), /@import "\.\/detail\.css";/);
+  assert.match(css, /\[data-theme=dark\]\{--hero-bg:/);
+  assert.match(css, /\.ds-detail-header\{[^}]*background:var\(--hero-bg\)/);
+  assert.match(css, /\.tabs\.tabs--underline\{[^}]*overflow-x:auto/);
+});

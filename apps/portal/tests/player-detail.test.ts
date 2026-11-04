@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { activityFrom, birthLabel, countryCode, detailTab, eventDate, flagEmoji, nextActionFor, pathwayLabel, paymentStatusLabel, positionLabel, programBadge, relativeTime } from "../src/lib/player-detail";
+import { birthDate, mapPlayer, mapPlayerDetail, matchFieldDefs, playerList } from "../src/lib/players";
+import { getPlayer, getPlayerState, resetFieldCache } from "../src/server/ghl";
+import { getPlayerDetail } from "../src/server/player-detail";
+import { postEntries } from "../src/server/payments-ledger";
+import { openPortalDb } from "./portal-db";
+
+/*
+ * Plan 0068, Player Detail: the pure helpers, the GHL mapping and the composition with D1 (a local simulated D1, GHL mocked through `fetchImpl`, nothing leaves the process).
+ * Sample players here are invented; the live page shows only real GHL and D1 data.
+ */
+const BASE = "https://services.leadconnectorhq.com";
+const fields = [
+  { id: "ps", name: "Program Status" }, { id: "pc", name: "Passport Countries" }, { id: "pp", name: "Primary Position" }, { id: "cv", name: "Approved CV Link" },
+  { id: "vd", name: "Video Highlight" }, { id: "tm", name: "Transfermarkt Link" }, { id: "pa", name: "Partner Access" }, { id: "pf", name: "Preferred Countries" },
+];
+const defs = matchFieldDefs(fields);
+const james = {
+  id: "c1", type: "customer", contactName: "James T.", email: "James@Example.test", phone: "+15550100", dateOfBirth: "2002-02-14", tags: ["pro_pathway", "shortlist_completed"],
+  customFields: [{ id: "pc", value: ["United States"] }, { id: "pp", value: "ST (9)" }, { id: "cv", value: "https://example.test/cv" }, { id: "pf", value: "Australia, Thailand, Poland" }, { id: "pa", value: "Club A" }],
+};
+
+type Call = { method: string; path: string };
+function mockGhl(contacts: Record<string, Record<string, unknown>>) {
+  const calls: Call[] = [];
+  const fetchImpl = (async (input: string, init?: RequestInit) => {
+    const call = { method: init?.method ?? "GET", path: String(input).replace(BASE, "") };
+    calls.push(call);
+    if (call.path.startsWith("/locations/")) return Response.json({ customFields: fields });
+    const contact = contacts[decodeURIComponent(call.path.replace("/contacts/", ""))];
+    return contact ? Response.json({ contact }) : new Response("missing", { status: 404 });
+  }) as unknown as typeof fetch;
+  return { calls, config: { token: "t", locationId: "l", contactType: "customer", fetchImpl } };
+}
+
+test("labels: tab from ?tab=, pathway, position, date of birth with age, event date and relative time", () => {
+  assert.equal(detailTab("payments"), "payments"); assert.equal(detailTab("nope"), "overview"); assert.equal(detailTab(null), "overview");
+  assert.equal(pathwayLabel("Single"), "1-Window"); assert.equal(pathwayLabel("Double"), "2-Window");
+  assert.equal(positionLabel("ST"), "Striker (ST)"); assert.equal(positionLabel("cb"), "Centre Back (CB)"); assert.equal(positionLabel("Sweeper"), "Sweeper");
+  assert.equal(birthLabel("2002-02-14", 24), "Feb 14, 2002 (24)"); assert.equal(birthLabel(null, null), null);
+  assert.equal(eventDate("2026-09-08T10:00:00.000Z"), "Sep 08, 2026");
+  const now = Date.parse("2026-09-14T12:00:00.000Z");
+  assert.equal(relativeTime("2026-09-14T11:59:40.000Z", now), "just now");
+  assert.equal(relativeTime("2026-09-14T11:15:00.000Z", now), "45m ago");
+  assert.equal(relativeTime("2026-09-14T10:00:00.000Z", now), "2h ago");
+  assert.equal(relativeTime("2026-09-13T11:00:00.000Z", now), "1 day ago");
+  assert.equal(relativeTime("2026-09-12T12:00:00.000Z", now), "2 days ago");
+  assert.equal(relativeTime("2026-06-01T12:00:00.000Z", now), "3 months ago");
+  assert.equal(relativeTime("2024-01-01T12:00:00.000Z", now), "2 years ago");
+  assert.equal(relativeTime("2026-09-15T12:00:00.000Z", now), "just now", "a clock ahead of the server is not negative");
+});
+
+test("nationality flag from the first passport country, by name or code; unknown gives none", () => {
+  assert.equal(countryCode("Philippines"), "ph"); assert.equal(countryCode("PH"), "ph"); assert.equal(countryCode("England"), "gb"); assert.equal(countryCode("Atlantis"), "");
+  assert.equal(flagEmoji("United States"), "🇺🇸"); assert.equal(flagEmoji("Italy"), "🇮🇹"); assert.equal(flagEmoji(""), ""); assert.equal(flagEmoji("Atlantis"), "");
+});
+
+test("GHL mapping: date of birth, email, phone, Program Status and the list, on top of the table row", () => {
+  const player = mapPlayerDetail(james, defs);
+  assert.deepEqual({ ...player }, { ...mapPlayer(james, defs), dateOfBirth: "2002-02-14", email: "James@Example.test", phone: "+15550100", programStatus: "", list: "active" });
+  assert.equal(birthDate(Date.UTC(2002, 1, 14)), "2002-02-14", "epoch milliseconds, as GHL sends it");
+  assert.equal(birthDate("not a date"), null); assert.equal(birthDate(undefined), null);
+  const bare = mapPlayerDetail({ id: "c9" }, defs);
+  assert.deepEqual([bare.dateOfBirth, bare.email, bare.phone, bare.list, bare.age], [null, "", "", null, null], "missing values stay empty, never undefined");
+  assert.equal(playerList(["pro_pathway", "shortlist_completed", "program_completed"], ""), "completed");
+  assert.equal(playerList(["pro_pathway"], "Pause"), "paused");
+  assert.equal(playerList(["pro_pathway"], ""), "onboarding");
+  assert.equal(playerList([], ""), null);
+  assert.deepEqual(programBadge({ list: "active", programStatus: "" }), { label: "Active", tone: "success" });
+  assert.deepEqual(programBadge({ list: "paused", programStatus: "Pause" }), { label: "Paused", tone: "warning" });
+  assert.deepEqual(programBadge({ list: null, programStatus: "" }), { label: "Not in a list", tone: "neutral" });
+});
+
+test("payment status label from verified payments against the price", () => {
+  assert.equal(paymentStatusLabel(null), "No payment record");
+  assert.equal(paymentStatusLabel({ priceMinor: 0, verifiedMinor: 0 }), "No payment record");
+  assert.equal(paymentStatusLabel({ priceMinor: 120000, verifiedMinor: 0 }), "Awaiting payment");
+  assert.equal(paymentStatusLabel({ priceMinor: 120000, verifiedMinor: 40000 }), "Deposit paid");
+  assert.equal(paymentStatusLabel({ priceMinor: 120000, verifiedMinor: 120000 }), "Paid in full");
+});
+
+test("next action: first match of pending approval, awaiting payment, missing CV or video, else none", () => {
+  const assets = { cvUrl: "https://x.test/cv", videoUrl: "https://x.test/v" };
+  const pending = nextActionFor({ submission: { id: "s 1", status: "pending_review" }, payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } });
+  assert.deepEqual([pending.kind, pending.action], ["approval", { label: "Review in Approvals", href: "/approvals/s%201" }], "uses the submission ID, encoded");
+  assert.equal(nextActionFor({ submission: { id: "s1", status: "awaiting_payment" }, payment: "Awaiting payment", player: assets }).action?.href, "/approvals/s1");
+  const owed = nextActionFor({ submission: { id: "s1", status: "approved" }, payment: "Deposit paid", player: assets });
+  assert.deepEqual([owed.kind, owed.title, owed.action?.tab], ["payment", "Balance outstanding", "payments"]);
+  const noVideo = nextActionFor({ submission: { id: "s1", status: "approved" }, payment: "Paid in full", player: { ...assets, videoUrl: "" } });
+  assert.deepEqual([noVideo.kind, noVideo.title, noVideo.action?.tab], ["assets", "Highlight video missing", "assets"]);
+  assert.equal(nextActionFor({ submission: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }).title, "CV and highlight video missing");
+  const none = nextActionFor({ submission: null, payment: "No payment record", player: assets });
+  assert.deepEqual([none.kind, none.title, none.action], ["none", "No pending action", undefined]);
+});
+
+test("activity: every event kind, newest first; a price reversal is not an event", () => {
+  const events = activityFrom({
+    submissions: [{ id: "s1", submittedAt: "2026-09-01T10:00:00.000Z", resubmittedFrom: null, closerName: "Jaden L." }, { id: "s2", submittedAt: "2026-09-03T10:00:00.000Z", resubmittedFrom: "s1", closerName: null }],
+    decisions: [{ id: "d1", decision: "changes_requested", decidedAt: "2026-09-02T10:00:00.000Z" }, { id: "d2", decision: "approved", decidedAt: "2026-09-05T10:00:00.000Z" }],
+    links: [{ id: "l1", sentAt: "2026-09-03T11:00:00.000Z" }],
+    payments: [
+      { entryId: "p1", type: "payment_reported", amountMinor: 40000, currency: "USD", createdAt: "2026-09-04T10:00:00.000Z", reversesPayment: false },
+      { entryId: "p2", type: "payment_verified", amountMinor: 40000, currency: "USD", createdAt: "2026-09-04T12:00:00.000Z", reversesPayment: false },
+      { entryId: "p3", type: "reversal", amountMinor: 120000, currency: "USD", createdAt: "2026-09-04T13:00:00.000Z", reversesPayment: false },
+      { entryId: "p4", type: "reversal", amountMinor: 1000, currency: "USD", createdAt: "2026-09-04T14:00:00.000Z", reversesPayment: true },
+    ],
+    pauses: [{ id: "x1", startedAt: "2026-09-06T10:00:00.000Z", resumedAt: "2026-09-07T10:00:00.000Z", reason: "Injured" }],
+  });
+  assert.deepEqual(events.map(event => [event.title, event.tone]), [
+    ["Unpaused", "success"], ["Paused: Injured", "warning"], ["Registration approved", "success"], ["Payment of USD 10 reversed", "danger"], ["Payment of USD 400 verified", "success"],
+    ["Payment of USD 400 reported", "neutral"], ["Payment link sent", "info"], ["Corrected registration resubmitted", "info"], ["Changes requested", "warning"], ["Registration submitted by Jaden L.", "info"],
+  ]);
+  assert.deepEqual(activityFrom({ submissions: [], decisions: [], links: [], payments: [], pauses: [] }), []);
+});
+
+test("getPlayer reads the contact and shares the type check with getPlayerState: another contact type or a 404 is undefined; only GET requests", async () => {
+  resetFieldCache();
+  const ghl = mockGhl({ c1: james, lead: { ...james, id: "lead", type: "lead" } });
+  assert.equal((await getPlayer(ghl.config, "c1"))?.name, "James T.");
+  assert.equal(await getPlayer(ghl.config, "lead"), undefined);
+  assert.equal(await getPlayer(ghl.config, "nobody"), undefined);
+  assert.equal(await getPlayerState(ghl.config, "lead"), undefined);
+  assert.deepEqual((await getPlayerState(ghl.config, "c1"))?.tags, ["pro_pathway", "shortlist_completed"]);
+  assert.ok(ghl.calls.every(call => call.method === "GET"), "nothing but reads");
+});
+
+test("getPlayerDetail: a pre-portal player (GHL only) opens with every D1 part empty", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache();
+    const ghl = mockGhl({ c1: { ...james, email: "", customFields: [] } });
+    const detail = await getPlayerDetail(ghl.config, database, "c1");
+    assert.ok(detail);
+    assert.deepEqual([detail.submission, detail.closer, detail.payment, detail.pause, detail.activity], [null, null, null, null, []]);
+    assert.equal(detail.nextAction.kind, "assets");
+    assert.equal(await getPlayerDetail(ghl.config, database, "missing"), undefined);
+    assert.equal(await getPlayerDetail(ghl.config, database, "bad id!"), undefined, "a malformed ID never reaches GHL");
+    assert.ok(!ghl.calls.some(call => call.path.includes("bad")));
+  } finally { await proxy.dispose(); }
+});
+
+test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by the contact's email): newest registration, closer, payment, pause and activity", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache();
+    await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('closer-1','Jaden L.','jaden@example.test','closer','active',1,0)").run();
+    const submit = (id: string, at: string, status: string, contact: string | null, email = "james@example.test") => database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,submitted_by_user_id,submitted_by_email)
+      VALUES (?,?,?,?,?,?,'{}','[]',?,'closer-1','jaden@example.test')`).bind(id, at, at, at, email, contact, status).run();
+    await submit("s-old", "2026-08-01T10:00:00.000Z", "approved", "c1");
+    await submit("s-new", "2026-09-01T10:00:00.000Z", "approved", "c1");
+    await submit("s-unlinked", "2026-07-01T10:00:00.000Z", "rejected", null, "JAMES@example.test");
+    await submit("s-other", "2026-09-02T10:00:00.000Z", "approved", "c2", "other@example.test");
+    await database.prepare("INSERT INTO onboarding_decisions(id,submission_id,decision,from_status,reason,actor_user_id,decided_at,ghl_contact_id) VALUES ('d1','s-new','approved','pending_review',NULL,'closer-1','2026-09-03T10:00:00.000Z','c1')").run();
+    await database.prepare("INSERT INTO payment_links(id,submission_id,token_hash,created_by_user_id,created_at,expires_at,sent_at) VALUES ('l1','s-new','h1','closer-1','2026-09-01T11:00:00.000Z','2026-09-08T11:00:00.000Z','2026-09-01T11:00:01.000Z')").run();
+    await database.prepare("INSERT INTO player_pause(id,contact_id,reason,started_at,actor_user_id) VALUES ('x1','c1','Injured','2026-09-05T10:00:00.000Z','closer-1')").run();
+    const common = { submissionId: "s-new", currency: "USD", actorUserId: "closer-1", ghlContactId: "c1" };
+    await postEntries(database, [
+      { ...common, entryId: "price", type: "price", amountMinor: 120000, at: "2026-09-01T10:00:00.000Z" },
+      { ...common, entryId: "pay1", type: "payment_reported", amountMinor: 40000, paidOn: "2026-09-02", at: "2026-09-02T10:00:00.000Z" },
+      { ...common, entryId: "ver1", type: "payment_verified", relatedEntryId: "pay1", amountMinor: 40000, paidOn: "2026-09-02", at: "2026-09-04T10:00:00.000Z" },
+    ]);
+    const ghl = mockGhl({ c1: { ...james, tags: ["program_paused", "pro_pathway", "shortlist_completed"], customFields: [...james.customFields, { id: "ps", value: "Pause" }, { id: "vd", value: "https://example.test/v" }] } });
+    const detail = await getPlayerDetail(ghl.config, database, "c1");
+    assert.ok(detail);
+    assert.deepEqual(detail.submission, { id: "s-new", status: "approved", submittedAt: "2026-09-01T10:00:00.000Z" }, "the newest registration of this contact");
+    assert.deepEqual(detail.closer, { name: "Jaden L." });
+    assert.deepEqual(detail.payment, { label: "Deposit paid", priceMinor: 120000, verifiedMinor: 40000, remainingMinor: 80000, currency: "USD" });
+    assert.deepEqual(detail.pause, { reason: "Injured", startedAt: "2026-09-05T10:00:00.000Z" });
+    assert.equal(detail.player.list, "paused");
+    assert.deepEqual([detail.nextAction.kind, detail.nextAction.title], ["payment", "Balance outstanding"]);
+    assert.deepEqual(detail.activity.map(event => event.title), [
+      "Paused: Injured", "Payment of USD 400 verified", "Registration approved", "Payment of USD 400 reported", "Payment link sent",
+      "Registration submitted by Jaden L.", "Registration submitted by Jaden L.", "Registration submitted by Jaden L.",
+    ], "three registrations (two linked, one by email), never another contact's");
+    assert.ok(!detail.activity.some(event => event.id.includes("s-other")));
+    assert.ok(ghl.calls.every(call => call.method === "GET"), "no GHL write");
+  } finally { await proxy.dispose(); }
+});

@@ -1,0 +1,138 @@
+import { phoneCountries } from "@fxp/design-system/phone";
+import type { StatusTone } from "@fxp/design-system";
+import { formatMinor } from "./payments";
+import type { ApprovalStatus } from "./player-approvals";
+import { tabLabels } from "./players";
+import type { Player, PlayerDetailFields, PlayerTab } from "./players";
+
+/**
+ * Pure helpers for the Player Detail page (plan 0068): labels, the next action and the activity list. The server composes the data
+ * (`server/player-detail.ts`); everything shown on the page is real GHL or D1 data, and a missing value is shown as "Not recorded".
+ */
+export const NOT_RECORDED = "Not recorded";
+
+export const DETAIL_TABS = [
+  { value: "overview", label: "Overview" }, { value: "assets", label: "Assets" }, { value: "opportunities", label: "Opportunities" }, { value: "activity", label: "Activity" },
+  { value: "documents", label: "Documents" }, { value: "social", label: "Social Media" }, { value: "payments", label: "Payments" },
+] as const;
+export type DetailTab = typeof DETAIL_TABS[number]["value"];
+/** The tab named in `?tab=`, or Overview for anything else. */
+export const detailTab = (value: unknown): DetailTab => DETAIL_TABS.find(tab => tab.value === value)?.value ?? "overview";
+
+/** "1-Window" for a Single-window player, "2-Window" for Double. */
+export const pathwayLabel = (window: Player["window"]) => (window === "Double" ? "2-Window" : "1-Window");
+
+const POSITION_NAMES: Record<string, string> = {
+  GK: "Goalkeeper", RB: "Right Back", CB: "Centre Back", LB: "Left Back", CDM: "Defensive Midfielder", CM: "Central Midfielder", CAM: "Attacking Midfielder",
+  RW: "Right Winger", LW: "Left Winger", ST: "Striker",
+};
+/** "Striker (ST)" for a known code; anything else as GHL has it. */
+export const positionLabel = (code: string) => (POSITION_NAMES[code.toUpperCase()] ? `${POSITION_NAMES[code.toUpperCase()]} (${code.toUpperCase()})` : code);
+
+const day = (iso: string, zone = "UTC") => new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric", timeZone: zone });
+/** "Feb 14, 2002 (24)", or null without a date of birth. */
+export const birthLabel = (dateOfBirth: string | null, age: number | null) => (dateOfBirth ? `${day(dateOfBirth)}${age === null ? "" : ` (${age})`}` : null);
+/** "Sep 14, 2026" in the business time zone. */
+export const eventDate = (iso: string, zone = "Asia/Manila") => day(iso, zone);
+
+/** "just now", "5m ago", "2h ago", "3 days ago", "2 months ago", "1 year ago". A moment in the future reads "just now". */
+export function relativeTime(iso: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24), plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+  if (days < 30) return plural(days, "day");
+  if (days < 365) return plural(Math.floor(days / 30), "month");
+  return plural(Math.floor(days / 365), "year");
+}
+
+/** GHL passport answers that are not country names in the phone list. */
+const COUNTRY_ALIASES: Record<string, string> = { england: "gb", scotland: "gb", wales: "gb", "northern ireland": "gb", uk: "gb", "great britain": "gb", usa: "us", "united states of america": "us", america: "us", korea: "kr", "south korea": "kr", "ivory coast": "ci", "czech republic": "cz", holland: "nl" };
+/** ISO code of a country name or two-letter code, or "" when unknown. */
+export function countryCode(country: string): string {
+  const name = country.trim().toLowerCase().replace(/\s+passport$/, "");
+  if (!name) return "";
+  if (COUNTRY_ALIASES[name]) return COUNTRY_ALIASES[name];
+  if (/^[a-z]{2}$/.test(name) && phoneCountries.some(item => item.iso === name)) return name;
+  return phoneCountries.find(item => item.name.toLowerCase() === name)?.iso ?? "";
+}
+/** The emoji flag of a country ("🇵🇭" for Philippines or PH), or "" when the country is not known. */
+export function flagEmoji(country: string): string {
+  const code = countryCode(country);
+  return code ? String.fromCodePoint(...[...code.toUpperCase()].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65)) : "";
+}
+
+/** The Players list the player is in, as a badge. A contact in no list (no pro_pathway tag) shows its Program Status, or "No list". */
+export function programBadge(player: Pick<PlayerDetailFields, "list" | "programStatus">): { label: string; tone: StatusTone } {
+  const TONES: Record<PlayerTab, StatusTone> = { active: "success", completed: "info", paused: "warning", onboarding: "neutral" };
+  if (player.list) return { label: tabLabels[player.list].replace(/ Players$/, ""), tone: TONES[player.list] };
+  return { label: player.programStatus || "Not in a list", tone: "neutral" };
+}
+
+export type PaymentLabel = "Paid in full" | "Deposit paid" | "Awaiting payment" | "No payment record";
+/** From the payments ledger: verified payments against the price. Reported payments that are not verified do not count. */
+export function paymentStatusLabel(summary: { priceMinor: number; verifiedMinor: number } | null): PaymentLabel {
+  if (!summary || summary.priceMinor <= 0) return "No payment record";
+  if (summary.verifiedMinor >= summary.priceMinor) return "Paid in full";
+  return summary.verifiedMinor > 0 ? "Deposit paid" : "Awaiting payment";
+}
+
+/** Rows of the portal's own tables for one player, as `activityFrom` reads them. */
+export type ActivityInput = {
+  submissions: readonly { id: string; submittedAt: string; resubmittedFrom: string | null; closerName: string | null }[];
+  decisions: readonly { id: string; decision: "approved" | "changes_requested" | "rejected"; decidedAt: string }[];
+  links: readonly { id: string; sentAt: string }[];
+  payments: readonly { entryId: string; type: "payment_reported" | "payment_verified" | "reversal"; amountMinor: number; currency: string; createdAt: string; reversesPayment: boolean }[];
+  pauses: readonly { id: string; startedAt: string; resumedAt: string | null; reason: string }[];
+};
+export type ActivityEvent = { id: string; at: string; title: string; tone: StatusTone };
+
+/** Every recorded event, newest first: submitted, decided, payment link sent, payments reported, verified or reversed, paused and unpaused. Price changes are not events. */
+export function activityFrom(input: ActivityInput): ActivityEvent[] {
+  const events: ActivityEvent[] = [];
+  for (const row of input.submissions) events.push({ id: `submitted-${row.id}`, at: row.submittedAt, tone: "info", title: `${row.resubmittedFrom ? "Corrected registration resubmitted" : "Registration submitted"}${row.closerName ? ` by ${row.closerName}` : ""}` });
+  const DECIDED = { approved: ["Registration approved", "success"], changes_requested: ["Changes requested", "warning"], rejected: ["Registration rejected", "danger"] } as const;
+  for (const row of input.decisions) events.push({ id: `decision-${row.id}`, at: row.decidedAt, title: DECIDED[row.decision][0], tone: DECIDED[row.decision][1] });
+  for (const row of input.links) events.push({ id: `link-${row.id}`, at: row.sentAt, title: "Payment link sent", tone: "info" });
+  for (const row of input.payments) {
+    if (row.type === "reversal" && !row.reversesPayment) continue;
+    const money = formatMinor(row.amountMinor, row.currency);
+    const [title, tone]: [string, StatusTone] = row.type === "payment_reported" ? [`Payment of ${money} reported`, "neutral"] : row.type === "payment_verified" ? [`Payment of ${money} verified`, "success"] : [`Payment of ${money} reversed`, "danger"];
+    events.push({ id: `payment-${row.entryId}`, at: row.createdAt, title, tone });
+  }
+  for (const row of input.pauses) {
+    events.push({ id: `paused-${row.id}`, at: row.startedAt, title: row.reason ? `Paused: ${row.reason}` : "Paused", tone: "warning" });
+    if (row.resumedAt) events.push({ id: `resumed-${row.id}`, at: row.resumedAt, title: "Unpaused", tone: "success" });
+  }
+  return events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id.localeCompare(a.id));
+}
+
+/** `action` either opens another page (`href`) or switches to a tab of this one (`tab`). */
+export type NextAction = { kind: "approval" | "payment" | "assets" | "none"; title: string; description: string; action?: { label: string; href?: string; tab?: DetailTab } };
+
+/** One task for the admin, first match: a registration waiting for approval, a payment still owed, a missing CV or video; else nothing. */
+export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl"> }): NextAction {
+  const { submission, payment, player } = state;
+  if (submission?.status === "pending_review") return { kind: "approval", title: "Registration awaiting approval", description: "Review the registration and the payment receipt.", action: { label: "Review in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
+  if (submission?.status === "awaiting_payment") return { kind: "payment", title: "Awaiting payment", description: "No payment receipt yet. The payment link is sent from the registration's review page.", action: { label: "Open in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
+  if (payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: payment === "Deposit paid" ? "Balance outstanding" : "Awaiting payment", description: "Verified payments do not cover the program price yet.", action: { label: "View payments", tab: "payments" } };
+  const missing = [!player.cvUrl && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
+  if (missing.length) return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description: "Add the link to the player's GHL record; it shows here once saved.", action: { label: "View assets", tab: "assets" } };
+  return { kind: "none", title: "No pending action", description: "Nothing needs your attention for this player." };
+}
+
+/** What the page and `GET /api/players/[id]` return. Dates are ISO strings; `activity` is newest first. */
+export type PlayerDetail = {
+  player: PlayerDetailFields;
+  /** The newest registration in the portal for this player, if any (players onboarded before the portal have none). */
+  submission: { id: string; status: ApprovalStatus; submittedAt: string } | null;
+  /** The closer or admin who submitted that registration. */
+  closer: { name: string } | null;
+  payment: { label: PaymentLabel; priceMinor: number; verifiedMinor: number; remainingMinor: number; currency: string } | null;
+  /** An open pause recorded in the portal. */
+  pause: { reason: string; startedAt: string } | null;
+  activity: ActivityEvent[];
+  nextAction: NextAction;
+};

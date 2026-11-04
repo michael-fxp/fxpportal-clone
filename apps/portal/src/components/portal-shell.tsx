@@ -6,10 +6,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { AppShell, Icon, Navbar, SearchField, SidebarNav, SidebarToggle, SidebarUser, ToastProvider } from "@fxp/design-system";
 import type { ShellLink, SidebarGroupData } from "@fxp/design-system";
 import { breadcrumbsFor, findDestination, searchPages } from "@/lib/nav";
+import { CrumbTitleContext } from "./crumb-title";
 
 /** Sidebar frame for every signed-in page. The server layout supplies the user and navigation. */
 export function PortalShell({ user, groups, defaultCollapsed, children }: { user: { name: string; role: string; /** The role key (admin, staff, closer); `role` is the label shown in the sidebar. */ key: string }; groups: SidebarGroupData[]; defaultCollapsed: boolean; children: ReactNode }) {
-  const pathname = usePathname(), router = useRouter(), [jump, setJump] = useState(""), [missed, setMissed] = useState(false);
+  const pathname = usePathname(), router = useRouter(), [jump, setJump] = useState(""), [missed, setMissed] = useState(false), [crumbTitle, setCrumbTitle] = useState("");
   async function signOut() {
     await fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     location.assign("/login");
@@ -22,13 +23,13 @@ export function PortalShell({ user, groups, defaultCollapsed, children }: { user
   return (
     <ToastProvider>
       <AppShell brand="FutXPerform" pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed}
-        navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname, user.key)}
+        navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname, user.key, crumbTitle)}
           search={<SearchField className="navbar__search" value={jump} onChange={value => { setJump(value); setMissed(false); }} onSubmit={go} placeholder="Go to page" label="Go to page" invalid={missed}
             results={searchPages(groups, jump)} onSelectResult={href => { setJump(""); router.push(href); }} emptyText="No page matches" />}
           actions={<button type="button" className="app-icon-button" disabled aria-label="Notifications (none yet)" title="No notifications yet"><Icon name="bell" /></button>} />}
         sidebar={<SidebarNav groups={groups} />}
         sidebarFooter={<SidebarUser name={user.name} role={user.role} menu={[{ label: "Sign out", tone: "danger", onSelect: () => void signOut() }]} />}>
-        {children}
+        <CrumbTitleContext.Provider value={setCrumbTitle}>{children}</CrumbTitleContext.Provider>
       </AppShell>
     </ToastProvider>
   );

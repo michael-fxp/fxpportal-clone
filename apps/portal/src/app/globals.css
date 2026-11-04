@@ -34,3 +34,31 @@
 .approval-status{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}.approval-email{overflow-wrap:anywhere}.approval-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:14px}.approval-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.payment-link-action{display:flex;flex-direction:column;align-items:stretch;gap:16px;width:100%}.admin-grid>.page-title+.fxp-alert{margin-top:-18px}.payment-link-action>.btn{align-self:flex-start}.back-link{display:inline-flex;align-items:center;gap:6px;margin-bottom:14px;color:var(--muted);font-weight:600;font-size:14px;text-decoration:none}.back-link:hover,.back-link:focus-visible{color:var(--ink)}
 @media(max-width:760px){.approval-actions .btn{flex:1 1 100%}}
 .auth-return{margin:16px 0 8px;text-align:center}
+
+/* Player Detail (plan 0068): dark header band, then the light card with the tabs. Overview: Player Information and Next Action side by side, Recent Activity below. */
+.player-detail{display:grid;gap:16px;min-width:0;margin-top:16px}
+.player-detail__body.form-card{display:grid;gap:22px;min-width:0;padding:8px clamp(16px,2.5vw,28px) 28px;border-radius:20px}
+.player-detail__panel{min-width:0}
+.player-detail__panel .section-title{margin:0 0 14px;font-size:18px}
+.player-detail__panel>.form-card{padding:0;border:0;box-shadow:none;background:transparent}
+.player-overview{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 40px}
+.player-overview__activity{grid-column:1/-1;padding-top:24px;border-top:1px solid var(--line)}
+.player-overview__heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.player-overview__heading .section-title{margin-bottom:6px}
+.player-info{display:grid;gap:12px;margin:0}
+.player-info>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;min-width:0}
+.player-info dt{color:var(--muted);font-size:14px}
+.player-info dd{margin:0;color:var(--ink);font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.player-info__empty{color:var(--muted);font-weight:400;font-style:italic}
+.player-info__person{display:inline-flex;align-items:center;gap:8px}
+.player-next{display:grid;gap:14px;padding:16px;border:1px solid color-mix(in srgb,var(--soft) 45%,transparent);border-radius:16px;background:var(--gold-surface)}
+.player-next.is-done{border-color:var(--line);background:var(--surface-subtle)}
+.player-next .fxp-item{padding:0}
+.player-next__button.btn{width:100%;font-weight:600;text-decoration:none}
+.player-flag{font-size:16px;line-height:1}
+.player-link{display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-weight:600;text-decoration:none}.player-link:hover{text-decoration:underline}
+.player-partners{margin:0;padding:0;list-style:none}
+.player-detail__panel .fxp-empty{display:grid;justify-items:center;gap:6px;padding:40px 16px;text-align:center}
+.player-name-link{color:inherit;font-weight:700;text-decoration:none}.player-name-link:hover,.player-name-link:focus-visible{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:900px){.player-overview{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.player-info>div{grid-template-columns:minmax(0,1fr);gap:2px}.player-detail__body.form-card{padding:4px 14px 20px}}
