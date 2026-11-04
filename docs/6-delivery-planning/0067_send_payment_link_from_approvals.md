@@ -1,6 +1,6 @@
 # Plan: Send payment link from Approvals; Payment method leaves the product; Welcome PDF by worker
 
-Status: built, not deployed (3 Nov 2026, portal 0.3.6); decisions made (see **Decisions**). See **As built**. Branch `feat/0067-send_payment_link_from_approvals`.
+Status: built, not deployed (3 Nov 2026, portal 0.3.7; v0.3.6-staging was a pre-merge staging run); decisions made (see **Decisions**). See **As built**. Branch `feat/0067-send_payment_link_from_approvals`.
 
 Follow the Admin to Player flowchart: onboarding, admin sends a one-time payment link, player pays and uploads the receipt, admin verifies and approves, player gets the Welcome PDF and an activation link by email, player logs in. On top of it: **Payment method** is removed everywhere, **Send payment link** sits on the Approvals detail page (new **Awaiting payment** tab), and a small **welcome-pdf** Worker makes the Welcome PDF and stores it in the portal's existing private R2 bucket; the portal serves the link itself. Email goes out through the Resend key already in `apps/portal`, from staging too.
 
