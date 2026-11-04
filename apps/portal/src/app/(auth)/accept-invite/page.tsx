@@ -9,7 +9,7 @@ export default async function AcceptInvite({ searchParams }: { searchParams: Pro
     <PortalAuthLayout>
       <AuthCard title="Accept your invitation" description="Set a password from the administrator-issued, single-use link.">
         <ResetPasswordForm acceptInvite linkToken={typeof token === "string" ? token : null} />
-        <p><a className="link" href="/login">Return to sign in</a></p>
+        <p className="auth-return"><a className="link" href="/login">Return to sign in</a></p>
       </AuthCard>
     </PortalAuthLayout>
   );
