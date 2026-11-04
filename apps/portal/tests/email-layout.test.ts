@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { tokens } from "@fxp/design-system/tokens";
-import { emailButton, emailLayout, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, escapeHtml } from "../src/lib/email-layout";
+import { EMAIL_BRAND, bodyLine, emailButton, emailLayout, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, escapeHtml } from "../src/lib/email-layout";
 import { STAFF_INVITE_SECONDS, STAFF_INVITE_SUBJECT, STAFF_RESET_SECONDS, STAFF_RESET_SUBJECT, staffAuthMail } from "../src/lib/staff-auth-mail";
 
 const hostile = `<b>"x" & y</b>`, escaped = "&lt;b&gt;&quot;x&quot; &amp; y&lt;/b&gt;";
@@ -12,7 +12,12 @@ test("the layout is a light-only document: canvas, white 560 px card with border
   assert.ok(html.includes('<meta name="color-scheme" content="light">') && html.includes('<meta name="supported-color-schemes" content="light">'));
   assert.ok(html.includes(`background-color:${tokens.color.canvas}`) && html.includes(`background-color:${tokens.color.surface}`));
   assert.ok(html.includes("max-width:560px") && html.includes(`border:1px solid ${tokens.color.border}`) && html.includes("border-radius:24px"));
-  assert.ok(html.includes('src="https://portal.example/email/futxperform-logo.png"') && html.includes('alt="FUTXPERFORM"') && html.includes('width="64"'));
+  assert.ok(html.includes('src="https://portal.example/email/futxperform-logo.png"') && html.includes('alt="FutXPerform"') && html.includes('width="64"'));
+  const logo = /<img [^>]*>/.exec(html)![0];
+  assert.ok(!logo.includes('height="64"') && !/[;"]width:64px|[;"]height:64px/.test(logo) && logo.includes("max-height:64px") && logo.includes("width:auto"),
+    "no fixed 64 px box, so the alt text is not clipped with images off; max-height keeps the loaded logo at 64 px");
+  assert.ok(logo.includes(`color:${tokens.color.text}`) && logo.includes("font-size:16px"), "the alt text is styled");
+  assert.ok(html.includes(`>${EMAIL_BRAND}</p>`) && EMAIL_BRAND === "FutXPerform" && !/Fut x Perform|FUTXPERFORM/.test(html), "footer and title in the brand spelling");
   assert.ok(html.includes(escaped) && !html.includes(hostile), "the preheader is escaped");
   assert.doesNotMatch(html, /<style|<script|<link /i, "inline styles only, no web font");
   assert.equal(emailLogoUrl("http://localhost:3000/accept-invite?token=t"), "http://localhost:3000/email/futxperform-logo.png");
@@ -56,4 +61,9 @@ test("staff invite and reset: subjects unchanged, the agreed wording, an HTML pa
     assert.doesNotMatch(mail.text + mail.html, /password\s*:|your password is|temporary/i);
     assert.ok(!("attachments" in mail));
   }
+});
+
+test("bodyLine puts a person-supplied value on one line and keeps its angle brackets, which the block helpers then escape", () => {
+  assert.equal(bodyLine("  <b>Ana</b>\r\n Bcc: x@y.test  "), "<b>Ana</b> Bcc: x@y.test");
+  assert.equal(emailParagraph(`Hi ${bodyLine("<b>Ana</b>")},`).html.includes("Hi &lt;b&gt;Ana&lt;/b&gt;,"), true);
 });

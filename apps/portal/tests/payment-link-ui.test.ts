@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PayForm } from "../src/components/pay-form";
 import { PaymentLinkButton } from "../src/components/payment-link-button";
-import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
+import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
 import type { PaymentLinkRow } from "../src/lib/payment-link";
 import { PAYMENT_LINK_STATE_LABEL } from "../src/lib/payment-link";
 
@@ -74,10 +74,13 @@ test("a link's state: used, then revoked, then expired, then how it was sent; 24
   assert.equal(PAYMENT_LINK_INVALID, "This link is no longer valid. Ask the Fut x Perform team for a new one.");
 });
 
-test("the email names the player by first name only, neutralizes markup and line breaks, carries the link and the 24 hours, and never a password", () => {
-  const mail = paymentLinkMail({ to: "a@example.test", firstName: "<b>Ana\nBcc: x@y.test", link: "https://p.example/pay/abc" });
-  assert.doesNotMatch(mail.subject, /[\r\n]/);
-  assert.ok(!mail.html.includes("<b>") && !/Ana\nBcc/.test(mail.text));
+test("the email names the player by first name only, shows markup in the name as characters, keeps line breaks out, carries the link and the 24 hours, and never a password", () => {
+  const mail = paymentLinkMail({ to: "a@example.test", firstName: "<b>Ana</b>\r\nBcc: x@y.test", link: "https://p.example/pay/abc" });
+  assert.equal(mail.subject, PAYMENT_LINK_SUBJECT, "the name never reaches the subject");
+  assert.equal(mail.to, "a@example.test", "nor the recipient header");
+  assert.ok(mail.html.includes("Hi &lt;b&gt;Ana&lt;/b&gt; Bcc: x@y.test,"), "the brackets stay, escaped, so the name shows as typed");
+  assert.ok(!mail.html.includes("<b>") && !mail.html.includes("</b>"), "nothing renders as markup");
+  assert.ok(mail.text.startsWith("Hi <b>Ana</b> Bcc: x@y.test,\n\n"), "the text part shows the brackets literally, on one line");
   assert.ok(mail.text.includes("https://p.example/pay/abc") && mail.html.includes('href="https://p.example/pay/abc"'));
   assert.match(mail.text, /24 hours/); assert.match(mail.text, /We never ask for passwords/);
   assert.doesNotMatch(mail.text + mail.html, /password\s*:|your password is|temporary/i);
@@ -88,12 +91,12 @@ test("the email names the player by first name only, neutralizes markup and line
 test("the payment link email: the agreed wording in the text part, the same sentences on the themed layout, the gold button to the link", () => {
   const link = "https://p.example/pay/abc";
   const mail = paymentLinkMail({ to: "a@example.test", firstName: "Ana", link });
-  assert.equal(mail.subject, "Fut x Perform: upload your payment receipt", "subject unchanged");
+  assert.equal(mail.subject, "FutXPerform: upload your payment receipt", "subject in the brand spelling");
   assert.equal(mail.text, [
     "Hi Ana,",
-    "Your secure Fut x Perform page is ready. Check your details, pay and upload your payment receipt there.",
+    "Your secure FutXPerform page is ready. Check your details, pay and upload your payment receipt there.",
     `Upload receipt: ${link}`,
-    "The link expires in 24 hours and stops working once your receipt is uploaded. If it has expired, ask the Fut x Perform team for a new one.",
+    "The link expires in 24 hours and stops working once your receipt is uploaded. If it has expired, ask the FutXPerform team for a new one.",
     "We never ask for passwords or card details by email. If you did not expect this message, you can ignore it.",
   ].join("\n\n"));
   for (const sentence of mail.text.split("\n\n").filter(line => !line.includes(link))) assert.ok(mail.html.includes(sentence), sentence);

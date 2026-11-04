@@ -1,6 +1,6 @@
 # Plan: Portal emails in the FutXPerform look
 
-Status: built, not deployed (4 Nov 2026, portal 0.3.12; 0.3.9 to 0.3.11 were taken by plan 0068, merged in from staging for the pre-release); decisions made. See **As built**. Branch `feat/0069-payment_invite_email_theme`.
+Status: built, not deployed (4 Nov 2026, portal 0.3.13 after the gate-3 change round; first build 0.3.12; 0.3.9 to 0.3.11 were taken by plan 0068, merged in from staging for the pre-release); decisions made. See **As built**. Branch `feat/0069-payment_invite_email_theme`.
 
 Every email the portal builds is bare `<p>` HTML or text only: the player payment link and approval/activation invitation (plan 0067), the admin "awaiting approval" notice (plan 0039), and the staff invite and password reset (text only). Give all of them the design-system look: logo, white card on the grey canvas, gold button, token colours, Inter or system font. Light polish of the copy (shorter lines and button labels, same facts); same links, same rules, subjects unchanged. Staff mails get an HTML part.
 
@@ -34,6 +34,7 @@ Out: the `/pay/[token]` page (already `PublicLayout`); subjects; triggers, token
 | 2 | Logo | Hosted PNG from the portal's own address; `alt` text when images are blocked | |
 | 3 | Dark mode | Light only, `color-scheme: light` | |
 | 4 | Copy | Light polish: shorter lines and button labels, same facts; subjects unchanged | Text parts change to match; exact-copy tests updated |
+| 5 | Brand spelling (owner, gate 3) | "FutXPerform" everywhere "Fut x Perform" stood in the five mails: body copy, footer, logo alt text and `<title>`, and the two player subjects | Overrides "subjects unchanged" (Q4) for those two subjects only. The staff mails' "FUTXPERFORM" (subjects and copy, older than this plan) and non-mail strings (pay page, `PAYMENT_LINK_INVALID`) are left as they are |
 
 ## Approach
 
@@ -97,8 +98,8 @@ Out: the `/pay/[token]` page (already `PublicLayout`); subjects; triggers, token
 6. Admin notice (new and corrected): same look, lead line, the five labelled rows with program, price and reported amount, a gold review button that opens the approval page, verify-payment note. Corrected file says it was corrected and sent again. Hostile file: name and closer show as characters, no image or script; blank money shows "Not given".
 7. Staff invite and reset: same look, gold button, lifetime (7 days / 1 hour), safety note; the plain text part has the same words and the link.
 8. At 375px width every card fits the screen without horizontal scroll and the button is fully visible.
-9. With images off (or the logo URL failing), "FUTXPERFORM" alt text shows and the rest is readable.
-10. Subjects of all five mails are unchanged; each plain text part matches its HTML wording, with the same facts as before (tests).
+9. With images off (or the logo URL failing), the "FutXPerform" alt text shows in full and the rest is readable.
+10. Subjects of all five mails are unchanged except the brand spelling (Decision 5); each plain text part matches its HTML wording, with the same facts as before (tests).
 11. No player email shows an amount, program, password or attachment; no email shows a password; player links still expire after 24 hours, staff invite 7 days, reset 1 hour (tests).
 12. `pnpm run check` passes.
 
@@ -113,7 +114,11 @@ Out: the `/pay/[token]` page (already `PublicLayout`); subjects; triggers, token
   - Staff invite: "You have been invited to the FUTXPERFORM portal. Activate your account to sign in." / "Activate account" / "This link works once and expires in 7 days." / "If you did not expect this message, you can ignore it."
   - Staff reset: "Someone asked to reset the password of your FUTXPERFORM account." / button "Reset password" / "This link works once and expires in 1 hour." / "If you did not ask for this, you can ignore this message. Nothing changes until the link is used."
 - Deviation: the staff reset text part labels its link "Reset password here: <url>" (not "Reset password: <url>"), because the plan forbids the words `password:` in any mail; the HTML button keeps "Reset password".
-- Header cleanup unchanged: a first name or contact with `<` `>` loses those characters (so the hostile preview shows "b Ana /b", not `<b>Ana</b>`); the approvers' notice shows hostile values escaped as characters.
+- Gate-3 change round (portal 0.3.13):
+  - Brand: "Fut x Perform" became "FutXPerform" (`EMAIL_BRAND` in `email-layout.ts`: footer, `<title>`, logo alt) in the payment link and invitation copy and subjects ("FutXPerform: upload your payment receipt", "Welcome to FutXPerform: activate your Player Portal"). Decision 5.
+  - Hostile name and contact (criterion 5): the first build stripped `<` `>` from them (the preview showed "Hi b Ana /b"). That strip was not needed for headers: neither value goes into a header (player subjects are fixed, `to` is the address, Resend gets JSON). New `bodyLine()` folds only line breaks; `emailParagraph`/`emailNote` escape the rest, so the HTML shows `<b>Ana</b>` as characters and the text part has it literally. The approvers' subject keeps `oneLine` (line breaks only), as before.
+  - Logo alt (criterion 9): the fixed 64x64 box (`height` attribute plus CSS `width/height:64px`) clipped the alt text to "FUTXPE". Now `width="64"` (Outlook) and CSS `width:auto;height:auto;max-height:64px`, alt text 16px bold in the text colour, no `height` attribute (with both attributes Chromium keeps a square box). Checked with `mail:preview` in headless Chromium: images blocked, the alt reads "FutXPerform" in full (one 24px line); images loaded, the logo is 64x64.
+- Tests: `email-layout.test.ts` (alt text and no fixed box, brand, `bodyLine`), `payment-link-ui` and `player-invite` (escaped brackets in HTML, literal in text, subject and `to` untouched, new spelling).
 - `pnpm --filter @fxp/portal mail:preview` writes the nine files to `/tmp/fxp-mail-preview/`.
 - Tests: new `tests/email-layout.test.ts` (layout, helpers, escaping, staff mails); updated `payment-link-ui`, `player-invite`, `approval-submission`, `account-auth` (fixture wording, button `href`, logo, staff subjects, html part, 7 day / 1 hour token lifetimes, no password).
 
