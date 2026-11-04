@@ -29,7 +29,9 @@ export function parseWelcomeValues(input: unknown): WelcomeValues {
   const portalUrl = text(body.portalUrl, "portalUrl", LIMITS.portalUrl);
   let url: URL;
   try { url = new URL(portalUrl); } catch { throw new ValidationError("portalUrl must be a web address"); }
-  if (url.protocol !== "https:" || !url.hostname || url.username || url.password) throw new ValidationError("portalUrl must be an https address");
+  // https only, except a loopback address over http so a local run (APP_URL http://localhost:3000) can make the PDF. A real address is never accepted over http.
+  const loopback = url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+  if ((url.protocol !== "https:" && !loopback) || !url.hostname || url.username || url.password) throw new ValidationError("portalUrl must be an https address");
   const playerEmail = text(body.playerEmail, "playerEmail", LIMITS.playerEmail);
   if (!EMAIL.test(playerEmail)) throw new ValidationError("playerEmail must be an email address");
   const contact = text(body.contact, "contact", LIMITS.contact);

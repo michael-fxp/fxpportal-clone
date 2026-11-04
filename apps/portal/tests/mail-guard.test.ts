@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MailRefusedError, mailAllowed, mailRefusalMessage, parseTestRecipients, subjectPrefix } from "../src/lib/mail-guard";
+import { MailRefusedError, mailAllowed, mailRefusalMessage, subjectPrefix, TEST_MAIL_RECIPIENTS } from "../src/lib/mail-guard";
 import { approverAddresses, notifyApprovers, resendMailer } from "../src/server/approval-notice";
 import type { Mail } from "../src/lib/approval-notice";
 import { approvalMailer, mailContext } from "../src/server/approval-notice-runtime";
 import { openPortalDb } from "./portal-db";
 import { validAnswers } from "./onboarding-fixtures";
 
-/* Plan 0067: the recipient guard. Outside production the one mailer function emails only the addresses in MAIL_TEST_RECIPIENTS. Nothing here reaches the network: fetch is a recorder. */
+/* Plan 0067: the recipient guard. Outside production the one mailer function emails only delivered@resend.dev (TEST_MAIL_RECIPIENTS). Nothing here reaches the network: fetch is a recorder. */
 
 const mail: Mail = { to: "player@example.test", subject: "Subject", html: "<p>Hi</p>", text: "Hi" };
 function recorder(status = 200) {
@@ -16,11 +16,13 @@ function recorder(status = 200) {
   return { calls, fetchImpl };
 }
 
-test("MAIL_TEST_RECIPIENTS: comma separated exact addresses, trimmed, lower-cased, no blanks or duplicates; unset or empty is an empty list", () => {
-  assert.deepEqual(parseTestRecipients(undefined), []);
-  assert.deepEqual(parseTestRecipients(""), []);
-  assert.deepEqual(parseTestRecipients(" , ,"), []);
-  assert.deepEqual(parseTestRecipients(" Me+one@Example.com, other@example.com ,ME+ONE@example.com"), ["me+one@example.com", "other@example.com"]);
+test("the guard's list is fixed in code: Resend's test inbox only, and it is not read from any setting", () => {
+  assert.deepEqual([...TEST_MAIL_RECIPIENTS], ["delivered@resend.dev"]);
+  for (const environment of ["staging", "local"] as const) {
+    assert.equal(mailAllowed(environment, TEST_MAIL_RECIPIENTS, " Delivered@Resend.dev "), true, `${environment}: the test inbox, case and spaces do not matter`);
+    assert.equal(mailAllowed(environment, TEST_MAIL_RECIPIENTS, "player@example.test"), false, `${environment}: a real address is refused`);
+    assert.equal(mailAllowed(environment, TEST_MAIL_RECIPIENTS, "delivered+x@resend.dev"), false, `${environment}: a plus alias is another address`);
+  }
 });
 
 test("the guard: production emails anyone; staging and local only a listed address, exactly (a plus-alias or a domain is not a match), in any case; an empty list sends nothing", () => {
@@ -32,8 +34,8 @@ test("the guard: production emails anyone; staging and local only a listed addre
     assert.equal(mailAllowed(environment, ["me@example.test"], "other@example.test"), false);
     assert.equal(mailAllowed(environment, ["example.test"], "me@example.test"), false, `${environment}: only whole addresses`);
   }
-  assert.equal(mailRefusalMessage("staging"), "Staging only emails the test addresses the owner lists.");
-  assert.equal(mailRefusalMessage("local"), "A local run only emails the test addresses the owner lists.");
+  assert.equal(mailRefusalMessage("staging"), "Staging only emails the Resend test address (delivered@resend.dev).");
+  assert.equal(mailRefusalMessage("local"), "A local run only emails the Resend test address (delivered@resend.dev).");
   assert.equal(subjectPrefix("production"), ""); assert.equal(subjectPrefix("staging"), "[staging] "); assert.equal(subjectPrefix("local"), "[local] ");
 });
 
@@ -51,7 +53,7 @@ test("the mailer in staging sends to a listed address with a [staging] subject, 
   await staging(mail);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].body.subject, "[staging] Subject");
-  await assert.rejects(staging({ ...mail, to: "real.player@example.com" }), error => error instanceof MailRefusedError && error.message === "Staging only emails the test addresses the owner lists." && !/real\.player/.test(error.message));
+  await assert.rejects(staging({ ...mail, to: "real.player@example.com" }), error => error instanceof MailRefusedError && error.message === "Staging only emails the Resend test address (delivered@resend.dev)." && !/real\.player/.test(error.message));
   assert.equal(calls.length, 1, "the refused message never reached the provider");
   const empty = resendMailer({ apiKey: "re_key", from: "staging@example.test", environment: "staging", testRecipients: [], fetchImpl });
   await assert.rejects(empty(mail), MailRefusedError);
@@ -66,18 +68,18 @@ test("a local run is guarded the same way and its subject says [local]", async (
   assert.deepEqual(calls.map(call => call.body.subject), ["[local] Subject"]);
 });
 
-test("the settings feed the guard: APP_ENV and MAIL_TEST_RECIPIENTS are read through the same path as the key and the sender; production needs neither", async () => {
+test("the settings feed the guard: APP_ENV is read through the same path as the key and the sender (RESEND_API_KEY, RESEND_MAIL_FROM); the test inbox is fixed, so a MAIL_TEST_RECIPIENTS value changes nothing", async () => {
   const context = Symbol.for("__cloudflare-context__"), global = globalThis as unknown as Record<symbol, unknown>, previous = global[context];
-  const names = ["RESEND_API_KEY", "MAIL_FROM", "APP_ENV", "MAIL_TEST_RECIPIENTS"] as const, saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  const names = ["RESEND_API_KEY", "RESEND_MAIL_FROM", "APP_ENV", "MAIL_TEST_RECIPIENTS"] as const, saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
   for (const name of names) delete process.env[name];
   const use = (env: Record<string, string>) => { global[context] = { env, cf: {}, ctx: { waitUntil: () => undefined } }; };
   try {
-    use({ RESEND_API_KEY: "re_key", MAIL_FROM: "portal@example.test", APP_ENV: "staging", MAIL_TEST_RECIPIENTS: "Me@Example.test, you@example.test" });
-    assert.deepEqual(await mailContext(), { environment: "staging", testRecipients: ["me@example.test", "you@example.test"] });
+    use({ RESEND_API_KEY: "re_key", RESEND_MAIL_FROM: "portal@example.test", APP_ENV: "staging", MAIL_TEST_RECIPIENTS: "Me@Example.test, you@example.test" });
+    assert.deepEqual(await mailContext(), { environment: "staging", testRecipients: ["delivered@resend.dev"] }, "an environment value does not widen the list");
     assert.equal(typeof await approvalMailer(), "function");
-    use({ RESEND_API_KEY: "re_key", MAIL_FROM: "portal@example.test", APP_ENV: "production" });
-    assert.deepEqual(await mailContext(), { environment: "production", testRecipients: [] });
-    use({ RESEND_API_KEY: "re_key", MAIL_FROM: "portal@example.test" });
+    use({ RESEND_API_KEY: "re_key", RESEND_MAIL_FROM: "portal@example.test", APP_ENV: "production" });
+    assert.deepEqual((await mailContext()).environment, "production");
+    use({ RESEND_API_KEY: "re_key", RESEND_MAIL_FROM: "portal@example.test" });
     assert.equal((await mailContext()).environment, "local", "no APP_ENV is a local run, which is guarded too");
     use({ APP_ENV: "staging" });
     assert.equal(await approvalMailer(), undefined, "without the key and the sender there is no mailer");

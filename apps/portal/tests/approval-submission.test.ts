@@ -244,18 +244,18 @@ test("the Resend mailer posts one message to Resend's API with the key in a head
 
   // Settings: both the key and the sender are needed. Nothing is configured in tests, so there is no mailer.
   const context = Symbol.for("__cloudflare-context__"), global = globalThis as unknown as Record<symbol, unknown>, previous = global[context];
-  const saved = { key: process.env.RESEND_API_KEY, from: process.env.MAIL_FROM };
-  delete process.env.RESEND_API_KEY; delete process.env.MAIL_FROM;
+  const saved = { key: process.env.RESEND_API_KEY, from: process.env.RESEND_MAIL_FROM };
+  delete process.env.RESEND_API_KEY; delete process.env.RESEND_MAIL_FROM;
   try {
     global[context] = { env: {}, cf: {}, ctx: { waitUntil: () => undefined } };
     assert.equal(await approvalMailer(), undefined, "nothing configured");
     global[context] = { env: { RESEND_API_KEY: "re_only_key" }, cf: {}, ctx: { waitUntil: () => undefined } };
     assert.equal(await approvalMailer(), undefined, "a key without a sender address");
-    global[context] = { env: { RESEND_API_KEY: "re_key", MAIL_FROM: "portal@example.test" }, cf: {}, ctx: { waitUntil: () => undefined } };
+    global[context] = { env: { RESEND_API_KEY: "re_key", RESEND_MAIL_FROM: "portal@example.test" }, cf: {}, ctx: { waitUntil: () => undefined } };
     assert.equal(typeof await approvalMailer(), "function", "both set (the mailer is built, not called)");
   } finally {
     global[context] = previous;
     if (saved.key !== undefined) process.env.RESEND_API_KEY = saved.key;
-    if (saved.from !== undefined) process.env.MAIL_FROM = saved.from;
+    if (saved.from !== undefined) process.env.RESEND_MAIL_FROM = saved.from;
   }
 });

@@ -640,7 +640,7 @@ test("Approvals: from staging the link is delivered only to a listed address; an
     await saved(database, "w1", "awaiting_payment", "ann", "w1@example.test");
     const { sent, mailer } = fakeMailer();
     const refused = await approvalSend(database, files, APPROVER, "w1", issueDeps(database, mailer, "staging", NOW, ["tester@example.test"]));
-    assert.equal(refused.status, 422); assert.equal(((await refused.json()) as { error: string }).error, "Staging only emails the test addresses the owner lists.");
+    assert.equal(refused.status, 422); assert.equal(((await refused.json()) as { error: string }).error, "Staging only emails the Resend test address (delivered@resend.dev).");
     const nothing = await approvalSend(database, files, APPROVER, "w1", issueDeps(database, mailer, "staging", NOW, []));
     assert.equal(nothing.status, 422, "nothing listed: nothing is sent");
     assert.equal(sent.length, 0); assert.equal(await count(database, "SELECT COUNT(*) n FROM payment_links"), 0, "no open link, no link at all");

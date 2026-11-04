@@ -6,7 +6,7 @@ import type { IssueDeps, PayDeps, SendDeps } from "./payment-links";
 
 /**
  * The Worker's settings for the payment link (plan 0067). The mailer is the one every email goes through (`approvalMailer`): outside production it only emails the addresses in
- * MAIL_TEST_RECIPIENTS. A settings problem can only cost the email, never the save.
+ * delivered@resend.dev only. A settings problem can only cost the email, never the save.
  */
 export async function issueDeps(database: D1Database, requestUrl: string): Promise<IssueDeps> {
   const [mailer, context, base] = await Promise.all([approvalMailer().catch(() => undefined), mailContext(), appBaseUrl()]);

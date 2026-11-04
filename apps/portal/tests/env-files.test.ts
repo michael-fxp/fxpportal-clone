@@ -9,8 +9,8 @@ import { ENV_TARGETS, envFile, envTarget, isPublicKeyName, plaintextSettings } f
 /*
  * Plan 0055: each app commits one dotenvx file per environment, and only ciphertext may be committed (AGENTS.md). This reads all four files, so a plaintext value
  * in any of them fails the suite before it can be pushed. The public-key header (DOTENV_PUBLIC_KEY_<ENV>) is the one line that is not a setting.
- * Plan 0067: staging sends email now (it was off), under the MAIL_TEST_RECIPIENTS guard. The mail settings are OPTIONAL in the lists below: the owner adds them to the encrypted files in
- * their own commit, so this suite is green both before and after that commit. When present they must be ciphertext like everything else, and MAIL_TEST_RECIPIENTS is staging only.
+ * Plan 0067: staging sends email now (it was off), under the fixed test-inbox guard (lib/mail-guard.ts). The mail settings are OPTIONAL in the lists below: the owner adds them to the encrypted files in
+ * their own commit, so this suite is green both before and after that commit. When present they must be ciphertext like everything else, and no file may carry MAIL_TEST_RECIPIENTS (the test recipient is fixed in code).
  */
 const APPS = { portal: resolve("."), "portal-search-engine": resolve("../portal-search-engine") } as const;
 const SETTINGS = {
@@ -26,8 +26,8 @@ const SETTINGS = {
 /** Settings that may be present or absent in a file (plan 0067). Anything not required and not listed here fails the exact-list check. */
 const OPTIONAL = {
   portal: {
-    production: ["MAIL_FROM", "SUPPORT_CONTACT"],
-    staging: ["MAIL_FROM", "MAIL_TEST_RECIPIENTS", "RESEND_API_KEY", "SUPPORT_CONTACT"],
+    production: ["RESEND_MAIL_FROM", "SUPPORT_CONTACT"],
+    staging: ["RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT"],
   },
   "portal-search-engine": { production: [], staging: [] },
 } as const;
@@ -53,7 +53,7 @@ test("staging has its own key pair in each app, and production's file does not c
   for (const app of Object.keys(APPS) as (keyof typeof APPS)[]) {
     assert.notEqual(read(app, "production").DOTENV_PUBLIC_KEY_PRODUCTION, read(app, "staging").DOTENV_PUBLIC_KEY_STAGING, `${app}: different key pairs`);
     assert.equal("GHL_READ_ONLY" in read(app, "production"), false, `${app}: GHL_READ_ONLY is staging only`);
-    assert.equal("MAIL_TEST_RECIPIENTS" in read(app, "production"), false, `${app}: MAIL_TEST_RECIPIENTS is staging only (it guards every outside-production send, and production sends to anyone)`);
+    for (const target of ENV_TARGETS) assert.equal("MAIL_TEST_RECIPIENTS" in read(app, target), false, `${app}/${target}: the test recipient is fixed in code (lib/mail-guard.ts), never a setting`);
   }
   assert.notEqual(read("portal", "staging").DOTENV_PUBLIC_KEY_STAGING, read("portal-search-engine", "staging").DOTENV_PUBLIC_KEY_STAGING, "the apps do not share a key either");
 });

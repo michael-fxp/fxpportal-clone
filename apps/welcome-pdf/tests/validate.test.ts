@@ -11,7 +11,11 @@ test("a good request is accepted and trimmed", () => {
 });
 
 test("the portal address must be an https address without credentials and within the limit", () => {
-  for (const portalUrl of ["http://portal.example/login", "javascript:alert(1)", "portal.example", "ftp://portal.example", "https://user:pass@portal.example", "https://", "", "   ", 5, null, "https://x.example/" + "a".repeat(LIMITS.portalUrl)]) bad({ portalUrl });
+  for (const portalUrl of ["http://portal.example/login", "http://localhost.evil.example/login", "http://127.0.0.1.evil.example/", "javascript:alert(1)", "portal.example", "ftp://portal.example", "https://user:pass@portal.example", "https://", "", "   ", 5, null, "https://x.example/" + "a".repeat(LIMITS.portalUrl)]) bad({ portalUrl });
+});
+
+test("a local run may use http on localhost or 127.0.0.1 and nothing else over http", () => {
+  for (const portalUrl of ["http://localhost:3000/login", "http://127.0.0.1:3000/login"]) assert.equal(parseWelcomeValues({ ...GOOD, portalUrl }).portalUrl, portalUrl);
 });
 
 test("the email must look like an email address and fit; list, display-name and markup forms are refused", () => {

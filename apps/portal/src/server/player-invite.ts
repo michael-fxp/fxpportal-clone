@@ -13,14 +13,14 @@ import { randomToken, tokenHash } from "./password";
  *
  * The token is 32 random bytes; only its SHA-256 is stored (in `auth_tokens` and on the invitation). It is single use, lasts 24 hours, and a new invitation revokes every older open one.
  * No password is ever created or emailed: the account has none until the player sets their own at /accept-invite.
- * The one mailer enforces the staging guard (lib/mail-guard.ts): outside production the email goes only to MAIL_TEST_RECIPIENTS. An address that is refused, or an email that fails,
+ * The one mailer enforces the staging guard (lib/mail-guard.ts): outside production the email goes only to delivered@resend.dev. An address that is refused, or an email that fails,
  * leaves no open link (the invitation is revoked; Resend invite in Users sends a new one), and the PDF is only made when the email can really be sent.
  */
 export type InviteDeps = {
   database: D1Database;
   mailer: Mailer | undefined;
   environment: AppEnvironment;
-  /** MAIL_TEST_RECIPIENTS: outside production only these addresses are emailed. */
+  /** the guard list (TEST_MAIL_RECIPIENTS): outside production only these addresses are emailed. */
   testRecipients: readonly string[];
   /** The portal's own address (APP_URL), never taken from a request body. */
   baseUrl: string;
@@ -116,7 +116,7 @@ export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: s
 
 /** What the admin is told when a player's invitation cannot be sent again. */
 export const INVITE_MESSAGES = {
-  not_configured: "Email is not set up, so the invite cannot be sent. Ask the owner to set the sender address (MAIL_FROM).",
+  not_configured: "Email is not set up, so the invite cannot be sent. Ask the owner to set the sender address (RESEND_MAIL_FROM).",
   failed: "The email could not be sent. Try again.",
 } as const;
 export const inviteRefusal = (environment: AppEnvironment) => mailRefusalMessage(environment);

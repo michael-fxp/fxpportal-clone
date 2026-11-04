@@ -23,7 +23,7 @@ import { requireSameOrigin } from "./security";
  * Sending (`sendLink`, signed in): an admin (from Approvals or the player page), or the closer who submitted the player (from their own player page), makes a link for a submission that is
  * awaiting payment, pending review or sent back for changes. The token is 32 random bytes and only its SHA-256 is stored. One link per submission is open at a time: the new row
  * revokes the old one in the same batch (and a partial unique index makes a race lose cleanly). The email goes out through the one mailer (`approvalMailer`), which outside production
- * only emails the addresses in MAIL_TEST_RECIPIENTS: a refused or unconfigured send creates no link at all, and a send that fails after the link was made revokes it again, so a link
+ * only emails delivered@resend.dev only (TEST_MAIL_RECIPIENTS): a refused or unconfigured send creates no link at all, and a send that fails after the link was made revokes it again, so a link
  * that was not delivered is never left open. Nothing here throws into the caller's save. The link and the token are never logged. One exception to "nothing leaves the response":
  * a LOCAL run returns the link in the response of the sender (never in a log), so the flow can be tried without mail.
  *
@@ -47,10 +47,10 @@ const NOT_REPLACED = "NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r
 
 export type IssueDeps = {
   database: D1Database;
-  /** Undefined when the mail settings (RESEND_API_KEY, MAIL_FROM) are missing. */
+  /** Undefined when the mail settings (RESEND_API_KEY, RESEND_MAIL_FROM) are missing. */
   mailer: Mailer | undefined;
   environment: AppEnvironment;
-  /** The guard's list (MAIL_TEST_RECIPIENTS): outside production only these addresses are emailed. */
+  /** The guard list (TEST_MAIL_RECIPIENTS): outside production only these addresses are emailed. */
   testRecipients: readonly string[];
   /** The portal's own address (APP_URL), never taken from a request body. */
   baseUrl: string;
@@ -121,7 +121,7 @@ export async function sendLink(issue: () => Promise<IssueDeps>, input: { userId:
     deps = await issue();
     result = await issuePaymentLink(deps, { submissionId: target.id, createdBy: input.userId, to: target.player_email, firstName: answers.firstName, paymentUrl: input.paymentUrl });
   } catch { log("payment_link_create_failed"); return denied(500, "The payment link could not be created. Try again."); }
-  if (result.status === "not_configured") return denied(503, "Email is not set up, so the payment link cannot be sent. Ask the owner to set the sender address (MAIL_FROM).");
+  if (result.status === "not_configured") return denied(503, "Email is not set up, so the payment link cannot be sent. Ask the owner to set the sender address (RESEND_MAIL_FROM).");
   if (result.status === "refused") return denied(422, mailRefusalMessage(deps.environment));
   if (result.status === "failed") return denied(502, "The email could not be sent, so no link was made. Send it again in a moment.");
   return json({ ok: true, result: result.status, ...(result.link ? { link: result.link } : {}) }, 200);

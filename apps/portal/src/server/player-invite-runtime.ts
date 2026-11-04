@@ -5,7 +5,7 @@ import type { InviteDeps } from "./player-invite";
 import { createWelcomePdf } from "./welcome-pdf";
 
 /**
- * The Worker's settings for the player's approval email (plan 0067). The mailer is the one every email goes through, so outside production it only reaches MAIL_TEST_RECIPIENTS.
+ * The Worker's settings for the player's approval email (plan 0067). The mailer is the one every email goes through, so outside production it only reaches delivered@resend.dev only.
  * The Welcome PDF comes from the welcome-pdf Worker through the service binding WELCOME_PDF. A settings problem can only cost the email or the PDF link, never the approval.
  */
 export async function playerInviteDeps(database: D1Database, requestUrl: string): Promise<InviteDeps> {
