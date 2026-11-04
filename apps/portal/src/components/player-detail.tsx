@@ -36,13 +36,16 @@ export function PlayerDetailView({ detail, now, tab, onTabChange }: { detail: De
         back={<Link href="/players"><Icon name="arrow-left" size={18} /> Back to Players</Link>}
         title={player.name}
         meta={[
-          headline.length ? <>{headline.map(part => <DetailHeaderMeta key={part}>{part}</DetailHeaderMeta>)}</> : <DetailHeaderMeta>Position and age not recorded</DetailHeaderMeta>,
+          // The status badge sits at the end of the position and age line, so the header keeps the reference's height (QA fix round).
+          <>
+            {headline.length ? headline.map(part => <DetailHeaderMeta key={part}>{part}</DetailHeaderMeta>) : <DetailHeaderMeta>Position and age not recorded</DetailHeaderMeta>}
+            <span className="player-detail__badge"><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>
+          </>,
           <>
             <DetailHeaderMeta>{flag ? <span className="player-flag" role="img" aria-label={country}>{flag}</span> : country ? <Icon name="flag" size={16} /> : null}{player.passportRegion || "Passport not recorded"}</DetailHeaderMeta>
             <DetailHeaderMeta>{pathwayLabel(player.window)} Pathway</DetailHeaderMeta>
           </>,
         ]}
-        badges={<StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
         actions={<><Soon label="Send Message" icon="paper-plane" /><Soon label="Edit" icon="edit" iconOnly /></>}
       />
       <Card className="player-detail__body">

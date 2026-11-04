@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { activityFrom, birthLabel, countryCode, detailTab, eventDate, flagEmoji, nextActionFor, pathwayLabel, paymentStatusLabel, positionLabel, programBadge, relativeTime } from "../src/lib/player-detail";
 import { birthDate, mapPlayer, mapPlayerDetail, matchFieldDefs, playerList } from "../src/lib/players";
-import { getPlayer, getPlayerState, resetFieldCache } from "../src/server/ghl";
+import { GhlError, getPlayer, getPlayerState, resetFieldCache } from "../src/server/ghl";
 import { getPlayerDetail } from "../src/server/player-detail";
 import { postEntries } from "../src/server/payments-ledger";
 import { openPortalDb } from "./portal-db";
@@ -55,6 +55,10 @@ test("labels: tab from ?tab=, pathway, position, date of birth with age, event d
 test("nationality flag from the first passport country, by name or code; unknown gives none", () => {
   assert.equal(countryCode("Philippines"), "ph"); assert.equal(countryCode("PH"), "ph"); assert.equal(countryCode("England"), "gb"); assert.equal(countryCode("Atlantis"), "");
   assert.equal(flagEmoji("United States"), "🇺🇸"); assert.equal(flagEmoji("Italy"), "🇮🇹"); assert.equal(flagEmoji(""), ""); assert.equal(flagEmoji("Atlantis"), "");
+
+  // A nationality instead of a country name (QA bug 3).
+  assert.equal(countryCode("Canadian"), "ca"); assert.equal(countryCode(" south  African "), "za"); assert.equal(countryCode("Northern Irish"), "gb"); assert.equal(countryCode("Irish"), "ie");
+  assert.equal(countryCode("Filipino citizen"), "ph"); assert.equal(flagEmoji("Canadian"), "🇨🇦"); assert.equal(countryCode("Martian"), "");
 });
 
 test("GHL mapping: date of birth, email, phone, Program Status and the list, on top of the table row", () => {
@@ -124,6 +128,15 @@ test("getPlayer reads the contact and shares the type check with getPlayerState:
   assert.equal(await getPlayerState(ghl.config, "lead"), undefined);
   assert.deepEqual((await getPlayerState(ghl.config, "c1"))?.tags, ["pro_pathway", "shortlist_completed"]);
   assert.ok(ghl.calls.every(call => call.method === "GET"), "nothing but reads");
+});
+
+test("getPlayer: GHL's 400 for an unknown contact ID is not found (QA bug 1); other failures still throw", async () => {
+  resetFieldCache();
+  const answer = (status: number) => ({ token: "t", locationId: "l", contactType: "customer", fetchImpl: (async (input: string) => String(input).includes("/locations/")
+    ? Response.json({ customFields: fields }) : new Response("no", { status })) as unknown as typeof fetch });
+  assert.equal(await getPlayer(answer(400), "aaaaaaaaaaaaaaaaaaaa"), undefined);
+  await assert.rejects(getPlayer(answer(401), "c1"), (error: GhlError) => error.status === 502 && error.upstream === 401);
+  await assert.rejects(getPlayerState(answer(400), "aaaaaaaaaaaaaaaaaaaa"), (error: GhlError) => error.upstream === 400, "the workflow read keeps its behaviour");
 });
 
 test("getPlayerDetail: a pre-portal player (GHL only) opens with every D1 part empty", async () => {

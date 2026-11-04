@@ -1,6 +1,6 @@
 # Plan: Player Detail page (`/players/<id>`)
 
-Status: built, not deployed (4 Nov 2026, portal 0.3.9); decisions made (see **Decisions**). See **As built**. Branch `feat/68-player_detail_page`.
+Status: built, not deployed (4 Nov 2026, portal 0.3.10 after the QA fix round); decisions made (see **Decisions**). See **As built**. Branch `feat/68-player_detail_page`.
 
 Admins click a player's name in the Players table and get one page about that player: profile header, 7 tabs, and a full Overview (Player Information, Next Action, Recent Activity), styled after the reference screenshot. Today the name is plain text and there is no per-player page for admins.
 
@@ -106,6 +106,14 @@ Decided while building (small, within the plan):
 - **Activity** has no installment events: installments are a schedule, not payments (a payment covering one is already the "Payment … verified" event). Price edits are not events.
 - **Relative times** use the request time passed from the server, so server and browser render the same text; dates are shown in the business time zone (Asia/Manila), date of birth in UTC.
 - **Sample data:** there is no local GHL mock in the repo, so the "James T." fixtures live in the stories and the unit tests only.
+
+QA fix round (4 Nov 2026, portal **0.3.10**). `pnpm run check`: portal 397, portal-search-engine 70, welcome-pdf 32, design-system 105, all green.
+
+- **Bug 1, unknown ID:** GHL answers 400 (not 404) for a contact ID it does not know, so the page showed the error alert and the API answered 502. `getPlayer` now treats GHL's 400 on `GET /contacts/:id` as not found (`playerContact(…, badRequestIsMissing)`); `getPlayerState` (pause and resume) keeps its behaviour. Tests: `getPlayer` unit test, API test asks a 400 ID and gets 404.
+- **Bug 2, Paused tooltip placement:** not changed. `Tooltip` and its wrapper are unchanged from `main` and position from the wrapper, so the `<strong>` to `<a>` swap cannot move it. The likely cause is the CSS blur filter QA puts on player data before screenshots: a `filter` on an ancestor makes the tooltip's `position: fixed` relative to that ancestor.
+- **Bug 3, nationality flag:** `countryCode` also maps common nationality words ("Canadian", "South African", "Filipino") to the country, so the flag shows. Unit test added.
+- **Bug 4, layout:** the dark header band runs straight into the tab panel, whose rounded top overlaps the band's bottom edge (one panel, no gap), as in the reference. The status badge sits at the end of the position and age line instead of its own row. Checked at 1200px light and dark and at 390px.
+- **Push from a worktree:** `tests/env-files.test.ts` failed only inside the pre-push hook of a linked worktree (git sets `GIT_DIR` for hooks, so `rev-parse --show-toplevel` answered `apps/portal`). Its git calls now drop the inherited `GIT_*` variables. The design-system package has no `tsx` of its own, so in this worktree the check ran with the portal's `tsx` on `PATH`.
 
 ## Decisions
 

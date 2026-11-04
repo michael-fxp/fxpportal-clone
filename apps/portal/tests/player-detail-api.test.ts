@@ -25,8 +25,9 @@ test.before(() => {
     if (!url.startsWith(STUB)) throw new Error("Network is off in tests.");
     const path = url.slice(STUB.length);
     if (path.startsWith("/locations/")) return Response.json({ customFields: fields });
-    const contact = contacts[decodeURIComponent(path.replace("/contacts/", ""))];
-    return contact ? Response.json({ contact }) : new Response("missing", { status: 404 });
+    const id = decodeURIComponent(path.replace("/contacts/", "")), contact = contacts[id];
+    // GHL answers 400, not 404, for a well-formed contact ID it does not know (QA, plan 0068); "nobody" stands for a plain 404.
+    return contact ? Response.json({ contact }) : new Response("missing", { status: id === "nobody" ? 404 : 400 });
   }) as typeof fetch;
 });
 test.after(() => { globalThis.fetch = realFetch; });
@@ -60,7 +61,7 @@ test("GET /api/players/[id]: 401 signed out, 403 for closer, staff and player, 4
       }
       assert.equal(requests.length, 0, "nobody but an admin reaches GHL");
       const admin = await signedIn(database, "admin-a", "admin");
-      for (const id of ["nobody", "lead1", "bad id!"]) {
+      for (const id of ["nobody", "aaaaaaaaaaaaaaaaaaaa", "lead1", "bad id!"]) {
         const response = await ask(id, admin);
         assert.equal(response.status, 404, id); assert.equal(response.headers.get("cache-control"), "no-store");
       }

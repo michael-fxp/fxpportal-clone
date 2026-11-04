@@ -152,12 +152,15 @@ export function clearPlayerCaches() { resetFacetCache(); resetCountCache(); }
 
 const WRITE_FAILED = "The player could not be updated. Try again.";
 
-/** One contact with the matched fields, or undefined when GHL has no such contact or it is not of the required contact type. Read only. */
-async function playerContact(config: GhlConfig, contactId: string): Promise<{ contact: GhlContact; defs: FieldDefs } | undefined> {
+/**
+ * One contact with the matched fields, or undefined when GHL has no such contact or it is not of the required contact type. Read only.
+ * `badRequestIsMissing`: GHL answers 400 (not 404) for a contact ID it does not know; the detail read treats that as not found too.
+ */
+async function playerContact(config: GhlConfig, contactId: string, badRequestIsMissing = false): Promise<{ contact: GhlContact; defs: FieldDefs } | undefined> {
   const defs = await getFieldDefs(config);
   let data: { contact?: GhlContact };
   try { data = await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The player could not be loaded.") as { contact?: GhlContact }; }
-  catch (error) { if (error instanceof GhlError && error.status === 404) return undefined; throw error; }
+  catch (error) { if (error instanceof GhlError && (error.status === 404 || (badRequestIsMissing && error.upstream === 400))) return undefined; throw error; }
   const contact = data.contact;
   if (!contact || (contact.type ?? "").toLowerCase() !== config.contactType) return undefined;
   return { contact, defs };
@@ -173,7 +176,7 @@ export async function getPlayerState(config: GhlConfig, contactId: string): Prom
 
 /** One player for the Player Detail page (plan 0068), or undefined when GHL has no such player of the required contact type. Two reads (the cached field list and the contact); never a write. */
 export async function getPlayer(config: GhlConfig, contactId: string): Promise<PlayerDetailFields | undefined> {
-  const found = await playerContact(config, contactId);
+  const found = await playerContact(config, contactId, true);
   return found && mapPlayerDetail(found.contact, found.defs);
 }
 

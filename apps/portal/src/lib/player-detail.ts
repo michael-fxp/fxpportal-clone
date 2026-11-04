@@ -50,11 +50,25 @@ export function relativeTime(iso: string, now: number): string {
 
 /** GHL passport answers that are not country names in the phone list. */
 const COUNTRY_ALIASES: Record<string, string> = { england: "gb", scotland: "gb", wales: "gb", "northern ireland": "gb", uk: "gb", "great britain": "gb", usa: "us", "united states of america": "us", america: "us", korea: "kr", "south korea": "kr", "ivory coast": "ci", "czech republic": "cz", holland: "nl" };
-/** ISO code of a country name or two-letter code, or "" when unknown. */
+/** GHL passport answers given as a nationality ("Canadian"): the common ones, comma separated, by ISO code. */
+const NATIONALITIES: Record<string, string> = Object.fromEntries(Object.entries({
+  us: "american", ca: "canadian", mx: "mexican", br: "brazilian", ar: "argentine,argentinian,argentinean", cl: "chilean", co: "colombian", uy: "uruguayan", pe: "peruvian",
+  ec: "ecuadorian,ecuadorean", py: "paraguayan", ve: "venezuelan", bo: "bolivian", cr: "costa rican", jm: "jamaican", ht: "haitian", tt: "trinidadian", pa: "panamanian", hn: "honduran",
+  sv: "salvadoran,salvadorian", gt: "guatemalan", gb: "british,english,scottish,welsh,northern irish", ie: "irish", fr: "french", de: "german", es: "spanish", pt: "portuguese", it: "italian",
+  nl: "dutch", be: "belgian", ch: "swiss", at: "austrian", se: "swedish", no: "norwegian", dk: "danish", fi: "finnish", is: "icelandic", pl: "polish", cz: "czech", sk: "slovak,slovakian",
+  hu: "hungarian", ro: "romanian", bg: "bulgarian", gr: "greek", hr: "croatian", rs: "serbian", si: "slovenian,slovene", ba: "bosnian", al: "albanian", ua: "ukrainian", ru: "russian",
+  tr: "turkish", il: "israeli", ng: "nigerian", gh: "ghanaian,ghanian", ci: "ivorian", sn: "senegalese", cm: "cameroonian", ke: "kenyan", za: "south african", eg: "egyptian", ma: "moroccan",
+  dz: "algerian", tn: "tunisian", ml: "malian", gn: "guinean", ug: "ugandan", tz: "tanzanian", zw: "zimbabwean", zm: "zambian", et: "ethiopian", cd: "congolese", lr: "liberian",
+  sl: "sierra leonean", gm: "gambian", au: "australian,aussie", nz: "kiwi,new zealander", jp: "japanese", kr: "korean,south korean", cn: "chinese", ph: "filipino,filipina,philippine",
+  th: "thai", vn: "vietnamese", id: "indonesian", my: "malaysian", sg: "singaporean", in: "indian", pk: "pakistani", sa: "saudi", ae: "emirati", ir: "iranian", iq: "iraqi", jo: "jordanian",
+  lb: "lebanese", fj: "fijian", ws: "samoan", to: "tongan",
+}).flatMap(([iso, words]) => words.split(",").map(word => [word, iso])));
+/** ISO code of a country name, nationality ("Canadian") or two-letter code, or "" when unknown. */
 export function countryCode(country: string): string {
-  const name = country.trim().toLowerCase().replace(/\s+passport$/, "");
+  const name = country.trim().toLowerCase().replace(/\s+(passport|citizen)$/, "").replace(/\s+/g, " ");
   if (!name) return "";
   if (COUNTRY_ALIASES[name]) return COUNTRY_ALIASES[name];
+  if (NATIONALITIES[name]) return NATIONALITIES[name];
   if (/^[a-z]{2}$/.test(name) && phoneCountries.some(item => item.iso === name)) return name;
   return phoneCountries.find(item => item.name.toLowerCase() === name)?.iso ?? "";
 }
