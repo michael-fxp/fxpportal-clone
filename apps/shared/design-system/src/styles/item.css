@@ -1,6 +1,7 @@
 /* Item: an icon, a title, a short description and optional actions. Tone colors come from the shared --tone-* variables in review.css (light and dark). */
 .fxp-item-group{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .fxp-item-group>li{min-width:0}
+@media(min-width:640px){.fxp-item-group--2{grid-template-columns:repeat(2,minmax(0,1fr))}.fxp-item-group--2>li:last-child:nth-child(odd){grid-column:1/-1}}
 .fxp-item{display:flex;align-items:flex-start;gap:12px;min-width:0;padding:12px 14px;border:1px solid transparent;border-radius:12px;font-size:14px;line-height:1.45}
 .fxp-item--outline{border-color:color-mix(in srgb,var(--tone-line) 45%,var(--line))}
 .fxp-item--muted{background:var(--tone-bg);border-color:transparent}

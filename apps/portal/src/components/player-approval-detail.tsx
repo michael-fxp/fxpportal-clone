@@ -190,9 +190,9 @@ export function ApproveDialog({ name, parentEmailMissing, payments, busy, error,
   const [ticked, setTicked] = useState(false);
   const money = (minor: number) => formatMinor(minor, payments?.currency ?? ""), summary = payments?.summary;
   return (
-    <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" busy={busy} error={error} confirmDisabled={!ticked}
+    <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" size="2xl" busy={busy} error={error} confirmDisabled={!ticked}
       description={`Approve ${name}? Approving confirms that you reviewed the sale and the payment information.`} onConfirm={onApprove} onClose={onClose}>
-      <ItemGroup aria-label="What approval does">
+      <ItemGroup columns={2} aria-label="What approval does">
         <Item size="sm" variant="outline" icon="check-circle" title="Confirms the sale and payment information were reviewed" description="The player, the program, the payment agreement and the payments are the ones you checked on this page." />
         {summary
           ? <Item size="sm" variant="outline" icon="receipt" title={`Reported ${money(summary.reportedMinor)}, verified ${money(summary.verifiedMinor)}`} description="Reported is what the closer entered. Verified is what an admin confirmed in the Payments section." />

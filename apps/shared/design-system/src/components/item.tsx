@@ -8,8 +8,8 @@ export type ItemVariant = "default" | "outline" | "muted";
 export type ItemSize = "default" | "sm";
 
 /** A list of Items: a real list (`ul`), each child in its own `li`. Empty children (`false`, `null`) leave no empty row. */
-export function ItemGroup({ children, className, ...rest }: HTMLAttributes<HTMLUListElement>) {
-  return <ul role="list" className={cx("fxp-item-group", className)} {...rest}>{Children.toArray(children).map((child, index) => <li key={index}>{child}</li>)}</ul>;
+export function ItemGroup({ children, className, columns = 1, ...rest }: HTMLAttributes<HTMLUListElement> & { /** 2 lays the items out in two columns from 640px wide up (a lone last item spans both); one column below that. */ columns?: 1 | 2 }) {
+  return <ul role="list" className={cx("fxp-item-group", columns === 2 && "fxp-item-group--2", className)} {...rest}>{Children.toArray(children).map((child, index) => <li key={index}>{child}</li>)}</ul>;
 }
 
 export type ItemProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {

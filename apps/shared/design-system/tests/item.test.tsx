@@ -60,3 +60,9 @@ test("ConfirmModal keeps the confirm button off while confirmDisabled is set, an
   const on = renderToStaticMarkup(createElement(ConfirmModal, { open: false, title: "Approve player", confirmLabel: "Approve", onConfirm: () => {}, onClose: () => {} }));
   assert.doesNotMatch(button(on, "Approve"), /disabled/, "enabled by default");
 });
+
+test("ItemGroup is one column by default; columns={2} adds the two-column class, and ConfirmModal takes a size", () => {
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ItemGroup, null, createElement(Item, { title: "A" }))), /fxp-item-group--2/);
+  assert.match(renderToStaticMarkup(createElement(ItemGroup, { columns: 2 }, createElement(Item, { title: "A" }))), /class="fxp-item-group fxp-item-group--2"/);
+  assert.match(renderToStaticMarkup(createElement(ConfirmModal, { open: true, size: "2xl", title: "T", confirmLabel: "Ok", onConfirm: () => {}, onClose: () => {} })), /modal--2xl/);
+});
