@@ -23,6 +23,7 @@ const GROUPS: GroupSpec[] = [
     { label: "Onboard Player", icon: "user-plus", href: "/onboarding", adminOnly: true },
     { label: "Approvals", icon: "check-circle", href: "/approvals", adminOnly: true, count: "pendingApprovals" },
     { label: "Players", icon: "players", href: "/players", adminOnly: true },
+    { label: "Videos", icon: "film", href: "/video", adminOnly: true },
   ] },
   { title: "Closers", hideForAdmin: true, items: [
     { label: "Dashboard", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
@@ -31,6 +32,7 @@ const GROUPS: GroupSpec[] = [
     { label: "Approvals", icon: "check-circle", href: "/approvals", roles: CLOSER_DASHBOARD_ROLES, count: "pendingApprovals" },
   ] },
   { items: [
+    { label: "Editing", icon: "scissors", href: "/video/editing", hub: "highlight_editors" },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", adminOnly: true, ...soon },
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
@@ -80,6 +82,8 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/closers/players") return [home, { label: "Closers", href: "/closers" }, { label: "My Players" }];
   if (path === "/onboarding") return role === "admin" ? [home, { label: "Players", href: "/players" }, { label: "Onboard Player" }] : [home, { label: "Closers", href: "/closers" }, { label: "Onboarding" }];
   if (path.startsWith("/closers/")) return [home, { label: "Closers", href: "/closers" }, { label: "Player" }];
+  if (path === "/video") return [home, { label: "Videos" }];
+  if (path === "/video/editing") return [home, { label: "Editing" }];
   if (path === "/approvals") return [home, { label: "Approvals" }];
   if (path.startsWith("/approvals/")) return [home, { label: "Approvals", href: "/approvals" }, { label: "Review" }];
   if (path === "/users/new") return [home, { label: "Users", href: "/users" }, { label: "Invite user" }];

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Alert, Button, FormField, Input, ModalFooter, PasswordField } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { STAFF_HUB_KEYS } from "@/lib/hubs";
+import { DEFAULT_STAFF_HUB_KEYS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
 import { RoleHubFields } from "./role-hub-fields";
 
@@ -11,7 +11,7 @@ import { RoleHubFields } from "./role-hub-fields";
  * so the admin can pass it on. Pass `onInvited` / `onCancel` when it is shown in a modal: `onInvited` runs when the admin closes the result with Done.
  */
 export function InviteForm({ defaultPassword, onInvited, onCancel }: { defaultPassword: string; onInvited?: (name: string) => void; onCancel?: () => void }) {
-  const [role, setRole] = useState<Role>("staff"), [hubs, setHubs] = useState<HubKey[]>([...STAFF_HUB_KEYS]);
+  const [role, setRole] = useState<Role>("staff"), [hubs, setHubs] = useState<HubKey[]>([...DEFAULT_STAFF_HUB_KEYS]);
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [created, setCreated] = useState<string | null>(null);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -33,7 +33,7 @@ export function InviteForm({ defaultPassword, onInvited, onCancel }: { defaultPa
       <Alert tone="info">Account created for {created}. They sign in with their email and this default password, and must choose their own at first sign-in.</Alert>
       {passwordField}
       <ModalFooter>
-        {onInvited ? <Button type="button" onClick={() => onInvited(created)}>Done</Button> : <Button type="button" onClick={() => { setCreated(null); setRole("staff"); setHubs([...STAFF_HUB_KEYS]); }}>Invite another</Button>}
+        {onInvited ? <Button type="button" onClick={() => onInvited(created)}>Done</Button> : <Button type="button" onClick={() => { setCreated(null); setRole("staff"); setHubs([...DEFAULT_STAFF_HUB_KEYS]); }}>Invite another</Button>}
       </ModalFooter>
     </div>
   );

@@ -1,4 +1,4 @@
-import { ArrowSquareOut, Clock, Bell, Check, Command, Copy, Info, Pause, PencilSimple, UserPlus, Warning, CalendarBlank, CaretDown, CaretLeft, CaretUp, CaretRight, ChartBar, ChatCircle, Eye, EyeSlash, FileText, FunnelSimple, Gear, Handshake, Image, List, MagnifyingGlass, Plus, SidebarSimple, SquaresFour, Stack, User, Users, UploadSimple, X, ArrowsDownUp, DotsThree, FolderSimple, CurrencyDollar, ShoppingCart, Paperclip, DownloadSimple, TrendUp, TrendDown, Envelope, Globe, MapPin, Star, Heart, ArrowUpRight, Lightning, Kanban, Table, ChartLine, ChartPie, Briefcase, Receipt, Target, Wallet, Truck, House, FileImage, FilePdf, Lock, FileArchive, FileDoc, DotsSixVertical, CheckCircle, Play, ArrowCounterClockwise, Bank, Moon, Sun, XCircle, Tag, PaperPlaneTilt, UserCheck, ArrowLeft, ArrowRight, Flag } from "@phosphor-icons/react/ssr";
+import { ArrowSquareOut, Clock, Bell, Check, Command, Copy, Info, Pause, PencilSimple, UserPlus, Warning, CalendarBlank, CaretDown, CaretLeft, CaretUp, CaretRight, ChartBar, ChatCircle, Eye, EyeSlash, FileText, FunnelSimple, Gear, Handshake, Image, List, MagnifyingGlass, Plus, SidebarSimple, SquaresFour, Stack, User, Users, UploadSimple, X, ArrowsDownUp, DotsThree, FolderSimple, CurrencyDollar, ShoppingCart, Paperclip, DownloadSimple, TrendUp, TrendDown, Envelope, Globe, MapPin, Star, Heart, ArrowUpRight, Lightning, Kanban, Table, ChartLine, ChartPie, Briefcase, Receipt, Target, Wallet, Truck, House, FileImage, FilePdf, Lock, FileArchive, FileDoc, DotsSixVertical, CheckCircle, Play, ArrowCounterClockwise, Bank, Moon, Sun, XCircle, Tag, PaperPlaneTilt, UserCheck, ArrowLeft, ArrowRight, Flag, FilmStrip, Scissors } from "@phosphor-icons/react/ssr";
 import type { Icon as PhosphorIcon, IconWeight } from "@phosphor-icons/react";
 
 /**
@@ -14,7 +14,7 @@ const icons = {
   mail: Envelope, globe: Globe, "map-pin": MapPin, star: Star, heart: Heart, "arrow-up-right": ArrowUpRight, bolt: Lightning, board: Kanban, table: Table,
   "chart-line": ChartLine, "chart-pie": ChartPie, briefcase: Briefcase, receipt: Receipt, target: Target, wallet: Wallet, truck: Truck, home: House,
   "file-image": FileImage, "file-pdf": FilePdf, "file-archive": FileArchive, "file-doc": FileDoc, drag: DotsSixVertical, "check-circle": CheckCircle, tag: Tag, "paper-plane": PaperPlaneTilt, "user-check": UserCheck, play: Play, renew: ArrowCounterClockwise, lock: Lock, bank: Bank, moon: Moon, sun: Sun, "x-circle": XCircle,
-  "arrow-left": ArrowLeft, "arrow-right": ArrowRight, flag: Flag,
+  "arrow-left": ArrowLeft, "arrow-right": ArrowRight, flag: Flag, film: FilmStrip, scissors: Scissors,
 } satisfies Record<string, PhosphorIcon>;
 
 export type IconName = keyof typeof icons;

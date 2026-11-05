@@ -11,6 +11,10 @@ import { cx } from "./utils";
 export type TaskCardData = {
   id: string; title: string; tag?: string; tagTone?: ChartTone; description?: string; people?: readonly Person[];
   comments?: number; attachments?: number;
+  /** Makes the title a link. */
+  href?: string;
+  /** Anything the card's owner wants under the card: links, forms, buttons. Works with or without `onMove`. */
+  actions?: ReactNode;
 };
 export type KanbanColumnData = { id: string; title: string; tone: ChartTone; cards: readonly TaskCardData[] };
 
@@ -32,7 +36,7 @@ export function TaskCard({ card, column, columns, onMove, dragging = false, onDr
       onDragStart={onMove ? (event: DragEvent<HTMLElement>) => { event.dataTransfer.setData("text/plain", card.id); event.dataTransfer.effectAllowed = "move"; onDragStart?.(card.id); } : undefined}
       onDragEnd={onMove ? () => onDragEnd?.() : undefined}>
       {card.tag && <span className="ds-task__tag" data-tone={card.tagTone ?? 1}>{card.tag}</span>}
-      <h3 id={`task-${card.id}`}>{card.title}</h3>
+      <h3 id={`task-${card.id}`}>{card.href ? <a href={card.href}>{card.title}</a> : card.title}</h3>
       {card.description && <p>{card.description}</p>}
       <footer>
         {card.people && card.people.length > 0 ? <AvatarGroup people={card.people} max={3} /> : <span className="ds-meta">Unassigned</span>}
@@ -41,6 +45,7 @@ export function TaskCard({ card, column, columns, onMove, dragging = false, onDr
           {card.attachments !== undefined && <span><Icon name="paperclip" size={14} />{card.attachments}<span className="sr-only"> attachments</span></span>}
         </span>
       </footer>
+      {card.actions && <div className="ds-task__actions">{card.actions}</div>}
       {onMove && (left || right) && (
         <div className="ds-task__moves">
           {left && <IconButton className="ds-task__move" aria-label={`Move ${card.title} to ${left.title}`} onClick={() => onMove(card.id, left.id)}><Icon name="left" size={14} /></IconButton>}
@@ -52,8 +57,10 @@ export function TaskCard({ card, column, columns, onMove, dragging = false, onDr
 }
 
 /** Column of a board: a coloured top rule, the title, the count and the cards. `data-column-id` is how a drop finds its target. */
-export function KanbanColumn({ column, columns, onMove, draggingId, dropTarget, onDragStart, onDragEnd, onDropCard, onDragOver, onDragLeave }: {
+export function KanbanColumn({ column, columns, onMove, emptyText = "No tasks here. Move a task in to start.", draggingId, dropTarget, onDragStart, onDragEnd, onDropCard, onDragOver, onDragLeave }: {
   column: KanbanColumnData; columns: readonly KanbanColumnData[]; onMove?: (cardId: string, columnId: string) => void;
+  /** What an empty column says. */
+  emptyText?: string;
   draggingId?: string | null;
   /** True while a dragged card is over this column. */
   dropTarget?: boolean;
@@ -72,7 +79,7 @@ export function KanbanColumn({ column, columns, onMove, draggingId, dropTarget, 
         <span className="ds-kanban__count" aria-label={`${column.cards.length} tasks`}>{column.cards.length}</span>
       </header>
       {column.cards.length === 0
-        ? <p className="ds-kanban__empty">{dropTarget ? "Release to move the task here." : "No tasks here. Move a task in to start."}</p>
+        ? <p className="ds-kanban__empty">{dropTarget ? "Release to move the task here." : emptyText}</p>
         : <ul>{column.cards.map(card => (
           <li key={card.id}>
             <TaskCard card={card} column={column.id} columns={columns} onMove={onMove} dragging={draggingId === card.id}
@@ -88,9 +95,12 @@ type DragState = { cardId: string; over: string | null };
 /**
  * Board of columns. Drag a card to another column; the move buttons do the same from the keyboard.
  * Moves are announced in a live region. Columns scroll sideways on narrow screens rather than squeezing the cards.
+ * Leave out `onMove` for a board whose moves need a form or a server check: no dragging and no move buttons; a card's `actions` carry the controls instead.
  */
-export function KanbanBoard({ columns, onMove, label, toolbar }: {
+export function KanbanBoard({ columns, onMove, label, toolbar, emptyText }: {
   columns: readonly KanbanColumnData[]; onMove?: (cardId: string, columnId: string) => void; label: string; toolbar?: ReactNode;
+  /** What an empty column says. Without it, the text invites moving a task in. */
+  emptyText?: string;
 }) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -109,7 +119,7 @@ export function KanbanBoard({ columns, onMove, label, toolbar }: {
       <div className="ds-kanban__board" role="region" aria-label={label} tabIndex={0}
         onKeyDown={event => { if (event.key === "Escape") setDrag(null); }}>
         {columns.map(column => (
-          <KanbanColumn key={column.id} column={column} columns={columns} onMove={onMove ? move : undefined}
+          <KanbanColumn key={column.id} column={column} columns={columns} onMove={onMove ? move : undefined} emptyText={emptyText}
             draggingId={drag?.cardId ?? null}
             dropTarget={!!drag && drag.over === column.id && columnOf(drag.cardId)?.id !== column.id}
             onDragStart={cardId => setDrag({ cardId, over: null })}

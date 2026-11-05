@@ -9,6 +9,7 @@ import { readGuardian } from "./guardian";
 import { CONTACT_ID, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { loadLedger } from "./payments-ledger";
+import { videoSummary } from "./videos";
 
 export { CONTACT_ID };
 
@@ -34,7 +35,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const { detail } = await compose(database, player, contactId, submissions);
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id;
-  return { ...detail, guardian: linked ? await readGuardian(database, linked) : null };
+  return { ...detail, guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
 }
 
 /**

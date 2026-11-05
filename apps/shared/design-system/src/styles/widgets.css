@@ -114,6 +114,8 @@ button.ds-rail__contact:hover .ds-rail__name{text-decoration:underline}
 .ds-task__counts{display:inline-flex;gap:10px;color:var(--text-secondary);font-size:12px}
 .ds-task .ds-meta{color:var(--text-secondary)}.ds-task__counts span{display:inline-flex;align-items:center;gap:4px}
 .ds-task__moves{display:flex;gap:6px;justify-content:flex-end}
+.ds-task h3 a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.ds-task__actions{display:grid;gap:10px;min-width:0}
 .ds-task__move.btn{width:30px;height:30px;border-radius:8px;background:var(--surface);border:1px solid var(--line);color:var(--text-secondary)}
 
 /* Cards: KPIs, projects, promo. */
@@ -188,7 +190,7 @@ a.ds-kpi:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.ds-donut__segment{transition:none}}
 
 /* Kanban drag: the card follows the pointer and the column under it lights up. */
-.ds-task{cursor:grab;user-select:none}
+.ds-task[draggable="true"]{cursor:grab;user-select:none}
 .ds-task.is-dragging{position:relative;z-index:5;cursor:grabbing;opacity:.92;box-shadow:0 14px 34px #26375240;transition:none}
 .ds-kanban__column{transition:background-color .15s,outline-color .15s}
 .ds-kanban__column.is-drop-target{outline:2px dashed var(--chart-1);outline-offset:-2px;background:color-mix(in srgb,var(--chart-1) 8%,transparent)}

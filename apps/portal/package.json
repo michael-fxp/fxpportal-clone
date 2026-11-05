@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.18",
+  "version": "0.3.19",
   "private": true,
   "type": "module",
   "scripts": {
@@ -23,7 +23,8 @@
     "e2e:cleanup": "tsx scripts/e2e-cleanup.ts",
     "payments:backfill": "tsx scripts/payments-backfill.ts",
     "mail:preview": "tsx scripts/mail-preview.ts",
-    "staging:refresh": "tsx scripts/staging-refresh.ts"
+    "staging:refresh": "tsx scripts/staging-refresh.ts",
+    "video:seed": "tsx scripts/video-seed.ts"
   },
   "dependencies": {
     "@fxp/design-system": "workspace:*",

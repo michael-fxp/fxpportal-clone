@@ -21,6 +21,8 @@ export const HUB_KEYS: readonly HubKey[] = HUBS.map(hub => hub.key);
 /** Hubs an admin can give to staff. Closers is left out: its dashboard is for the admin and Closer roles (plan 0031). */
 export const STAFF_HUBS = HUBS.filter(hub => hub.key !== "closers");
 export const STAFF_HUB_KEYS: readonly HubKey[] = STAFF_HUBS.map(hub => hub.key);
+/** Hubs a new staff member starts with when none are chosen. Highlight Editors is opt-in (plan 0076): an admin ticks it per person. */
+export const DEFAULT_STAFF_HUB_KEYS: readonly HubKey[] = STAFF_HUB_KEYS.filter(key => key !== "highlight_editors");
 export const hubOptions = STAFF_HUBS.map(hub => ({ value: hub.key, label: hub.label }));
 /** Every hub as options, for the locked Hub access fields of admins (all hubs) and closers (Closers). */
 export const allHubOptions = HUBS.map(hub => ({ value: hub.key, label: hub.label }));
@@ -36,13 +38,13 @@ export function effectiveHubs(role: string, stored: readonly string[]): HubKey[]
 }
 
 /**
- * Validates a requested hub list. Admins ignore it. Closers get none. Staff default to every hub when none is
+ * Validates a requested hub list. Admins ignore it. Closers get none. Staff default to every hub except Highlight Editors when none is
  * supplied, must pick at least one, and may only pick known hubs.
  */
 export function validateHubs(role: string, requested?: readonly string[]): HubKey[] {
   if (role === "closer" || role === "player") return [];
   if (role === "admin") return [...HUB_KEYS];
-  if (requested === undefined) return [...STAFF_HUB_KEYS];
+  if (requested === undefined) return [...DEFAULT_STAFF_HUB_KEYS];
   const unknown = requested.find(key => !isStaffHub(key));
   if (unknown !== undefined) throw new Error(`Unknown hub: ${unknown}.`);
   const chosen = effectiveHubs("staff", requested);

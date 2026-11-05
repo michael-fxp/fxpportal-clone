@@ -78,7 +78,7 @@ test("a player gets 403 from every API route that is not public, whatever the me
       const player = await signedIn(database, "player-a", "player");
       const routes = (await apiRoutes()).filter(route => ![...PUBLIC, ...OWN_ACCOUNT].some(pattern => pattern.test(route.key)));
       const keys = routes.map(route => route.key);
-      for (const added of ["approvals/[id]/payment-link/", "closers/players/[id]/payment-link/", "onboarding/", "approvals/", "users/[id]/invitation/", "players/", "players/[id]/"]) assert.ok(keys.includes(added), `${added} is scanned`);
+      for (const added of ["approvals/[id]/payment-link/", "closers/players/[id]/payment-link/", "onboarding/", "approvals/", "users/[id]/invitation/", "players/", "players/[id]/", "videos/", "videos/editing/", "videos/[id]/review/", "videos/[id]/assign/", "videos/[id]/check/", "videos/[id]/start/", "videos/[id]/final/"]) assert.ok(keys.includes(added), `${added} is scanned`);
       assert.ok(routes.length >= 25, `all the routes are scanned (${routes.length})`);
       for (const route of routes) {
         assert.ok(route.methods.length > 0, `${route.key} exports a method`);

@@ -2,7 +2,7 @@
 
 One portal for every role. There are four roles, **Admin**, **Staff**, **Closer** and **Player** (a player's account is made by an approval; the sidebar shows **Home** and **Settings**, see Player Portal below). After sign-in, `/` is the dashboard inside a sidebar shell (the figures are sample data in `src/lib/dashboard-sample.ts`). The workspace chooser at `/workspaces` shows only the hubs the user can open; user management at `/users` is for admins. A closer's only hub is Closers, derived from the role and never stored: the sidebar shows only **Closers** (Dashboard, Onboard Player, My Players and the read-only **Approvals**, plan 0053) and **Settings**, `/` sends a closer to the Closer Dashboard at `/closers`, and every other admin page refuses them (plans 0026, 0031). `/workspaces` shows a closer one tile, **Closers**, because it is their hub. Sidebar items come from `src/lib/nav.ts` and are filtered by role and hub access. Admins have no Closers group: **Approvals** is a top-level item under Dashboard (with the pending count), followed by Players, and the Closers pages stay reachable by address; the Players (below Approvals), Assets, Requests, Partners, Messages and Settings items are placeholders until those pages exist.
 
-Hub access is stored per user in `user_hub_access`, with the hub list defined in `src/lib/hubs.ts` (keep it in step with `migrations/0003_roles_hub_access.sql`). Admins always have every hub; new staff default to every hub; a closer's only hub is Closers (`effectiveHubs` returns it from the role, so `user_hub_access` has no row for a closer). User Details and the invite form show Hub access for every role: locked to every hub for admins, locked to Closers for closers (plan 0032), editable for staff. The **Closers** hub is not given to staff: the Closer Dashboard comes from the role (admin and Closer only, `canUseCloserDashboard`), so the hub picker leaves it out and migration `0012` removed any stored rows. The users table has a Closer Dashboard column (Yes for admins and closers) and shows no hub chip for a closer. The session returns `user.hubs` so each hub app can enforce access; the portal does not gate hub routes yet.
+Hub access is stored per user in `user_hub_access`, with the hub list defined in `src/lib/hubs.ts` (keep it in step with `migrations/0003_roles_hub_access.sql`). Admins always have every hub; new staff default to every hub except **Highlight Editors**, which is opt-in (plan 0076); a closer's only hub is Closers (`effectiveHubs` returns it from the role, so `user_hub_access` has no row for a closer). User Details and the invite form show Hub access for every role: locked to every hub for admins, locked to Closers for closers (plan 0032), editable for staff. The **Closers** hub is not given to staff: the Closer Dashboard comes from the role (admin and Closer only, `canUseCloserDashboard`), so the hub picker leaves it out and migration `0012` removed any stored rows. The users table has a Closer Dashboard column (Yes for admins and closers) and shows no hub chip for a closer. The session returns `user.hubs` so each hub app can enforce access; the portal does not gate hub routes yet, except the editor board of Video Highlights, below.
 
 ## Local setup
 
@@ -141,6 +141,30 @@ A player signs in to **Home** at `/player`: their own Player Detail. The sidebar
 - **Admin.** `/players/<id>` has one read-only **Guardian** row in Player Information, found through the submission's `player_account_id`, and `GET /api/players/<id>` carries `guardian`.
 - **Known gaps** (see the plan's Risks): a minor linked to a contact holding the guardian's email has no Home and a disabled card, with no in-portal fix; a parent using one login email for two children has one account, and the newest submission wins.
 - **Tests.** `tests/player-detail-player.test.ts`, `tests/player-guardian-api.test.ts`, `tests/player-detail-ui.test.ts`, `tests/player-access.test.ts`, `tests/dashboard.test.ts`. Browser checks need a local GHL stub through `GHL_API_BASE`, because a staging-approved player has a fake contact.
+
+## Video Highlights (staff side, plan 0076)
+
+An admin checks a player's footage, assigns an editor, the editor adds the final video link, and an admin checks it before the player sees it. Statuses live in D1 (migration `0020`: `player_videos`, `player_video_files`, `player_video_events`). **This part makes no GHL write and sends no mail** (a test proves it). PR B adds the player's side and PR C the reminders, mail and the GHL link, so do not release this as the final state: nobody is told when a video is ready, and a finished video still reads as missing in the Players table.
+
+- **Rules.** `nextStatus` in `src/lib/video.ts` holds every move and the limit of 3 revisions, including the player's moves, whose routes come with PR B. Every write is one D1 batch conditional on the status it read, so a wrong move, a double click or a race changes nothing and answers 409.
+- **Admin board, `/video`** (admins only). Columns: Missing Files, Review (`uploaded` and `admin_review`), Ready for Editing, Editing, Revision, Final Check, Player Review, Records. In Review an admin assigns an editor, which passes the review, or marks files missing with a required note. In Final Check an admin passes the video to the player or returns it with a required note. Every other column is read only. No dragging: each move has a form or a server check, and each notice sits under its button.
+- **Editor board, `/video/editing`.** An admin, or staff with the Highlight Editors hub. Everyone else is sent to `/forbidden`, even by typing the address. An editor sees only videos assigned to them, with the player's name, label, clip note and links, and no contact ID, email, phone or payment data; holding the hub alone shows an empty board. Admins see every assigned video and can do the editor's steps.
+- **API.** Same origin on writes (403), a session (401), then the role (403). Admins: `GET /api/videos`, `POST /api/videos/<id>/review` `{ decision: "missing", note }`, `/assign` `{ editorId }`, `/check` `{ decision: "pass" }` or `{ decision: "return", note }`. Assigned editor or admin: `GET /api/videos/editing`, `POST /api/videos/<id>/start`, `/final` `{ finalUrl, capcutUrl? }` or `{ capcutUrl }` alone, which saves it with no move. Another editor's video answers 404. Links must be http or https.
+- **Highlight Editors hub.** Not ticked by default for new staff, and migration `0020` removed it from current staff. Only active staff with the hub appear in the assign list.
+- **Player Detail.** The Assets tab shows staff the video's status and final link, read only.
+- **Local QA.** There is no player submission yet, so seed videos into the local database. The command only ever uses `--local`:
+
+```sh
+pnpm --filter @fxp/portal db:migrate:local
+pnpm --filter @fxp/portal video:seed                                # one video in every status
+pnpm --filter @fxp/portal video:seed --status admin_review          # one in that status; repeat --status for more
+pnpm --filter @fxp/portal video:seed --editor editor@example.test   # assign the editing statuses to that account
+pnpm --filter @fxp/portal video:seed --clear                        # remove every seeded video
+```
+
+Seeded videos are one per status, and a card's link to Player Detail finds no contact. Local runs can load production settings, so point GHL at the stub (`GHL_API_BASE`, see Testing without GHL).
+
+- **Tests.** `tests/video.test.ts`, `tests/video-api.test.ts`, `tests/video-boards-ui.test.ts`, `tests/hubs.test.ts`, `tests/player-access.test.ts`. Browser checks: `e2e/76-video-boards.spec.ts` (read only; skipped until `E2E_VIDEO_BOARDS=1`).
 
 ## Search engine (plan 0034)
 

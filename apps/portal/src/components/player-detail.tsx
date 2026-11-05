@@ -6,6 +6,7 @@ import { Avatar, Button, Card, DetailHeader, DetailHeaderMeta, EmptyState, Icon,
 import type { TimelineItem } from "@fxp/design-system";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
+import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { useCrumbTitle } from "./crumb-title";
 import { PaymentsCard } from "./payments-card";
 
@@ -108,12 +109,22 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
 }
 
 function Assets({ detail }: { detail: Detail }) {
-  const { player } = detail;
+  const { player, video } = detail;
   const links: [string, string, string][] = [["CV", player.cvUrl, "Open CV"], ["Highlight video", player.videoUrl, "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
   return (
     <section aria-labelledby="player-assets-title">
       <h2 id="player-assets-title" className="section-title">Assets</h2>
       <dl className="player-info">{links.map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">{open} <Icon name="external-link" size={16} /></a> : missing}</dd></div>)}</dl>
+      {/* Plan 0076: read only, for staff. The status and final link come from D1; the row above still reads GHL until PR C writes the final link there. */}
+      {video && (
+        <>
+          <h3 className="section-title">Video workflow</h3>
+          <dl className="player-info">
+            <div><dt>Status</dt><dd>{VIDEO_STATUS_LABEL[video.status]}</dd></div>
+            <div><dt>Final video</dt><dd>{video.finalUrl ? <a className="player-link" href={video.finalUrl} target="_blank" rel="noopener noreferrer">Open final video <Icon name="external-link" size={16} /></a> : missing}</dd></div>
+          </dl>
+        </>
+      )}
     </section>
   );
 }
