@@ -1,6 +1,6 @@
 # Plan: Player Portal Home and guardian settings
 
-Status: built, not deployed (portal 0.3.16). QA browser check still to do.
+Status: built, not deployed (portal 0.3.17). QA browser check still to do.
 
 After a player sets their password, Home shows their own Player Detail page (the owner's "Player 360"; the name appears nowhere else in the repo, so it is read as plan 0068's page). The sidebar has Home and Settings.
 Players aged 16 or under manage their guardian in Settings; older players see it disabled. This opens a staff page to a new audience and adds the portal's first player-owned write.
@@ -186,7 +186,7 @@ Each uses a test player whose contact is served by a local GHL stub.
 
 ## As built
 
-Built 5 Nov 2026, portal 0.3.16, no migration. As planned, with these details the plan left open:
+Built 5 Nov 2026, portal 0.3.17, no migration. As planned, with these details the plan left open:
 
 - **`src/server/own-contact.ts` (new):** `resolveOwnContact`, shared by Home and the guardian code. `CONTACT_ID` moved there and is still exported from `server/player-detail.ts`. This avoids an import cycle, since `server/player-detail.ts` also reads the guardian.
 - **D1 rows on Home** are limited to `player_account_id` and also the contact, one step tighter than the plan: with a shared login across two contacts, the older child's rows stay out too.
