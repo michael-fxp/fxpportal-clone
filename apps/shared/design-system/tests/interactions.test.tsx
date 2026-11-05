@@ -250,6 +250,38 @@ test("dropzone file checks: images by default, documents by extension, size and 
   assert.equal(checkFiles([file("scan.pdf", "application/pdf")], { accept: "image/jpeg,image/png,image/webp,.pdf", typeLabel: "file" }), "");
 });
 
+test("dropzone wording: images and photos by default, and a caller's prompt replaces it", async () => {
+  const { UploadDropzone } = await import("../src/components/upload-dropzone");
+  const render = (props: Partial<Parameters<typeof UploadDropzone>[0]> = {}) => renderToStaticMarkup(createElement(UploadDropzone, { label: "File", ...props }));
+  assert.match(render(), /Drag your image here, or choose a file/);
+  assert.match(render({ maxFiles: 3 }), /Drag your photos here, or choose files/);
+  const pdf = render({ prompt: "Drag your PDF here, or choose a file" });
+  assert.match(pdf, /Drag your PDF here, or choose a file/);
+  assert.doesNotMatch(pdf, /Drag your image/);
+});
+
+test("dropzone onReject: a refused file goes to the caller with its reason, and nothing changes the selection; an accepted one goes to onChange", async () => {
+  const { UploadDropzone } = await import("../src/components/upload-dropzone");
+  const refused: string[] = [], changed: File[][] = [];
+  // No DOM here: the field is called inside a component so its hooks work, and its own change handler is taken from the tree it returned.
+  let tree: unknown;
+  const Probe = () => { tree = UploadDropzone({ label: "CV", accept: "application/pdf", typeLabel: "PDF file", value: [], onChange: files => { changed.push(files); }, onReject: message => { refused.push(message); } }); return tree as never; };
+  const markup = renderToStaticMarkup(createElement(Probe));
+  assert.match(markup, /<p id="[^"]*-error" class="field-error" role="alert" hidden=""><\/p>/, "the field's own message stays empty");
+  const input = (tree as { props: { children: { type: string; props: { onChange: (event: unknown) => void } }[] } }).props.children.find(child => child.type === "input");
+  const choose = (...files: { name: string; type: string; size: number }[]) => input?.props.onChange({ stopPropagation() {}, target: { files, value: "" } });
+  const file = (name: string, type: string, size = 100) => ({ name, type, size });
+  choose(file("a.png", "image/png"));
+  choose(file("a.pdf", "application/pdf", 0));
+  choose(file("a.pdf", "application/pdf", 11 * 1024 * 1024));
+  assert.deepEqual(refused, ["Choose a valid PDF file.", "Choose a PDF file that is not empty.", "Choose a file up to 10 MB."], "the actual reason each time");
+  assert.equal(changed.length, 0);
+  const good = file("a.pdf", "application/pdf");
+  choose(good);
+  assert.deepEqual(changed, [[good]]);
+  assert.equal(refused.length, 3);
+});
+
 test("phone validation is shared with the server entry and checks the national number", async () => {
   const { validatePhone, phoneCountries } = await import("../src/phone");
   assert.ok(phoneCountries.length > 200);

@@ -2,13 +2,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline, UploadDropzone } from "@fxp/design-system";
+import { Alert, Button, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
-import { CV_ACCEPT, CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvReviewUrl } from "@/lib/cv";
+import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewUrl } from "@/lib/cv";
 import type { CvMailResult, CvReview } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { eventDate, relativeTime } from "@/lib/player-detail";
-import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
+import { CvDropzone } from "./cv-card";
 import { useCrumbTitle } from "./crumb-title";
 
 /** What the admin is told about the email after a move. A failed email does not undo the move. */
@@ -53,7 +53,8 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
   }
   async function upload() {
     const file = files[0];
-    if (!file) { setError("Choose the prepared CV as a PDF file."); return; }
+    setNotice(null);
+    if (!file) { setError(current => cvNoFileNotice(current, "Choose the prepared CV as a PDF file.")); return; }
     const checked = await checkCvFile(file);
     if (!checked.ok) { setError(checked.message); return; }
     const body = new FormData();
@@ -98,7 +99,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
           {canUpload && (
             <>
               <p className="cv-card__text">{status === "for_review" ? "Upload the prepared PDF. The player is emailed." : "The player's note is in the history below. Upload the new PDF once it is changed. The player is emailed."}</p>
-              <UploadDropzone id="cv-review-file" label="Prepared CV (PDF)" accept={CV_ACCEPT} typeLabel={CV_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES} help="One PDF file, up to 10 MB." value={files} onChange={next => { setFiles(next); setError(""); }} disabled={busy} />
+              <CvDropzone id="cv-review-file" label="Prepared CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setNotice(null); setFiles([]); setError(message); }} disabled={busy} />
               <div className="cv-card__actions"><Button type="button" loading={busy} onClick={upload}><Icon name="upload" size={18} />Upload PDF</Button></div>
             </>
           )}

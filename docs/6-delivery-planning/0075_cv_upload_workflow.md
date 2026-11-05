@@ -308,6 +308,8 @@ Built 6 Nov 2026, portal 0.3.19, migration `0020_player_cvs.sql`, not applied to
 - **`/cv-review` reads in its server page:** the plan lists no list route, so paging and search are in the browser. `own_failed` is in the All view, not the default view, because it waits on the player. Acceptance 6's "the queue shows Check failed" is seen there.
 - **`CV_MAIL_NOTICE`:** the admin's words for each email result, shown under the button.
 - **Sample image format:** SVG, shown with a plain `img`.
+- **Refused files (QA fix round):** `UploadDropzone` gained `onReject`, so both CV screens show a refused file's reason under the button, as the only message. A refused file also clears any earlier selection, so Upload can't send a file the player already replaced. Upload with no file keeps that reason.
+- **PDF wording (QA fix round):** both screens use `CvDropzone` with "Drag your PDF here, or choose a file". The receipt box and the design system's defaults keep their wording.
 - **Local tooling, not named in the plan:** `verify:cv-stub` (GHL stub and stub form) and `verify:cv-seed` (local accounts). See the README.
 
 **Not done on this branch**

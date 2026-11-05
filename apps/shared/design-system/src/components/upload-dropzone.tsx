@@ -14,6 +14,8 @@ export type UploadDropzoneProps = {
   value?: File[]; onChange?: (files: File[]) => void;
   /** External error, for example from form validation. */
   error?: string; disabled?: boolean; className?: string;
+  /** Takes over a refused selection: called with the reason, and the field shows no message of its own. For a form that keeps its notices under its own button. */
+  onReject?: (message: string) => void;
 };
 
 const DEFAULT_ACCEPT = "image/jpeg,image/png,image/webp";
@@ -44,7 +46,7 @@ export function checkFiles(candidate: readonly Pick<File, "name" | "type" | "siz
 const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB");
 
 /** Image upload field with drag and drop, previews, removal and validation. Files stay local; `onChange` receives the current File[]. */
-export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typeLabel = "JPG, PNG or WebP image", maxFiles = 1, maxBytes = 10 * 1024 * 1024, help = "", prompt = "", value, onChange, error: externalError = "", disabled = false, className }: UploadDropzoneProps) {
+export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typeLabel = "JPG, PNG or WebP image", maxFiles = 1, maxBytes = 10 * 1024 * 1024, help = "", prompt = "", value, onChange, error: externalError = "", disabled = false, className, onReject }: UploadDropzoneProps) {
   const generated = useId(), id = idProp || "upload-" + generated.replaceAll(":", "");
   const [inner, setInner] = useState<File[]>([]);
   const files = value ?? inner;
@@ -57,6 +59,7 @@ export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typ
   function apply(incoming: File[] | FileList, append: boolean) {
     const next = Array.from(incoming), candidate = append && maxFiles > 1 ? [...files, ...next] : next;
     const problem = checkFiles(candidate, { accept, maxFiles, maxBytes, typeLabel });
+    if (problem && onReject) { setMessage(""); return onReject(problem); }
     if (problem) return setMessage(problem);
     setMessage("");
     if (value === undefined) setInner(candidate);

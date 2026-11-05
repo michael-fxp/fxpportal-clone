@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Alert, Button, EmbeddedFrame, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
-import { CV_ACCEPT, CV_NOTE_MAX, CV_PLAYER_LABEL, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
+import { CV_ACCEPT, CV_MESSAGES, CV_NOTE_MAX, CV_PLAYER_LABEL, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
@@ -16,6 +16,11 @@ type Step = "start" | "choose" | "own" | "upload";
 /** A button-styled link to a PDF or an outside page, in a new tab. */
 function OpenLink({ href, children, primary = false }: { href: string; children: React.ReactNode; primary?: boolean }) {
   return <a className={primary ? "btn" : "btn btn-outline"} href={href} target="_blank" rel="noopener noreferrer">{children} <Icon name="external-link" size={16} /></a>;
+}
+
+/** The PDF upload box of the player's card and of CV Review. A refused file goes to `onRefused`, so its reason shows with the form's other notices under the button. */
+export function CvDropzone({ id, label, files, onFiles, onRefused, disabled }: { id: string; label: string; files: File[]; onFiles: (files: File[]) => void; onRefused: (message: string) => void; disabled?: boolean }) {
+  return <UploadDropzone id={id} label={label} accept={CV_ACCEPT} typeLabel={CV_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES} prompt={CV_PROMPT} help="One PDF file, up to 10 MB." value={files} onChange={onFiles} onReject={onRefused} disabled={disabled} />;
 }
 
 /**
@@ -41,7 +46,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
   const chooseForm = () => send("/api/player/cv/choice", {}, "Your choice could not be saved.");
   async function upload() {
     const file = files[0];
-    if (!file) { setError("Choose your CV as a PDF file."); return; }
+    if (!file) { setError(current => cvNoFileNotice(current, CV_MESSAGES.missing)); return; }
     const checked = await checkCvFile(file);
     if (!checked.ok) { setError(checked.message); return; }
     const body = new FormData();
@@ -93,7 +98,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
 
       {needsChoice && step === "upload" && (
         <>
-          <UploadDropzone id="cv-file" label="Your CV (PDF)" accept={CV_ACCEPT} typeLabel={CV_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES} help="One PDF file, up to 10 MB." value={files} onChange={next => { setFiles(next); setError(""); }} disabled={busy} />
+          <CvDropzone id="cv-file" label="Your CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setFiles([]); setError(message); }} disabled={busy} />
           <div className="cv-card__actions">
             <Button type="button" loading={busy} onClick={upload}>Upload</Button>
             <Button type="button" variant="outline" disabled={busy} onClick={() => { setError(""); setStep("choose"); }}>Back</Button>

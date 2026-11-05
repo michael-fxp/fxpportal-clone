@@ -66,6 +66,7 @@ export const CV_FORM_UNSET_MESSAGE = "The CV form is not available right now. Up
 
 export const CV_ACCEPT = "application/pdf";
 export const CV_TYPE_LABEL = "PDF file";
+export const CV_PROMPT = "Drag your PDF here, or choose a file";
 export const CV_MESSAGES = {
   missing: "Choose your CV as a PDF file.",
   empty: "Choose a PDF file that is not empty.",
@@ -73,6 +74,8 @@ export const CV_MESSAGES = {
   type: "Choose a valid PDF file.",
   content: "This file's content is not a PDF. Choose a valid PDF file.",
 } as const;
+/** The notice when Upload is pressed with no file: why the last file was refused if one was, because that is the reason there is no file. Otherwise the general line. */
+export const cvNoFileNotice = (current: string, general: string) => current || general;
 export type CvFileCheck = { ok: true } | { ok: false; status: 400 | 413 | 415; message: string };
 
 /** PDF only, by name, declared type and first bytes. The receipts' image types are not allowed here, so this does not use `checkReceiptFile`. Used in the browser before an upload and again on the server. */

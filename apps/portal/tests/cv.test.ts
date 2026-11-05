@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
-import { CV_MESSAGES, CV_STATUS_LABEL, CV_STORED_STATUSES, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvNeedsAdmin, cvReviewUrl } from "../src/lib/cv";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CvDropzone } from "../src/components/cv-card";
+import { CV_MESSAGES, CV_STATUS_LABEL, CV_STORED_STATUSES, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvNeedsAdmin, cvNoFileNotice, cvReviewUrl } from "../src/lib/cv";
 import type { CvActor, CvStatus, CvStoredStatus } from "../src/lib/cv";
 import { CV_FAILED_SUBJECT, CV_READY_SUBJECT, cvAssetsLink, cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
 
@@ -46,6 +50,27 @@ test("checkCvFile: PDF only, by name, type and first bytes", async () => {
   assert.deepEqual(await checkCvFile(pdf("cv.pdf", "application/pdf", new Uint8Array())), { ok: false, status: 400, message: CV_MESSAGES.empty }, "empty");
   const large = { name: "cv.pdf", type: "application/pdf", size: 10 * 1024 * 1024 + 1, slice: () => new Blob([pdfBytes]) };
   assert.deepEqual(await checkCvFile(large), { ok: false, status: 413, message: CV_MESSAGES.tooLarge }, "over 10 MB");
+});
+
+test("the PDF upload box asks for a PDF, not an image, and both CV screens use it with their notices under the button", () => {
+  // tsx applies the portal's tsconfig (automatic JSX) only to files it includes, so the design-system sources it compiles from the workspace use the classic runtime and look up a global React.
+  Object.assign(globalThis, { React });
+  const markup = renderToStaticMarkup(createElement(CvDropzone, { id: "cv", label: "Your CV (PDF)", files: [], onFiles: () => undefined, onRefused: () => undefined }));
+  assert.match(markup, /Drag your PDF here, or choose a file/);
+  assert.match(markup, /One PDF file, up to 10 MB\./);
+  assert.doesNotMatch(markup, /image/i);
+  const under = (path: string, field: string, button: string) => {
+    const source = readFileSync(resolve(path), "utf8"), at = source.indexOf(field), buttonAt = source.indexOf(button, at), alertAt = source.indexOf("{error && <Alert", at);
+    assert.ok(at >= 0 && at < buttonAt && buttonAt < alertAt, `${path}: the box, then the button, then the notice`);
+    assert.doesNotMatch(source, /<UploadDropzone(?![^>]*onReject)/, `${path}: no box keeps a refusal to itself`);
+  };
+  under("src/components/cv-card.tsx", '<CvDropzone id="cv-file"', ">Upload</Button>");
+  under("src/components/cv-review-detail.tsx", '<CvDropzone id="cv-review-file"', "Upload PDF</Button>");
+});
+
+test("Upload with no file keeps the reason the last file was refused, and is general only when there is none", () => {
+  assert.equal(cvNoFileNotice(CV_MESSAGES.tooLarge, CV_MESSAGES.missing), CV_MESSAGES.tooLarge);
+  assert.equal(cvNoFileNotice("", CV_MESSAGES.missing), CV_MESSAGES.missing);
 });
 
 test("CV_FORM_URL: https only, http on a local run only, anything else counts as unset, and there is no default", () => {
