@@ -9,6 +9,7 @@ import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail }
 import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { useCrumbTitle } from "./crumb-title";
 import { PaymentsCard } from "./payments-card";
+import { PlayerVideoCard } from "./player-video-card";
 
 /** How many events the Overview shows; the Activity tab shows all of them. */
 export const RECENT_ACTIVITY = 5;
@@ -56,7 +57,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value))} id="player-tabs" panelId="player-panel" label="Player sections" />
         <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
           {tab === "overview" && <Overview detail={detail} now={now} onTabChange={onTabChange} audience={audience} />}
-          {tab === "assets" && <Assets detail={detail} />}
+          {tab === "assets" && <Assets detail={detail} audience={audience} />}
           {tab === "opportunities" && <Opportunities detail={detail} />}
           {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now)} label="All activity" /></section>}
           {tab === "documents" && <ComingSoon title="Documents" />}
@@ -108,13 +109,15 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
   );
 }
 
-function Assets({ detail }: { detail: Detail }) {
+function Assets({ detail, audience }: { detail: Detail; audience: DetailAudience }) {
   const { player, video } = detail;
   const links: [string, string, string][] = [["CV", player.cvUrl, "Open CV"], ["Highlight video", player.videoUrl, "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
   return (
     <section aria-labelledby="player-assets-title">
       <h2 id="player-assets-title" className="section-title">Assets</h2>
       <dl className="player-info">{links.map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">{open} <Icon name="external-link" size={16} /></a> : missing}</dd></div>)}</dl>
+      {/* Plan 0076: the player's own card reads its data from its own route, on the session's contact. */}
+      {audience === "player" && <PlayerVideoCard />}
       {/* Plan 0076: read only, for staff. The status and final link come from D1; the row above still reads GHL until PR C writes the final link there. */}
       {video && (
         <>

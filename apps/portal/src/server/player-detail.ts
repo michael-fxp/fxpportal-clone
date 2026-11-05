@@ -50,7 +50,7 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
       WHERE s.player_account_id = ? AND s.ghl_contact_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(account.id, own.contactId).all<SubmissionRow>();
   const { detail, activityInput } = await compose(database, own.player, own.contactId, submissions);
-  return { status: "ready", detail: toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null }) };
+  return { status: "ready", detail: toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!(await videoSummary(database, own.contactId)) }) };
 }
 
 /** The page's data from one player's GHL fields and the given registrations (newest first). */

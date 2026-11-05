@@ -13,7 +13,7 @@ import type { AdminVideo } from "../src/lib/video";
 Object.assign(globalThis, { React });
 
 const video = (status: AdminVideo["status"], extra: Partial<AdminVideo> = {}): AdminVideo => ({
-  id: `v-${status}`, contactId: `c-${status}`, playerName: `Pia ${status}`, status, editorName: null, assignedAt: null, onScreenLabel: "Header goal", clipNote: "Jersey 9", missingFilesNote: null, revisionCount: 0, latestNote: null,
+  id: `v-${status}`, contactId: `c-${status}`, playerName: `Pia ${status}`, status, editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "Header goal", clipNote: "Jersey 9", missingFilesNote: null, revisionCount: 0, latestNote: null,
   photos: ["https://example.com/p.jpg"], clips: ["https://example.com/c.mp4"], finalUrl: "", capcutUrl: "", ...extra,
 });
 const admin = (videos: AdminVideo[], editors = [{ id: "e", name: "Carla" }]) => renderToStaticMarkup(createElement(VideoAdminBoardView, { videos, editors, onChanged: () => undefined }));

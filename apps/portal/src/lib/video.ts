@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { eventDate } from "./player-detail";
 import { safeUrl } from "./players";
+import type { Player } from "./players";
 
 /**
- * The Video Highlights rules (plan 0076), pure so every move can be tested. `nextStatus` holds every move and the limit of 3, including the player's moves, whose routes come with PR B.
+ * The Video Highlights rules (plan 0076), pure so every move can be tested. `nextStatus` holds every move and the limit of 3, including the player's moves.
  * Step numbers are the Confluence page's. Nothing here reaches GHL or sends mail.
  */
 export const VIDEO_STATUSES = ["uploaded", "admin_review", "files_missing", "ready_for_editing", "editing", "final_review", "player_review", "revision", "done"] as const;
@@ -62,12 +63,12 @@ export const canUseEditingBoard = (user: VideoViewer) => usable(user) && (user.r
 
 /** A card as the admin board sees it. */
 export type AdminVideo = {
-  id: string; contactId: string; playerName: string; status: VideoStatus; editorName: string | null; assignedAt: string | null;
+  id: string; contactId: string; playerName: string; status: VideoStatus; editorName: string | null; assignedAt: string | null; cvUrl: string;
   onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionCount: number; latestNote: string | null;
   photos: string[]; clips: string[]; finalUrl: string; capcutUrl: string;
 };
-/** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. */
-export type EditorVideo = Omit<AdminVideo, "contactId" | "missingFilesNote">;
+/** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
+export type EditorVideo = Omit<AdminVideo, "contactId" | "missingFilesNote" | "cvUrl">;
 export type VideoEditor = { id: string; name: string };
 /** The Assets tab's read-only line for staff. */
 export type VideoSummary = { status: VideoStatus; finalUrl: string };
@@ -97,6 +98,29 @@ export const EDITOR_COLUMNS: readonly BoardColumn[] = [
 ];
 export const EMPTY_COLUMN = "No videos here.";
 
+/** The one place that reads the player's CV link (decision 6: shown when there is one, never required), so `player_cvs` from plan 0075 can replace it later. */
+export const playerCvLink = (player: Pick<Player, "cvUrl">) => player.cvUrl;
+export const NO_CV = "No CV";
+
+/** What a player reads. The admin's check and the hand-over to an editor are not the player's steps, so they all read Editing (step 3 of the plan's table). */
+export const PLAYER_VIDEO_LABEL: Record<VideoStatus, string> = {
+  uploaded: "Uploaded", admin_review: "In review", files_missing: "Files missing", ready_for_editing: "Editing", editing: "Editing", final_review: "Editing",
+  player_review: "Ready for your review", revision: "Editing your changes", done: "Done",
+};
+/** A player sees the final link only from Player Review on: an earlier one has not passed the admin's check (decision 2). */
+export const finalLinkVisible = (status: VideoStatus) => status === "player_review" || status === "done";
+/** A player may send their links again only in these statuses. `uploaded` never rests in a real run, because a submission goes straight on to Review; a seeded one can. */
+export const PLAYER_EDITABLE: readonly VideoStatus[] = ["uploaded", "files_missing"];
+
+/** A video as its own player sees it: no ID, contact, editor, CapCut link or staff note, on the server. Nothing in here can name another video. */
+export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: string[]; finalUrl: string };
+/** The player's card: the submit form, a video in the workflow, a video link already in GHL (decision 5), or no usable contact yet. `support` is only there when the player has to contact an admin. */
+export type PlayerVideoCardData =
+  | { state: "not_ready" }
+  | { state: "form"; cvUrl: string }
+  | { state: "complete"; cvUrl: string; videoUrl: string }
+  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string };
+
 export const EDITING_HOURS = "24-48 hours";
 /** "24-48 hours, due Nov 07, 2026 to Nov 08, 2026", counted from the assignment, in the business time zone. */
 export function assignmentTimeline(assignedAt: string): string {
@@ -115,5 +139,19 @@ export const checkSchema = z.discriminatedUnion("decision", [
 ]);
 /** A final link moves the video to Final Check, with a CapCut link if there is one. A CapCut link alone is saved without a move. */
 export const finalSchema = z.strictObject({ finalUrl: link("The final video link").optional(), capcutUrl: link("The CapCut link").optional() }).refine(value => value.finalUrl || value.capcutUrl, "Add the final video link.");
+export const PHOTOS_MIN = 2, PHOTOS_MAX = 3, CLIPS_MAX = 10, LABEL_MAX = 120;
+/** Step 1: links only (decision 4). Blank rows never reach the server, and a missing list counts as an empty one, so the refusal still names the field. The label and clip note are optional: the admin's review catches a gap. */
+export const submissionSchema = z.strictObject({
+  photos: z.array(link("Each photo link")).min(PHOTOS_MIN, `Add at least ${PHOTOS_MIN} photo links.`).max(PHOTOS_MAX, `Add at most ${PHOTOS_MAX} photo links.`).prefault([]),
+  clips: z.array(link("Each clip link")).min(1, "Add at least one clip link.").max(CLIPS_MAX, `Add at most ${CLIPS_MAX} clip links.`).prefault([]),
+  onScreenLabel: z.string().trim().max(LABEL_MAX, `The on-screen label can be at most ${LABEL_MAX} characters.`).prefault(""),
+  clipNote: z.string().trim().max(NOTE_MAX, `The clip note can be at most ${NOTE_MAX} characters.`).prefault(""),
+});
+export type VideoSubmission = z.output<typeof submissionSchema>;
+export const decisionSchema = z.discriminatedUnion("decision", [
+  z.strictObject({ decision: z.literal("approve") }),
+  z.strictObject({ decision: z.literal("revise"), note: note("what should change") }),
+]);
+export type VideoDecision = z.output<typeof decisionSchema>;
 /** The first problem, in words for the notice under the button. */
 export const videoProblem = (error: z.ZodError, fallback = "Check the form and try again.") => error.issues[0]?.code === "invalid_type" ? fallback : error.issues[0]?.message ?? fallback;

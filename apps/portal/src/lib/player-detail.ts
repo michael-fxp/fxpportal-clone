@@ -163,11 +163,15 @@ export type PlayerDetail = {
 };
 
 /** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then a missing CV or video. Never a link to a staff page. */
-export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl"> }): NextAction {
-  const { status, payment, player } = state;
+export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; videoStarted?: boolean }): NextAction {
+  const { status, payment, player, videoStarted = false } = state;
   if (status === "awaiting_payment" || payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." };
-  const missing = [!player.cvUrl && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
-  if (missing.length) return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description: "Send it to the FutXPerform team." };
+  // Plan 0076: a player sends footage on the Assets tab, and one who has done so is not asked again.
+  const noCv = !player.cvUrl, noVideo = !player.videoUrl && !videoStarted, missing = [noCv && "CV", noVideo && "highlight video"].filter(Boolean);
+  if (missing.length) {
+    const description = !noVideo ? "Send it to the FutXPerform team." : noCv ? "Send your CV to the FutXPerform team, and your footage on the Assets tab." : "Send your footage on the Assets tab.";
+    return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description };
+  }
   return { kind: "none", title: "No pending action", description: "Nothing is needed from you right now." };
 }
 
@@ -175,8 +179,8 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
  * The page's data as a player may see it (plan 0073), applied on the server because `PlayerDetail` is a client component and everything passed to it reaches the browser.
  * No partners, no raw Program Status (the Players list stays, for the badge), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
  */
-export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null }): PlayerDetail {
-  const { detail, activityInput, staffName } = source, staff = staffName?.trim() ?? "";
+export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
+  const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
   return {
     player: { ...detail.player, partners: [], programStatus: "" },
     submission: null,
@@ -185,6 +189,6 @@ export function toPlayerView(source: { detail: PlayerDetail; activityInput: Acti
     pause: null,
     guardian: null,
     activity: activityFrom({ ...activityInput, submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
-    nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player }),
+    nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, videoStarted }),
   };
 }

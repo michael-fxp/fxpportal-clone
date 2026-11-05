@@ -1,6 +1,6 @@
 # Plan: Video Highlights workflow in the portal
 
-Status: PR A (staff side) built, not deployed (portal 0.3.19). PR B follows in a separate run; PR C and phase 2 come later. Written 5 Nov 2026, revised 6 Nov 2026.
+Status: PR A (staff side, portal 0.3.19) and PR B (player side, portal 0.3.20) built, not deployed. PR C and phase 2 come later. Written 5 Nov 2026, revised 6 Nov 2026.
 
 Source: Confluence [2 - Video Highlights](https://chpecson.atlassian.net/wiki/spaces/SD/pages/5767169/2+-+Video+Highlights).
 
@@ -186,7 +186,39 @@ The Confluence page says to keep the video for 1 month for the editor's payout, 
 
 ## As built
 
-PR A, 6 Nov 2026, portal 0.3.19. PR B, PR C and phase 2 are not built.
+PR A, 6 Nov 2026, portal 0.3.19. PR B, 6 Nov 2026, portal 0.3.20, stacked on PR A. PR C and phase 2 are not built.
+
+### PR B: player side
+
+**For owner review**
+
+- **A finished video blocks a new submission.** Acceptance 18 only rules out a second open video, and the index allows one after `done`. The card shows `done` with no form and the route answers 409, so a second video stays a decision for the owner.
+- **Clip note and on-screen label are optional.** Acceptance 15 lists what refuses, and these are not on it. The admin's review catches a gap. Requiring them is a small change.
+- **Approve has no confirm step and no undo.** The plan asks for neither.
+- **After the third request, the contact is `SUPPORT_CONTACT`.** It is the support text the Welcome email already uses. Without it, the card uses Home's "details in your Welcome guide".
+
+**Choices the plan left open**
+
+- **`uploaded` never rests.** Acceptance 14 and 16 need the video in Review after one press, and admins have no button at `uploaded`. So a submission logs `uploaded` then `admin_review` and stores `admin_review`; a correction logs `files_missing`, `uploaded`, `admin_review`. `nextStatus` still decides each step. A seeded `uploaded` video can be sent on from the form.
+- **Migration `0021` adds `player_videos.cv_url`,** a copy of the CV link when the player submits or corrects, because boards make no GHL call per card and decision 6 needs "No CV" there. A CV added later still reads "No CV" until a correction. The player's card reads the live link.
+- **The editor card has no CV link.** A CV carries the contact details that acceptance 8 keeps from editors.
+- **An open video beats a GHL video link.** Decision 5 speaks of players with no video in the workflow. If GHL gets a link while a video is open, hiding the video would strand it.
+- **Player's status words.** Editing covers `ready_for_editing` (as the plan says), `editing` and `final_review`. The rest are `PLAYER_VIDEO_LABEL`.
+- **The final link is hidden until Player Review.** Otherwise a player could open a link the admin has not checked (decision 2), or the old one during a revision.
+- **A correction replaces all photos and clips** and clears the note; the event log keeps the note.
+- **At most 10 clips,** 120 characters for the label, 30 submissions an hour per player.
+- **A bad body answers 400.** A strict schema refuses any field naming a video or contact, even from the owner of that video.
+- **Next Action changed for players.** It told them to send a missing video to the team, which contradicted the new form. It now points to the Assets tab, and a video in the workflow no longer counts as missing. It does not yet prompt for a review or missing files.
+- **Local QA helpers added:** `video:player` (throwaway account, `.test` addresses only) and `video:stub` (GHL reads on the loopback, every write refused). `video:seed` gained `--contact` and `--revisions`.
+
+**Known limits**
+
+- **The player's Highlight video row still reads GHL,** so it says Not recorded beside a final link until PR C writes the link.
+- **A returned revision hides the player's note on the card.** The board's note is the latest move's, so when an admin returns a revised video the editor sees the admin's note. The player's note stays in the event log. It comes from PR A's query and is not changed.
+- **`e2e/76-video-boards.spec.ts` covers only the refusals of the player route,** and is still skipped: the suite has no player account and targets a deployed portal.
+- **Migration clash:** `0075` also wants `0020` and `0021` is new here; whichever merges second renumbers.
+
+### PR A: staff side
 
 **For owner review**
 
@@ -206,7 +238,7 @@ PR A, 6 Nov 2026, portal 0.3.19. PR B, PR C and phase 2 are not built.
 
 **Known limits**
 
-- **`player_review`, `uploaded` and `files_missing` cannot move in PR A:** their moves are the player's, and `nextStatus` holds them but no route calls them until PR B.
+- **`player_review`, `uploaded` and `files_missing` could not move in PR A:** their moves are the player's, and PR B added the routes.
 - **"All hubs" chip left as it is.** It still compares against the full staff hub count, so it only shows for someone who really holds all four, Highlight Editors included. Current staff now show their hubs as chips.
 - **Staff whose only hub was Highlight Editors** have no hubs after `0020`. An admin editing such an account without sending a hub list gives them the default hubs, because of the existing rule in `user-admin.ts`. Not changed.
 - **Seeded cards link to Player Detail with a fake contact,** which answers not found.
@@ -254,11 +286,11 @@ PR A: staff side
 
 PR B: player side
 
-- [ ] `/api/player/video` routes, `OWN_ACCOUNT`, tests
-- [ ] Submission form and player card on the Assets tab
-- [ ] Approve and revise, limit of 3 on the server, then approve or contact admin (decision 7)
-- [ ] In-flight rule: a GHL video link means complete (decision 5). `playerCvLink`, no gate, "No CV" on the admin card (decision 6)
-- [ ] README, `PLAN_STATUS.md`, version bump
+- [x] `/api/player/video` routes, `OWN_ACCOUNT`, tests
+- [x] Submission form and player card on the Assets tab
+- [x] Approve and revise, limit of 3 on the server, then approve or contact admin (decision 7)
+- [x] In-flight rule: a GHL video link means complete (decision 5). `playerCvLink`, no gate, "No CV" on the admin card (decision 6)
+- [x] README, `PLAN_STATUS.md`, version bump
 
 PR C: side effects. Not this run. Stop for the human before any GHL write or real mail.
 

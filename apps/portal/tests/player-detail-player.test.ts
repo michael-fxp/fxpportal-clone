@@ -119,8 +119,10 @@ test("Next Action in player words: payment owed, then a missing CV or video, els
     [playerNextAction({ status: "approved", payment: "Deposit paid", player }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
     [playerNextAction({ status: "approved", payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "CV missing", "Send it to the FutXPerform team."],
-    [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "CV and highlight video missing", "Send it to the FutXPerform team."],
-    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send it to the FutXPerform team."],
+    [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "CV and highlight video missing", "Send your CV to the FutXPerform team, and your footage on the Assets tab."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send your footage on the Assets tab."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" }, videoStarted: true }), "No pending action", "Nothing is needed from you right now."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { cvUrl: "", videoUrl: "" }, videoStarted: true }), "CV missing", "Send it to the FutXPerform team."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player }), "No pending action", "Nothing is needed from you right now."],
   ] as const;
   for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.equal(action.action, undefined); }
