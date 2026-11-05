@@ -68,7 +68,7 @@ test("GET /api/players/[id]: 401 signed out, 403 for closer, staff and player, 4
       const ok = await ask("c1", admin);
       assert.equal(ok.status, 200); assert.equal(ok.headers.get("cache-control"), "no-store");
       const body = await ok.json() as Record<string, unknown> & { player: Record<string, unknown>; nextAction: { kind: string } };
-      assert.deepEqual(Object.keys(body).sort(), ["activity", "closer", "guardian", "nextAction", "pause", "payment", "player", "submission"]);
+      assert.deepEqual(Object.keys(body).sort(), ["activity", "closer", "cv", "guardian", "nextAction", "pause", "payment", "player", "submission"]);
       assert.equal(body.player.id, "c1"); assert.equal(body.player.name, "James T."); assert.deepEqual(body.player.positions, ["ST"]); assert.equal(body.player.list, "active");
       assert.deepEqual([body.submission, body.payment, body.guardian, body.activity], [null, null, null, []], "a player with no portal registration");
       assert.equal(body.nextAction.kind, "assets");

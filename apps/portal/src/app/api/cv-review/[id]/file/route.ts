@@ -1,0 +1,26 @@
+import { CONTACT_ID } from "@/server/own-contact";
+import { readCv, uploadCvAsAdmin } from "@/server/cv";
+import { cvNotFound, serveCvFile } from "@/server/cv-files";
+import { cvAnswer, cvFailure, cvFiles, cvMailDeps, cvUser, readCvUpload } from "@/server/cv-routes";
+import { db } from "@/server/db";
+import { requireSameOrigin } from "@/server/security";
+
+/** Opens the player's CV PDF for an admin (plan 0075). A player gets 403 here, whoever's ID is asked for. */
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    await cvUser(request, "admin");
+    const { id } = await params;
+    if (!CONTACT_ID.test(id)) return cvNotFound();
+    return await serveCvFile(await cvFiles(), await readCv(await db(), id));
+  } catch (error) { return cvFailure(error, "cv_review_file_failed", "The CV could not be opened. Try again."); }
+}
+
+/** The admin uploads the prepared PDF and the player is emailed (plan 0075). The session is checked before the body is read. A failed email does not undo the move. */
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    requireSameOrigin(request);
+    const user = await cvUser(request, "admin"), { id } = await params;
+    if (!CONTACT_ID.test(id)) return cvAnswer({ error: "CV not found." }, 404);
+    return cvAnswer(await uploadCvAsAdmin(await db(), await cvFiles(), () => cvMailDeps(request), id, user.id, await readCvUpload(request)));
+  } catch (error) { return cvFailure(error, "cv_review_upload_failed", "The PDF could not be uploaded. Try again."); }
+}

@@ -1,6 +1,6 @@
 # Plan: CV Upload workflow in the portal
 
-Status: decisions made, not built. Owner answered 6 Nov 2026; see **Decisions**. Decision 2 was free text and is marked `fits feedback, check`.
+Status: built, not deployed (6 Nov 2026, portal 0.3.19, migration 0020 not applied remotely). The link step is not on this branch. See **As built**. Owner answered 6 Nov 2026; see **Decisions**. Decision 2 was free text and is marked `fits feedback, check`.
 
 Source: Confluence [1 - CV Upload](https://chpecson.atlassian.net/wiki/spaces/SD/pages/5668873/1+-+CV+Upload).
 
@@ -210,15 +210,15 @@ Both functions take the CV state. Payment and approval tasks still come first.
 
 - [x] Answer **To confirm**
 - [ ] Get the CV form address per environment and the sample image from the owner, and set `CV_FORM_URL`
-- [ ] Add the migration and `src/lib/cv.ts` (moves, labels, file check), with tests
-- [ ] Add `src/server/cv.ts` and `cv-files.ts`, with the signed-in PDF routes
-- [ ] Build the player choice, own-CV step, upload, failed-check path, CV form frame and "Replace my CV"
-- [ ] Build `/cv-review`, its detail page, the sidebar item and the PDF upload
-- [ ] Build the player's approve and revision actions, with email
-- [ ] Add `cv` to Player Detail and `toPlayerView`, and change Next Action
-- [ ] Remove the Documents tab and update its tests
-- [ ] Update the README and `PLAN_STATUS.md`, and bump the portal version
-- [ ] Run `pnpm run check`
+- [x] Add the migration and `src/lib/cv.ts` (moves, labels, file check), with tests
+- [x] Add `src/server/cv.ts` and `cv-files.ts`, with the signed-in PDF routes
+- [x] Build the player choice, own-CV step, upload, failed-check path, CV form frame and "Replace my CV"
+- [x] Build `/cv-review`, its detail page, the sidebar item and the PDF upload
+- [x] Build the player's approve and revision actions, with email
+- [x] Add `cv` to Player Detail and `toPlayerView`, and change Next Action
+- [x] Remove the Documents tab and update its tests
+- [x] Update the README and `PLAN_STATUS.md`, and bump the portal version
+- [x] Run `pnpm run check`
 - [ ] Check the real form loads in the frame on staging, without submitting it
 - [ ] After `0077` part 1, not on this branch: generate the approved link, and apply decisions 8 and 9
 
@@ -287,3 +287,30 @@ Owner's answers, 6 Nov 2026. All are the recommended option except 2 (free text)
 ## To confirm
 
 None; all answered.
+
+## As built
+
+Built 6 Nov 2026, portal 0.3.19, migration `0020_player_cvs.sql`, not applied to any remote database. Apply it before this code goes live, because Player Detail reads `player_cvs`. Nothing on this branch writes to GHL.
+
+**Still needed from the owner**
+
+- **`CV_FORM_URL`:** not set in any environment, so "create one with us" is refused with no status change. There is no default. Acceptance 24 (the real form in the frame on staging) can't run until the address is supplied.
+- **Sample image:** `apps/portal/public/cv-sample-placeholder.svg` is a marked placeholder showing a made-up player. Replace it with the owner's image and update `CV_SAMPLE_IMAGE` in `src/components/cv-card.tsx`.
+
+**Details the plan left open**
+
+- **`src/server/cv-routes.ts` (new):** the session and role check, multipart read, failure answers and mail settings that the seven CV route handlers share.
+- **`player_cv_events`:** no foreign keys, so the first move's event can be written before its row in the same batch. The event's condition is "no row yet" on a first move and "status is still `from`" after that.
+- **Latest note:** the newest note of any move. The player's card shows it only in `own_failed` and `revision_requested`.
+- **Choosing the generator after a failed check:** clears `file_key` and `file_name`, so the failed upload is no longer served and the admin's PDF step starts empty. The file stays in the bucket.
+- **Player's PDF route:** serves whatever `file_key` the row has, so a player can open their own upload during the check, and their last PDF during a revision.
+- **Assets tab:** the player's CV is all in the card, with no CV row in the list. The admin keeps the CV row (GHL link, then the PDF route once approved) and gets a status card below it.
+- **`/cv-review` reads in its server page:** the plan lists no list route, so paging and search are in the browser. `own_failed` is in the All view, not the default view, because it waits on the player. Acceptance 6's "the queue shows Check failed" is seen there.
+- **`CV_MAIL_NOTICE`:** the admin's words for each email result, shown under the button.
+- **Sample image format:** SVG, shown with a plain `img`.
+- **Local tooling, not named in the plan:** `verify:cv-stub` (GHL stub and stub form) and `verify:cv-seed` (local accounts). See the README.
+
+**Not done on this branch**
+
+- The link step and decisions 8 and 9, as planned.
+- `/fxp-verify-behavior` and the staging check (acceptance 23's browser part and 24): QA's steps. The flow was only smoke-tested with HTTP requests against the local stubs.

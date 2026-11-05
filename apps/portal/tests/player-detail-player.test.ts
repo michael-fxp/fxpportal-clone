@@ -113,17 +113,23 @@ test("the serialized record has no pause reason, partner name, raw Program Statu
   } finally { await proxy.dispose(); }
 });
 
-test("Next Action in player words: payment owed, then a missing CV or video, else nothing; never a link or a tab", () => {
+test("Next Action in player words: payment owed, then the CV (plan 0075), then a missing video, else nothing; never a link to a staff page", () => {
   const player = { cvUrl: "https://example.test/cv", videoUrl: "https://example.test/v" };
   const cases = [
     [playerNextAction({ status: "approved", payment: "Deposit paid", player }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
     [playerNextAction({ status: "approved", payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
-    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "CV missing", "Send it to the FutXPerform team."],
-    [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "CV and highlight video missing", "Send it to the FutXPerform team."],
-    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send it to the FutXPerform team."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
+    [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Contact the FutXPerform team about your video."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player }), "No pending action", "Nothing is needed from you right now."],
   ] as const;
-  for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.equal(action.action, undefined); }
+  const toAssets = { label: "View assets", tab: "assets" };
+  for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.deepEqual(action.action, title === "Add your CV" ? toAssets : undefined); assert.equal(action.action?.href, undefined); }
+  const withCv = (status: "own_check" | "own_failed" | "form_sent" | "for_review" | "ready_for_player" | "revision_requested" | "approved") => playerNextAction({ status: "approved", payment: "Paid in full", player, cv: { status } });
+  for (const [status, title, button] of [["ready_for_player", "Review your CV", true], ["own_failed", "Your CV needs a change", true], ["form_sent", "Complete your CV form", true], ["own_check", "Your CV is with the team", false], ["for_review", "Your CV is with the team", false], ["revision_requested", "Your CV is with the team", false], ["approved", "No pending action", false]] as const) {
+    assert.equal(withCv(status).title, title, status); assert.deepEqual(withCv(status).action, button ? toAssets : undefined, status);
+  }
+  assert.equal(playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" }, cv: { status: "approved" } }).title, "No pending action", "an approved CV is not missing");
 });
 
 test("toPlayerView takes the staff name from the account name only, so a blank name is Not recorded", () => {

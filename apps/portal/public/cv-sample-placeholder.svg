@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" role="img" aria-labelledby="cv-sample-title">
+  <title id="cv-sample-title">Placeholder sample CV for a made-up player</title>
+  <!-- PLACEHOLDER (plan 0075, decision 6): the owner supplies the real sample image. This public file must only ever show a made-up player. -->
+  <rect width="480" height="640" fill="#ffffff"/>
+  <rect width="480" height="120" fill="#14181f"/>
+  <circle cx="68" cy="60" r="36" fill="#c9a227"/>
+  <text x="68" y="68" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#14181f" text-anchor="middle">SP</text>
+  <text x="120" y="54" font-family="Arial, sans-serif" font-size="26" font-weight="700" fill="#ffffff">Sample Player</text>
+  <text x="120" y="82" font-family="Arial, sans-serif" font-size="15" fill="#d5d9e0">Central Midfielder, age 19, made-up details</text>
+  <g font-family="Arial, sans-serif" fill="#14181f">
+    <text x="32" y="164" font-size="17" font-weight="700">Career</text>
+    <text x="32" y="192" font-size="14">Example Town FC, 2024 to now: 28 matches, 6 goals</text>
+    <text x="32" y="216" font-size="14">Sample City Academy, 2021 to 2024: 54 matches, 11 goals</text>
+    <text x="32" y="268" font-size="17" font-weight="700">Profile</text>
+    <text x="32" y="296" font-size="14">Height 178 cm, right footed</text>
+    <text x="32" y="320" font-size="14">Strengths: passing range, work rate, set pieces</text>
+    <text x="32" y="372" font-size="17" font-weight="700">Contact</text>
+    <text x="32" y="400" font-size="14">Through FutXPerform</text>
+  </g>
+  <g transform="rotate(-24 240 500)">
+    <rect x="28" y="462" width="424" height="76" fill="#fff4cc" stroke="#c9a227" stroke-width="3"/>
+    <text x="240" y="494" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#7a5c00" text-anchor="middle">PLACEHOLDER SAMPLE</text>
+    <text x="240" y="522" font-family="Arial, sans-serif" font-size="15" fill="#7a5c00" text-anchor="middle">Made-up player. To be replaced by the owner's image.</text>
+  </g>
+</svg>

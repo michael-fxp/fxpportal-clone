@@ -18,6 +18,8 @@ import { GET as approvalReceipt } from "../src/app/api/approvals/[id]/receipt/ro
 import { POST as approvalDecision } from "../src/app/api/approvals/[id]/decision/route";
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
 import { GET as signInHistory } from "../src/app/api/sign-in-sessions/route";
+import { GET as cvFile, POST as cvUpload } from "../src/app/api/cv-review/[id]/file/route";
+import { POST as cvStatus } from "../src/app/api/cv-review/[id]/status/route";
 import { openPortalDb } from "./portal-db";
 import { validAnswers } from "./onboarding-fixtures";
 
@@ -68,6 +70,9 @@ function adminRoutes(cookie: string): Record<string, () => Promise<Response>> {
     "set the approver flag": () => setApprover(request("/api/users/staff-a/player-approver", { method: "PUT", cookie, body: { enabled: true } }), params("staff-a")),
     "reset a password": () => resetPassword(request("/api/users/staff-a/reset-password", { method: "POST", cookie }), params("staff-a")),
     "revoke sessions": () => revokeSessions(request("/api/users/staff-a/sessions", { method: "DELETE", cookie }), params("staff-a")),
+    "CV Review move": () => cvStatus(request("/api/cv-review/c1/status", { method: "POST", cookie, body: { to: "approved" } }), params("c1")),
+    "CV Review upload": () => cvUpload(request("/api/cv-review/c1/file", { method: "POST", cookie, body: {} }), params("c1")),
+    "CV Review file": () => cvFile(request("/api/cv-review/c1/file", { cookie }), params("c1")),
   };
 }
 
