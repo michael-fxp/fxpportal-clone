@@ -21,7 +21,11 @@ test("the guard's list is fixed in code: Resend's test inbox only, and it is not
   for (const environment of ["staging", "local"] as const) {
     assert.equal(mailAllowed(environment, TEST_MAIL_RECIPIENTS, " Delivered@Resend.dev "), true, `${environment}: the test inbox, case and spaces do not matter`);
     assert.equal(mailAllowed(environment, TEST_MAIL_RECIPIENTS, "player@example.test"), false, `${environment}: a real address is refused`);
-    assert.equal(mailAllowed(environment, TEST_MAIL_RECIPIENTS, "delivered+x@resend.dev"), false, `${environment}: a plus alias is another address`);
+    assert.equal(mailAllowed(environment, TEST_MAIL_RECIPIENTS, " Delivered+Player4@Resend.dev "), true, `${environment}: a label on the test inbox (plan 0072)`);
+    for (const refused of ["delivered+@resend.dev", "delivered+a+b@resend.dev", "delivered+x@resend.dev.example.test", "delivered+x@example.test", "bounced+x@resend.dev", "xdelivered+x@resend.dev", "delivered+x@resend.dev,player@example.test"]) {
+      assert.equal(mailAllowed(environment, TEST_MAIL_RECIPIENTS, refused), false, `${environment}: ${refused} is not a label on the test inbox`);
+    }
+    assert.equal(mailAllowed(environment, [], "delivered+x@resend.dev"), false, `${environment}: nothing listed, nothing sent, labels included`);
   }
 });
 
