@@ -3,7 +3,7 @@ import test from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ActionMenuEntry, ActionMenuItem } from "@fxp/design-system";
-import { playerColumns, playerHref, playerMenuItems } from "../src/components/players-page";
+import { playerColumns, playerHref, playerMenuItems, TAB_COLUMNS } from "../src/components/players-page";
 import type { PlayerMenuHandlers } from "../src/components/players-page";
 import { profileText } from "../src/lib/players";
 import type { Player, PlayerTab, WorkflowAction } from "../src/lib/players";
@@ -17,7 +17,7 @@ Object.assign(globalThis, { React });
 
 const player: Player = {
   id: "c1", name: "Ada Lovelace", window: "Single", passportRegion: "Europe", passportCountry: ["England"], positions: ["CM"], partners: [],
-  cvUrl: "https://example.test/cv", videoUrl: "https://example.test/video", tmUrl: "https://example.test/tm", age: 20, preferredCountries: [], club: "",
+  cvUrl: "https://example.test/cv", videoUrl: "https://example.test/video", tmUrl: "https://example.test/tm", age: 20, preferredCountries: [], club: "", paymentPlan: "",
 };
 const noLinks: Player = { ...player, cvUrl: "", videoUrl: "", tmUrl: "" };
 
@@ -104,9 +104,9 @@ test("workflow items start their action for this player", () => {
   assert.deepEqual(calls, ["complete c1", "pause c1", "unpause c1", "renew c1"]);
 });
 
-test("the table has the six read-only columns and one Actions column holding a menu labelled with the player's name", () => {
+test("the table has the read-only columns and one Actions column holding a menu labelled with the player's name", () => {
   const columns = playerColumns("active", recorder().handlers);
-  assert.deepEqual(columns.map(column => column.header), ["Player name", "Window", "Passport region", "Passport country", "Player position", "Partners", "Actions"]);
+  assert.deepEqual(columns.map(column => column.header), ["Player name", "Window", "Passport region", "Passport country", "Player position", "Partners", "Payment Plan", "Actions"]);
   const markup = renderToStaticMarkup(columns[columns.length - 1].render(player) as never);
   assert.match(markup, /aria-label="Actions for Ada Lovelace"/);
   assert.match(markup, /aria-haspopup="menu"/);
@@ -140,4 +140,28 @@ test("the player name links to the detail page in the same tab; on the Paused ta
   const paused = name("paused", { ...player, pauseReason: "Injured" });
   assert.match(paused, /^<span class="ds-tooltip-wrap">/, "the tooltip wraps the link");
   assert.match(paused, /<a class="player-name-link" href="\/players\/c1">Ada Lovelace<\/a>/);
+});
+
+const headers = (tab: PlayerTab, visible?: Parameters<typeof playerColumns>[2]) => playerColumns(tab, recorder().handlers, visible).map(column => column.header);
+
+test("each tab has its own column list: Partners is on Active, Completed and Paused, not on Onboarding; Payment Plan is on all four (plan 0071)", () => {
+  const all = ["Player name", "Window", "Passport region", "Passport country", "Player position", "Partners", "Payment Plan", "Actions"];
+  for (const tab of ["active", "completed", "paused"] as const) assert.deepEqual(headers(tab), all, tab);
+  assert.deepEqual(headers("onboarding"), all.filter(header => header !== "Partners"));
+  for (const tab of ["active", "completed", "paused", "onboarding"] as const) assert.equal(TAB_COLUMNS[tab].length, headers(tab).length, tab);
+});
+
+test("a custom column list is respected and keeps its order (plan 0071)", () => {
+  assert.deepEqual(headers("onboarding", ["actions", "partners", "name"]), ["Actions", "Partners", "Player name"]);
+  assert.deepEqual(headers("active", []), []);
+});
+
+test("the Payment Plan cell says Full Payment or Split; no plan and custom show the muted dash, never the word Custom (plan 0071)", () => {
+  const plan = playerColumns("active", recorder().handlers).find(column => column.header === "Payment Plan")!;
+  const cell = (paymentPlan: Player["paymentPlan"]) => renderToStaticMarkup(React.createElement(React.Fragment, null, plan.render({ ...player, paymentPlan })));
+  assert.equal(cell("full"), "Full Payment");
+  assert.equal(cell("split"), "Split");
+  const muted = '<span class="muted">—</span>';
+  assert.equal(cell(""), muted);
+  assert.equal(cell("custom"), muted);
 });

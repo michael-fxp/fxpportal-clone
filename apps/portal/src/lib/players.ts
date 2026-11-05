@@ -21,6 +21,7 @@ export const FIELD_LABELS = {
   partnerAccess: ["Partner Access", "Partner", "Partners"],
   preferredCountries: ["Countries Preferred", "Country Preferences", "Preferred Countries"],
   currentClub: ["Current Club", "Current Team"],
+  paymentPlan: ["Payment Plan"],
 } as const;
 export type FieldKey = keyof typeof FIELD_LABELS;
 export type FieldDefs = Record<FieldKey, GhlField[]>;
@@ -92,6 +93,15 @@ export function safeUrl(value: unknown): string {
   try { const url = new URL(text); return url.protocol === "https:" || url.protocol === "http:" ? url.href : ""; } catch { return ""; }
 }
 
+/** How a player pays (plan 0071). `custom` only comes from a portal submission; empty means not recorded. */
+export type PaymentPlan = "full" | "split" | "custom" | "";
+
+/** The GHL Payment Plan field (multiple options, Full and Split) as a plan; anything else is empty. A contact with both is on `split`, the plan with instalments. */
+export function planFromGhl(value: unknown): PaymentPlan {
+  const options = toList(value).map(option => option.toLowerCase());
+  return options.includes("split") ? "split" : options.includes("full") ? "full" : "";
+}
+
 export type Player = {
   id: string; name: string; window: "Single" | "Double"; passportRegion: string; passportCountry: string[]; positions: string[];
   partners: string[]; cvUrl: string; videoUrl: string; tmUrl: string;
@@ -99,6 +109,8 @@ export type Player = {
   age: number | null; preferredCountries: string[]; club: string;
   /** Why the player is paused (Paused tab only, from the portal's own record; empty when paused elsewhere). */
   pauseReason?: string;
+  /** From GHL here; `/api/players` lays the portal's own value over it (plan 0071). */
+  paymentPlan: PaymentPlan;
 };
 
 /** Merge every non-empty value of all matching fields (GHL keeps preferred countries in two fields). */
@@ -134,7 +146,7 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     // Window has no GHL field; it lives in the legacy overlay until phase 2.
     window: "Single",
     passportRegion: getPassportRegion(countries), passportCountry: countries, positions,
-    partners: text("partnerAccess"),
+    partners: text("partnerAccess"), paymentPlan: planFromGhl(customValue(contact, defs.paymentPlan)),
     age: ageFrom(contact.dateOfBirth), preferredCountries: customValues(contact, defs.preferredCountries), club: toList(customValue(contact, defs.currentClub)).join(", "),
     cvUrl: safeUrl(customValue(contact, defs.cvUrl)), videoUrl: safeUrl(customValue(contact, defs.videoUrl)), tmUrl: safeUrl(customValue(contact, defs.tmUrl)),
   };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mapPlayer, matchFieldDefs, safeUrl, tabFilters, toList } from "../src/lib/players";
+import { mapPlayer, matchFieldDefs, planFromGhl, safeUrl, tabFilters, toList } from "../src/lib/players";
 import { GhlError, listPlayers, resetFieldCache } from "../src/server/ghl";
 
 const fields = [
@@ -82,7 +82,7 @@ test("GHL failures become a generic error without details", async () => {
 import { ageFrom, countAdvanced, isFreeAgent, draftFromFilters, filtersFromDraft, filtersToParams, hasAdvanced, matchesAdvanced } from "../src/lib/players";
 import type { Player } from "../src/lib/players";
 
-const base: Player = { id: "1", name: "A", window: "Single", passportRegion: "EU", passportCountry: ["Italian", "USA"], positions: ["CB", "LB"], partners: ["Club A"], cvUrl: "", videoUrl: "", tmUrl: "https://t.test", age: 20, preferredCountries: ["Spain", "Germany"], club: "" };
+const base: Player = { paymentPlan: "", id: "1", name: "A", window: "Single", passportRegion: "EU", passportCountry: ["Italian", "USA"], positions: ["CB", "LB"], partners: ["Club A"], cvUrl: "", videoUrl: "", tmUrl: "https://t.test", age: 20, preferredCountries: ["Spain", "Germany"], club: "" };
 
 test("age is whole years and ignores bad dates", () => {
   const now = new Date("2026-10-21T00:00:00Z");
@@ -165,4 +165,18 @@ test("profile text lists name, CV, video and TM, with n/a for missing links", ()
   assert.equal(profileText({ name: "Andrea Magaton", cvUrl: "https://drive.test/cv", videoUrl: "https://youtu.be/x", tmUrl: "" }),
     "Andrea Magaton\n- CV - https://drive.test/cv\n- Video - https://youtu.be/x\n- TM - n/a");
   assert.equal(profileText({ name: "B", cvUrl: "", videoUrl: "", tmUrl: "" }), "B\n- CV - n/a\n- Video - n/a\n- TM - n/a");
+});
+
+test("planFromGhl reads the list or text form in any case; both options give split; anything else is empty (plan 0071)", () => {
+  assert.equal(planFromGhl("Full"), "full"); assert.equal(planFromGhl("split"), "split"); assert.equal(planFromGhl(["FULL"]), "full"); assert.equal(planFromGhl(["Split"]), "split");
+  assert.equal(planFromGhl(["Full", "Split"]), "split"); assert.equal(planFromGhl("Full, Split"), "split");
+  for (const value of ["", [], null, undefined, "Custom", "Paid in Full", ["Monthly"], 3]) assert.equal(planFromGhl(value), "", String(value));
+});
+
+test("mapPlayer reads the Payment Plan field; a contact without it has no plan (plan 0071)", () => {
+  const defs = matchFieldDefs([{ id: "ps", name: "Program Status" }, { id: "plan", name: "Payment Plan", fieldKey: "contact.payment_plan" }, { id: "other", name: "FXP Payment Type" }, { id: "status", name: "Payment Status" }]);
+  assert.deepEqual(defs.paymentPlan.map(field => field.id), ["plan"], "only the Payment Plan field matches");
+  assert.equal(mapPlayer({ id: "a", customFields: [{ id: "plan", value: ["Split"] }] }, defs).paymentPlan, "split");
+  assert.equal(mapPlayer({ id: "a", customFields: [{ id: "status", value: "Paid in Full" }] }, defs).paymentPlan, "");
+  assert.equal(mapPlayer({ id: "a" }, defs).paymentPlan, "");
 });
