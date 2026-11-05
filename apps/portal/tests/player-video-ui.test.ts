@@ -48,7 +48,7 @@ test("every status past the form reads in the player's words and offers nothing 
 
 test("Player Review: approve and revise with how many are left, the note field under its label", () => {
   const card = on("player_review", { finalUrl: "https://example.com/final.mp4", revisionsLeft: 2 });
-  for (const text of ["Approve video", "Request a revision", "2 of 3 revision requests left", "https://example.com/final.mp4", "1 of 3 used"]) assert.ok(card.includes(text), text);
+  for (const text of ["Approve video", "Request a revision", "2 of 3 revision requests left", "https://example.com/final.mp4", "1 of 3 used", "approve it or ask for changes"]) assert.ok(card.includes(text), text);
 });
 
 test("after the third request: approve or contact an admin, and no revision form (decision 7)", () => {
@@ -56,6 +56,7 @@ test("after the third request: approve or contact an admin, and no revision form
   assert.ok(withSupport.includes("Approve video"));
   assert.ok(!withSupport.includes("Request a revision") && !withSupport.includes("<textarea"));
   assert.ok(withSupport.includes("contact an admin at help@example.test"));
+  assert.ok(withSupport.includes("Watch your video, then approve it.") && !withSupport.includes("ask for changes"), "the lead line offers no changes");
   assert.ok(on("player_review", { revisionsLeft: 0 }).includes("using the details in your Welcome guide"), "without a support contact");
 });
 

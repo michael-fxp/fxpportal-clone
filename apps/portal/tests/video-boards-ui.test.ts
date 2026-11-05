@@ -39,11 +39,25 @@ test("admin board: Review has assign and missing files, Final Check has pass and
   for (const status of ["uploaded", "files_missing", "ready_for_editing", "editing", "player_review", "revision", "done"]) assert.ok(!card(all, status).includes("<button"), `${status} has no button`);
 });
 
+test("admin board: a Missing Files card shows its note once, under Missing, with or without an event note", () => {
+  const count = (markup: string, text: string) => markup.split(text).length - 1;
+  const withEvent = admin([video("files_missing", { missingFilesNote: "Blurred photo", latestNote: "Blurred photo" })]);
+  assert.equal(count(withEvent, "Blurred photo"), 1);
+  assert.ok(withEvent.includes("<strong>Missing:</strong> Blurred photo") && !withEvent.includes("<strong>Note:</strong>"));
+  const seeded = admin([video("files_missing", { missingFilesNote: "Blurred photo", latestNote: null })]);
+  assert.equal(count(seeded, "Blurred photo"), 1, "a seeded card has no event note");
+  assert.ok(seeded.includes("<strong>Missing:</strong> Blurred photo"));
+  assert.ok(admin([video("files_missing", { latestNote: "Only an event note" })]).includes("<strong>Note:</strong> Only an event note"), "with nothing under Missing, the note still shows");
+  assert.ok(admin([video("revision", { latestNote: "Trim the intro" })]).includes("<strong>Note:</strong> Trim the intro"), "other statuses keep the note");
+});
+
 test("admin board: the card shows the editor and the timeline, the missing-files note, and says so when nobody can be assigned", () => {
   const assigned = admin([video("ready_for_editing", { editorName: "Carla", assignedAt: "2026-11-06T02:00:00.000Z" })]);
   assert.ok(assigned.includes('aria-label="Assigned to Carla"'));
   assert.ok(assigned.includes("24-48 hours, due Nov 07, 2026 to Nov 08, 2026"));
   assert.ok(admin([video("files_missing", { missingFilesNote: "Blurred photo" })]).includes("Blurred photo"));
+  assert.ok(assigned.includes("<strong>Editor:</strong> Carla"), "the name is on the card, not only in the avatar's label");
+  assert.ok(!admin([video("admin_review")]).includes("<strong>Editor:</strong>"), "no line before an editor is assigned");
   const none = admin([video("admin_review")], []);
   assert.ok(none.includes("Nobody has Highlight Editors access yet"));
 });

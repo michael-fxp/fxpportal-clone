@@ -125,6 +125,9 @@ function toColumns<V extends EditorVideo>(columns: readonly BoardColumn[], video
   return columns.map(({ id, title, tone, statuses }) => ({ id, title, tone, cards: videos.filter(video => statuses.includes(video.status)).map(card) }));
 }
 
+/** The "Missing:" line of a card. It says what the move's note says, so the card shows that note once, here. */
+const missingNoteOf = (video: AdminVideo) => (video.status === "files_missing" ? video.missingFilesNote : null);
+
 /** Admin board. Actions only where the admin has one: Review (a video the player has sent) and Final Check. Every other column is read only. */
 export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => void }) {
   const columns = toColumns(ADMIN_COLUMNS, videos, video => ({
@@ -133,8 +136,11 @@ export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: re
     actions: (
       <>
         {/* Decision 6: no CV does not stop a submission, so the admin sees it here and can mark files missing. */}
-        <VideoFacts video={video}><p><strong>CV:</strong> {video.cvUrl ? <OpenLink href={video.cvUrl} label="Open CV" /> : NO_CV}</p></VideoFacts>
-        {video.status === "files_missing" && video.missingFilesNote && <p className="video-card__note"><strong>Missing:</strong> {video.missingFilesNote}</p>}
+        <VideoFacts video={missingNoteOf(video) ? { ...video, latestNote: null } : video}>
+          {video.editorName && <p><strong>Editor:</strong> {video.editorName}</p>}
+          <p><strong>CV:</strong> {video.cvUrl ? <OpenLink href={video.cvUrl} label="Open CV" /> : NO_CV}</p>
+        </VideoFacts>
+        {missingNoteOf(video) && <p className="video-card__note"><strong>Missing:</strong> {video.missingFilesNote}</p>}
         {video.status === "admin_review" && <><AssignForm video={video} editors={editors} onDone={onChanged} /><MissingFilesForm video={video} onDone={onChanged} /></>}
         {video.status === "final_review" && <FinalCheckForm video={video} onDone={onChanged} />}
       </>

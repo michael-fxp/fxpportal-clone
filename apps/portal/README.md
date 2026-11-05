@@ -144,7 +144,7 @@ A player signs in to **Home** at `/player`: their own Player Detail. The sidebar
 
 ## Video Highlights (plan 0076)
 
-A player sends links to their footage, an admin checks them and assigns an editor, the editor adds the final video link, an admin checks it, and the player approves it or asks for a revision. Statuses live in D1 (migrations `0020` and `0021`: `player_videos`, `player_video_files`, `player_video_events`). **The staff and player sides make no GHL write and send no mail** (tests prove it). PR C adds the reminders, mail and the GHL link, so do not release this as the final state: nobody is told when a video is ready, and a finished video still reads as missing in the Players table and in the player's own Highlight video row.
+A player sends links to their footage, an admin checks them and assigns an editor, the editor adds the final video link, an admin checks it, and the player approves it or asks for a revision. Statuses live in D1 (migrations `0020` and `0021`: `player_videos`, `player_video_files`, `player_video_events`). **The staff and player sides make no GHL write and send no mail** (tests prove it). PR C adds the reminders, mail and the GHL link, so do not release this as the final state: nobody is told when a video is ready, and a finished video still reads as missing in the Players table and staff Next Action. The Highlight video row on Assets, for the player and for staff, shows GHL's link, else the final link of a video in `done` from D1.
 
 ### Staff side
 

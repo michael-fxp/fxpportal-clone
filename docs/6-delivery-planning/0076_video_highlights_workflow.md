@@ -190,6 +190,14 @@ PR A, 6 Nov 2026, portal 0.3.19. PR B, 6 Nov 2026, portal 0.3.20, stacked on PR 
 
 ### PR B: player side
 
+**Fixes from QA, 6 Nov 2026, still portal 0.3.20** (nothing was released with that version)
+
+- **Bug 1, criterion 2.** The admin card has an "Editor:" line with the name. The avatar stays as it was, and so do `KanbanBoard` and `AvatarGroup`.
+- **Bug 2, criterion 19.** The Highlight video row on Assets shows GHL's link, else the final link of a video in `done`, read from D1 (`doneVideoLink`), else Not recorded. No GHL write. The row is shared, so staff Player Detail shows the same. Earlier statuses never reach the row, so a player cannot open an unchecked link (decision 2). The card's state does not use this link: decision 5 still looks at GHL's link alone.
+- **Bug 3, criterion 1.** A Missing Files card shows the note once, under "Missing:". The move's note hides only when "Missing:" has text, so a card with nothing there still shows it.
+- **Bug 4, criterion 21.** With no requests left the lead line reads "Watch your video, then approve it."
+- **Bug 5, criterion 12.** The Kanban story's check names its own note (`Move log`). The query was there before PR A: the board's live region is on `main` too. Only the story changed.
+
 **For owner review**
 
 - **A finished video blocks a new submission.** Acceptance 18 only rules out a second open video, and the index allows one after `done`. The card shows `done` with no form and the route answers 409, so a second video stays a decision for the owner.
@@ -213,7 +221,7 @@ PR A, 6 Nov 2026, portal 0.3.19. PR B, 6 Nov 2026, portal 0.3.20, stacked on PR 
 
 **Known limits**
 
-- **The player's Highlight video row still reads GHL,** so it says Not recorded beside a final link until PR C writes the link.
+- **The Players table and the staff Next Action still read GHL,** so a finished video reads as missing there until PR C writes the link. The player's Next Action already treats it as not missing.
 - **A returned revision hides the player's note on the card.** The board's note is the latest move's, so when an admin returns a revised video the editor sees the admin's note. The player's note stays in the event log. It comes from PR A's query and is not changed.
 - **`e2e/76-video-boards.spec.ts` covers only the refusals of the player route,** and is still skipped: the suite has no player account and targets a deployed portal.
 - **Migration clash:** `0075` also wants `0020` and `0021` is new here; whichever merges second renumbers.

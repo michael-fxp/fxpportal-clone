@@ -158,6 +158,8 @@ export type PlayerDetail = {
   guardian: GuardianDetails | null;
   /** The player's newest video in the portal (plan 0076), read only, for staff. Not in the player's own view: their card comes with PR B. */
   video?: VideoSummary | null;
+  /** The final link of a portal video in `done`, from D1 (plan 0076): what the Highlight video row shows when GHL has no link. Never an earlier status, which a player may not open (decision 2). */
+  doneVideoUrl?: string;
   activity: ActivityEvent[];
   nextAction: NextAction;
 };
@@ -188,6 +190,7 @@ export function toPlayerView(source: { detail: PlayerDetail; activityInput: Acti
     payment: detail.payment,
     pause: null,
     guardian: null,
+    doneVideoUrl: detail.doneVideoUrl,
     activity: activityFrom({ ...activityInput, submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
     nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, videoStarted }),
   };

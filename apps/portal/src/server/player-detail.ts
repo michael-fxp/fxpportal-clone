@@ -9,7 +9,7 @@ import { readGuardian } from "./guardian";
 import { CONTACT_ID, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { loadLedger } from "./payments-ledger";
-import { videoSummary } from "./videos";
+import { doneVideoLink, videoSummary } from "./videos";
 
 export { CONTACT_ID };
 
@@ -84,6 +84,7 @@ async function compose(database: D1Database, player: PlayerDetailFields, contact
     payment: summary && summary.priceMinor > 0 ? { label, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, remainingMinor: summary.remainingMinor, currency: summary.currency } : null,
     pause: open ? { reason: open.reason, startedAt: open.started_at } : null,
     guardian: null,
+    doneVideoUrl: await doneVideoLink(database, contactId),
     activity: activityFrom(activityInput),
     nextAction: nextActionFor({ submission, payment: label, player }),
   };

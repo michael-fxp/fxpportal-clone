@@ -111,14 +111,15 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
 
 function Assets({ detail, audience }: { detail: Detail; audience: DetailAudience }) {
   const { player, video } = detail;
-  const links: [string, string, string][] = [["CV", player.cvUrl, "Open CV"], ["Highlight video", player.videoUrl, "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
+  // Plan 0076: GHL's link wins; without one, a finished portal video's final link from D1 (`doneVideoUrl`). Nothing is written to GHL.
+  const links: [string, string, string][] = [["CV", player.cvUrl, "Open CV"], ["Highlight video", player.videoUrl || detail.doneVideoUrl || "", "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
   return (
     <section aria-labelledby="player-assets-title">
       <h2 id="player-assets-title" className="section-title">Assets</h2>
       <dl className="player-info">{links.map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">{open} <Icon name="external-link" size={16} /></a> : missing}</dd></div>)}</dl>
       {/* Plan 0076: the player's own card reads its data from its own route, on the session's contact. */}
       {audience === "player" && <PlayerVideoCard />}
-      {/* Plan 0076: read only, for staff. The status and final link come from D1; the row above still reads GHL until PR C writes the final link there. */}
+      {/* Plan 0076: read only, for staff. The status and final link come from D1, at any status; the Highlight video row above takes a D1 link only once the video is done. */}
       {video && (
         <>
           <h3 className="section-title">Video workflow</h3>

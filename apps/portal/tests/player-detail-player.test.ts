@@ -5,6 +5,7 @@ import { resetFieldCache } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
 import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
 import { postEntries } from "../src/server/payments-ledger";
+import { seedVideoSql } from "../src/server/videos";
 import { openPortalDb } from "./portal-db";
 
 /*
@@ -110,6 +111,29 @@ test("the serialized record has no pause reason, partner name, raw Program Statu
     assert.deepEqual(named.detail.closer, { name: "Jaden L." }, "a real name stays");
     assert.ok(!JSON.stringify(named.detail).includes("/approvals"));
     assert.equal((await getPlayerDetail(ghl().config, database, "paused"))?.pause?.reason, "Private medical reason", "the admin page keeps it");
+  } finally { await proxy.dispose(); }
+});
+
+test("the player's Highlight video link comes from D1 only once the video is done, on both pages, and GHL is only read (plan 0076)", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl(), own = async () => { const seen = await getOwnPlayerDetail(stub.config, database, account("a", "ann@example.test")); assert.ok(seen.status === "ready"); return seen.detail; };
+    assert.equal((await own()).doneVideoUrl, "", "no video yet");
+    for (const status of ["final_review", "player_review", "revision"] as const) {
+      await database.exec(seedVideoSql({ statuses: [status], contactId: "ca", editorId: "a", suffix: status }).replaceAll("\n", " "));
+      const detail = await own();
+      assert.equal(detail.doneVideoUrl, "", status);
+      assert.ok(!JSON.stringify(detail).includes("/seed/final"), `${status}: the link does not reach the player's page`);
+      await database.prepare("DELETE FROM player_videos").run();
+    }
+    await database.exec(seedVideoSql({ statuses: ["done"], contactId: "ca", editorId: "a", suffix: "d" }).replaceAll("\n", " "));
+    assert.equal((await own()).doneVideoUrl, "https://example.com/seed/final.mp4");
+    assert.equal((await own()).player.videoUrl, "https://example.test/v", "GHL's link is left as it is, so the row keeps it first");
+    assert.equal((await getPlayerDetail(stub.config, database, "ca"))?.doneVideoUrl, "https://example.com/seed/final.mp4", "the staff page has it too");
+    await database.prepare("DELETE FROM player_video_files").run();
+    assert.equal((await own()).doneVideoUrl, "", "done with no final link");
+    assert.ok(stub.calls.every(call => call.startsWith("GET ")), "no GHL write");
   } finally { await proxy.dispose(); }
 });
 

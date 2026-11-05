@@ -78,6 +78,13 @@ export async function videoSummary(database: D1Database, contactId: string): Pro
   return { status: row.status, finalUrl: final?.url ?? "" };
 }
 
+/** The final link of the contact's newest video in `done`, or "" without one. Read only: the portal writes no link to GHL until PR C. */
+export async function doneVideoLink(database: D1Database, contactId: string) {
+  const row = await database.prepare(`SELECT f.url FROM player_video_files f JOIN player_videos v ON v.id = f.video_id
+    WHERE v.ghl_contact_id = ? AND v.status = 'done' AND f.kind = 'final' ORDER BY v.created_at DESC, v.rowid DESC, f.created_at DESC, f.rowid DESC LIMIT 1`).bind(contactId).first<{ url: string }>();
+  return row?.url ?? "";
+}
+
 type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null };
 const readState = (database: D1Database, id: string) => database.prepare("SELECT status, revision_count, assigned_editor_id FROM player_videos WHERE id = ?").bind(id).first<StoredState>();
 

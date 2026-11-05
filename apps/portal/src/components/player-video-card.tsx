@@ -76,7 +76,7 @@ function VideoStatusCard({ video, support, onDone }: { video: PlayerVideo; suppo
       {editable ? <SubmissionForm video={video} onDone={onDone} /> : <div className="video-card">{video.onScreenLabel && <p><strong>On-screen label:</strong> {video.onScreenLabel}</p>}{video.clipNote && <p><strong>Clip note:</strong> {video.clipNote}</p>}<LinkList video={video} /></div>}
       {video.status === "player_review" && (
         <div className="video-card__form">
-          <p>Watch your video, then approve it or ask for changes.</p>
+          <p>{video.revisionsLeft > 0 ? "Watch your video, then approve it or ask for changes." : "Watch your video, then approve it."}</p>
           <ApproveButton onDone={onDone} />
           {video.revisionsLeft > 0
             ? <RevisionForm left={video.revisionsLeft} onDone={onDone} />
