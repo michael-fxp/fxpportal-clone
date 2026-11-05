@@ -2,17 +2,25 @@ import type { AppEnvironment } from "./version";
 
 /**
  * The recipient guard (plan 0067). Staging holds a copy of the production players and a local run loads the production settings, so outside production the portal
- * emails only Resend's own test inbox, `delivered@resend.dev` (TEST_MAIL_RECIPIENTS, fixed in code: it is not a setting and no environment file can widen it). Production sends to anyone.
+ * emails only Resend's own test inbox, `delivered@resend.dev` (TEST_MAIL_RECIPIENTS, fixed in code: it is not a setting and no environment file can widen it), and its labelled form
+ * `delivered+label@resend.dev` (plan 0072), so several test players can each have their own address. Production sends to anyone.
  * Pure: the one mailer function and the senders' pre-checks use it, so the rule is in one place.
  */
 
-/** The only address emailed outside production. Resend's test inbox: it accepts the message and reports it delivered, and no person receives it. */
-export const TEST_MAIL_RECIPIENTS: readonly string[] = ["delivered@resend.dev"];
+const RESEND_TEST_INBOX = "delivered@resend.dev";
+
+/** The only address emailed outside production, plus its labels below. Resend's test inbox: it accepts the message and reports it delivered, and no person receives it. */
+export const TEST_MAIL_RECIPIENTS: readonly string[] = [RESEND_TEST_INBOX];
+
+/** A label on Resend's test inbox (plan 0072). Only this inbox has labels: a plus alias of any other listed address is another address. */
+const RESEND_TEST_LABEL = /^delivered\+[a-z0-9._-]+@resend\.dev$/;
 
 /** True when `to` may be emailed from this environment. */
 export function mailAllowed(environment: AppEnvironment, testRecipients: readonly string[], to: string): boolean {
   const address = to.trim().toLowerCase();
-  return environment === "production" || testRecipients.some(item => item.trim().toLowerCase() === address);
+  if (environment === "production") return true;
+  const listed = testRecipients.map(item => item.trim().toLowerCase());
+  return listed.includes(address) || (listed.includes(RESEND_TEST_INBOX) && RESEND_TEST_LABEL.test(address));
 }
 
 /** What the sender is told when the guard refuses. Plain words, no address. */
