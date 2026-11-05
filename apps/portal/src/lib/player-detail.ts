@@ -1,5 +1,6 @@
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
+import type { GuardianDetails } from "./guardian";
 import { formatMinor } from "./payments";
 import type { ApprovalStatus } from "./player-approvals";
 import { tabLabels } from "./players";
@@ -16,8 +17,13 @@ export const DETAIL_TABS = [
   { value: "documents", label: "Documents" }, { value: "social", label: "Social Media" }, { value: "payments", label: "Payments" },
 ] as const;
 export type DetailTab = typeof DETAIL_TABS[number]["value"];
-/** The tab named in `?tab=`, or Overview for anything else. */
-export const detailTab = (value: unknown): DetailTab => DETAIL_TABS.find(tab => tab.value === value)?.value ?? "overview";
+/** Who is reading the page: `admin` on /players/<id>, `player` on their own Home (plan 0073). */
+export type DetailAudience = "admin" | "player";
+const PLAYER_DETAIL_TABS: readonly DetailTab[] = ["overview", "assets", "activity"];
+/** The tabs this audience has. */
+export const detailTabs = (audience: DetailAudience = "admin") => DETAIL_TABS.filter(tab => audience === "admin" || PLAYER_DETAIL_TABS.includes(tab.value));
+/** The tab named in `?tab=`, or Overview for anything else, including a tab this audience does not have. */
+export const detailTab = (value: unknown, audience: DetailAudience = "admin"): DetailTab => detailTabs(audience).find(tab => tab.value === value)?.value ?? "overview";
 
 /** "1-Window" for a Single-window player, "2-Window" for Double. */
 export const pathwayLabel = (window: Player["window"]) => (window === "Double" ? "2-Window" : "1-Window");
@@ -147,6 +153,35 @@ export type PlayerDetail = {
   payment: { label: PaymentLabel; priceMinor: number; verifiedMinor: number; remainingMinor: number; currency: string } | null;
   /** An open pause recorded in the portal. */
   pause: { reason: string; startedAt: string } | null;
+  /** The guardian the player saved in Settings (plan 0073), for the admin's read-only row. Never in the player's own view: they manage it in Settings. */
+  guardian: GuardianDetails | null;
   activity: ActivityEvent[];
   nextAction: NextAction;
 };
+
+/** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then a missing CV or video. Never a link to a staff page. */
+export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl"> }): NextAction {
+  const { status, payment, player } = state;
+  if (status === "awaiting_payment" || payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." };
+  const missing = [!player.cvUrl && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
+  if (missing.length) return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description: "Send it to the FutXPerform team." };
+  return { kind: "none", title: "No pending action", description: "Nothing is needed from you right now." };
+}
+
+/**
+ * The page's data as a player may see it (plan 0073), applied on the server because `PlayerDetail` is a client component and everything passed to it reaches the browser.
+ * No partners, no raw Program Status (the Players list stays, for the badge), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
+ */
+export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null }): PlayerDetail {
+  const { detail, activityInput, staffName } = source, staff = staffName?.trim() ?? "";
+  return {
+    player: { ...detail.player, partners: [], programStatus: "" },
+    submission: null,
+    closer: staff && !staff.includes("@") ? { name: staff } : null,
+    payment: detail.payment,
+    pause: null,
+    guardian: null,
+    activity: activityFrom({ ...activityInput, submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
+    nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player }),
+  };
+}

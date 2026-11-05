@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { playerNextAction, toPlayerView } from "../src/lib/player-detail";
+import { resetFieldCache } from "../src/server/ghl";
+import type { GhlConfig } from "../src/server/ghl";
+import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
+import { postEntries } from "../src/server/payments-ledger";
+import { openPortalDb } from "./portal-db";
+
+/*
+ * Plan 0073: a player's own record for Home, on a real local D1 with a GHL stub. The record comes from the account alone, and every staff-only value stays on the server:
+ * the checks read the serialized result, because that is what reaches the browser.
+ */
+const fields = [{ id: "ps", name: "Program Status" }, { id: "pp", name: "Primary Position" }, { id: "pa", name: "Partner Access" }, { id: "cv", name: "CV Link" }, { id: "vd", name: "Video Link" }];
+const base = { type: "customer", tags: ["pro_pathway", "shortlist_completed"], customFields: [{ id: "pp", value: "ST" }, { id: "pa", value: "Secret Club FC" }, { id: "cv", value: "https://example.test/cv" }, { id: "vd", value: "https://example.test/v" }] };
+const contacts: Record<string, Record<string, unknown>> = {
+  ca: { ...base, id: "ca", contactName: "Ann Able", email: "ANN@example.test" },
+  cb: { ...base, id: "cb", contactName: "Bea Bright", email: "bea@example.test" },
+  cg: { ...base, id: "cg", contactName: "Parent Of Cy", email: "parent@example.test" },
+  lead: { ...base, id: "lead", type: "lead", contactName: "Not A Player", email: "lee@example.test" },
+  paused: { ...base, id: "paused", contactName: "Pat Paused", email: "pat@example.test", customFields: [...base.customFields, { id: "ps", value: "Pause" }] },
+  shared: { ...base, id: "shared", contactName: "Sib One", email: "sib@example.test" },
+};
+function ghl() {
+  const calls: string[] = [];
+  const fetchImpl = (async (input: string, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${input}`);
+    if (String(input).includes("/locations/")) return Response.json({ customFields: fields });
+    const contact = contacts[decodeURIComponent(String(input).split("/contacts/")[1])];
+    return contact ? Response.json({ contact }) : new Response("no", { status: 400 });
+  }) as unknown as typeof fetch;
+  return { calls, config: { token: "t", locationId: "l", contactType: "customer", fetchImpl } as GhlConfig };
+}
+async function seed(database: D1Database) {
+  const person = (id: string, name: string, email: string, role = "player") => database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES (?,?,?,?,'active',1,0)").bind(id, name, email, role).run();
+  await person("closer-1", "Jaden L.", "jaden.closer@example.test", "closer");
+  await person("closer-2", "mail.only@example.test", "mail.only@example.test", "closer");
+  await person("a", "Ann", "ann@example.test"); await person("b", "Bea", "bea@example.test"); await person("cy", "Cy", "cy@example.test");
+  await person("lee", "Lee", "lee@example.test"); await person("none", "Nia", "nia@example.test"); await person("pat", "Pat", "pat@example.test");
+  await person("sib1", "Sib One", "sib@example.test"); await person("sib2", "Sib Two", "sib2@example.test");
+  const submit = (id: string, at: string, contact: string | null, account: string | null, closer = "closer-1") => database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,submitted_by_user_id,submitted_by_email,player_account_id)
+    VALUES (?,?,?,?,'x@example.test',?,'{}','[]','approved',?,'submitter.secret@example.test',?)`).bind(id, at, at, at, contact, closer, account).run();
+  await submit("s-a", "2026-09-01T10:00:00.000Z", "ca", "a");
+  await submit("s-b", "2026-09-01T10:00:00.000Z", "cb", "b");
+  await submit("s-cy", "2026-09-01T10:00:00.000Z", "cg", "cy");
+  await submit("s-lee", "2026-09-01T10:00:00.000Z", "lead", "lee");
+  await submit("s-pat", "2026-09-01T10:00:00.000Z", "paused", "pat", "closer-2");
+  await submit("s-sib1", "2026-09-01T10:00:00.000Z", "shared", "sib1");
+  await submit("s-sib2", "2026-09-05T10:00:00.000Z", "shared", "sib2");
+  await database.prepare("INSERT INTO player_pause(id,contact_id,reason,started_at,actor_user_id) VALUES ('x1','paused','Private medical reason','2026-09-05T10:00:00.000Z','closer-1')").run();
+  const common = { submissionId: "s-a", currency: "USD", actorUserId: "closer-1", ghlContactId: "ca" };
+  await postEntries(database, [{ ...common, entryId: "price", type: "price", amountMinor: 120000, at: "2026-09-01T10:00:00.000Z" }]);
+}
+const account = (id: string, email: string) => ({ id, email, name: id });
+
+test("two accounts each see only their own record, whatever else exists; only GHL reads", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl();
+    const a = await getOwnPlayerDetail(stub.config, database, account("a", "ann@example.test")), b = await getOwnPlayerDetail(stub.config, database, account("b", "bea@example.test"));
+    assert.ok(a.status === "ready" && b.status === "ready");
+    assert.equal(a.detail.player.name, "Ann Able", "the contact's email is matched ignoring case");
+    assert.equal(b.detail.player.name, "Bea Bright");
+    assert.equal(a.detail.payment?.label, "Awaiting payment", "their own ledger");
+    assert.equal(b.detail.payment, null, "not the other player's");
+    assert.ok(!JSON.stringify(a.detail).includes("Bea") && !JSON.stringify(b.detail).includes("Ann"));
+    assert.ok(stub.calls.every(call => call.startsWith("GET ")), "no GHL write");
+  } finally { await proxy.dispose(); }
+});
+
+test("no record without a linked, right-type contact whose email is the account's: not_linked, not_ready, mismatch, and no contact data in the answer", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl();
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("none", "nia@example.test")), { status: "not_linked" });
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("lee", "lee@example.test")), { status: "not_ready" }, "a contact of another type");
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("cy", "cy@example.test")), { status: "mismatch" }, "a contact matched through the guardian's email");
+    await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id='skipped-1' WHERE id='s-b'").run();
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("b", "bea@example.test")), { status: "not_ready" }, "a staging contact GHL does not know");
+  } finally { await proxy.dispose(); }
+});
+
+test("a sibling's registration on the same contact stays out of the result", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const own = await getOwnPlayerDetail(ghl().config, database, account("sib1", "sib@example.test"));
+    assert.ok(own.status === "ready");
+    assert.deepEqual(own.detail.activity.map(event => event.id), ["submitted-s-sib1"]);
+    const admin = await getPlayerDetail(ghl().config, database, "shared");
+    assert.deepEqual(admin?.activity.map(event => event.id), ["submitted-s-sib2", "submitted-s-sib1"], "the admin page still shows both");
+  } finally { await proxy.dispose(); }
+});
+
+test("the serialized record has no pause reason, partner name, raw Program Status or submitter email; a plain Paused event and the Paused list stay", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const own = await getOwnPlayerDetail(ghl().config, database, account("pat", "pat@example.test"));
+    assert.ok(own.status === "ready");
+    const text = JSON.stringify(own.detail);
+    for (const secret of ["Private medical", "Secret Club", "submitter.secret", "mail.only", '"Pause"']) assert.ok(!text.includes(secret), secret);
+    assert.deepEqual(own.detail.activity.map(event => event.title), ["Paused", "Registration submitted"]);
+    assert.equal(own.detail.player.list, "paused");
+    assert.deepEqual([own.detail.pause, own.detail.submission, own.detail.guardian, own.detail.closer, own.detail.player.partners, own.detail.player.programStatus], [null, null, null, null, [], ""], "a submitter whose name is an email is Not recorded");
+    const named = await getOwnPlayerDetail(ghl().config, database, account("a", "ann@example.test"));
+    assert.ok(named.status === "ready");
+    assert.deepEqual(named.detail.closer, { name: "Jaden L." }, "a real name stays");
+    assert.ok(!JSON.stringify(named.detail).includes("/approvals"));
+    assert.equal((await getPlayerDetail(ghl().config, database, "paused"))?.pause?.reason, "Private medical reason", "the admin page keeps it");
+  } finally { await proxy.dispose(); }
+});
+
+test("Next Action in player words: payment owed, then a missing CV or video, else nothing; never a link or a tab", () => {
+  const player = { cvUrl: "https://example.test/cv", videoUrl: "https://example.test/v" };
+  const cases = [
+    [playerNextAction({ status: "approved", payment: "Deposit paid", player }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
+    [playerNextAction({ status: "approved", payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "CV missing", "Send it to the FutXPerform team."],
+    [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "CV and highlight video missing", "Send it to the FutXPerform team."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send it to the FutXPerform team."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player }), "No pending action", "Nothing is needed from you right now."],
+  ] as const;
+  for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.equal(action.action, undefined); }
+});
+
+test("toPlayerView takes the staff name from the account name only, so a blank name is Not recorded", () => {
+  const detail = { player: { partners: ["Club"], programStatus: "Pause", cvUrl: "", videoUrl: "" }, submission: null, closer: { name: "someone@example.test" }, payment: null, pause: { reason: "r", startedAt: "2026-01-01" }, guardian: null, activity: [], nextAction: { kind: "none", title: "", description: "" } } as unknown as Parameters<typeof toPlayerView>[0]["detail"];
+  const empty = { submissions: [], decisions: [], links: [], payments: [], pauses: [] };
+  assert.equal(toPlayerView({ detail, activityInput: empty, staffName: null }).closer, null);
+  assert.equal(toPlayerView({ detail, activityInput: empty, staffName: "  " }).closer, null);
+  assert.deepEqual(toPlayerView({ detail, activityInput: empty, staffName: "Jaden L." }).closer, { name: "Jaden L." });
+});

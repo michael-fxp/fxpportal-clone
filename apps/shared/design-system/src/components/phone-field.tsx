@@ -75,7 +75,7 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setTimeout(() => { if (root.current && !root.current.contains(document.activeElement)) setOpen(false); }, 0); }}>
       {label && <label className="phone-label" htmlFor={id}>{label}{required ? " (required)" : ""}</label>}
       <div className={"field phone-control" + (error ? " is-error" : "")}>
-        <button ref={trigger} type="button" className="phone-country" aria-expanded={open} aria-haspopup="dialog" aria-controls={id + "-picker"}
+        <button ref={trigger} type="button" className="phone-country" disabled={inputProps.disabled} aria-expanded={open} aria-haspopup="dialog" aria-controls={id + "-picker"}
           aria-label={accessibleLabel + " country: " + country.name + " " + country.code} onClick={toggle}
           onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); if (!open) toggle(); else search.current?.focus(); } }}>
           <span aria-hidden="true">{flag(country.iso)}</span> {country.code}<Icon name="chevron" size={12} className="phone-caret" />

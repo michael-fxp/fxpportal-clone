@@ -1,15 +1,24 @@
 import { AboutCard } from "@/components/about-card";
 import { SignInSessions } from "@/components/sign-in-sessions";
 import { Card, ThemeSelector } from "@fxp/design-system";
+import { GuardianCard } from "@/components/guardian-card";
 import { SettingsPasswordForm } from "@/components/settings-password-form";
 import { APP_VERSION } from "@/lib/version";
+import { session } from "@/server/auth";
+import { db } from "@/server/db";
 import { appEnvironment } from "@/server/environment";
+import { ghlConfig } from "@/server/ghl";
+import { guardianCardState } from "@/server/guardian";
 
 export default async function Settings() {
   const environment = await appEnvironment();
+  // Plan 0073: only a player's Settings reads GHL, for the guardian card. Other roles make no new read and see the same page.
+  const user = (await session())?.user;
+  const guardian = user?.role === "player" ? await guardianCardState(await db(), user, ghlConfig) : null;
   return (
     <div className="admin-grid">
       <div className="page-title"><h1>Settings</h1></div>
+      {guardian && <GuardianCard state={guardian} />}
       <Card>
         <h2>Appearance</h2>
         <p className="muted">Choose Light, Dark, or follow your system theme.</p>

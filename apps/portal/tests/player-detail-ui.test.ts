@@ -23,7 +23,7 @@ const full: PlayerDetail = {
   submission: { id: "s1", status: "approved", submittedAt: "2026-09-05T10:00:00.000Z" },
   closer: { name: "Jaden L." },
   payment: { label: "Deposit paid", priceMinor: 120000, verifiedMinor: 40000, remainingMinor: 80000, currency: "USD" },
-  pause: null,
+  pause: null, guardian: null,
   activity: Array.from({ length: 7 }, (_, index) => ({ id: `e${index}`, at: new Date(NOW - (index + 1) * 2 * 3_600_000 * 24).toISOString(), title: `Event ${index + 1}`, tone: "success" as const })),
   nextAction: { kind: "payment", title: "Balance outstanding", description: "Verified payments do not cover the program price yet.", action: { label: "View payments", tab: "payments" } },
 };
@@ -33,7 +33,7 @@ const prePortal: PlayerDetail = {
   submission: null, closer: null, payment: null, activity: [],
   nextAction: { kind: "none", title: "No pending action", description: "Nothing needs your attention for this player." },
 };
-const html = (detail: PlayerDetail, tab: DetailTab = "overview") => renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: NOW, tab, onTabChange: () => undefined }));
+const html = (detail: PlayerDetail, tab: DetailTab = "overview", audience: "admin" | "player" = "admin") => renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: NOW, tab, onTabChange: () => undefined, audience }));
 const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`))?.[1] ?? "";
 
 test("header: back link to /players, initials, name, position and age, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
@@ -60,10 +60,12 @@ test("seven tabs in order, underline style, Overview selected and the panel labe
   assert.match(markup, /id="player-panel" role="tabpanel" aria-labelledby="player-tabs-tab-overview"/);
 });
 
-test("Overview > Player Information: the eight rows with real values; Current Location is always Not recorded", () => {
+test("Overview > Player Information: the rows with real values; Current Location is always Not recorded; the Guardian row is read only (plan 0073)", () => {
   const markup = html(full);
   const labels = [...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);
-  assert.deepEqual(labels, ["Date of Birth", "Position", "Passport", "Current Location", "Pathway", "Payment Status", "Assigned Staff", "Target Markets"]);
+  assert.deepEqual(labels, ["Date of Birth", "Position", "Passport", "Current Location", "Pathway", "Payment Status", "Assigned Staff", "Target Markets", "Guardian"]);
+  assert.match(row(markup, "Guardian"), /Not recorded/);
+  assert.equal(row(html({ ...full, guardian: { name: "Gina G.", relationship: "Parent", email: "gina@example.test", phone: "+639171234567" } }), "Guardian"), "Gina G. (Parent), gina@example.test, +639171234567");
   assert.equal(row(markup, "Date of Birth"), "Feb 14, 2002 (24)");
   assert.equal(row(markup, "Position"), "Striker (ST)");
   assert.equal(row(markup, "Passport"), "Non-EU");
@@ -105,4 +107,31 @@ test("the other tabs: Assets links or Not recorded, Opportunities partners, Docu
   assert.match(html(full, "payments"), /Loading payments…/, "the Payments card loads the submission's ledger");
   assert.doesNotMatch(html(full, "payments"), /Add payment|Edit price|Propose schedule/);
   assert.match(html(prePortal, "payments"), /No payment record in the portal\./);
+});
+
+test("the player's own Home (plan 0073): no back link, no buttons, three tabs, no hidden tab's content, no staff links, the crumbless header keeps name, position and age", () => {
+  const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." } };
+  const markup = html(view, "overview", "player");
+  assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header"/);
+  assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /Age 24/);
+  assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Assets", "Activity"]);
+  assert.doesNotMatch(markup, /player-next__button/, "no action button");
+  assert.match(markup, /Payment outstanding/);
+  const labels = [...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);
+  assert.ok(labels.includes("Assigned Staff") && labels.includes("Payment Status") && !labels.includes("Guardian"), "Guardian is managed in Settings");
+  for (const hidden of ["payments", "opportunities", "documents", "social"] as const) {
+    const shown = html(view, hidden, "player");
+    assert.match(shown, /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/, `${hidden} shows Overview`);
+    assert.doesNotMatch(shown, /Loading payments|Partner access|coming soon/, hidden);
+  }
+  assert.match(html(view, "activity", "player"), /aria-label="All activity"/);
+  assert.match(html(view, "assets", "player"), /Open CV/);
+});
+
+test("the player's badge shows only for a Players list: never the raw Program Status or Not in a list", () => {
+  assert.match(html({ ...full, player: { ...full.player, list: "paused" } }, "overview", "player"), /fxp-status--warning">Paused</);
+  const markup = html({ ...full, player: { ...full.player, list: null, programStatus: "Onboarding Call" } }, "overview", "player");
+  assert.doesNotMatch(markup, /player-detail__badge|Not in a list|Onboarding Call/);
+  assert.match(html({ ...full, player: { ...full.player, list: null, programStatus: "" } }), />Not in a list</, "the admin page keeps it");
 });

@@ -11,9 +11,11 @@ const soon = { disabled: true, hint: "Soon" } as const;
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Players (the page at /players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
  * Admins get one untitled section, Onboard Player, Approvals and Players, under Dashboard (plan 0065). The Closers group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone.
+ * Players see Home and Settings (plan 0073); admins do not see Home, because `visible` shows admins every item and the group is hidden from them.
  * Closers see only what lists the closer role. Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
 const GROUPS: GroupSpec[] = [
+  { hideForAdmin: true, items: [{ label: "Home", icon: "home", href: "/player", roles: ["player"] }] },
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
   ] },
@@ -65,12 +67,13 @@ export function buildNav(user: { role: string; hubs: readonly string[] }, counts
 /** Breadcrumb trail for a path. The last crumb is the current page. `title` names a detail page once it is known (the player's name on /players/<id>, plan 0068). */
 export function breadcrumbsFor(pathname: string, role?: string, title?: string): Crumb[] {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  const home: Crumb = { label: "Dashboard", href: "/" };
+  // A player's root is their own Home at /player (plan 0073); other roles do not change.
+  const home: Crumb = role === "player" ? { label: "Home", href: "/player" } : { label: "Dashboard", href: "/" };
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
   if (path === "/settings") return [home, { label: "Settings" }];
-  if (path === "/player") return [{ label: "Player Portal" }];
+  if (path === "/player") return [{ label: role === "player" ? "Home" : "Player Portal" }];
   if (path === "/players") return [home, { label: "Players" }];
   if (path.startsWith("/players/")) return [home, { label: "Players", href: "/players" }, { label: title?.trim() || "Player" }];
   if (path === "/closers") return [home, { label: "Closers" }];
