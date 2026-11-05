@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activityFrom, birthLabel, countryCode, detailTab, eventDate, flagEmoji, nextActionFor, pathwayLabel, paymentStatusLabel, positionLabel, programBadge, relativeTime } from "../src/lib/player-detail";
+import { activityFrom, birthLabel, countryCode, detailTab, detailTabs, eventDate, flagEmoji, nextActionFor, pathwayLabel, paymentStatusLabel, positionLabel, programBadge, relativeTime } from "../src/lib/player-detail";
 import { birthDate, mapPlayer, mapPlayerDetail, matchFieldDefs, playerList } from "../src/lib/players";
 import { GhlError, getPlayer, getPlayerState, resetFieldCache } from "../src/server/ghl";
 import { getPlayerDetail } from "../src/server/player-detail";
@@ -190,4 +190,12 @@ test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by th
     assert.ok(!detail.activity.some(event => event.id.includes("s-other")));
     assert.ok(ghl.calls.every(call => call.method === "GET"), "no GHL write");
   } finally { await proxy.dispose(); }
+});
+
+test("the tabs a player has (plan 0073): Overview, Assets, Activity; anything else in ?tab= is Overview", () => {
+  assert.deepEqual(detailTabs("player").map(tab => tab.value), ["overview", "assets", "activity"]);
+  assert.equal(detailTabs().length, 7, "admins keep all seven");
+  for (const value of ["payments", "opportunities", "documents", "social", "x", null]) assert.equal(detailTab(value, "player"), "overview");
+  assert.equal(detailTab("assets", "player"), "assets"); assert.equal(detailTab("activity", "player"), "activity");
+  assert.equal(detailTab("payments"), "payments", "unchanged for an admin");
 });

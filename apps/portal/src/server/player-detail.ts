@@ -1,15 +1,19 @@
-import { activityFrom, nextActionFor, paymentStatusLabel } from "@/lib/player-detail";
+import { activityFrom, nextActionFor, paymentStatusLabel, toPlayerView } from "@/lib/player-detail";
 import type { ActivityInput, PlayerDetail } from "@/lib/player-detail";
 import { summarize } from "@/lib/payments";
 import type { ApprovalStatus } from "@/lib/player-approvals";
+import type { PlayerDetailFields } from "@/lib/players";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
+import { readGuardian } from "./guardian";
+import { CONTACT_ID, resolveOwnContact } from "./own-contact";
+import type { OwnAccount } from "./own-contact";
 import { loadLedger } from "./payments-ledger";
 
-/** A GHL contact ID as the Players table has it. Anything else is answered as not found without asking GHL. */
-export const CONTACT_ID = /^[A-Za-z0-9_-]{1,120}$/;
+export { CONTACT_ID };
 
-type SubmissionRow = { id: string; status: ApprovalStatus; submitted_at: string; resubmitted_from: string | null; closer_name: string | null; submitted_by_email: string | null };
+type SubmissionRow = { id: string; status: ApprovalStatus; submitted_at: string; resubmitted_from: string | null; closer_name: string | null; submitted_by_email: string | null; player_account_id: string | null };
+const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, s.submitted_by_email, s.player_account_id, c.name AS closer_name";
 
 /**
  * One player for the Player Detail page (plan 0068), keyed by GHL contact ID, or undefined when GHL has no such player of the required type.
@@ -23,10 +27,33 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const player = await getPlayer(config, contactId);
   if (!player) return undefined;
   const email = player.email.toLowerCase();
-  const { results: submissions } = await database.prepare(`SELECT s.id, s.status, s.submitted_at, s.resubmitted_from, s.submitted_by_email, c.name AS closer_name
+  const { results: submissions } = await database.prepare(`SELECT ${SUBMISSION_COLUMNS}
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
       WHERE s.ghl_contact_id = ? OR (s.ghl_contact_id IS NULL AND ? <> '' AND lower(s.player_email) = ?) ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(contactId, email, email).all<SubmissionRow>();
+  const { detail } = await compose(database, player, contactId, submissions);
+  // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
+  const linked = submissions.find(row => row.player_account_id)?.player_account_id;
+  return { ...detail, guardian: linked ? await readGuardian(database, linked) : null };
+}
+
+/**
+ * The signed-in player's own record for Home (plan 0073), or why there is none. The account comes from the session; no URL or client value reaches this.
+ * D1 rows are only the submissions linked to this account for this contact, so a sibling's registration on a shared contact never shows. `toPlayerView` then takes out every staff-only value on the server.
+ */
+export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<{ status: "ready"; detail: PlayerDetail } | { status: "not_linked" | "not_ready" | "mismatch" }> {
+  const own = await resolveOwnContact(config, database, account);
+  if (own.status !== "ready") return own;
+  const { results: submissions } = await database.prepare(`SELECT ${SUBMISSION_COLUMNS}
+      FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
+      WHERE s.player_account_id = ? AND s.ghl_contact_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC`)
+    .bind(account.id, own.contactId).all<SubmissionRow>();
+  const { detail, activityInput } = await compose(database, own.player, own.contactId, submissions);
+  return { status: "ready", detail: toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null }) };
+}
+
+/** The page's data from one player's GHL fields and the given registrations (newest first). */
+async function compose(database: D1Database, player: PlayerDetailFields, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput }> {
   const ids = submissions.map(row => row.id), marks = ids.map(() => "?").join(",");
   const many = async <T,>(sql: string) => (ids.length ? (await database.prepare(sql).bind(...ids).all<T>()).results : []);
   const [decisions, links, payments, pauses] = await Promise.all([
@@ -43,19 +70,21 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const label = paymentStatusLabel(summary);
   const submission = current ? { id: current.id, status: current.status, submittedAt: current.submitted_at } : null;
   const open = pauses.find(row => row.resumed_at === null);
-  const activity = activityFrom({
+  const activityInput: ActivityInput = {
     submissions: submissions.map(row => ({ id: row.id, submittedAt: row.submitted_at, resubmittedFrom: row.resubmitted_from, closerName: row.closer_name ?? row.submitted_by_email })),
     decisions: decisions.map(row => ({ id: row.id, decision: row.decision, decidedAt: row.decided_at })),
     links: links.map(row => ({ id: row.id, sentAt: row.sent_at })),
     payments: payments.map(row => ({ entryId: row.entry_id, type: row.entry_type, amountMinor: row.amount_minor, currency: row.currency, createdAt: row.created_at, reversesPayment: row.reverses_payment === 1 })),
     pauses: pauses.map(row => ({ id: row.id, startedAt: row.started_at, resumedAt: row.resumed_at, reason: row.reason })),
-  });
-  return {
+  };
+  const detail: PlayerDetail = {
     player, submission,
     closer: current && (current.closer_name ?? current.submitted_by_email) ? { name: (current.closer_name ?? current.submitted_by_email)! } : null,
     payment: summary && summary.priceMinor > 0 ? { label, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, remainingMinor: summary.remainingMinor, currency: summary.currency } : null,
     pause: open ? { reason: open.reason, startedAt: open.started_at } : null,
-    activity,
+    guardian: null,
+    activity: activityFrom(activityInput),
     nextAction: nextActionFor({ submission, payment: label, player }),
   };
+  return { detail, activityInput };
 }

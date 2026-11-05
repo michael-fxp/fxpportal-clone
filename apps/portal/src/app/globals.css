@@ -26,7 +26,7 @@
 .pf-age input{width:64px;padding:8px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font:inherit;font-size:14px;text-align:center}
 @media(max-width:640px){.pf-grid{grid-template-columns:1fr}}
 
-.settings-password-card.form-card{width:100%;grid-column:1 / -1;box-sizing:border-box}.settings-password-card h2{margin-top:0}
+.settings-password-card.form-card{width:100%;grid-column:1 / -1;box-sizing:border-box}.settings-password-card h2,.settings-guardian-card h2{margin-top:0}
 
 .sign-in-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px}.sign-in-heading h2{margin:0}.sign-in-heading .sign-in-range{width:140px;flex-shrink:0}.sign-in-card .ds-table-toolbar{display:none}.sign-in-status[data-status="success"]{color:#32a65c}.sign-in-status[data-status="failure"]{color:#85878d}
 
