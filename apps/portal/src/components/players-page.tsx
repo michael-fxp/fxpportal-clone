@@ -60,18 +60,29 @@ export function playerMenuItems(player: Player, tab: PlayerTab, handlers: Player
   return workflow.length ? [...links, { divider: true }, ...workflow] : links;
 }
 
-/** The table's columns: six read-only fields, then one Actions menu per row. */
-export const playerColumns = (tab: PlayerTab, handlers: PlayerMenuHandlers): DataTableColumn<Player>[] => [
-  // The name opens the detail page in the same tab (plan 0068); on the Paused tab it still shows the pause reason on hover.
-  { key: "name", header: "Player name", render: row => tab === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}><Link className="player-name-link" href={playerHref(row)}>{row.name}</Link></Tooltip> : <Link className="player-name-link" href={playerHref(row)}>{row.name}</Link> },
-  // Window and partner edits arrive in a later phase; until then they are shown read-only.
-  { key: "window", header: "Window", render: row => row.window || dash },
-  { key: "region", header: "Passport region", render: row => row.passportRegion || dash },
-  { key: "country", header: "Passport country", render: row => row.passportCountry.join(", ") || dash },
-  { key: "position", header: "Player position", render: row => row.positions.join(", ") || dash },
-  { key: "partners", header: "Partners", render: row => row.partners.length ? <span className="ds-hub-chips">{row.partners.slice(0, 2).map(name => <span className="ds-hub-chip" key={name}>{name}</span>)}{row.partners.length > 2 && <span className="ds-hub-chip" title={row.partners.slice(2).join(", ")}>+{row.partners.length - 2}</span>}</span> : dash },
-  { key: "actions", header: "Actions", render: row => <ActionMenu label={`Actions for ${row.name}`} items={playerMenuItems(row, tab, handlers)} /> },
-];
+export type PlayerColumnKey = "name" | "window" | "region" | "country" | "position" | "partners" | "paymentPlan" | "actions";
+const ALL_COLUMNS: PlayerColumnKey[] = ["name", "window", "region", "country", "position", "partners", "paymentPlan", "actions"];
+/** The columns of each tab, in order (plan 0071). */
+export const TAB_COLUMNS: Record<PlayerTab, PlayerColumnKey[]> = { active: ALL_COLUMNS, completed: ALL_COLUMNS, paused: ALL_COLUMNS, onboarding: ALL_COLUMNS.filter(key => key !== "partners") };
+/** The owner's words for the plan. No value and `custom` show the dash; Approvals keeps its own labels. */
+const PLAN_LABELS: Partial<Record<Player["paymentPlan"], string>> = { full: "Full Payment", split: "Split" };
+
+/** The table's columns: `visible` picks which ones and in what order, by default the tab's list. */
+export const playerColumns = (tab: PlayerTab, handlers: PlayerMenuHandlers, visible: readonly PlayerColumnKey[] = TAB_COLUMNS[tab]): DataTableColumn<Player>[] => {
+  const columns: Record<PlayerColumnKey, DataTableColumn<Player>> = {
+    // The name opens the detail page in the same tab (plan 0068); on the Paused tab it still shows the pause reason on hover.
+    name: { key: "name", header: "Player name", render: row => tab === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}><Link className="player-name-link" href={playerHref(row)}>{row.name}</Link></Tooltip> : <Link className="player-name-link" href={playerHref(row)}>{row.name}</Link> },
+    // Window and partner edits arrive in a later phase; until then they are shown read-only.
+    window: { key: "window", header: "Window", render: row => row.window || dash },
+    region: { key: "region", header: "Passport region", render: row => row.passportRegion || dash },
+    country: { key: "country", header: "Passport country", render: row => row.passportCountry.join(", ") || dash },
+    position: { key: "position", header: "Player position", render: row => row.positions.join(", ") || dash },
+    partners: { key: "partners", header: "Partners", render: row => row.partners.length ? <span className="ds-hub-chips">{row.partners.slice(0, 2).map(name => <span className="ds-hub-chip" key={name}>{name}</span>)}{row.partners.length > 2 && <span className="ds-hub-chip" title={row.partners.slice(2).join(", ")}>+{row.partners.length - 2}</span>}</span> : dash },
+    paymentPlan: { key: "paymentPlan", header: "Payment Plan", render: row => PLAN_LABELS[row.paymentPlan] ?? dash },
+    actions: { key: "actions", header: "Actions", render: row => <ActionMenu label={`Actions for ${row.name}`} items={playerMenuItems(row, tab, handlers)} /> },
+  };
+  return visible.map(key => columns[key]);
+};
 
 export function PlayersPage() {
   const [tab, setTab] = useState<PlayerTab>("active"), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);

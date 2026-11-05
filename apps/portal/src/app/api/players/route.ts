@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { PLAYER_TABS, POSITIONS } from "@/lib/players";
-import type { AdvancedFilters } from "@/lib/players";
+import type { AdvancedFilters, Player } from "@/lib/players";
 import { getAuth } from "@/server/auth";
 import { db } from "@/server/db";
 import { GhlError, ghlConfig, listPlayers } from "@/server/ghl";
-import { openPauseReasons } from "@/server/player-workflow";
+import { openPauseReasons, paymentPlans } from "@/server/player-workflow";
 
 const list = z.array(z.string().trim().min(1).max(80)).max(30);
 const query = z.object({
@@ -38,6 +38,14 @@ export async function GET(request: Request) {
       // Reasons come from the portal's own record; a lookup failure only hides the tooltips.
       const reasons = await openPauseReasons(await db(), result.rows.map(row => row.id)).catch(() => ({} as Record<string, string>));
       result.rows = result.rows.map(row => ({ ...row, pauseReason: reasons[row.id] ?? "" }));
+    }
+    if (result.rows.length) {
+      // The portal's plan wins, `custom` included; only a player with no portal plan keeps the GHL value. A lookup failure leaves the GHL values in place.
+      const plans = await db().then(database => paymentPlans(database, result.rows.map(row => row.id))).catch(() => {
+        console.error(JSON.stringify({ event: "players_plan_lookup_failed" }));
+        return {} as Record<string, Player["paymentPlan"]>;
+      });
+      result.rows = result.rows.map(row => ({ ...row, paymentPlan: plans[row.id] ?? row.paymentPlan }));
     }
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch (error) {

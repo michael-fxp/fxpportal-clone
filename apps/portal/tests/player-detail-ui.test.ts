@@ -17,7 +17,7 @@ const NOW = Date.parse("2026-09-14T12:00:00.000Z");
 const full: PlayerDetail = {
   player: {
     id: "c1", name: "James T.", window: "Single", passportRegion: "Non-EU", passportCountry: ["United States"], positions: ["ST"], partners: ["Club A", "Club B"],
-    cvUrl: "https://example.test/cv", videoUrl: "", tmUrl: "", age: 24, preferredCountries: ["Australia", "Thailand", "Poland"], club: "",
+    cvUrl: "https://example.test/cv", videoUrl: "", tmUrl: "", age: 24, preferredCountries: ["Australia", "Thailand", "Poland"], club: "", paymentPlan: "",
     dateOfBirth: "2002-02-14", email: "james@example.test", phone: "", programStatus: "", list: "active",
   },
   submission: { id: "s1", status: "approved", submittedAt: "2026-09-05T10:00:00.000Z" },

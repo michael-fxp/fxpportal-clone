@@ -6,6 +6,7 @@ import { needs, rowMenuTrigger } from "./support/page";
 /**
  * The Actions menu of Players (plan 0044, renamed in plan 0064). Read only: it opens the menu of the first Active row, looks at the items, copies the profile and closes the menu.
  * Plan 0068: the name and View details open the Player Detail page; the tabs switch with ?tab= and Back to Players returns. Only reads.
+ * Plan 0071: the columns of each tab (Payment Plan on all four, Partners off Onboarding).
  * It never clicks a workflow item (Mark complete, Pause), because that writes to GHL, and never clicks an Open item, which would leave the page.
  */
 test.use({ storageState: statePath("admin"), permissions: ["clipboard-read", "clipboard-write"] });
@@ -107,4 +108,15 @@ test("View details in the row menu opens the same page (plan 0068)", async ({ pa
   await rowMenuTrigger(row).click();
   await page.getByRole("menuitem", { name: "View details" }).click();
   await expect(page).toHaveURL(new RegExp(`${href}$`));
+});
+
+test("Payment Plan is on all four tabs and Partners is on all but Onboarding, with no page reload (plan 0071)", async ({ page }) => {
+  await firstActiveRow(page);
+  const url = page.url();
+  for (const [tab, partners] of [["Active Players", 1], ["Completed Players", 1], ["Paused Players", 1], ["Onboarding", 0], ["Active Players", 1]] as const) {
+    await page.getByRole("tab", { name: tab }).click();
+    await expect(page.getByRole("columnheader", { name: "Payment Plan", exact: true }), tab).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Partners", exact: true }), tab).toHaveCount(partners);
+    expect(page.url()).toBe(url);
+  }
 });
