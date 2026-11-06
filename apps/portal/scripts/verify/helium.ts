@@ -1,21 +1,23 @@
 /**
- * Helper for the `fxp-verify-behavior` skill (plan 0058). Starts a separate Helium with a throwaway profile and the DevTools port open, attaches Playwright over CDP,
+ * Helper for the `fxp-qa` skill (plan 0058). Starts a separate Helium with a throwaway profile and the DevTools port open, attaches Playwright over CDP,
  * records network requests and console output to a JSON file, then stops Helium and deletes the profile.
  *
- *   pnpm --filter @fxp/portal verify:helium --url http://localhost:3000/closers/onboarding --out /tmp/fxp-verify.json [--seconds 120] [--login]
+ *   pnpm --filter @fxp/portal verify:helium --url http://localhost:3000/closers/onboarding --out /tmp/fxp-verify.json [--seconds 120] [--login] [--video /tmp/fxp-qa.mp4] [--blur "<css selector>"]
  *
  * It records until --seconds elapse (default 120), until the file `<out>.stop` appears, or until it gets SIGINT/SIGTERM. Whoever drives the browser (computer use or --login) acts meanwhile.
  * --login signs in on /login with VERIFY_EMAIL and VERIFY_PASSWORD from the environment: the local throwaway admin only.
+ * --video records the page as an MP4 with no audio track (DevTools screencast, needs ffmpeg). It starts after --login, so the sign-in is not filmed. --blur blurs matching elements on every page, for screenshots and video alike.
  *
  * Safety: only localhost URLs are accepted. Request and response headers and cookies are never recorded; URL query values for secret-looking names and secret-looking console
  * text are replaced with [redacted]. Only the Helium process this script starts is stopped. The user's own Helium is never touched.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { chromium, type Page } from "@playwright/test";
+import { chromium, type BrowserContext, type Page } from "@playwright/test";
 import { redactText, redactUrl } from "./redact";
+import { applyBlur, concatList, ffmpegArgs, type VideoFrame } from "./video";
 
 const HELIUM = "/Applications/Helium.app/Contents/MacOS/Helium";
 const PORT = 9222;
@@ -29,6 +31,9 @@ const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
 const startUrl = arg("url") ?? "http://localhost:3000/";
 const out = resolve(arg("out") ?? join(tmpdir(), "fxp-verify.json"));
 const seconds = Number(arg("seconds") ?? 120);
+const videoArg = arg("video");
+const video = videoArg ? resolve(videoArg) : undefined;
+const blur = arg("blur");
 const host = new URL(startUrl).hostname;
 if (!["localhost", "127.0.0.1"].includes(host)) { console.error(`Refusing ${host}: only localhost is allowed (never production or staging).`); process.exit(2); }
 
@@ -54,6 +59,28 @@ const watch = (page: Page) => {
   page.on("pageerror", error => pageErrors.push({ time: new Date().toISOString(), message: redactText(error.message) }));
 };
 
+const frames: VideoFrame[] = [];
+const frameDir = video ? mkdtempSync(join(tmpdir(), "helium-verify-frames-")) : undefined;
+
+const screencast = async (context: BrowserContext, page: Page, dir: string) => {
+  const session = await context.newCDPSession(page);
+  session.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
+    const file = join(dir, `${String(frames.length).padStart(7, "0")}.jpg`);
+    writeFileSync(file, Buffer.from(data, "base64"));
+    frames.push({ file, seconds: metadata.timestamp ?? Date.now() / 1000 });
+    session.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined); // the page closed; its frames are already saved
+  });
+  await session.send("Page.startScreencast", { format: "jpeg", quality: 80, maxWidth: 1600, maxHeight: 900 });
+};
+
+const encodeVideo = (output: string, dir: string, endSeconds: number) => {
+  const list = join(dir, "frames.txt");
+  writeFileSync(list, concatList(frames, endSeconds));
+  const encoded = spawnSync("ffmpeg", ffmpegArgs(list, output), { encoding: "utf8" });
+  if (encoded.status !== 0) throw new Error(`ffmpeg failed: ${encoded.stderr || encoded.error?.message}`);
+  console.log(`Wrote ${output} (${frames.length} frames, no audio)`);
+};
+
 const profile = mkdtempSync(join(tmpdir(), "helium-verify-"));
 let helium: ChildProcess | undefined;
 let stopping = false;
@@ -66,13 +93,15 @@ const stopHelium = async () => {
     if (helium.exitCode === null) { try { process.kill(-helium.pid, "SIGKILL"); } catch { /* already gone */ } }
   }
   rmSync(profile, { recursive: true, force: true });
+  if (frameDir) rmSync(frameDir, { recursive: true, force: true });
 };
 
 const main = async () => {
+  if (video && spawnSync("ffmpeg", ["-version"]).status !== 0) throw new Error("--video needs ffmpeg on the PATH (brew install ffmpeg). Nothing was started.");
   const taken = await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false);
   if (taken) throw new Error(`Port ${PORT} already answers; stop whatever uses it first. Nothing was started.`);
   // The binary is started directly (not through `open`) so there is a pid to stop and the user's own Helium is untouched.
-  helium = spawn(HELIUM, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "about:blank"], { detached: true, stdio: "ignore" });
+  helium = spawn(HELIUM, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "about:blank"], { detached: true, stdio: "ignore" });
   console.log(`Helium started (pid ${helium.pid}), profile ${profile}`);
   let ready = false;
   for (let i = 0; i < 100 && !ready; i++) { await sleep(200); ready = await fetch(`http://127.0.0.1:${PORT}/json/version`).then(r => r.ok, () => false); }
@@ -96,6 +125,15 @@ const main = async () => {
     await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 15000 });
     if (new URL(page.url()).pathname !== new URL(startUrl).pathname) await page.goto(startUrl, { waitUntil: "domcontentloaded" });
   }
+  if (blur) {
+    await context.addInitScript(applyBlur, blur);
+    await Promise.all(context.pages().map(open => open.evaluate(applyBlur, blur)));
+  }
+  if (frameDir) {
+    const dir = frameDir;
+    context.on("page", opened => { screencast(context, opened, dir).catch(error => console.error(`No video from a new tab: ${error instanceof Error ? error.message : error}`)); });
+    await Promise.all(context.pages().map(open => screencast(context, open, dir)));
+  }
   console.log(`Recording until ${seconds}s pass, ${out}.stop appears, or a stop signal arrives.`);
 
   const deadline = Date.now() + seconds * 1000;
@@ -117,6 +155,7 @@ const main = async () => {
   }, null, 2));
   console.log(`Wrote ${out}`);
   await browser.close().catch(() => undefined);
+  if (video && frameDir) encodeVideo(video, frameDir, Date.now() / 1000);
 };
 
 let code = 0;
