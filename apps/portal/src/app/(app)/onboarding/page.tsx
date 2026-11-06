@@ -37,7 +37,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
       </div>
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
-        <OnboardingForm initial={initial} back={back} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} />
+        <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} />
       </div>
     </div>
   );

@@ -15,14 +15,15 @@ import { GET as readPlayer } from "../src/app/api/closers/players/[id]/route";
 import { POST as proposeRoute } from "../src/app/api/closers/players/[id]/schedule/route";
 import { POST as approveRoute } from "../src/app/api/closers/players/[id]/schedule/approve/route";
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
-import { addDays, businessToday } from "../src/lib/payments";
+import { addDays, businessToday, summarize } from "../src/lib/payments";
 import type { PaymentsDetail } from "../src/lib/payments";
 import type { CloserListing, CloserPlayerDetail } from "../src/lib/closers";
 import type { OnboardingAnswers } from "../src/lib/onboarding";
 import { LEDGER_CHECK_SQL, loadInstallments, loadLedger } from "../src/server/payments-ledger";
 import { inlineSql, runBackfill } from "../src/server/payments-backfill";
 import { openPortalDb } from "./portal-db";
-import { receiptUploaded, validAnswers } from "./onboarding-fixtures";
+import { issuePaymentLink, uploadReceipt } from "../src/server/payment-links";
+import { receiptFile, receiptUploaded, validAnswers } from "./onboarding-fixtures";
 
 /*
  * Payments API (plan 0037) through the real route handlers with real sessions from the local D1: access, admin-only actions, the schedule, opening
@@ -66,8 +67,8 @@ const editPrice = (id: string, cookie: string, payload: unknown, extra: Record<s
 const propose = (id: string, cookie: string, installments: { dueDate: string; amount: string }[]) => proposeRoute(postJson(`/api/closers/players/${id}/schedule`, cookie, { installments }), params(id));
 const approve = (id: string, cookie: string, revision: number) => approveRoute(postJson(`/api/closers/players/${id}/schedule/approve`, cookie, { revision }), params(id));
 
-/** Sends a registration through the real onboarding route. Returns the response status and the stored submission id. */
-async function submit(database: D1Database, cookie: string, tag: string, patch: Partial<OnboardingAnswers> = {}, from?: string) {
+/** A registration saved through the real onboarding route, as it is saved now: the form's amount is reported and verified (plan 0079). */
+async function submitNew(database: D1Database, cookie: string, tag: string, patch: Partial<OnboardingAnswers> = {}, from?: string) {
   const form = new FormData();
   form.set("answers", JSON.stringify(validAnswers({ playerEmail: `${tag}@example.test`, currency: "USD", totalPrice: "1200", amountPaid: "500", paymentPlan: "full", ...patch })));
   if (from !== undefined) form.set("from", from);
@@ -77,10 +78,117 @@ async function submit(database: D1Database, cookie: string, tag: string, patch: 
   if (row) await receiptUploaded(database, row.id); // the player's upload (plan 0063): the registration is then pending, as the payment rules below expect
   return { status: response.status, id: row?.id ?? "", body: await response.clone().json() as { error?: string } };
 }
+/** A registration from before plan 0079: the same, without the form's automatic verification, so its opening payment is Provisional and an admin can verify it. The rules below are about those. */
+async function submit(database: D1Database, cookie: string, tag: string, patch: Partial<OnboardingAnswers> = {}, from?: string) {
+  const result = await submitNew(database, cookie, tag, patch, from);
+  if (result.id) await database.prepare("DELETE FROM payments WHERE entry_key = ?").bind(`open-verified:${result.id}`).run();
+  return result;
+}
 const check = async (database: D1Database) => assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, [], "the ledger check query returns no rows");
 const paymentId = async (id: string, cookie: string, index = 0) => (await detailOf(id, cookie)).entries.filter(row => row.kind === "payment")[index].entryId;
 
-test("a new submission posts its price and a provisional reported payment in the same batch; Split also gets its second payment 28 days later", async () => {
+/** The player's upload through a real link (local run: no mail), on a registration that takes one. */
+async function uploadByLink(database: D1Database, files: R2Bucket, id: string) {
+  const { link } = await issuePaymentLink({ database, mailer: undefined, environment: "local", testRecipients: [], baseUrl: ORIGIN }, { submissionId: id, createdBy: "ann", to: "player@example.test", firstName: "Ana", paymentUrl: null });
+  const token = link!.split("/pay/")[1], form = new FormData();
+  form.set("receipt", receiptFile()); form.set("consent", "true");
+  const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
+  const response = await uploadReceipt(new Request(`${ORIGIN}/api/pay/${token}`, { method: "POST", body, headers: { host: "portal.test", origin: ORIGIN, "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength) } }), { database, files }, token);
+  assert.equal(response.status, 200, "the upload goes through");
+}
+const sendBack = (database: D1Database, id: string) => database.prepare("UPDATE onboarding_submissions SET status='changes_requested' WHERE id=?").bind(id).run();
+
+test("plan 0079: the form's amount is reported and verified in one batch, with no Verify; Remaining falls by it; a Split second payment is unchanged; a closer needs an admin to reverse it", async () => {
+  await scenario(async ({ DB: database, PORTAL_FILES: files }) => {
+    const [ann, admin] = [await signedIn(database, "ann", "closer"), await signedIn(database, "ada", "admin")];
+    const full = await submitNew(database, ann, "full", { paymentDate: "2026-10-01" }), lines = await loadLedger(database, full.id);
+    assert.deepEqual(lines.map(line => [line.entryType, line.side, line.account, line.amountMinor]), [
+      ["price", "debit", "receivable", 120000], ["price", "credit", "sales", 120000], ["payment_reported", "debit", "unverified_receipts", 50000], ["payment_reported", "credit", "receivable", 50000],
+      ["payment_verified", "debit", "bank", 50000], ["payment_verified", "credit", "unverified_receipts", 50000],
+    ]);
+    assert.deepEqual([...new Set(lines.map(line => line.entryKey))], [`open-price:${full.id}`, `open-paid:${full.id}`, `open-verified:${full.id}`]);
+    assert.equal(lines.at(-1)?.actorUserId, "system:onboarding-form", "no person verified it");
+    assert.equal(lines.at(-1)?.paidOn, "2026-10-01");
+    const detail = await detailOf(full.id, admin);
+    assert.deepEqual([detail.summary.verifiedMinor, detail.summary.provisionalMinor, detail.summary.remainingMinor, detail.summary.unreportedMinor, detail.status], [50000, 0, 70000, 70000, "Partially Paid"]);
+    assert.deepEqual(detail.entries.map(row => [row.kind, row.state, row.canVerify, row.source, row.enteredBy]), [["payment", "verified", false, "form", "ann"], ["verification", "verified", false, "form", "System"]]);
+    assert.equal((await verify(full.id, detail.entries[0].entryId, admin)).status, 409, "nothing left to verify");
+    assert.equal((await reverse(full.id, detail.entries[0].entryId, ann)).status, 403, "verified: an admin reverses it");
+    assert.equal((await reverse(full.id, detail.entries[0].entryId, admin)).status, 200);
+    assert.deepEqual([(await detailOf(full.id, admin)).summary.reportedMinor, (await detailOf(full.id, admin)).summary.remainingMinor], [0, 120000]);
+
+    const split = await submitNew(database, ann, "split", { paymentPlan: "split", paymentDate: "2026-10-01" });
+    assert.deepEqual((await loadInstallments(database, split.id)).map(row => [row.revision, row.dueDate, row.amountMinor, row.requiresApproval]), [[1, "2026-10-29", 70000, false]], "500 paid on 1200: 700, due in 28 days");
+    await uploadByLink(database, files, split.id);
+    assert.equal((await loadInstallments(database, split.id)).length, 1, "the upload leaves the schedule alone");
+    const splitEntry = (await detailOf(split.id, admin)).entries.find(row => row.source === "link")!;
+    assert.equal(splitEntry.amountMinor, 70000);
+    assert.equal((await verify(split.id, splitEntry.entryId, admin)).status, 200);
+    assert.deepEqual((await detailOf(split.id, admin)).schedule.items.map(item => item.covered), [true], "verified: the second payment is covered");
+    const blank = await submitNew(database, ann, "blank", { amountPaid: "" });
+    assert.deepEqual([...new Set((await loadLedger(database, blank.id)).map(line => line.entryType))], ["price"], "no amount, no payment");
+    const above = await submitNew(database, ann, "above", { amountPaid: "1300" });
+    assert.deepEqual([...new Set((await loadLedger(database, above.id)).map(line => line.entryType))], ["price"], "an amount above the price leaves out the report and its verification");
+    await check(database);
+  });
+});
+
+test("plan 0079: a correction reverses the form's verification and report; the new form amount is verified; an admin's verification and a verified link entry still block it", async () => {
+  await scenario(async ({ DB: database, PORTAL_FILES: files }) => {
+    const [ann, admin] = [await signedIn(database, "ann", "closer"), await signedIn(database, "ada", "admin")];
+    const old = (await submitNew(database, ann, "c1", { paymentPlan: "split", paymentDate: "2026-10-01" })).id;
+    assert.equal((await add(old, ann, { amount: "100", paidOn: "2026-10-05", note: "second" })).status, 200);
+    await sendBack(database, old);
+    const fixed = await submitNew(database, ann, "c2", { paymentPlan: "split", amountPaid: "450", totalPrice: "1300", paymentDate: "2026-10-02" }, old);
+    assert.equal(fixed.status, 200, "a verified opening entry does not block Edit and resubmit");
+    const stale = await loadLedger(database, old), oldFigures = summarize(stale);
+    assert.deepEqual([oldFigures.priceMinor, oldFigures.reportedMinor, oldFigures.verifiedMinor], [0, 0, 0], "the replaced submission nets to zero");
+    assert.equal(stale.filter(line => line.entryType === "reversal" && line.side === "debit").length, 4, "the verification, the report, the added payment and the price");
+    const next = await detailOf(fixed.id, admin);
+    assert.deepEqual([next.summary.priceMinor, next.summary.verifiedMinor, next.summary.provisionalMinor, next.summary.remainingMinor], [130000, 45000, 10000, 85000]);
+    assert.deepEqual(next.entries.filter(row => row.kind === "payment").map(row => [row.amountMinor, row.state, row.note, row.canVerify]), [[45000, "verified", "", false], [10000, "provisional", "second", true]], "the added payment moved over, unverified");
+    assert.deepEqual((await loadInstallments(database, fixed.id)).map(row => [row.dueDate, row.amountMinor]), [["2026-10-30", 85000]]);
+    await check(database);
+
+    // Blank on the correction: the old amount is gone and nothing replaces it.
+    const blankOld = (await submitNew(database, ann, "b1")).id;
+    await sendBack(database, blankOld);
+    const blank = await submitNew(database, ann, "b2", { amountPaid: "" }, blankOld);
+    assert.equal(blank.status, 200);
+    assert.equal(summarize(await loadLedger(database, blank.id)).reportedMinor, 0);
+
+    // An unverified link entry is reversed and not moved: the new registration reports its own balance when its own receipt comes.
+    const linked = (await submitNew(database, ann, "l1")).id;
+    await uploadByLink(database, files, linked);
+    assert.equal(summarize(await loadLedger(database, linked)).provisionalMinor, 70000);
+    await sendBack(database, linked);
+    const relinked = await submitNew(database, ann, "l2", { totalPrice: "1000" }, linked);
+    assert.equal(relinked.status, 200, "a lower price is no problem: the entry does not move");
+    const oldLink = summarize(await loadLedger(database, linked));
+    assert.deepEqual([oldLink.priceMinor, oldLink.reportedMinor], [0, 0]);
+    const beforeUpload = await detailOf(relinked.id, admin);
+    assert.deepEqual([beforeUpload.summary.provisionalMinor, beforeUpload.summary.verifiedMinor, beforeUpload.entries.filter(row => row.source === "link").length], [0, 50000, 0]);
+    await uploadByLink(database, files, relinked.id);
+    const afterUpload = await detailOf(relinked.id, admin);
+    assert.deepEqual([afterUpload.summary.provisionalMinor, afterUpload.summary.verifiedMinor, afterUpload.summary.remainingMinor], [50000, 50000, 50000], "the corrected balance, once");
+    await check(database);
+
+    // A verified link entry keeps blocking.
+    const paid = (await submitNew(database, ann, "v1")).id;
+    await uploadByLink(database, files, paid);
+    const entry = (await detailOf(paid, admin)).entries.find(row => row.source === "link")!;
+    assert.equal(entry.enteredBy, "Player");
+    assert.equal((await verify(paid, entry.entryId, admin)).status, 200);
+    await sendBack(database, paid);
+    const refused = await submitNew(database, ann, "v2", {}, paid);
+    assert.equal(refused.status, 409); assert.match(refused.body.error ?? "", /verified/);
+    assert.equal(refused.id, "", "nothing stored");
+    assert.equal(summarize(await loadLedger(database, paid)).verifiedMinor, 120000, "nothing reversed");
+    await check(database);
+  });
+});
+
+test("a registration from before plan 0079 keeps its Provisional opening entry and Verify, and posts the price and payment as they were; Split also gets its second payment 28 days later", async () => {
   await scenario(async ({ DB: database }) => {
     const ann = await signedIn(database, "ann", "closer");
     const full = await submit(database, ann, "full", { paymentDate: "2026-10-01" });

@@ -68,8 +68,9 @@ test.describe("closer side (the registering account)", () => {
     await expect(refusal).toContainText(/submitted by \S+/); // ... and the closer who sent it
     // An admin also gets the link to the existing submission; the link is for admins only (a closer's own queue is at the sidebar), so a closer is not offered it.
     await expect(page.getByRole("link", { name: "Open it in Approvals" })).toHaveCount(actorRole() === "admin" ? 1 : 0);
-    await expect(page.getByText("Saved, awaiting payment")).toHaveCount(0);
-    await expect(page).toHaveURL(/\/onboarding$/);
+    await expect(page).toHaveURL(/\/onboarding$/); // refused: stays on the form, not sent to a detail page
+    await expect(field(page, "playerEmail")).toHaveValue(testPlayer.email);
+    await expect(form(page).getByRole("button", { name: "Save registration" })).toBeEnabled();
   });
 
   test("the duplicate check ignores the case of the email", async ({ page }) => {
@@ -77,7 +78,8 @@ test.describe("closer side (the registering account)", () => {
     await fillRegistration(page, testPlayer.email.toUpperCase());
     await form(page).getByRole("button", { name: "Save registration" }).click();
     await expect(page.getByRole("alert").filter({ hasText: /already registered/i }).first()).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Saved, awaiting payment")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/onboarding$/);
+    await expect(field(page, "playerEmail")).toHaveValue(testPlayer.email.toUpperCase());
   });
 
   test("the refused duplicate stored nothing: the player is still listed once", async ({ page }) => {
@@ -188,7 +190,7 @@ test.describe("admin side (read only)", () => {
     await approve.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText(/payment information were reviewed/i);
-    await expect(dialog).toContainText(/Reported USD 500, verified USD \d/);
+    await expect(dialog).toContainText(/Reported USD [\d,]+, verified USD 500/); // plan 0079: the form's amount counts as verified, and an upload reports the balance
     const tick = dialog.getByRole("checkbox", { name: /verified the actual payment/i });
     const confirm = dialog.getByRole("button", { name: "Approve", exact: true });
     await expect(tick).toBeVisible();
@@ -232,13 +234,13 @@ test.describe("admin side (read only)", () => {
     await expect(payments).toContainText("USD 1,200");
   });
 
-  test("the decision history shows who decided and when once a decision exists", async ({ page }) => {
+  test("the activity history shows who decided and when once a decision exists", async ({ page }) => {
     await page.goto("/approvals");
     await page.getByRole("tab", { name: /^Approved/ }).click();
     const first = page.getByRole("row").filter({ has: page.getByRole("button", { name: /^Actions for / }) }).first();
     test.skip(await first.count() === 0, "no approved registration to look at yet");
     await openRowMenu(first, "View details");
-    await expect(page.getByRole("heading", { name: "Decision history" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Activity history" })).toBeVisible();
     // Who decided and when; "Payment verified by approver" follows it on approvals made after plan 0039 (older ones carry no tick).
     await expect(page.locator(".decision-item .decision-meta").first()).toContainText(" · ", { timeout: 20_000 });
   });

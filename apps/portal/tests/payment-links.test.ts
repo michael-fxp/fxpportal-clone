@@ -8,6 +8,10 @@ import { decideApproval, getApproval, listApprovals, pendingApprovalCount, sendA
 import type { ApprovalDeps } from "../src/server/player-approvals";
 import { HUB_KEYS } from "../src/lib/hubs";
 import type { ApprovalViewer } from "../src/lib/player-approvals";
+import { editPrice, listPayments, reversePayment, verifyPayment } from "../src/server/payments";
+import { LEDGER_CHECK_SQL, loadLedger, postEntries } from "../src/server/payments-ledger";
+import { summarize } from "../src/lib/payments";
+import type { PaymentsDetail } from "../src/lib/payments";
 import { issuePaymentLink, readPayLink, sendPaymentLink, uploadReceipt } from "../src/server/payment-links";
 import type { IssueDeps, PayDeps, SendDeps } from "../src/server/payment-links";
 import { tokenHash } from "../src/server/password";
@@ -60,6 +64,25 @@ async function upload(database: D1Database, files: R2Bucket | undefined, token: 
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   const request = new Request(`${ORIGIN}/api/pay/${token}`, { method: "POST", body, headers: { host: "portal.test", origin: ORIGIN, "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), "cf-connecting-ip": "203.0.113.7", ...headers } });
   return uploadReceipt(request, payDeps(database, files, extra), token);
+}
+/** The price and the form's amount as a registration posts them. `verified: false` is one from before plan 0079. */
+async function ledger(database: D1Database, input: { id?: string; paid?: number; verified?: boolean } = {}) {
+  const submissionId = input.id ?? "s1", paid = input.paid ?? 50000, common = { submissionId, currency: "USD", actorUserId: "ann", at: "2026-10-20T09:00:00.000Z" };
+  await postEntries(database, [
+    { ...common, entryId: `${submissionId}-price`, type: "price", amountMinor: 120000 }, { ...common, entryId: `${submissionId}-paid`, type: "payment_reported", amountMinor: paid, paidOn: "2026-10-20", entryKey: `open-paid:${submissionId}` },
+    ...(input.verified ? [{ ...common, entryId: `${submissionId}-verified`, type: "payment_verified" as const, relatedEntryId: `${submissionId}-paid`, amountMinor: paid, paidOn: "2026-10-20", entryKey: `open-verified:${submissionId}`, actorUserId: "system:onboarding-form" }] : []),
+  ]);
+}
+const viewerRead = (database: D1Database) => async (id = "s1") => (await (await listPayments(new Request(`${ORIGIN}/api/closers/players/${id}/payments`, { headers: { host: "portal.test" } }), { database, session: async () => ADMIN }, id)).json()) as PaymentsDetail;
+/** A fresh link at this time and the player's upload through it. */
+async function uploadWith(database: D1Database, files: R2Bucket, id: string, now: number) {
+  const mail = fakeMailer();
+  await link(database, mail.mailer, id, now);
+  return upload(database, files, tokenIn(mail.sent[0].text), {}, { now: () => now });
+}
+async function editPriceTo(database: D1Database, minor: number) {
+  const response = await editPrice(new Request(`${ORIGIN}/x`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify({ amount: String(minor / 100), reason: "Upgraded" }) }), { database, session: async () => ADMIN }, "s1");
+  assert.equal(response.status, 200, "the price edit goes through");
 }
 const statusOf = async (database: D1Database, id = "s1") => (await database.prepare("SELECT status, version, files_json FROM onboarding_submissions WHERE id = ?").bind(id).first<{ status: string; version: number; files_json: string }>())!;
 const storedKeys = async (files: R2Bucket) => (await files.list({ prefix: "submissions/" })).objects.map(object => object.key);
@@ -670,5 +693,204 @@ test("Approvals detail: the admin gets the send button while a link makes sense 
     const asCloser = await read(CLOSER_VIEWER, "w1");
     assert.deepEqual(asCloser.paymentLink, { canSend: false, latest: null }, "read only: no button, no state");
     assert.doesNotMatch(JSON.stringify(asCloser), /[a-f0-9]{64}/, "no token or hash in the page's data");
+  } finally { await proxy.dispose(); }
+});
+
+test("each upload is listed by time only, with a replacement as its own and only for that submission; one money entry stands for the first (plan 0079)", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database); await saved(database, "s2", "awaiting_payment", "ann", "other.player@example.com");
+    await ledger(database);
+    const read = viewerRead(database);
+    const before = await read();
+    assert.deepEqual(before.uploads, []); assert.equal(before.summary.reportedMinor, 50000);
+
+    await uploadWith(database, files, "s1", NOW);
+    const replacing = await uploadWith(database, files, "s1", NOW + HOUR);
+    assert.equal(replacing.status, 200, "a replacement during the review is allowed");
+
+    const after = await read();
+    assert.deepEqual(after.uploads, [{ at: new Date(NOW).toISOString(), entered: true }, { at: new Date(NOW + HOUR).toISOString() }], "two uploads, oldest first, the time and nothing else");
+    assert.deepEqual((await read("s2")).uploads, [], "another submission lists only its own");
+    const third = fakeMailer();
+    await link(database, third.mailer, "s2");
+    assert.deepEqual((await read("s2")).uploads, [], "a link that was sent and not used is no upload");
+    assert.deepEqual((await read()).uploads.length, 2);
+  } finally { await proxy.dispose(); }
+});
+
+test("plan 0079: an upload posts the unpaid balance in its batch, Provisional under a system actor, dated in business time; Remaining falls only when an admin verifies", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database); await ledger(database, { verified: true });
+    const read = viewerRead(database), before = await read();
+    assert.deepEqual([before.summary.verifiedMinor, before.summary.remainingMinor], [50000, 70000]);
+    const late = Date.parse("2026-10-29T20:00:00.000Z"); // already 30 Oct in Manila
+    assert.equal((await uploadWith(database, files, "s1", late)).status, 200);
+    assert.equal((await statusOf(database)).status, "pending_review");
+    const lines = await loadLedger(database, "s1"), debit = lines.filter(line => line.entryKey?.startsWith("link-paid:") && line.side === "debit");
+    assert.deepEqual(debit.map(line => [line.entryType, line.amountMinor, line.paidOn, line.actorUserId, line.createdAt]), [["payment_reported", 70000, "2026-10-30", "system:payment-link", new Date(late).toISOString()]]);
+    const row = await database.prepare("SELECT used_at FROM payment_links WHERE submission_id = 's1'").first<{ used_at: string }>();
+    assert.equal(debit[0].createdAt, row?.used_at, "the entry and the upload are one moment");
+    assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, []);
+
+    const after = await read(), entry = after.entries.find(item => item.source === "link")!;
+    assert.deepEqual([entry.state, entry.canVerify, entry.enteredBy], ["provisional", true, "Player"]);
+    assert.deepEqual([after.summary.provisionalMinor, after.summary.reportedMinor, after.summary.remainingMinor, after.summary.unreportedMinor], [70000, 120000, 70000, 0], "Remaining stays until an admin verifies");
+    const deps = { database, session: async () => ADMIN };
+    const post = new Request(`${ORIGIN}/x`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN } });
+    assert.equal((await verifyPayment(post, deps, "s1", entry.entryId)).status, 200);
+    const verified = await read();
+    assert.deepEqual([verified.summary.verifiedMinor, verified.summary.remainingMinor, verified.status], [120000, 0, "Fully Paid"]);
+  } finally { await proxy.dispose(); }
+});
+
+test("plan 0079: a registration in Changes requested takes the upload, and the ledger guards read the status the batch has just set", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database, "s1", "changes_requested"); await ledger(database, { verified: true });
+    assert.equal((await uploadWith(database, files, "s1", NOW)).status, 200);
+    assert.deepEqual([(await statusOf(database)).status, (await statusOf(database)).version], ["pending_review", 2]);
+    assert.equal(summarize(await loadLedger(database, "s1")).provisionalMinor, 70000);
+  } finally { await proxy.dispose(); }
+});
+
+test("plan 0079: a replacement adds no second entry while one waits, even after a price rise; once verified or reversed the next upload posts the balance again", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database); await ledger(database, { verified: true });
+    const read = viewerRead(database), links = async () => (await read()).entries.filter(row => row.source === "link" && row.kind === "payment");
+    await uploadWith(database, files, "s1", NOW);
+    const first = (await links())[0];
+    await uploadWith(database, files, "s1", NOW + HOUR);
+    assert.equal((await links()).length, 1, "a replacement: no second entry");
+    await editPriceTo(database, 150000);
+    assert.equal(summarize(await loadLedger(database, "s1")).unreportedMinor, 30000, "there is room now");
+    await uploadWith(database, files, "s1", NOW + 2 * HOUR);
+    assert.equal((await links()).length, 1, "still none while the first one waits");
+
+    const deps = { database, session: async () => ADMIN }, post = (body = {}) => new Request(`${ORIGIN}/x`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify(body) });
+    assert.equal((await verifyPayment(post(), deps, "s1", first.entryId)).status, 200);
+    await uploadWith(database, files, "s1", NOW + 3 * HOUR);
+    assert.deepEqual((await links()).map(row => row.amountMinor), [70000, 30000], "verified: the rest of the new price");
+    const second = (await links())[1];
+    assert.equal((await reversePayment(post({ reason: "Wrong amount" }), deps, "s1", second.entryId)).status, 200);
+    await uploadWith(database, files, "s1", NOW + 4 * HOUR);
+    assert.deepEqual((await links()).filter(row => row.state !== "reversed").map(row => row.amountMinor), [70000, 30000], "reversed: posted again");
+    assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, []);
+  } finally { await proxy.dispose(); }
+});
+
+test("plan 0079: an entry cannot post twice, a lost upload posts nothing, and a balance that moved keeps the receipt but not the entry", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database); await ledger(database, { verified: true });
+    const mail = fakeMailer();
+    await link(database, mail.mailer);
+    const token = tokenIn(mail.sent[0].text), entries = () => count(database, "SELECT COUNT(*) n FROM payments WHERE entry_key LIKE 'link-paid:%'");
+    assert.equal((await upload(database, files, token)).status, 200);
+    assert.equal(await entries(), 2);
+    assert.equal((await upload(database, files, token)).status, 410, "the link is used");
+    assert.equal(await entries(), 2);
+
+    // The same entry again, even with its guards met: the key refuses it.
+    const row = await database.prepare("SELECT id, used_at FROM payment_links WHERE submission_id = 's1'").first<{ id: string; used_at: string }>();
+    await postEntries(database, [{ entryId: "repeat", type: "payment_reported", submissionId: "s1", currency: "USD", amountMinor: 100, actorUserId: "system:payment-link", at: row!.used_at, entryKey: `link-paid:${row!.id}` }]);
+    assert.equal(await entries(), 2);
+
+    // A submission decided between the read and the batch: nothing is posted.
+    await saved(database, "s2", "awaiting_payment", "ann", "decided.player@example.com"); await ledger(database, { id: "s2", verified: true });
+    const second = fakeMailer();
+    await link(database, second.mailer, "s2");
+    const beforeBatch = (work: () => Promise<unknown>) => new Proxy(database, { get(target, property) {
+      if (property === "batch") return async (statements: D1PreparedStatement[]) => { await work(); return target.batch(statements); };
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    } }) as D1Database;
+    const quiet = logs();
+    try {
+      assert.equal((await upload(beforeBatch(() => database.prepare("UPDATE onboarding_submissions SET status = 'approved' WHERE id = 's2'").run()), files, tokenIn(second.sent[0].text))).status, 410);
+    } finally { quiet.restore(); }
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM payments WHERE submission_id = 's2' AND entry_key LIKE 'link-paid:%'"), 0);
+
+    // A payment added between the read and the batch: the receipt stays, the entry is left out, and the event name says so with no amount.
+    await saved(database, "s3", "awaiting_payment", "ann", "moved.player@example.com"); await ledger(database, { id: "s3", verified: true });
+    const third = fakeMailer();
+    await link(database, third.mailer, "s3");
+    const moving = beforeBatch(() => postEntries(database, [{ entryId: "late", type: "payment_reported", submissionId: "s3", currency: "USD", amountMinor: 10000, paidOn: "2026-10-29", actorUserId: "ann", at: new Date(NOW).toISOString(), entryKey: "late" }]));
+    const captured = logs();
+    try {
+      assert.equal((await upload(moving, files, tokenIn(third.sent[0].text))).status, 200);
+    } finally { captured.restore(); }
+    assert.equal((await statusOf(database, "s3")).status, "pending_review");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM payments WHERE submission_id = 's3' AND entry_key LIKE 'link-paid:%'"), 0);
+    assert.match(captured.lines.join("\n"), /pay_upload_failed_entry_skipped/);
+    assert.doesNotMatch(captured.lines.join("\n"), /700|600|USD/);
+    assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, []);
+  } finally { await proxy.dispose(); }
+});
+
+test("plan 0079: no money entry with no price or nothing left to pay, and the upload still shows; an old Provisional amount is not counted twice", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    const entries = (id: string) => count(database, "SELECT COUNT(*) n FROM payments WHERE submission_id = ? AND entry_key LIKE 'link-paid:%'", id), read = viewerRead(database);
+    await saved(database, "none"); // no ledger price
+    await uploadWith(database, files, "none", NOW);
+    assert.equal(await entries("none"), 0);
+    assert.deepEqual((await read("none")).uploads, [{ at: new Date(NOW).toISOString() }]);
+
+    await saved(database, "zero", "awaiting_payment", "ann", "zero.player@example.com"); await ledger(database, { id: "zero", paid: 120000, verified: true });
+    await uploadWith(database, files, "zero", NOW);
+    assert.equal(await entries("zero"), 0, "the balance is 0");
+    assert.deepEqual((await read("zero")).uploads, [{ at: new Date(NOW).toISOString() }]);
+
+    await saved(database, "old", "awaiting_payment", "ann", "old.player@example.com"); await ledger(database, { id: "old" });
+    await uploadWith(database, files, "old", NOW);
+    const old = await read("old");
+    assert.deepEqual(old.entries.map(row => [row.amountMinor, row.state, row.canVerify, row.source]), [[50000, "provisional", true, undefined], [70000, "provisional", true, "link"]], "both can be verified, and the opening entry is unchanged");
+    assert.deepEqual([old.summary.reportedMinor, old.summary.verifiedMinor, old.summary.remainingMinor], [120000, 0, 120000]);
+  } finally { await proxy.dispose(); }
+});
+
+test("plan 0079: the pay page shows the ledger's money, not the answers, and every unusable token still gets the same answer", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database, "s1", "pending_review"); await ledger(database, { verified: true });
+    const mail = fakeMailer();
+    await link(database, mail.mailer);
+    const token = tokenIn(mail.sent[0].text), money = async (value = token) => {
+      const page = await readPayLink(payDeps(database, files), value, "1.2.3.4");
+      assert.equal(page.state, "ready");
+      return page.state === "ready" ? [...page.view.receipt.details, ...(page.view.receipt.total ? [page.view.receipt.total] : [])] : [];
+    };
+    const row = (rows: { label: string; value: string }[], label: string) => rows.find(item => item.label === label)?.value;
+    const captured = logs();
+    let rows;
+    try { rows = await money(); } finally { captured.restore(); }
+    assert.equal(rows.at(-1)?.label, "Remaining balance", "the closing total");
+    assert.deepEqual([row(rows, "Remaining balance"), row(rows, "Total program price"), row(rows, "Amount paid so far")], ["USD 700", "USD 1,200", "USD 500"]);
+    assert.doesNotMatch(captured.lines.join("\n"), /700|1,200/, "nothing about the money in a log");
+
+    await editPriceTo(database, 150000);
+    rows = await money();
+    assert.deepEqual([row(rows, "Remaining balance"), row(rows, "Total program price"), row(rows, "Amount paid so far")], ["USD 1,000", "USD 1,500", "USD 500"], "the answers still say 1200; the page follows the ledger");
+    assert.equal(await upload(database, files, token).then(response => response.status), 200);
+    assert.deepEqual(await readPayLink(payDeps(database, files), token, "1.2.3.4"), { state: "invalid" }, "used");
+    assert.deepEqual(await readPayLink(payDeps(database, files), "b".repeat(64), "1.2.3.4"), { state: "invalid" }, "unknown: the same answer");
+
+    // A replacement link while the entry waits: what the player is reporting again, and it agrees with the entry.
+    const again = fakeMailer();
+    await link(database, again.mailer, "s1", NOW + HOUR);
+    const replacing = await readPayLink(payDeps(database, files, { now: () => NOW + HOUR }), tokenIn(again.sent[0].text), "1.2.3.4");
+    assert.ok(replacing.state === "ready");
+    assert.deepEqual([replacing.view.receipt.total?.value, replacing.view.receipt.details.at(-1)?.value], ["USD 1,000", "USD 500"]);
+    assert.doesNotMatch(JSON.stringify(replacing.view), /Internal note|Ann Closer/, "no new information");
+
+    await saved(database, "typed", "awaiting_payment", "ann", "typed.player@example.com");
+    const typedMail = fakeMailer();
+    await link(database, typedMail.mailer, "typed");
+    const typed = await money(tokenIn(typedMail.sent[0].text));
+    assert.equal(row(typed, "Remaining balance"), undefined, "no price in the ledger: no row");
+    assert.equal(row(typed, "Amount paid so far"), "USD 500", "as typed");
   } finally { await proxy.dispose(); }
 });

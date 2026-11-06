@@ -6,7 +6,8 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PayForm } from "../src/components/pay-form";
 import { PaymentLinkButton } from "../src/components/payment-link-button";
-import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
+import { ReceiptSlip } from "@fxp/design-system";
+import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, payProfile, payReceipt, canSendPaymentLink, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
 import type { PaymentLinkRow } from "../src/lib/payment-link";
 import { PAYMENT_LINK_STATE_LABEL } from "../src/lib/payment-link";
 
@@ -104,4 +105,33 @@ test("the payment link email: the agreed wording in the text part, the same sent
   assert.match(mail.html, /<a href="https:\/\/p\.example\/pay\/abc"[^>]*>Upload receipt<\/a>/);
   assert.ok(mail.html.includes('content="light"') && mail.html.includes("https://p.example/email/futxperform-logo.png"));
   assert.doesNotMatch(mail.html, /<script|<b>|<img(?![^>]*futxperform-logo\.png)/);
+});
+
+test("the pay page's receipt: the program lines and the money from the ledger, closing on the remaining balance, with figures marked; with no ledger price no total (plan 0079)", () => {
+  const answers = { currency: "USD", totalPrice: "1200", amountPaid: "999", program: "VSL", paymentPlan: "full", whatsappNational: "2025550143", paymentNotes: "internal", firstName: "Ana", lastName: "Player 2", playerEmail: "ana2@example.test" };
+  const receipt = payReceipt(answers, { currency: "USD", priceMinor: 150000, paidMinor: 50000, remainingMinor: 100000 });
+  assert.deepEqual(receipt.details.map(line => line.label), ["Program", "Payment plan", "Total program price", "Amount paid so far"]);
+  assert.deepEqual(receipt.details.slice(-2).map(line => line.value), ["USD 1,500", "USD 500"], "from the ledger, not the answers");
+  assert.deepEqual(receipt.total, { label: "Remaining balance", value: "USD 1,000" });
+  const markup = html(createElement(ReceiptSlip, { title: receipt.title, details: receipt.details, total: receipt.total }));
+  assert.match(markup, /scope="row">Program<\/th><td role="cell">VSL/);
+  assert.match(markup, /scope="row">Amount paid so far<\/th><td class="fxp-figure" role="cell">USD 500/);
+  assert.match(markup, /scope="row">Remaining balance<\/th><td role="cell" colSpan="1"[^>]*><strong>USD 1,000<\/strong>/i);
+  assert.doesNotMatch(markup, /internal/, "no internal note");
+  for (const figures of [null, undefined]) {
+    const typed = payReceipt(answers, figures);
+    assert.equal(typed.total, undefined);
+    assert.deepEqual(typed.details.slice(-2).map(line => line.value), ["USD 1,200", "USD 999"], "no price in the ledger: as typed");
+  }
+  assert.deepEqual(payReceipt({ program: "VSL", paymentPlan: "full" }).details.map(line => line.label), ["Program", "Payment plan"], "lines with nothing to show are left out");
+});
+
+test("the pay page's profile holds the player's name, email and WhatsApp number and nothing else (plan 0080)", () => {
+  const profile = payProfile({ firstName: "Ana", lastName: "Player 2", playerEmail: "ana2@example.test", whatsappNational: "2025550143", paymentNotes: "internal note", paymentChannel: "Bank", totalPrice: "1200", program: "VSL", parentName: "Pat", guardianEmail: "pat@example.test" } as never);
+  assert.deepEqual(Object.keys(profile).sort(), ["email", "name", "whatsapp"]);
+  assert.equal(profile.name, "Ana Player 2");
+  assert.equal(profile.email, "ana2@example.test");
+  assert.match(profile.whatsapp, /2025550143/);
+  assert.doesNotMatch(JSON.stringify(profile), /internal|Bank|1200|VSL|Pat|pat@/);
+  assert.deepEqual(payProfile({}), { name: "", email: "", whatsapp: "" }, "nothing stored: empty values, so the band leaves them out");
 });

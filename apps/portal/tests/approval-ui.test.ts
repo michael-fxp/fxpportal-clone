@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
@@ -7,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ApproveDialog, DecisionControls, READ_ONLY_NOTE } from "../src/components/player-approval-detail";
 import { approvalColumns, rowMenuItems } from "../src/components/player-approvals-page";
 import { OnboardingForm } from "../src/components/onboarding-form";
-import { APPROVAL_VIEWS, PAYMENT_CHECK_LABEL, approvalStatusLabel, canDecide, canView, canViewApprovals, canViewReceipt } from "../src/lib/player-approvals";
+import { APPROVAL_VIEWS, PAYMENT_CHECK_LABEL, applicationGroups, approvalStatusLabel, canDecide, canView, canViewApprovals, canViewReceipt, playerContact, reviewGroups, showsStatusCard } from "../src/lib/player-approvals";
 import type { ApprovalRow, ApprovalViewer } from "../src/lib/player-approvals";
 import type { PaymentsDetail } from "../src/lib/payments";
 
@@ -18,8 +19,10 @@ import type { PaymentsDetail } from "../src/lib/payments";
 // tsx applies the portal's tsconfig (automatic JSX) only to files it includes, so the design-system sources it compiles from the workspace use the classic runtime and look up a global React.
 Object.assign(globalThis, { React });
 const html = (node: ReactNode) => renderToStaticMarkup(node as never);
+const plain = (node: ReactNode) => html(node).replace(/<span class="fxp-figure">([^<]*)<\/span>/g, "$1");
 const payments = (summary: Partial<PaymentsDetail["summary"]>): PaymentsDetail => ({ currency: "USD", summary: { currency: "USD", priceMinor: 120000, verifiedMinor: 0, provisionalMinor: 60000, reportedMinor: 60000, remainingMinor: 120000, unreportedMinor: 60000, ...summary } } as PaymentsDetail);
-const dialog = (patch: Partial<Parameters<typeof ApproveDialog>[0]> = {}) => html(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({}), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined, ...patch }));
+/** The dialog with the figure markers taken out, so its wording can be read as text. */
+const dialog = (patch: Partial<Parameters<typeof ApproveDialog>[0]> = {}) => plain(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({}), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined, ...patch }));
 
 test("the Approve dialog says approval confirms the sale and payment information were reviewed, shows reported against verified, and needs the tick before Approve is enabled", () => {
   const markup = dialog();
@@ -32,6 +35,12 @@ test("the Approve dialog says approval confirms the sale and payment information
   assert.match(markup, /<button class="btn" disabled="" type="button">Approve<\/button>/, "Approve is off until the tick");
   assert.match(markup, /<button class="btn btn-outline" type="button">Cancel<\/button>/, "Cancel is always available");
   assert.doesNotMatch(markup, /Not confirmed|does not confirm payment/, "the old sentence is gone");
+});
+
+test("the Approve dialog shows its amounts as figures, in the same words", () => {
+  const markup = html(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({ verifiedMinor: 20000, provisionalMinor: 40000 }), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined }));
+  assert.match(markup, /Reported <span class="fxp-figure">USD 600<\/span>, verified <span class="fxp-figure">USD 200<\/span>/);
+  assert.match(markup, /<span class="fxp-figure">USD 400<\/span> reported is not verified yet/);
 });
 
 test("with no verified payment the dialog says so and still offers the tick; with part or all verified it says what is left", () => {
@@ -77,6 +86,16 @@ test("the queue has the plan's columns; money is shown like the rest of the port
   assert.equal(cell("agreement", { ...row, paymentPlan: "custom" }), "Custom");
   assert.equal(cell("reported", { ...row, amountReported: "600.50" }), "USD 600.50");
   assert.deepEqual(opened, [], "nothing opens until a menu item is chosen");
+});
+
+test("the player name links to the review page; with no name the email is the link and is not repeated below (plan 0079)", () => {
+  const columns = approvalColumns(() => undefined, () => undefined), name = (item: ApprovalRow) => html(columns.find(column => column.key === "name")!.render(item) as ReactNode);
+  assert.match(name(row), /<a class="player-name-link" href="\/approvals\/s1">Ada Lovelace<\/a><br\/><span class="muted approval-email">ada@example\.com<\/span>/);
+  const nameless = name({ ...row, playerName: "" });
+  assert.match(nameless, /<a class="player-name-link" href="\/approvals\/s1">ada@example\.com<\/a>/);
+  assert.equal(nameless.match(/ada@example\.com/g)?.length, 1, "the email is not repeated");
+  assert.match(name({ ...row, id: "a/b" }), /href="\/approvals\/a%2Fb"/, "the id cannot change the path");
+  assert.equal(rowMenuItems(row, () => undefined, () => undefined).length, 2, "the Action menu is still there");
 });
 
 test("the Action menu offers View details and View proof of payment in that order; the proof item is disabled without a receipt", () => {
@@ -162,4 +181,37 @@ test("the queue has an Awaiting payment tab after Pending, and its badge reads A
   const markup = html(createElement("div", null, ...approvalColumns(() => undefined, () => undefined).map(column => column.render(row) as never)));
   assert.match(markup, /Awaiting payment/); assert.match(markup, /Wes Waiting/);
   assert.deepEqual(rowMenuItems(row, () => undefined, () => undefined).map(item => [item.label, Boolean(item.disabled)]), [["View details", false], ["View proof of payment", true]], "no proof of payment yet");
+});
+
+test("the review page's profile reads the email and WhatsApp number from the Player group, and Application lists every other group (plan 0080)", () => {
+  const groups = reviewGroups({ firstName: "Ana", lastName: "Player", playerEmail: "ana@example.test", whatsappNational: "2025550143", respondentRole: "guardian", parentName: "Pat", guardianEmail: "pat@example.test", program: "VSL" });
+  const contact = playerContact(groups);
+  assert.equal(contact.email, "ana@example.test");
+  assert.match(contact.whatsapp, /2025550143/);
+  assert.deepEqual(playerContact([]), { email: "", whatsapp: "" });
+  assert.deepEqual(applicationGroups(groups).map(group => group.title), ["Program and payment", "Payment details", "Guardian details"]);
+  assert.equal(groups[0].title, "Player", "the list itself is untouched: the API and the closer's page keep the Player group");
+});
+
+test("the review page's status card shows only with something in it: not on a decided submission with no link and no repeats (plan 0080)", () => {
+  const quiet = { status: "approved", repeats: 0, readOnly: false, hasLink: false, canSend: false, linkNotice: false, notice: false } as const;
+  assert.equal(showsStatusCard(quiet), false);
+  assert.equal(showsStatusCard({ ...quiet, status: "rejected" }), false);
+  assert.equal(showsStatusCard({ ...quiet, status: "changes_requested" }), false);
+  for (const patch of [{ status: "pending_review" }, { status: "awaiting_payment" }, { repeats: 1 }, { readOnly: true }, { hasLink: true }, { canSend: true }, { linkNotice: true }, { notice: true }] as const) assert.equal(showsStatusCard({ ...quiet, ...patch }), true, JSON.stringify(patch));
+});
+
+test("every action notice is the status card's last part, after the buttons, and only the latest action's notice shows (plan 0080, decisions 7 and 8)", () => {
+  const source = readFileSync("src/components/player-approval-detail.tsx", "utf8");
+  const card = source.slice(source.indexOf('<Card className="approval-status-card">'), source.indexOf("</Card>}"));
+  const order = ["<DecisionControls", "{linkNotice &&", "{stale &&", "{notice &&"].map(part => card.indexOf(part));
+  assert.ok(order.every(at => at >= 0), "all the notices are in the card");
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), "the notices follow the buttons");
+  assert.equal(source.split("{stale &&").length - 1, 1, "the stale refusal renders only in the card");
+  assert.equal(source.split("{notice &&").length - 1, 1, "the decision notice renders only in the card");
+  // A decision that succeeds or gets a 409 clears the link notice; a failure shown in the dialog does not. Opening Send payment link clears the decision notices.
+  assert.match(source, /response\.status === 409\) \{[^}]*setLinkNotice\(null\)/);
+  assert.match(source, /setLinkNotice\(null\); setNotice\(DONE\[decision\]\)/);
+  assert.equal(source.split("setLinkNotice(null)").length - 1, 2, "no other path clears the link notice");
+  assert.match(source, /onNotice=\{next => \{ setLinkNotice\(next\); setNotice\(""\); setStale\(""\); \}\}/);
 });

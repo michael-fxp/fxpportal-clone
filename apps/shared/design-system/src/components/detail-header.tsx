@@ -1,5 +1,7 @@
 import { useId } from "react";
 import type { ReactNode } from "react";
+import { Figure } from "./figure";
+import { Icon } from "./icons";
 import { Avatar } from "./people";
 import type { Person } from "./people";
 import { cx } from "./utils";
@@ -9,8 +11,11 @@ import { cx } from "./utils";
  * badges and an actions slot. It stays dark in both themes; the content below it sits on the normal light (or dark) surface.
  * Each `meta` entry is one line; give it plain text or a few `DetailHeaderMeta` parts. No state, so it also works in server components.
  */
-export function DetailHeader({ title, avatar, meta = [], badges, actions, back, className }: {
-  title: string; avatar?: Person; meta?: readonly ReactNode[]; badges?: ReactNode; actions?: ReactNode;
+export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], badges, actions, back, className }: {
+  title: string;
+  /** The title's heading level, for a page that already has an h1 (plan 0080). */
+  titleAs?: "h1" | "h2";
+  avatar?: Person; meta?: readonly ReactNode[]; badges?: ReactNode; actions?: ReactNode;
   /** Shown above the identity, usually a "Back to …" link. */
   back?: ReactNode; className?: string;
 }) {
@@ -21,7 +26,7 @@ export function DetailHeader({ title, avatar, meta = [], badges, actions, back, 
       <div className="ds-detail-header__body">
         <Avatar name={avatar?.name ?? title} tone={avatar?.tone ?? 1} src={avatar?.src} size="lg" className="ds-detail-header__avatar" />
         <div className="ds-detail-header__identity">
-          <h1 id={titleId} className="ds-detail-header__title">{title}</h1>
+          <Title id={titleId} className="ds-detail-header__title">{title}</Title>
           {meta.map((line, index) => <p key={index} className="ds-detail-header__meta">{line}</p>)}
           {badges && <div className="ds-detail-header__badges">{badges}</div>}
         </div>
@@ -34,4 +39,17 @@ export function DetailHeader({ title, avatar, meta = [], badges, actions, back, 
 /** One part of a `DetailHeader` meta line. Parts on the same line are separated by a thin divider. */
 export function DetailHeaderMeta({ children }: { children: ReactNode }) {
   return <span className="ds-detail-header__part">{children}</span>;
+}
+
+/**
+ * An email and a phone number as `DetailHeader` meta parts on one line (plan 0080): an icon and the value, with the label for screen readers only. A part with no value is left out, and long values wrap.
+ * Render nothing to the meta list when both are empty, so the band has no empty line.
+ */
+export function DetailHeaderContact({ email, phone }: { email?: string; phone?: string }) {
+  return (
+    <>
+      {email && <span className="ds-detail-header__part"><Icon name="mail" size={16} /><span className="sr-only">Email: </span><span className="ds-detail-header__value">{email}</span></span>}
+      {phone && <span className="ds-detail-header__part"><Icon name="whatsapp" size={16} /><span className="sr-only">WhatsApp: </span><span className="ds-detail-header__value"><Figure>{phone}</Figure></span></span>}
+    </>
+  );
 }

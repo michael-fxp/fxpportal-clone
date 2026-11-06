@@ -25,11 +25,11 @@ export function approvalMail(notice: ApprovalNotice): Omit<Mail, "to"> {
   const { answers } = notice, name = applicantName(answers) || "A player", missing = "Not given";
   const rows: [string, string][] = [
     ["Player", name], ["Program", answers.program || missing], ["Program price", formatMoney(answers.totalPrice, answers.currency) ?? missing],
-    ["Amount reported (not verified)", formatMoney(answers.amountPaid, answers.currency) ?? missing], ["Submitted by", notice.closer || "Unknown"],
+    ["Amount on the form", formatMoney(answers.amountPaid, answers.currency) ?? missing], ["Submitted by", notice.closer || "Unknown"],
   ];
   const url = reviewUrl(notice.baseUrl, notice.submissionId);
   const lead = notice.resubmitted ? "A registration was corrected and sent again. It is waiting for your decision in Approvals." : "A new registration is waiting for your decision in Approvals.";
-  const verify = "The amount reported is what the closer entered. Verify the payment before you approve.";
+  const verify = "The amount on the form is what the closer entered. Verify the payment before you approve.";
   const html = emailLayout({
     preheader: notice.resubmitted ? "A corrected registration is waiting for your decision." : "A new registration is waiting for your decision.",
     logoUrl: emailLogoUrl(url),
