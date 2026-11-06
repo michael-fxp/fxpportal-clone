@@ -1,6 +1,6 @@
 # Plan: Approvals name links, receipt-style Payment history, Activity history
 
-Status: built, not deployed (portal 0.3.22, no migration). Branch `feat/0079-approval_receipt_activity_history`.
+Status: built, not deployed (portal 0.3.23, no migration). Branch `feat/0079-approval_receipt_activity_history`.
 
 In portal Approvals: player names open the approval detail page, Payment history becomes a simplified receipt with green plus signs, a payment-link upload gets its own entry marked as needing verification, and Decision history becomes Activity history with date and time.
 Approach below follows the answers in **Decisions**.
@@ -173,7 +173,7 @@ Built 6 Nov 2026, portal 0.3.19, no migration, no ledger change.
 - **Name link:** `approvalColumns`, with the email as the link text when there is no name.
 - **Data:** `PaymentRowView.reverses`, `PaymentsDetail.uploads` (`used_at` only, oldest first, read in `detailFor`). `dayText` moved to `lib/payments.ts`, and `submittedText` and `APPROVAL_TONE` to `lib/player-approvals.ts`, so the pure helper can use them; `player-approvals-page.tsx` still exports `submittedText`.
 - **`ReceiptSlip`** (`apps/shared/design-system/src/components/receipt-slip.tsx`, styles at the end of `review.css`, stories in `detail.stories.tsx`, test `tests/receipt-slip.test.tsx`).
-  - White paper on a tinted tray, so the holes of the perforated edge show the tray through. The seal sits on the top edge and takes its tone and icon from the payment status.
+  - Paper directly on what is behind it, with no tray (changed in portal 0.3.23), so the holes of the perforated edge show that through. On a card the paper takes a tint to keep its edge. The seal sits on the top edge and takes its tone and icon from the payment status.
   - The rows are CSS grids, so each table part states its role. Below 480px of slip width the row becomes name and amount, then date and status, then Verify.
 - **Reference frame:** the centred amount is the closing Remaining balance under the dashed line, because the plan keeps Remaining as the one total and removes the others. No other figure was added to the slip.
 - **Dates on the slip:** a payment shows its date paid. Reversal, price correction and upload lines have no date paid, so they show the recorded day in the viewer's zone, to agree with Activity history.

@@ -51,11 +51,12 @@ test("the seal carries the tone and is named for screen readers, outside the hea
   assert.match(slip(), /receipt-slip__seal fxp-status fxp-status--warning" role="img" aria-label="Partially Paid"><svg[^>]*aria-hidden="true"/);
 });
 
-test("the styles use theme tokens only, with a dark tray, and fit a narrow slip", () => {
+test("the styles use theme tokens only, with no tray, a tinted paper on a card, and fit a narrow slip", () => {
   const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/review.css"), "utf8");
   const part = css.slice(css.indexOf("/* ReceiptSlip"));
   for (const token of ["--success", "--error", "--muted", "--ink", "--surface", "--line"]) assert.ok(part.includes(`var(${token})`), token);
-  assert.match(part, /\[data-theme=dark\] \.receipt-slip\{--receipt-tray:var\(--canvas\)\}/);
+  assert.doesNotMatch(part, /--receipt-tray/);
+  assert.match(part, /\.form-card \.receipt-slip\{--receipt-paper:var\(--surface-subtle\)\}/);
   assert.match(part, /@container \(max-width:479px\)/);
   assert.match(part, /mask:radial-gradient/);
   assert.match(part, /border-top:1px dashed var\(--line\)/);
