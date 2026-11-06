@@ -1,6 +1,6 @@
 # Plan: Video Highlights workflow in the portal
 
-Status: PR A (staff side) built, not deployed (portal 0.3.19). PR B follows in a separate run; PR C and phase 2 come later. Written 5 Nov 2026, revised 6 Nov 2026.
+Status: PR A (staff side) built, not deployed (portal 0.3.19; merged with main 7 Nov 2026, portal 0.3.29, not merged to main). PR B follows in a separate run; PR C and phase 2 come later. Written 5 Nov 2026, revised 6 Nov 2026.
 
 Source: Confluence [2 - Video Highlights](https://chpecson.atlassian.net/wiki/spaces/SD/pages/5767169/2+-+Video+Highlights).
 
@@ -186,7 +186,7 @@ The Confluence page says to keep the video for 1 month for the editor's payout, 
 
 ## As built
 
-PR A, 6 Nov 2026, portal 0.3.19. PR B, PR C and phase 2 are not built.
+PR A, 6 Nov 2026, portal 0.3.19; merged with main 7 Nov 2026, portal 0.3.29. PR B, PR C and phase 2 are not built.
 
 **For owner review**
 
@@ -211,7 +211,7 @@ PR A, 6 Nov 2026, portal 0.3.19. PR B, PR C and phase 2 are not built.
 - **Staff whose only hub was Highlight Editors** have no hubs after `0020`. An admin editing such an account without sending a hub list gives them the default hubs, because of the existing rule in `user-admin.ts`. Not changed.
 - **Seeded cards link to Player Detail with a fake contact,** which answers not found.
 - **`e2e/76-video-boards.spec.ts` has not run:** the suite targets a deployed portal, so it is marked fixme until `E2E_VIDEO_BOARDS=1`.
-- **Migration clash:** `0075` also uses `0020` and portal 0.3.19. Whichever merges second renumbers.
+- **Migration clash, settled:** `0075` merged first and moved to `0022_player_cvs`, so this plan keeps `0020`. Its tables and this plan's share no names.
 
 **Plan assumptions checked**
 
@@ -329,7 +329,7 @@ PR A and PR B are written for the answers in **Decisions**. PR C and phase 2 ass
 
 **Every PR**
 
-37. `pnpm run check` passes, and `/fxp-verify-behavior` has checked the boards in that PR.
+37. `pnpm run check` passes, and `/fxp-qa` has checked the boards in that PR.
 
 ## Decisions
 

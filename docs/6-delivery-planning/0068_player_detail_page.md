@@ -67,7 +67,7 @@ Out: sidebar/top bar changes (Requests/Partners/Messages stay "Soon"); any GHL w
 - [x] Players table: name link; "View details" menu item.
 - [x] `nav.ts` breadcrumb.
 - [x] Tests and e2e as listed; README; version bump; `PLAN_STATUS.md`; `pnpm run check`.
-- [ ] Browser check with `fxp-verify-behavior` (1440 and 390, light and dark): QA.
+- [ ] Browser check with `fxp-qa` (1440 and 390, light and dark): QA.
 
 ## Acceptance
 

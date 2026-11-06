@@ -84,3 +84,11 @@ None; all answered.
 - The Helium helper (`apps/portal/scripts/verify/helium.ts`, `redact.ts`, script `verify:helium`) is now on this branch, taken from the 0063 branch; the same files on 0059, 0060 and 0063 will conflict-free merge or can be dropped there. `fxp-verify-behavior` step 7 and 8 and its report format now always upload screenshots.
 - `AGENTS.md` has a Skills section with both commands.
 - **Not done:** the dry run on a small real task (the last Todo and acceptance 7), because it needs a human at all three gates. Run `/fxp-plan-build-qa <small task>` once and fix the prompts from what happens.
+
+## Later changes
+
+- 6 Nov 2026: `fxp-verify-behavior` is now `fxp-qa`. It runs a `qa-screenshot` subagent for a walk of fewer than 7 steps (`verify-screenshots` branch) and a `qa-video` subagent for 7 or more (demo video without audio, `qa-videos` branch). Earlier sections keep the old names as written at the time.
+
+## Update, 6 Nov 2026: retro loop and delegated decisions
+
+Owner's request. After QA, the Senior Developer runs a retro and the Full-Stack Developer fixes critical and major bugs, for at most 3 rounds. An Options Advisor offers four options and the Senior Developer decides. The human is asked only about env, passwords, security, paid or hard-to-reverse changes and deviations from the main workflow. The staging and merge gates stay; the skill still never merges or touches production. Not dry-run.

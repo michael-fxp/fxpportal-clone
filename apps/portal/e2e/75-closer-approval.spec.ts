@@ -81,7 +81,7 @@ test("the review page shows the read-only note and no decision button, no Verify
   const payments = card(page, "Payments");
   await expect(payments).toBeVisible({ timeout: 20_000 });
   for (const name of ["Verify", "Edit price", "Add payment", "Propose schedule"]) await expect(payments.getByRole("button", { name }), name).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Decision history" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Activity history" })).toBeVisible();
 });
 
 test("a Changes requested row that was not replaced offers Edit and resubmit, which opens the form for that submission (nothing is submitted)", async ({ page }) => {

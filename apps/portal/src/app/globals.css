@@ -32,6 +32,9 @@
 
 .settings-theme-selector{max-width:240px}[data-theme=dark] .sign-in-status[data-status="success"]{color:var(--success)}[data-theme=dark] .sign-in-status[data-status="failure"]{color:var(--muted)}
 .approval-status{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}.approval-email{overflow-wrap:anywhere}.approval-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:14px}.approval-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.payment-link-action{display:flex;flex-direction:column;align-items:stretch;gap:16px;width:100%}.admin-grid>.page-title+.fxp-alert{margin-top:-18px}.payment-link-action>.btn{align-self:flex-start}.back-link{display:inline-flex;align-items:center;gap:6px;margin-bottom:14px;color:var(--muted);font-weight:600;font-size:14px;text-decoration:none}.back-link:hover,.back-link:focus-visible{color:var(--ink)}
+/* The review page's status card (plan 0080): no heading, so its first and last parts sit on the card's padding. */
+.approval-status-card>:first-child{margin-top:0}
+.approval-status-card>:last-child{margin-bottom:0}
 @media(max-width:760px){.approval-actions .btn{flex:1 1 100%}}
 .auth-return{margin:16px 0 8px;text-align:center}
 
@@ -41,7 +44,9 @@
 .player-detail>.page-title{margin:28px 0 0}
 .player-detail>.page-title .back-link{margin-bottom:0}
 .player-detail__body.form-card{display:grid;gap:22px;min-width:0;padding:8px clamp(16px,2.5vw,28px) 28px;border-radius:20px}
-.player-detail__badge{display:inline-flex;margin-left:12px}
+/* 12px from the part before it on the same line (the band's column gap less 13px), and no indent when it wraps to a line of its own. */
+.player-detail__badge{display:inline-flex}
+.ds-detail-header__part:has(+.player-detail__badge){margin-right:-13px}
 .player-detail__panel{min-width:0}
 .player-detail__panel .section-title{margin:0 0 14px;font-size:18px}
 .player-detail__panel>.form-card{padding:0;border:0;box-shadow:none;background:transparent}
@@ -73,3 +78,15 @@
 .video-card__form{display:grid;gap:8px;min-width:0}
 .video-card__form .btn{justify-self:start}
 .video-card__note{margin:0;font-size:13px;overflow-wrap:anywhere}
+
+/* CV workflow (plan 0075): the player's card on the Assets tab and the admin's review page. Notices sit under the button that triggers them. */
+.player-assets{display:grid;gap:16px;min-width:0}.player-assets>.section-title{margin:0}
+.cv-card{display:grid;gap:14px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.cv-card__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}.cv-card__head h3{margin:0;font-size:16px}
+.cv-card__text{margin:0;color:var(--muted);font-size:14px}
+.cv-card__note{margin:0;padding:12px 14px;border-radius:10px;background:var(--surface-subtle);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.cv-card__actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.cv-card__actions .btn{text-decoration:none}
+.cv-card__sample{display:block;width:100%;max-width:320px;height:auto;border:1px solid var(--line);border-radius:10px}
+.cv-review{display:grid;gap:16px;min-width:0}.cv-review .page-title{margin-bottom:0}
+.cv-review__field{max-width:520px}
+@media(max-width:560px){.cv-card{padding:14px}.cv-card__actions .btn{flex:1 1 100%}}

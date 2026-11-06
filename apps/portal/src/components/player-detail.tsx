@@ -1,13 +1,14 @@
 "use client";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { Avatar, Button, Card, DetailHeader, DetailHeaderMeta, EmptyState, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Avatar, Button, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { useCrumbTitle } from "./crumb-title";
+import { CvAdminSummary, CvCard } from "./cv-card";
 import { PaymentsCard } from "./payments-card";
 
 /** How many events the Overview shows; the Activity tab shows all of them. */
@@ -24,11 +25,11 @@ function Soon({ label, icon, iconOnly = false }: { label: string; icon: "paper-p
 }
 
 /**
- * Player Detail (plan 0068), admin only and read only: the header, seven tabs and the Overview. `tab` and `onTabChange` come from `PlayerDetail`, which keeps the tab in `?tab=`;
- * this part has no hooks beyond the breadcrumb, so the markup tests render it directly. `now` is the request time, so the relative times match between server and browser.
+ * Player Detail (plan 0068), admin only and read only: the header, six tabs and the Overview. `tab` and `onTabChange` come from `PlayerDetail`, which keeps the tab in `?tab=`;
+ * this part has no router hooks, so the markup tests render it directly; `onCvChanged` is how the CV card asks for fresh data. `now` is the request time, so the relative times match between server and browser.
  * `audience="player"` is the player's own Home (plan 0073): no back link, no Send Message or Edit, three tabs, a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin" }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience }) {
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
   const badge = admin || player.list ? programBadge(player) : null;
   const country = player.passportCountry[0] ?? "", flag = country ? flagEmoji(country) : "";
@@ -56,20 +57,20 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value))} id="player-tabs" panelId="player-panel" label="Player sections" />
         <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
           {tab === "overview" && <Overview detail={detail} now={now} onTabChange={onTabChange} audience={audience} />}
-          {tab === "assets" && <Assets detail={detail} />}
+          {tab === "assets" && <Assets detail={detail} audience={audience} onCvChanged={onCvChanged} />}
           {tab === "opportunities" && <Opportunities detail={detail} />}
           {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now)} label="All activity" /></section>}
-          {tab === "documents" && <ComingSoon title="Documents" />}
           {tab === "social" && <ComingSoon title="Social Media" />}
-          {tab === "payments" && <Payments detail={detail} />}
+          {tab === "payments" && <Payments detail={detail} audience={audience} />}
         </div>
       </Card>
     </div>
   );
 }
 
-function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now: number; onTabChange: (tab: DetailTab) => void; audience: DetailAudience }) {
-  const { player, closer, payment, guardian, nextAction } = detail, done = nextAction.kind === "none";
+/** The player's details, on the Overview and beside the receipt on Payments. */
+function PlayerInformation({ detail, audience }: { detail: Detail; audience: DetailAudience }) {
+  const { player, closer, payment, guardian } = detail;
   const rows: [string, ReactNode][] = [
     ["Date of Birth", orMissing(birthLabel(player.dateOfBirth, player.age))],
     ["Position", orMissing(player.positions.map(positionLabel).join(", "))],
@@ -84,11 +85,18 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
     ...(audience === "admin" ? [["Guardian", guardian ? `${guardian.name} (${guardian.relationship}), ${guardian.email}, ${guardian.phone}` : missing] as [string, ReactNode]] : []),
   ];
   return (
+    <section className="player-overview__info" aria-labelledby="player-info-title">
+      <h2 id="player-info-title" className="section-title">Player Information</h2>
+      <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    </section>
+  );
+}
+
+function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now: number; onTabChange: (tab: DetailTab) => void; audience: DetailAudience }) {
+  const { nextAction } = detail, done = nextAction.kind === "none";
+  return (
     <div className="player-overview">
-      <section className="player-overview__info" aria-labelledby="player-info-title">
-        <h2 id="player-info-title" className="section-title">Player Information</h2>
-        <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      </section>
+      <PlayerInformation detail={detail} audience={audience} />
       <section className="player-overview__next" aria-labelledby="player-next-title">
         <h2 id="player-next-title" className="section-title">Next Action</h2>
         <div className={done ? "player-next is-done" : "player-next"}>
@@ -108,13 +116,17 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
   );
 }
 
-function Assets({ detail }: { detail: Detail }) {
-  const { player, video } = detail;
-  const links: [string, string, string][] = [["CV", player.cvUrl, "Open CV"], ["Highlight video", player.videoUrl, "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
+function Assets({ detail, audience, onCvChanged }: { detail: Detail; audience: DetailAudience; onCvChanged?: () => void }) {
+  const { player, cv, video } = detail, admin = audience === "admin";
+  // Plan 0075: the player's CV is all in the CV card. For an admin an approved CV in D1 wins over the GHL link; until then the GHL link stays.
+  const cvLink = cv?.status === "approved" ? `/api/cv-review/${encodeURIComponent(player.id)}/file` : player.cvUrl;
+  const links: [string, string, string][] = [...(admin ? [["CV", cvLink, "Open CV"] as [string, string, string]] : []), ["Highlight video", player.videoUrl, "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
   return (
-    <section aria-labelledby="player-assets-title">
+    <section aria-labelledby="player-assets-title" className="player-assets">
       <h2 id="player-assets-title" className="section-title">Assets</h2>
+      {admin ? null : <CvCard cv={cv} oldLink={player.cvUrl} onChanged={onCvChanged} />}
       <dl className="player-info">{links.map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">{open} <Icon name="external-link" size={16} /></a> : missing}</dd></div>)}</dl>
+      {admin && <CvAdminSummary cv={cv} />}
       {/* Plan 0076: read only, for staff. The status and final link come from D1; the row above still reads GHL until PR C writes the final link there. */}
       {video && (
         <>
@@ -139,9 +151,9 @@ function Opportunities({ detail }: { detail: Detail }) {
   );
 }
 
-function Payments({ detail }: { detail: Detail }) {
+function Payments({ detail, audience }: { detail: Detail; audience: DetailAudience }) {
   if (!detail.submission) return <section aria-labelledby="player-payments-title"><h2 id="player-payments-title" className="section-title">Payments</h2><p className="muted">No payment record in the portal. Players onboarded before the portal have no registration here.</p></section>;
-  return <PaymentsCard id={detail.submission.id} variant="view" />;
+  return <DetailColumns aside={<PaymentsCard id={detail.submission.id} variant="view" />}><PlayerInformation detail={detail} audience={audience} /></DetailColumns>;
 }
 
 function ComingSoon({ title }: { title: string }) {
@@ -150,7 +162,7 @@ function ComingSoon({ title }: { title: string }) {
 
 /** The page's client part: keeps the tab in `?tab=` (the browser's back button returns to the previous tab) and names the breadcrumb after the player. A player's own Home sets no title: the crumb stays Home. */
 export function PlayerDetail({ detail, now, audience = "admin" }: { detail: Detail; now: number; audience?: DetailAudience }) {
-  const params = useSearchParams(), tab = detailTab(params.get("tab"), audience);
+  const params = useSearchParams(), tab = detailTab(params.get("tab"), audience), router = useRouter();
   useCrumbTitle(audience === "admin" ? detail.player.name : "");
   function select(next: DetailTab) {
     if (next === tab) return;
@@ -158,5 +170,5 @@ export function PlayerDetail({ detail, now, audience = "admin" }: { detail: Deta
     query.set("tab", next);
     window.history.pushState(null, "", `?${query}`);
   }
-  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} />;
+  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} onCvChanged={() => router.refresh()} />;
 }

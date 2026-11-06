@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 
-export type ReviewRow = { label: string; value?: ReactNode };
+/** `figure` sets a filled-in value in the monospace figure style. */
+export type ReviewRow = { label: string; value?: ReactNode; figure?: boolean };
 export type ReviewSection = { title: string; rows: ReviewRow[] };
 
 /** Stacked summary sections of label and value rows. Empty values (undefined, null or blank text) show `emptyText`. */
@@ -23,7 +24,7 @@ function ReviewSectionCard({ section, emptyText }: { section: ReviewSection; emp
           return (
             <div className="review-row" key={index}>
               <dt>{row.label}</dt>
-              <dd className={empty ? "is-empty" : undefined}>{empty ? emptyText : row.value}</dd>
+              <dd className={empty ? "is-empty" : row.figure ? "fxp-figure" : undefined}>{empty ? emptyText : row.value}</dd>
             </div>
           );
         })}

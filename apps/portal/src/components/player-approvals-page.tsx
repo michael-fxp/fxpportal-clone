@@ -1,25 +1,24 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ActionMenu, Badge, Card, FileViewerModal, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
-import type { ActionMenuItem, DataTableColumn, StatusTone } from "@fxp/design-system";
+import type { ActionMenuItem, DataTableColumn } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatMoney } from "@/lib/closers";
 import { paymentPlanLabel } from "@/lib/onboarding";
 import { formatBytes } from "@/lib/receipt";
-import { APPROVAL_VIEWS, approvalStatusLabel, receiptTypeLabel } from "@/lib/player-approvals";
+import { APPROVAL_TONE, APPROVAL_VIEWS, approvalStatusLabel, receiptTypeLabel, submittedText } from "@/lib/player-approvals";
 import type { ApprovalRow, ApprovalStatus, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
 import { PlayerApproverStatus } from "./player-approver-status";
 
 const PAGE_SIZES = [25, 50, 100] as const;
-const TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
 /** `approvers` is left out for a closer (plan 0053). */
 type Listing = { rows: ApprovalRow[]; total: number; counts: Record<ApprovalStatus, number>; approvers?: PlayerApprover[] };
 const EMPTY: Listing = { rows: [], total: 0, counts: { pending_review: 0, awaiting_payment: 0, approved: 0, changes_requested: 0, rejected: 0 } };
 
-/** Date and time of a submission in the viewer's locale. */
-export const submittedText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+export { submittedText };
 
 const dash = <span className="muted">—</span>;
 
@@ -33,15 +32,15 @@ export const rowMenuItems = (row: ApprovalRow, onDetails: (row: ApprovalRow) => 
   ...(row.canResubmit && onResubmit ? [{ label: "Edit and resubmit", onSelect: () => onResubmit(row) }] : []),
 ];
 
-/** The queue's columns (plan 0039; one Action menu per row since plan 0042). Money is shown as the rest of the portal shows it (`formatMoney`). */
+/** The queue's columns (plan 0039; one Action menu per row since plan 0042; the name links to the review page since plan 0079, with the email as the text when there is no name). Money is shown as the rest of the portal shows it (`formatMoney`). */
 export const approvalColumns = (onDetails: (row: ApprovalRow) => void, onProof: (row: ApprovalRow) => void, onResubmit?: (row: ApprovalRow) => void): DataTableColumn<ApprovalRow>[] => [
-  { key: "name", header: "Player name", render: row => <><strong>{row.playerName}</strong><br /><span className="muted approval-email">{row.playerEmail}</span></> },
+  { key: "name", header: "Player name", render: row => <><Link className="player-name-link" href={`/approvals/${encodeURIComponent(row.id)}`}>{row.playerName || row.playerEmail}</Link>{row.playerName && <><br /><span className="muted approval-email">{row.playerEmail}</span></>}</> },
   { key: "program", header: "Program", render: row => row.program || dash },
   { key: "price", header: "Program price", render: row => formatMoney(row.totalPrice, row.currency) ?? dash },
   { key: "reported", header: "Amount reported", render: row => formatMoney(row.amountReported, row.currency) ?? dash },
   { key: "agreement", header: "Payment agreement", render: row => paymentPlanLabel(row.paymentPlan) || dash },
   { key: "submitted", header: "Submission date", render: row => submittedText(row.submittedAt) },
-  { key: "status", header: "Status", render: row => <span className="approval-status"><StatusBadge tone={TONE[row.status]}>{approvalStatusLabel(row.status)}</StatusBadge>{row.repeatCount > 0 && <Badge muted>Repeat</Badge>}</span> },
+  { key: "status", header: "Status", render: row => <span className="approval-status"><StatusBadge tone={APPROVAL_TONE[row.status]}>{approvalStatusLabel(row.status)}</StatusBadge>{row.repeatCount > 0 && <Badge muted>Repeat</Badge>}</span> },
   { key: "actions", header: "Action", render: row => <ActionMenu label={`Actions for ${row.playerName || row.playerEmail}`} items={rowMenuItems(row, onDetails, onProof, onResubmit)} /> },
 ];
 

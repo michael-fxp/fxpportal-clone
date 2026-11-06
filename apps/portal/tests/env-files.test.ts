@@ -26,8 +26,8 @@ const SETTINGS = {
 /** Settings that may be present or absent in a file (plan 0067). Anything not required and not listed here fails the exact-list check. */
 const OPTIONAL = {
   portal: {
-    production: ["RESEND_MAIL_FROM", "SUPPORT_CONTACT"],
-    staging: ["RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT"],
+    production: ["CV_FORM_URL", "RESEND_MAIL_FROM", "SUPPORT_CONTACT"],
+    staging: ["CV_FORM_URL", "RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT"],
   },
   "portal-search-engine": { production: [], staging: [] },
 } as const;

@@ -1,9 +1,9 @@
 import { formatMoney } from "./closers";
+import { formatMinor } from "./payments";
 import { bodyLine, emailButton, emailLayout, emailLogoUrl, emailNote, emailParagraph } from "./email-layout";
 import type { Mail } from "./approval-notice";
 import { paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
-import type { ReviewGroup } from "./player-approvals";
 
 /**
  * The one-time payment link (plan 0067, rebuilt from the design of plan 0063). Pure: the rules the API and the pages share, the player's read-only details and the email.
@@ -72,18 +72,24 @@ export type PaymentLinkInfo = {
   latest: PaymentLinkSummary | null;
 };
 
-/** The read-only details on the player's page: what the closer entered, without the internal notes, the closer's name or anything about the review. */
-export function payDetails(stored: Partial<OnboardingAnswers>): ReviewGroup[] {
-  const answers = withDefaults(stored), money = (value: string) => formatMoney(value, answers.currency) ?? "";
-  return [
-    { title: "Player", rows: [
-      { label: "Name", value: `${answers.firstName} ${answers.lastName}`.trim() }, { label: "Email", value: answers.playerEmail }, { label: "WhatsApp", value: whatsappNumber(answers) || answers.whatsappNational },
-    ] },
-    { title: "Program and payment", rows: [
-      { label: "Program", value: answers.program }, { label: "Payment plan", value: paymentPlanLabel(answers.paymentPlan) },
-      { label: "Total program price", value: money(answers.totalPrice) }, { label: "Amount paid so far", value: money(answers.amountPaid) },
-    ] },
-  ];
+export type PayFigures = { currency: string; priceMinor: number; paidMinor: number; remainingMinor: number };
+export type PayReceipt = { title: string; details: { label: string; value: string; figure?: boolean }[]; total?: { label: string; value: string } };
+
+export type PayProfile = { name: string; email: string; whatsapp: string };
+/** The player's own three values for the band on the pay page (plan 0080): nothing else from the answers, so no internal note, closer or review detail can reach this public page. */
+export function payProfile(stored: Partial<OnboardingAnswers>): PayProfile {
+  const answers = withDefaults(stored);
+  return { name: `${answers.firstName} ${answers.lastName}`.trim(), email: answers.playerEmail, whatsapp: whatsappNumber(answers) || answers.whatsappNational };
+}
+
+/** The pay page's receipt: the program and the money, from the ledger. With no ledger price it has the typed lines that exist and no closing total. */
+export function payReceipt(stored: Partial<OnboardingAnswers>, figures?: PayFigures | null): PayReceipt {
+  const answers = withDefaults(stored), money = (value: string) => formatMoney(value, answers.currency) ?? "", ledger = (minor: number) => formatMinor(minor, figures?.currency ?? "");
+  const details = [
+    { label: "Program", value: answers.program }, { label: "Payment plan", value: paymentPlanLabel(answers.paymentPlan) },
+    { label: "Total program price", value: figures ? ledger(figures.priceMinor) : money(answers.totalPrice), figure: true }, { label: "Amount paid so far", value: figures ? ledger(figures.paidMinor) : money(answers.amountPaid), figure: true },
+  ].filter(line => line.value.trim() !== "");
+  return { title: "Program and payment", details, ...(figures ? { total: { label: "Remaining balance", value: ledger(figures.remainingMinor) } } : {}) };
 }
 
 export const PAYMENT_LINK_SUBJECT = "FutXPerform: upload your payment receipt";
