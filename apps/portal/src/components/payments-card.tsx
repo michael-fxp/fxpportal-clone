@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
+import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Figure, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { IconName, ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { MAX_INSTALLMENTS, NOTE_MAX, dayText as day, formatMinor, minorToDecimal, parseMinor } from "@/lib/payments";
@@ -101,9 +101,11 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
   if (!detail) return <Card><h2 className="section-title">Payments</h2><Alert tone="error">{error || "Payments could not be loaded."}</Alert><p><Button variant="outline" size="small" onClick={() => setReload(value => value + 1)}>Try again</Button></p></Card>;
 
   const { summary, can } = detail, money = (minor: number) => formatMinor(minor, detail.currency);
-  const next = detail.nextDue ? `${money(detail.nextDue.amountMinor)} on ${day(detail.nextDue.dueDate)}` : detail.schedule.pending ? "Schedule awaiting approval" : "None scheduled";
+  const nextDue = detail.nextDue, next = nextDue ? (review ? <><Figure>{money(nextDue.amountMinor)}</Figure> on <Figure>{day(nextDue.dueDate)}</Figure></> : `${money(nextDue.amountMinor)} on ${day(nextDue.dueDate)}`) : detail.schedule.pending ? "Schedule awaiting approval" : "None scheduled";
   const showSchedule = detail.plan === "split" || detail.plan === "custom" || detail.schedule.items.length > 0 || detail.schedule.pending !== null;
   const reverseLabel = detail.can.admin ? "Reverse" : "Remove";
+  // Only the review page shows figures in the monospace style; `full` and `view` keep their markup.
+  const figure = (content: ReactNode) => (review ? <Figure>{content}</Figure> : content);
   return (
     <Card>
       <CardHeader title="Payments">
@@ -119,16 +121,16 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         {summary.priceMinor === 0 && <Alert tone="info">This registration has no price or currency, so no payments can be recorded.</Alert>}
       </CardNotices>}
       <ReviewSections sections={[{ title: "Summary", rows: [
-        { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "" },
-        { label: "Verified", value: money(summary.verifiedMinor) },
-        { label: "Provisional", value: <>{money(summary.provisionalMinor)}{summary.provisionalMinor > 0 && <> <StatusBadge tone="warning">Provisional</StatusBadge></>}</> },
-        { label: "Remaining balance", value: <>{money(summary.remainingMinor)}{summary.provisionalMinor > 0 && summary.remainingMinor > 0 && <span className="muted"><br />{money(summary.unreportedMinor)} once reported payments are verified</span>}</> },
+        { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "", figure: review },
+        { label: "Verified", value: money(summary.verifiedMinor), figure: review },
+        { label: "Provisional", value: <>{figure(money(summary.provisionalMinor))}{summary.provisionalMinor > 0 && <> <StatusBadge tone="warning">Provisional</StatusBadge></>}</> },
+        { label: "Remaining balance", value: <>{figure(money(summary.remainingMinor))}{summary.provisionalMinor > 0 && summary.remainingMinor > 0 && <span className="muted"><br />{figure(money(summary.unreportedMinor))} once reported payments are verified</span>}</> },
         { label: "Payment status", value: <StatusBadge tone={STATUS_TONE[detail.status]} icon={detail.status === "Fully Paid" ? "check-circle" : detail.status === "Overdue" ? "warning" : undefined}>{detail.status}</StatusBadge> },
         { label: "Next payment due", value: next },
       ] }]} />
       {review ? <ReceiptSlip title="Payment history" seal={{ tone: STATUS_TONE[detail.status], icon: SEAL_ICON[detail.status], label: detail.status }} emptyText="No payments recorded yet."
         lines={receiptLines(detail, id, row => { setNotice(""); setDialog({ type: "verify", row }); })}
-        total={{ label: "Remaining balance", value: money(summary.remainingMinor), note: summary.provisionalMinor > 0 && summary.remainingMinor > 0 ? `${money(summary.unreportedMinor)} once reported payments are verified` : undefined }} /> : <>
+        total={{ label: "Remaining balance", value: money(summary.remainingMinor), note: summary.provisionalMinor > 0 && summary.remainingMinor > 0 ? <><Figure>{money(summary.unreportedMinor)}</Figure> once reported payments are verified</> : undefined }} /> : <>
       <h3>Payment history</h3>
       <DataTable>
         <thead><tr>{(view ? HEADERS.slice(0, -1) : HEADERS).map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
@@ -158,11 +160,11 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
       </>}
       {showSchedule && <>
         <h3>Installment schedule</h3>
-        <p className="muted">{detail.schedule.items.length ? `Up-front payment ${money(detail.schedule.upfrontMinor)}. The rest follows the schedule.` : detail.schedule.pending ? "No approved schedule yet." : detail.plan === "split" ? "The second payment is scheduled 28 days after the first payment is recorded." : "No schedule yet."}</p>
+        <p className="muted">{detail.schedule.items.length ? <>Up-front payment {figure(money(detail.schedule.upfrontMinor))}. The rest follows the schedule.</> : detail.schedule.pending ? "No approved schedule yet." : detail.plan === "split" ? "The second payment is scheduled 28 days after the first payment is recorded." : "No schedule yet."}</p>
         {detail.schedule.items.length > 0 && <DataTable>
           <thead><tr>{["Due date", "Amount", "Status"].map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
           <tbody>{detail.schedule.items.map(item => (
-            <tr key={item.seq}><td>{day(item.dueDate)}</td><td>{money(item.amountMinor)}</td>
+            <tr key={item.seq}><td>{figure(day(item.dueDate))}</td><td>{figure(money(item.amountMinor))}</td>
               <td><StatusBadge tone={item.covered ? "success" : item.overdue ? "danger" : "neutral"}>{item.covered ? "Covered" : item.overdue ? "Overdue" : "Not yet due"}</StatusBadge></td></tr>
           ))}</tbody>
         </DataTable>}
@@ -171,7 +173,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
             actions={!review && !view && can.approve ? <Button size="small" onClick={() => { setNotice(""); setDialog({ type: "approve" }); }}>Approve schedule</Button> : undefined} />
           <DataTable>
             <thead><tr>{["Due date", "Amount", "Status"].map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
-            <tbody>{detail.schedule.pending.installments.map(item => <tr key={item.seq}><td>{day(item.dueDate)}</td><td>{money(item.amountMinor)}</td><td><StatusBadge tone="info">Awaiting approval</StatusBadge></td></tr>)}</tbody>
+            <tbody>{detail.schedule.pending.installments.map(item => <tr key={item.seq}><td>{figure(day(item.dueDate))}</td><td>{figure(money(item.amountMinor))}</td><td><StatusBadge tone="info">Awaiting approval</StatusBadge></td></tr>)}</tbody>
           </DataTable>
         </>}
       </>}
@@ -182,7 +184,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         description="Confirm that this money has arrived. Verified payments reduce the remaining balance."
         onConfirm={() => act(`/payments/${encodeURIComponent(dialog.row.entryId)}/verify`, {}, "The payment could not be verified. Try again.", "Payment verified.")}>
         <ItemGroup aria-label="What verifying does">
-          <Item size="sm" variant="outline" icon="receipt" title={money(dialog.row.amountMinor)} description={`${dialog.row.paidOn ? day(dialog.row.paidOn) : "No date"} · entered by ${dialog.row.enteredBy}`} />
+          <Item size="sm" variant="outline" icon="receipt" title={figure(money(dialog.row.amountMinor))} description={<>{dialog.row.paidOn ? figure(day(dialog.row.paidOn)) : "No date"} · entered by {dialog.row.enteredBy}</>} />
           <Item size="sm" variant="muted" icon="info" title="Only an admin can undo it" description="A verified payment can be reversed by an admin, with a reason. It cannot be edited." />
         </ItemGroup>
       </ConfirmModal>}
@@ -197,7 +199,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
           {detail.schedule.pending.installments.map(item => <Item key={item.seq} size="sm" variant="outline" icon="calendar" title={money(item.amountMinor)} description={`Due ${day(item.dueDate)}`} />)}
         </ItemGroup>
       </ConfirmModal>}
-      {dialog?.type === "price" && <EditPriceDialog detail={detail} busy={busy} error={actionError} onClose={close}
+      {dialog?.type === "price" && <EditPriceDialog detail={detail} figure={figure} busy={busy} error={actionError} onClose={close}
         onSave={payload => act("/payments/price", payload, "The price could not be saved. Try again.", `Price changed to ${formatMinor(parseMinor(payload.amount) ?? 0, detail.currency)}. The old price stays in the payment history.`)} />}
       {dialog?.type === "propose" && <ProposeDialog detail={detail} busy={busy} error={actionError} onClose={close}
         onSave={payload => act("/schedule", payload, "The schedule could not be saved. Try again.", "Schedule proposed. It counts once an admin approves it.")} />}
@@ -234,7 +236,7 @@ function AddPaymentDialog({ detail, busy, error, onClose, onSave }: { detail: Pa
 }
 
 /** The new total program price and the reason for it (plan 0049). It cannot go below the payments already reported; the old price stays in the history. */
-export function EditPriceDialog({ detail, busy, error, onClose, onSave }: { detail: PaymentsDetail; busy: boolean; error: string; onClose: () => void; onSave: (payload: { amount: string; reason: string }) => void }) {
+export function EditPriceDialog({ detail, figure = content => content, busy, error, onClose, onSave }: { detail: PaymentsDetail; figure?: (content: ReactNode) => ReactNode; busy: boolean; error: string; onClose: () => void; onSave: (payload: { amount: string; reason: string }) => void }) {
   const [amount, setAmount] = useState(""), [reason, setReason] = useState(""), [problem, setProblem] = useState("");
   const { priceMinor, reportedMinor } = detail.summary, money = (minor: number) => formatMinor(minor, detail.currency);
   function submit() {
@@ -250,7 +252,7 @@ export function EditPriceDialog({ detail, busy, error, onClose, onSave }: { deta
     <Modal open onClose={() => { if (!busy) onClose(); }} title="Edit price" icon="edit" description="The old price stays in the payment history with your reason. What the closer entered is not changed.">
       <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (!busy) submit(); }}>
         <ItemGroup aria-label="Current price">
-          <Item size="sm" variant="outline" icon="tag" title={money(priceMinor)} description={reportedMinor > 0 ? `Current total program price. ${money(reportedMinor)} is reported as paid.` : "Current total program price"} />
+          <Item size="sm" variant="outline" icon="tag" title={figure(money(priceMinor))} description={reportedMinor > 0 ? <>Current total program price. {figure(money(reportedMinor))} is reported as paid.</> : "Current total program price"} />
         </ItemGroup>
         <FormField label="New price" required help={reportedMinor > 0 ? `In ${detail.currency}, at least ${money(reportedMinor)}.` : `In ${detail.currency}.`}><Input inputMode="decimal" autoComplete="off" value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></FormField>
         <FormField label="Reason" required><TextareaField bare rows={3} maxLength={NOTE_MAX} placeholder="Why is the price being changed?" value={reason} disabled={busy} onChange={event => setReason(event.target.value)} /></FormField>

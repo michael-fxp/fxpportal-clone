@@ -20,11 +20,17 @@ export type ReceiptLine = {
   action?: ReactNode;
 };
 
+/** A label and value on a slip that is a statement rather than a history. `figure` sets the value in the monospace figure style. */
+export type ReceiptDetail = { label: string; value: ReactNode; figure?: boolean };
+
 export type ReceiptSlipProps = {
   title: string;
   /** The round seal on the top edge. `label` is its name for screen readers; the icon and tone are what a sighted reader gets. */
   seal: { tone: StatusTone; icon: IconName; label: string };
-  lines: readonly ReceiptLine[];
+  /** A history: a date, entry, amount, status and action on each line. */
+  lines?: readonly ReceiptLine[];
+  /** A statement, in place of `lines`: one label and value on each line. */
+  details?: readonly ReceiptDetail[];
   emptyText?: string;
   /** The closing figure, centred under the dashed line. */
   total?: { label: string; value: string; note?: ReactNode };
@@ -32,13 +38,14 @@ export type ReceiptSlipProps = {
 
 const SIGN: Partial<Record<ReceiptAmountTone, string>> = { credit: "+ ", debit: "− " };
 const HEADERS = ["Date", "Entry", "Amount", "Status", "Action"];
+const DETAIL_HEADERS = ["Item", "Value"];
 
 /**
  * A history shown as a paper slip: a seal on the top edge, muted labels with stronger values, a dashed line above the closing figure and a perforated bottom edge (plan 0079).
  * It stays a real table with visually hidden headers. The rows are laid out as grids, which would drop the table meaning in some browsers, so every part also states its role.
  */
-export function ReceiptSlip({ title, seal, lines, emptyText = "Nothing recorded yet.", total }: ReceiptSlipProps) {
-  const titleId = useId();
+export function ReceiptSlip({ title, seal, lines = [], details, emptyText = "Nothing recorded yet.", total }: ReceiptSlipProps) {
+  const titleId = useId(), headers = details ? DETAIL_HEADERS : HEADERS, empty = (details ?? lines).length === 0;
   return (
     <div className="receipt-slip">
       <div className="receipt-slip__sheet">
@@ -46,10 +53,16 @@ export function ReceiptSlip({ title, seal, lines, emptyText = "Nothing recorded 
         <div className="receipt-slip__paper">
           <h3 className="receipt-slip__title" id={titleId}>{title}</h3>
           <table className="receipt-slip__table" role="table" aria-labelledby={titleId}>
-            <thead className="sr-only" role="rowgroup"><tr role="row">{HEADERS.map(header => <th key={header} role="columnheader" scope="col">{header}</th>)}</tr></thead>
+            <thead className="sr-only" role="rowgroup"><tr role="row">{headers.map(header => <th key={header} role="columnheader" scope="col">{header}</th>)}</tr></thead>
             <tbody role="rowgroup">
-              {lines.length === 0 && <tr role="row"><td className="receipt-slip__empty" role="cell" colSpan={HEADERS.length}>{emptyText}</td></tr>}
-              {lines.map(line => (
+              {empty && <tr role="row"><td className="receipt-slip__empty" role="cell" colSpan={headers.length}>{emptyText}</td></tr>}
+              {details?.map(detail => (
+                <tr key={detail.label} className="receipt-slip__detail" role="row">
+                  <th role="rowheader" scope="row">{detail.label}</th>
+                  <td className={detail.figure ? "fxp-figure" : undefined} role="cell">{detail.value}</td>
+                </tr>
+              ))}
+              {!details && lines.map(line => (
                 <tr key={line.id} className={`receipt-slip__line${line.action ? " receipt-slip__line--action" : ""}`} role="row">
                   <td className="receipt-slip__date" role="cell">{line.date}</td>
                   <td className="receipt-slip__entry" role="cell">
@@ -67,7 +80,7 @@ export function ReceiptSlip({ title, seal, lines, emptyText = "Nothing recorded 
               <tfoot role="rowgroup">
                 <tr className="receipt-slip__total" role="row">
                   <th role="rowheader" scope="row">{total.label}</th>
-                  <td role="cell" colSpan={HEADERS.length - 1}><strong>{total.value}</strong>{total.note && <span className="receipt-slip__note">{total.note}</span>}</td>
+                  <td role="cell" colSpan={headers.length - 1}><strong>{total.value}</strong>{total.note && <span className="receipt-slip__note">{total.note}</span>}</td>
                 </tr>
               </tfoot>
             )}

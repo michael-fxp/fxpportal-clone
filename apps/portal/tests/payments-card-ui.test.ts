@@ -110,10 +110,23 @@ test("the receipt: a provisional payment has a plus sign as text, a Provisional 
 test("the receipt has no Reported or Verified rows; Remaining balance stays with its once-verified line while money is provisional", () => {
   const slip = slipOf(card(detail(), "review"));
   assert.doesNotMatch(slip, /scope="row">(Reported|Verified)</);
-  assert.match(slip, /scope="row">Remaining balance<\/th>[\s\S]*<strong>USD 1,200<\/strong>[\s\S]*USD 700 once reported payments are verified/);
+  assert.match(slip, /scope="row">Remaining balance<\/th>[\s\S]*<strong>USD 1,200<\/strong>[\s\S]*<span class="fxp-figure">USD 700<\/span> once reported payments are verified/);
   const settled = slipOf(card(detail({ lines: [...opening, ...reportedLines] }), "review"));
   assert.match(settled, /<strong>USD 700<\/strong>/);
   assert.doesNotMatch(settled, /once reported payments are verified/, "nothing provisional, no such line");
+});
+
+test("the review variant marks its figures; the full and view variants, the Edit price dialog on its own and the free text do not", () => {
+  const scheduled = detail({ plan: "custom", installments: [{ seq: 1, dueDate: "2026-11-20", amountMinor: 70000, revision: 1, status: "approved" }] as never });
+  const review = card(scheduled, "review");
+  assert.match(review, /<dt>Total price<\/dt><dd class="fxp-figure">USD 1,200<\/dd>/);
+  assert.match(review, /<dt>Verified<\/dt><dd class="fxp-figure">USD 0<\/dd>/);
+  assert.match(review, /<dt>Provisional<\/dt><dd><span class="fxp-figure">USD 500<\/span>/);
+  assert.match(review, /<dt>Remaining balance<\/dt><dd><span class="fxp-figure">USD 1,200<\/span>/);
+  assert.match(review, /<td><span class="fxp-figure">Nov 20, 2026<\/span><\/td><td><span class="fxp-figure">USD 700<\/span><\/td>/, "the instalment schedule");
+  assert.match(review, /<dt>Next payment due<\/dt><dd><span class="fxp-figure">USD 700<\/span> on <span class="fxp-figure">Nov 20, 2026<\/span>/);
+  for (const variant of ["full", "view"] as const) assert.doesNotMatch(card(scheduled, variant), /fxp-figure/, variant);
+  assert.doesNotMatch(dialog(), /fxp-figure/);
 });
 
 test("plan 0079: the form's amount is Verified with no Verify; a link entry is the upload's line with a green plus and Verify, and no second upload line; a replacement upload stays a line with no amount", () => {

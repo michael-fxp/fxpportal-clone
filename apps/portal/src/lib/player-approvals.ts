@@ -122,7 +122,7 @@ export type ApprovalFile = { name: string; size: number; type: string };
  * Review sections of the stored answers, in the order the form asked them. Guardian details only appear when the respondent is a guardian.
  * Submissions from before plan 0025 have no payment details; their rows show as not given.
  */
-export type ReviewLine = { label: string; value: string; /** The row to read first in its section. */ lead?: boolean };
+export type ReviewLine = { label: string; value: string; /** Show the value as a figure. */ figure?: boolean };
 export type ReviewGroup = { title: string; rows: ReviewLine[] };
 export function reviewGroups(stored: Partial<OnboardingAnswers>, ledger?: { priceMinor: number; currency: string }): ReviewGroup[] {
   const answers = withDefaults(stored);
@@ -141,6 +141,9 @@ export function reviewGroups(stored: Partial<OnboardingAnswers>, ledger?: { pric
   if (answers.respondentRole === "guardian") groups.push({ title: "Guardian details", rows: [{ label: "Parent name", value: answers.parentName }, { label: "Parent email", value: answers.guardianEmail }] });
   return groups;
 }
+
+/** The rows of the review sections that hold a phone number, an amount or a date, for a page that shows figures in the monospace style. Names, emails and notes are never figures. */
+export const isFigureLine = (label: string) => /^(WhatsApp|Total program price|Amount paid|Payment date)/.test(label);
 
 /** Full name for lists and headings, from the stored answers. */
 export const applicantName = (answers: Pick<OnboardingAnswers, "firstName" | "lastName">) => `${answers.firstName} ${answers.lastName}`.trim();
@@ -169,7 +172,7 @@ export function approvalActivity(input: { decisions: readonly ApprovalDecisionRe
   const { decisions, payments, readOnly } = input;
   const events: (DecisionItem & { at: string })[] = decisions.map(item => ({
     id: item.id, at: item.decidedAt, title: RECORDED[item.decision], tone: APPROVAL_TONE[item.decision], reason: item.reason ?? undefined,
-    meta: `${item.actorName} · ${submittedText(item.decidedAt)}${item.paymentCheck ? " · Payment verified by approver" : ""}`,
+    meta: `${item.actorName} · ${submittedText(item.decidedAt)}${item.paymentCheck ? " · Payment verified by approver" : ""}`, figures: [submittedText(item.decidedAt)],
   }));
   if (payments) {
     const money = (minor: number) => formatMinor(minor, payments.currency);
@@ -178,6 +181,7 @@ export function approvalActivity(input: { decisions: readonly ApprovalDecisionRe
       const actor = row.source === "link" ? row.enteredBy : readOnly ? "" : row.enteredBy;
       const event = (title: string, tone: StatusTone, reason: string, extra?: string) => events.push({
         id: row.entryId, at: row.createdAt, title, tone, reason: reason || undefined, meta: [actor, submittedText(row.createdAt), extra ?? ""].filter(Boolean).join(" · "),
+        figures: [submittedText(row.createdAt), money(row.amountMinor), ...(row.previousMinor !== undefined ? [money(row.previousMinor)] : []), ...(extra && row.paidOn ? [dayText(row.paidOn)] : [])],
       });
       const paid = row.paidOn ? `Paid ${dayText(row.paidOn)}` : undefined;
       if (row.kind === "payment" && row.source === "form") event(`Payment of ${money(row.amountMinor)} entered on the form, counted as verified`, "success", row.note, paid);
@@ -189,7 +193,7 @@ export function approvalActivity(input: { decisions: readonly ApprovalDecisionRe
       else if (row.kind === "price_change") event(`Price changed from ${money(row.previousMinor ?? 0)} to ${money(row.amountMinor)}`, "neutral", row.note);
       else if (row.reverses === "payment") event(`Payment of ${money(row.amountMinor)} reversed`, "danger", row.note);
     }
-    payments.uploads.forEach((upload, index) => events.push({ id: `upload-${index}`, at: upload.at, title: "Player uploaded a payment receipt", tone: "info", meta: `Player · ${submittedText(upload.at)}` }));
+    payments.uploads.forEach((upload, index) => events.push({ id: `upload-${index}`, at: upload.at, title: "Player uploaded a payment receipt", tone: "info", meta: `Player · ${submittedText(upload.at)}`, figures: [submittedText(upload.at)] }));
   }
   // Newest first. Events recorded at the same moment keep their reverse order, so the later one in the ledger stays on top.
   return events.reverse().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
