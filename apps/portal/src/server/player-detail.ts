@@ -3,6 +3,7 @@ import type { ActivityInput, PlayerDetail } from "@/lib/player-detail";
 import { summarize } from "@/lib/payments";
 import type { ApprovalStatus } from "@/lib/player-approvals";
 import type { PlayerDetailFields } from "@/lib/players";
+import { cvFormUrl, cvSummary } from "./cv";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { readGuardian } from "./guardian";
@@ -41,6 +42,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
 /**
  * The signed-in player's own record for Home (plan 0073), or why there is none. The account comes from the session; no URL or client value reaches this.
  * D1 rows are only the submissions linked to this account for this contact, so a sibling's registration on a shared contact never shows. `toPlayerView` then takes out every staff-only value on the server.
+ * The CV form's address (plan 0075) is added after that, and only in `form_sent`, so a reload shows the form again and admins never get it.
  */
 export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<{ status: "ready"; detail: PlayerDetail } | { status: "not_linked" | "not_ready" | "mismatch" }> {
   const own = await resolveOwnContact(config, database, account);
@@ -50,14 +52,16 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
       WHERE s.player_account_id = ? AND s.ghl_contact_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(account.id, own.contactId).all<SubmissionRow>();
   const { detail, activityInput } = await compose(database, own.player, own.contactId, submissions);
-  return { status: "ready", detail: toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!(await videoSummary(database, own.contactId)) }) };
+  const view = toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!(await videoSummary(database, own.contactId)) });
+  if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
+  return { status: "ready", detail: view };
 }
 
 /** The page's data from one player's GHL fields and the given registrations (newest first). */
 async function compose(database: D1Database, player: PlayerDetailFields, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput }> {
   const ids = submissions.map(row => row.id), marks = ids.map(() => "?").join(",");
   const many = async <T,>(sql: string) => (ids.length ? (await database.prepare(sql).bind(...ids).all<T>()).results : []);
-  const [decisions, links, payments, pauses] = await Promise.all([
+  const [decisions, links, payments, pauses, cv] = await Promise.all([
     many<{ id: string; decision: ActivityInput["decisions"][number]["decision"]; decided_at: string }>(`SELECT id, decision, decided_at FROM onboarding_decisions WHERE submission_id IN (${marks})`),
     many<{ id: string; sent_at: string }>(`SELECT id, sent_at FROM payment_links WHERE sent_at IS NOT NULL AND submission_id IN (${marks})`),
     // One line per entry (the debit side). A reversal counts only when it undoes a reported payment; the reversal of its verification and price edits are not events.
@@ -65,6 +69,7 @@ async function compose(database: D1Database, player: PlayerDetailFields, contact
         COALESCE((SELECT r.entry_type FROM payments r WHERE r.entry_id = p.related_entry_id LIMIT 1) = 'payment_reported', 0) AS reverses_payment
       FROM payments p WHERE p.side = 'debit' AND p.entry_type IN ('payment_reported', 'payment_verified', 'reversal') AND p.submission_id IN (${marks})`),
     database.prepare("SELECT id, reason, started_at, resumed_at FROM player_pause WHERE contact_id = ? ORDER BY started_at DESC").bind(contactId).all<{ id: string; reason: string; started_at: string; resumed_at: string | null }>().then(result => result.results),
+    cvSummary(database, contactId),
   ]);
   const current = submissions[0];
   const summary = current ? summarize(await loadLedger(database, current.id)) : null;
@@ -85,8 +90,9 @@ async function compose(database: D1Database, player: PlayerDetailFields, contact
     pause: open ? { reason: open.reason, startedAt: open.started_at } : null,
     guardian: null,
     doneVideoUrl: await doneVideoLink(database, contactId),
+    cv,
     activity: activityFrom(activityInput),
-    nextAction: nextActionFor({ submission, payment: label, player }),
+    nextAction: nextActionFor({ submission, payment: label, player, cv }),
   };
   return { detail, activityInput };
 }

@@ -137,19 +137,33 @@ test("the player's Highlight video link comes from D1 only once the video is don
   } finally { await proxy.dispose(); }
 });
 
-test("Next Action in player words: payment owed, then a missing CV or video, else nothing; never a link or a tab", () => {
+test("Next Action in player words: payment owed, then the CV (plan 0075), then a missing video (plan 0076), else nothing; never a link to a staff page", () => {
   const player = { cvUrl: "https://example.test/cv", videoUrl: "https://example.test/v" };
   const cases = [
     [playerNextAction({ status: "approved", payment: "Deposit paid", player }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
     [playerNextAction({ status: "approved", payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
-    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "CV missing", "Send it to the FutXPerform team."],
-    [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "CV and highlight video missing", "Send your CV to the FutXPerform team, and your footage on the Assets tab."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
+    [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send your footage on the Assets tab."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" }, videoStarted: true }), "No pending action", "Nothing is needed from you right now."],
-    [playerNextAction({ status: "approved", payment: "Paid in full", player: { cvUrl: "", videoUrl: "" }, videoStarted: true }), "CV missing", "Send it to the FutXPerform team."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { cvUrl: "", videoUrl: "" }, videoStarted: true }), "Add your CV", "Upload your own CV, or create one with us."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player }), "No pending action", "Nothing is needed from you right now."],
   ] as const;
-  for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.equal(action.action, undefined); }
+  const toAssets = { label: "View assets", tab: "assets" };
+  for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.deepEqual(action.action, title === "Add your CV" ? toAssets : undefined); assert.equal(action.action?.href, undefined); }
+  const withCv = (status: "own_check" | "own_failed" | "form_sent" | "for_review" | "ready_for_player" | "revision_requested" | "approved") => playerNextAction({ status: "approved", payment: "Paid in full", player, cv: { status } });
+  for (const [status, title, button] of [["ready_for_player", "Review your CV", true], ["own_failed", "Your CV needs a change", true], ["form_sent", "Complete your CV form", true], ["own_check", "Your CV is with the team", false], ["for_review", "Your CV is with the team", false], ["revision_requested", "Your CV is with the team", false], ["approved", "No pending action", false]] as const) {
+    assert.equal(withCv(status).title, title, status); assert.deepEqual(withCv(status).action, button ? toAssets : undefined, status);
+  }
+  assert.equal(playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" }, cv: { status: "approved" } }).title, "No pending action", "an approved CV is not missing");
+  // Plans 0075 and 0076 together: the video has no CV gate, so a CV with the team does not say "nothing is needed" while footage is. What the CV asks of the player still comes first.
+  const noVideo = (status: "own_check" | "for_review" | "form_sent" | "approved", videoStarted = false) => playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" }, cv: { status }, videoStarted }).title;
+  assert.equal(noVideo("own_check"), "Highlight video missing");
+  assert.equal(noVideo("for_review"), "Highlight video missing");
+  assert.equal(noVideo("approved"), "Highlight video missing");
+  assert.equal(noVideo("form_sent"), "Complete your CV form");
+  assert.equal(noVideo("own_check", true), "Your CV is with the team");
+  assert.equal(noVideo("approved", true), "No pending action");
 });
 
 test("toPlayerView takes the staff name from the account name only, so a blank name is Not recorded", () => {

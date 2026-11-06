@@ -316,6 +316,34 @@ test("a GHL video link means complete, unless the player has a video in the work
   });
 });
 
+test("an approved CV from plan 0075 is the CV of the player's card and of the admin card, which needs no GHL link; any other CV status leaves GHL's link; editors get neither", async () => {
+  await run(async database => {
+    const { admin, carla } = await staffSide(database), pia = await player(database, "pia"), ola = await player(database, "ola", { cv: "https://example.com/old-cv.pdf" });
+    const cvAt = async (contactId: string, status: string) => {
+      await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES (?,'x','x','own',?,'cv/x.pdf','x.pdf','t','t') ON CONFLICT(contact_id) DO UPDATE SET status = excluded.status").bind(contactId, status).run();
+    };
+    const adminCv = async (contactId: string) => (await listAdminVideos(database)).find(video => video.contactId === contactId)?.cvUrl;
+    assert.equal((await send(pia)).status, 200); assert.equal((await send(ola)).status, 200);
+    for (const status of ["own_check", "own_failed", "form_sent", "for_review", "ready_for_player", "revision_requested"]) {
+      await cvAt("c-pia", status); await cvAt("c-ola", status);
+      assert.equal(await adminCv("c-pia"), "", `${status}: no CV yet`);
+      assert.equal(await adminCv("c-ola"), "https://example.com/old-cv.pdf", `${status}: the old link stays until approval`);
+      assert.equal((await read(pia) as { cvUrl: string }).cvUrl, "", status);
+      assert.equal((await read(ola) as { cvUrl: string }).cvUrl, "https://example.com/old-cv.pdf", status);
+    }
+    await cvAt("c-pia", "approved"); await cvAt("c-ola", "approved");
+    assert.equal(await adminCv("c-pia"), "/api/cv-review/c-pia/file", "a CV only in D1 no longer reads No CV, though it came after the submission");
+    assert.equal(await adminCv("c-ola"), "/api/cv-review/c-ola/file", "the approved CV wins over the old GHL link");
+    assert.equal((await read(pia) as { cvUrl: string }).cvUrl, "/api/player/cv/file");
+    assert.equal((await rowOf(database, "c-pia"))!.cv_url, null, "the stored copy is still GHL's");
+    const id = (await rowOf(database, "c-pia"))!.id;
+    assert.equal((await staff("assign", id, admin, { editorId: "carla" })).status, 200);
+    const editing = await (await editingBoard(request("/api/videos/editing", { cookie: carla }))).text();
+    assert.ok(editing.includes("Player pia") && !editing.includes("cvUrl") && !editing.includes("cv-review"), "an editor gets no CV");
+    assertOnlyGhlReads();
+  });
+});
+
 test("the editor board carries no CV link, and the seed still makes every status, on a player's contact when asked", async () => {
   await run(async database => {
     const { carla } = await staffSide(database), pia = await player(database, "pia", { cv: "https://example.com/cv.pdf" });

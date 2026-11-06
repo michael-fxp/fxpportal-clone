@@ -1,0 +1,103 @@
+import { z } from "zod";
+import type { StatusTone } from "@fxp/design-system";
+import { MAX_RECEIPT_BYTES, sniffReceipt } from "./receipt";
+import { safeUrl } from "./players";
+import type { AppEnvironment } from "./version";
+
+/**
+ * The CV workflow's rules (plan 0075). Pure: the one table of allowed moves, the labels and the file check. The server enforces the moves (`server/cv.ts`); the pages only choose which buttons to show.
+ * `not_started` has no database row. An approved CV has no next move: reopening it belongs to plan 0077.
+ */
+export const CV_STORED_STATUSES = ["own_check", "own_failed", "form_sent", "for_review", "ready_for_player", "revision_requested", "approved"] as const;
+export type CvStoredStatus = typeof CV_STORED_STATUSES[number];
+export type CvStatus = "not_started" | CvStoredStatus;
+export type CvSource = "own" | "generated";
+export type CvActor = "player" | "admin";
+
+/** The words admins read. They reuse plans 0021 and 0029. */
+export const CV_STATUS_LABEL: Record<CvStatus, string> = {
+  not_started: "Not started", own_check: "Own CV check", own_failed: "Check failed", form_sent: "Form sent", for_review: "For Review", ready_for_player: "Sent to Player", revision_requested: "For Revision", approved: "Approved",
+};
+/** The words a player reads. "Form sent" is an admin's word: the portal cannot tell whether the form was filled. */
+export const CV_PLAYER_LABEL: Record<CvStatus, string> = {
+  not_started: "Add your CV", own_check: "Own CV check", own_failed: "Your CV needs a change", form_sent: "Complete your CV form", for_review: "With the team", ready_for_player: "Review your CV", revision_requested: "With the team", approved: "Approved",
+};
+export const CV_STATUS_TONE: Record<CvStatus, StatusTone> = {
+  not_started: "neutral", own_check: "warning", own_failed: "danger", form_sent: "neutral", for_review: "warning", ready_for_player: "info", revision_requested: "warning", approved: "success",
+};
+
+const MOVES: Record<CvActor, Partial<Record<CvStatus, readonly CvStoredStatus[]>>> = {
+  player: { not_started: ["own_check", "form_sent"], own_failed: ["own_check", "form_sent"], ready_for_player: ["approved", "revision_requested"] },
+  admin: { own_check: ["approved", "own_failed"], form_sent: ["for_review"], for_review: ["ready_for_player"], revision_requested: ["ready_for_player"] },
+};
+/** May this actor make this move? An admin cannot approve for a player, and a player cannot pass their own check. */
+export const canMoveCv = (actor: CvActor, from: CvStatus, to: CvStoredStatus) => MOVES[actor][from]?.includes(to) ?? false;
+
+/** The statuses waiting on an admin: the queue's default view, and "CV to review" in Next Action. */
+export const CV_NEEDS_ADMIN: readonly CvStatus[] = ["own_check", "form_sent", "for_review", "revision_requested"];
+export const cvNeedsAdmin = (status: CvStatus) => CV_NEEDS_ADMIN.includes(status);
+
+export const CV_NOTE_MAX = 2000;
+const note = z.string().trim().min(1, "Add a note.").max(CV_NOTE_MAX, `Keep the note to ${CV_NOTE_MAX} characters.`);
+
+/** The body of POST /api/player/cv/decision. */
+export const cvDecisionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("approve") }).strict(),
+  z.object({ action: z.literal("revise"), note }).strict(),
+]);
+
+/** The body of POST /api/cv-review/[id]/status. The move to `ready_for_player` is the file route's, because it needs the PDF. */
+export const cvAdminMoveSchema = z.discriminatedUnion("to", [
+  z.object({ to: z.literal("approved") }).strict(),
+  z.object({ to: z.literal("own_failed"), note }).strict(),
+  z.object({ to: z.literal("for_review"), reviewUrl: z.string().trim().max(2048).optional() }).strict(),
+]);
+export const CV_REVIEW_URL_MESSAGE = "Enter the CV review link as a full web address.";
+/** A pasted CV review link: empty is no link, anything that is not a web address is undefined, which the caller refuses. */
+export const cvReviewUrl = (value: string | undefined) => { const text = value?.trim() ?? ""; if (!text) return ""; return safeUrl(text) || undefined; };
+
+/** The CV form's address from `CV_FORM_URL`, or "" when it counts as unset: it must pass `safeUrl` and be https, and only a local run may use http. There is no default, on purpose: see the plan's Risks on the admin editor. */
+export function cvFormAddress(raw: string | undefined, environment: AppEnvironment): string {
+  const address = safeUrl(raw);
+  if (!address) return "";
+  return address.startsWith("https://") || environment === "local" ? address : "";
+}
+export const CV_FORM_UNSET_MESSAGE = "The CV form is not available right now. Upload your own CV, or try again later.";
+
+/** Where a stored CV opens: the player's own route, which reads the contact from the session, and the admins' route. */
+export const CV_OWN_FILE = "/api/player/cv/file";
+export const cvReviewFile = (contactId: string) => `/api/cv-review/${encodeURIComponent(contactId)}/file`;
+
+export const CV_ACCEPT = "application/pdf";
+export const CV_TYPE_LABEL = "PDF file";
+export const CV_PROMPT = "Drag your PDF here, or choose a file";
+export const CV_MESSAGES = {
+  missing: "Choose your CV as a PDF file.",
+  empty: "Choose a PDF file that is not empty.",
+  tooLarge: `Choose a PDF up to ${MAX_RECEIPT_BYTES / 1024 / 1024} MB.`,
+  type: "Choose a valid PDF file.",
+  content: "This file's content is not a PDF. Choose a valid PDF file.",
+} as const;
+/** The notice when Upload is pressed with no file: why the last file was refused if one was, because that is the reason there is no file. Otherwise the general line. */
+export const cvNoFileNotice = (current: string, general: string) => current || general;
+export type CvFileCheck = { ok: true } | { ok: false; status: 400 | 413 | 415; message: string };
+
+/** PDF only, by name, declared type and first bytes. The receipts' image types are not allowed here, so this does not use `checkReceiptFile`. Used in the browser before an upload and again on the server. */
+export async function checkCvFile(file: { name: string; type: string; size: number; slice: (start: number, end: number) => { arrayBuffer: () => Promise<ArrayBuffer> } }): Promise<CvFileCheck> {
+  if (!file.size) return { ok: false, status: 400, message: CV_MESSAGES.empty };
+  if (file.size > MAX_RECEIPT_BYTES) return { ok: false, status: 413, message: CV_MESSAGES.tooLarge };
+  if (file.type.toLowerCase() !== CV_ACCEPT || !file.name.toLowerCase().endsWith(".pdf")) return { ok: false, status: 415, message: CV_MESSAGES.type };
+  const head = new Uint8Array(await file.slice(0, 16).arrayBuffer().catch(() => new ArrayBuffer(0)));
+  return sniffReceipt(head) === "pdf" ? { ok: true } : { ok: false, status: 415, message: CV_MESSAGES.content };
+}
+
+/** What Player Detail holds about the CV. The admin's copy has `contactId` and `reviewUrl`; `toPlayerView` drops both. `formUrl` is only ever on the player's own view, and only in `form_sent`. */
+export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; formUrl?: string };
+
+/** One row of the admin's queue. */
+export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string };
+/** The admin's review page. `history` is newest first. */
+export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string }[] };
+
+/** What became of the email that follows a move. A failed email never undoes the move. */
+export type CvMailResult = "sent" | "failed" | "refused" | "not_configured";

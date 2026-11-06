@@ -95,6 +95,12 @@ test("next action: first match of pending approval, awaiting payment, missing CV
   const noVideo = nextActionFor({ submission: { id: "s1", status: "approved" }, payment: "Paid in full", player: { ...assets, videoUrl: "" } });
   assert.deepEqual([noVideo.kind, noVideo.title, noVideo.action?.tab], ["assets", "Highlight video missing", "assets"]);
   assert.equal(nextActionFor({ submission: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }).title, "CV and highlight video missing");
+  // Plan 0075: the CV record comes after payment and approval, and wins over the GHL link.
+  const cvAction = (status: "own_check" | "form_sent" | "for_review" | "revision_requested" | "ready_for_player" | "own_failed" | "approved", player = assets) => nextActionFor({ submission: null, payment: "No payment record", player, cv: { status, contactId: "c 1" } });
+  for (const status of ["own_check", "form_sent", "for_review", "revision_requested"] as const) assert.deepEqual([cvAction(status).title, cvAction(status).action?.href], ["CV to review", "/cv-review/c%201"], status);
+  for (const status of ["ready_for_player", "own_failed"] as const) assert.equal(cvAction(status).title, "Waiting on the player", status);
+  assert.equal(cvAction("approved", { cvUrl: "", videoUrl: assets.videoUrl }).kind, "none", "an approved CV is not missing");
+  assert.equal(nextActionFor({ submission: { id: "s1", status: "pending_review" }, payment: "Paid in full", player: assets, cv: { status: "own_check", contactId: "c1" } }).kind, "approval", "approval tasks still come first");
   const none = nextActionFor({ submission: null, payment: "No payment record", player: assets });
   assert.deepEqual([none.kind, none.title, none.action], ["none", "No pending action", undefined]);
 });
@@ -194,7 +200,8 @@ test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by th
 
 test("the tabs a player has (plan 0073): Overview, Assets, Activity; anything else in ?tab= is Overview", () => {
   assert.deepEqual(detailTabs("player").map(tab => tab.value), ["overview", "assets", "activity"]);
-  assert.equal(detailTabs().length, 7, "admins keep all seven");
+  assert.equal(detailTabs().length, 6, "admins keep all six");
+  assert.equal(detailTab("documents"), "overview", "Documents is gone (plan 0075)");
   for (const value of ["payments", "opportunities", "documents", "social", "x", null]) assert.equal(detailTab(value, "player"), "overview");
   assert.equal(detailTab("assets", "player"), "assets"); assert.equal(detailTab("activity", "player"), "activity");
   assert.equal(detailTab("payments"), "payments", "unchanged for an admin");

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { Avatar, Button, Card, DetailHeader, DetailHeaderMeta, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Avatar, Button, Card, DetailHeader, DetailHeaderMeta, EmbeddedFrame, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import { detailActivity } from "./fixtures";
 
 /** Plan 0068: the pieces of a detail page. Sample data only (invented names); the portal page shows real data. */
@@ -42,6 +42,11 @@ export const UnderlineTabs: Story = {
     }
     return <Demo />;
   },
+};
+
+export const EmbeddedFrameStory: Story = {
+  name: "EmbeddedFrame",
+  render: () => <Card><h2 className="section-title">A page from another site</h2><EmbeddedFrame title="Sample form" src="about:blank" /></Card>,
 };
 
 export const TimelineStory: Story = {

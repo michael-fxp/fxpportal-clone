@@ -23,7 +23,7 @@ const full: PlayerDetail = {
   submission: { id: "s1", status: "approved", submittedAt: "2026-09-05T10:00:00.000Z" },
   closer: { name: "Jaden L." },
   payment: { label: "Deposit paid", priceMinor: 120000, verifiedMinor: 40000, remainingMinor: 80000, currency: "USD" },
-  pause: null, guardian: null,
+  pause: null, guardian: null, cv: null,
   activity: Array.from({ length: 7 }, (_, index) => ({ id: `e${index}`, at: new Date(NOW - (index + 1) * 2 * 3_600_000 * 24).toISOString(), title: `Event ${index + 1}`, tone: "success" as const })),
   nextAction: { kind: "payment", title: "Balance outstanding", description: "Verified payments do not cover the program price yet.", action: { label: "View payments", tab: "payments" } },
 };
@@ -51,10 +51,10 @@ test("header: back link to /players, initials, name, position and age, flag with
   assert.match(markup, /<span class="ds-tooltip-wrap"><button class="btn btn-outline" disabled="" type="button" aria-label="Edit \(coming soon\)">/);
 });
 
-test("seven tabs in order, underline style, Overview selected and the panel labelled by it", () => {
+test("six tabs in order, underline style, Overview selected and the panel labelled by it", () => {
   const markup = html(full);
   const tabs = [...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]);
-  assert.deepEqual(tabs, ["Overview", "Assets", "Opportunities", "Activity", "Documents", "Social Media", "Payments"]);
+  assert.deepEqual(tabs, ["Overview", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
   assert.match(markup, /class="tabs tabs--underline" role="tablist" aria-label="Player sections"/);
   assert.match(markup, /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/);
   assert.match(markup, /id="player-panel" role="tabpanel" aria-labelledby="player-tabs-tab-overview"/);
@@ -96,13 +96,13 @@ test("a pre-portal player: every missing value says Not recorded (never blank or
   assert.doesNotMatch(markup, /player-next__button/, "nothing to do, no button");
 });
 
-test("the other tabs: Assets links or Not recorded, Opportunities partners, Documents and Social Media coming soon, Payments read only or no record", () => {
+test("the other tabs: Assets links or Not recorded, Opportunities partners, Social Media coming soon, Documents gone, Payments read only or no record", () => {
   const assets = html(full, "assets");
   assert.match(row(assets, "CV"), /<a class="player-link" href="https:\/\/example\.test\/cv" target="_blank" rel="noopener noreferrer">Open CV/);
   assert.match(row(assets, "Highlight video"), /Not recorded/); assert.match(row(assets, "Transfermarkt"), /Not recorded/);
   assert.match(html(full, "opportunities"), /<li class="ds-hub-chip">Club A<\/li><li class="ds-hub-chip">Club B<\/li>/);
   assert.match(html(prePortal, "opportunities"), /No partners recorded for this player\./);
-  assert.match(html(full, "documents"), /<strong>Documents<\/strong> is coming soon\./);
+  assert.match(html(full, "documents" as DetailTab), /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/, "the old ?tab=documents falls through to Overview");
   assert.match(html(full, "social"), /<strong>Social Media<\/strong> is coming soon\./);
   assert.match(html(full, "payments"), /Loading payments…/, "the Payments card loads the submission's ledger");
   assert.doesNotMatch(html(full, "payments"), /Add payment|Edit price|Propose schedule/);
@@ -144,4 +144,37 @@ test("the player's badge shows only for a Players list: never the raw Program St
   const markup = html({ ...full, player: { ...full.player, list: null, programStatus: "Onboarding Call" } }, "overview", "player");
   assert.doesNotMatch(markup, /player-detail__badge|Not in a list|Onboarding Call/);
   assert.match(html({ ...full, player: { ...full.player, list: null, programStatus: "" } }), />Not in a list</, "the admin page keeps it");
+});
+
+test("the player's CV card (plan 0075): the choice, the old link with Replace my CV, the frame with its new-tab link, Approved with Open CV; no staff link", () => {
+  const view = (cv: PlayerDetail["cv"], cvUrl = ""): PlayerDetail => ({ ...full, submission: null, cv, player: { ...full.player, cvUrl } });
+  const base = { source: "own", note: null, hasFile: true } as const;
+  const none = html(view(null), "assets", "player");
+  assert.match(none, /Upload my own CV/); assert.match(none, /Create one with us/); assert.doesNotMatch(none, /Replace my CV/);
+  const old = html(view(null, "https://example.test/old.pdf"), "assets", "player");
+  assert.match(old, /href="https:\/\/example\.test\/old\.pdf"/); assert.match(old, /Replace my CV/); assert.doesNotMatch(old, /Upload my own CV/);
+  const during = html(view({ ...base, status: "own_check" }, "https://example.test/old.pdf"), "assets", "player");
+  assert.match(during, /Own CV check/); assert.match(during, /href="https:\/\/example\.test\/old\.pdf"/, "the old link stays during a replacement");
+  const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false, formUrl: "https://forms.example.test/cv" }), "assets", "player");
+  assert.match(frame, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv" title="CV form" referrerPolicy="no-referrer" sandbox="allow-forms allow-scripts allow-same-origin allow-popups">/);
+  assert.doesNotMatch(frame, /allow-top-navigation/);
+  assert.match(frame, /Open the form in a new tab/);
+  const failed = html(view({ ...base, status: "own_failed", note: "Add your position." }), "assets", "player");
+  assert.match(failed, /Add your position\./); assert.match(failed, /Upload my CV again/); assert.match(failed, /Create one with us/);
+  const ready = html(view({ ...base, status: "ready_for_player" }), "assets", "player");
+  assert.match(ready, /Review your CV/); assert.match(ready, /Approve/); assert.match(ready, /Ask for a change/);
+  const approved = html(view({ ...base, status: "approved" }, "https://example.test/old.pdf"), "assets", "player");
+  assert.match(approved, /Approved/); assert.match(approved, /href="\/api\/player\/cv\/file"[^>]*>Open CV/); assert.doesNotMatch(approved, /old\.pdf/, "the D1 CV wins once approved");
+  for (const markup of [none, old, during, frame, failed, ready, approved]) assert.doesNotMatch(markup, /cv-review|CV workflow/, "no staff link");
+  assert.match(none, /Highlight video/, "the other asset rows stay");
+});
+
+test("the admin's Assets tab (plan 0075): the GHL link until approved, then the PDF route; status and a link to CV Review; no player actions and no frame", () => {
+  const cv = { status: "own_check", source: "own", note: null, hasFile: true, contactId: "c1", reviewUrl: null } as const;
+  const waiting = html({ ...full, cv }, "assets");
+  assert.match(row(waiting, "CV"), /href="https:\/\/example\.test\/cv"/);
+  assert.match(waiting, /Own CV check/); assert.match(waiting, /href="\/cv-review\/c1"/);
+  assert.doesNotMatch(waiting, /Upload my own CV|<iframe/);
+  assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /\/api\/cv-review\/[^"]+\/file/);
+  assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { Checkbox, EmailLookupField, Field, FormField, FormSection, Input, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Alert, Button, Checkbox, EmailLookupField, Field, FormField, FormSection, Input, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
 
 const meta = {
@@ -116,6 +116,23 @@ export const Upload: Story = {
   render: () => (
     <UploadDropzone label="Profile image" help="One image, up to 10 MB." onChange={() => undefined} />
   ),
+};
+
+/** `prompt` names what is wanted. With `onReject` the field shows no message of its own: the form shows the reason, here under its button. */
+function UploadPdfExample() {
+  const [files, setFiles] = useState<File[]>([]), [reason, setReason] = useState("");
+  return (
+    <>
+      <UploadDropzone label="Your CV (PDF)" accept="application/pdf" typeLabel="PDF file" prompt="Drag your PDF here, or choose a file" help="One PDF file, up to 10 MB." value={files} onChange={next => { setFiles(next); setReason(""); }} onReject={setReason} />
+      <Button type="button">Upload</Button>
+      {reason && <Alert tone="error">{reason}</Alert>}
+    </>
+  );
+}
+
+export const UploadPdf: Story = {
+  name: "Upload dropzone, PDF with the reason under the button",
+  render: () => <UploadPdfExample />,
 };
 
 const lookupMatches: EmailMatch[] = [{ id: "c1", name: "Jane Doe", email: "jane.doe@example.com" }, { id: "c2", name: "", email: "jane.d@example.com" }];

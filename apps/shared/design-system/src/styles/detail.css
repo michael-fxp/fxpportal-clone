@@ -62,3 +62,6 @@
  .ds-timeline__time{grid-column:3;grid-row:1}
  .ds-timeline__title{grid-column:2 / span 2;grid-row:2}
 }
+
+/* EmbeddedFrame (plan 0075): another site's page inside ours. Tall enough for a form; the page scrolls inside it. */
+.ds-embedded-frame{display:block;width:100%;height:min(85vh,960px);min-height:520px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}

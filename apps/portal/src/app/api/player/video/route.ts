@@ -1,5 +1,6 @@
 import { playerCvLink, submissionSchema } from "@/lib/video";
 import type { PlayerVideoCardData } from "@/lib/video";
+import { readCv } from "@/server/cv";
 import { withinRateLimit } from "@/server/onboarding";
 import { SETTING_UP, withOwnVideo } from "@/server/player-video-route";
 import { envValue } from "@/server/runtime-env";
@@ -12,7 +13,7 @@ const SUBMIT_RATE_LIMIT = 30;
 export async function GET(request: Request) {
   return withOwnVideo(request, async (own, _actor, database) => {
     if (own.status !== "ready") return videoAnswer({ state: "not_ready" } satisfies PlayerVideoCardData);
-    const cvUrl = playerCvLink(own.player), video = await readPlayerVideo(database, own.contactId);
+    const cvUrl = playerCvLink(own.player, await readCv(database, own.contactId)), video = await readPlayerVideo(database, own.contactId);
     if (video) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;
       return videoAnswer({ state: "video", cvUrl, video, ...(support ? { support } : {}) } satisfies PlayerVideoCardData);
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
   return withOwnVideo(request, async (own, actor, database) => {
     const input = await parsedBody(request, submissionSchema);
     if (own.status !== "ready") return videoAnswer({ error: SETTING_UP }, 409);
+    // `cv_url` stays a copy of GHL's link; the admin board reads an approved CV from `player_cvs` itself.
     await submitPlayerVideo(database, { contactId: own.contactId, name: own.player.name, cvUrl: playerCvLink(own.player), videoUrl: own.player.videoUrl }, actor, input);
     return videoAnswer({ ok: true });
   }, async (actor, database) => (await withinRateLimit(database, actor.id, Date.now(), "player-video", SUBMIT_RATE_LIMIT) ? undefined : videoAnswer({ error: "Too many attempts. Try again later." }, 429)));

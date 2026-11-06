@@ -81,7 +81,7 @@ test("the Onboarding tab's menu has the links only, with no separator", async ({
   await page.keyboard.press("Escape");
 });
 
-test("the player name opens the detail page: header, seven tabs that change ?tab=, a reload keeps the tab, Back to Players returns (plan 0068)", async ({ page }) => {
+test("the player name opens the detail page: header, six tabs that change ?tab=, a reload keeps the tab, Back to Players returns (plan 0068)", async ({ page }) => {
   const row = await firstActiveRow(page);
   const link = row.getByRole("cell").first().getByRole("link");
   const name = (await link.innerText()).trim();
@@ -91,7 +91,7 @@ test("the player name opens the detail page: header, seven tabs that change ?tab
   await expect(page.getByRole("navigation", { name: /breadcrumb/i }).getByText(name)).toBeVisible();
   for (const button of [/^Send Message$/, /^Edit/]) await expect(page.getByRole("button", { name: button })).toBeDisabled();
   const tabs = page.getByRole("tablist", { name: "Player sections" }).getByRole("tab");
-  await expect(tabs).toHaveText(["Overview", "Assets", "Opportunities", "Activity", "Documents", "Social Media", "Payments"]);
+  await expect(tabs).toHaveText(["Overview", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
   await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   for (const heading of ["Player Information", "Next Action", "Recent Activity"]) await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
   await page.getByRole("tab", { name: "Assets" }).click();
