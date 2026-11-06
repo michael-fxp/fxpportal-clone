@@ -335,7 +335,7 @@ These changes exist only in `origin/staging` commit `8bee574`, because they need
 
 ## Retro
 
-Bug numbers restart in round 3, so bugs 1 and 2 there aren't the bugs 1 and 2 of round 1. Rounds 1 and 2 had no Retro written at the time and were added in round 3, from their QA reports.
+Bug numbers restart in rounds 3 and 4, so bug 1 of one round isn't bug 1 of another. Rounds 1 and 2 had no Retro written at the time and were added in round 3, from their QA reports.
 
 **Round 1 (QA comment 6664685124, head `25dc09a`)**
 
@@ -365,3 +365,18 @@ Seen in round 3, not bugs of this plan:
 - **Sign-in form can put the password in a URL.** `login-form.tsx` renders `AuthForm` with no `method`, so a submit before hydration is a browser GET to `/login` with the email and password in the query. From reading the code only, not reproduced: QA waited for hydration. This branch doesn't change the form, which dates from 21 Oct 2026. It's a security question outside this plan, so it goes to the human. `change-password-form.tsx` also uses `AuthForm` and wasn't checked.
 - **`dashboard_player_counts_failed`:** logged once on the admin Dashboard. The cause is unverified. This branch doesn't change `src/app/(app)/page.tsx`.
 - **`SQLITE_BUSY` 500s:** two, when QA restarted the dev server with tabs open. Read as a test-run effect, not repeated, and not separately proven.
+
+**Round 4 (QA comment 6691458218, combined staging build `1475ab7`: PR 25 head `1a108f7` merged with unmerged plan 0076): 4 browser checks passed, one with bug 1. Staging run: 39 passed, 6 failed, 42 skipped, the same 6 as the earlier run**
+
+| Bug | Severity | Root cause | Why missed | State |
+|---|---|---|---|---|
+| 1. Player's video card still says "No CV on file yet" after the player approves their CV, until a reload. With footage already sent, the Open CV line is missing instead | Minor | `PlayerVideoCard` fetches `/api/player/video` once when it mounts (`useBoard`, `video-boards.tsx`). `CvCard`'s `onChanged` is `router.refresh()` (`player-detail.tsx`, line 178), which renews server data and keeps a mounted client component, so nothing asks the card to fetch again. The route's answer is right, and the stored data and admin board are unaffected | Code: fetching once was safe in plan 0076, where the link came only from GHL and nothing on this page could change it. The combined merge `8bee574` made the route read `player_cvs`, so the CV card can now change the answer, and refresh wasn't part of that carry-over. Plan: neither plan names this page-level case, and **Only on the staging combined build** lists the link rule but not refresh. Tests: `player-video-api.test.ts` checks the route, and the card's markup tests render with no effects, so nothing covers the two cards together. It can't occur on either PR alone | Open, for the human. Not on PR 25. The fix belongs on 0076 PR B (PR 26) with the carry-over |
+
+Fix list: no fixes needed for this plan. Bug 1 loses no data and blocks no task: the player can still send footage, and a reload corrects the card.
+
+Seen in round 4, not bugs of this plan:
+
+- **Carry-over not on PR 26 yet:** at `edb1f95`, `playerCvLink` still takes the player only and PR 26 doesn't contain PR 25. As it stands, a player with only a portal-approved CV would see no CV on the video card, even after a reload (from reading the code).
+- **Next Action after sending footage:** the video card's `onChanged` only reloads the card, so "Highlight video missing" should stay on Overview until a reload. It's in PR 26's code too. From reading the code only, not reproduced.
+- **Coverage:** `76-video-boards` is still `fixme` and no spec covers the CV flow, so the staging run gave neither any coverage.
+- **PWTest rows:** 11 left on staging. `scripts/e2e-cleanup.ts` line 20 is hard-coded to `--env production`, so it can't clean them. Nothing was cleaned up.
