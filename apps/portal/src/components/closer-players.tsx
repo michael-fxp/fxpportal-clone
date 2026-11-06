@@ -81,7 +81,7 @@ export function CloserPlayers({ initialTab = "all", admin = false }: { initialTa
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["player", "players"]}
           loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={emptyMessage} />
       </Card>
-      <p className="muted">Amount paid is the latest payment as entered on the form, not yet verified. Installments, due dates, invoices and commissions are not tracked yet.</p>
+      <p className="muted">Amount paid is the amount entered on the form; later payments show on the player's page. Installments, due dates, invoices and commissions are not tracked yet.</p>
     </div>
   );
 }

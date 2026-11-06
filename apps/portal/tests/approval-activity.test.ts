@@ -72,3 +72,18 @@ test("every event has a distinct id, also with two uploads", () => {
   const ids = activity(detail([...price, ...reported, ...verified], [{ at: "2026-10-20T09:00:00.000Z" }, { at: "2026-10-20T09:00:00.000Z" }]), [decision()]).map(item => item.id);
   assert.equal(new Set(ids).size, ids.length);
 });
+
+test("plan 0079: a form amount is one event with no Verify in sight; a link entry says Player, also to a closer, and the upload stays an event", () => {
+  const form = [...price, ...pair("r1", "payment_reported", "unverified_receipts", "receivable", 50000, { paidOn: "2026-11-06", entryKey: "open-paid:s", createdAt: "2026-10-19T09:00:00.000Z" }),
+    ...pair("v1", "payment_verified", "bank", "unverified_receipts", 50000, { relatedEntryId: "r1", entryKey: "open-verified:s", actorUserId: "system:onboarding-form", note: "The amount paid on the form counts as verified.", createdAt: "2026-10-19T09:00:00.000Z" })];
+  const link = pair("l1", "payment_reported", "unverified_receipts", "receivable", 70000, { paidOn: "2026-11-06", entryKey: "link-paid:k", actorUserId: "system:payment-link", createdAt: "2026-10-20T09:00:00.000Z" });
+  const at = "2026-10-20T09:00:00.000Z", admin = activity(detail([...form, ...link], [{ at }]));
+  assert.deepEqual(new Set(titles(admin)), new Set(["Payment of USD 500 entered on the form, counted as verified", "Payment of USD 700 reported by payment link", "Player uploaded a payment receipt"]));
+  assert.equal(admin.length, 3, "no separate verification event");
+  assert.match(admin.find(item => item.title.includes("on the form"))!.meta ?? "", /Carla|Paid/);
+  const closer = activity(detail([...form, ...link], [{ at }]), [], true);
+  assert.match(closer.find(item => item.title.includes("payment link"))!.meta ?? "", /^Player · /);
+  assert.doesNotMatch(closer.find(item => item.title.includes("on the form"))!.meta ?? "", /System/);
+  const oldVerify = activity(detail([...price, ...reported, ...verified]));
+  assert.ok(titles(oldVerify).includes("Payment of USD 500 verified"), "an admin's verification stays an event");
+});

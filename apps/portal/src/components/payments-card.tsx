@@ -17,10 +17,12 @@ const dash = <span className="muted">—</span>;
 const SEAL_ICON: Record<PaymentStatus, IconName> = { Unverified: "receipt", "Partially Paid": "clock", "Fully Paid": "check", Overdue: "warning" };
 /** The date something was recorded, in the viewer's zone (the Activity history shows the same moment with its time). */
 const recordedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+const UPLOAD_LINE = "Player paid by payment link, receipt uploaded";
 
 /**
  * The lines of the receipt (plan 0079), oldest first: one per payment with its verification as the status, one red line for a reversal however many entries it posted, the price
- * corrections, and the receipt uploads. A correction's reversal of the old price is not a line. An upload moves no money: it needs verification until all reported money is verified.
+ * corrections, and the receipt uploads. A correction's reversal of the old price is not a line. An upload that posted money is its payment line, with Verify. Any other upload is a line with no amount: it needs verification until
+ * all reported money is verified.
  */
 function receiptLines(detail: PaymentsDetail, id: string, onVerify: (row: PaymentRowView) => void): ReceiptLine[] {
   const { summary, can } = detail, money = (minor: number) => formatMinor(minor, detail.currency);
@@ -30,16 +32,17 @@ function receiptLines(detail: PaymentsDetail, id: string, onVerify: (row: Paymen
     if (row.kind === "reversal") return row.reverses === "payment" ? [{ ...common, date: recordedDay(row.createdAt), entry: "Reversal", amount: money(row.amountMinor), amountTone: "debit" as const }] : [];
     if (row.kind !== "payment") return [];
     return [{
-      ...common, date: row.paidOn ? day(row.paidOn) : recordedDay(row.createdAt), entry: "Payment", amount: money(row.amountMinor), amountTone: row.state === "reversed" ? "void" as const : "credit" as const,
+      ...common, date: row.paidOn ? day(row.paidOn) : recordedDay(row.createdAt), entry: row.source === "form" ? "Amount paid on the form" : row.source === "link" ? UPLOAD_LINE : "Payment", amount: money(row.amountMinor), amountTone: row.state === "reversed" ? "void" as const : "credit" as const,
       status: <StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge>,
       action: row.canVerify ? <Button size="small" variant="outline" onClick={() => onVerify(row)}><Icon name="check-circle" size={16} /> Verify</Button> : undefined,
     }];
   });
   const allVerified = summary.verifiedMinor > 0 && summary.provisionalMinor === 0;
-  detail.uploads.forEach((upload, index) => lines.push({
-    id: `upload-${index}`, at: upload.at, date: recordedDay(upload.at), entry: "Player paid by payment link, receipt uploaded",
+  const uploads = detail.uploads.filter(upload => !upload.entered);
+  uploads.forEach((upload, index) => lines.push({
+    id: `upload-${index}`, at: upload.at, date: recordedDay(upload.at), entry: UPLOAD_LINE,
     status: <StatusBadge tone={allVerified ? "success" : "warning"}>{allVerified ? "Verified" : "Needs verification"}</StatusBadge>,
-    hint: can.admin && summary.reportedMinor === 0 && index === detail.uploads.length - 1 ? <>No amount reported. <Link className="link" href={`/closers/${encodeURIComponent(id)}`}>Add it on the player's page</Link></> : undefined,
+    hint: can.admin && can.add === "yes" && summary.reportedMinor === 0 && index === uploads.length - 1 ? <>No amount reported. <Link className="link" href={`/closers/${encodeURIComponent(id)}`}>Add it on the player's page</Link></> : undefined,
   }));
   return lines.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
@@ -109,7 +112,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         {!view && can.editPrice && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "price" }); }}><Icon name="edit" size={16} /> Edit price</Button>}
       </CardHeader>
       {(review || (!view && can.add === "covered") || notice || error || summary.priceMinor === 0) && <CardNotices>
-        {review && <p className="muted">{can.admin ? "Reported payments are the closer's report. Verify each one against the actual payment, not only the receipt." : "Reported payments stay provisional until an admin verifies them against the actual payment."}</p>}
+        {review && <p className="muted">{can.admin ? "Verify each Provisional payment against the actual payment, not only the receipt. The amount paid on a new registration's form already counts as verified." : "A Provisional payment stays provisional until an admin verifies it against the actual payment. The amount paid on a new registration's form already counts as verified."}</p>}
         {!review && !view && can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert tone="error">{error}</Alert>}

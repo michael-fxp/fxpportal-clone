@@ -2,6 +2,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runtime";
 import { notifyApprovers } from "./approval-notice";
 import { closerDeps } from "./closers-runtime";
+import { envValue } from "./runtime-env";
 import type { IssueDeps, PayDeps, SendDeps } from "./payment-links";
 
 /**
@@ -24,7 +25,7 @@ export async function payDeps(requestUrl = "http://localhost:3000"): Promise<Pay
   const { env, ctx } = await getCloudflareContext({ async: true });
   const database = env.DB as D1Database;
   return {
-    database, files: env.PORTAL_FILES as R2Bucket | undefined,
+    database, files: env.PORTAL_FILES as R2Bucket | undefined, zone: (await envValue("BUSINESS_TIME_ZONE")) || "Asia/Manila",
     notifier: async notice => {
       try { await notifyApprovers(database, await approvalMailer(), { ...notice, baseUrl: (await appBaseUrl()) || new URL(requestUrl).origin }); }
       catch { console.error(JSON.stringify({ event: "approval_email_failed" })); }

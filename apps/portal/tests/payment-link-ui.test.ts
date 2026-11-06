@@ -6,7 +6,8 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PayForm } from "../src/components/pay-form";
 import { PaymentLinkButton } from "../src/components/payment-link-button";
-import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
+import { ReviewSections } from "@fxp/design-system";
+import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, payDetails, canSendPaymentLink, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
 import type { PaymentLinkRow } from "../src/lib/payment-link";
 import { PAYMENT_LINK_STATE_LABEL } from "../src/lib/payment-link";
 
@@ -104,4 +105,18 @@ test("the payment link email: the agreed wording in the text part, the same sent
   assert.match(mail.html, /<a href="https:\/\/p\.example\/pay\/abc"[^>]*>Upload receipt<\/a>/);
   assert.ok(mail.html.includes('content="light"') && mail.html.includes("https://p.example/email/futxperform-logo.png"));
   assert.doesNotMatch(mail.html, /<script|<b>|<img(?![^>]*futxperform-logo\.png)/);
+});
+
+test("the pay page's money: the remaining balance leads its card, formatted with the currency, and with no ledger price there is no such row (plan 0079)", () => {
+  const answers = { currency: "USD", totalPrice: "1200", amountPaid: "999", program: "VSL", paymentPlan: "full" };
+  const [, money] = payDetails(answers, { currency: "USD", priceMinor: 150000, paidMinor: 50000, remainingMinor: 100000 });
+  assert.deepEqual(money.rows[0], { label: "Remaining balance", value: "USD 1,000", lead: true });
+  assert.deepEqual(money.rows.slice(-2).map(row => row.value), ["USD 1,500", "USD 500"], "from the ledger, not the answers");
+  const markup = html(createElement(ReviewSections, { sections: [money] }));
+  assert.match(markup, /review-row review-row-lead"><dt>Remaining balance<\/dt><dd>USD 1,000<\/dd>/);
+  for (const figures of [null, undefined]) {
+    const [, typed] = payDetails(answers, figures);
+    assert.ok(!typed.rows.some(row => row.label === "Remaining balance"));
+    assert.deepEqual(typed.rows.slice(-2).map(row => row.value), ["USD 1,200", "USD 999"], "no price in the ledger: as typed");
+  }
 });

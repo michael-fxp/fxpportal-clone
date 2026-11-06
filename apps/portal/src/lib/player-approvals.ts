@@ -106,7 +106,7 @@ export type ApprovalRow = {
   currency: string;
   /** Program price: from the payments ledger (plan 0037), else as typed on the form. */
   totalPrice: string;
-  /** Amount reported as paid, verified or not: from the ledger, else as typed. It is the closer's report, not a verified payment. */
+  /** Amount reported as paid, verified or not, including the balance a receipt upload reported (plan 0079): from the ledger, else as typed. */
   amountReported: string;
   /** Full, Split or Custom as stored ("full", "split", "custom"), blank when not given. */
   paymentPlan: string;
@@ -122,7 +122,7 @@ export type ApprovalFile = { name: string; size: number; type: string };
  * Review sections of the stored answers, in the order the form asked them. Guardian details only appear when the respondent is a guardian.
  * Submissions from before plan 0025 have no payment details; their rows show as not given.
  */
-export type ReviewLine = { label: string; value: string };
+export type ReviewLine = { label: string; value: string; /** The row to read first in its section. */ lead?: boolean };
 export type ReviewGroup = { title: string; rows: ReviewLine[] };
 export function reviewGroups(stored: Partial<OnboardingAnswers>, ledger?: { priceMinor: number; currency: string }): ReviewGroup[] {
   const answers = withDefaults(stored);
@@ -162,7 +162,7 @@ export type ApprovalDecisionRecord = { id: string; decision: ApprovalStatus; fro
 
 /**
  * Activity history of an approval page (plan 0079): decisions, payment events, price changes and receipt uploads, newest first, each with date and time in the viewer's zone.
- * Reversing a verified payment posts two reversals but is one event, and a correction's price reversal is not an event. `readOnly` is a closer's view: payment events show no
+ * Reversing a verified payment posts two reversals but is one event, a form amount with its automatic verification is one event, and a correction's price reversal is not an event. `readOnly` is a closer's view: payment events show no
  * actor, so the masked "Approver" cannot be read through them. `payments` is null until the Payments section has loaded; the decisions show regardless.
  */
 export function approvalActivity(input: { decisions: readonly ApprovalDecisionRecord[]; payments: PaymentsDetail | null; readOnly: boolean }): DecisionItem[] {
@@ -174,10 +174,17 @@ export function approvalActivity(input: { decisions: readonly ApprovalDecisionRe
   if (payments) {
     const money = (minor: number) => formatMinor(minor, payments.currency);
     for (const row of payments.entries) {
+      // "Player" names no account, so a closer may read it too.
+      const actor = row.source === "link" ? row.enteredBy : readOnly ? "" : row.enteredBy;
       const event = (title: string, tone: StatusTone, reason: string, extra?: string) => events.push({
-        id: row.entryId, at: row.createdAt, title, tone, reason: reason || undefined, meta: [readOnly ? "" : row.enteredBy, submittedText(row.createdAt), extra ?? ""].filter(Boolean).join(" · "),
+        id: row.entryId, at: row.createdAt, title, tone, reason: reason || undefined, meta: [actor, submittedText(row.createdAt), extra ?? ""].filter(Boolean).join(" · "),
       });
-      if (row.kind === "payment") event(`Payment of ${money(row.amountMinor)} reported`, "info", row.note, row.paidOn ? `Paid ${dayText(row.paidOn)}` : undefined);
+      const paid = row.paidOn ? `Paid ${dayText(row.paidOn)}` : undefined;
+      if (row.kind === "payment" && row.source === "form") event(`Payment of ${money(row.amountMinor)} entered on the form, counted as verified`, "success", row.note, paid);
+      else if (row.kind === "payment" && row.source === "link") event(`Payment of ${money(row.amountMinor)} reported by payment link`, "info", row.note, paid);
+      else if (row.kind === "payment") event(`Payment of ${money(row.amountMinor)} reported`, "info", row.note, paid);
+      // The form's verification is part of the event above: no one verified anything separately.
+      else if (row.kind === "verification" && row.source === "form") continue;
       else if (row.kind === "verification") event(`Payment of ${money(row.amountMinor)} verified`, "success", row.note);
       else if (row.kind === "price_change") event(`Price changed from ${money(row.previousMinor ?? 0)} to ${money(row.amountMinor)}`, "neutral", row.note);
       else if (row.reverses === "payment") event(`Payment of ${money(row.amountMinor)} reversed`, "danger", row.note);

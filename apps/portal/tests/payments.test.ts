@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addDays, businessToday, formatMinor, historyOf, livePriceEntry, minorToDecimal, parseMinor, paymentStatus, paymentsDetail, postingsFor, priceEditKey, scheduleOf, splitInstallment, summarize, validateSchedule } from "../src/lib/payments";
+import { addDays, businessToday, formatMinor, linkEntryMinor, payFigures, historyOf, livePriceEntry, minorToDecimal, parseMinor, paymentStatus, paymentsDetail, postingsFor, priceEditKey, scheduleOf, splitInstallment, summarize, validateSchedule } from "../src/lib/payments";
 import type { Installment, InstallmentRow, LedgerLine } from "../src/lib/payments";
 import { LEDGER_CHECK_SQL, installmentStatements, loadInstallments, loadLedger, postEntries, postEntry } from "../src/server/payments-ledger";
 import type { NewEntry } from "../src/server/payments-ledger";
@@ -394,4 +394,22 @@ test("the detail shows a price edit as one Price corrected row; a plain price re
   const can = (over: Partial<Parameters<typeof paymentsDetail>[0]>) => view(base, over).can.editPrice;
   assert.deepEqual([can({}), can({ submissionStatus: "changes_requested" }), can({ submissionStatus: "approved" }), can({ submissionStatus: "rejected" }), can({ replaced: true }), can({ admin: false, own: true })], [true, true, false, false, false, false]);
   assert.equal(view([]).can.editPrice, false, "no price, nothing to edit");
+});
+
+test("plan 0079: what an upload posts and what the pay page shows agree, and nothing counts twice", () => {
+  const entry = (entryId: string, entryType: LedgerLine["entryType"], debit: LedgerLine["account"], credit: LedgerLine["account"], amountMinor: number, extra: Partial<LedgerLine> = {}): LedgerLine[] => (["debit", "credit"] as const).map(side => ({
+    entryId, side, account: side === "debit" ? debit : credit, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: null, note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
+  }));
+  const price = entry("p", "price", "receivable", "sales", 120000), paid = entry("r1", "payment_reported", "unverified_receipts", "receivable", 50000);
+  const link = entry("l1", "payment_reported", "unverified_receipts", "receivable", 70000, { entryKey: "link-paid:k" });
+  const figures = (lines: LedgerLine[]) => { const page = payFigures(lines); return [linkEntryMinor(lines), page?.paidMinor, page?.remainingMinor]; };
+  assert.deepEqual(figures([]), [0, undefined, undefined], "no price: nothing to post and no figures");
+  assert.deepEqual(figures(price), [120000, 0, 120000], "nothing paid");
+  assert.deepEqual(figures([...price, ...paid]), [70000, 50000, 70000], "an old provisional amount counts as reported, so the balance excludes it");
+  assert.deepEqual(figures([...price, ...entry("r2", "payment_reported", "unverified_receipts", "receivable", 120000)]), [0, 120000, 0], "zero balance");
+  assert.deepEqual(figures([...price, ...paid, ...link]), [0, 50000, 70000], "a link entry waiting for an admin: no second entry, and the balance has not fallen");
+  const verified = [...price, ...paid, ...link, ...entry("v1", "payment_verified", "bank", "unverified_receipts", 70000, { relatedEntryId: "l1" })];
+  assert.deepEqual(figures(verified), [0, 120000, 0], "verified: it falls");
+  const reversed = [...price, ...paid, ...link, ...entry("x1", "reversal", "receivable", "unverified_receipts", 70000, { relatedEntryId: "l1", note: "Wrong amount" })];
+  assert.deepEqual(figures(reversed), [70000, 50000, 70000], "reversed: the next upload posts again");
 });

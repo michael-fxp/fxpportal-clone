@@ -65,7 +65,7 @@ async function compose(database: D1Database, player: PlayerDetailFields, contact
     many<{ id: string; decision: ActivityInput["decisions"][number]["decision"]; decided_at: string }>(`SELECT id, decision, decided_at FROM onboarding_decisions WHERE submission_id IN (${marks})`),
     many<{ id: string; sent_at: string }>(`SELECT id, sent_at FROM payment_links WHERE sent_at IS NOT NULL AND submission_id IN (${marks})`),
     // One line per entry (the debit side). A reversal counts only when it undoes a reported payment; the reversal of its verification and price edits are not events.
-    many<{ entry_id: string; entry_type: ActivityInput["payments"][number]["type"]; amount_minor: number; currency: string; created_at: string; reverses_payment: number }>(`SELECT p.entry_id, p.entry_type, p.amount_minor, p.currency, p.created_at,
+    many<{ entry_id: string; entry_type: ActivityInput["payments"][number]["type"]; amount_minor: number; currency: string; created_at: string; reverses_payment: number; entry_key: string | null }>(`SELECT p.entry_id, p.entry_type, p.amount_minor, p.currency, p.created_at, p.entry_key,
         COALESCE((SELECT r.entry_type FROM payments r WHERE r.entry_id = p.related_entry_id LIMIT 1) = 'payment_reported', 0) AS reverses_payment
       FROM payments p WHERE p.side = 'debit' AND p.entry_type IN ('payment_reported', 'payment_verified', 'reversal') AND p.submission_id IN (${marks})`),
     database.prepare("SELECT id, reason, started_at, resumed_at FROM player_pause WHERE contact_id = ? ORDER BY started_at DESC").bind(contactId).all<{ id: string; reason: string; started_at: string; resumed_at: string | null }>().then(result => result.results),
@@ -80,7 +80,7 @@ async function compose(database: D1Database, player: PlayerDetailFields, contact
     submissions: submissions.map(row => ({ id: row.id, submittedAt: row.submitted_at, resubmittedFrom: row.resubmitted_from, closerName: row.closer_name ?? row.submitted_by_email })),
     decisions: decisions.map(row => ({ id: row.id, decision: row.decision, decidedAt: row.decided_at })),
     links: links.map(row => ({ id: row.id, sentAt: row.sent_at })),
-    payments: payments.map(row => ({ entryId: row.entry_id, type: row.entry_type, amountMinor: row.amount_minor, currency: row.currency, createdAt: row.created_at, reversesPayment: row.reverses_payment === 1 })),
+    payments: payments.map(row => ({ entryId: row.entry_id, type: row.entry_type, amountMinor: row.amount_minor, currency: row.currency, createdAt: row.created_at, reversesPayment: row.reverses_payment === 1, entryKey: row.entry_key })),
     pauses: pauses.map(row => ({ id: row.id, startedAt: row.started_at, resumedAt: row.resumed_at, reason: row.reason })),
   };
   const detail: PlayerDetail = {

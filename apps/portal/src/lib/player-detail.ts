@@ -3,7 +3,7 @@ import type { StatusTone } from "@fxp/design-system";
 import { cvNeedsAdmin } from "./cv";
 import type { PlayerCv } from "./cv";
 import type { GuardianDetails } from "./guardian";
-import { formatMinor } from "./payments";
+import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor } from "./payments";
 import type { ApprovalStatus } from "./player-approvals";
 import { tabLabels } from "./players";
 import type { Player, PlayerDetailFields, PlayerTab } from "./players";
@@ -107,7 +107,7 @@ export type ActivityInput = {
   submissions: readonly { id: string; submittedAt: string; resubmittedFrom: string | null; closerName: string | null }[];
   decisions: readonly { id: string; decision: "approved" | "changes_requested" | "rejected"; decidedAt: string }[];
   links: readonly { id: string; sentAt: string }[];
-  payments: readonly { entryId: string; type: "payment_reported" | "payment_verified" | "reversal"; amountMinor: number; currency: string; createdAt: string; reversesPayment: boolean }[];
+  payments: readonly { entryId: string; type: "payment_reported" | "payment_verified" | "reversal"; amountMinor: number; currency: string; createdAt: string; reversesPayment: boolean; entryKey?: string | null }[];
   pauses: readonly { id: string; startedAt: string; resumedAt: string | null; reason: string }[];
 };
 export type ActivityEvent = { id: string; at: string; title: string; tone: StatusTone };
@@ -119,10 +119,13 @@ export function activityFrom(input: ActivityInput): ActivityEvent[] {
   const DECIDED = { approved: ["Registration approved", "success"], changes_requested: ["Changes requested", "warning"], rejected: ["Registration rejected", "danger"] } as const;
   for (const row of input.decisions) events.push({ id: `decision-${row.id}`, at: row.decidedAt, title: DECIDED[row.decision][0], tone: DECIDED[row.decision][1] });
   for (const row of input.links) events.push({ id: `link-${row.id}`, at: row.sentAt, title: "Payment link sent", tone: "info" });
+  // A form amount with its automatic verification (plan 0079) is one event.
+  const keys = new Set(input.payments.map(row => row.entryKey));
+  const fromForm = (key: string | null | undefined) => key?.startsWith(OPEN_PAID_PREFIX) && keys.has(`${OPEN_VERIFIED_PREFIX}${key.slice(OPEN_PAID_PREFIX.length)}`);
   for (const row of input.payments) {
-    if (row.type === "reversal" && !row.reversesPayment) continue;
+    if ((row.type === "reversal" && !row.reversesPayment) || row.entryKey?.startsWith(OPEN_VERIFIED_PREFIX)) continue;
     const money = formatMinor(row.amountMinor, row.currency);
-    const [title, tone]: [string, StatusTone] = row.type === "payment_reported" ? [`Payment of ${money} reported`, "neutral"] : row.type === "payment_verified" ? [`Payment of ${money} verified`, "success"] : [`Payment of ${money} reversed`, "danger"];
+    const [title, tone]: [string, StatusTone] = fromForm(row.entryKey) ? [`Payment of ${money} entered on the form, counted as verified`, "success"] : row.entryKey?.startsWith(LINK_PAID_PREFIX) ? [`Payment of ${money} reported by payment link`, "neutral"] : row.type === "payment_reported" ? [`Payment of ${money} reported`, "neutral"] : row.type === "payment_verified" ? [`Payment of ${money} verified`, "success"] : [`Payment of ${money} reversed`, "danger"];
     events.push({ id: `payment-${row.entryId}`, at: row.createdAt, title, tone });
   }
   for (const row of input.pauses) {

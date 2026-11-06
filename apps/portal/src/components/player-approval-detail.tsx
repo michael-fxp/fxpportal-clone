@@ -189,7 +189,7 @@ export function ApproveDialog({ name, parentEmailMissing, payments, busy, error,
       <ItemGroup columns={2} aria-label="What approval does">
         <Item size="sm" variant="outline" icon="check-circle" title="Confirms the sale and payment information were reviewed" description="The player, the program, the payment agreement and the payments are the ones you checked on this page." />
         {summary
-          ? <Item size="sm" variant="outline" icon="receipt" title={`Reported ${money(summary.reportedMinor)}, verified ${money(summary.verifiedMinor)}`} description="Reported is what the closer entered. Verified is what an admin confirmed in the Payments section." />
+          ? <Item size="sm" variant="outline" icon="receipt" title={`Reported ${money(summary.reportedMinor)}, verified ${money(summary.verifiedMinor)}`} description="Reported is the amount on the form and any payment added since, including the player's payment link. Verified is the form's amount on a new registration and what an admin confirmed in the Payments section." />
           : <Item size="sm" variant="outline" tone="warning" icon="warning" title="Payment figures are not available" description="The Payments section could not be loaded. Reload the page to see what is reported and verified." />}
         {summary && summary.verifiedMinor === 0 && <Item size="sm" variant="outline" tone="warning" icon="warning" title="No reported payment is verified yet"
           description="Verify it in the Payments section first, or tick the box below to approve without a verified payment." />}

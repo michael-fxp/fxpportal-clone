@@ -79,11 +79,11 @@ test("the Edit price dialog shows the current price, asks for a new price and a 
 
 test("a closer opening their own submission in Approvals sees the figures and history, with no Verify, Edit price, Add payment or Reverse, and a note that fits them (plan 0053)", () => {
   const mine = card(detail({ admin: false, own: true }), "review");
-  assert.match(mine, /Reported payments stay provisional until an admin verifies them/);
+  assert.match(mine, /A Provisional payment stays provisional until an admin verifies it/);
   assert.doesNotMatch(mine, /Verify each one|>Verify<|Edit price|Add payment|Propose schedule|Reverse|Remove/, "the Verify, Edit price and write buttons are absent");
   assert.match(mine, /Payment history/);
   assert.match(mine, /USD 500/, "the reported payment is listed");
-  assert.match(card(detail(), "review"), /Verify each one against the actual payment/, "the admin keeps the original note");
+  assert.match(card(detail(), "review"), /Verify each Provisional payment against the actual payment/, "the admin keeps the original note");
   assert.match(card(detail(), "review"), />[^<]*Verify<\/button>/, "and the Verify button");
 });
 
@@ -114,6 +114,32 @@ test("the receipt has no Reported or Verified rows; Remaining balance stays with
   const settled = slipOf(card(detail({ lines: [...opening, ...reportedLines] }), "review"));
   assert.match(settled, /<strong>USD 700<\/strong>/);
   assert.doesNotMatch(settled, /once reported payments are verified/, "nothing provisional, no such line");
+});
+
+test("plan 0079: the form's amount is Verified with no Verify; a link entry is the upload's line with a green plus and Verify, and no second upload line; a replacement upload stays a line with no amount", () => {
+  const LINK_AT = "2026-10-22T09:00:00.000Z";
+  const form = [...pair("p1", "price", "receivable", "sales", 120000), ...pair("r1", "payment_reported", "unverified_receipts", "receivable", 50000, { paidOn: "2026-10-19", entryKey: "open-paid:s1" }),
+    ...pair("v1", "payment_verified", "bank", "unverified_receipts", 50000, { relatedEntryId: "r1", paidOn: "2026-10-19", entryKey: "open-verified:s1", actorUserId: "system:onboarding-form", note: "The amount paid on the form counts as verified." })];
+  const onForm = slipOf(card(detail({ lines: form }), "review"));
+  assert.match(onForm, /Amount paid on the form/); assert.match(onForm, /receipt-slip__value--credit">\+ USD 500</); assert.match(onForm, /Verified/);
+  assert.doesNotMatch(onForm, /Provisional/); assert.doesNotMatch(onForm, />[^<]*Verify<\/button>/);
+  assert.doesNotMatch(onForm, /counts as verified/, "the verification is no line of its own");
+
+  const lines = [...form, ...pair("l1", "payment_reported", "unverified_receipts", "receivable", 70000, { paidOn: "2026-10-22", entryKey: "link-paid:k1", actorUserId: "system:payment-link", createdAt: LINK_AT })];
+  const linked = detail({ lines, uploads: [{ at: LINK_AT }] });
+  assert.deepEqual(linked.entries.at(-1), { ...linked.entries.at(-1), source: "link", enteredBy: "Player", canVerify: true, state: "provisional" });
+  assert.deepEqual(linked.uploads, [{ at: LINK_AT, entered: true }]);
+  const slip = slipOf(card(linked, "review"));
+  assert.equal(slip.match(/Player paid by payment link, receipt uploaded/g)?.length, 1, "one line for one upload");
+  assert.match(slip, /receipt-slip__value--credit">\+ USD 700</); assert.match(slip, /Provisional/); assert.match(slip, />[^<]*Verify<\/button>/);
+  assert.match(slip, /<strong>USD 700<\/strong>/, "Remaining falls only when an admin verifies");
+
+  const replaced = slipOf(card(detail({ lines, uploads: [{ at: LINK_AT }, { at: "2026-10-22T11:00:00.000Z" }] }), "review"));
+  assert.equal(replaced.match(/Player paid by payment link, receipt uploaded/g)?.length, 2);
+  assert.match(replaced, /Needs verification/);
+  assert.doesNotMatch(slipOf(card(detail({ lines: form, uploads: [] }), "review")), /Needs verification/);
+  assert.doesNotMatch(card(linked, "full"), /Amount paid on the form/, "the table keeps its own words");
+  assert.match(card(linked, "full"), /Player<\/td>/, "the table's Entered by says Player");
 });
 
 test("verifying shows as the status of the payment line: no separate verification line and no Verify any more", () => {
