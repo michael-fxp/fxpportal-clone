@@ -194,6 +194,32 @@ The owner chose to fix both bugs before merge, whatever their severity. Staging 
 1. **Bug 1.** `notice` and `stale` move from the page level into the status card, below the `ActionGroup`, with `linkNotice`. `showsStatusCard` also returns true while either shows, so a notice keeps the card open until the page is left or reloaded. A fresh load of a decided submission still shows no empty card (criterion 18). The load `error` (line 111) stays above the card because no button triggers it, and the dialog's `actionError` stays in the dialog. Only the latest action's notice shows (decision 8): a decision that succeeds or gets a 409 clears `linkNotice`, a decision that fails with its error in the dialog leaves it, and opening Send payment link clears `notice` and `stale`. `PaymentLinkButton` needs no change: it already calls `onNotice(null)` when opened. The regression test adds the new flag to the `showsStatusCard` cases in `approval-ui.test.ts`.
 2. **Bug 2.** No line in the band starts with a divider or a divider's indent, at any width, on any page. Dividers between parts on the same line and their spacing stay as they are, including the Player 360 badge's 12px margin.
 
+### Round 1 re-check (7 Nov 2026, QA at 5ab1ea5)
+
+QA: 64 pass, 0 fail, no bugs ([report](https://github.com/futxperform/futxperform/pull/29#issuecomment-6689941973)). Both fixes hold. QA noted two things without filing them. This assessment is from git and the code, with no browser run.
+
+**Light theme Player 360 differences against f86fbb8: cause unknown, the fix is unlikely.**
+- **What changed:** the only CSS changes are in `detail.css` (the meta line's gap and `clip-path`, `position:relative` on a part, the absolute divider, the removed `--contact` rules) and `globals.css` (the badge's margin). No font, colour token, transition or `data-theme` rule changed, and neither did a dependency or the root layout.
+- **Against the fix:**
+  - `clip-path` applies to the meta line and its contents. The title and Send Message are outside it, and the other changes do not style them.
+  - The same rules are in dark, where the short player at 1440px is byte-identical and light is not. The fix would need an interaction that happens only in light, and the diff has no light-only rule.
+  - As built records that the before and after stylesheets gave byte-identical screenshots in light and dark for every short Player 360 case. That render used hand-written markup, and it was not repeated here.
+- **Not ruled out:** the diff cannot show how the browser rasterises text, so a layer or antialiasing side effect of `clip-path` stays possible.
+- **Capture difference:** this fits the evidence (glyph edges only, on untouched elements too, nothing moved) but is not shown. Repeats covered only the current build, so nothing shows that two runs of f86fbb8 match each other. The report does not say whether both builds ran the same way.
+- **Also unexplained:** the three dark cases that differ by at most 2/255.
+- **Outcome:** no fix. Height and badge spacing are equal in all 24 cases, the one inspected case (short, 1440px) moved nothing, and no difference is visible by eye. Criterion 20 holds on layout and by eye, not at pixel level in light.
+
+**Player Approver line disappears during a reload: real, but QA named the wrong commit.**
+- **Origin:** edd76e9 (23 Oct 2026) added the guard `!loading && !error && <PlayerApproverStatus …>`. 14d1e31 kept that guard and only added `!detail.readOnly && detail.approvers`.
+- **Cause:** the first load returns early (`if (loading && !detail)`), so `!loading` matters only on a reload. There it removes the line, and everything below moves up.
+- **Wider than decisions, from the code:** the same effect runs on `reload` and `focusRevision`, so a sent payment link and a return to the window or tab should do the same. QA did not check these.
+- **Decision 7 does not cause it or add movement:** at f86fbb8 the line was also above `stale`, `notice` and the card (lines 110 to 114), so they moved with it. The cause is the same in both builds.
+- **After Approve and Reject:** the notice's move back should be smaller than before. The button row goes (42px plus a 12px gap) as the line returns, so it moves about 11px instead of 65px. This is worked out from QA's measurements, not measured.
+- **Not measured:** f86fbb8 was not measured for this, and whether the notice draws the eye more now that it sits under the buttons was not assessed.
+- **Outcome:** no fix in this PR. It is minor, no criterion covers it, and it predates plan 0080, so a fix would be outside the plan's scope and is the owner's call.
+
+**Fix list, round 1 re-check:** No fixes needed.
+
 ## Decisions
 
 Decisions 1 to 6: owner's answers, 6 Nov 2026, all the recommended option, no free-text feedback. Decisions 7 and 8: retro round 1, the Senior Developer's call under the Decisions rule (no human needed); the owner can overrule them at the merge gate.
