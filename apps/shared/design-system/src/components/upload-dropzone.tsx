@@ -16,6 +16,8 @@ export type UploadDropzoneProps = {
   error?: string; disabled?: boolean; className?: string;
   /** Takes over a refused selection: called with the reason, and the field shows no message of its own. For a form that keeps its notices under its own button. */
   onReject?: (message: string) => void;
+  /** For a box that takes one kind of document: the details show a non-image file's name once, with nothing where an image's preview goes. Off by default, so other boxes do not change. */
+  singleFileName?: boolean;
 };
 
 const DEFAULT_ACCEPT = "image/jpeg,image/png,image/webp";
@@ -46,7 +48,7 @@ export function checkFiles(candidate: readonly Pick<File, "name" | "type" | "siz
 const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB");
 
 /** Image upload field with drag and drop, previews, removal and validation. Files stay local; `onChange` receives the current File[]. */
-export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typeLabel = "JPG, PNG or WebP image", maxFiles = 1, maxBytes = 10 * 1024 * 1024, help = "", prompt = "", value, onChange, error: externalError = "", disabled = false, className, onReject }: UploadDropzoneProps) {
+export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typeLabel = "JPG, PNG or WebP image", maxFiles = 1, maxBytes = 10 * 1024 * 1024, help = "", prompt = "", value, onChange, error: externalError = "", disabled = false, className, onReject, singleFileName = false }: UploadDropzoneProps) {
   const generated = useId(), id = idProp || "upload-" + generated.replaceAll(":", "");
   const [inner, setInner] = useState<File[]>([]);
   const files = value ?? inner;
@@ -88,7 +90,7 @@ export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typ
         <div className="dropzone-files" aria-live="polite">
           {files.map((file, index) => (
             <div className="file-result" key={file.name + index}>
-              {file.type.startsWith("image/") ? <img src={previews[index]} alt={plainLabel + ": " + file.name} /> : <span className="upload-file-name">{file.name}</span>}
+              {file.type.startsWith("image/") ? <img src={previews[index]} alt={plainLabel + ": " + file.name} /> : singleFileName ? null : <span className="upload-file-name">{file.name}</span>}
               <div className="file-details"><div className="file-name">{file.name}</div><div className="file-size">{sizeText(file.size)}</div></div>
               <button type="button" className="btn btn-icon" aria-label={"Remove " + file.name}
                 onClick={() => { apply(files.filter((_, i) => i !== index), false); choose.current?.focus(); }}><Icon name="close" size={16} /></button>

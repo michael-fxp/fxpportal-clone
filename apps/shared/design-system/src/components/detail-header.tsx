@@ -48,8 +48,8 @@ export function DetailHeaderMeta({ children }: { children: ReactNode }) {
 export function DetailHeaderContact({ email, phone }: { email?: string; phone?: string }) {
   return (
     <>
-      {email && <span className="ds-detail-header__part ds-detail-header__part--contact"><Icon name="mail" size={16} /><span className="sr-only">Email: </span><span className="ds-detail-header__value">{email}</span></span>}
-      {phone && <span className="ds-detail-header__part ds-detail-header__part--contact"><Icon name="whatsapp" size={16} /><span className="sr-only">WhatsApp: </span><span className="ds-detail-header__value"><Figure>{phone}</Figure></span></span>}
+      {email && <span className="ds-detail-header__part"><Icon name="mail" size={16} /><span className="sr-only">Email: </span><span className="ds-detail-header__value">{email}</span></span>}
+      {phone && <span className="ds-detail-header__part"><Icon name="whatsapp" size={16} /><span className="sr-only">WhatsApp: </span><span className="ds-detail-header__value"><Figure>{phone}</Figure></span></span>}
     </>
   );
 }

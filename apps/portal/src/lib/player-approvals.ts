@@ -154,8 +154,8 @@ export const applicationGroups = <Group extends { title: string }>(groups: reado
  * Whether the review page's status card has anything to show (plan 0080): an alert, the payment-link line, the buttons or the read-only note. The status itself is in the band,
  * so an approved or rejected submission with no link and no repeats has no card.
  */
-export const showsStatusCard = (view: { status: ApprovalStatus; repeats: number; readOnly: boolean; hasLink: boolean; canSend: boolean; linkNotice: boolean }) =>
-  view.readOnly || view.status === "pending_review" || view.status === "awaiting_payment" || view.repeats > 0 || view.hasLink || view.canSend || view.linkNotice;
+export const showsStatusCard = (view: { status: ApprovalStatus; repeats: number; readOnly: boolean; hasLink: boolean; canSend: boolean; linkNotice: boolean; notice: boolean }) =>
+  view.readOnly || view.status === "pending_review" || view.status === "awaiting_payment" || view.repeats > 0 || view.hasLink || view.canSend || view.linkNotice || view.notice;
 
 /** The rows of the review sections that hold a phone number, an amount or a date, for a page that shows figures in the monospace style. Names, emails and notes are never figures. */
 export const isFigureLine = (label: string) => /^(WhatsApp|Total program price|Amount paid|Payment date)/.test(label);

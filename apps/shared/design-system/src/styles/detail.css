@@ -10,9 +10,10 @@
 .ds-detail-header__avatar.ds-avatar{width:88px;height:88px;font-size:28px;box-shadow:0 0 0 3px var(--hero-line)}
 .ds-detail-header__identity{display:grid;gap:6px;min-width:0;flex:1}
 .ds-detail-header__title{margin:0 0 4px;color:var(--hero-ink);font-size:28px;line-height:1.2;letter-spacing:-.5px;font-weight:700;overflow-wrap:anywhere}
-.ds-detail-header__meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 0;margin:0;color:var(--hero-muted);font-size:14px;font-weight:500}
-.ds-detail-header__part{display:inline-flex;align-items:center;gap:8px;min-width:0}
-.ds-detail-header__part+.ds-detail-header__part::before{content:"";display:inline-block;width:1px;height:14px;margin:0 4px 0 12px;background:var(--hero-line)}
+/* Parts: the column gap exists only between parts on the same line, so a wrapped line has no indent. The divider sits in that gap, outside its part; at the start of a line that is outside the meta line, where clip-path hides it. Only the left is clipped. */
+.ds-detail-header__meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 25px;margin:0;clip-path:inset(-100vh -100vw -100vh -6px);color:var(--hero-muted);font-size:14px;font-weight:500}
+.ds-detail-header__part{position:relative;display:inline-flex;align-items:center;gap:8px;min-width:0}
+.ds-detail-header__part+.ds-detail-header__part::before{content:"";position:absolute;top:calc(50% - 7px);left:-13px;width:1px;height:14px;background:var(--hero-line)}
 .ds-detail-header__part>svg{flex:none}
 .ds-detail-header__value{min-width:0;overflow-wrap:anywhere}
 .ds-detail-header__badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
@@ -24,8 +25,6 @@
  .ds-detail-header__body{flex-direction:column;align-items:flex-start;gap:16px}
  .ds-detail-header__avatar.ds-avatar{width:72px;height:72px;font-size:24px}
  .ds-detail-header__title{font-size:24px}
- .ds-detail-header__part--contact{display:flex;width:100%}
- .ds-detail-header__part+.ds-detail-header__part--contact::before{display:none}
  .ds-detail-header__actions{width:100%;margin-left:0}
  .ds-detail-header__actions>*{flex:1 1 0}
  .ds-detail-header__actions .ds-tooltip-wrap>.btn{width:100%}

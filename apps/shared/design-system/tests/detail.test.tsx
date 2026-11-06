@@ -44,7 +44,7 @@ test("DetailHeaderContact: an icon and the value per part, labels for screen rea
   const both = html(createElement(DetailHeaderContact, { email: "ada@example.test", phone: "+1 202 555 0143" }));
   assert.match(both, /<svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg><span class="sr-only">Email: <\/span><span class="ds-detail-header__value">ada@example\.test<\/span>/);
   assert.match(both, /<span class="sr-only">WhatsApp: <\/span><span class="ds-detail-header__value"><span class="fxp-figure">\+1 202 555 0143<\/span><\/span>/);
-  assert.equal(both.split("ds-detail-header__part ").length - 1, 2);
+  assert.equal(both.split('class="ds-detail-header__part"').length - 1, 2);
   const email = html(createElement(DetailHeaderContact, { email: "ada@example.test", phone: "" }));
   assert.ok(email.includes("Email: ") && !email.includes("WhatsApp"));
   const phone = html(createElement(DetailHeaderContact, { email: "", phone: "+1 202 555 0143" }));
@@ -82,4 +82,15 @@ test("detail.css is in the bundle, the header band uses tokens with a dark value
   assert.match(css, /\[data-theme=dark\]\{--hero-bg:/);
   assert.match(css, /\.ds-detail-header\{[^}]*background:var\(--hero-bg\)/);
   assert.match(css, /\.tabs\.tabs--underline\{[^}]*overflow-x:auto/);
+});
+
+test("a wrapped band line starts with no divider and no indent: the space is a column gap, the divider sits in it and the meta line clips what falls left of it (plan 0080)", () => {
+  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/detail.css"), "utf8");
+  const meta = /\.ds-detail-header__meta\{([^}]*)\}/.exec(css)?.[1] ?? "", divider = /\.ds-detail-header__part\+\.ds-detail-header__part::before\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(meta, /gap:4px 25px/, "the same 25px between two parts as before, but only on a shared line");
+  assert.match(meta, /clip-path:inset\([^)]*-6px\)/, "a divider at the start of a line is cut off");
+  assert.match(divider, /position:absolute/, "the divider takes no room in its part");
+  assert.match(divider, /left:-13px/, "outside its part, in the gap, 13px before the text as before");
+  assert.doesNotMatch(divider, /margin/, "a margin would come along to the new line as an indent");
+  assert.doesNotMatch(css, /__part--contact\{|__part--contact::before/, "no case for one part type");
 });

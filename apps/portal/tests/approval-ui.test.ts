@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
@@ -193,9 +194,24 @@ test("the review page's profile reads the email and WhatsApp number from the Pla
 });
 
 test("the review page's status card shows only with something in it: not on a decided submission with no link and no repeats (plan 0080)", () => {
-  const quiet = { status: "approved", repeats: 0, readOnly: false, hasLink: false, canSend: false, linkNotice: false } as const;
+  const quiet = { status: "approved", repeats: 0, readOnly: false, hasLink: false, canSend: false, linkNotice: false, notice: false } as const;
   assert.equal(showsStatusCard(quiet), false);
   assert.equal(showsStatusCard({ ...quiet, status: "rejected" }), false);
   assert.equal(showsStatusCard({ ...quiet, status: "changes_requested" }), false);
-  for (const patch of [{ status: "pending_review" }, { status: "awaiting_payment" }, { repeats: 1 }, { readOnly: true }, { hasLink: true }, { canSend: true }, { linkNotice: true }] as const) assert.equal(showsStatusCard({ ...quiet, ...patch }), true, JSON.stringify(patch));
+  for (const patch of [{ status: "pending_review" }, { status: "awaiting_payment" }, { repeats: 1 }, { readOnly: true }, { hasLink: true }, { canSend: true }, { linkNotice: true }, { notice: true }] as const) assert.equal(showsStatusCard({ ...quiet, ...patch }), true, JSON.stringify(patch));
+});
+
+test("every action notice is the status card's last part, after the buttons, and only the latest action's notice shows (plan 0080, decisions 7 and 8)", () => {
+  const source = readFileSync("src/components/player-approval-detail.tsx", "utf8");
+  const card = source.slice(source.indexOf('<Card className="approval-status-card">'), source.indexOf("</Card>}"));
+  const order = ["<DecisionControls", "{linkNotice &&", "{stale &&", "{notice &&"].map(part => card.indexOf(part));
+  assert.ok(order.every(at => at >= 0), "all the notices are in the card");
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), "the notices follow the buttons");
+  assert.equal(source.split("{stale &&").length - 1, 1, "the stale refusal renders only in the card");
+  assert.equal(source.split("{notice &&").length - 1, 1, "the decision notice renders only in the card");
+  // A decision that succeeds or gets a 409 clears the link notice; a failure shown in the dialog does not. Opening Send payment link clears the decision notices.
+  assert.match(source, /response\.status === 409\) \{[^}]*setLinkNotice\(null\)/);
+  assert.match(source, /setLinkNotice\(null\); setNotice\(DONE\[decision\]\)/);
+  assert.equal(source.split("setLinkNotice(null)").length - 1, 2, "no other path clears the link notice");
+  assert.match(source, /onNotice=\{next => \{ setLinkNotice\(next\); setNotice\(""\); setStale\(""\); \}\}/);
 });

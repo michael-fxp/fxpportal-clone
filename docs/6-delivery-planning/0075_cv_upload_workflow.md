@@ -1,6 +1,6 @@
 # Plan: CV Upload workflow in the portal
 
-Status: built, not deployed (6 Nov 2026, portal 0.3.19; on the combined staging build with `0076`, portal 0.3.21 and migration `0022`, not applied remotely when written). The link step is not on this branch. See **As built**. Owner answered 6 Nov 2026; see **Decisions**. Decision 2 was free text and is marked `fits feedback, check`.
+Status: built, not deployed (6 Nov 2026; merged with main and updated 7 Nov 2026, portal 0.3.28, migration 0022 not applied to production; staging runs it from the combined build). The link step is not on this branch. See **As built**. Owner answered 6 Nov 2026; see **Decisions**. Decision 2 was free text and is marked `fits feedback, check`.
 
 Source: Confluence [1 - CV Upload](https://chpecson.atlassian.net/wiki/spaces/SD/pages/5668873/1+-+CV+Upload).
 
@@ -24,7 +24,7 @@ Paths are under `apps/portal`. Read from the worktree on 6 Nov 2026.
 - **Files:** the private R2 bucket `PORTAL_FILES` holds receipts and Welcome PDFs. `src/lib/receipt.ts` allows PDF, PNG, JPEG and WebP. `src/server/welcome-files.ts` serves Welcome PDFs, with no sign-in, the random ID as the credential and a 30-day expiry, so it's a model for headers and key checks only.
 - **Email:** portal mail uses `src/lib/email-layout.ts` (`0069`). Outside production it only goes to the Resend test inbox (`0072`).
 - **GHL writes:** `setProgramStatus` and `updateContact` (`src/server/ghl.ts`) can set a custom field. None targets the CV field. `GHL_READ_ONLY` skips all writes.
-- **Migrations:** the last is `0019`; 0015 to 0017 are gaps on purpose. Next free is `0020`.
+- **Migrations:** the last is `0019`; 0015 to 0017 are gaps on purpose. This plan uses `0022`, because plan 0076 holds `0020` and `0021` (see **As built**).
 - **Framing:** nothing in the repo stops the portal showing a third-party frame. `next.config.ts` has no `headers()`, there is no middleware, proxy or `_headers` file, and no page sets a CSP or `X-Frame-Options`. The only CSPs are on two file responses (`src/server/player-approvals.ts:253`, `src/server/welcome-files.ts:12`), and they don't apply to pages. The only frames today show our own PDFs (`surfaces.tsx`, `file-thumbnail.tsx` in the design system). Headers added in the Cloudflare dashboard can't be seen from the repo.
 - **Documents tab:** on the admin Player Detail, coming soon only (`src/lib/player-detail.ts:17`, `src/components/player-detail.tsx:61`). Social Media also uses `ComingSoon`, so that component stays.
 
@@ -80,7 +80,7 @@ Decision 1: ship step 1 now. Steps 2 and 3 are not on this branch. `0076` and `0
 
 ## Approach
 
-**Data: `migrations/0022_player_cvs.sql`** (`0020_player_cvs.sql` on PR 25)
+**Data: `migrations/0022_player_cvs.sql`**
 
 - `player_cvs`: `contact_id` (primary key, the GHL contact ID), `player_account_id`, `player_name`, `source` (`own` or `generated`), `status`, `file_key`, `file_name`, `review_url`, `approved_at`, `created_at`, `updated_at`.
 - `player_name` is a copy taken when the row is made, so the queue needs no GHL read per row.
@@ -290,7 +290,23 @@ None; all answered.
 
 ## As built
 
-Built 6 Nov 2026, portal 0.3.19, migration `0020_player_cvs.sql`, not applied to any remote database. Apply it before this code goes live, because Player Detail reads `player_cvs`. Nothing on this branch writes to GHL.
+Built 6 Nov 2026, portal 0.3.19. Updated 7 Nov 2026, portal 0.3.28 (see **Round of 7 Nov 2026**). The migration is `0022_player_cvs.sql`, not applied to production. Apply it before this code goes live, because Player Detail reads `player_cvs`. Nothing on this branch writes to GHL.
+
+**Round of 7 Nov 2026**
+
+- **Main merged:** `origin/main` with plans 0079 and 0080 came in with a merge commit. Their Player Detail, approval and payment pages are kept, with the CV work inside them: the CV card on the Assets tab, no Documents tab, and staff CV data stripped from the player's view. No Next Action change was needed.
+- **Migration renamed:** `0020_player_cvs.sql` is now `0022_player_cvs.sql`, same contents. Staging's migration table already records `0022_player_cvs`, and its `0020` and `0021` are plan 0076's. This name works whichever of PR 25 or the 0076 PRs merges first. A local D1 that applied the old name has to be rebuilt, because `player_cvs` already exists in it.
+- **Plan 0076 taken out of this PR:** its plan file was a half-revised copy from a worktree collision, and the row in `PLAN_STATUS.md` went with it. The 0076 PRs carry their own. Plans 0077 and 0078 still name `0076` in words, with no file links.
+- **Bug 4 (cosmetic):** a chosen PDF's name showed twice in the upload box. `UploadDropzone` gained `singleFileName`, and only `CvDropzone` sets it, so the receipt box and every other box are unchanged. The receipt box still shows a PDF's name twice.
+
+**Only on the staging combined build**
+
+These changes exist only in `origin/staging` commit `8bee574`, because they need plan 0076's code. The 0076 PRs must carry them over:
+
+- **Video card:** an approved CV in `player_cvs` wins over GHL's link, in `playerCvLink` (`src/lib/video.ts`) and `src/app/api/player/video/route.ts`.
+- **Admin video board:** the same rule through `cv_approved` in `src/server/videos.ts`. `cv_url` stays a copy of GHL's link, and editors get neither.
+- **Player Next Action order:** payment, what the CV needs from the player, a missing video, then "Your CV is with the team", so that line no longer says nothing is needed while footage is.
+- **Admin nav and Assets tab:** Players, CV Review, Videos in the nav, and the Assets tab keeps both cards, the admin-only CV row and the finished video fallback.
 
 **Combined staging build with `0076`, portal 0.3.21.** Staging had already applied `0020_player_videos` and `0021_player_video_cv`, so on this build the migration is `0022_player_cvs.sql`, with the same contents. What changed for the two plans to work together:
 
@@ -323,3 +339,36 @@ Built 6 Nov 2026, portal 0.3.19, migration `0020_player_cvs.sql`, not applied to
 
 - The link step and decisions 8 and 9, as planned.
 - `/fxp-verify-behavior` and the staging check (acceptance 23's browser part and 24): QA's steps. The flow was only smoke-tested with HTTP requests against the local stubs.
+
+## Retro
+
+Bug numbers restart in round 3, so bugs 1 and 2 there aren't the bugs 1 and 2 of round 1. Rounds 1 and 2 had no Retro written at the time and were added in round 3, from their QA reports.
+
+**Round 1 (QA comment 6664685124, head `25dc09a`)**
+
+| Bug | Severity | Root cause | Why missed | State |
+|---|---|---|---|---|
+| 1. Refused file's reason above the button, and the message under it generic or stale | Minor | `UploadDropzone` showed a refusal in its own message and told the screen nothing, so the CV screens couldn't clear the selection or replace their earlier message | Tests: acceptance 4 says "under the button", but `tests/cv.test.ts` covered only `checkCvFile`'s answers, not where the message shows | Fixed in `b85bc21` |
+| 2. PDF box says "Drag your image here" | Cosmetic | Neither CV screen passed `prompt`, so the design system's default showed | Code: the default wording was left in place. Tests: no check of the box's wording | Fixed in `b85bc21` |
+| 3. `pnpm run check` fails with `tsx: command not found` | Major (tooling) | The design system ran `tsx` without declaring it. Not caused by this PR | Why it passed for the builder wasn't established | Fixed on main in `32ed81b` (Declare tsx in the design system) |
+
+**Round 2 (QA comment 6671196314, head `b85bc21`)**
+
+| Bug | Severity | Root cause | Why missed | State |
+|---|---|---|---|---|
+| 4. A chosen PDF's name shows twice | Cosmetic | For a non-image file, the upload box shows the name where an image's preview goes and again in its details | Tests: the round 1 fix's test rendered the box with no file chosen | Fixed in `dbec67f`. The receipt box keeps it on purpose |
+
+**Round 3 (QA comment 6691021235, head `7138305`): PASS 22, FAIL 0, partly tested 1, not tested 1**
+
+| Bug | Severity | Root cause | Why missed | State |
+|---|---|---|---|---|
+| 1. Refused file's reason below the fold on the admin's CV Review page (top at 923 px in a 900 px window) | Minor | The round 1 fix made the alert under the button the only message. On `cv-review-detail.tsx` that alert closes the Next step card, below the CV card and the box, and nothing scrolls to it. The refusal also leaves the box looking unchanged | Plan: acceptance 4 asks for position, not that the message is in view. Tests: `tests/cv.test.ts` checks source order only. Round 2 QA checked the admin alert's order, not the window. The player's card is shorter, so it didn't show there | Open, for the human |
+| 2. Player's revise route gives a raw validation message when `note` is missing | Cosmetic | `decideCv` (`src/server/cv.ts`, line 113) returns the schema's message for a note error. The custom messages in `src/lib/cv.ts` are on `min` and `max`, so a missing note fails the type check first and gets the library's default. The admin path uses fixed wording | Plan: acceptance 10 says "refused" with no wording. Tests: `tests/player-cv-api.test.ts` checks status 400 only. The page disables Send without a note, so no browser walk reaches it | Open, for the human |
+
+Fix list: no fixes needed. Neither bug loses data or blocks a task: the status doesn't change on a refused file, and bug 2 needs a hand-made request.
+
+Seen in round 3, not bugs of this plan:
+
+- **Sign-in form can put the password in a URL.** `login-form.tsx` renders `AuthForm` with no `method`, so a submit before hydration is a browser GET to `/login` with the email and password in the query. From reading the code only, not reproduced: QA waited for hydration. This branch doesn't change the form, which dates from 21 Oct 2026. It's a security question outside this plan, so it goes to the human. `change-password-form.tsx` also uses `AuthForm` and wasn't checked.
+- **`dashboard_player_counts_failed`:** logged once on the admin Dashboard. The cause is unverified. This branch doesn't change `src/app/(app)/page.tsx`.
+- **`SQLITE_BUSY` 500s:** two, when QA restarted the dev server with tabs open. Read as a test-run effect, not repeated, and not separately proven.

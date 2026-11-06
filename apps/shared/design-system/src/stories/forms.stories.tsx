@@ -123,7 +123,7 @@ function UploadPdfExample() {
   const [files, setFiles] = useState<File[]>([]), [reason, setReason] = useState("");
   return (
     <>
-      <UploadDropzone label="Your CV (PDF)" accept="application/pdf" typeLabel="PDF file" prompt="Drag your PDF here, or choose a file" help="One PDF file, up to 10 MB." value={files} onChange={next => { setFiles(next); setReason(""); }} onReject={setReason} />
+      <UploadDropzone label="Your CV (PDF)" accept="application/pdf" typeLabel="PDF file" prompt="Drag your PDF here, or choose a file" help="One PDF file, up to 10 MB." value={files} onChange={next => { setFiles(next); setReason(""); }} onReject={setReason} singleFileName />
       <Button type="button">Upload</Button>
       {reason && <Alert tone="error">{reason}</Alert>}
     </>

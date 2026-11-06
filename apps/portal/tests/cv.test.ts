@@ -59,6 +59,10 @@ test("the PDF upload box asks for a PDF, not an image, and both CV screens use i
   assert.match(markup, /Drag your PDF here, or choose a file/);
   assert.match(markup, /One PDF file, up to 10 MB\./);
   assert.doesNotMatch(markup, /image/i);
+  const chosen = renderToStaticMarkup(createElement(CvDropzone, { id: "cv", label: "Your CV (PDF)", files: [pdf("good-cv.pdf")], onFiles: () => undefined, onRefused: () => undefined }));
+  assert.equal(chosen.match(/>good-cv\.pdf</g)?.length, 1, "Bug 4: a chosen PDF's name shows once");
+  assert.match(chosen, /class="file-size"/);
+  assert.doesNotMatch(readFileSync(resolve("src/components/pay-form.tsx"), "utf8"), /singleFileName/, "the receipt box does not change");
   const under = (path: string, field: string, button: string) => {
     const source = readFileSync(resolve(path), "utf8"), at = source.indexOf(field), buttonAt = source.indexOf(button, at), alertAt = source.indexOf("{error && <Alert", at);
     assert.ok(at >= 0 && at < buttonAt && buttonAt < alertAt, `${path}: the box, then the button, then the notice`);
