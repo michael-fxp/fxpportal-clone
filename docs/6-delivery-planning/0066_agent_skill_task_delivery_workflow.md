@@ -87,4 +87,4 @@ None; all answered.
 
 ## Later changes
 
-- 6 Nov 2026: `fxp-verify-behavior` is now `fxp-qa`. QA records one demo video without audio (`qa-videos` branch) instead of screenshots. Earlier sections keep the old names as written at the time.
+- 6 Nov 2026: `fxp-verify-behavior` is now `fxp-qa`. It runs a `qa-screenshot` subagent for a walk of fewer than 7 steps (`verify-screenshots` branch) and a `qa-video` subagent for 7 or more (demo video without audio, `qa-videos` branch). Earlier sections keep the old names as written at the time.

@@ -6,7 +6,7 @@
  *
  * It records until --seconds elapse (default 120), until the file `<out>.stop` appears, or until it gets SIGINT/SIGTERM. Whoever drives the browser (computer use or --login) acts meanwhile.
  * --login signs in on /login with VERIFY_EMAIL and VERIFY_PASSWORD from the environment: the local throwaway admin only.
- * --video records the page as an MP4 with no audio track (DevTools screencast, needs ffmpeg). It starts after --login, so the sign-in is not filmed. --blur blurs matching elements on every page, from before the first frame.
+ * --video records the page as an MP4 with no audio track (DevTools screencast, needs ffmpeg). It starts after --login, so the sign-in is not filmed. --blur blurs matching elements on every page, for screenshots and video alike.
  *
  * Safety: only localhost URLs are accepted. Request and response headers and cookies are never recorded; URL query values for secret-looking names and secret-looking console
  * text are replaced with [redacted]. Only the Helium process this script starts is stopped. The user's own Helium is never touched.
@@ -98,7 +98,6 @@ const stopHelium = async () => {
 
 const main = async () => {
   if (video && spawnSync("ffmpeg", ["-version"]).status !== 0) throw new Error("--video needs ffmpeg on the PATH (brew install ffmpeg). Nothing was started.");
-  if (blur && !video) throw new Error("--blur only applies to --video.");
   const taken = await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false);
   if (taken) throw new Error(`Port ${PORT} already answers; stop whatever uses it first. Nothing was started.`);
   // The binary is started directly (not through `open`) so there is a pid to stop and the user's own Helium is untouched.

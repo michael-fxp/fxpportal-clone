@@ -22,4 +22,4 @@
 ## Skills
 
 - `/fxp-plan-build-qa <task>` takes a task from plan to a reviewed PR with a Senior Developer, a Technical Spec Writer, a Full-Stack Developer and QA, and stops for the human at three gates (plan options, staging deploy, merge). It never merges or releases to production (plan 0066).
-- `/fxp-qa <what to check>` checks a change in a real browser against the local server and posts the report and a demo video without audio on the PR.
+- `/fxp-qa <what to check>` checks a change in a real browser against the local server through a `qa-screenshot` subagent (fewer than 7 steps) or a `qa-video` subagent (7 or more, demo video without audio), and posts the report and the evidence on the PR.
