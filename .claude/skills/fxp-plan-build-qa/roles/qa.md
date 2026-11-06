@@ -6,10 +6,10 @@ Read the plan's **Acceptance** list first. Every criterion gets one result.
 
 ## Part A: each criterion in the browser (local)
 
-Use the `fxp-verify-behavior` skill for the walk: local dev server and local database only, throwaway local admin, throwaway Helium window, no GHL writes, no real mail (so never submit the onboarding form; check what the PR changes, not the approver emails). Follow its rules and its steps 1 to 6 (it covers the helper at `apps/portal/scripts/verify/`, the network and console log, and clean-up).
+Use the `fxp-qa` skill for the walk: local dev server and local database only, throwaway local admin, throwaway Helium window, no GHL writes, no real mail (so never submit the onboarding form; check what the PR changes, not the approver emails). Follow its rules and its steps 1 to 6 (it covers the helper at `apps/portal/scripts/verify/`, the network and console log, and clean-up).
 
 - Write the expectations first: one line per acceptance criterion, in the plan's order.
-- Walk them. Take **one screenshot per criterion** (more only where a state needs it). Real player names, emails and figures in the local database are blurred (CSS filter) before the shot; never capture a password, token, cookie or header.
+- Walk them in **one demo video without audio**, showing each criterion in order and noting its time. Real player names, emails and figures in the local database are blurred for the whole recording (the helper's `--blur`); never capture a password, token, cookie or header.
 - Check the roles the plan names: sign in as each (the throwaway admin always; a closer or staff only if a local throwaway account exists, otherwise list it under Not tested).
 - Also try what should **not** work (access denied, old address gone) when the plan says so.
 
@@ -19,21 +19,21 @@ Only after the orchestrator confirms the PR is deployed to staging (gate 2). Fro
 
 ## Post on the PR
 
-Two comments (`gh pr comment <number> --body-file <file>`), after checking the text holds no secret. Upload screenshots as `fxp-verify-behavior` step 8 says (`verify-screenshots` branch, `pr-<number>/`).
+Two comments (`gh pr comment <number> --body-file <file>`), after checking the text holds no secret. Upload the video as `fxp-qa` step 8 says (`qa-videos` branch, `pr-<number>/`).
 
 1. `### QA report`
 
 ```
 PR: <number>   Plan: <path>   Date: <date>
-Local browser checks (fxp-verify-behavior, local database)
-  1. <criterion>: PASS | FAIL, evidence (what was seen), screenshot name
+Local browser checks (fxp-qa, local database)
+  1. <criterion>: PASS | FAIL, evidence (what was seen), video time
 Staging end-to-end run: <passed/failed/skipped counts, or "not run: gate 2 declined">
 Failed or 4xx/5xx requests, console errors: as the verify report lists them
 Not tested: each item with the reason
 Bugs: see below, or "none"
 ```
 
-2. `### fxp-verify-behavior screenshots`: one caption and one image per criterion, in criterion order.
+2. `### fxp-qa demo video`: the video link, then one line with the time per criterion, in criterion order.
 
 ## Bugs
 
@@ -44,7 +44,7 @@ Bug <n>: <title>   Severity: blocker | major | minor | cosmetic   Criterion: <nu
 Steps to reproduce: numbered, from a signed-in start, with the role and the address
 Expected: ...
 Actual: ...
-Screenshot: <name, uploaded>
+Video: <time in the uploaded demo video>
 Notes: console error, failing request, frequency
 ```
 
