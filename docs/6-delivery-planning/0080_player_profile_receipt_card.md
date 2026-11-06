@@ -1,6 +1,6 @@
 # Plan: Player profile and plain receipt card
 
-Status: built, not deployed (portal 0.3.25). QA browser check still to do. Branch `feat/0080-player_profile_receipt_card`.
+Status: built, not deployed (portal 0.3.27, retro round 1 fixes in). QA browser check of the fixes still to do. Branch `feat/0080-player_profile_receipt_card`.
 
 On the approval detail, payment link and Player 360 pages: the receipt becomes a plain card, and the player card becomes a profile laid out like the Player 360 header, with the same content.
 Reverses plan 0079's paper look (seal, perforated edge, outline). Built from `@fxp/design-system`. No API, data, figure or migration change.
@@ -65,8 +65,8 @@ Out:
   - Meta line one: reference, submitted time and by whom, "Linked to a GHL contact" when true. The word "Approvals" goes; the back link already says it.
   - Meta line two: contact parts, read from the Player group by a small helper in `lib/player-approvals.ts`.
   - `badges`: the status `StatusBadge`.
-- `PlayerApproverStatus` and the page alerts stay directly below the band.
-- Status `Card` stays for repeat and info alerts, the payment-link line and the buttons, without `.approval-head`. So notices stay under their button. It renders only when it has something to show (for example, not on an approved submission with no link).
+- `PlayerApproverStatus` and the load `error` stay directly below the band.
+- Status `Card` stays for repeat and info alerts, the payment-link line and the buttons, without `.approval-head`. All action notices (`linkNotice`, `notice`, `stale`) are its last part, so they stay under their button, or where the buttons were when a decision removes them (decision 7). It renders only when it has something to show (for example, not on a fresh load of an approved submission with no link).
 - "Application" filters out the Player group at the page. `reviewGroups` and the API do not change, so `closer-player-view` is unaffected.
 - `DetailColumns` is unchanged.
 
@@ -131,8 +131,8 @@ Approval detail, `/approvals/<id>`:
 14. The band shows initials, the name as the only h1, reference, submitted time and by whom, email, WhatsApp and the status badge. "Linked to a GHL contact" shows when linked.
 15. A submission with no name shows the email as the title.
 16. "Application" no longer lists First name, Last name, Player email or WhatsApp. It still lists Program and payment, Payment details and Guardian details when present.
-17. Send payment link, Approve, Request changes and Reject work as before, and their notices appear below the button.
-18. An approved submission with no link and no alerts shows no empty card.
+17. Send payment link, Approve, Request changes and Reject work as before. Their notices, and the refusal when a decision is out of date, appear as the last part of the status card: below the buttons, or where the buttons were when the decision removes them. The card stays until the page is left or reloaded. Only the latest action's notice shows (decision 8).
+18. On a fresh load, an approved submission with no link and no alerts shows no empty card. Right after the decision, a card holding only the notice is expected, and it goes on reload.
 19. A closer on their own read-only submission sees the profile, the read-only note, no decision buttons and no approver name.
 
 Player 360 and unchanged pages:
@@ -150,16 +150,53 @@ Player 360 and unchanged pages:
   - `.page-title:has(+.ds-detail-header)` and `.ds-detail-header+.detail-columns` keep one gap around the band. Player 360 is unaffected.
   - `.detail-columns__main>.receipt-slip` has no block margin, because the receipt now opens the left column on the pay page.
   - `.approval-status-card` removes the outer margins of its first and last parts, since the card lost its head row.
-  - At 640px and below, contact parts stack on their own lines, so a long email does not leave a divider at the start of a line. This applies to `DetailHeaderContact` only.
+  - At 640px and below, contact parts stacked on their own lines. Retro round 1 removed this: see below.
 - **Fallback titles:** the name, then the email, then "Player" when both are empty. The plan did not cover the last case.
 - **Helpers:** `playerContact`, `applicationGroups` and `showsStatusCard` in `lib/player-approvals.ts`. `payDetails` is removed.
 - **Test the plan did not list:** the `slipOf` helper in `tests/payments-card-ui.test.ts` finds the slip by its class, so it now looks for `form-card receipt-slip`.
 - **Browser check:** the components were rendered to static pages with the real stylesheets in Chromium at 1440px and 390px, light and dark: no sideways scroll with a long email, and the flat rule beats the dark `.form-card` rule. The real pages are still for QA.
 - **Playwright:** `npx playwright test` was not run. Its default address is production, and the specs write PWTest submissions there. This worktree has no local credentials or local server to point it at.
 
+**Retro round 1 (7 Nov 2026, portal 0.3.27).** Version 0.3.26 is skipped: the tag `v0.3.26-staging` is already on the staging branch's combined build, and a staging tag must equal the portal version.
+
+- **Bug 1:** built as the Fix list says. `showsStatusCard` takes `notice`, true while `notice` or `stale` is set. The card's order is `DecisionControls`, `linkNotice`, `stale`, `notice`.
+- **Bug 2:** `.ds-detail-header__meta` has a 25px column gap, which is the same space the part's margins and gap made, and a gap exists only between parts on one line. The divider is absolutely positioned in that gap, 13px before its part's text as before. At the start of a line it falls left of the meta line, where a `clip-path` hides it. Only the left is clipped (6px out, so glyph edges are not cut).
+- **Player 360 badge:** the gap would have put it 25px from the part before it, so `.ds-detail-header__part:has(+.player-detail__badge)` has -13px on the right, which keeps the 12px on a shared line and the same wrap point. A badge that wraps now starts at the left edge, not 12px in.
+- **Removed:** the two `--contact` rules at 640px and the class. A short email and a phone number now share a line on a phone when they fit, with a divider between them. On their own lines they read as on any other width. This changes what QA saw at 390px only when both fit on one line.
+- **Browser check of the rule:** the band's markup was rendered with the before and after stylesheets (design system plus portal `globals.css`) in Chromium, light and dark, at 1440, 1024, 800, 700, 640 and 390px. Four cases: Player 360 short, Player 360 long, pay with a long email, approvals. 30 of 48 screenshots are byte-identical, including every short Player 360 case at every width and every case at 1440 and 1024. The other 18 are the cases with a wrapped line. No line starts with a divider or an indent, and there is no sideways scroll. The markup was hand-written from the components, not the real pages; QA checks those.
+- **Tests:** the placement and decision 8 test reads the component's source, because no test here has a DOM and `notice` is state set after a click. It pins the code, not the behaviour; QA clicks it. The Bug 2 test reads `detail.css` for the same reason, and cannot see wrapping.
+
+## Retro
+
+### Round 1 (6 Nov 2026, QA at f86fbb8)
+
+The owner chose to fix both bugs before merge, whatever their severity. Staging (part B) found no product bug, but no spec that ran opened the changed pages.
+
+**Bug 1: decision notices above the buttons (minor, criterion 17).**
+- **Root cause:** `player-approval-detail.tsx` line 113 renders `notice` at page level, before the status `Card`. Line 112 does the same for `stale`, the refusal shown when a decision hits a 409. Only `linkNotice` (line 127) is inside the card, under the `ActionGroup`. Lines 112 and 113 date from f8f3b3a (22 Oct 2026). f86fbb8 did not move them.
+- **Missed by the plan:** step 4 contradicts itself. "The page alerts stay directly below the band" keeps these two alerts above the card, and the next line then says "So notices stay under their button". That is only true of `linkNotice`. Current state did not list which notice sits where, and nobody asked what happens when the buttons go.
+- **Missed by the tests:** `approval-ui.test.ts` renders `DecisionControls` alone, and `notice` is state set after a click, so static markup never shows it. `e2e/70` must never click a decision on principle, so no spec can see this. Only the browser check could, and it did.
+
+**Bug 2: divider at the start of a wrapped band line (cosmetic, no criterion).**
+- **Root cause:** `styles/detail.css` line 13 lets parts wrap, and line 15 draws the divider as a `::before` of every part after the first. The divider belongs to the following part, so it moves with that part onto the new line, along with its indent. CSS cannot tell which line a part is on. Lines 13 and 15 date from plan 0068. f86fbb8 added lines 27 and 28, which treat one case only: `--contact` parts at 640px and below. So `/pay` with a long email above 640px still shows it, and so does `/approvals` at 390px, whose reference and Submitted parts are not `--contact`.
+- **Missed by the plan:** the Long values risk named only a long email at 390px and only sideways scroll. Acceptance has no criterion for dividers.
+- **Missed by the code:** the fix in lines 27 and 28 hid the divider for one part type at one width instead of fixing the rule in line 15. As built records that limit ("`DetailHeaderContact` only") but did not treat it as a gap.
+- **Missed by the tests:** unit tests read markup and cannot see wrapping. As built records its browser check as sideways scroll and the flat rule, with no check for dividers at any width.
+
+**Decided, Senior Developer's call (decisions 7 and 8):** where the Approve and Reject notices go when the buttons disappear. The Options Advisor found that no human is needed, so this was not put to the owner, who can overrule it at the merge gate.
+- The status card stays while the notice shows, and the notice is its last part, after `DecisionControls`. Every action notice then renders in one place, following the `linkNotice` pattern, where a notice alone keeps the card open.
+- Approve and Reject remove every button: their statuses cannot send a link. Request changes keeps Send payment link for an admin, so its notice sits under that button.
+- Only the latest action's notice shows. This stays in the fix, with two refinements in the Fix list.
+
+**Deviations:** Bug 1's placement predates this PR, and the owner asked for the fix. Bug 2's fix is in a rule Player 360 shares, and criterion 20 says its header is unchanged: it must look identical unless a line wraps.
+
+**Fix list, round 1:**
+1. **Bug 1.** `notice` and `stale` move from the page level into the status card, below the `ActionGroup`, with `linkNotice`. `showsStatusCard` also returns true while either shows, so a notice keeps the card open until the page is left or reloaded. A fresh load of a decided submission still shows no empty card (criterion 18). The load `error` (line 111) stays above the card because no button triggers it, and the dialog's `actionError` stays in the dialog. Only the latest action's notice shows (decision 8): a decision that succeeds or gets a 409 clears `linkNotice`, a decision that fails with its error in the dialog leaves it, and opening Send payment link clears `notice` and `stale`. `PaymentLinkButton` needs no change: it already calls `onNotice(null)` when opened. The regression test adds the new flag to the `showsStatusCard` cases in `approval-ui.test.ts`.
+2. **Bug 2.** No line in the band starts with a divider or a divider's indent, at any width, on any page. Dividers between parts on the same line and their spacing stay as they are, including the Player 360 badge's 12px margin.
+
 ## Decisions
 
-Owner's answers, 6 Nov 2026. All are the recommended option. No free-text feedback.
+Decisions 1 to 6: owner's answers, 6 Nov 2026, all the recommended option, no free-text feedback. Decisions 7 and 8: retro round 1, the Senior Developer's call under the Decisions rule (no human needed); the owner can overrule them at the merge gate.
 
 | # | Question | Decision | Note |
 |---|---|---|---|
@@ -169,7 +206,9 @@ Owner's answers, 6 Nov 2026. All are the recommended option. No free-text feedba
 | 4 | Layout | Full width, form beside | Profile across the page; on pay, receipt and Pay now left, upload form right |
 | 5 | Player 360 | Receipt only | Header and Player Information stay as they are on both tabs |
 | 6 | Nesting | Flat inside | No border of its own; the Payments card is the simple card |
+| 7 | Retro round 1: notice placement when a decision removes the buttons | Status card stays while a notice is set; notice is its last part, after `DecisionControls` | Recommended option. One place for every action notice and one new `showsStatusCard` flag, the pattern `linkNotice` already uses. A bare alert means two render paths, staying at page level breaks the alerts-below-buttons rule and criterion 17, and disabled buttons leave dead controls on a decided submission. Cost: a one-alert card until reload; criterion 18 still holds on a fresh load. Senior Developer's call; can be overruled at the merge gate |
+| 8 | Retro round 1: only the latest action's notice shows | Stays, with two refinements | `notice` and `linkNotice` now share a spot and both can occur in one visit, so without it an old green notice would sit beside a new one. Nothing is lost: the payment-link line and Activity history keep both facts. Refinements: `stale` is cleared with `notice`, and a decision clears `linkNotice` only on success or 409, so a failure shown in the dialog does not wipe it. Senior Developer's call; can be overruled at the merge gate |
 
 ## To confirm
 
-None; all answered.
+None; all decided.

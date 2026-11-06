@@ -81,11 +81,11 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       if (!response.ok) {
         const message = await failureMessage(response, "The decision could not be recorded.");
         // A stale view or a decision made elsewhere: close the dialog and show the current state.
-        if (response.status === 409) { closeDialog(); setStale(message); setReload(value => value + 1); }
+        if (response.status === 409) { closeDialog(); setLinkNotice(null); setStale(message); setReload(value => value + 1); }
         else setActionError(message);
         return;
       }
-      setDialog(null); setNotice(DONE[decision]); setReload(value => value + 1);
+      setDialog(null); setLinkNotice(null); setNotice(DONE[decision]); setReload(value => value + 1);
       router.refresh(); // The sidebar count of pending submissions comes from the layout.
     } catch {
       setActionError("The decision could not be recorded. Try again.");
@@ -109,9 +109,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         badges={<StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>} />
       {!loading && !error && !detail.readOnly && detail.approvers && <PlayerApproverStatus approvers={detail.approvers} />}
       {error && <Alert tone="error">{error}</Alert>}
-      {stale && <Alert tone="error">{stale}</Alert>}
-      {notice && <Alert tone="success">{notice}</Alert>}
-      {showsStatusCard({ status: detail.status, repeats: detail.repeats.length, readOnly: detail.readOnly, hasLink, canSend: detail.paymentLink.canSend, linkNotice: linkNotice !== null }) && <Card className="approval-status-card">
+      {showsStatusCard({ status: detail.status, repeats: detail.repeats.length, readOnly: detail.readOnly, hasLink, canSend: detail.paymentLink.canSend, linkNotice: linkNotice !== null, notice: notice !== "" || stale !== "" }) && <Card className="approval-status-card">
         {detail.repeats.length > 0 && (
           <Alert tone="info">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map((item, index) => <span key={item.id}>{index > 0 && ", "}<Figure>{item.reference}</Figure> ({approvalStatusLabel(item.status)})</span>)}. Each one is kept separately.</Alert>
         )}
@@ -122,9 +120,11 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog}
           before={detail.paymentLink.canSend ? (
             <PaymentLinkButton id={detail.id} endpoint="/api/approvals" playerName={detail.applicantName} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""}
-              variant={awaiting ? "primary" : "outline"} onSent={() => setReload(value => value + 1)} onNotice={setLinkNotice} />
+              variant={awaiting ? "primary" : "outline"} onSent={() => setReload(value => value + 1)} onNotice={next => { setLinkNotice(next); setNotice(""); setStale(""); }} />
           ) : undefined} />
         {linkNotice && <Alert tone="success">{linkNotice.text}{linkNotice.link && <> Local link: <a className="link" href={linkNotice.link}>{linkNotice.link}</a></>}</Alert>}
+        {stale && <Alert tone="error">{stale}</Alert>}
+        {notice && <Alert tone="success">{notice}</Alert>}
       </Card>}
       <DetailColumns aside={<PaymentsCard id={detail.id} variant="review" onLoaded={setPayments} />}>
         <Card>
