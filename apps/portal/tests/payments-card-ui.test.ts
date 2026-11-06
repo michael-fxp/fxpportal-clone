@@ -90,7 +90,7 @@ test("a closer opening their own submission in Approvals sees the figures and hi
 /* Plan 0079: the review variant shows Payment history as a receipt. */
 const UPLOAD = "Player paid by payment link, receipt uploaded";
 // The receipt comes before the Summary, so it ends where the Summary starts.
-const slipOf = (markup: string) => markup.slice(markup.indexOf('class="receipt-slip"'), markup.indexOf('class="review-sections"'));
+const slipOf = (markup: string) => markup.slice(markup.indexOf('class="form-card receipt-slip"'), markup.indexOf('class="review-sections"'));
 const reportedLines = pair("v1", "payment_verified", "bank", "unverified_receipts", 50000, { relatedEntryId: "r1", paidOn: "2026-10-19", createdAt: "2026-10-20T11:00:00.000Z" });
 const reversalsOfVerified = [
   ...pair("x1", "reversal", "unverified_receipts", "bank", 50000, { relatedEntryId: "v1", note: "Bank returned it", createdAt: "2026-10-21T09:00:00.000Z" }),

@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, Figure, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, Figure, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import type { IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/receipt";
@@ -10,7 +10,7 @@ import { formatMinor } from "@/lib/payments";
 import type { PaymentsDetail } from "@/lib/payments";
 import { PAYMENT_LINK_STATE_LABEL } from "@/lib/payment-link";
 import type { PaymentLinkInfo } from "@/lib/payment-link";
-import { APPROVAL_TONE, DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, approvalActivity, approvalStatusLabel, isFigureLine, receiptTypeLabel, submittedText } from "@/lib/player-approvals";
+import { APPROVAL_TONE, DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, applicationGroups, approvalActivity, approvalStatusLabel, isFigureLine, playerContact, receiptTypeLabel, showsStatusCard, submittedText } from "@/lib/player-approvals";
 import type { ApprovalDecisionRecord, ApprovalFile, ApprovalStatus, Decision, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
 import { PaymentLinkButton } from "./payment-link-button";
@@ -43,7 +43,7 @@ const REASON: Record<Exclude<Decision, "approve">, { title: string; label: strin
 /** What a closer sees where the decision buttons are (plan 0053). */
 export const READ_ONLY_NOTE = "Read only. The approver decides; the reason appears here.";
 
-/** One submission: review sections, the receipt, the Payments section with Verify, the decision buttons (approver only) and the activity history. */
+/** One submission: the profile band (plan 0080), review sections, the receipt, the Payments section with Verify, the decision buttons (approver only) and the activity history. */
 export function PlayerApprovalDetail({ id }: { id: string }) {
   const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<Detail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0), [linkNotice, setLinkNotice] = useState<{ text: string; link?: string } | null>(null);
@@ -81,11 +81,11 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       if (!response.ok) {
         const message = await failureMessage(response, "The decision could not be recorded.");
         // A stale view or a decision made elsewhere: close the dialog and show the current state.
-        if (response.status === 409) { closeDialog(); setStale(message); setReload(value => value + 1); }
+        if (response.status === 409) { closeDialog(); setLinkNotice(null); setStale(message); setReload(value => value + 1); }
         else setActionError(message);
         return;
       }
-      setDialog(null); setNotice(DONE[decision]); setReload(value => value + 1);
+      setDialog(null); setLinkNotice(null); setNotice(DONE[decision]); setReload(value => value + 1);
       router.refresh(); // The sidebar count of pending submissions comes from the layout.
     } catch {
       setActionError("The decision could not be recorded. Try again.");
@@ -97,36 +97,39 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
 
   const pending = detail.status === "pending_review", awaiting = detail.status === "awaiting_payment", receiptUrl = `/api/approvals/${encodeURIComponent(id)}/receipt`;
   const activity = approvalActivity({ decisions: detail.decisions, payments, readOnly: detail.readOnly });
+  const contact = playerContact(detail.groups), hasLink = detail.paymentLink.latest !== null && !detail.readOnly;
   return (
     <div className="admin-grid">
-      <div className="page-title"><Link className="back-link" href="/approvals"><Icon name="left" size={16} /> Back to Approvals</Link><p className="muted">Approvals · <Figure>{detail.reference}</Figure> · Submitted <Figure>{submittedText(detail.submittedAt)}</Figure>{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</p><h1>{detail.applicantName}</h1></div>
+      <div className="page-title"><Link className="back-link" href="/approvals"><Icon name="left" size={16} /> Back to Approvals</Link></div>
+      <DetailHeader title={detail.applicantName || contact.email || "Player"}
+        meta={[
+          <><DetailHeaderMeta><Figure>{detail.reference}</Figure></DetailHeaderMeta><DetailHeaderMeta><span>Submitted <Figure>{submittedText(detail.submittedAt)}</Figure>{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</span></DetailHeaderMeta>{detail.linked && <DetailHeaderMeta>Linked to a GHL contact</DetailHeaderMeta>}</>,
+          ...(contact.email || contact.whatsapp ? [<DetailHeaderContact key="contact" email={contact.email} phone={contact.whatsapp} />] : []),
+        ]}
+        badges={<StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>} />
       {!loading && !error && !detail.readOnly && detail.approvers && <PlayerApproverStatus approvers={detail.approvers} />}
       {error && <Alert tone="error">{error}</Alert>}
-      {stale && <Alert tone="error">{stale}</Alert>}
-      {notice && <Alert tone="success">{notice}</Alert>}
-      <Card>
-        <div className="approval-head">
-          <StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>
-          {detail.linked && <span className="muted">Linked to a GHL contact</span>}
-        </div>
+      {showsStatusCard({ status: detail.status, repeats: detail.repeats.length, readOnly: detail.readOnly, hasLink, canSend: detail.paymentLink.canSend, linkNotice: linkNotice !== null, notice: notice !== "" || stale !== "" }) && <Card className="approval-status-card">
         {detail.repeats.length > 0 && (
           <Alert tone="info">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map((item, index) => <span key={item.id}>{index > 0 && ", "}<Figure>{item.reference}</Figure> ({approvalStatusLabel(item.status)})</span>)}. Each one is kept separately.</Alert>
         )}
         {pending && detail.parentEmailMissing && <Alert tone="info">The GHL contact has no Parent Email field, so the parent's email is not sent to GHL on approval. It stays in the portal only.</Alert>}
         {awaiting && !detail.readOnly && <Alert tone="info">Waiting for the player's payment receipt. Send the payment link; the decision buttons appear once the player has uploaded the receipt.</Alert>}
         {awaiting && detail.readOnly && <Alert tone="info">Waiting for the player's payment receipt. To send the payment link, open the player in <Link className="link" href={`/closers/${encodeURIComponent(detail.id)}`}>My Players</Link>.</Alert>}
-        {detail.paymentLink.latest && !detail.readOnly && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? <> · sent <Figure>{submittedText(detail.paymentLink.latest.sentAt)}</Figure></> : ""}{detail.paymentLink.latest.state === "sent" ? <> · expires <Figure>{submittedText(detail.paymentLink.latest.expiresAt)}</Figure></> : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
+        {detail.paymentLink.latest && hasLink && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? <> · sent <Figure>{submittedText(detail.paymentLink.latest.sentAt)}</Figure></> : ""}{detail.paymentLink.latest.state === "sent" ? <> · expires <Figure>{submittedText(detail.paymentLink.latest.expiresAt)}</Figure></> : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
         <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog}
           before={detail.paymentLink.canSend ? (
             <PaymentLinkButton id={detail.id} endpoint="/api/approvals" playerName={detail.applicantName} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""}
-              variant={awaiting ? "primary" : "outline"} onSent={() => setReload(value => value + 1)} onNotice={setLinkNotice} />
+              variant={awaiting ? "primary" : "outline"} onSent={() => setReload(value => value + 1)} onNotice={next => { setLinkNotice(next); setNotice(""); setStale(""); }} />
           ) : undefined} />
         {linkNotice && <Alert tone="success">{linkNotice.text}{linkNotice.link && <> Local link: <a className="link" href={linkNotice.link}>{linkNotice.link}</a></>}</Alert>}
-      </Card>
+        {stale && <Alert tone="error">{stale}</Alert>}
+        {notice && <Alert tone="success">{notice}</Alert>}
+      </Card>}
       <DetailColumns aside={<PaymentsCard id={detail.id} variant="review" onLoaded={setPayments} />}>
         <Card>
           <h2 className="section-title">Application</h2>
-          <ReviewSections sections={detail.groups.map(group => ({ title: group.title, rows: group.rows.map(row => ({ ...row, figure: isFigureLine(row.label) })) }))} />
+          <ReviewSections sections={applicationGroups(detail.groups).map(group => ({ title: group.title, rows: group.rows.map(row => ({ ...row, figure: isFigureLine(row.label) })) }))} />
         </Card>
         <Card>
           <h2 className="section-title">Payment receipt</h2>
