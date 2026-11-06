@@ -1,6 +1,6 @@
 # Plan: Video Highlights workflow in the portal
 
-Status: PR A (staff side, portal 0.3.19) and PR B (player side, portal 0.3.20) built, not deployed. PR C and phase 2 come later. Written 5 Nov 2026, revised 6 Nov 2026.
+Status: PR A (staff side) and PR B (player side) built, merged with main 7 Nov 2026 (portal 0.3.29 and 0.3.30), neither merged to main and not in production. Staging ran PR B at `edb1f95` before this merge. PR C and phase 2 come later. Written 5 Nov 2026, revised 6 Nov 2026.
 
 Source: Confluence [2 - Video Highlights](https://chpecson.atlassian.net/wiki/spaces/SD/pages/5767169/2+-+Video+Highlights).
 
@@ -186,7 +186,15 @@ The Confluence page says to keep the video for 1 month for the editor's payout, 
 
 ## As built
 
-PR A, 6 Nov 2026, portal 0.3.19. PR B, 6 Nov 2026, portal 0.3.20, stacked on PR A. PR C and phase 2 are not built.
+PR A, 6 Nov 2026, portal 0.3.19. PR B, 6 Nov 2026, portal 0.3.20, stacked on PR A. Merged with main 7 Nov 2026: PR A portal 0.3.29, PR B portal 0.3.30. PR C and phase 2 are not built.
+
+### Merged with main, 7 Nov 2026
+
+Main brought plans 0075, 0079 and 0080. The tag `v0.3.29-staging` already exists (`ad77abc`, main plus this plan), so a staging release of PR A alone at 0.3.29 would need another number. PR B's 0.3.30 is free.
+
+- **Migrations:** `0020` and `0021` keep their numbers, and `0075` is `0022_player_cvs`. No table is shared. `cv_url` stays a copy of GHL's link, and an approved CV is read from `player_cvs`. Apply all three before this code goes live, because Player Detail reads `player_videos` and `player_cvs`, and the admin board reads both.
+- **Carried over from the staging combined build,** as plan 0075's **As built** asks: an approved CV in `player_cvs` wins on the player's card (`playerCvLink`) and the admin board (`cv_approved`); editors get neither. A player's Next Action is payment, what the CV needs, a missing video, then "Your CV is with the team", because the video has no CV gate (decision 6). Admin nav is Players, CV Review, Videos. The Assets tab keeps both cards, the admin-only CV row and the finished video fallback.
+- **Still open:** plan 0075's Retro round 4, bug 1: the video card still says "No CV on file yet" after the player approves their CV, until a reload. It is not changed here, and neither is the Next Action that stays until a reload after sending footage.
 
 ### PR B: player side
 
@@ -224,7 +232,7 @@ PR A, 6 Nov 2026, portal 0.3.19. PR B, 6 Nov 2026, portal 0.3.20, stacked on PR 
 - **The Players table and the staff Next Action still read GHL,** so a finished video reads as missing there until PR C writes the link. The player's Next Action already treats it as not missing.
 - **A returned revision hides the player's note on the card.** The board's note is the latest move's, so when an admin returns a revised video the editor sees the admin's note. The player's note stays in the event log. It comes from PR A's query and is not changed.
 - **`e2e/76-video-boards.spec.ts` covers only the refusals of the player route,** and is still skipped: the suite has no player account and targets a deployed portal.
-- **Migration clash:** `0075` also wants `0020` and `0021` is new here; whichever merges second renumbers.
+- **Migration clash, settled:** `0075` merged first as `0022_player_cvs`, so `0021` keeps its number.
 
 ### PR A: staff side
 
@@ -251,7 +259,7 @@ PR A, 6 Nov 2026, portal 0.3.19. PR B, 6 Nov 2026, portal 0.3.20, stacked on PR 
 - **Staff whose only hub was Highlight Editors** have no hubs after `0020`. An admin editing such an account without sending a hub list gives them the default hubs, because of the existing rule in `user-admin.ts`. Not changed.
 - **Seeded cards link to Player Detail with a fake contact,** which answers not found.
 - **`e2e/76-video-boards.spec.ts` has not run:** the suite targets a deployed portal, so it is marked fixme until `E2E_VIDEO_BOARDS=1`.
-- **Migration clash:** `0075` also uses `0020` and portal 0.3.19. Whichever merges second renumbers.
+- **Migration clash, settled:** `0075` merged first and moved to `0022_player_cvs`, so this plan keeps `0020`. Its tables and this plan's share no names.
 
 **Plan assumptions checked**
 
@@ -369,7 +377,7 @@ PR A and PR B are written for the answers in **Decisions**. PR C and phase 2 ass
 
 **Every PR**
 
-37. `pnpm run check` passes, and `/fxp-verify-behavior` has checked the boards in that PR.
+37. `pnpm run check` passes, and `/fxp-qa` has checked the boards in that PR.
 
 ## Decisions
 

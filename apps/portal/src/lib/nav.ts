@@ -10,7 +10,7 @@ const soon = { disabled: true, hint: "Soon" } as const;
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Players (the page at /players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * Admins get one untitled section, Onboard Player, Approvals and Players, under Dashboard (plan 0065). The Closers group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone.
+ * Admins get one untitled section, Onboard Player, Approvals, Players, CV Review (plan 0075) and Videos (plan 0076), under Dashboard (plan 0065). The Closers group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone.
  * Players see Home and Settings (plan 0073); admins do not see Home, because `visible` shows admins every item and the group is hidden from them.
  * Closers see only what lists the closer role. Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
@@ -23,6 +23,7 @@ const GROUPS: GroupSpec[] = [
     { label: "Onboard Player", icon: "user-plus", href: "/onboarding", adminOnly: true },
     { label: "Approvals", icon: "check-circle", href: "/approvals", adminOnly: true, count: "pendingApprovals" },
     { label: "Players", icon: "players", href: "/players", adminOnly: true },
+    { label: "CV Review", icon: "file-pdf", href: "/cv-review", adminOnly: true },
     { label: "Videos", icon: "film", href: "/video", adminOnly: true },
   ] },
   { title: "Closers", hideForAdmin: true, items: [
@@ -86,6 +87,8 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/video/editing") return [home, { label: "Editing" }];
   if (path === "/approvals") return [home, { label: "Approvals" }];
   if (path.startsWith("/approvals/")) return [home, { label: "Approvals", href: "/approvals" }, { label: "Review" }];
+  if (path === "/cv-review") return [home, { label: "CV Review" }];
+  if (path.startsWith("/cv-review/")) return [home, { label: "CV Review", href: "/cv-review" }, { label: title?.trim() || "Review" }];
   if (path === "/users/new") return [home, { label: "Users", href: "/users" }, { label: "Invite user" }];
   if (path.startsWith("/users/")) return [home, { label: "Users", href: "/users" }, { label: "Account" }];
   return [home];

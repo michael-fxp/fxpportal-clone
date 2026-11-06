@@ -1,0 +1,51 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { CV_MESSAGES } from "@/lib/cv";
+import { MAX_UPLOAD_BYTES } from "@/lib/receipt";
+import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runtime";
+import { getAuth } from "./auth";
+import { CvError } from "./cv";
+import type { CvMailDeps } from "./cv";
+import { GhlError, ghlConfig } from "./ghl";
+import { readCapped } from "./onboarding";
+
+/** What the CV routes share (plan 0075): the session and role check, which always runs before a body is read, the multipart read, and how a failure is answered. */
+export const cvAnswer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+
+/** The signed-in user of this role, or a thrown 401 or 403. Only a player uses the player routes and only an admin the review routes. */
+export async function cvUser(request: Request, role: "player" | "admin") {
+  const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
+  if (!user || user.status !== "active") throw cvAnswer({ error: "Sign in required." }, 401);
+  if (user.mustChangePassword || user.role !== role) throw cvAnswer({ error: "Not allowed." }, 403);
+  return user;
+}
+
+export async function cvFiles() { return ((await getCloudflareContext({ async: true })).env as { PORTAL_FILES?: R2Bucket }).PORTAL_FILES; }
+
+/** The one file of a multipart upload, capped while reading. Its type, name and first bytes are checked by `checkCvFile`. */
+export async function readCvUpload(request: Request): Promise<File> {
+  const contentType = request.headers.get("content-type") ?? "", length = request.headers.get("content-length");
+  if (!contentType.toLowerCase().startsWith("multipart/form-data")) throw new CvError(CV_MESSAGES.missing, 400);
+  if (!length || !Number.isFinite(Number(length))) throw new CvError("The request needs a length.", 411);
+  if (Number(length) > MAX_UPLOAD_BYTES) throw new CvError(CV_MESSAGES.tooLarge, 413);
+  const bytes = await readCapped(request, MAX_UPLOAD_BYTES);
+  if (!bytes) throw new CvError(CV_MESSAGES.tooLarge, 413);
+  let form: FormData;
+  try { form = await new Response(bytes, { headers: { "content-type": contentType } }).formData(); } catch { throw new CvError(CV_MESSAGES.missing, 400); }
+  const entry = form.get("file"), keys = [...form.keys()];
+  if (keys.length !== 1 || entry === null || typeof entry === "string") throw new CvError(CV_MESSAGES.missing, 400);
+  return entry;
+}
+
+/** A thrown Response is the answer; a `CvError` or `GhlError` shows its message and moved nothing; anything else is logged by event name only. */
+export function cvFailure(error: unknown, event: string, message: string) {
+  if (error instanceof Response) return error;
+  if (error instanceof CvError || error instanceof GhlError) return cvAnswer({ error: error.message }, error.status);
+  console.error(JSON.stringify({ event }));
+  return cvAnswer({ error: message }, 500);
+}
+
+/** The Worker's mail settings for an admin's move, read only when an email is about to go. Links use APP_URL, else this request's origin. */
+export async function cvMailDeps(request: Request): Promise<CvMailDeps> {
+  const [mailer, context, base] = await Promise.all([approvalMailer().catch(() => undefined), mailContext(), appBaseUrl()]);
+  return { config: ghlConfig, mailer, ...context, baseUrl: base || new URL(request.url).origin };
+}

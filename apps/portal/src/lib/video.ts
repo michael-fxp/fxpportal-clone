@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { CV_OWN_FILE } from "./cv";
+import type { PlayerCv } from "./cv";
 import { eventDate } from "./player-detail";
 import { safeUrl } from "./players";
 import type { Player } from "./players";
@@ -98,8 +100,8 @@ export const EDITOR_COLUMNS: readonly BoardColumn[] = [
 ];
 export const EMPTY_COLUMN = "No videos here.";
 
-/** The one place that reads the player's CV link (decision 6: shown when there is one, never required), so `player_cvs` from plan 0075 can replace it later. */
-export const playerCvLink = (player: Pick<Player, "cvUrl">) => player.cvUrl;
+/** The CV link a player sees on their video card (decision 6: shown when there is one, never required). An approved CV in `player_cvs` (plan 0075) wins; until then GHL's link stays, as on the CV card. */
+export const playerCvLink = (player: Pick<Player, "cvUrl">, cv?: Pick<PlayerCv, "status"> | null) => (cv?.status === "approved" ? CV_OWN_FILE : player.cvUrl);
 export const NO_CV = "No CV";
 
 /** What a player reads. The admin's check and the hand-over to an editor are not the player's steps, so they all read Editing (step 3 of the plan's table). */

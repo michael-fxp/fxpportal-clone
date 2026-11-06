@@ -1,7 +1,9 @@
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
+import { cvNeedsAdmin } from "./cv";
+import type { PlayerCv } from "./cv";
 import type { GuardianDetails } from "./guardian";
-import { formatMinor } from "./payments";
+import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor } from "./payments";
 import type { ApprovalStatus } from "./player-approvals";
 import { tabLabels } from "./players";
 import type { Player, PlayerDetailFields, PlayerTab } from "./players";
@@ -15,7 +17,7 @@ export const NOT_RECORDED = "Not recorded";
 
 export const DETAIL_TABS = [
   { value: "overview", label: "Overview" }, { value: "assets", label: "Assets" }, { value: "opportunities", label: "Opportunities" }, { value: "activity", label: "Activity" },
-  { value: "documents", label: "Documents" }, { value: "social", label: "Social Media" }, { value: "payments", label: "Payments" },
+  { value: "social", label: "Social Media" }, { value: "payments", label: "Payments" },
 ] as const;
 export type DetailTab = typeof DETAIL_TABS[number]["value"];
 /** Who is reading the page: `admin` on /players/<id>, `player` on their own Home (plan 0073). */
@@ -105,7 +107,7 @@ export type ActivityInput = {
   submissions: readonly { id: string; submittedAt: string; resubmittedFrom: string | null; closerName: string | null }[];
   decisions: readonly { id: string; decision: "approved" | "changes_requested" | "rejected"; decidedAt: string }[];
   links: readonly { id: string; sentAt: string }[];
-  payments: readonly { entryId: string; type: "payment_reported" | "payment_verified" | "reversal"; amountMinor: number; currency: string; createdAt: string; reversesPayment: boolean }[];
+  payments: readonly { entryId: string; type: "payment_reported" | "payment_verified" | "reversal"; amountMinor: number; currency: string; createdAt: string; reversesPayment: boolean; entryKey?: string | null }[];
   pauses: readonly { id: string; startedAt: string; resumedAt: string | null; reason: string }[];
 };
 export type ActivityEvent = { id: string; at: string; title: string; tone: StatusTone };
@@ -117,10 +119,13 @@ export function activityFrom(input: ActivityInput): ActivityEvent[] {
   const DECIDED = { approved: ["Registration approved", "success"], changes_requested: ["Changes requested", "warning"], rejected: ["Registration rejected", "danger"] } as const;
   for (const row of input.decisions) events.push({ id: `decision-${row.id}`, at: row.decidedAt, title: DECIDED[row.decision][0], tone: DECIDED[row.decision][1] });
   for (const row of input.links) events.push({ id: `link-${row.id}`, at: row.sentAt, title: "Payment link sent", tone: "info" });
+  // A form amount with its automatic verification (plan 0079) is one event.
+  const keys = new Set(input.payments.map(row => row.entryKey));
+  const fromForm = (key: string | null | undefined) => key?.startsWith(OPEN_PAID_PREFIX) && keys.has(`${OPEN_VERIFIED_PREFIX}${key.slice(OPEN_PAID_PREFIX.length)}`);
   for (const row of input.payments) {
-    if (row.type === "reversal" && !row.reversesPayment) continue;
+    if ((row.type === "reversal" && !row.reversesPayment) || row.entryKey?.startsWith(OPEN_VERIFIED_PREFIX)) continue;
     const money = formatMinor(row.amountMinor, row.currency);
-    const [title, tone]: [string, StatusTone] = row.type === "payment_reported" ? [`Payment of ${money} reported`, "neutral"] : row.type === "payment_verified" ? [`Payment of ${money} verified`, "success"] : [`Payment of ${money} reversed`, "danger"];
+    const [title, tone]: [string, StatusTone] = fromForm(row.entryKey) ? [`Payment of ${money} entered on the form, counted as verified`, "success"] : row.entryKey?.startsWith(LINK_PAID_PREFIX) ? [`Payment of ${money} reported by payment link`, "neutral"] : row.type === "payment_reported" ? [`Payment of ${money} reported`, "neutral"] : row.type === "payment_verified" ? [`Payment of ${money} verified`, "success"] : [`Payment of ${money} reversed`, "danger"];
     events.push({ id: `payment-${row.entryId}`, at: row.createdAt, title, tone });
   }
   for (const row of input.pauses) {
@@ -133,14 +138,19 @@ export function activityFrom(input: ActivityInput): ActivityEvent[] {
 /** `action` either opens another page (`href`) or switches to a tab of this one (`tab`). */
 export type NextAction = { kind: "approval" | "payment" | "assets" | "none"; title: string; description: string; action?: { label: string; href?: string; tab?: DetailTab } };
 
-/** One task for the admin, first match: a registration waiting for approval, a payment still owed, a missing CV or video; else nothing. */
-export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl"> }): NextAction {
-  const { submission, payment, player } = state;
+/** The CV is missing only with no record and no GHL link: an approved CV or a kept old link is not missing (plan 0075). Any other record has its own wording. */
+const cvMissing = (cv: Pick<PlayerCv, "status"> | null | undefined, player: Pick<Player, "cvUrl">) => (cv ? false : !player.cvUrl);
+
+/** One task for the admin, first match: a registration waiting for approval, a payment still owed, a CV in the workflow (plan 0075), a missing CV or video; else nothing. */
+export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "contactId"> | null }): NextAction {
+  const { submission, payment, player, cv } = state;
   if (submission?.status === "pending_review") return { kind: "approval", title: "Registration awaiting approval", description: "Review the registration and the payment receipt.", action: { label: "Review in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (submission?.status === "awaiting_payment") return { kind: "payment", title: "Awaiting payment", description: "No payment receipt yet. The payment link is sent from the registration's review page.", action: { label: "Open in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: payment === "Deposit paid" ? "Balance outstanding" : "Awaiting payment", description: "Verified payments do not cover the program price yet.", action: { label: "View payments", tab: "payments" } };
-  const missing = [!player.cvUrl && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
-  if (missing.length) return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description: "Add the link to the player's GHL record; it shows here once saved.", action: { label: "View assets", tab: "assets" } };
+  if (cv && cvNeedsAdmin(cv.status)) return { kind: "assets", title: "CV to review", description: "This player's CV is waiting on an admin.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(cv.contactId ?? "")}` } };
+  if (cv && (cv.status === "ready_for_player" || cv.status === "own_failed")) return { kind: "assets", title: "Waiting on the player", description: "The player answers next, from their Player Portal." };
+  const noCv = cvMissing(cv, player), missing = [noCv && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
+  if (missing.length) return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description: noCv ? "The player adds their CV from their Player Portal." : "It shows here once it is on the player's GHL record.", action: { label: "View assets", tab: "assets" } };
   return { kind: "none", title: "No pending action", description: "Nothing needs your attention for this player." };
 }
 
@@ -160,26 +170,31 @@ export type PlayerDetail = {
   video?: VideoSummary | null;
   /** The final link of a portal video in `done`, from D1 (plan 0076): what the Highlight video row shows when GHL has no link. Never an earlier status, which a player may not open (decision 2). */
   doneVideoUrl?: string;
+  /** The CV workflow's record in D1 (plan 0075); null when the player has made no choice yet. */
+  cv: PlayerCv | null;
   activity: ActivityEvent[];
   nextAction: NextAction;
 };
 
-/** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then a missing CV or video. Never a link to a staff page. */
-export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; videoStarted?: boolean }): NextAction {
-  const { status, payment, player, videoStarted = false } = state;
+/** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */
+export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status"> | null; videoStarted?: boolean }): NextAction {
+  const { status, payment, player, cv, videoStarted = false } = state, toAssets = { label: "View assets", tab: "assets" as const };
   if (status === "awaiting_payment" || payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." };
-  // Plan 0076: a player sends footage on the Assets tab, and one who has done so is not asked again.
-  const noCv = !player.cvUrl, noVideo = !player.videoUrl && !videoStarted, missing = [noCv && "CV", noVideo && "highlight video"].filter(Boolean);
-  if (missing.length) {
-    const description = !noVideo ? "Send it to the FutXPerform team." : noCv ? "Send your CV to the FutXPerform team, and your footage on the Assets tab." : "Send your footage on the Assets tab.";
-    return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description };
-  }
+  if (cvMissing(cv, player)) return { kind: "assets", title: "Add your CV", description: "Upload your own CV, or create one with us.", action: toAssets };
+  if (cv?.status === "ready_for_player") return { kind: "assets", title: "Review your CV", description: "Approve it, or ask for a change.", action: toAssets };
+  if (cv?.status === "own_failed") return { kind: "assets", title: "Your CV needs a change", description: "The team left you a note. Upload it again, or create one with us.", action: toAssets };
+  // The portal cannot tell whether the form was sent, so this stays until an admin moves it on.
+  if (cv?.status === "form_sent") return { kind: "assets", title: "Complete your CV form", description: "Fill in the CV form, if you have not sent it yet.", action: toAssets };
+  // Plan 0076: a player sends footage on the Assets tab, and one who has done so is not asked again. The video has no CV gate (decision 6), so this comes before "with the team", which says nothing is needed.
+  if (!player.videoUrl && !videoStarted) return { kind: "assets", title: "Highlight video missing", description: "Send your footage on the Assets tab." };
+  if (cv && cv.status !== "approved") return { kind: "assets", title: "Your CV is with the team", description: "Nothing is needed from you right now." };
   return { kind: "none", title: "No pending action", description: "Nothing is needed from you right now." };
 }
 
 /**
  * The page's data as a player may see it (plan 0073), applied on the server because `PlayerDetail` is a client component and everything passed to it reaches the browser.
  * No partners, no raw Program Status (the Players list stays, for the badge), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
+ * Of the CV (plan 0075): status, source, the latest note and whether a PDF exists. No CV review link, event actors or history.
  */
 export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
   const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
@@ -191,7 +206,8 @@ export function toPlayerView(source: { detail: PlayerDetail; activityInput: Acti
     pause: null,
     guardian: null,
     doneVideoUrl: detail.doneVideoUrl,
+    cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile },
     activity: activityFrom({ ...activityInput, submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
-    nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, videoStarted }),
+    nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, cv: detail.cv, videoStarted }),
   };
 }

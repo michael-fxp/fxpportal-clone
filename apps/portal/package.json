@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.20",
+  "version": "0.3.30",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,6 +20,8 @@
     "secrets:upload": "tsx scripts/upload-secrets.ts",
     "e2e:prod": "playwright test",
     "verify:helium": "tsx scripts/verify/helium.ts",
+    "verify:cv-stub": "tsx scripts/verify/cv-stub.ts",
+    "verify:cv-seed": "tsx scripts/verify/cv-seed.ts",
     "e2e:cleanup": "tsx scripts/e2e-cleanup.ts",
     "payments:backfill": "tsx scripts/payments-backfill.ts",
     "mail:preview": "tsx scripts/mail-preview.ts",

@@ -1,3 +1,4 @@
+import { cvReviewFile } from "@/lib/cv";
 import { CAPCUT_STATUSES, MAX_REVISIONS, PLAYER_EDITABLE, VIDEO_STATUSES, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoSubmission, VideoSummary } from "@/lib/video";
 
@@ -19,12 +20,16 @@ const stale = () => new VideoError(...REFUSALS.wrong_status);
 
 type VideoRow = {
   id: string; ghl_contact_id: string; player_name: string; status: VideoStatus; assigned_editor_id: string | null; assigned_at: string | null; on_screen_label: string; clip_note: string;
-  missing_files_note: string | null; revision_count: number; editor_name: string | null; latest_note: string | null; cv_url: string | null;
+  missing_files_note: string | null; revision_count: number; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number;
 };
 type FileRow = { video_id: string; kind: "photo" | "clip" | "final" | "capcut"; url: string };
 
-/** The note of the last real move into the current status: why it was returned or missing. A CapCut save has the same from and to status, so it does not count. */
+/**
+ * The note of the last real move into the current status: why it was returned or missing. A CapCut save has the same from and to status, so it does not count.
+ * An approved CV in `player_cvs` (plan 0075) wins over `cv_url`, the copy of GHL's link: that workflow writes nothing to GHL, so its CV would otherwise read "No CV". Editors never get either.
+ */
 const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assigned_editor_id, v.assigned_at, v.on_screen_label, v.clip_note, v.missing_files_note, v.revision_count, v.cv_url, e.name AS editor_name,
+  EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved') AS cv_approved,
   (SELECT n.note FROM player_video_events n WHERE n.video_id = v.id AND n.to_status = v.status AND n.from_status IS NOT n.to_status ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1) AS latest_note`;
 const FROM_BOARD = "FROM player_videos v LEFT JOIN account e ON e.id = v.assigned_editor_id";
 const NEWEST_FIRST = "ORDER BY v.updated_at DESC, v.rowid DESC";
@@ -35,7 +40,7 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
   return rows.map(row => {
     const own = byVideo.get(row.id) ?? [], urls = (kind: FileRow["kind"]) => own.filter(file => file.kind === kind).map(file => file.url);
     return {
-      id: row.id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_url ?? "",
+      id: row.id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
       onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
       photos: urls("photo"), clips: urls("clip"), finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "",
     };

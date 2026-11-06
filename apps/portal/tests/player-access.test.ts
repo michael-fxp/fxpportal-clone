@@ -27,8 +27,8 @@ test.after(() => { globalThis.fetch = realFetch; });
 
 /** Routes that are open on purpose: sign-in itself, the health check and the player's own payment page (its one-time token is the credential). Everything else needs a session and a role. */
 const PUBLIC = [/^auth\//, /^health\//, /^pay\//];
-/** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api) and their own video (plan 0076, tested in player-video-api). */
-const OWN_ACCOUNT = [/^sign-in-sessions\//, /^player\/guardian\//, /^player\/video/];
+/** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api), their own video (plan 0076, tested in player-video-api) and their own CV (plan 0075, tested in player-cv-api). */
+const OWN_ACCOUNT = [/^sign-in-sessions\//, /^player\/guardian\//, /^player\/video/, /^player\/cv\//];
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, run: () => Promise<T>) {
@@ -141,6 +141,17 @@ test("the Welcome PDF route is public like /pay and /accept-invite: a signed-in 
       for (const cookie of [player, admin, ""]) { assert.equal((await ask(`${id}.pdf`, cookie)).status, 200); assert.equal((await ask("abc.png", cookie)).status, 404); }
     });
   } finally { await proxy.dispose(); }
+});
+
+test("CV Review (plan 0075) is admins only: anyone else is redirected to /forbidden before anything is read, and the sidebar item is an admin's", () => {
+  const rule = 'if (current?.user.role !== "admin") redirect("/forbidden");';
+  for (const [file, read] of [["src/app/(app)/cv-review/page.tsx", "listCvQueue("], ["src/app/(app)/cv-review/[id]/page.tsx", "readCvReview("]] as const) {
+    const page = readFileSync(resolve(file), "utf8");
+    assert.ok(page.includes(rule), file); assert.ok(page.indexOf(rule) < page.indexOf(read, page.indexOf("export default")), `${file}: the check runs first`);
+  }
+  const labels = (role: string) => buildNav({ role, hubs: ["recruitment", "creatives"] }).flatMap(group => group.items.map(item => item.label));
+  assert.ok(labels("admin").includes("CV Review"));
+  for (const role of ["staff", "closer", "player"]) assert.ok(!labels(role).includes("CV Review"), role);
 });
 
 test("Player Detail (plan 0068) has the Players page's own access rule: anyone but an admin is redirected to /forbidden before anything is loaded", () => {
