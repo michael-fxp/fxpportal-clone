@@ -27,7 +27,7 @@ const edited = [...opening, ...pair("x1", "reversal", "sales", "receivable", 120
 const detail = (over: Partial<Parameters<typeof paymentsDetail>[0]> = {}): PaymentsDetail => paymentsDetail({
   lines: opening, installments: [], plan: "full", submissionStatus: "pending_review", replaced: false, own: false, admin: true, today: "2026-10-27", names: { u1: "Ada Admin" }, ...over,
 });
-const card = (initial: PaymentsDetail, variant: "full" | "review" = "full") => html(createElement(PaymentsCard, { id: "s1", variant, initial }));
+const card = (initial: PaymentsDetail, variant: "full" | "review" | "view" = "full") => html(createElement(PaymentsCard, { id: "s1", variant, initial }));
 const dialog = (patch: Partial<Parameters<typeof EditPriceDialog>[0]> = {}) => html(createElement(EditPriceDialog, { detail: detail(), busy: false, error: "", onClose: () => undefined, onSave: () => undefined, ...patch }));
 
 test("Edit price is offered to an admin in both variants while the application is pending or has changes requested, and to nobody else", () => {
@@ -85,4 +85,98 @@ test("a closer opening their own submission in Approvals sees the figures and hi
   assert.match(mine, /USD 500/, "the reported payment is listed");
   assert.match(card(detail(), "review"), /Verify each one against the actual payment/, "the admin keeps the original note");
   assert.match(card(detail(), "review"), />[^<]*Verify<\/button>/, "and the Verify button");
+});
+
+/* Plan 0079: the review variant shows Payment history as a receipt. */
+const UPLOAD = "Player paid by payment link, receipt uploaded";
+const slipOf = (markup: string) => markup.slice(markup.indexOf('class="receipt-slip"'));
+const reportedLines = pair("v1", "payment_verified", "bank", "unverified_receipts", 50000, { relatedEntryId: "r1", paidOn: "2026-10-19", createdAt: "2026-10-20T11:00:00.000Z" });
+const reversalsOfVerified = [
+  ...pair("x1", "reversal", "unverified_receipts", "bank", 50000, { relatedEntryId: "v1", note: "Bank returned it", createdAt: "2026-10-21T09:00:00.000Z" }),
+  ...pair("x2", "reversal", "receivable", "unverified_receipts", 50000, { relatedEntryId: "r1", note: "Bank returned it", createdAt: "2026-10-21T09:00:00.000Z" }),
+];
+
+test("the receipt: a provisional payment has a plus sign as text, a Provisional badge and Verify for an admin; the heading stays Payment history and the rows are a real table", () => {
+  const slip = slipOf(card(detail(), "review"));
+  assert.match(slip, /<h3[^>]*>Payment history/);
+  assert.match(slip, /receipt-slip__value--credit">\+ USD 500</);
+  assert.match(slip, /Provisional/);
+  assert.match(slip, />[^<]*Verify<\/button>/);
+  assert.match(slip, /<table[^>]*role="table"/);
+  assert.doesNotMatch(slip, /Entered by|Ada Admin/, "who entered it moves to the Activity history");
+  assert.doesNotMatch(slipOf(card(detail({ admin: false, own: true }), "review")), />[^<]*Verify<\/button>/, "a closer has no Verify");
+});
+
+test("the receipt has no Reported or Verified rows; Remaining balance stays with its once-verified line while money is provisional", () => {
+  const slip = slipOf(card(detail(), "review"));
+  assert.doesNotMatch(slip, /scope="row">(Reported|Verified)</);
+  assert.match(slip, /scope="row">Remaining balance<\/th>[\s\S]*<strong>USD 1,200<\/strong>[\s\S]*USD 700 once reported payments are verified/);
+  const settled = slipOf(card(detail({ lines: [...opening, ...reportedLines] }), "review"));
+  assert.match(settled, /<strong>USD 700<\/strong>/);
+  assert.doesNotMatch(settled, /once reported payments are verified/, "nothing provisional, no such line");
+});
+
+test("verifying shows as the status of the payment line: no separate verification line and no Verify any more", () => {
+  const slip = slipOf(card(detail({ lines: [...opening, ...reportedLines] }), "review"));
+  assert.equal(slip.match(/receipt-slip__line[" ]/g)?.length, 1, "one line");
+  assert.match(slip, /Verified/);
+  assert.doesNotMatch(slip, /Verification|>[^<]*Verify<\/button>/);
+});
+
+test("a payment reversed after verification is one red minus line next to the struck-through payment, however many reversals were posted", () => {
+  const slip = slipOf(card(detail({ lines: [...opening, ...reportedLines, ...reversalsOfVerified] }), "review"));
+  assert.equal(slip.match(/receipt-slip__line[" ]/g)?.length, 2, "the payment and one reversal");
+  assert.match(slip, /<s class="receipt-slip__value receipt-slip__value--void">USD 500<\/s>/);
+  assert.match(slip, /Reversed/);
+  assert.equal(slip.match(/receipt-slip__value--debit">\u2212 USD 500</g)?.length, 1);
+  assert.match(slip, /Bank returned it/);
+});
+
+test("a price correction shows the old and new price with no sign, and a correction's reversal of the old price is not a line", () => {
+  const slip = slipOf(card(detail({ lines: edited }), "review"));
+  assert.match(slip, /Price correction/);
+  assert.match(slip, /class="receipt-slip__value">USD 1,200 to USD 1,500</);
+  assert.match(slip, /The program was upgraded/);
+  const replaced = slipOf(card(detail({ lines: [...opening, ...pair("x9", "reversal", "sales", "receivable", 120000, { relatedEntryId: "p1", note: "Application corrected and resubmitted." })] }), "review"));
+  assert.doesNotMatch(replaced, /Reversal|Application corrected/);
+});
+
+test("a receipt upload is a line with no amount that needs verification, in time order, and each upload has its own line", () => {
+  const at = "2026-10-20T12:00:00.000Z", later = "2026-10-22T12:00:00.000Z";
+  const slip = slipOf(card(detail({ uploads: [{ at }, { at: later }] }), "review"));
+  assert.equal(slip.match(new RegExp(UPLOAD, "g"))?.length, 2);
+  assert.equal(slip.match(/Needs verification/g)?.length, 2);
+  assert.ok(slip.indexOf("Payment<") < slip.indexOf(UPLOAD), "the closer's entry was posted first");
+  assert.equal(slip.match(/receipt-slip__value--credit/g)?.length, 1, "only the payment has an amount");
+  assert.match(slip, /Oct 20, 2026/);
+  const verified = slipOf(card(detail({ lines: [...opening, ...reportedLines], uploads: [{ at }] }), "review"));
+  assert.doesNotMatch(verified, /Needs verification/, "Verified once all reported money is verified");
+  assert.match(verified, new RegExp(`${UPLOAD}[\\s\\S]*fxp-status--success[^>]*>Verified`));
+  const reversed = slipOf(card(detail({ lines: [...opening, ...reversalsOfVerified.slice(2)], uploads: [{ at: later }] }), "review"));
+  assert.match(reversed, /Needs verification/, "no verified money: it still needs verification");
+});
+
+test("with nothing reported an admin gets the hint with a link to the player's page, under the newest upload only; a closer does not", () => {
+  const blank = opening.filter(row => row.entryType === "price"), uploads = [{ at: AT }, { at: "2026-10-22T12:00:00.000Z" }];
+  const slip = slipOf(card(detail({ lines: blank, uploads }), "review"));
+  assert.equal(slip.match(/No amount reported\./g)?.length, 1);
+  assert.match(slip, /No amount reported\. <a class="link" href="\/closers\/s1">Add it on the player(&#x27;|')s page<\/a>/);
+  assert.ok(slip.lastIndexOf(UPLOAD) < slip.indexOf("No amount reported"), "under the newest upload");
+  assert.doesNotMatch(card(detail({ lines: blank, uploads, admin: false, own: true }), "review"), /No amount reported/);
+  assert.doesNotMatch(card(detail({ uploads }), "review"), /No amount reported/, "an amount is reported");
+  assert.doesNotMatch(card(detail({ lines: blank }), "review"), /No amount reported/, "no upload, no hint");
+  assert.match(slipOf(card(detail({ lines: blank }), "review")), /No payments recorded yet\./);
+});
+
+test("the full and view variants keep today's table and its footer rows, and show no upload line", () => {
+  for (const variant of ["full", "view"] as const) {
+    const markup = card(detail({ uploads: [{ at: AT }] }), variant);
+    assert.doesNotMatch(markup, /receipt-slip|Player paid by payment link|\+ USD 500/, variant);
+    for (const header of ["Date paid", "Entry", "Amount", "Note", "Status", "Entered by"]) assert.match(markup, new RegExp(`<th scope="col">${header}</th>`), `${variant} ${header}`);
+    for (const label of ["Reported", "Verified", "Remaining"]) assert.match(markup, new RegExp(`<th scope="row" colSpan="[0-9]+">${label}</th>`, "i"), `${variant} ${label}`);
+    assert.match(markup, /Ada Admin/);
+    assert.match(markup, /<h3>Payment history<\/h3>/);
+  }
+  assert.match(card(detail()), />[^<]*Reverse<\/button>/, "the full variant keeps Reverse");
+  assert.doesNotMatch(card(detail(), "view"), /<button/, "the view variant has no button");
 });

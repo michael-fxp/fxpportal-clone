@@ -3,20 +3,19 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
-import type { DecisionItem, IconName, StatusTone } from "@fxp/design-system";
+import type { IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/receipt";
 import { formatMinor } from "@/lib/payments";
 import type { PaymentsDetail } from "@/lib/payments";
 import { PAYMENT_LINK_STATE_LABEL } from "@/lib/payment-link";
 import type { PaymentLinkInfo } from "@/lib/payment-link";
-import { DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, approvalStatusLabel, receiptTypeLabel } from "@/lib/player-approvals";
-import type { ApprovalFile, ApprovalStatus, Decision, PlayerApprover } from "@/lib/player-approvals";
+import { APPROVAL_TONE, DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, approvalActivity, approvalStatusLabel, receiptTypeLabel, submittedText } from "@/lib/player-approvals";
+import type { ApprovalDecisionRecord, ApprovalFile, ApprovalStatus, Decision, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
 import { PaymentLinkButton } from "./payment-link-button";
 import { PaymentsCard } from "./payments-card";
 import { PlayerApproverStatus } from "./player-approver-status";
-import { submittedText } from "./player-approvals-page";
 
 type Detail = {
   id: string; reference: string; status: ApprovalStatus; statusLabel: string; version: number; submittedAt: string; decidedAt: string | null; decisionReason: string | null;
@@ -24,8 +23,7 @@ type Detail = {
   groups: { title: string; rows: { label: string; value: string }[] }[];
   receipt: ApprovalFile | null; hasReceipt: boolean;
   repeats: { id: string; reference: string; status: ApprovalStatus; submittedAt: string }[];
-  /** `paymentCheck` is true when the approver ticked that they verified the actual payment (plan 0039); null for older decisions and for rejections and change requests. */
-  decisions: { id: string; decision: ApprovalStatus; fromStatus: string; reason: string | null; actorName: string; decidedAt: string; paymentCheck: true | null }[];
+  decisions: ApprovalDecisionRecord[];
   canDecide: boolean; canViewReceipt: boolean;
   /** A closer's view of their own submission (plan 0053): read only. No approver list is sent with it. */
   readOnly: boolean; approvers?: PlayerApprover[];
@@ -35,10 +33,7 @@ type Detail = {
   paymentLink: PaymentLinkInfo;
 };
 
-const TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
 const ICON: Record<Decision, IconName> = { approve: "check-circle", request_changes: "edit", reject: "x-circle" };
-/** What each decision is called once recorded, in the history. */
-const RECORDED: Record<ApprovalStatus, string> = { awaiting_payment: "Awaiting payment", pending_review: "Submitted", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" };
 const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Players. The activation email goes out in the background; if it does not arrive, use Resend invite in Users.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Rejected." };
 const REASON: Record<Exclude<Decision, "approve">, { title: string; label: string; placeholder: string; confirm: string; tone: "brand" | "danger" }> = {
   request_changes: { title: "Request changes", label: "What should the applicant correct?", placeholder: "Say what is missing or unclear, so the applicant knows what to send again.", confirm: "Request changes", tone: "brand" },
@@ -48,7 +43,7 @@ const REASON: Record<Exclude<Decision, "approve">, { title: string; label: strin
 /** What a closer sees where the decision buttons are (plan 0053). */
 export const READ_ONLY_NOTE = "Read only. The approver decides; the reason appears here.";
 
-/** One submission: review sections, the receipt, the Payments section with Verify, the decision buttons (approver only) and the decision history. */
+/** One submission: review sections, the receipt, the Payments section with Verify, the decision buttons (approver only) and the activity history. */
 export function PlayerApprovalDetail({ id }: { id: string }) {
   const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<Detail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0), [linkNotice, setLinkNotice] = useState<{ text: string; link?: string } | null>(null);
@@ -101,10 +96,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This submission could not be loaded."}</Alert><Link className="btn btn-outline btn-sm" href="/approvals">Back to Approvals</Link></div>;
 
   const pending = detail.status === "pending_review", awaiting = detail.status === "awaiting_payment", receiptUrl = `/api/approvals/${encodeURIComponent(id)}/receipt`;
-  const items: DecisionItem[] = [...detail.decisions].reverse().map(item => ({
-    id: item.id, title: RECORDED[item.decision], tone: TONE[item.decision], reason: item.reason ?? undefined,
-    meta: `${item.actorName} · ${submittedText(item.decidedAt)}${item.paymentCheck ? " · Payment verified by approver" : ""}`,
-  }));
+  const activity = approvalActivity({ decisions: detail.decisions, payments, readOnly: detail.readOnly });
   return (
     <div className="admin-grid">
       <div className="page-title"><Link className="back-link" href="/approvals"><Icon name="left" size={16} /> Back to Approvals</Link><p className="muted">Approvals · {detail.reference} · Submitted {submittedText(detail.submittedAt)}{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</p><h1>{detail.applicantName}</h1></div>
@@ -114,7 +106,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       {notice && <Alert tone="success">{notice}</Alert>}
       <Card>
         <div className="approval-head">
-          <StatusBadge tone={TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>
+          <StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>
           {detail.linked && <span className="muted">Linked to a GHL contact</span>}
         </div>
         {detail.repeats.length > 0 && (
@@ -147,15 +139,16 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       </Card>
       <PaymentsCard id={detail.id} variant="review" onLoaded={setPayments} />
       <Card>
-        <h2 className="section-title">Decision history</h2>
-        <DecisionHistory items={items} emptyText="No decisions yet. Decisions are kept here once recorded." />
+        <h2 className="section-title">Activity history</h2>
+        {!payments && <p className="muted">Payment activity appears once the Payments section has loaded.</p>}
+        {(payments || activity.length > 0) && <DecisionHistory items={activity} emptyText="No activity yet." />}
       </Card>
       {receiptOpen && detail.receipt && <FileViewerModal src={receiptUrl} type={detail.receipt.type} label={`Payment receipt for ${detail.applicantName}`} title="Payment receipt"
         description={`${receiptTypeLabel(detail.receipt.type)} receipt, ${formatBytes(detail.receipt.size)}`} onClose={() => setReceiptOpen(false)} />}
       {dialog === "approve" && <ApproveDialog name={detail.applicantName} parentEmailMissing={detail.parentEmailMissing} payments={payments} busy={busy} error={actionError} onApprove={() => void decide("approve")} onClose={closeDialog} />}
       {(dialog === "request_changes" || dialog === "reject") && <ReasonModal open title={REASON[dialog].title} icon={ICON[dialog]} tone={REASON[dialog].tone} label={REASON[dialog].label}
         placeholder={REASON[dialog].placeholder} maxLength={REASON_MAX} confirmLabel={REASON[dialog].confirm} busy={busy} error={actionError}
-        description={`${DECISION_LABEL[dialog]} for ${detail.applicantName}. The reason is kept in the decision history.`}
+        description={`${DECISION_LABEL[dialog]} for ${detail.applicantName}. The reason is kept in the activity history.`}
         onSubmit={reason => void decide(dialog, reason)} onClose={closeDialog} />}
     </div>
   );

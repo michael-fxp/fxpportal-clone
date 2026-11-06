@@ -1,0 +1,177 @@
+# Plan: Approvals name links, receipt-style Payment history, Activity history
+
+Status: built, not deployed (portal 0.3.19, no migration). Branch `feat/0079-approval_receipt_activity_history`.
+
+In portal Approvals: player names open the approval detail page, Payment history becomes a simplified receipt with green plus signs, a payment-link upload gets its own entry marked as needing verification, and Decision history becomes Activity history with date and time.
+Approach below follows the answers in **Decisions**.
+
+## Current state
+
+- List: `apps/portal/src/components/player-approvals-page.tsx`, `approvalColumns`. The name cell is plain `<strong>` text; the detail page opens only through the Action menu. The Players table already links names (`player-name-link` in `players-page.tsx`).
+- Detail: `apps/portal/src/components/player-approval-detail.tsx`. `PaymentsCard` (line 148), Decision history card using `DecisionHistory` (lines 149-152). The request-changes and reject modals say "decision history" (line 158).
+- Payments card: `apps/portal/src/components/payments-card.tsx`, shared by `review` (Approvals), `full` (`closer-player-view.tsx`) and `view` (`player-detail.tsx`). Table columns are Date paid, Entry, Amount, Note, Status, Entered by, Actions. Footer rows Reported, Verified, Remaining are lines 116-120.
+- History data: `apps/portal/src/lib/payments.ts`, `historyOf` and `paymentsDetail`. `PaymentRowView` has `paidOn` (date only) and `createdAt` (full timestamp), but does not say what a reversal reverses.
+  - Reversing a verified payment posts two reversal entries, one for the verification and one for the payment (`server/payments.ts`).
+  - A correction reverses the old price with no price edit, and that shows as a plain Reversal row.
+- Link flow: `apps/portal/src/server/payment-links.ts`, `uploadReceipt`. There is no payment provider or webhook, and `payment_url` is a pasted link. The portal learns of a payment only when the player uploads a receipt. The upload batch marks the link used (`payment_links.used_at`), adds the file and moves the submission to `pending_review`. It writes no ledger row, and the pay form has no amount field.
+- The USD 500 "Provisional" entry is the closer's "Amount paid", posted by `openingLedger` when the submission is created, before the player has paid. A blank amount means no entry.
+- Ledger guard: a new `payment_reported` goes in if the unreported balance covers it. USD 500 on a USD 1,200 price leaves room for a second USD 500, so nothing would refuse a double count.
+- Activity: `/api/approvals/<id>` returns decisions with actor and reason, and masks the actor as "Approver" for a closer (plan 0053). `activityFrom` (`lib/player-detail.ts`) and `Timeline` are the Player Detail pattern; `Timeline` has no reason field. `DecisionHistory` has title, tone, meta and reason.
+- Times: the page shows the viewer's local time (`submittedText`). `today` for payments uses Asia/Manila.
+- Figma reference: returned 403 without sign-in, so it has not been read.
+
+## Scope
+
+In:
+- Linked player names in the Approvals table, all tabs, for admins and closers.
+- Receipt-style Payment history in the `review` variant, with a new design-system component and story.
+- A receipt-upload entry in Payment history and Activity history.
+- Activity history replacing Decision history on the approval detail page.
+
+Out:
+- Provider webhook or automatic payment detection.
+- Ledger accounts, decision rules, payment schedule logic.
+- Approvals tabs and filters.
+- Player Detail's own Activity tab.
+- `full` and `view` variants of the Payments card (decision 4).
+- Production release.
+
+## Approach
+
+**1. Name link.** In `approvalColumns`, the name becomes a `next/link` to `/approvals/<id>` with the `player-name-link` style. An empty name shows the email as the link text, without repeating it below. The Action menu stays.
+
+**2. Upload data, no ledger change, no migration.**
+- `server/payments.ts` reads `used_at` from `payment_links` for the submission where it is set. `paymentsDetail` takes these as optional `uploads` and returns `uploads: { at }[]`. No token, hash or link id is sent.
+- Older uploads appear on their own, so no backfill. Each upload is one entry, including a replacement during `pending_review`.
+- A corrected registration shows only its own uploads.
+- `PaymentRowView` gains `reverses?: "payment" | "verification" | "price"`, filled from the entry the reversal names.
+
+**3. Receipt.** New design-system component `ReceiptSlip` with a story, styled from tokens in light and dark. It holds a real `<table>` with visually hidden headers, so screen readers and `getByRole("row")` keep working. The look is built with the `frontend-design` skill from the reference frame in **Decisions**, adapted to portal tokens and dark mode.
+- Heading stays "Payment history". "Payment receipt" is already the uploaded-file card.
+- Lines, oldest first:
+
+| Line | Amount | Status | Action |
+|---|---|---|---|
+| Payment | green `+ USD 500` | Provisional or Verified badge | Verify, where `canVerify` |
+| Reversed payment | muted, struck through | Reversed badge | none |
+| Reversal | red `− USD 500`, once even when two entries were posted | none | none |
+| Price correction | `USD 1,200 to USD 1,000`, no sign | none | none |
+| Price reversal from a correction | not shown | | |
+| Receipt upload | no amount | Needs verification, or Verified once all reported money is verified and some exists | none |
+
+- Verification entries are not lines. They show as the status of their payment.
+- The date column is the date paid, or the upload date. The note is a muted second line under the entry name.
+- Entered by leaves the receipt and moves to Activity history.
+- Receipt-upload line text: "Player paid by payment link, receipt uploaded".
+- If nothing is reported, an admin gets a hint under the line: "No amount reported. Add it on the player's page", linking to `/closers/<id>`. `review` has no Add payment button.
+- Footer: Reported and Verified go. One row remains, "Remaining balance", with the existing "USD 700 once reported payments are verified" line.
+- The Summary block, the Verify dialog, the Edit price button and the approve dialog figures stay as they are.
+
+**4. Activity history.** A new pure helper `approvalActivity` in `lib/player-approvals.ts` merges decisions, payment entries and uploads, newest first, into `DecisionItem`s. Render with the existing `DecisionHistory` under the heading "Activity history". No new timeline component.
+- Events and titles:
+  - Recorded decision: existing `RECORDED` titles and tones
+  - "Payment of USD 500 reported", "verified", "reversed" (one event for a reversal, even when two entries were posted)
+  - "Price changed from USD 1,200 to USD 1,000"
+  - "Player uploaded a payment receipt"
+- Meta line: actor, date and time, plus "Paid Nov 6, 2026" on a reported payment. Existing "Payment verified by approver" stays on approvals.
+- Reason box: decision reason, reversal reason, price reason, payment note.
+- Actor: decisions as the API sends them; "Player" for uploads.
+- For a closer (`readOnly`), payment events show no actor name, so "Approver" stays masked.
+- Data comes from the `payments` state already filled by `onLoaded`, so a Verify updates Activity without a page reload. While `payments` is null, decisions still show with a muted line: "Payment activity appears once the Payments section has loaded."
+- The modal text changes to "activity history".
+
+**5. Tests and docs.**
+- `tests/approval-ui.test.ts`: name link, email fallback.
+- `tests/payments-card-ui.test.ts`: signs, no Reported or Verified footer rows, `full` and `view` markup unchanged.
+- `tests/payments.test.ts`: `reverses`, `uploads`.
+- `tests/payment-links.test.ts`: upload adds no `payments` row, and `uploads` lists it.
+- New tests for `approvalActivity`, including the single event for a reversed verified payment and the closer's masked view.
+- `e2e/70-approval.spec.ts` and `e2e/75-closer-approval.spec.ts`: heading becomes "Activity history".
+- Design-system test for `ReceiptSlip`.
+- `PLAN_STATUS.md`, this plan's `Status:` and **As built**, portal patch version.
+
+## Risks
+
+- **Green plus on money not proven.** The closer's entry exists before the player pays, so "Awaiting payment" rows can show a green `+ USD 500`. The Provisional badge stays beside it. Accepted in decision 2.
+- **Plus next to an unchanged balance.** `+ USD 500` above "Remaining USD 1,200" reads as an error, because Remaining counts verified money only. The "once verified" line stays with it.
+- **The upload entry has no amount.** The player typed none, and inventing one would break the ledger. The line says plainly that it needs verification, and Verify stays on the closer's entry.
+- **Double lines on reversal.** Handled by `reverses`, with a test.
+- **Closer sees the approver through payment names.** Handled by hiding actors on payment events in Activity. The API still sends `enteredBy`, as it does today, because `full` shows it.
+- **Two looks for one history.** Approvals gets the receipt and the closer and Player Detail views keep the table, by decision 4.
+- **Colour contrast.** The green and red must pass in light and dark on the slip. The sign is real text, so meaning does not rest on colour.
+- **Narrow screens.** The slip must fit 390px with no sideways scroll, and Verify must stay reachable.
+- **Stale e2e.** `e2e/60-payments.spec.ts` line 54 still expects a Method column, removed by plan 0067, so it looks stale already. It covers `full` and stays out of this change (decision 4).
+
+## Todo
+
+- [x] Name link and email fallback in `approvalColumns`, with test
+- [x] `reverses` and `uploads` in `lib/payments.ts`; read `used_at` in `server/payments.ts`, with tests
+- [x] `ReceiptSlip` in the design system, with story, test and export (load the `frontend-design` skill first)
+- [x] `review` variant renders the slip; `full` and `view` unchanged
+- [x] `approvalActivity` helper, with tests
+- [x] Activity history card on the detail page; modal text
+- [x] Update e2e headings; run e2e `70` and `75` and the rest of the Playwright suite before commit
+- [x] Browser check at 1440px and 390px, light and dark
+- [x] Portal patch version, `PLAN_STATUS.md`, **As built**; `pnpm run check` before push
+
+## Acceptance
+
+1. In Approvals, on every tab, clicking a player name opens that player's approval detail page.
+2. A submission with no name shows its email as the link, and it opens the same page.
+3. The Action menu still offers its items on every row.
+4. A closer clicking a name opens their own submission. Another closer's submission address still answers not found.
+5. Payment history on the approval detail page looks like a receipt in light and dark, and fits a 390px screen with no sideways scroll.
+6. A payment line shows a green `+` and its amount. The sign is visible text.
+7. A provisional payment shows a Provisional badge, and an admin sees Verify on that line.
+8. After Verify, the same line shows Verified with no separate verification line, Summary updates, and Activity history gains "Payment of USD 500 verified" with date and time, without a page reload.
+9. A payment reversed after verification shows as one red minus line, not two. A price correction shows old and new price with no sign.
+10. The receipt has no Reported or Verified rows. Remaining balance remains, with its "once verified" line while money is provisional.
+11. After a player uploads through a payment link, a new line "Player paid by payment link, receipt uploaded" appears with Needs verification.
+12. That upload changes no money: Summary, the approve dialog figures and the Approvals "Amount reported" column read the same before and after, and the `payments` table has no new row.
+13. A replacement upload adds a second line. Submissions uploaded before this change show their line too.
+14. With a blank closer amount, the upload line shows the hint to an admin, and the link opens the player's page where Add payment works.
+15. "Decision history" no longer appears on the page. "Activity history" lists decisions, payment events, price changes and uploads, newest first, each with date and time, and the reason where one exists.
+16. A closer on their own submission sees the receipt and Activity history with no Verify or Edit price, the decision actor as "Approver", and no actor name on payment events.
+17. If the payments load fails, Activity history still shows decisions, with the muted line about payment activity.
+18. Unchanged: the payments card on the closer's player page and Player Detail > Payments, including their footer rows; the pay page; the Payment receipt file card; and approve, request changes and reject.
+
+## Decisions
+
+| # | Question | Decision | Effect |
+|---|---|---|---|
+| 1 | Link entry | Non-money line | Upload is a line with no amount or plus. The closer's entry stays the one to verify. No double count, no migration. |
+| 2 | Plus sign | One line per payment | Green plus on every payment, verified or not. Verification is that line's status. Reversal is a red minus line. A price correction has no sign. |
+| 3 | Totals | Keep Remaining, keep Summary | Receipt ends in Remaining balance with its "once verified" line. Summary stays above, unchanged. |
+| 4 | Scope | Approvals only | `review` variant only, including a closer's read-only Approvals page. `full` and `view` keep today's table. |
+| 5 | Receipt ref | Human attached one frame | Visual reference below. The build follows it, adapted to portal tokens and dark mode. |
+| 6 | Activity | Decisions, payments, uploads, prices | One timeline with who, reason, date and time. |
+| 7 | Date and time | Recorded time, viewer's zone | Activity shows recording time in the viewer's local time. The receipt shows date paid, and reported events add "Paid Nov 6, 2026". |
+
+Visual reference: `/Users/dev/.t3/userdata/attachments/88083dad-896e-48f8-8892-578342427648-83b20add-b609-4fc8-95d7-662af9f354d6.png`. Adapt it to portal tokens and dark mode.
+- The frame shows a light and a dark receipt card.
+- Take from it the rounded slip, muted labels with stronger values, thin and dashed dividers, and the perforated bottom edge.
+- The frame's fields are an example. Lines and heading stay as in Approach 3.
+
+## To confirm
+
+None; all answered.
+
+## As built
+
+Built 6 Nov 2026, portal 0.3.19, no migration, no ledger change.
+
+- **Name link:** `approvalColumns`, with the email as the link text when there is no name.
+- **Data:** `PaymentRowView.reverses`, `PaymentsDetail.uploads` (`used_at` only, oldest first, read in `detailFor`). `dayText` moved to `lib/payments.ts`, and `submittedText` and `APPROVAL_TONE` to `lib/player-approvals.ts`, so the pure helper can use them; `player-approvals-page.tsx` still exports `submittedText`.
+- **`ReceiptSlip`** (`apps/shared/design-system/src/components/receipt-slip.tsx`, styles at the end of `review.css`, stories in `detail.stories.tsx`, test `tests/receipt-slip.test.tsx`).
+  - White paper on a tinted tray, so the holes of the perforated edge show the tray through. The seal sits on the top edge and takes its tone and icon from the payment status.
+  - The rows are CSS grids, so each table part states its role. Below 480px of slip width the row becomes name and amount, then date and status, then Verify.
+- **Reference frame:** the centred amount is the closing Remaining balance under the dashed line, because the plan keeps Remaining as the one total and removes the others. No other figure was added to the slip.
+- **Dates on the slip:** a payment shows its date paid. Reversal, price correction and upload lines have no date paid, so they show the recorded day in the viewer's zone, to agree with Activity history.
+- **Hint:** with nothing reported, the hint shows once, under the newest upload line.
+- **Activity tones:** reported and upload info, verified success, reversed danger, price neutral.
+
+**Checked locally** (plain `next dev` with no secrets, so no GoHighLevel and no mail; a throwaway local database with invented players): 1440px and 390px, light and dark, no sideways scroll; name and email links; Verify updating the line, Summary and Activity history with no navigation; a real upload through a local payment link with `summary` unchanged; the hint link; the failed payments load; a closer's view; `full` table and footer unchanged.
+
+**Playwright** ran against the local server only, never production, on the desktop project. The changed headings pass: `70` activity history, `75` read-only review page. The full suite gave 26 passed, 18 failed, 40 skipped. None of the 18 touch this change: `80` and `35` need GoHighLevel and the search engine, `10` expects a deployed environment, and `10`, `20`, `50` and `75` have older expectations about the sidebar, header case and addresses. Reading the same specs against staging is left to QA.
+
+**Check on a fresh worktree:** `pnpm run check` stops at the design-system tests with `tsx: command not found`, because that package does not list `tsx`. This is older than this plan and was left alone. The check here ran in full with the portal's `tsx` on `PATH`.
