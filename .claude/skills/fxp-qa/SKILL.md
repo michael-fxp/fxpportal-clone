@@ -14,6 +14,7 @@ Run as `/fxp-qa <what to check>`, for example "closers onboarding: submit a play
 - Sign in only as the throwaway local admin. Never read or print `.env.keys`, `.env*` values, tokens, cookies or request headers. Never type real credentials of anyone.
 - Report only. The outward writes are the PR comments and the evidence on its branch (run steps 6 and 7). Do not fix code, commit, push, merge or deploy. Deploys stay a human GitHub release.
 - The Helium window is a separate throwaway profile: no saved logins, no extensions. The user's own Helium stays untouched; stop only the process the helper started.
+- Dark mode only, for the walk and the evidence, unless the request explicitly asks for dark and light. Then finish the whole walk in dark mode before starting light mode.
 
 ## Choose the role
 
