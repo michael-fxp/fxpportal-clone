@@ -112,7 +112,7 @@ Out: invoices (0060); Player Details rename (0063); Resend webhook and delivered
 - [x] Mailer guard, `[staging]` prefix, env-files test, plan 0055 text, `cloudflare.d.ts`.
 - [x] Tests, e2e 20/30/40/70/75, portal README, `PLAN_STATUS.md` (0067; 0059 and 0063 superseded), version bump, `pnpm run check`.
 - [x] PR (no co-author, no `.env.*` file).
-- [ ] `/fxp-verify-behavior` with screenshots uploaded (after the PR; QA).
+- [ ] `/fxp-qa` with demo video uploaded (after the PR; QA).
 - [ ] Owner: close PR #1 and PR #5 after merge.
 
 ## Acceptance
