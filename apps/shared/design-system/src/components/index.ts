@@ -6,6 +6,7 @@ export * from "./selection-dropdown";
 export * from "./phone-field";
 export * from "./upload-dropzone";
 export * from "./file-thumbnail";
+export * from "./embedded-frame";
 export * from "./button-group";
 export * from "./action-group";
 export * from "./channel-logo";

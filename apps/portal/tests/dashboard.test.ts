@@ -31,16 +31,17 @@ test("navigation depends on role and hubs", () => {
   const labels = (groups: ReturnType<typeof buildNav>) => groups.flatMap(g => g.items.map(i => i.label));
   const admin = labels(buildNav({ role: "admin", hubs: [] }));
   assert.ok(admin.includes("Users") && admin.includes("Players") && admin.includes("Dashboard"));
-  assert.deepEqual(admin.slice(0, 9), ["Dashboard", "Onboard Player", "Approvals", "Players", "Assets", "Requests", "Partners", "Messages", "Users"], "admins have no Closers group: Onboard Player, Approvals and Players are one section under Dashboard (plan 0065)");
+  assert.deepEqual(admin.slice(0, 10), ["Dashboard", "Onboard Player", "Approvals", "Players", "CV Review", "Assets", "Requests", "Partners", "Messages", "Users"], "admins have no Closers group: Onboard Player, Approvals and Players are one section under Dashboard (plan 0065)");
   const adminGroups = buildNav({ role: "admin", hubs: [] });
   assert.ok(!adminGroups.some(group => group.title === "Closers"), "admins do not see the Closers group");
   assert.deepEqual(adminGroups[1], { title: undefined, items: [
     { label: "Onboard Player", icon: "user-plus", href: "/onboarding", badge: undefined, disabled: undefined, hint: undefined },
     { label: "Approvals", icon: "check-circle", href: "/approvals", badge: undefined, disabled: undefined, hint: undefined },
     { label: "Players", icon: "players", href: "/players", badge: undefined, disabled: undefined, hint: undefined },
-  ] }, "the admin section is untitled: Onboard Player, then Approvals, then Players");
+    { label: "CV Review", icon: "file-pdf", href: "/cv-review", badge: undefined, disabled: undefined, hint: undefined },
+  ] }, "the admin section is untitled: Onboard Player, then Approvals, then Players, then CV Review (plan 0075)");
   assert.deepEqual(["My Players"].filter(label => admin.includes(label)), [], "the other closer-only items stay hidden from admins");
-  assert.deepEqual(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 4 })[1].items.map(item => item.badge), [undefined, 4, undefined], "the pending count is the badge of Approvals");
+  assert.deepEqual(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 4 })[1].items.map(item => item.badge), [undefined, 4, undefined, undefined], "the pending count is the badge of Approvals");
   assert.deepEqual(adminGroups[0].items.map(item => item.href), ["/"], "Dashboard stands alone");
   assert.equal(adminGroups[2].items[0].label, "Assets", "Players left the last group for the admin section");
   assert.ok(!admin.includes("Approved Players"), "the item is called Players (plan 0064)");
@@ -140,4 +141,9 @@ test("the onboarding form lives at /onboarding and the old addresses are gone (p
 test("the onboarding breadcrumb leads back to Players for an admin and to the Closer Dashboard for a closer (plan 0065)", () => {
   assert.deepEqual(breadcrumbsFor("/onboarding", "admin"), [{ label: "Dashboard", href: "/" }, { label: "Players", href: "/players" }, { label: "Onboard Player" }]);
   assert.deepEqual(breadcrumbsFor("/onboarding", "closer"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "Onboarding" }]);
+});
+
+test("CV Review's breadcrumbs (plan 0075)", () => {
+  assert.deepEqual(breadcrumbsFor("/cv-review"), [{ label: "Dashboard", href: "/" }, { label: "CV Review" }]);
+  assert.deepEqual(breadcrumbsFor("/cv-review/c1", "admin", "Ana P."), [{ label: "Dashboard", href: "/" }, { label: "CV Review", href: "/cv-review" }, { label: "Ana P." }]);
 });

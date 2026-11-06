@@ -22,6 +22,7 @@ test("the player's form has the Payment receipt dropzone, the privacy tick and a
   assert.match(markup, /Payment receipt/); assert.match(markup, /type="file"/);
   assert.match(markup, /accept="application\/pdf,image\/png,image\/jpeg,image\/webp"/, "the same types as the server's rules");
   assert.match(markup, /Up to 10 MB/);
+  assert.match(markup, /Drag your receipt here, or choose a file/, "the receipt box keeps its own wording");
   assert.match(markup, /I agree to the privacy statement/); assert.match(markup, /type="checkbox"/);
   assert.match(markup, /<button type="submit"[^>]*>Send receipt<\/button>/);
   assert.doesNotMatch(markup, /a{64}/, "the token is never rendered into the form");
