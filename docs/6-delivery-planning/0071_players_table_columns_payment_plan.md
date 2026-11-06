@@ -119,7 +119,7 @@ Built on the answers in **Decisions**.
 - [x] Unit, API and e2e tests as listed.
 - [x] README, portal version bump, `PLAN_STATUS.md`, As built.
 - [x] `pnpm run check`.
-- [ ] Browser check with `fxp-verify-behavior` and the e2e spec: QA's step in `fxp-plan-build-qa`.
+- [ ] Browser check with `fxp-qa` and the e2e spec: QA's step in `fxp-plan-build-qa`.
 
 ## Acceptance
 
@@ -155,5 +155,5 @@ Built 5 Nov 2026, portal 0.3.14, no migration and no design-system change.
 - **Columns:** `PlayerColumnKey`, `TAB_COLUMNS` and `playerColumns(tab, handlers, visible = TAB_COLUMNS[tab])` in `players-page.tsx`, as planned. Onboarding's list is the full list without `partners`.
 - **Data:** `PaymentPlan`, `planFromGhl`, the `FIELD_LABELS` entry and `mapPlayer` in `lib/players.ts`; `paymentPlans` in `server/player-workflow.ts`; the overlay in `api/players/route.ts`. A failure opening the database is treated like a failed lookup.
 - **Tests:** `tests/players-list-api.test.ts` is new; `tests/players-menu.test.ts`, `tests/players.test.ts`, `tests/player-detail-ui.test.ts` (fixture only) and `e2e/80-players.spec.ts` are updated. The e2e spec has not been run; QA runs it (the suite defaults to the production URL).
-- **Not run by the developer:** the browser check; QA does it with `fxp-verify-behavior`, including the visible share per tab on staging (see Risks).
+- **Not run by the developer:** the browser check; QA does it with `fxp-qa`, including the visible share per tab on staging (see Risks).
 - **Not measured:** how many players without a GHL value have a D1 value (no production D1 read).
