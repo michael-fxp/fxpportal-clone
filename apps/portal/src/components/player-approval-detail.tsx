@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, Figure, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, Figure, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import type { IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/receipt";
@@ -123,21 +123,22 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
           ) : undefined} />
         {linkNotice && <Alert tone="success">{linkNotice.text}{linkNotice.link && <> Local link: <a className="link" href={linkNotice.link}>{linkNotice.link}</a></>}</Alert>}
       </Card>
-      <Card>
-        <h2 className="section-title">Application</h2>
-        <ReviewSections sections={detail.groups.map(group => ({ title: group.title, rows: group.rows.map(row => ({ ...row, figure: isFigureLine(row.label) })) }))} />
-      </Card>
-      <Card>
-        <h2 className="section-title">Payment receipt</h2>
-        {!detail.hasReceipt && <p className="muted">{awaiting ? "No receipt yet. The player uploads it from the payment link." : "No receipt on file."}</p>}
-        {detail.hasReceipt && !detail.canViewReceipt && <p className="muted">A receipt is on file. Admins can open it.</p>}
-        {detail.receipt && detail.canViewReceipt && (
-          <FileThumbnail key={receiptUrl} src={receiptUrl} type={detail.receipt.type}
-            label={`Payment receipt for ${detail.applicantName}`} title={`${receiptTypeLabel(detail.receipt.type)} receipt`}
-            description={formatBytes(detail.receipt.size)} actionLabel="Open receipt" onOpen={() => setReceiptOpen(true)} />
-        )}
-      </Card>
-      <PaymentsCard id={detail.id} variant="review" onLoaded={setPayments} />
+      <DetailColumns aside={<PaymentsCard id={detail.id} variant="review" onLoaded={setPayments} />}>
+        <Card>
+          <h2 className="section-title">Application</h2>
+          <ReviewSections sections={detail.groups.map(group => ({ title: group.title, rows: group.rows.map(row => ({ ...row, figure: isFigureLine(row.label) })) }))} />
+        </Card>
+        <Card>
+          <h2 className="section-title">Payment receipt</h2>
+          {!detail.hasReceipt && <p className="muted">{awaiting ? "No receipt yet. The player uploads it from the payment link." : "No receipt on file."}</p>}
+          {detail.hasReceipt && !detail.canViewReceipt && <p className="muted">A receipt is on file. Admins can open it.</p>}
+          {detail.receipt && detail.canViewReceipt && (
+            <FileThumbnail key={receiptUrl} src={receiptUrl} type={detail.receipt.type}
+              label={`Payment receipt for ${detail.applicantName}`} title={`${receiptTypeLabel(detail.receipt.type)} receipt`}
+              description={formatBytes(detail.receipt.size)} actionLabel="Open receipt" onOpen={() => setReceiptOpen(true)} />
+          )}
+        </Card>
+      </DetailColumns>
       <Card>
         <h2 className="section-title">Activity history</h2>
         {!payments && <p className="muted">Payment activity appears once the Payments section has loaded.</p>}

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { Avatar, Button, Card, DetailHeader, DetailHeaderMeta, Icon, Item, ReceiptSlip, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Avatar, Button, Card, DetailColumns, DetailHeader, DetailHeaderMeta, Icon, Item, ReceiptSlip, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import { detailActivity } from "./fixtures";
 
 /** Plan 0068: the pieces of a detail page. Sample data only (invented names); the portal page shows real data. */
@@ -111,4 +111,14 @@ export const ReceiptSlipDetails: Story = {
 export const ReceiptSlipDetailsNoTotal: Story = {
   name: "ReceiptSlip, details with no total",
   render: () => <ReceiptSlip title="Program and payment" seal={{ tone: "neutral", icon: "receipt", label: "Receipt" }} details={[{ label: "Program", value: "Single Window" }, { label: "Payment plan", value: "Full Payment" }]} />,
+};
+
+export const DetailsBesideReceipt: Story = {
+  name: "DetailColumns",
+  render: () => (
+    <DetailColumns aside={<ReceiptSlip title="Program and payment" seal={{ tone: "neutral", icon: "receipt", label: "Receipt" }} total={{ label: "Remaining balance", value: "USD 700" }}
+      details={[{ label: "Program", value: "Single Window" }, { label: "Total program price", value: "USD 1,200", figure: true }, { label: "Amount paid so far", value: "USD 500", figure: true }]} />}>
+      <Card><h2 className="section-title">Player</h2><p className="muted">The details stay on the left, and the columns stack when two no longer fit.</p></Card>
+    </DetailColumns>
+  ),
 };

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { DetailColumns } from "../src/components/detail-columns";
 import { ReceiptSlip, type ReceiptSlipProps } from "../src/components/receipt-slip";
 
 const slip = (patch: Partial<ReceiptSlipProps> = {}) => renderToStaticMarkup(createElement(ReceiptSlip, { title: "Payment history", seal: { tone: "warning", icon: "clock", label: "Partially Paid" }, lines: [], ...patch }));
@@ -78,4 +79,18 @@ test("details are a statement: a row header and a value on each line, with their
 test("the slip's dates, amounts and closing figure are in the monospace token", () => {
   const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/review.css"), "utf8");
   for (const rule of [/\.receipt-slip__date\{[^}]*font-family:var\(--font-mono\)/, /\.receipt-slip__value\{[^}]*font-family:var\(--font-mono\)/, /\.receipt-slip__total strong\{[^}]*font-family:var\(--font-mono\)/]) assert.match(css, rule);
+});
+
+test("DetailColumns puts the details first and the aside second, and stacks by the room it has with one space around it", () => {
+  const both = renderToStaticMarkup(createElement(DetailColumns, { aside: "receipt" }, "details"));
+  assert.ok(both.indexOf("detail-columns__main") < both.indexOf("detail-columns__aside"));
+  assert.match(both, /detail-columns__main">details<\/div><div class="detail-columns__aside">receipt</);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(DetailColumns, null, "details")), /detail-columns__aside/, "no empty column");
+  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/review.css"), "utf8");
+  assert.match(css, /\.detail-columns\{[^}]*repeat\(auto-fit,minmax\(min\(100%,420px\),1fr\)\)[^}]*margin-block:24px\}/);
+  assert.match(css, /\.receipt-slip\{[^}]*margin:24px 0;/, "the same margin above and below a receipt");
+  assert.match(css, /\.receipt-slip__sheet\{[^}]*drop-shadow\(1px 0 0 var\(--line\)\)[^}]*drop-shadow\(0 -1px 0 var\(--line\)\)/, "an outline that follows the perforations");
+  assert.match(css, /\.detail-columns \.form-card>\.ds-card-header\{align-items:flex-start\}/, "headings level with each other");
+  assert.match(css, /\.detail-columns \.review-section dl\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,200px\),1fr\)\)\}/, "one column of answers in the pay page's narrower section");
+  assert.match(css, /\.page-title:has\(\+\.detail-columns\)\{margin-bottom:0\}/, "the same space above the columns after a page title");
 });

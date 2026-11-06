@@ -89,7 +89,8 @@ test("a closer opening their own submission in Approvals sees the figures and hi
 
 /* Plan 0079: the review variant shows Payment history as a receipt. */
 const UPLOAD = "Player paid by payment link, receipt uploaded";
-const slipOf = (markup: string) => markup.slice(markup.indexOf('class="receipt-slip"'));
+// The receipt comes before the Summary, so it ends where the Summary starts.
+const slipOf = (markup: string) => markup.slice(markup.indexOf('class="receipt-slip"'), markup.indexOf('class="review-sections"'));
 const reportedLines = pair("v1", "payment_verified", "bank", "unverified_receipts", 50000, { relatedEntryId: "r1", paidOn: "2026-10-19", createdAt: "2026-10-20T11:00:00.000Z" });
 const reversalsOfVerified = [
   ...pair("x1", "reversal", "unverified_receipts", "bank", 50000, { relatedEntryId: "v1", note: "Bank returned it", createdAt: "2026-10-21T09:00:00.000Z" }),
@@ -116,16 +117,18 @@ test("the receipt has no Reported or Verified rows; Remaining balance stays with
   assert.doesNotMatch(settled, /once reported payments are verified/, "nothing provisional, no such line");
 });
 
-test("the review variant marks its figures; the full and view variants, the Edit price dialog on its own and the free text do not", () => {
+test("the review and view variants mark their figures; the full variant, the Edit price dialog on its own and the free text do not", () => {
   const scheduled = detail({ plan: "custom", installments: [{ seq: 1, dueDate: "2026-11-20", amountMinor: 70000, revision: 1, status: "approved" }] as never });
-  const review = card(scheduled, "review");
-  assert.match(review, /<dt>Total price<\/dt><dd class="fxp-figure">USD 1,200<\/dd>/);
-  assert.match(review, /<dt>Verified<\/dt><dd class="fxp-figure">USD 0<\/dd>/);
-  assert.match(review, /<dt>Provisional<\/dt><dd><span class="fxp-figure">USD 500<\/span>/);
-  assert.match(review, /<dt>Remaining balance<\/dt><dd><span class="fxp-figure">USD 1,200<\/span>/);
-  assert.match(review, /<td><span class="fxp-figure">Nov 20, 2026<\/span><\/td><td><span class="fxp-figure">USD 700<\/span><\/td>/, "the instalment schedule");
-  assert.match(review, /<dt>Next payment due<\/dt><dd><span class="fxp-figure">USD 700<\/span> on <span class="fxp-figure">Nov 20, 2026<\/span>/);
-  for (const variant of ["full", "view"] as const) assert.doesNotMatch(card(scheduled, variant), /fxp-figure/, variant);
+  for (const variant of ["review", "view"] as const) {
+    const markup = card(scheduled, variant);
+    assert.match(markup, /<dt>Total price<\/dt><dd class="fxp-figure">USD 1,200<\/dd>/, variant);
+    assert.match(markup, /<dt>Verified<\/dt><dd class="fxp-figure">USD 0<\/dd>/, variant);
+    assert.match(markup, /<dt>Provisional<\/dt><dd><span class="fxp-figure">USD 500<\/span>/, variant);
+    assert.match(markup, /<dt>Remaining balance<\/dt><dd><span class="fxp-figure">USD 1,200<\/span>/, variant);
+    assert.match(markup, /<td><span class="fxp-figure">Nov 20, 2026<\/span><\/td><td><span class="fxp-figure">USD 700<\/span><\/td>/, `${variant}: the instalment schedule`);
+    assert.match(markup, /<dt>Next payment due<\/dt><dd><span class="fxp-figure">USD 700<\/span> on <span class="fxp-figure">Nov 20, 2026<\/span>/, variant);
+  }
+  assert.doesNotMatch(card(scheduled, "full"), /fxp-figure/);
   assert.doesNotMatch(dialog(), /fxp-figure/);
 });
 
@@ -207,15 +210,29 @@ test("with nothing reported an admin gets the hint with a link to the player's p
   assert.match(slipOf(card(detail({ lines: blank }), "review")), /No payments recorded yet\./);
 });
 
-test("the full and view variants keep today's table and its footer rows, and show no upload line", () => {
-  for (const variant of ["full", "view"] as const) {
-    const markup = card(detail({ uploads: [{ at: AT }] }), variant);
-    assert.doesNotMatch(markup, /receipt-slip|Player paid by payment link|\+ USD 500/, variant);
-    for (const header of ["Date paid", "Entry", "Amount", "Note", "Status", "Entered by"]) assert.match(markup, new RegExp(`<th scope="col">${header}</th>`), `${variant} ${header}`);
-    for (const label of ["Reported", "Verified", "Remaining"]) assert.match(markup, new RegExp(`<th scope="row" colSpan="[0-9]+">${label}</th>`, "i"), `${variant} ${label}`);
-    assert.match(markup, /Ada Admin/);
-    assert.match(markup, /<h3>Payment history<\/h3>/);
-  }
+test("the full variant keeps today's table and its footer rows, and shows no upload line", () => {
+  const markup = card(detail({ uploads: [{ at: AT }] }), "full");
+  assert.doesNotMatch(markup, /receipt-slip|Player paid by payment link|\+ USD 500/);
+  for (const header of ["Date paid", "Entry", "Amount", "Note", "Status", "Entered by"]) assert.match(markup, new RegExp(`<th scope="col">${header}</th>`), header);
+  for (const label of ["Reported", "Verified", "Remaining"]) assert.match(markup, new RegExp(`<th scope="row" colSpan="[0-9]+">${label}</th>`, "i"), label);
+  assert.match(markup, /Ada Admin/);
+  assert.match(markup, /<h3>Payment history<\/h3>/);
   assert.match(card(detail()), />[^<]*Reverse<\/button>/, "the full variant keeps Reverse");
-  assert.doesNotMatch(card(detail(), "view"), /<button/, "the view variant has no button");
+});
+
+test("the view variant shows the same receipt as the review variant, read only", () => {
+  const blank = pair("p1", "price", "receivable", "sales", 120000), upload = [{ at: AT }];
+  // For a viewer who cannot verify, the two receipts are the same markup.
+  const closer = detail({ admin: false, own: true, uploads: upload });
+  assert.equal(slipOf(card(closer, "view")), slipOf(card(closer, "review")));
+  const view = card(detail({ uploads: upload }), "view");
+  const slip = slipOf(view);
+  assert.match(slip, /Payment history/);
+  assert.match(slip, /\+ USD 500/);
+  assert.match(slip, />Provisional</);
+  assert.match(slip, /Player paid by payment link/);
+  assert.doesNotMatch(view, /<button/, "no button at all, even for an admin who could verify");
+  assert.doesNotMatch(view, /Verify each Provisional|Entered by|<th scope="row" colSpan/, "no review note, no table and no footer rows");
+  assert.doesNotMatch(card(detail({ lines: blank, uploads: upload }), "view"), /No amount reported|Add it on the player/, "no hint to add an amount");
+  assert.match(slipOf(card(detail({ lines: blank }), "view")), /No payments recorded yet\./);
 });

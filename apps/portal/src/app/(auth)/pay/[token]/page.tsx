@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Alert, Icon, PublicLayout, ReceiptSlip, ReviewSections } from "@fxp/design-system";
+import { Alert, DetailColumns, Icon, PublicLayout, ReceiptSlip, ReviewSections } from "@fxp/design-system";
 import { PayForm } from "@/components/pay-form";
 import { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_LINK_HOURS, validatePaymentUrl } from "@/lib/payment-link";
 import { clientAddress, readPayLink } from "@/server/payment-links";
@@ -32,8 +32,9 @@ export default async function Pay({ params }: { params: Promise<{ token: string 
           <h1>{view.firstName ? `Hi ${view.firstName}` : "Your payment page"}</h1>
           <p className="muted">Check your details, pay, then upload your receipt. If anything is wrong, tell the Fut x Perform team before you pay. This page works for {PAYMENT_LINK_HOURS} hours and stops once your receipt is uploaded.</p>
         </div>
-        <ReviewSections sections={view.groups.map(group => ({ title: group.title, rows: group.rows }))} />
-        {view.receipt.details.length > 0 && <ReceiptSlip title={view.receipt.title} seal={{ tone: "neutral", icon: "receipt", label: "Receipt" }} details={view.receipt.details} total={view.receipt.total} />}
+        <DetailColumns aside={view.receipt.details.length > 0 ? <ReceiptSlip title={view.receipt.title} seal={{ tone: "neutral", icon: "receipt", label: "Receipt" }} details={view.receipt.details} total={view.receipt.total} /> : undefined}>
+          <ReviewSections sections={view.groups.map(group => ({ title: group.title, rows: group.rows }))} />
+        </DetailColumns>
         {pay.ok && pay.url && (
           <p><a className="btn" href={pay.url} target="_blank" rel="noopener noreferrer"><Icon name="arrow-up-right" size={16} /> Pay now<span className="sr-only"> (opens your payment page in a new tab)</span></a></p>
         )}

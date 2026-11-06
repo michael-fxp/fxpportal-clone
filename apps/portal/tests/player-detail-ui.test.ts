@@ -135,3 +135,10 @@ test("the player's badge shows only for a Players list: never the raw Program St
   assert.doesNotMatch(markup, /player-detail__badge|Not in a list|Onboarding Call/);
   assert.match(html({ ...full, player: { ...full.player, list: null, programStatus: "" } }), />Not in a list</, "the admin page keeps it");
 });
+
+test("Payments: the player's details sit beside the Payments card, and with no registration there is no second column", () => {
+  const markup = html(full, "payments");
+  assert.match(markup, /class="detail-columns__main"><section class="player-overview__info"[\s\S]*Player Information[\s\S]*Jaden L\.[\s\S]*class="detail-columns__aside"/);
+  assert.doesNotMatch(html(prePortal, "payments"), /detail-columns/);
+  assert.doesNotMatch(html(full), /detail-columns/, "the Overview keeps its own layout");
+});
