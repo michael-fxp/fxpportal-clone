@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Figure, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
-import type { IconName, ReceiptLine, StatusTone } from "@fxp/design-system";
+import type { ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { MAX_INSTALLMENTS, NOTE_MAX, dayText as day, formatMinor, minorToDecimal, parseMinor } from "@/lib/payments";
 import type { PaymentRowView, PaymentState, PaymentStatus, PaymentsDetail } from "@/lib/payments";
@@ -13,8 +13,6 @@ const STATE: Record<PaymentState, { tone: StatusTone; label: string }> = { provi
 const KIND = { payment: "Payment", verification: "Verification", reversal: "Reversal", price_change: "Price corrected" } as const;
 const HEADERS = ["Date paid", "Entry", "Amount", "Note", "Status", "Entered by", "Actions"];
 const dash = <span className="muted">—</span>;
-/** The round seal of the receipt: the same payment status as the Summary, as a shape. */
-const SEAL_ICON: Record<PaymentStatus, IconName> = { Unverified: "receipt", "Partially Paid": "clock", "Fully Paid": "check", Overdue: "warning" };
 /** The date something was recorded, in the viewer's zone (the Activity history shows the same moment with its time). */
 const recordedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 const UPLOAD_LINE = "Player paid by payment link, receipt uploaded";
@@ -120,7 +118,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         {error && <Alert tone="error">{error}</Alert>}
         {summary.priceMinor === 0 && <Alert tone="info">This registration has no price or currency, so no payments can be recorded.</Alert>}
       </CardNotices>}
-      {receipt && <ReceiptSlip title="Payment history" seal={{ tone: STATUS_TONE[detail.status], icon: SEAL_ICON[detail.status], label: detail.status }} emptyText="No payments recorded yet."
+      {receipt && <ReceiptSlip title="Payment history" emptyText="No payments recorded yet."
         lines={receiptLines(detail, id, view ? undefined : row => { setNotice(""); setDialog({ type: "verify", row }); })}
         total={{ label: "Remaining balance", value: money(summary.remainingMinor), note: summary.provisionalMinor > 0 && summary.remainingMinor > 0 ? <><Figure>{money(summary.unreportedMinor)}</Figure> once reported payments are verified</> : undefined }} />}
       <ReviewSections sections={[{ title: "Summary", rows: [

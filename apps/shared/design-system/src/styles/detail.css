@@ -13,6 +13,8 @@
 .ds-detail-header__meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 0;margin:0;color:var(--hero-muted);font-size:14px;font-weight:500}
 .ds-detail-header__part{display:inline-flex;align-items:center;gap:8px;min-width:0}
 .ds-detail-header__part+.ds-detail-header__part::before{content:"";display:inline-block;width:1px;height:14px;margin:0 4px 0 12px;background:var(--hero-line)}
+.ds-detail-header__part>svg{flex:none}
+.ds-detail-header__value{min-width:0;overflow-wrap:anywhere}
 .ds-detail-header__badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .ds-detail-header__actions{display:flex;flex:none;align-items:center;gap:10px;margin-left:auto;align-self:flex-start}
 .ds-detail-header__actions .btn-outline{border-color:var(--hero-line);background:transparent;color:var(--hero-ink)}
@@ -22,10 +24,17 @@
  .ds-detail-header__body{flex-direction:column;align-items:flex-start;gap:16px}
  .ds-detail-header__avatar.ds-avatar{width:72px;height:72px;font-size:24px}
  .ds-detail-header__title{font-size:24px}
+ .ds-detail-header__part--contact{display:flex;width:100%}
+ .ds-detail-header__part+.ds-detail-header__part--contact::before{display:none}
  .ds-detail-header__actions{width:100%;margin-left:0}
  .ds-detail-header__actions>*{flex:1 1 0}
  .ds-detail-header__actions .ds-tooltip-wrap>.btn{width:100%}
 }
+
+/* The band follows a page title or sits above columns (plan 0080): one space, the parent's gap. */
+.page-title:has(+.ds-detail-header){margin-bottom:0}
+.page-title:has(+.ds-detail-header) .back-link{margin-bottom:0}
+.ds-detail-header+.detail-columns{margin-top:0}
 
 /* Tabs, underline variant: a flat strip under a header; it scrolls sideways when the tabs do not fit (390px). */
 .tabs.tabs--underline{display:flex;flex-wrap:nowrap;gap:4px;padding:0;overflow-x:auto;border:0;border-radius:0;background:transparent;box-shadow:inset 0 -1px 0 var(--line);scrollbar-width:none}
