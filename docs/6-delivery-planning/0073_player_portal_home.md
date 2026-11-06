@@ -160,7 +160,7 @@ Written for the owner's answers in **Decisions**.
 - [x] Tests as listed; update `player-access` and `dashboard`.
 - [x] README, portal version bump, `PLAN_STATUS.md`, As built.
 - [x] `pnpm run check`.
-- [ ] Browser check with `fxp-verify-behavior`: QA's step.
+- [ ] Browser check with `fxp-qa`: QA's step.
 
 ## Acceptance
 

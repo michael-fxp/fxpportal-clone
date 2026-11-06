@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DetailHeader, DetailHeaderMeta } from "../src/components/detail-header";
+import { DetailHeader, DetailHeaderContact, DetailHeaderMeta } from "../src/components/detail-header";
 import { Timeline } from "../src/components/timeline";
 import { Tabs } from "../src/components/navigation";
 
@@ -31,6 +31,25 @@ test("DetailHeader: back link, initials avatar, the title as the page heading, o
 test("DetailHeader leaves out the slots it is not given", () => {
   const markup = html(createElement(DetailHeader, { title: "Ada" }));
   for (const part of ["__back", "__meta", "__badges", "__actions"]) assert.ok(!markup.includes(`ds-detail-header${part}`), part);
+});
+
+test("DetailHeader's title is an h1 unless asked for an h2, for a page that has its own h1 (plan 0080)", () => {
+  assert.match(html(createElement(DetailHeader, { title: "Ada" })), /<h1 id="[^"]+" class="ds-detail-header__title">Ada<\/h1>/);
+  const h2 = html(createElement(DetailHeader, { title: "Ada", titleAs: "h2" }));
+  assert.match(h2, /<h2 id="[^"]+" class="ds-detail-header__title">Ada<\/h2>/);
+  assert.doesNotMatch(h2, /<h1/);
+});
+
+test("DetailHeaderContact: an icon and the value per part, labels for screen readers only, the phone as a figure, empty parts left out (plan 0080)", () => {
+  const both = html(createElement(DetailHeaderContact, { email: "ada@example.test", phone: "+1 202 555 0143" }));
+  assert.match(both, /<svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg><span class="sr-only">Email: <\/span><span class="ds-detail-header__value">ada@example\.test<\/span>/);
+  assert.match(both, /<span class="sr-only">WhatsApp: <\/span><span class="ds-detail-header__value"><span class="fxp-figure">\+1 202 555 0143<\/span><\/span>/);
+  assert.equal(both.split("ds-detail-header__part ").length - 1, 2);
+  const email = html(createElement(DetailHeaderContact, { email: "ada@example.test", phone: "" }));
+  assert.ok(email.includes("Email: ") && !email.includes("WhatsApp"));
+  const phone = html(createElement(DetailHeaderContact, { email: "", phone: "+1 202 555 0143" }));
+  assert.ok(phone.includes("WhatsApp: ") && !phone.includes("Email"));
+  assert.equal(html(createElement(DetailHeaderContact, {})), "");
 });
 
 test("Timeline: an ordered list in the order given, each row with a decorative dot, the date, the text and the relative time", () => {

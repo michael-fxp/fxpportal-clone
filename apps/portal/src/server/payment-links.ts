@@ -2,12 +2,11 @@ import { z } from "zod";
 import type { ApprovalNotice } from "@/lib/approval-notice";
 import { withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
-import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_TOKEN, PAYMENT_URL_MAX, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkUsable, payDetails, payReceipt, validatePaymentUrl } from "@/lib/payment-link";
+import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_TOKEN, PAYMENT_URL_MAX, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkUsable, payProfile, payReceipt, validatePaymentUrl } from "@/lib/payment-link";
 import type { PaymentLinkRow } from "@/lib/payment-link";
 import { mailAllowed, mailRefusalMessage } from "@/lib/mail-guard";
 import { approvalStatusLabel } from "@/lib/player-approvals";
-import type { PayReceipt } from "@/lib/payment-link";
-import type { ReviewGroup } from "@/lib/player-approvals";
+import type { PayProfile, PayReceipt } from "@/lib/payment-link";
 import { MAX_UPLOAD_BYTES, checkReceiptFile, cleanFileName, receiptType } from "@/lib/receipt";
 import type { StoredReceipt } from "@/lib/receipt";
 import type { AppEnvironment } from "@/lib/version";
@@ -190,7 +189,7 @@ async function usableLink(database: D1Database, token: string, now: number): Pro
 }
 
 /** What the player's page shows. No token, no hash, no internal note, no closer name. */
-export type PayView = { groups: ReviewGroup[]; receipt: PayReceipt; firstName: string; paymentUrl: string | null; expiresAt: string; /** A receipt is already on file: the new one replaces it for the review. */ replacing: boolean };
+export type PayView = { profile: PayProfile; receipt: PayReceipt; firstName: string; paymentUrl: string | null; expiresAt: string; /** A receipt is already on file: the new one replaces it for the review. */ replacing: boolean };
 export type PayRead = { state: "invalid" } | { state: "limited" } | { state: "ready"; view: PayView };
 
 /** Reads the page for a token. Rate limited per address; every kind of unusable token is `invalid`. */
@@ -201,7 +200,7 @@ export async function readPayLink(deps: PayDeps, token: string, address: string)
     const row = await usableLink(deps.database, token, now);
     if (!row) return { state: "invalid" };
     const answers = withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>);
-    return { state: "ready", view: { groups: payDetails(answers), receipt: payReceipt(answers, payFigures(await loadLedger(deps.database, row.submission_id))), firstName: answers.firstName, paymentUrl: row.payment_url, expiresAt: row.expires_at, replacing: row.files_json !== "[]" } };
+    return { state: "ready", view: { profile: payProfile(answers), receipt: payReceipt(answers, payFigures(await loadLedger(deps.database, row.submission_id))), firstName: answers.firstName, paymentUrl: row.payment_url, expiresAt: row.expires_at, replacing: row.files_json !== "[]" } };
   } catch {
     log("pay_page_failed");
     return { state: "invalid" };

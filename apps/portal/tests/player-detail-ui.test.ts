@@ -178,3 +178,10 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
   assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /\/api\/cv-review\/[^"]+\/file/);
   assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);
 });
+
+test("Payments: the player's details sit beside the Payments card, and with no registration there is no second column", () => {
+  const markup = html(full, "payments");
+  assert.match(markup, /class="detail-columns__main"><section class="player-overview__info"[\s\S]*Player Information[\s\S]*Jaden L\.[\s\S]*class="detail-columns__aside"/);
+  assert.doesNotMatch(html(prePortal, "payments"), /detail-columns/);
+  assert.doesNotMatch(html(full), /detail-columns/, "the Overview keeps its own layout");
+});

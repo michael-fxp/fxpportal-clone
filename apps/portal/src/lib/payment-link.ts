@@ -4,7 +4,6 @@ import { bodyLine, emailButton, emailLayout, emailLogoUrl, emailNote, emailParag
 import type { Mail } from "./approval-notice";
 import { paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
-import type { ReviewGroup } from "./player-approvals";
 
 /**
  * The one-time payment link (plan 0067, rebuilt from the design of plan 0063). Pure: the rules the API and the pages share, the player's read-only details and the email.
@@ -76,17 +75,11 @@ export type PaymentLinkInfo = {
 export type PayFigures = { currency: string; priceMinor: number; paidMinor: number; remainingMinor: number };
 export type PayReceipt = { title: string; details: { label: string; value: string; figure?: boolean }[]; total?: { label: string; value: string } };
 
-/**
- * The read-only details on the player's page: what the closer entered, without the internal notes, the closer's name or anything about the review. While the ledger holds a price (`figures`, plan 0079) the money rows
- * come from it, so an admin's price edit or a later payment cannot contradict the balance. With no price there is no balance row and the rows stay as typed.
- */
-export function payDetails(stored: Partial<OnboardingAnswers>): ReviewGroup[] {
+export type PayProfile = { name: string; email: string; whatsapp: string };
+/** The player's own three values for the band on the pay page (plan 0080): nothing else from the answers, so no internal note, closer or review detail can reach this public page. */
+export function payProfile(stored: Partial<OnboardingAnswers>): PayProfile {
   const answers = withDefaults(stored);
-  return [
-    { title: "Player", rows: [
-      { label: "Name", value: `${answers.firstName} ${answers.lastName}`.trim() }, { label: "Email", value: answers.playerEmail }, { label: "WhatsApp", value: whatsappNumber(answers) || answers.whatsappNational, figure: true },
-    ] },
-  ];
+  return { name: `${answers.firstName} ${answers.lastName}`.trim(), email: answers.playerEmail, whatsapp: whatsappNumber(answers) || answers.whatsappNational };
 }
 
 /** The pay page's receipt: the program and the money, from the ledger. With no ledger price it has the typed lines that exist and no closing total. */

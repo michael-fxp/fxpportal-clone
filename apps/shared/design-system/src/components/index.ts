@@ -22,6 +22,7 @@ export * from "./review-sections";
 export * from "./decision-history";
 export * from "./figure";
 export * from "./receipt-slip";
+export * from "./detail-columns";
 export * from "./detail-header";
 export * from "./timeline";
 export * from "./item";

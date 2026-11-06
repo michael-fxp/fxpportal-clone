@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Avatar, Button, Card, DetailHeader, DetailHeaderMeta, EmptyState, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Avatar, Button, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile } from "@/lib/cv";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
@@ -63,15 +63,16 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           {tab === "opportunities" && <Opportunities detail={detail} />}
           {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now)} label="All activity" /></section>}
           {tab === "social" && <ComingSoon title="Social Media" />}
-          {tab === "payments" && <Payments detail={detail} />}
+          {tab === "payments" && <Payments detail={detail} audience={audience} />}
         </div>
       </Card>
     </div>
   );
 }
 
-function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now: number; onTabChange: (tab: DetailTab) => void; audience: DetailAudience }) {
-  const { player, closer, payment, guardian, nextAction } = detail, done = nextAction.kind === "none";
+/** The player's details, on the Overview and beside the receipt on Payments. */
+function PlayerInformation({ detail, audience }: { detail: Detail; audience: DetailAudience }) {
+  const { player, closer, payment, guardian } = detail;
   const rows: [string, ReactNode][] = [
     ["Date of Birth", orMissing(birthLabel(player.dateOfBirth, player.age))],
     ["Position", orMissing(player.positions.map(positionLabel).join(", "))],
@@ -86,11 +87,18 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
     ...(audience === "admin" ? [["Guardian", guardian ? `${guardian.name} (${guardian.relationship}), ${guardian.email}, ${guardian.phone}` : missing] as [string, ReactNode]] : []),
   ];
   return (
+    <section className="player-overview__info" aria-labelledby="player-info-title">
+      <h2 id="player-info-title" className="section-title">Player Information</h2>
+      <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    </section>
+  );
+}
+
+function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now: number; onTabChange: (tab: DetailTab) => void; audience: DetailAudience }) {
+  const { nextAction } = detail, done = nextAction.kind === "none";
+  return (
     <div className="player-overview">
-      <section className="player-overview__info" aria-labelledby="player-info-title">
-        <h2 id="player-info-title" className="section-title">Player Information</h2>
-        <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      </section>
+      <PlayerInformation detail={detail} audience={audience} />
       <section className="player-overview__next" aria-labelledby="player-next-title">
         <h2 id="player-next-title" className="section-title">Next Action</h2>
         <div className={done ? "player-next is-done" : "player-next"}>
@@ -148,9 +156,9 @@ function Opportunities({ detail }: { detail: Detail }) {
   );
 }
 
-function Payments({ detail }: { detail: Detail }) {
+function Payments({ detail, audience }: { detail: Detail; audience: DetailAudience }) {
   if (!detail.submission) return <section aria-labelledby="player-payments-title"><h2 id="player-payments-title" className="section-title">Payments</h2><p className="muted">No payment record in the portal. Players onboarded before the portal have no registration here.</p></section>;
-  return <PaymentsCard id={detail.submission.id} variant="view" />;
+  return <DetailColumns aside={<PaymentsCard id={detail.submission.id} variant="view" />}><PlayerInformation detail={detail} audience={audience} /></DetailColumns>;
 }
 
 function ComingSoon({ title }: { title: string }) {

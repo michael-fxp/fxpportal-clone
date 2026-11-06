@@ -1,4 +1,4 @@
-// Plan 0079: ReceiptSlip as markup and its styles as plain CSS (no browser here).
+// Plans 0079 and 0080: ReceiptSlip as markup and its styles as plain CSS (no browser here).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -6,9 +6,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { DetailColumns } from "../src/components/detail-columns";
 import { ReceiptSlip, type ReceiptSlipProps } from "../src/components/receipt-slip";
 
-const slip = (patch: Partial<ReceiptSlipProps> = {}) => renderToStaticMarkup(createElement(ReceiptSlip, { title: "Payment history", seal: { tone: "warning", icon: "clock", label: "Partially Paid" }, lines: [], ...patch }));
+const slip = (patch: Partial<ReceiptSlipProps> = {}) => renderToStaticMarkup(createElement(ReceiptSlip, { title: "Payment history", lines: [], ...patch }));
 const line = { id: "1", date: "Oct 19, 2026", entry: "Payment" };
 
 test("it is a real table with hidden headers, a named heading and stated roles, so screen readers and role queries keep working", () => {
@@ -47,20 +48,21 @@ test("the empty text and the closing figure with its row header", () => {
   assert.match(html, /<strong>USD 700<\/strong><span class="receipt-slip__note">USD 500 once reported payments are verified/);
 });
 
-test("the seal carries the tone and is named for screen readers, outside the heading", () => {
-  assert.match(slip(), /receipt-slip__seal fxp-status fxp-status--warning" role="img" aria-label="Partially Paid"><svg[^>]*aria-hidden="true"/);
+test("it is a plain Card, with no seal and no paper wrappers", () => {
+  const html = slip({ lines: [line] });
+  assert.match(html, /^<section class="form-card receipt-slip"><h3 class="receipt-slip__title"/);
+  assert.doesNotMatch(html, /seal|__sheet|__paper/);
 });
 
-test("the styles use theme tokens only, with a dark tray, and fit a narrow slip", () => {
+test("the styles use theme tokens only, go flat inside another card, and fit a narrow slip, with none of the paper look", () => {
   const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/review.css"), "utf8");
-  const part = css.slice(css.indexOf("/* ReceiptSlip"));
-  for (const token of ["--success", "--error", "--muted", "--ink", "--surface", "--line"]) assert.ok(part.includes(`var(${token})`), token);
-  assert.match(part, /\[data-theme=dark\] \.receipt-slip\{--receipt-tray:var\(--canvas\)\}/);
+  const part = css.slice(css.indexOf("/* ReceiptSlip"), css.indexOf("/* DetailColumns"));
+  for (const token of ["--success", "--error", "--muted", "--ink", "--line"]) assert.ok(part.includes(`var(${token})`), token);
+  assert.match(part, /\.form-card \.receipt-slip\.form-card\{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none\}/);
   assert.match(part, /@container \(max-width:479px\)/);
-  assert.match(part, /mask:radial-gradient/);
   assert.match(part, /border-top:1px dashed var\(--line\)/);
-  const colours = [...part.matchAll(/(?<!drop-shadow\(0 6px 14px )#[0-9a-fA-F]{3,8}\b/g)].map(match => match[0]);
-  assert.deepEqual([...new Set(colours)], ["#0000", "#000"], "the only fixed colours are the mask's see-through and solid stops, and the shadows");
+  assert.doesNotMatch(part, /mask|drop-shadow|--receipt-|max-width:620px|__seal|__sheet|__paper/);
+  assert.deepEqual([...part.matchAll(/#[0-9a-fA-F]{3,8}\b/g)], [], "no fixed colours");
 });
 
 test("details are a statement: a row header and a value on each line, with their own hidden headers and a total spanning the one value column", () => {
@@ -77,4 +79,18 @@ test("details are a statement: a row header and a value on each line, with their
 test("the slip's dates, amounts and closing figure are in the monospace token", () => {
   const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/review.css"), "utf8");
   for (const rule of [/\.receipt-slip__date\{[^}]*font-family:var\(--font-mono\)/, /\.receipt-slip__value\{[^}]*font-family:var\(--font-mono\)/, /\.receipt-slip__total strong\{[^}]*font-family:var\(--font-mono\)/]) assert.match(css, rule);
+});
+
+test("DetailColumns puts the details first and the aside second, and stacks by the room it has with one space around it", () => {
+  const both = renderToStaticMarkup(createElement(DetailColumns, { aside: "receipt" }, "details"));
+  assert.ok(both.indexOf("detail-columns__main") < both.indexOf("detail-columns__aside"));
+  assert.match(both, /detail-columns__main">details<\/div><div class="detail-columns__aside">receipt</);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(DetailColumns, null, "details")), /detail-columns__aside/, "no empty column");
+  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/review.css"), "utf8");
+  assert.match(css, /\.detail-columns\{[^}]*repeat\(auto-fit,minmax\(min\(100%,420px\),1fr\)\)[^}]*margin-block:24px\}/);
+  assert.match(css, /\.receipt-slip\{[^}]*margin:24px 0;/, "the same margin above and below a receipt");
+  assert.match(css, /\.detail-columns__main>\.receipt-slip,\.detail-columns__aside>\.receipt-slip\{margin-block:0\}/, "a receipt opening either column lines up with the other column's top");
+  assert.match(css, /\.detail-columns \.form-card>\.ds-card-header\{align-items:flex-start\}/, "headings level with each other");
+  assert.match(css, /\.detail-columns \.review-section dl\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,200px\),1fr\)\)\}/, "one column of answers in the pay page's narrower section");
+  assert.match(css, /\.page-title:has\(\+\.detail-columns\)\{margin-bottom:0\}/, "the same space above the columns after a page title");
 });

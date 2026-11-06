@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ApproveDialog, DecisionControls, READ_ONLY_NOTE } from "../src/components/player-approval-detail";
 import { approvalColumns, rowMenuItems } from "../src/components/player-approvals-page";
 import { OnboardingForm } from "../src/components/onboarding-form";
-import { APPROVAL_VIEWS, PAYMENT_CHECK_LABEL, approvalStatusLabel, canDecide, canView, canViewApprovals, canViewReceipt } from "../src/lib/player-approvals";
+import { APPROVAL_VIEWS, PAYMENT_CHECK_LABEL, applicationGroups, approvalStatusLabel, canDecide, canView, canViewApprovals, canViewReceipt, playerContact, reviewGroups, showsStatusCard } from "../src/lib/player-approvals";
 import type { ApprovalRow, ApprovalViewer } from "../src/lib/player-approvals";
 import type { PaymentsDetail } from "../src/lib/payments";
 
@@ -180,4 +180,22 @@ test("the queue has an Awaiting payment tab after Pending, and its badge reads A
   const markup = html(createElement("div", null, ...approvalColumns(() => undefined, () => undefined).map(column => column.render(row) as never)));
   assert.match(markup, /Awaiting payment/); assert.match(markup, /Wes Waiting/);
   assert.deepEqual(rowMenuItems(row, () => undefined, () => undefined).map(item => [item.label, Boolean(item.disabled)]), [["View details", false], ["View proof of payment", true]], "no proof of payment yet");
+});
+
+test("the review page's profile reads the email and WhatsApp number from the Player group, and Application lists every other group (plan 0080)", () => {
+  const groups = reviewGroups({ firstName: "Ana", lastName: "Player", playerEmail: "ana@example.test", whatsappNational: "2025550143", respondentRole: "guardian", parentName: "Pat", guardianEmail: "pat@example.test", program: "VSL" });
+  const contact = playerContact(groups);
+  assert.equal(contact.email, "ana@example.test");
+  assert.match(contact.whatsapp, /2025550143/);
+  assert.deepEqual(playerContact([]), { email: "", whatsapp: "" });
+  assert.deepEqual(applicationGroups(groups).map(group => group.title), ["Program and payment", "Payment details", "Guardian details"]);
+  assert.equal(groups[0].title, "Player", "the list itself is untouched: the API and the closer's page keep the Player group");
+});
+
+test("the review page's status card shows only with something in it: not on a decided submission with no link and no repeats (plan 0080)", () => {
+  const quiet = { status: "approved", repeats: 0, readOnly: false, hasLink: false, canSend: false, linkNotice: false } as const;
+  assert.equal(showsStatusCard(quiet), false);
+  assert.equal(showsStatusCard({ ...quiet, status: "rejected" }), false);
+  assert.equal(showsStatusCard({ ...quiet, status: "changes_requested" }), false);
+  for (const patch of [{ status: "pending_review" }, { status: "awaiting_payment" }, { repeats: 1 }, { readOnly: true }, { hasLink: true }, { canSend: true }, { linkNotice: true }] as const) assert.equal(showsStatusCard({ ...quiet, ...patch }), true, JSON.stringify(patch));
 });

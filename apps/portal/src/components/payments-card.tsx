@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Figure, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
-import type { IconName, ReceiptLine, StatusTone } from "@fxp/design-system";
+import type { ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { MAX_INSTALLMENTS, NOTE_MAX, dayText as day, formatMinor, minorToDecimal, parseMinor } from "@/lib/payments";
 import type { PaymentRowView, PaymentState, PaymentStatus, PaymentsDetail } from "@/lib/payments";
@@ -13,8 +13,6 @@ const STATE: Record<PaymentState, { tone: StatusTone; label: string }> = { provi
 const KIND = { payment: "Payment", verification: "Verification", reversal: "Reversal", price_change: "Price corrected" } as const;
 const HEADERS = ["Date paid", "Entry", "Amount", "Note", "Status", "Entered by", "Actions"];
 const dash = <span className="muted">—</span>;
-/** The round seal of the receipt: the same payment status as the Summary, as a shape. */
-const SEAL_ICON: Record<PaymentStatus, IconName> = { Unverified: "receipt", "Partially Paid": "clock", "Fully Paid": "check", Overdue: "warning" };
 /** The date something was recorded, in the viewer's zone (the Activity history shows the same moment with its time). */
 const recordedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 const UPLOAD_LINE = "Player paid by payment link, receipt uploaded";
@@ -22,9 +20,9 @@ const UPLOAD_LINE = "Player paid by payment link, receipt uploaded";
 /**
  * The lines of the receipt (plan 0079), oldest first: one per payment with its verification as the status, one red line for a reversal however many entries it posted, the price
  * corrections, and the receipt uploads. A correction's reversal of the old price is not a line. An upload that posted money is its payment line, with Verify. Any other upload is a line with no amount: it needs verification until
- * all reported money is verified.
+ * all reported money is verified. With no `onVerify` the receipt is read only: no Verify button and no hint to add an amount.
  */
-function receiptLines(detail: PaymentsDetail, id: string, onVerify: (row: PaymentRowView) => void): ReceiptLine[] {
+function receiptLines(detail: PaymentsDetail, id: string, onVerify?: (row: PaymentRowView) => void): ReceiptLine[] {
   const { summary, can } = detail, money = (minor: number) => formatMinor(minor, detail.currency);
   const lines: (ReceiptLine & { at: string })[] = detail.entries.flatMap(row => {
     const common = { id: row.entryId, at: row.createdAt, note: row.note || undefined };
@@ -34,7 +32,7 @@ function receiptLines(detail: PaymentsDetail, id: string, onVerify: (row: Paymen
     return [{
       ...common, date: row.paidOn ? day(row.paidOn) : recordedDay(row.createdAt), entry: row.source === "form" ? "Amount paid on the form" : row.source === "link" ? UPLOAD_LINE : "Payment", amount: money(row.amountMinor), amountTone: row.state === "reversed" ? "void" as const : "credit" as const,
       status: <StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge>,
-      action: row.canVerify ? <Button size="small" variant="outline" onClick={() => onVerify(row)}><Icon name="check-circle" size={16} /> Verify</Button> : undefined,
+      action: onVerify && row.canVerify ? <Button size="small" variant="outline" onClick={() => onVerify(row)}><Icon name="check-circle" size={16} /> Verify</Button> : undefined,
     }];
   });
   const allVerified = summary.verifiedMinor > 0 && summary.provisionalMinor === 0;
@@ -42,7 +40,7 @@ function receiptLines(detail: PaymentsDetail, id: string, onVerify: (row: Paymen
   uploads.forEach((upload, index) => lines.push({
     id: `upload-${index}`, at: upload.at, date: recordedDay(upload.at), entry: UPLOAD_LINE,
     status: <StatusBadge tone={allVerified ? "success" : "warning"}>{allVerified ? "Verified" : "Needs verification"}</StatusBadge>,
-    hint: can.admin && can.add === "yes" && summary.reportedMinor === 0 && index === uploads.length - 1 ? <>No amount reported. <Link className="link" href={`/closers/${encodeURIComponent(id)}`}>Add it on the player's page</Link></> : undefined,
+    hint: onVerify && can.admin && can.add === "yes" && summary.reportedMinor === 0 && index === uploads.length - 1 ? <>No amount reported. <Link className="link" href={`/closers/${encodeURIComponent(id)}`}>Add it on the player's page</Link></> : undefined,
   }));
   return lines.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
@@ -63,13 +61,13 @@ async function send(path: string, payload: unknown, fallback: string): Promise<s
  * The `review` variant is the Payments section of an Approvals review page (plan 0039): the same figures and the Verify action, but nothing that changes what the
  * closer reported (no Add payment, Reverse or schedule changes). `onLoaded` hands the page every freshly loaded detail, so the approve dialog shows the same figures.
  * A closer opening their own submission in Approvals (plan 0053) sees the figures and the history only: Verify and Edit price are admin-only in the API too. An admin also gets Edit price (both variants) while the application is pending or has changes requested (plan 0049). `initial` is a detail to show before the first
- * load finishes (the markup tests render with it; the page does not pass it). Since plan 0079 the `review` variant shows Payment history as a receipt (`ReceiptSlip`) and the other two keep the table. The `view` variant (Player Detail > Payments, plan 0068) is read only: the figures, the history and the schedule, no button at all.
+ * load finishes (the markup tests render with it; the page does not pass it). Since plan 0079 the `review` and `view` variants show Payment history as a receipt (`ReceiptSlip`) with monospace figures, and `full` keeps the table. The `view` variant (Player Detail > Payments, plan 0068) is read only: the figures, the history and the schedule, no button at all.
  */
 export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: string; variant?: "full" | "review" | "view"; onLoaded?: (detail: PaymentsDetail) => void; initial?: PaymentsDetail }) {
   const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<PaymentsDetail | null>(initial ?? null), [loading, setLoading] = useState(!initial), [error, setError] = useState(""), [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
-  const base = `/api/closers/players/${encodeURIComponent(id)}`, review = variant === "review", view = variant === "view";
+  const base = `/api/closers/players/${encodeURIComponent(id)}`, review = variant === "review", view = variant === "view", receipt = review || view;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -101,11 +99,11 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
   if (!detail) return <Card><h2 className="section-title">Payments</h2><Alert tone="error">{error || "Payments could not be loaded."}</Alert><p><Button variant="outline" size="small" onClick={() => setReload(value => value + 1)}>Try again</Button></p></Card>;
 
   const { summary, can } = detail, money = (minor: number) => formatMinor(minor, detail.currency);
-  const nextDue = detail.nextDue, next = nextDue ? (review ? <><Figure>{money(nextDue.amountMinor)}</Figure> on <Figure>{day(nextDue.dueDate)}</Figure></> : `${money(nextDue.amountMinor)} on ${day(nextDue.dueDate)}`) : detail.schedule.pending ? "Schedule awaiting approval" : "None scheduled";
+  const nextDue = detail.nextDue, next = nextDue ? (receipt ? <><Figure>{money(nextDue.amountMinor)}</Figure> on <Figure>{day(nextDue.dueDate)}</Figure></> : `${money(nextDue.amountMinor)} on ${day(nextDue.dueDate)}`) : detail.schedule.pending ? "Schedule awaiting approval" : "None scheduled";
   const showSchedule = detail.plan === "split" || detail.plan === "custom" || detail.schedule.items.length > 0 || detail.schedule.pending !== null;
   const reverseLabel = detail.can.admin ? "Reverse" : "Remove";
-  // Only the review page shows figures in the monospace style; `full` and `view` keep their markup.
-  const figure = (content: ReactNode) => (review ? <Figure>{content}</Figure> : content);
+  // The pages with the receipt show figures in the monospace style; `full` keeps its markup.
+  const figure = (content: ReactNode) => (receipt ? <Figure>{content}</Figure> : content);
   return (
     <Card>
       <CardHeader title="Payments">
@@ -120,22 +118,23 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         {error && <Alert tone="error">{error}</Alert>}
         {summary.priceMinor === 0 && <Alert tone="info">This registration has no price or currency, so no payments can be recorded.</Alert>}
       </CardNotices>}
+      {receipt && <ReceiptSlip title="Payment history" emptyText="No payments recorded yet."
+        lines={receiptLines(detail, id, view ? undefined : row => { setNotice(""); setDialog({ type: "verify", row }); })}
+        total={{ label: "Remaining balance", value: money(summary.remainingMinor), note: summary.provisionalMinor > 0 && summary.remainingMinor > 0 ? <><Figure>{money(summary.unreportedMinor)}</Figure> once reported payments are verified</> : undefined }} />}
       <ReviewSections sections={[{ title: "Summary", rows: [
-        { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "", figure: review },
-        { label: "Verified", value: money(summary.verifiedMinor), figure: review },
+        { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "", figure: receipt },
+        { label: "Verified", value: money(summary.verifiedMinor), figure: receipt },
         { label: "Provisional", value: <>{figure(money(summary.provisionalMinor))}{summary.provisionalMinor > 0 && <> <StatusBadge tone="warning">Provisional</StatusBadge></>}</> },
         { label: "Remaining balance", value: <>{figure(money(summary.remainingMinor))}{summary.provisionalMinor > 0 && summary.remainingMinor > 0 && <span className="muted"><br />{figure(money(summary.unreportedMinor))} once reported payments are verified</span>}</> },
         { label: "Payment status", value: <StatusBadge tone={STATUS_TONE[detail.status]} icon={detail.status === "Fully Paid" ? "check-circle" : detail.status === "Overdue" ? "warning" : undefined}>{detail.status}</StatusBadge> },
         { label: "Next payment due", value: next },
       ] }]} />
-      {review ? <ReceiptSlip title="Payment history" seal={{ tone: STATUS_TONE[detail.status], icon: SEAL_ICON[detail.status], label: detail.status }} emptyText="No payments recorded yet."
-        lines={receiptLines(detail, id, row => { setNotice(""); setDialog({ type: "verify", row }); })}
-        total={{ label: "Remaining balance", value: money(summary.remainingMinor), note: summary.provisionalMinor > 0 && summary.remainingMinor > 0 ? <><Figure>{money(summary.unreportedMinor)}</Figure> once reported payments are verified</> : undefined }} /> : <>
+      {!receipt && <>
       <h3>Payment history</h3>
       <DataTable>
-        <thead><tr>{(view ? HEADERS.slice(0, -1) : HEADERS).map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+        <thead><tr>{HEADERS.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
         <tbody>
-          {detail.entries.length === 0 && <tr><td colSpan={HEADERS.length - (view ? 1 : 0)} className="muted">No payments recorded yet.</td></tr>}
+          {detail.entries.length === 0 && <tr><td colSpan={HEADERS.length} className="muted">No payments recorded yet.</td></tr>}
           {detail.entries.map(row => (
             <tr key={row.entryId}>
               <td>{row.paidOn ? day(row.paidOn) : <span className="muted">{day(row.createdAt)}</span>}</td>
@@ -144,16 +143,16 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
               <td>{row.note || dash}</td>
               <td>{row.kind === "price_change" ? dash : <StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge>}</td>
               <td>{row.enteredBy}</td>
-              {!view && <td><span className="actions">
+              <td><span className="actions">
                 {row.canVerify && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "verify", row }); }}><Icon name="check-circle" size={16} /> Verify</Button>}
                 {row.canReverse && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "reverse", row }); }}><Icon name={detail.can.admin ? "renew" : "x-circle"} size={16} /> {reverseLabel}</Button>}
-              </span></td>}
+              </span></td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           {([["Reported", summary.reportedMinor], ["Verified", summary.verifiedMinor], ["Remaining", summary.remainingMinor]] as const).map(([label, minor]) => (
-            <tr key={label}><th scope="row" colSpan={2}>{label}</th><td colSpan={HEADERS.length - 2 - (view ? 1 : 0)}><strong>{money(minor)}</strong></td></tr>
+            <tr key={label}><th scope="row" colSpan={2}>{label}</th><td colSpan={HEADERS.length - 2}><strong>{money(minor)}</strong></td></tr>
           ))}
         </tfoot>
       </DataTable>
