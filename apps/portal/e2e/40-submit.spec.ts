@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { statePath } from "./support/accounts";
+import { actorRole, statePath } from "./support/accounts";
 import { choose, field, form, openOnboarding } from "./support/page";
 import { testPlayer } from "./support/identity";
 
@@ -26,9 +26,13 @@ test("a registration is saved with the required details, with no payment method 
   await field(page, "amountPaid").fill(testPlayer.amountPaid);
   await page.getByRole("checkbox").check();
   await form(page).getByRole("button", { name: "Save registration" }).click();
-  await expect(page.getByText("Saved, awaiting payment")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(testPlayer.email)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Send the payment link" })).toBeVisible();
+  // Straight to the detail page, with no confirmation screen (plan 0079): a closer's player page, or Approvals for an admin. Send payment link is looked at, never clicked.
+  await expect(page).toHaveURL(actorRole() === "admin" ? /\/approvals\/[A-Za-z0-9-]+$/ : /\/closers\/[A-Za-z0-9-]+$/, { timeout: 30_000 });
+  await expect(page.getByText(testPlayer.email).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send payment link" })).toBeVisible();
+  // The history entry was replaced: Back does not return to the emptied form.
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/onboarding/);
 });
 
 test("the new row is Awaiting payment with the program, total, paid and remaining balance", async ({ page }) => {

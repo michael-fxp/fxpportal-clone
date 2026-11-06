@@ -1,6 +1,6 @@
 # Plan: Approvals name links, receipt-style Payment history, Activity history
 
-Status: built, not deployed (portal 0.3.19, no migration). Branch `feat/0079-approval_receipt_activity_history`.
+Status: built, not deployed (portal 0.3.20, no migration). Branch `feat/0079-approval_receipt_activity_history`.
 
 In portal Approvals: player names open the approval detail page, Payment history becomes a simplified receipt with green plus signs, a payment-link upload gets its own entry marked as needing verification, and Decision history becomes Activity history with date and time.
 Approach below follows the answers in **Decisions**.
@@ -175,3 +175,11 @@ Built 6 Nov 2026, portal 0.3.19, no migration, no ledger change.
 **Playwright** ran against the local server only, never production, on the desktop project. The changed headings pass: `70` activity history, `75` read-only review page. The full suite gave 26 passed, 18 failed, 40 skipped. None of the 18 touch this change: `80` and `35` need GoHighLevel and the search engine, `10` expects a deployed environment, and `10`, `20`, `50` and `75` have older expectations about the sidebar, header case and addresses. Reading the same specs against staging is left to QA.
 
 **Check on a fresh worktree:** `pnpm run check` stops at the design-system tests with `tsx: command not found`, because that package does not list `tsx`. This is older than this plan and was left alone. The check here ran in full with the portal's `tsx` on `PATH`.
+
+**Follow-up, portal 0.3.20: no confirmation screen.** The human asked to remove the "Saved, awaiting payment" page and go directly to the detail page.
+- After a save, `onboarding-form.tsx` goes straight to the detail page with `location.replace`, for new registrations and corrections. Admins go to `/approvals/<id>`. Closers go to `/closers/<id>`, where they send the payment link; the human was told and did not object.
+- Back does not return to the form. The draft is still cleared, and no draft is written after the save. The button stays busy until the next page loads.
+- The API always returns the id. Without one, the form goes to the role's list (`/approvals` or `/closers/players`).
+- Send payment link is on both detail pages, as the primary button in the first card, so no new notice was added. The reference no longer shows to a closer: only the admin's page displays it.
+- `ConfirmationPanel` stays in the design system because other pages use it. The form's `back` prop is gone; the onboarding page keeps its own back link.
+- E2E: `40` expects the detail address and the button. `70`'s duplicate tests now assert staying on the form with the refusal.

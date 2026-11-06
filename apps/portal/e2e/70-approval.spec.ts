@@ -68,8 +68,9 @@ test.describe("closer side (the registering account)", () => {
     await expect(refusal).toContainText(/submitted by \S+/); // ... and the closer who sent it
     // An admin also gets the link to the existing submission; the link is for admins only (a closer's own queue is at the sidebar), so a closer is not offered it.
     await expect(page.getByRole("link", { name: "Open it in Approvals" })).toHaveCount(actorRole() === "admin" ? 1 : 0);
-    await expect(page.getByText("Saved, awaiting payment")).toHaveCount(0);
-    await expect(page).toHaveURL(/\/onboarding$/);
+    await expect(page).toHaveURL(/\/onboarding$/); // refused: stays on the form, not sent to a detail page
+    await expect(field(page, "playerEmail")).toHaveValue(testPlayer.email);
+    await expect(form(page).getByRole("button", { name: "Save registration" })).toBeEnabled();
   });
 
   test("the duplicate check ignores the case of the email", async ({ page }) => {
@@ -77,7 +78,8 @@ test.describe("closer side (the registering account)", () => {
     await fillRegistration(page, testPlayer.email.toUpperCase());
     await form(page).getByRole("button", { name: "Save registration" }).click();
     await expect(page.getByRole("alert").filter({ hasText: /already registered/i }).first()).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Saved, awaiting payment")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/onboarding$/);
+    await expect(field(page, "playerEmail")).toHaveValue(testPlayer.email.toUpperCase());
   });
 
   test("the refused duplicate stored nothing: the player is still listed once", async ({ page }) => {
