@@ -190,7 +190,7 @@ test.describe("admin side (read only)", () => {
     await approve.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText(/payment information were reviewed/i);
-    await expect(dialog).toContainText(/Reported USD 500, verified USD \d/);
+    await expect(dialog).toContainText(/Reported USD [\d,]+, verified USD 500/); // plan 0079: the form's amount counts as verified, and an upload reports the balance
     const tick = dialog.getByRole("checkbox", { name: /verified the actual payment/i });
     const confirm = dialog.getByRole("button", { name: "Approve", exact: true });
     await expect(tick).toBeVisible();

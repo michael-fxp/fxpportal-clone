@@ -1,6 +1,6 @@
 # Plan: Approvals name links, receipt-style Payment history, Activity history
 
-Status: built, not deployed (portal 0.3.20, no migration). Branch `feat/0079-approval_receipt_activity_history`.
+Status: built, not deployed (portal 0.3.21, no migration). Branch `feat/0079-approval_receipt_activity_history`.
 
 In portal Approvals: player names open the approval detail page, Payment history becomes a simplified receipt with green plus signs, a payment-link upload gets its own entry marked as needing verification, and Decision history becomes Activity history with date and time.
 Approach below follows the answers in **Decisions**.
@@ -152,6 +152,14 @@ Visual reference: `/Users/dev/.t3/userdata/attachments/88083dad-896e-48f8-8892-5
 - Take from it the rounded slip, muted labels with stronger values, thin and dashed dividers, and the perforated bottom edge.
 - The frame's fields are an example. Lines and heading stay as in Approach 3.
 
+**Changed by the human after the answers above, 6 Nov 2026.** These replace decision 1 and the plan's "no ledger change", and deliberately change plans 0037 and 0039 for the form's amount. Acceptance 11 to 13, the "upload entry has no amount" risk and Approach 2's "no ledger change" no longer hold where a money entry is posted.
+
+| # | Question | Decision | Effect |
+|---|---|---|---|
+| 8 | Link entry | On receipt upload, post a money entry for the remaining balance at that moment | Provisional, with Verify and a green plus on the Approvals receipt. Remaining falls only when an admin verifies. A replacement receipt adds no second entry while one link entry is unverified. |
+| 9 | Form amount | The amount paid on the form counts as verified, on new registrations only | Reported and verified in one batch, with no Verify. Existing entries keep Provisional and Verify; no backfill, no data change. |
+| 10 | Pay page | Show the remaining balance the player will pay on `/pay/<token>` | First row of the Program and payment card, from the ledger. |
+
 ## To confirm
 
 None; all answered.
@@ -183,3 +191,20 @@ Built 6 Nov 2026, portal 0.3.19, no migration, no ledger change.
 - Send payment link is on both detail pages, as the primary button in the first card, so no new notice was added. The reference no longer shows to a closer: only the admin's page displays it.
 - `ConfirmationPanel` stays in the design system because other pages use it. The form's `back` prop is gone; the onboarding page keeps its own back link.
 - E2E: `40` expects the detail address and the button. `70`'s duplicate tests now assert staying on the form with the refusal.
+
+**Follow-up, portal 0.3.21: remaining balance, verified form amount, money entry on upload** (decisions 8 to 10). No migration: the new entries use the existing entry types, columns and `entry_key`.
+
+- **Form amount.** `openingLedger` posts `payment_reported` (`open-paid:<id>`) and `payment_verified` (`open-verified:<id>`) in the submission's batch, the verification under the actor `system:onboarding-form`, because no person checked it. An amount above the price leaves out both. Split still reads only the report: 500 on 1200 gives 700 due in 28 days. The backfill stays Provisional.
+- **Upload entry.** `linkPaymentEntry` (`payments-ledger.ts`), in `uploadReceipt`'s batch after the two statements that mark the link used and move the status. Amount: price minus every live reported payment (`linkEntryMinor`). Actor `system:payment-link`, shown as "Player". Date paid: the upload day in business time. Key `link-paid:<link id>`. Its guards read the batch's own writes: the link used at this time, the submission in `pending_review` at the next version, the balance still equal to the amount, no link entry waiting. `PAYABLE_STATUSES` is not a ledger guard, so the order is safe.
+- **No entry:** no price, balance 0 or less, or a link entry still waiting (also after a price rise). The upload stays a line with no amount. A balance that moved between the read and the batch keeps the receipt, leaves out the entry and logs `pay_upload_failed_entry_skipped`, with no amount.
+- **No double count.** An old Provisional USD 500 counts as reported, so an upload on USD 1,200 posts USD 700 and both can be verified. A verified or reversed link entry lets the next upload post whatever balance is then left.
+- **Corrections.** Only a verification keyed `open-verified:` is exempt from the refusal: both its entries are reversed, verification first, and the new form's amount replaces them. This is narrower than exempting every `open-paid:` entry: an older opening entry that an admin verified by hand still blocks, because a closer's correction should not undo a person's check. A verified link entry blocks. An **unverified link entry is reversed and not moved**. A moved row would need room under the new price, lose its link key and Player actor, and stand with no receipt on the new registration. Instead, the new registration starts with no receipt, and its own upload posts its own balance. The player who already paid sees that balance on the new link, so the team has to tell them.
+- **Pay page.** `payFigures` gives price, amount paid and remaining from the ledger. A link entry waiting for an admin does not count as paid, so a replacement page shows the same balance as the entry it repeats, and the balance agrees with Remaining on the receipt. In every other case it equals what the upload would post. With no ledger price there is no balance row and the other rows stay as typed. `ReviewRow.lead` in the design system makes it the larger first row.
+- **Screens.** Receipt: "Amount paid on the form" with Verified and no Verify; the link entry takes the upload's line text with a green plus, Provisional and Verify, and no second line for that upload; a reversed entry brings the upload line back. The admin hint now needs Add payment to be possible. Activity history: "Payment of USD 500 entered on the form, counted as verified" as one event, "Payment of USD 700 reported by payment link" by Player, and the upload event stays. Player Detail's activity does the same. `full` and `view` show the new rows in their table, with "System" and "Player" under Entered by.
+- **Wording changed because it became false:** the approver email's "Amount reported (not verified)" is now "Amount on the form"; the approve dialog's explanation of Reported and Verified; the Payments note on the review page; the footnote on My Players.
+- **GoHighLevel: nothing changes.** `buildContact` sends name, WhatsApp and parent email only, from the answers. No amount is sent, at approval or anywhere else.
+- **Effects to know.** New registrations show Partially Paid or Fully Paid from the form alone. The Approvals "Amount reported" column and Provisional include the link entry, so a USD 1,200 sale reads USD 1,200 reported after upload. With reported money at the price, Add payment says covered and the price cannot go below it until the link entry is reversed on the player's page. The entry is the balance, not a typed amount: for Split or Custom a player who paid less needs an admin to reverse it and add the real amount. A closer can no longer remove a verified form amount (an admin can), and can Remove a Provisional link entry on their own player's page, by the existing rule. My Players' Amount paid and Remaining still read the form's amount, as they did for payments added by hand, so a verified link entry does not move them.
+
+**Tests:** `payment-links.test.ts`, `payments-api.test.ts`, `payments.test.ts`, `payments-card-ui.test.ts`, `approval-activity.test.ts`, `player-detail.test.ts`, `payment-link-ui.test.ts`. Older tests in `payments-api.test.ts` run on a registration without the automatic verification, which is what an existing entry looks like. E2E `60` and `70` updated; `75` needed no change. They typecheck but were not run: the suite defaults to production with the credentials in the root `.env`, and no Playwright browser is installed on this machine. QA runs them on staging.
+
+**Checked in a browser** (Helium headless, plain `next dev` with no secrets, so no GoHighLevel and no mail; a throwaway local database, restored afterwards; invented players): the pay page at 1440px light and dark and 390px dark, no sideways scroll; a real upload; a replacement; Verify taking Remaining to USD 0 with no reload; an older Provisional entry plus upload; no price; a correction with a lower price; a closer's read-only review; `/closers/<id>` as admin and closer; the approve dialog, closed without approving. No failed request or console error in the review and pay walk. Not checked: a real approval (it writes to GoHighLevel), real email, staging.

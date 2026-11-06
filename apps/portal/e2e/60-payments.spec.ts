@@ -37,24 +37,25 @@ async function setField(field: Locator, value: string) {
 test.describe("as the registering account (closer, or the admin when the closer login is not usable)", () => {
   test.use({ storageState: statePath("actor") });
 
-  test("the Payments card shows the summary, and the form's amount is provisional until verified", async ({ page }) => {
+  test("the Payments card shows the summary, and the form's amount counts as verified (plan 0079)", async ({ page }) => {
     await openPlayer(page);
     for (const label of ["Total price", "Verified", "Provisional", "Remaining balance", "Payment status", "Next payment due"]) await expect(card(page).getByText(label, { exact: true }).first(), label).toBeVisible();
     await expect(summary(page, "Total price")).toContainText("USD 1,200");
-    await expect(summary(page, "Provisional")).toContainText("USD 500");
-    await expect(summary(page, "Verified")).toContainText("USD 0");
-    await expect(summary(page, "Remaining balance")).toContainText("USD 1,200"); // verified payments only
-    await expect(summary(page, "Payment status")).toContainText("Unverified");
+    await expect(summary(page, "Verified")).toContainText("USD 500");
+    await expect(summary(page, "Provisional")).toContainText("USD 0");
+    await expect(summary(page, "Remaining balance")).toContainText("USD 700"); // verified payments only
+    await expect(summary(page, "Payment status")).toContainText("Partially Paid");
   });
 
-  test("the payment history table has its columns, a Provisional row and a totals row", async ({ page }) => {
+  test("the payment history table has its columns, the form's amount as a Verified row and a totals row", async ({ page }) => {
     await openPlayer(page);
     // The table styles its headers in capitals, which innerText reports, so compare without case.
     const headers = (await card(page).getByRole("columnheader").allInnerTexts()).map(text => text.trim().toLowerCase());
     for (const header of ["Date paid", "Entry", "Amount", "Method", "Note", "Status", "Entered by", "Actions"]) expect(headers, header).toContain(header.toLowerCase());
     const row = card(page).getByRole("row").filter({ hasText: "USD 500" }).first();
     await expect(row).toContainText("Payment");
-    await expect(row).toContainText("Provisional");
+    await expect(row).toContainText("Verified");
+    await expect(row.getByRole("button", { name: "Verify" })).toHaveCount(0);
     // The totals sit in the table footer: one row each for Reported, Verified and Remaining.
     for (const total of ["Reported", "Verified", "Remaining"]) await expect(card(page).getByRole("row").filter({ has: page.getByRole("rowheader", { name: total, exact: true }) })).toHaveCount(1);
   });
@@ -88,9 +89,9 @@ test.describe("as the registering account (closer, or the admin when the closer 
     await dialog.getByRole("button", { name: "Save payment" }).click();
     await expect(dialog).toBeHidden({ timeout: 20_000 });
     await expect(card(page).getByRole("row").filter({ hasText: "USD 100" }).first()).toContainText("Provisional");
-    await expect(summary(page, "Provisional")).toContainText("USD 600");
-    await expect(summary(page, "Verified")).toContainText("USD 0");
-    await expect(summary(page, "Payment status")).toContainText("Unverified");
+    await expect(summary(page, "Provisional")).toContainText("USD 100");
+    await expect(summary(page, "Verified")).toContainText("USD 500");
+    await expect(summary(page, "Payment status")).toContainText("Partially Paid");
   });
 
   test("a closer cannot verify, approve or reverse a verified payment", async ({ page }) => {
@@ -127,10 +128,10 @@ test.describe("as the admin (read only)", () => {
   test.use({ storageState: statePath("admin") });
   test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
 
-  test("the admin sees the same history with Verify and Reverse offered, and does not use them", async ({ page }) => {
+  test("the admin sees the same history with Reverse and no Verify on the form's amount, and does not use them", async ({ page }) => {
     await openPlayer(page);
-    const row = card(page).getByRole("row").filter({ hasText: "Provisional" }).first();
-    await expect(row.getByRole("button", { name: "Verify" })).toBeVisible();
+    const row = card(page).getByRole("row").filter({ hasText: "USD 500" }).first();
+    await expect(row.getByRole("button", { name: "Verify" })).toHaveCount(0);
     await expect(row.getByRole("button", { name: "Reverse" })).toBeVisible();
     // Plan 0035: nothing here ever clicks Verify, Approve or Reverse in production.
   });
