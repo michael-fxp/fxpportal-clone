@@ -88,3 +88,7 @@ None; all answered.
 ## Later changes
 
 - 6 Nov 2026: `fxp-verify-behavior` is now `fxp-qa`. It runs a `qa-screenshot` subagent for a walk of fewer than 7 steps (`verify-screenshots` branch) and a `qa-video` subagent for 7 or more (demo video without audio, `qa-videos` branch). Earlier sections keep the old names as written at the time.
+
+## Update, 6 Nov 2026: retro loop and delegated decisions
+
+Owner's request. After QA, the Senior Developer runs a retro and the Full-Stack Developer fixes critical and major bugs, for at most 3 rounds. An Options Advisor offers four options and the Senior Developer decides. The human is asked only about env, passwords, security, paid or hard-to-reverse changes and deviations from the main workflow. The staging and merge gates stay; the skill still never merges or touches production. Not dry-run.
