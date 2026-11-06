@@ -260,6 +260,20 @@ test("dropzone wording: images and photos by default, and a caller's prompt repl
   assert.doesNotMatch(pdf, /Drag your image/);
 });
 
+test("dropzone singleFileName: a chosen PDF's name shows once with its size; without it a box keeps its markup, and an image keeps its preview", async () => {
+  const { UploadDropzone } = await import("../src/components/upload-dropzone");
+  const render = (file: File, props: Partial<Parameters<typeof UploadDropzone>[0]> = {}) => renderToStaticMarkup(createElement(UploadDropzone, { label: "File", accept: "application/pdf,image/png", value: [file], ...props }));
+  const shown = (markup: string, name: string) => (markup.match(new RegExp(`>${name}<`, "g")) ?? []).length;
+  const pdf = new File(["%PDF-1.7"], "good-cv.pdf", { type: "application/pdf" }), image = new File(["png"], "photo.png", { type: "image/png" });
+  const once = render(pdf, { singleFileName: true });
+  assert.equal(shown(once, "good-cv.pdf"), 1);
+  assert.match(once, /<div class="file-name">good-cv\.pdf<\/div><div class="file-size">1 KB<\/div>/);
+  assert.doesNotMatch(once, /upload-file-name/);
+  assert.match(render(pdf), /<span class="upload-file-name">good-cv\.pdf<\/span>/, "the default stays");
+  assert.equal(shown(render(pdf), "good-cv.pdf"), 2);
+  assert.match(render(image, { singleFileName: true }), /<img [^>]*alt="File: photo\.png"/);
+});
+
 test("dropzone onReject: a refused file goes to the caller with its reason, and nothing changes the selection; an accepted one goes to onChange", async () => {
   const { UploadDropzone } = await import("../src/components/upload-dropzone");
   const refused: string[] = [], changed: File[][] = [];

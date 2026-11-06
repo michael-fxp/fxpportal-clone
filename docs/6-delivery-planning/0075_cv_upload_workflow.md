@@ -1,6 +1,6 @@
 # Plan: CV Upload workflow in the portal
 
-Status: built, not deployed (6 Nov 2026, portal 0.3.19, migration 0020 not applied remotely). The link step is not on this branch. See **As built**. Owner answered 6 Nov 2026; see **Decisions**. Decision 2 was free text and is marked `fits feedback, check`.
+Status: built, not deployed (6 Nov 2026; merged with main and updated 7 Nov 2026, portal 0.3.28, migration 0022 not applied to production; staging runs it from the combined build). The link step is not on this branch. See **As built**. Owner answered 6 Nov 2026; see **Decisions**. Decision 2 was free text and is marked `fits feedback, check`.
 
 Source: Confluence [1 - CV Upload](https://chpecson.atlassian.net/wiki/spaces/SD/pages/5668873/1+-+CV+Upload).
 
@@ -24,7 +24,7 @@ Paths are under `apps/portal`. Read from the worktree on 6 Nov 2026.
 - **Files:** the private R2 bucket `PORTAL_FILES` holds receipts and Welcome PDFs. `src/lib/receipt.ts` allows PDF, PNG, JPEG and WebP. `src/server/welcome-files.ts` serves Welcome PDFs, with no sign-in, the random ID as the credential and a 30-day expiry, so it's a model for headers and key checks only.
 - **Email:** portal mail uses `src/lib/email-layout.ts` (`0069`). Outside production it only goes to the Resend test inbox (`0072`).
 - **GHL writes:** `setProgramStatus` and `updateContact` (`src/server/ghl.ts`) can set a custom field. None targets the CV field. `GHL_READ_ONLY` skips all writes.
-- **Migrations:** the last is `0019`; 0015 to 0017 are gaps on purpose. Next free is `0020`.
+- **Migrations:** the last is `0019`; 0015 to 0017 are gaps on purpose. This plan uses `0022`, because plan 0076 holds `0020` and `0021` (see **As built**).
 - **Framing:** nothing in the repo stops the portal showing a third-party frame. `next.config.ts` has no `headers()`, there is no middleware, proxy or `_headers` file, and no page sets a CSP or `X-Frame-Options`. The only CSPs are on two file responses (`src/server/player-approvals.ts:253`, `src/server/welcome-files.ts:12`), and they don't apply to pages. The only frames today show our own PDFs (`surfaces.tsx`, `file-thumbnail.tsx` in the design system). Headers added in the Cloudflare dashboard can't be seen from the repo.
 - **Documents tab:** on the admin Player Detail, coming soon only (`src/lib/player-detail.ts:17`, `src/components/player-detail.tsx:61`). Social Media also uses `ComingSoon`, so that component stays.
 
@@ -80,7 +80,7 @@ Decision 1: ship step 1 now. Steps 2 and 3 are not on this branch. `0076` and `0
 
 ## Approach
 
-**Data: `migrations/0020_player_cvs.sql`**
+**Data: `migrations/0022_player_cvs.sql`**
 
 - `player_cvs`: `contact_id` (primary key, the GHL contact ID), `player_account_id`, `player_name`, `source` (`own` or `generated`), `status`, `file_key`, `file_name`, `review_url`, `approved_at`, `created_at`, `updated_at`.
 - `player_name` is a copy taken when the row is made, so the queue needs no GHL read per row.
@@ -290,7 +290,23 @@ None; all answered.
 
 ## As built
 
-Built 6 Nov 2026, portal 0.3.19, migration `0020_player_cvs.sql`, not applied to any remote database. Apply it before this code goes live, because Player Detail reads `player_cvs`. Nothing on this branch writes to GHL.
+Built 6 Nov 2026, portal 0.3.19. Updated 7 Nov 2026, portal 0.3.28 (see **Round of 7 Nov 2026**). The migration is `0022_player_cvs.sql`, not applied to production. Apply it before this code goes live, because Player Detail reads `player_cvs`. Nothing on this branch writes to GHL.
+
+**Round of 7 Nov 2026**
+
+- **Main merged:** `origin/main` with plans 0079 and 0080 came in with a merge commit. Their Player Detail, approval and payment pages are kept, with the CV work inside them: the CV card on the Assets tab, no Documents tab, and staff CV data stripped from the player's view. No Next Action change was needed.
+- **Migration renamed:** `0020_player_cvs.sql` is now `0022_player_cvs.sql`, same contents. Staging's migration table already records `0022_player_cvs`, and its `0020` and `0021` are plan 0076's. This name works whichever of PR 25 or the 0076 PRs merges first. A local D1 that applied the old name has to be rebuilt, because `player_cvs` already exists in it.
+- **Plan 0076 taken out of this PR:** its plan file was a half-revised copy from a worktree collision, and the row in `PLAN_STATUS.md` went with it. The 0076 PRs carry their own. Plans 0077 and 0078 still name `0076` in words, with no file links.
+- **Bug 4 (cosmetic):** a chosen PDF's name showed twice in the upload box. `UploadDropzone` gained `singleFileName`, and only `CvDropzone` sets it, so the receipt box and every other box are unchanged. The receipt box still shows a PDF's name twice.
+
+**Only on the staging combined build**
+
+These changes exist only in `origin/staging` commit `8bee574`, because they need plan 0076's code. The 0076 PRs must carry them over:
+
+- **Video card:** an approved CV in `player_cvs` wins over GHL's link, in `playerCvLink` (`src/lib/video.ts`) and `src/app/api/player/video/route.ts`.
+- **Admin video board:** the same rule through `cv_approved` in `src/server/videos.ts`. `cv_url` stays a copy of GHL's link, and editors get neither.
+- **Player Next Action order:** payment, what the CV needs from the player, a missing video, then "Your CV is with the team", so that line no longer says nothing is needed while footage is.
+- **Admin nav and Assets tab:** Players, CV Review, Videos in the nav, and the Assets tab keeps both cards, the admin-only CV row and the finished video fallback.
 
 **Still needed from the owner**
 

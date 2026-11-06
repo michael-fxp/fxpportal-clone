@@ -29,7 +29,7 @@ test("the moves are exactly the plan's table, by actor; an approved CV has no ne
 test("eight statuses, seven stored; the migration's CHECK lists the seven, and events may start from not_started", () => {
   assert.equal(Object.keys(CV_STATUS_LABEL).length, 8);
   assert.equal(CV_STORED_STATUSES.length, 7);
-  const sql = readFileSync(resolve("migrations/0020_player_cvs.sql"), "utf8");
+  const sql = readFileSync(resolve("migrations/0022_player_cvs.sql"), "utf8");
   const stored = CV_STORED_STATUSES.map(status => `'${status}'`).join(", ");
   assert.ok(sql.includes(`status IN (${stored})`), "player_cvs");
   assert.ok(sql.includes(`to_status IN (${stored})`), "events: to");
@@ -59,6 +59,10 @@ test("the PDF upload box asks for a PDF, not an image, and both CV screens use i
   assert.match(markup, /Drag your PDF here, or choose a file/);
   assert.match(markup, /One PDF file, up to 10 MB\./);
   assert.doesNotMatch(markup, /image/i);
+  const chosen = renderToStaticMarkup(createElement(CvDropzone, { id: "cv", label: "Your CV (PDF)", files: [pdf("good-cv.pdf")], onFiles: () => undefined, onRefused: () => undefined }));
+  assert.equal(chosen.match(/>good-cv\.pdf</g)?.length, 1, "Bug 4: a chosen PDF's name shows once");
+  assert.match(chosen, /class="file-size"/);
+  assert.doesNotMatch(readFileSync(resolve("src/components/pay-form.tsx"), "utf8"), /singleFileName/, "the receipt box does not change");
   const under = (path: string, field: string, button: string) => {
     const source = readFileSync(resolve(path), "utf8"), at = source.indexOf(field), buttonAt = source.indexOf(button, at), alertAt = source.indexOf("{error && <Alert", at);
     assert.ok(at >= 0 && at < buttonAt && buttonAt < alertAt, `${path}: the box, then the button, then the notice`);
