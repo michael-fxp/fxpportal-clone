@@ -79,6 +79,16 @@ test("the queue has the plan's columns; money is shown like the rest of the port
   assert.deepEqual(opened, [], "nothing opens until a menu item is chosen");
 });
 
+test("the player name links to the review page; with no name the email is the link and is not repeated below (plan 0079)", () => {
+  const columns = approvalColumns(() => undefined, () => undefined), name = (item: ApprovalRow) => html(columns.find(column => column.key === "name")!.render(item) as ReactNode);
+  assert.match(name(row), /<a class="player-name-link" href="\/approvals\/s1">Ada Lovelace<\/a><br\/><span class="muted approval-email">ada@example\.com<\/span>/);
+  const nameless = name({ ...row, playerName: "" });
+  assert.match(nameless, /<a class="player-name-link" href="\/approvals\/s1">ada@example\.com<\/a>/);
+  assert.equal(nameless.match(/ada@example\.com/g)?.length, 1, "the email is not repeated");
+  assert.match(name({ ...row, id: "a/b" }), /href="\/approvals\/a%2Fb"/, "the id cannot change the path");
+  assert.equal(rowMenuItems(row, () => undefined, () => undefined).length, 2, "the Action menu is still there");
+});
+
 test("the Action menu offers View details and View proof of payment in that order; the proof item is disabled without a receipt", () => {
   const opened: string[] = [], details = (item: ApprovalRow) => opened.push(`details ${item.id}`), proof = (item: ApprovalRow) => opened.push(`proof ${item.id}`);
   const items = rowMenuItems(row, details, proof);

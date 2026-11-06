@@ -8,6 +8,9 @@ import { decideApproval, getApproval, listApprovals, pendingApprovalCount, sendA
 import type { ApprovalDeps } from "../src/server/player-approvals";
 import { HUB_KEYS } from "../src/lib/hubs";
 import type { ApprovalViewer } from "../src/lib/player-approvals";
+import { listPayments } from "../src/server/payments";
+import { postEntries } from "../src/server/payments-ledger";
+import type { PaymentsDetail } from "../src/lib/payments";
 import { issuePaymentLink, readPayLink, sendPaymentLink, uploadReceipt } from "../src/server/payment-links";
 import type { IssueDeps, PayDeps, SendDeps } from "../src/server/payment-links";
 import { tokenHash } from "../src/server/password";
@@ -670,5 +673,37 @@ test("Approvals detail: the admin gets the send button while a link makes sense 
     const asCloser = await read(CLOSER_VIEWER, "w1");
     assert.deepEqual(asCloser.paymentLink, { canSend: false, latest: null }, "read only: no button, no state");
     assert.doesNotMatch(JSON.stringify(asCloser), /[a-f0-9]{64}/, "no token or hash in the page's data");
+  } finally { await proxy.dispose(); }
+});
+
+test("an upload adds no payments row and changes no figure; the payments detail lists each upload by time only, with a replacement as its own, and only for that submission (plan 0079)", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database); await saved(database, "s2", "awaiting_payment", "ann", "other.player@example.com");
+    const common = { submissionId: "s1", currency: "USD", actorUserId: "ann", at: "2026-10-20T09:00:00.000Z" };
+    await postEntries(database, [{ ...common, entryId: "price1", type: "price", amountMinor: 120000 }, { ...common, entryId: "paid1", type: "payment_reported", amountMinor: 50000, paidOn: "2026-10-20" }]);
+    const session = async () => ADMIN;
+    const read = async (id = "s1") => (await (await listPayments(new Request(`${ORIGIN}/api/closers/players/${id}/payments`, { headers: { host: "portal.test" } }), { database, session }, id)).json()) as PaymentsDetail;
+    const rows = () => count(database, "SELECT COUNT(*) n FROM payments");
+    const before = await read(), rowsBefore = await rows();
+    assert.deepEqual(before.uploads, []); assert.equal(before.summary.reportedMinor, 50000);
+
+    const first = fakeMailer();
+    await link(database, first.mailer);
+    assert.equal((await upload(database, files, tokenIn(first.sent[0].text))).status, 200);
+    const second = fakeMailer();
+    await link(database, second.mailer, "s1", NOW + HOUR);
+    const replacing = await upload(database, files, tokenIn(second.sent[0].text), {}, { now: () => NOW + HOUR });
+    assert.equal(replacing.status, 200, "a replacement during the review is allowed");
+
+    const after = await read();
+    assert.deepEqual(after.uploads, [{ at: new Date(NOW).toISOString() }, { at: new Date(NOW + HOUR).toISOString() }], "two uploads, oldest first, the time and nothing else");
+    assert.equal(await rows(), rowsBefore, "no ledger row");
+    assert.deepEqual(after.summary, before.summary, "no figure moved"); assert.deepEqual(after.entries, before.entries);
+    assert.deepEqual((await read("s2")).uploads, [], "another submission lists only its own");
+    const third = fakeMailer();
+    await link(database, third.mailer, "s2");
+    assert.deepEqual((await read("s2")).uploads, [], "a link that was sent and not used is no upload");
+    assert.deepEqual((await read()).uploads.length, 2);
   } finally { await proxy.dispose(); }
 });

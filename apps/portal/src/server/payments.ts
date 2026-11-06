@@ -48,11 +48,14 @@ async function stateOf(database: D1Database, submissionId: string) {
 const body = (request: Request) => request.json().catch(() => undefined);
 const paymentRow = (history: readonly HistoryRow[], entryId: string) => history.find(row => row.kind === "payment" && row.entryId === entryId);
 
+/** When the player uploaded each receipt through a payment link (plan 0079), oldest first. A corrected registration has its own links, so it lists only its own. */
+const loadUploads = async (database: D1Database, submissionId: string) => (await database.prepare("SELECT used_at AS at FROM payment_links WHERE submission_id = ? AND used_at IS NOT NULL ORDER BY used_at").bind(submissionId).all<{ at: string }>()).results;
+
 /** The payments detail as the viewer may see and act on it. */
 async function detailFor(deps: PaymentsDeps, found: Exclude<Awaited<ReturnType<typeof access>>, Response>) {
   const { user, admin, submission, today } = found, id = submission.id;
-  const [state, names] = await Promise.all([stateOf(deps.database, id), loadActorNames(deps.database, id)]);
-  return paymentsDetail({ lines: state.lines, installments: state.installments, plan: planOf(submission), submissionStatus: submission.status, replaced: submission.replaced === 1, own: submission.submitted_by_user_id === user.id, admin, today, names });
+  const [state, names, uploads] = await Promise.all([stateOf(deps.database, id), loadActorNames(deps.database, id), loadUploads(deps.database, id)]);
+  return paymentsDetail({ lines: state.lines, installments: state.installments, plan: planOf(submission), submissionStatus: submission.status, replaced: submission.replaced === 1, own: submission.submitted_by_user_id === user.id, admin, today, names, uploads });
 }
 
 /** Summary, history, schedule and what this viewer may do. */

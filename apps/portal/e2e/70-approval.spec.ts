@@ -232,13 +232,13 @@ test.describe("admin side (read only)", () => {
     await expect(payments).toContainText("USD 1,200");
   });
 
-  test("the decision history shows who decided and when once a decision exists", async ({ page }) => {
+  test("the activity history shows who decided and when once a decision exists", async ({ page }) => {
     await page.goto("/approvals");
     await page.getByRole("tab", { name: /^Approved/ }).click();
     const first = page.getByRole("row").filter({ has: page.getByRole("button", { name: /^Actions for / }) }).first();
     test.skip(await first.count() === 0, "no approved registration to look at yet");
     await openRowMenu(first, "View details");
-    await expect(page.getByRole("heading", { name: "Decision history" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Activity history" })).toBeVisible();
     // Who decided and when; "Payment verified by approver" follows it on approvals made after plan 0039 (older ones carry no tick).
     await expect(page.locator(".decision-item .decision-meta").first()).toContainText(" · ", { timeout: 20_000 });
   });
