@@ -94,3 +94,21 @@ export const ReceiptEmpty: Story = {
   name: "ReceiptSlip, empty",
   render: () => <Card><ReceiptSlip title="Payment history" seal={{ tone: "neutral", icon: "receipt", label: "Unverified" }} emptyText="No payments recorded yet." lines={[]} total={{ label: "Remaining balance", value: "USD 1,200" }} /></Card>,
 };
+
+export const ReceiptSlipDetails: Story = {
+  name: "ReceiptSlip, details",
+  render: () => (
+    <ReceiptSlip title="Program and payment" seal={{ tone: "neutral", icon: "receipt", label: "Receipt" }} total={{ label: "Remaining balance", value: "USD 700" }}
+      details={[
+        { label: "Program", value: "Single Window" },
+        { label: "Payment plan", value: "Split" },
+        { label: "Total program price", value: "USD 1,200", figure: true },
+        { label: "Amount paid so far", value: "USD 500", figure: true },
+      ]} />
+  ),
+};
+
+export const ReceiptSlipDetailsNoTotal: Story = {
+  name: "ReceiptSlip, details with no total",
+  render: () => <ReceiptSlip title="Program and payment" seal={{ tone: "neutral", icon: "receipt", label: "Receipt" }} details={[{ label: "Program", value: "Single Window" }, { label: "Payment plan", value: "Full Payment" }]} />,
+};

@@ -62,3 +62,19 @@ test("the styles use theme tokens only, with a dark tray, and fit a narrow slip"
   const colours = [...part.matchAll(/(?<!drop-shadow\(0 6px 14px )#[0-9a-fA-F]{3,8}\b/g)].map(match => match[0]);
   assert.deepEqual([...new Set(colours)], ["#0000", "#000"], "the only fixed colours are the mask's see-through and solid stops, and the shadows");
 });
+
+test("details are a statement: a row header and a value on each line, with their own hidden headers and a total spanning the one value column", () => {
+  const html = slip({ details: [{ label: "Program", value: "Single Window" }, { label: "Total program price", value: "USD 1,200", figure: true }], total: { label: "Remaining balance", value: "USD 700" } });
+  for (const header of ["Item", "Value"]) assert.match(html, new RegExp(`<th role="columnheader" scope="col">${header}</th>`));
+  assert.doesNotMatch(html, /columnheader" scope="col">(Date|Entry|Amount|Status|Action)</);
+  assert.match(html, /<tr class="receipt-slip__detail" role="row"><th role="rowheader" scope="row">Program<\/th><td role="cell">Single Window<\/td><\/tr>/);
+  assert.match(html, /<th role="rowheader" scope="row">Total program price<\/th><td class="fxp-figure" role="cell">USD 1,200<\/td>/);
+  assert.match(html, /scope="row">Remaining balance<\/th><td role="cell" colSpan="1"/i);
+  assert.doesNotMatch(html, /receipt-slip__empty/);
+  assert.doesNotMatch(slip({ details: [{ label: "Program", value: "VSL" }] }), /<tfoot/);
+});
+
+test("the slip's dates, amounts and closing figure are in the monospace token", () => {
+  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/review.css"), "utf8");
+  for (const rule of [/\.receipt-slip__date\{[^}]*font-family:var\(--font-mono\)/, /\.receipt-slip__value\{[^}]*font-family:var\(--font-mono\)/, /\.receipt-slip__total strong\{[^}]*font-family:var\(--font-mono\)/]) assert.match(css, rule);
+});

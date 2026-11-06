@@ -861,13 +861,13 @@ test("plan 0079: the pay page shows the ledger's money, not the answers, and eve
     const token = tokenIn(mail.sent[0].text), money = async (value = token) => {
       const page = await readPayLink(payDeps(database, files), value, "1.2.3.4");
       assert.equal(page.state, "ready");
-      return page.state === "ready" ? page.view.groups[1].rows : [];
+      return page.state === "ready" ? [...page.view.receipt.details, ...(page.view.receipt.total ? [page.view.receipt.total] : [])] : [];
     };
     const row = (rows: { label: string; value: string }[], label: string) => rows.find(item => item.label === label)?.value;
     const captured = logs();
     let rows;
     try { rows = await money(); } finally { captured.restore(); }
-    assert.equal(rows[0].label, "Remaining balance", "read first");
+    assert.equal(rows.at(-1)?.label, "Remaining balance", "the closing total");
     assert.deepEqual([row(rows, "Remaining balance"), row(rows, "Total program price"), row(rows, "Amount paid so far")], ["USD 700", "USD 1,200", "USD 500"]);
     assert.doesNotMatch(captured.lines.join("\n"), /700|1,200/, "nothing about the money in a log");
 
@@ -883,7 +883,7 @@ test("plan 0079: the pay page shows the ledger's money, not the answers, and eve
     await link(database, again.mailer, "s1", NOW + HOUR);
     const replacing = await readPayLink(payDeps(database, files, { now: () => NOW + HOUR }), tokenIn(again.sent[0].text), "1.2.3.4");
     assert.ok(replacing.state === "ready");
-    assert.deepEqual(replacing.view.groups[1].rows.filter(item => /Remaining|paid so far/.test(item.label)).map(item => item.value), ["USD 1,000", "USD 500"]);
+    assert.deepEqual([replacing.view.receipt.total?.value, replacing.view.receipt.details.at(-1)?.value], ["USD 1,000", "USD 500"]);
     assert.doesNotMatch(JSON.stringify(replacing.view), /Internal note|Ann Closer/, "no new information");
 
     await saved(database, "typed", "awaiting_payment", "ann", "typed.player@example.com");

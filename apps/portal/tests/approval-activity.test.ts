@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { paymentsDetail } from "../src/lib/payments";
 import type { LedgerLine, PaymentsDetail } from "../src/lib/payments";
-import { approvalActivity } from "../src/lib/player-approvals";
+import { approvalActivity, isFigureLine } from "../src/lib/player-approvals";
 import type { ApprovalDecisionRecord } from "../src/lib/player-approvals";
 
 /* Plan 0079: the Activity history of an approval page, from decisions, ledger entries and uploads. */
@@ -19,6 +19,25 @@ const detail = (lines: LedgerLine[], uploads: { at: string }[] = []): PaymentsDe
 const decision = (over: Partial<ApprovalDecisionRecord> = {}): ApprovalDecisionRecord => ({ id: "d1", decision: "approved", fromStatus: "pending_review", reason: null, actorName: "Ada Admin", decidedAt: "2026-10-24T09:00:00.000Z", paymentCheck: true, ...over });
 const activity = (payments: PaymentsDetail | null, decisions: ApprovalDecisionRecord[] = [], readOnly = false) => approvalActivity({ decisions, payments, readOnly });
 const titles = (items: ReturnType<typeof activity>) => items.map(item => item.title);
+
+test("each event names its figures, as they appear in its text; an actor's digits are not among them", () => {
+  const names = { actorName: "Agent 500" };
+  for (const item of activity(detail([...price, ...reported, ...verified, ...edited], [{ at: "2026-10-20T09:00:00.000Z" }]), [decision(names)])) {
+    assert.ok(item.figures?.length, item.title);
+    for (const part of item.figures!) assert.doesNotMatch(part, /Agent/);
+    assert.ok(item.figures!.some(part => item.meta.includes(part)), "the date and time in the meta line");
+  }
+  const reportedEvent = activity(detail([...price, ...reported])).find(item => item.title === "Payment of USD 500 reported")!;
+  assert.ok(reportedEvent.figures!.includes("USD 500"));
+  assert.ok(reportedEvent.figures!.some(part => reportedEvent.meta.endsWith(`Paid ${part}`)), "the date paid");
+  const price2 = activity(detail([...price, ...edited])).find(item => item.title.startsWith("Price changed"))!;
+  assert.ok(price2.figures!.includes("USD 1,200") && price2.figures!.includes("USD 1,500"));
+});
+
+test("in the Application details only phone numbers, amounts and dates are figures", () => {
+  for (const label of ["WhatsApp", "Total program price", "Total program price (as entered)", "Total program price (current)", "Amount paid", "Payment date"]) assert.equal(isFigureLine(label), true, label);
+  for (const label of ["First name", "Last name", "Player email", "Parent email", "Parent name", "Program", "Payment plan", "Currency", "Additional notes", "Form completed by"]) assert.equal(isFigureLine(label), false, label);
+});
 
 test("everything is merged newest first, with its title", () => {
   const items = activity(detail([...price, ...reported, ...verified, ...reversed, ...edited], [{ at: "2026-10-20T09:00:00.000Z" }]), [decision()]);
