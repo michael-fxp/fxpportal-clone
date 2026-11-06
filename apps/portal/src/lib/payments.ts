@@ -35,6 +35,14 @@ export const PRICE_EDIT_STATUSES = ["pending_review", "changes_requested"] as co
 /** The key of the price entry a price edit posts. It names the edit's reversal, which is how the history pairs the two ("Price corrected") and why a key never repeats. */
 export const PRICE_EDIT_PREFIX = "price-edit:";
 export const priceEditKey = (reversalEntryId: string) => `${PRICE_EDIT_PREFIX}${reversalEntryId}`;
+/**
+ * Plan 0079, 6 Nov 2026. The amount paid on the form of a new registration is reported and verified in one batch: `open-paid:<submission>` and `open-verified:<submission>`, the verification under
+ * `FORM_ACTOR`, because no person checked it. Older opening entries have no such verification and stay Provisional. A receipt upload posts the unpaid balance once as `link-paid:<link>` under `LINK_ACTOR`, because no account
+ * made it: it stays Provisional until an admin verifies it.
+ */
+export const OPEN_PAID_PREFIX = "open-paid:", OPEN_VERIFIED_PREFIX = "open-verified:", LINK_PAID_PREFIX = "link-paid:";
+export const FORM_ACTOR = "system:onboarding-form", LINK_ACTOR = "system:payment-link";
+export const FORM_VERIFIED_NOTE = "The amount paid on the form counts as verified.";
 
 /** "1200.50" or "1,200.50" to 120050. Undefined unless it is an amount above zero with at most two decimals. */
 export function parseMinor(text: string): number | undefined {
@@ -50,6 +58,8 @@ export function formatMinor(minor: number, currency: string): string {
 }
 /** Back to the plain decimal the form and the amount field use ("1200.5" is "1200.50"). */
 export const minorToDecimal = (minor: number) => `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, "0")}`;
+/** A calendar date (date paid, due date) in the viewer's locale. UTC, because the date has no time of day that a zone could shift. */
+export const dayText = (date: string) => new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
 const DAY_MS = 86_400_000;
 /** Calendar-date arithmetic on YYYY-MM-DD: UTC date math with no time of day, so no daylight saving or zone can shift the result. */
@@ -127,6 +137,7 @@ export type HistoryRow = {
   createdAt: string; state: PaymentState; relatedEntryId: string | null; entryKey: string | null;
 };
 const KIND: Partial<Record<EntryType, HistoryKind>> = { payment_reported: "payment", payment_verified: "verification", reversal: "reversal" };
+const REVERSED_KIND: Partial<Record<EntryType, ReversedKind>> = { payment_reported: "payment", payment_verified: "verification", price: "price" };
 
 /** Every movement except the price, oldest first. A payment is provisional until verified, and reversed once a reversal names it. */
 export function historyOf(lines: readonly LedgerLine[]): HistoryRow[] {
@@ -143,6 +154,26 @@ export function historyOf(lines: readonly LedgerLine[]): HistoryRow[] {
 }
 /** The payments (reported entries) that still count: not reversed. */
 export const livePayments = (history: readonly HistoryRow[]) => history.filter(row => row.kind === "payment" && row.state !== "reversed");
+
+/** The entries posted by a receipt upload that still count and wait for an admin. */
+const waitingLinkPayments = (history: readonly HistoryRow[]) => livePayments(history).filter(row => row.state === "provisional" && row.entryKey?.startsWith(LINK_PAID_PREFIX));
+
+/** What a receipt upload posts: the price minus every live reported payment, so an older provisional amount is not counted twice. Zero with no price, nothing left to pay, or a link entry still waiting for an admin. */
+export function linkEntryMinor(lines: readonly LedgerLine[]): number {
+  const summary = summarize(lines);
+  return summary.priceMinor <= 0 || waitingLinkPayments(historyOf(lines)).length > 0 ? 0 : summary.unreportedMinor;
+}
+
+/**
+ * The money on the player's page, or null when the ledger holds no price. A link entry that waits for an admin does not count as paid yet, so a replacement upload shows the balance the first upload reported.
+ * In every other case the remaining balance is exactly what `linkEntryMinor` would post.
+ */
+export function payFigures(lines: readonly LedgerLine[]): { currency: string; priceMinor: number; paidMinor: number; remainingMinor: number } | null {
+  const summary = summarize(lines);
+  if (summary.priceMinor <= 0) return null;
+  const paidMinor = summary.reportedMinor - waitingLinkPayments(historyOf(lines)).reduce((sum, row) => sum + row.amountMinor, 0);
+  return { currency: summary.currency, priceMinor: summary.priceMinor, paidMinor, remainingMinor: Math.max(0, summary.priceMinor - paidMinor) };
+}
 
 /** One scheduled payment after the up-front one. */
 export type Installment = { seq: number; dueDate: string; amountMinor: number };
@@ -235,14 +266,21 @@ export function openingPlan(answers: Pick<OnboardingAnswers, "currency" | "total
 }
 
 /** The payments API shape, shared by the route and the page. */
+export type ReversedKind = "payment" | "verification" | "price";
 export type PaymentRowView = {
   /** `price_change` is a price edit (plan 0049): the reversal of the old price and the new price entry shown as one row, `amountMinor` the new price. */
   entryId: string; kind: HistoryKind | "price_change"; amountMinor: number; previousMinor?: number; paidOn: string | null; createdAt: string; note: string; state: PaymentState; enteredBy: string;
   canVerify: boolean; canReverse: boolean;
+  /** `form`: the amount on a new registration's form and its automatic verification. `link`: the balance a receipt upload reported. Other entries have no source (plan 0079). */
+  source?: "form" | "link";
+  /** On a `reversal`: what it reverses (plan 0079). Reversing a verified payment posts two reversals, and a correction reverses the old price. */
+  reverses?: ReversedKind;
 };
 export type PaymentsDetail = {
   currency: string; plan: string; today: string; summary: Summary; status: PaymentStatus; nextDue: Installment | null;
   entries: PaymentRowView[];
+  /** Each receipt the player uploaded through a payment link, oldest first (plan 0079). The time only: no token, hash or link id. `entered` says a live money entry stands for this upload. */
+  uploads: { at: string; entered?: true }[];
   schedule: { upfrontMinor: number; items: CoveredInstallment[]; pending: { revision: number; installments: Installment[] } | null };
   can: { add: "yes" | "covered" | "no"; maxMinor: number; approve: boolean; propose: boolean; admin: boolean; editPrice: boolean };
 };
@@ -250,26 +288,33 @@ export type PaymentsDetail = {
 /** The ledger as one viewer may see and act on it. `own` is true when the viewer submitted the registration. */
 export function paymentsDetail(input: {
   lines: readonly LedgerLine[]; installments: readonly InstallmentRow[]; plan: string; submissionStatus: string; replaced: boolean; own: boolean; admin: boolean;
-  today: string; names: Readonly<Record<string, string>>;
+  today: string; names: Readonly<Record<string, string>>; uploads?: readonly { at: string }[];
 }): PaymentsDetail {
   const summary = summarize(input.lines), history = historyOf(input.lines), schedule = scheduleOf(input.installments);
   const result = paymentStatus({ priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, installments: schedule.effective, today: input.today });
   const may = input.admin || input.own, payable = (PAYABLE_STATUSES as readonly string[]).includes(input.submissionStatus) && !input.replaced && summary.priceMinor > 0 && may;
-  const nameOf = (id: string) => input.names[id] ?? (id.startsWith("system") ? "System" : "Removed account");
+  const nameOf = (id: string) => input.names[id] ?? (id === LINK_ACTOR ? "Player" : id.startsWith("system") ? "System" : "Removed account");
   // A price edit is a reversal of the old price plus a price entry keyed by that reversal; a reversal without one (a correction) stays a plain reversal.
   const entries = entriesOf(input.lines), priceIds = new Set(entries.filter(entry => entry.type === "price").map(entry => entry.entryId));
   const edits = new Map(entries.flatMap(entry => entry.type === "price" && entry.entryKey?.startsWith(PRICE_EDIT_PREFIX) ? [[entry.entryKey.slice(PRICE_EDIT_PREFIX.length), entry] as const] : []));
+  const reversedKind = new Map(entries.flatMap(entry => { const kind = REVERSED_KIND[entry.type]; return kind ? [[entry.entryId, kind] as const] : []; }));
+  const fromForm = new Set(history.filter(row => row.entryKey?.startsWith(OPEN_VERIFIED_PREFIX)).flatMap(row => [row.entryId, row.relatedEntryId]));
+  const linked = new Set(livePayments(history).filter(row => row.entryKey?.startsWith(LINK_PAID_PREFIX)).map(row => row.createdAt));
   return {
     currency: summary.currency, plan: input.plan, today: input.today, summary, status: result.status, nextDue: result.nextDue,
     entries: history.map(row => {
       const edit = row.kind === "reversal" && row.relatedEntryId && priceIds.has(row.relatedEntryId) ? edits.get(row.entryId) : undefined;
+      const reverses = row.kind === "reversal" && !edit && row.relatedEntryId ? reversedKind.get(row.relatedEntryId) : undefined;
+      const source = row.kind === "reversal" ? undefined : row.entryKey?.startsWith(LINK_PAID_PREFIX) ? "link" as const : fromForm.has(row.entryId) ? "form" as const : undefined;
       return {
         entryId: row.entryId, kind: edit ? "price_change" as const : row.kind, amountMinor: edit ? edit.amountMinor : row.amountMinor, ...(edit ? { previousMinor: row.amountMinor } : {}),
         paidOn: row.paidOn, createdAt: row.createdAt, note: row.note ?? "", state: row.state, enteredBy: nameOf(row.actorUserId),
         canVerify: row.kind === "payment" && row.state === "provisional" && input.admin,
         canReverse: row.kind === "payment" && row.state !== "reversed" && may && (input.admin || row.state === "provisional"),
+        ...(source ? { source } : {}), ...(reverses ? { reverses } : {}),
       };
     }),
+    uploads: (input.uploads ?? []).map(upload => ({ at: upload.at, ...(linked.has(upload.at) ? { entered: true as const } : {}) })),
     schedule: { upfrontMinor: result.upfrontMinor, items: result.items, pending: schedule.pending },
     can: {
       add: !payable || summary.verifiedMinor >= summary.priceMinor ? "no" : summary.unreportedMinor <= 0 ? "covered" : "yes", maxMinor: summary.unreportedMinor,

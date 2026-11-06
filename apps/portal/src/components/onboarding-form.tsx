@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Button, Checkbox, ConfirmationPanel, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, PhoneField, TextareaField } from "@fxp/design-system";
+import { Checkbox, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, PhoneField, TextareaField } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
 import { CURRENCIES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
@@ -12,22 +12,22 @@ import { useContactSuggest } from "./use-contact-suggest";
 
 /**
  * The onboarding form (Onboard Player): contact details, the optional payment details and consent, validated on submit and sent as one multipart request (the answers, and `from` for a
- * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
+ * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. A saved registration goes straight to its detail page, where the payment link is sent (plan 0079). Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces, back = { href: "/closers", label: "Back to Closer Dashboard" }, detailBase = "/closers" }: {
-  initial?: OnboardingAnswers; /** Where the confirmation of a correction sends the user back to (plan 0065: Players for admins). */ back?: { href: string; label: string };
+export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
+  initial?: OnboardingAnswers;
   /** The id of the sent-back submission this one corrects (plan 0031). The player uploads a new receipt from a new payment link. */ replaces?: string;
   /** Where the saved registration is opened to send its payment link: `/approvals` for an admin, `/closers` for a closer (plan 0067). */ detailBase?: "/approvals" | "/closers";
 } = {}) {
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial ?? emptyAnswers());
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
-  const [busy, setBusy] = useState(false), [reference, setReference] = useState(""), [savedId, setSavedId] = useState("");
+  const [busy, setBusy] = useState(false);
   const [restored, setRestored] = useState(false), [focusTick, setFocusTick] = useState(0);
-  // Who the last submission was for, shown in the confirmation after the form has been cleared.
-  const [submittedFor, setSubmittedFor] = useState({ name: "", email: "" });
   const root = useRef<HTMLDivElement>(null);
+  // Set once the registration is saved and the page is leaving: no draft is written again and the button stays busy until the next page loads.
+  const saved = useRef(false);
 
   // Restore a saved draft once, after the first render so server and browser markup match.
   useEffect(() => {
@@ -41,13 +41,14 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
 
   // Autosave a moment after each change. Only answers are kept, and never the consent tick (parseDraft drops it).
   useEffect(() => {
-    if (!restored || reference || replaces) return;
+    if (!restored || replaces) return;
     const timer = window.setTimeout(() => {
+      if (saved.current) return;
       try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ version: DRAFT_VERSION, answers })); }
       catch { setDraftStatus("Saving your answers on this device is unavailable. You can keep going in this tab; refreshing will lose them."); }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [restored, reference, replaces, answers]);
+  }, [restored, replaces, answers]);
 
   // Move focus to the first field with a problem (page order) once the error markup is on screen.
   useEffect(() => {
@@ -59,13 +60,6 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
     });
     return () => cancelAnimationFrame(frame);
   }, [focusTick]);
-
-  // After a successful submission the confirmation replaces the form: start at its top and announce it.
-  useEffect(() => {
-    if (!reference) return;
-    window.scrollTo({ top: 0 });
-    document.getElementById("confirmation-title")?.focus({ preventScroll: true });
-  }, [reference]);
 
   // Suggestions belong to the fields of the contact the respondent is (suggestFields): a player's first name, last name and email, or the parent's email for
   // a guardian. Only text typed in one of them asks (`typing`); a pick, a restored draft or a switch of respondent does not. One request runs at a time.
@@ -129,10 +123,12 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
       if (replaces) body.set("from", replaces);
       try { response = await fetch("/api/onboarding", { method: "POST", body }); }
       catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
-      const data = await response.json().catch(() => ({})) as { ok?: boolean; reference?: string; id?: string; error?: string; fields?: FieldErrors; duplicate?: { reviewPath?: string } };
+      const data = await response.json().catch(() => ({})) as { ok?: boolean; id?: string; error?: string; fields?: FieldErrors; duplicate?: { reviewPath?: string } };
       if (response.ok && data.ok) {
         try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
-        setReference(data.reference ?? ""); setSavedId(data.id ?? ""); setSubmittedFor({ name: answers.firstName, email: answers.playerEmail }); setAnswers(emptyAnswers());
+        saved.current = true;
+        // Replace, so Back does not return to the form. The API always sends the id; without one the role's list is still a way on.
+        location.replace(data.id ? `${detailBase}/${encodeURIComponent(data.id)}` : detailBase === "/approvals" ? "/approvals" : "/closers/players");
         return;
       }
       if (response.status === 401) { setFormError("Your session has ended. Sign in again, then submit."); return; }
@@ -144,7 +140,7 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
         : response.status === 413 && !data.fields ? "The request is too large."
         : data.error || "The application could not be sent. Try again.");
     } finally {
-      setBusy(false);
+      if (!saved.current) setBusy(false);
     }
   }
 
@@ -179,20 +175,6 @@ export function OnboardingForm({ initial, replaces, back = { href: "/closers", l
       <Dropdown name={name} options={options} placeholder={placeholder} value={answers[name]} onChange={value => update({ [name]: value })} />
     </FormField>
   );
-
-  if (reference) {
-    return (
-      <div ref={root}><h2 className="sr-only">Player Onboarding</h2><ConfirmationPanel status="Awaiting payment" title="Saved, awaiting payment" reference={reference} referenceLabel="Reference"
-        description={`${submittedFor.name ? submittedFor.name + "'s" : "The player's"} registration is saved as Awaiting payment. Send the player a payment link so they can pay and upload their own receipt; it then goes to Approvals.`}>
-        <h3 className="mini-heading">What happens next</h3>
-        <p>{detailBase === "/approvals" ? "Open the registration in Approvals" : "Open the player"} and choose Send payment link{submittedFor.email ? <> to email <strong>{submittedFor.email}</strong></> : ""}. The approver reviews it once the receipt is in. The player is not added to Players until it is approved.</p>
-        {savedId && <p><a className="btn" href={`${detailBase}/${encodeURIComponent(savedId)}`}>Send the payment link</a></p>}
-        {replaces
-          ? <a className="btn btn-outline" href={back.href}>{back.label}</a>
-          : <Button type="button" variant="outline" onClick={() => { setReference(""); setSavedId(""); setSubmittedFor({ name: "", email: "" }); }}>Onboard another player</Button>}
-      </ConfirmationPanel></div>
-    );
-  }
 
   return (
     <div ref={root}>

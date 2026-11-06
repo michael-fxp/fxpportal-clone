@@ -18,8 +18,10 @@ import type { PaymentsDetail } from "../src/lib/payments";
 // tsx applies the portal's tsconfig (automatic JSX) only to files it includes, so the design-system sources it compiles from the workspace use the classic runtime and look up a global React.
 Object.assign(globalThis, { React });
 const html = (node: ReactNode) => renderToStaticMarkup(node as never);
+const plain = (node: ReactNode) => html(node).replace(/<span class="fxp-figure">([^<]*)<\/span>/g, "$1");
 const payments = (summary: Partial<PaymentsDetail["summary"]>): PaymentsDetail => ({ currency: "USD", summary: { currency: "USD", priceMinor: 120000, verifiedMinor: 0, provisionalMinor: 60000, reportedMinor: 60000, remainingMinor: 120000, unreportedMinor: 60000, ...summary } } as PaymentsDetail);
-const dialog = (patch: Partial<Parameters<typeof ApproveDialog>[0]> = {}) => html(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({}), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined, ...patch }));
+/** The dialog with the figure markers taken out, so its wording can be read as text. */
+const dialog = (patch: Partial<Parameters<typeof ApproveDialog>[0]> = {}) => plain(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({}), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined, ...patch }));
 
 test("the Approve dialog says approval confirms the sale and payment information were reviewed, shows reported against verified, and needs the tick before Approve is enabled", () => {
   const markup = dialog();
@@ -32,6 +34,12 @@ test("the Approve dialog says approval confirms the sale and payment information
   assert.match(markup, /<button class="btn" disabled="" type="button">Approve<\/button>/, "Approve is off until the tick");
   assert.match(markup, /<button class="btn btn-outline" type="button">Cancel<\/button>/, "Cancel is always available");
   assert.doesNotMatch(markup, /Not confirmed|does not confirm payment/, "the old sentence is gone");
+});
+
+test("the Approve dialog shows its amounts as figures, in the same words", () => {
+  const markup = html(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({ verifiedMinor: 20000, provisionalMinor: 40000 }), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined }));
+  assert.match(markup, /Reported <span class="fxp-figure">USD 600<\/span>, verified <span class="fxp-figure">USD 200<\/span>/);
+  assert.match(markup, /<span class="fxp-figure">USD 400<\/span> reported is not verified yet/);
 });
 
 test("with no verified payment the dialog says so and still offers the tick; with part or all verified it says what is left", () => {
@@ -77,6 +85,16 @@ test("the queue has the plan's columns; money is shown like the rest of the port
   assert.equal(cell("agreement", { ...row, paymentPlan: "custom" }), "Custom");
   assert.equal(cell("reported", { ...row, amountReported: "600.50" }), "USD 600.50");
   assert.deepEqual(opened, [], "nothing opens until a menu item is chosen");
+});
+
+test("the player name links to the review page; with no name the email is the link and is not repeated below (plan 0079)", () => {
+  const columns = approvalColumns(() => undefined, () => undefined), name = (item: ApprovalRow) => html(columns.find(column => column.key === "name")!.render(item) as ReactNode);
+  assert.match(name(row), /<a class="player-name-link" href="\/approvals\/s1">Ada Lovelace<\/a><br\/><span class="muted approval-email">ada@example\.com<\/span>/);
+  const nameless = name({ ...row, playerName: "" });
+  assert.match(nameless, /<a class="player-name-link" href="\/approvals\/s1">ada@example\.com<\/a>/);
+  assert.equal(nameless.match(/ada@example\.com/g)?.length, 1, "the email is not repeated");
+  assert.match(name({ ...row, id: "a/b" }), /href="\/approvals\/a%2Fb"/, "the id cannot change the path");
+  assert.equal(rowMenuItems(row, () => undefined, () => undefined).length, 2, "the Action menu is still there");
 });
 
 test("the Action menu offers View details and View proof of payment in that order; the proof item is disabled without a receipt", () => {

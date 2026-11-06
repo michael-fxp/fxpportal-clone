@@ -2,18 +2,21 @@ import { z } from "zod";
 import type { ApprovalNotice } from "@/lib/approval-notice";
 import { withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
-import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_TOKEN, PAYMENT_URL_MAX, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkUsable, payDetails, validatePaymentUrl } from "@/lib/payment-link";
+import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_TOKEN, PAYMENT_URL_MAX, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkUsable, payDetails, payReceipt, validatePaymentUrl } from "@/lib/payment-link";
 import type { PaymentLinkRow } from "@/lib/payment-link";
 import { mailAllowed, mailRefusalMessage } from "@/lib/mail-guard";
 import { approvalStatusLabel } from "@/lib/player-approvals";
+import type { PayReceipt } from "@/lib/payment-link";
 import type { ReviewGroup } from "@/lib/player-approvals";
 import { MAX_UPLOAD_BYTES, checkReceiptFile, cleanFileName, receiptType } from "@/lib/receipt";
 import type { StoredReceipt } from "@/lib/receipt";
 import type { AppEnvironment } from "@/lib/version";
+import { businessToday, payFigures } from "@/lib/payments";
 import type { Mailer } from "./approval-notice";
 import { ID, denied, gate, log } from "./closers";
 import type { CloserDeps } from "./closers";
 import { RATE_WINDOW_SECONDS, readCapped, withinRateLimit } from "./onboarding";
+import { entryStatements, linkPaymentEntry, loadLedger } from "./payments-ledger";
 import { randomToken, tokenHash } from "./password";
 import { requireSameOrigin } from "./security";
 
@@ -29,8 +32,9 @@ import { requireSameOrigin } from "./security";
  *
  * The player's page (`readPayLink`, `uploadReceipt`, no sign-in): the token is the only credential. A used, revoked, expired or unknown token (or one that is not even a token) all
  * answer with the same words and the same status, so nothing says whether a token ever existed. Both calls are rate limited per address. An upload checks the file with the shared receipt rules
- * (lib/receipt.ts), stores it in the private bucket, and in ONE batch marks the link used and moves the submission to pending_review (the new file is listed first, earlier ones stay listed).
- * Both statements carry the status and version condition, so a link cannot be used twice and a submission that was decided in the meantime is left alone.
+ * (lib/receipt.ts), stores it in the private bucket, and in ONE batch marks the link used, moves the submission to pending_review (the new file is listed first, earlier ones stay listed) and posts the unpaid balance as a Provisional
+ * payment (plan 0079, `linkPaymentEntry`). The first two statements carry the status and version condition, so a link cannot be used twice and a submission that was decided in the meantime is left alone; the entry goes in only after both.
+ * The page's money comes from the ledger (`payFigures`), and it is never logged.
  */
 
 /** The address a request comes from, for the rate limit. */
@@ -165,6 +169,8 @@ export type PayDeps = {
   /** Private R2 bucket (PORTAL_FILES). Without it an upload is refused (503) rather than accepted without its file. */
   files: R2Bucket | undefined;
   now?: () => number;
+  /** The business time zone for the date paid of a link entry (default Asia/Manila). */
+  zone?: string;
   /** Emails the Player Approvers that a receipt is waiting (plan 0039). It must not throw (`notifyApprovers` never does). */
   notifier?: (notice: Omit<ApprovalNotice, "baseUrl">) => Promise<void>;
   /** Hands the notification to the runtime to finish after the response (`ctx.waitUntil`). Without it the handler waits for the notifier. */
@@ -172,19 +178,19 @@ export type PayDeps = {
 };
 
 type LinkRow = PaymentLinkRow & {
-  id: string; submission_id: string; payment_url: string | null; status: string; version: number; answers_json: string; files_json: string; submitted_by_email: string | null; closer_name: string | null; resubmitted_from: string | null;
+  id: string; submission_id: string; payment_url: string | null; status: string; version: number; answers_json: string; files_json: string; submitted_by_email: string | null; closer_name: string | null; resubmitted_from: string | null; ghl_contact_id: string | null;
 };
 /** The link with its submission, only when it can still be used: not used, not revoked, not expired, the submission still waiting for or open to a receipt, and not replaced by a correction. */
 async function usableLink(database: D1Database, token: string, now: number): Promise<LinkRow | null> {
   if (!PAYMENT_TOKEN.test(token)) return null;
   const row = await database.prepare(`SELECT l.id, l.submission_id, l.payment_url, l.sent_at, l.send_error, l.used_at, l.revoked_at, l.expires_at, s.status, s.version, s.answers_json, s.files_json, s.submitted_by_email,
-      s.resubmitted_from, c.name AS closer_name FROM payment_links l JOIN onboarding_submissions s ON s.id = l.submission_id LEFT JOIN account c ON c.id = s.submitted_by_user_id
+      s.resubmitted_from, s.ghl_contact_id, c.name AS closer_name FROM payment_links l JOIN onboarding_submissions s ON s.id = l.submission_id LEFT JOIN account c ON c.id = s.submitted_by_user_id
     WHERE l.token_hash = ? AND ${NOT_REPLACED}`).bind(await tokenHash(token)).first<LinkRow>();
   return row && paymentLinkUsable(row, now) && canSendPaymentLink(row.status) ? row : null;
 }
 
 /** What the player's page shows. No token, no hash, no internal note, no closer name. */
-export type PayView = { groups: ReviewGroup[]; firstName: string; paymentUrl: string | null; expiresAt: string; /** A receipt is already on file: the new one replaces it for the review. */ replacing: boolean };
+export type PayView = { groups: ReviewGroup[]; receipt: PayReceipt; firstName: string; paymentUrl: string | null; expiresAt: string; /** A receipt is already on file: the new one replaces it for the review. */ replacing: boolean };
 export type PayRead = { state: "invalid" } | { state: "limited" } | { state: "ready"; view: PayView };
 
 /** Reads the page for a token. Rate limited per address; every kind of unusable token is `invalid`. */
@@ -195,7 +201,7 @@ export async function readPayLink(deps: PayDeps, token: string, address: string)
     const row = await usableLink(deps.database, token, now);
     if (!row) return { state: "invalid" };
     const answers = withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>);
-    return { state: "ready", view: { groups: payDetails(answers), firstName: answers.firstName, paymentUrl: row.payment_url, expiresAt: row.expires_at, replacing: row.files_json !== "[]" } };
+    return { state: "ready", view: { groups: payDetails(answers), receipt: payReceipt(answers, payFigures(await loadLedger(deps.database, row.submission_id))), firstName: answers.firstName, paymentUrl: row.payment_url, expiresAt: row.expires_at, replacing: row.files_json !== "[]" } };
   } catch {
     log("pay_page_failed");
     return { state: "invalid" };
@@ -252,7 +258,8 @@ export async function uploadReceipt(request: Request, deps: PayDeps, token: stri
 
     let done = false;
     try {
-      const at = iso((deps.now ?? Date.now)());
+      const atMs = (deps.now ?? Date.now)(), at = iso(atMs);
+      const entry = linkPaymentEntry(await loadLedger(deps.database, link.submission_id), { linkId: link.id, submissionId: link.submission_id, version: link.version, at, paidOn: businessToday(deps.zone ?? "Asia/Manila", atMs), ghlContactId: link.ghl_contact_id, newId: () => crypto.randomUUID() });
       // One batch, both statements conditional on the status and the version read above: a link cannot be used twice, and a submission decided in the meantime is left alone.
       const ready = `EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND s.version = ? AND s.status IN (${STATUS_LIST}) AND ${NOT_REPLACED})`;
       const results = await deps.database.batch([
@@ -260,8 +267,11 @@ export async function uploadReceipt(request: Request, deps: PayDeps, token: stri
         deps.database.prepare(`UPDATE onboarding_submissions AS s SET status = 'pending_review', version = version + 1, updated_at = ?, decided_at = NULL, decision_reason = NULL, reviewed_by_user_id = NULL,
             files_json = '[' || ? || CASE WHEN json_array_length(files_json) > 0 THEN ',' || substr(files_json, 2, length(files_json) - 2) ELSE '' END || ']'
           WHERE s.id = ? AND s.version = ? AND s.status IN (${STATUS_LIST}) AND ${NOT_REPLACED} AND EXISTS (SELECT 1 FROM payment_links WHERE id = ? AND used_at = ?)`).bind(at, JSON.stringify(stored), link.submission_id, link.version, link.id, at),
+        ...(entry ? entryStatements(deps.database, entry) : []),
       ]);
       done = results[0].meta.changes === 1 && results[1].meta.changes === 1;
+      // The receipt is in, and the review page still lists the upload. The balance moved between the read and the batch, so an admin adds the amount by hand.
+      if (done && entry && results[2].meta.changes !== 1) fail("entry_skipped");
     } catch { fail("database"); }
     if (!done) {
       // Nothing was saved (or the state is unknown): the file is not kept, and the player is told what a dead link says.

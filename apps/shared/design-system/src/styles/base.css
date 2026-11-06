@@ -3,6 +3,8 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.5}
 button,input,textarea{font:inherit}
+/* A figure in the monospace system stack: an amount, date, time, phone number or reference. Opt-in, see Figure. */
+.fxp-figure{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 button{cursor:pointer}
 button:disabled{cursor:not-allowed}
 a{color:inherit}

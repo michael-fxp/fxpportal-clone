@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addDays, businessToday, formatMinor, historyOf, livePriceEntry, minorToDecimal, parseMinor, paymentStatus, paymentsDetail, postingsFor, priceEditKey, scheduleOf, splitInstallment, summarize, validateSchedule } from "../src/lib/payments";
+import { addDays, businessToday, formatMinor, linkEntryMinor, payFigures, historyOf, livePriceEntry, minorToDecimal, parseMinor, paymentStatus, paymentsDetail, postingsFor, priceEditKey, scheduleOf, splitInstallment, summarize, validateSchedule } from "../src/lib/payments";
 import type { Installment, InstallmentRow, LedgerLine } from "../src/lib/payments";
 import { LEDGER_CHECK_SQL, installmentStatements, loadInstallments, loadLedger, postEntries, postEntry } from "../src/server/payments-ledger";
 import type { NewEntry } from "../src/server/payments-ledger";
@@ -279,6 +279,28 @@ test("detail for a viewer: Add payment is offered, disabled or hidden by what is
 });
 
 /** A price edit as the service posts it: the reversal of the price entry `of`, then the new price entry that goes in only after it. */
+test("a reversal says what it reverses, an upload lists only its time, and uploads change no figure (plan 0079)", () => {
+  const line = (entryId: string, side: LedgerLine["side"], account: LedgerLine["account"], entryType: LedgerLine["entryType"], amountMinor: number, extra: Partial<LedgerLine> = {}): LedgerLine => ({
+    entryId, side, account, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: null, note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
+  });
+  const pair = (entryId: string, entryType: LedgerLine["entryType"], debit: LedgerLine["account"], credit: LedgerLine["account"], amount: number, extra: Partial<LedgerLine> = {}) => [line(entryId, "debit", debit, entryType, amount, extra), line(entryId, "credit", credit, entryType, amount, extra)];
+  const lines = [
+    ...pair("p", "price", "receivable", "sales", 120000), ...pair("r1", "payment_reported", "unverified_receipts", "receivable", 50000), ...pair("v1", "payment_verified", "bank", "unverified_receipts", 50000, { relatedEntryId: "r1" }),
+    ...pair("x1", "reversal", "unverified_receipts", "bank", 50000, { relatedEntryId: "v1", note: "n" }), ...pair("x2", "reversal", "receivable", "unverified_receipts", 50000, { relatedEntryId: "r1", note: "n" }),
+    ...pair("x3", "reversal", "sales", "receivable", 120000, { relatedEntryId: "p", note: "n" }),
+  ];
+  const view = (over: Partial<Parameters<typeof paymentsDetail>[0]> = {}) => paymentsDetail({ lines, installments: [], plan: "full", submissionStatus: "pending_review", replaced: false, own: false, admin: true, today: "2026-10-27", names: {}, ...over });
+  const of = (id: string, detail = view()) => detail.entries.find(row => row.entryId === id);
+  assert.deepEqual(["x1", "x2", "x3"].map(id => of(id)?.reverses), ["verification", "payment", "price"]);
+  assert.equal(of("r1")?.reverses, undefined, "only a reversal says so");
+  const edited = view({ lines: [...lines.slice(0, 4), ...pair("x4", "reversal", "sales", "receivable", 120000, { relatedEntryId: "p", note: "n" }), ...pair("p2", "price", "receivable", "sales", 150000, { entryKey: priceEditKey("x4") })] });
+  assert.equal(of("x4", edited)?.kind, "price_change"); assert.equal(of("x4", edited)?.reverses, undefined, "a price edit is its own kind");
+  assert.deepEqual(view().uploads, [], "no uploads by default");
+  const uploaded = view({ uploads: [{ at: AT }, { at: "2026-10-22T10:00:00.000Z" }] });
+  assert.deepEqual(uploaded.uploads, [{ at: AT }, { at: "2026-10-22T10:00:00.000Z" }]);
+  assert.deepEqual(uploaded.summary, view().summary, "an upload moves no money"); assert.deepEqual(uploaded.entries, view().entries);
+});
+
 const edit = (n: number, of: string, oldMinor: number, newMinor: number, patch: Partial<NewEntry> = {}): NewEntry[] => [
   make({ entryId: `edit${n}`, type: "reversal", reverses: "price", relatedEntryId: of, amountMinor: oldMinor, note: "Typo in the price", priceEdit: { newPriceMinor: newMinor }, ...patch }),
   make({ entryId: `price${n + 1}`, type: "price", amountMinor: newMinor, entryKey: priceEditKey(`edit${n}`), after: `edit${n}`, currency: patch.currency ?? "USD" }),
@@ -372,4 +394,22 @@ test("the detail shows a price edit as one Price corrected row; a plain price re
   const can = (over: Partial<Parameters<typeof paymentsDetail>[0]>) => view(base, over).can.editPrice;
   assert.deepEqual([can({}), can({ submissionStatus: "changes_requested" }), can({ submissionStatus: "approved" }), can({ submissionStatus: "rejected" }), can({ replaced: true }), can({ admin: false, own: true })], [true, true, false, false, false, false]);
   assert.equal(view([]).can.editPrice, false, "no price, nothing to edit");
+});
+
+test("plan 0079: what an upload posts and what the pay page shows agree, and nothing counts twice", () => {
+  const entry = (entryId: string, entryType: LedgerLine["entryType"], debit: LedgerLine["account"], credit: LedgerLine["account"], amountMinor: number, extra: Partial<LedgerLine> = {}): LedgerLine[] => (["debit", "credit"] as const).map(side => ({
+    entryId, side, account: side === "debit" ? debit : credit, amountMinor, currency: "USD", entryType, relatedEntryId: null, paidOn: null, note: null, actorUserId: "u1", createdAt: AT, entryKey: null, ...extra,
+  }));
+  const price = entry("p", "price", "receivable", "sales", 120000), paid = entry("r1", "payment_reported", "unverified_receipts", "receivable", 50000);
+  const link = entry("l1", "payment_reported", "unverified_receipts", "receivable", 70000, { entryKey: "link-paid:k" });
+  const figures = (lines: LedgerLine[]) => { const page = payFigures(lines); return [linkEntryMinor(lines), page?.paidMinor, page?.remainingMinor]; };
+  assert.deepEqual(figures([]), [0, undefined, undefined], "no price: nothing to post and no figures");
+  assert.deepEqual(figures(price), [120000, 0, 120000], "nothing paid");
+  assert.deepEqual(figures([...price, ...paid]), [70000, 50000, 70000], "an old provisional amount counts as reported, so the balance excludes it");
+  assert.deepEqual(figures([...price, ...entry("r2", "payment_reported", "unverified_receipts", "receivable", 120000)]), [0, 120000, 0], "zero balance");
+  assert.deepEqual(figures([...price, ...paid, ...link]), [0, 50000, 70000], "a link entry waiting for an admin: no second entry, and the balance has not fallen");
+  const verified = [...price, ...paid, ...link, ...entry("v1", "payment_verified", "bank", "unverified_receipts", 70000, { relatedEntryId: "l1" })];
+  assert.deepEqual(figures(verified), [0, 120000, 0], "verified: it falls");
+  const reversed = [...price, ...paid, ...link, ...entry("x1", "reversal", "receivable", "unverified_receipts", 70000, { relatedEntryId: "l1", note: "Wrong amount" })];
+  assert.deepEqual(figures(reversed), [70000, 50000, 70000], "reversed: the next upload posts again");
 });

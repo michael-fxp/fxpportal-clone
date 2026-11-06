@@ -736,6 +736,8 @@ test("the tick is the approver's word, not the ledger's: an approval with nothin
   try {
     await seedAccount(database, APPROVER); await seedAccount(database, ADMIN);
     const unverified = await register(database, bucket, "unverified@example.com"), verified = await register(database, bucket, "verified@example.com");
+    // Registrations from before plan 0079: the form's amount has no automatic verification.
+    await database.prepare("DELETE FROM payments WHERE entry_key IN (?, ?)").bind(`open-verified:${unverified}`, `open-verified:${verified}`).run();
     const ghl = mockGhl(), approver = deps({ database, files: bucket, ghl });
     // An admin who is not a Player Approver sees the review data and verifies the payment (the Verify action of the Payments card).
     const review = await (await getApproval(get(`/api/approvals/${verified}`), deps({ database, files: bucket, viewer: ADMIN }), verified)).json() as { canDecide: boolean; status: string; statusLabel: string };

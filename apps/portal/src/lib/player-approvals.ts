@@ -3,7 +3,9 @@ import { canUseCloserDashboard } from "./hubs";
 import { RESPONDENT_ROLES, paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import { RECEIPT_TYPES, formatBytes } from "./receipt";
 import type { OnboardingAnswers } from "./onboarding";
-import { formatMinor, parseMinor } from "./payments";
+import { dayText, formatMinor, parseMinor } from "./payments";
+import type { PaymentsDetail } from "./payments";
+import type { DecisionItem, StatusTone } from "@fxp/design-system";
 
 /**
  * Approvals: the review queue for public onboarding submissions. Shared by the API and the pages, so it is pure (no server APIs, no React).
@@ -26,6 +28,10 @@ export const APPROVAL_VIEWS: readonly { value: ApprovalStatus; label: string; st
   { value: "rejected", label: "Rejected", status: "Rejected" },
 ];
 export const approvalStatusLabel = (status: string) => APPROVAL_VIEWS.find(view => view.value === status)?.status ?? status;
+/** The badge colour of each status. */
+export const APPROVAL_TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
+/** Date and time in the viewer's locale and zone. */
+export const submittedText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** Decisions the approver can record, the status each one moves the submission to, and the words used for them. */
 export const DECISIONS = ["approve", "request_changes", "reject"] as const;
@@ -100,7 +106,7 @@ export type ApprovalRow = {
   currency: string;
   /** Program price: from the payments ledger (plan 0037), else as typed on the form. */
   totalPrice: string;
-  /** Amount reported as paid, verified or not: from the ledger, else as typed. It is the closer's report, not a verified payment. */
+  /** Amount reported as paid, verified or not, including the balance a receipt upload reported (plan 0079): from the ledger, else as typed. */
   amountReported: string;
   /** Full, Split or Custom as stored ("full", "split", "custom"), blank when not given. */
   paymentPlan: string;
@@ -116,7 +122,7 @@ export type ApprovalFile = { name: string; size: number; type: string };
  * Review sections of the stored answers, in the order the form asked them. Guardian details only appear when the respondent is a guardian.
  * Submissions from before plan 0025 have no payment details; their rows show as not given.
  */
-export type ReviewLine = { label: string; value: string };
+export type ReviewLine = { label: string; value: string; /** Show the value as a figure. */ figure?: boolean };
 export type ReviewGroup = { title: string; rows: ReviewLine[] };
 export function reviewGroups(stored: Partial<OnboardingAnswers>, ledger?: { priceMinor: number; currency: string }): ReviewGroup[] {
   const answers = withDefaults(stored);
@@ -136,6 +142,9 @@ export function reviewGroups(stored: Partial<OnboardingAnswers>, ledger?: { pric
   return groups;
 }
 
+/** The rows of the review sections that hold a phone number, an amount or a date, for a page that shows figures in the monospace style. Names, emails and notes are never figures. */
+export const isFigureLine = (label: string) => /^(WhatsApp|Total program price|Amount paid|Payment date)/.test(label);
+
 /** Full name for lists and headings, from the stored answers. */
 export const applicantName = (answers: Pick<OnboardingAnswers, "firstName" | "lastName">) => `${answers.firstName} ${answers.lastName}`.trim();
 
@@ -147,4 +156,45 @@ export const receiptSummary = (file: ApprovalFile) => `${receiptTypeLabel(file.t
 export function inlineDisposition(name: string): string {
   const fallback = name.replace(/[^\x20-\x7e]|["\\]/g, "_") || "receipt";
   return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name || "receipt")}`;
+}
+
+/** What each decision is called once recorded, in the history. */
+const RECORDED: Record<ApprovalStatus, string> = { awaiting_payment: "Awaiting payment", pending_review: "Submitted", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" };
+/** A recorded decision as the approval API sends it. `paymentCheck` is true when the approver ticked that they verified the actual payment (plan 0039); null for older decisions and for rejections and change requests. */
+export type ApprovalDecisionRecord = { id: string; decision: ApprovalStatus; fromStatus: string; reason: string | null; actorName: string; decidedAt: string; paymentCheck: true | null };
+
+/**
+ * Activity history of an approval page (plan 0079): decisions, payment events, price changes and receipt uploads, newest first, each with date and time in the viewer's zone.
+ * Reversing a verified payment posts two reversals but is one event, a form amount with its automatic verification is one event, and a correction's price reversal is not an event. `readOnly` is a closer's view: payment events show no
+ * actor, so the masked "Approver" cannot be read through them. `payments` is null until the Payments section has loaded; the decisions show regardless.
+ */
+export function approvalActivity(input: { decisions: readonly ApprovalDecisionRecord[]; payments: PaymentsDetail | null; readOnly: boolean }): DecisionItem[] {
+  const { decisions, payments, readOnly } = input;
+  const events: (DecisionItem & { at: string })[] = decisions.map(item => ({
+    id: item.id, at: item.decidedAt, title: RECORDED[item.decision], tone: APPROVAL_TONE[item.decision], reason: item.reason ?? undefined,
+    meta: `${item.actorName} · ${submittedText(item.decidedAt)}${item.paymentCheck ? " · Payment verified by approver" : ""}`, figures: [submittedText(item.decidedAt)],
+  }));
+  if (payments) {
+    const money = (minor: number) => formatMinor(minor, payments.currency);
+    for (const row of payments.entries) {
+      // "Player" names no account, so a closer may read it too.
+      const actor = row.source === "link" ? row.enteredBy : readOnly ? "" : row.enteredBy;
+      const event = (title: string, tone: StatusTone, reason: string, extra?: string) => events.push({
+        id: row.entryId, at: row.createdAt, title, tone, reason: reason || undefined, meta: [actor, submittedText(row.createdAt), extra ?? ""].filter(Boolean).join(" · "),
+        figures: [submittedText(row.createdAt), money(row.amountMinor), ...(row.previousMinor !== undefined ? [money(row.previousMinor)] : []), ...(extra && row.paidOn ? [dayText(row.paidOn)] : [])],
+      });
+      const paid = row.paidOn ? `Paid ${dayText(row.paidOn)}` : undefined;
+      if (row.kind === "payment" && row.source === "form") event(`Payment of ${money(row.amountMinor)} entered on the form, counted as verified`, "success", row.note, paid);
+      else if (row.kind === "payment" && row.source === "link") event(`Payment of ${money(row.amountMinor)} reported by payment link`, "info", row.note, paid);
+      else if (row.kind === "payment") event(`Payment of ${money(row.amountMinor)} reported`, "info", row.note, paid);
+      // The form's verification is part of the event above: no one verified anything separately.
+      else if (row.kind === "verification" && row.source === "form") continue;
+      else if (row.kind === "verification") event(`Payment of ${money(row.amountMinor)} verified`, "success", row.note);
+      else if (row.kind === "price_change") event(`Price changed from ${money(row.previousMinor ?? 0)} to ${money(row.amountMinor)}`, "neutral", row.note);
+      else if (row.reverses === "payment") event(`Payment of ${money(row.amountMinor)} reversed`, "danger", row.note);
+    }
+    payments.uploads.forEach((upload, index) => events.push({ id: `upload-${index}`, at: upload.at, title: "Player uploaded a payment receipt", tone: "info", meta: `Player · ${submittedText(upload.at)}`, figures: [submittedText(upload.at)] }));
+  }
+  // Newest first. Events recorded at the same moment keep their reverse order, so the later one in the ledger stays on top.
+  return events.reverse().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }

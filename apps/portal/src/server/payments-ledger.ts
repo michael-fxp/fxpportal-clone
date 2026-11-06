@@ -1,4 +1,4 @@
-import { PRICE_EDIT_STATUSES, historyOf, livePayments, livePriceEntry, openingPlan, postingsFor, scheduleOf, splitInstallment } from "@/lib/payments";
+import { FORM_ACTOR, FORM_VERIFIED_NOTE, LINK_ACTOR, LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, PRICE_EDIT_STATUSES, historyOf, linkEntryMinor, livePayments, livePriceEntry, openingPlan, postingsFor, scheduleOf, splitInstallment, summarize } from "@/lib/payments";
 import type { BaseEntryType, EntryType, HistoryRow, Installment, InstallmentRow, LedgerLine, OpeningPlan, Side } from "@/lib/payments";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 
@@ -33,6 +33,8 @@ export type NewEntry = {
   actorUserId: string; at: string; entryKey?: string; ghlContactId?: string | null;
   /** Post only if this other entry exists: a repost that replaces an entry reversed in the same batch. */
   after?: string;
+  /** More conditions on the debit line, for an entry that depends on other statements of its batch. */
+  onlyIf?: readonly { sql: string; binds: readonly Bind[] }[];
   /** On the reversal of a price: it is a price edit (plan 0049) to this new price, so it may go in while payments are reported, if they all fit the new price. */
   priceEdit?: { newPriceMinor: number };
 };
@@ -52,6 +54,7 @@ function guards(entry: NewEntry): { sql: string[]; binds: Bind[] } {
   const add = (condition: string, ...values: Bind[]) => { sql.push(condition); binds.push(...values); };
   if (entry.entryKey) add("NOT EXISTS (SELECT 1 FROM payments WHERE entry_key = ?)", entry.entryKey);
   if (entry.after) add("EXISTS (SELECT 1 FROM payments WHERE entry_id = ?)", entry.after);
+  for (const condition of entry.onlyIf ?? []) add(condition.sql, ...condition.binds);
   if (entry.type === "payment_reported") {
     add("EXISTS (SELECT 1 FROM payments WHERE submission_id = ? AND entry_type = 'price' AND side = 'credit' AND currency = ?)", entry.submissionId, entry.currency);
     add(`${RECEIVABLE} >= ?`, entry.submissionId, entry.amountMinor);
@@ -167,14 +170,16 @@ export function splitScheduleStatements(database: D1Database, input: { submissio
 
 export type OpeningInput = { submissionId: string; answers: OnboardingAnswers; actorUserId: string; at: string; replaces: string | null; newId: () => string };
 export type OpeningLedger = { ok: true; entries: NewEntry[]; after: D1PreparedStatement[]; plan: OpeningPlan } | { ok: false; message: string };
-export const OPEN_PRICE_KEY = (submissionId: string) => `open-price:${submissionId}`, OPEN_PAID_KEY = (submissionId: string) => `open-paid:${submissionId}`, MOVED_KEY = (entryId: string) => `moved:${entryId}`;
+export const OPEN_PRICE_KEY = (submissionId: string) => `open-price:${submissionId}`, OPEN_PAID_KEY = (submissionId: string) => `${OPEN_PAID_PREFIX}${submissionId}`, OPEN_VERIFIED_KEY = (submissionId: string) => `${OPEN_VERIFIED_PREFIX}${submissionId}`, MOVED_KEY = (entryId: string) => `moved:${entryId}`;
+export const LINK_PAID_KEY = (linkId: string) => `${LINK_PAID_PREFIX}${linkId}`;
 export const CORRECTED_NOTE = "Application corrected and resubmitted.";
 
 /**
- * What a new submission posts, in the same batch as its row: the price and, if an amount was given, a provisional reported payment (for Split, also the second payment).
+ * What a new submission posts, in the same batch as its row: the price and, if an amount was given, that payment reported and verified together (plan 0079; for Split, also the second payment).
  * A correction (`replaces`) first reverses the replaced submission's price and unverified payments, then reposts them here: the form's amount replaces the
- * old opening payment and payments added since move over unchanged (each repost goes in only if its reversal did). A replaced submission with a verified payment cannot be
- * corrected (an admin has to deal with it), nor can one whose added payments are in another currency than the corrected form. A Custom schedule is not carried over.
+ * old opening payment and payments added since move over unchanged (each repost goes in only if its reversal did). The automatic verification of an opening payment is reversed with it, so it never blocks a correction.
+ * An unverified link entry is reversed and not moved: it belongs to a receipt on the replaced submission, and the new registration's own upload reports its own balance. A payment that a person verified cannot be
+ * corrected here (an admin has to deal with it), nor can a submission whose added payments are in another currency than the corrected form. A Custom schedule is not carried over.
  */
 export async function openingLedger(database: D1Database, input: OpeningInput): Promise<OpeningLedger> {
   const plan = openingPlan(input.answers, input.at.slice(0, 10)), { submissionId, actorUserId, at } = input;
@@ -183,16 +188,20 @@ export async function openingLedger(database: D1Database, input: OpeningInput): 
   let openingReversalId: string | undefined;
   if (input.replaces) {
     const old = input.replaces, lines = await loadLedger(database, old), history = historyOf(lines), live = livePayments(history);
-    if (live.some(row => row.state === "verified")) return { ok: false, message: "That application has verified payments and cannot be corrected here. Ask an admin." };
-    const isOpening = (row: HistoryRow) => row.entryKey?.startsWith("open-paid:") ?? false;
-    if (live.some(row => !isOpening(row) && (!plan.price || row.currency !== plan.price.currency))) return { ok: false, message: "That application has payments added after it was sent. Remove them or keep the same currency before correcting it." };
+    const automatic = (row: HistoryRow) => history.find(item => item.kind === "verification" && item.state !== "reversed" && item.relatedEntryId === row.entryId && item.entryKey?.startsWith(OPEN_VERIFIED_PREFIX));
+    if (live.some(row => row.state === "verified" && !automatic(row))) return { ok: false, message: "That application has verified payments and cannot be corrected here. Ask an admin." };
+    const isOpening = (row: HistoryRow) => row.entryKey?.startsWith(OPEN_PAID_PREFIX) ?? false, isLink = (row: HistoryRow) => row.entryKey?.startsWith(LINK_PAID_PREFIX) ?? false;
+    if (live.some(row => !isOpening(row) && !isLink(row) && (!plan.price || row.currency !== plan.price.currency))) return { ok: false, message: "That application has payments added after it was sent. Remove them or keep the same currency before correcting it." };
     const reversal = (original: { entryId: string; amountMinor: number; currency: string }, reverses: BaseEntryType): NewEntry => ({
       entryId: input.newId(), type: "reversal", reverses, relatedEntryId: original.entryId, submissionId: old, currency: original.currency, amountMinor: original.amountMinor, note: CORRECTED_NOTE, ...base,
     });
     for (const row of live) {
+      // Both entries of a verified opening payment: the verification first, because a payment cannot be reversed while its verification stands.
+      const verification = automatic(row);
+      if (verification) entries.push(reversal(verification, "payment_verified"));
       const entry = reversal(row, "payment_reported");
       entries.push(entry);
-      if (isOpening(row)) openingReversalId = entry.entryId; else moved.push({ original: row, reversalId: entry.entryId });
+      if (isOpening(row)) openingReversalId = entry.entryId; else if (!isLink(row)) moved.push({ original: row, reversalId: entry.entryId });
     }
     const price = livePriceEntry(lines);
     if (price) entries.push(reversal(price, "price"));
@@ -201,17 +210,43 @@ export async function openingLedger(database: D1Database, input: OpeningInput): 
   if (plan.price) {
     const currency = plan.price.currency;
     entries.push({ entryId: input.newId(), type: "price", submissionId, currency, amountMinor: plan.price.amountMinor, entryKey: OPEN_PRICE_KEY(submissionId), ...base });
+    const openingKey = OPEN_PAID_KEY(submissionId);
     const payments = [
-      ...(plan.paid ? [{ ...plan.paid, key: OPEN_PAID_KEY(submissionId), after: openingReversalId }] : []),
+      ...(plan.paid ? [{ ...plan.paid, key: openingKey, after: openingReversalId }] : []),
       ...moved.map(({ original, reversalId }) => ({ amountMinor: original.amountMinor, paidOn: original.paidOn ?? "", note: original.note ?? "", key: MOVED_KEY(original.entryId), after: reversalId })),
     ];
     for (const payment of payments) {
       const entryId = input.newId();
       entries.push({ entryId, type: "payment_reported", submissionId, currency, amountMinor: payment.amountMinor, paidOn: payment.paidOn || null, note: payment.note, entryKey: payment.key, after: payment.after, ...base });
       posted.push({ entryId, amountMinor: payment.amountMinor, paidOn: payment.paidOn || null });
+      // Its guard needs the report above, so an amount the price has no room for leaves out both.
+      if (payment.key === openingKey) entries.push({ entryId: input.newId(), type: "payment_verified", relatedEntryId: entryId, submissionId, currency, amountMinor: payment.amountMinor, paidOn: payment.paidOn || null, note: FORM_VERIFIED_NOTE, entryKey: OPEN_VERIFIED_KEY(submissionId), actorUserId: FORM_ACTOR, at });
     }
   }
   const first = plan.price && input.answers.paymentPlan === "split" ? splitInstallment(plan.price.amountMinor, posted) : null;
   const after = first ? installmentStatements(database, { submissionId, revision: 1, installments: [first.installment], requiresApproval: false, actorUserId, at, guardEntryId: posted[first.from].entryId }) : [];
   return { ok: true, entries, after, plan };
+}
+
+/** A link entry of this submission that still counts and has no standing verification. */
+const WAITING_LINK_ENTRY = `EXISTS (SELECT 1 FROM payments p WHERE p.submission_id = ? AND p.entry_type = 'payment_reported' AND p.side = 'debit' AND p.entry_key LIKE '${LINK_PAID_PREFIX}%' AND NOT ${REVERSAL_OF("p.entry_id")}
+  AND NOT EXISTS (SELECT 1 FROM payments v WHERE v.related_entry_id = p.entry_id AND v.entry_type = 'payment_verified' AND v.side = 'debit' AND NOT ${REVERSAL_OF("v.entry_id")}))`;
+
+/**
+ * The money entry of a receipt upload (plan 0079): the unpaid balance at that moment, Provisional until an admin verifies it. Null when there is nothing to post (`linkEntryMinor`). It belongs in the upload's batch, after the
+ * statements that mark the link used and move the submission to pending_review: the guards read what those two wrote, so a lost upload posts nothing. A balance that changed since it was read, or a link entry that went in meanwhile,
+ * leaves the entry out and keeps the upload. The key names the link, which can be used once.
+ */
+export function linkPaymentEntry(lines: readonly LedgerLine[], input: { linkId: string; submissionId: string; version: number; at: string; paidOn: string; ghlContactId: string | null; newId: () => string }): NewEntry | null {
+  const amountMinor = linkEntryMinor(lines), { linkId, submissionId, at } = input;
+  if (amountMinor <= 0) return null;
+  return {
+    entryId: input.newId(), type: "payment_reported", submissionId, currency: summarize(lines).currency, amountMinor, paidOn: input.paidOn, actorUserId: LINK_ACTOR, at, entryKey: LINK_PAID_KEY(linkId), ghlContactId: input.ghlContactId,
+    onlyIf: [
+      { sql: "EXISTS (SELECT 1 FROM payment_links WHERE id = ? AND used_at = ?)", binds: [linkId, at] },
+      { sql: "EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'pending_review' AND version = ?)", binds: [submissionId, input.version + 1] },
+      { sql: `${RECEIVABLE} = ?`, binds: [submissionId, amountMinor] },
+      { sql: `NOT ${WAITING_LINK_ENTRY}`, binds: [submissionId] },
+    ],
+  };
 }

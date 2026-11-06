@@ -42,3 +42,64 @@ img.ds-file-viewer{height:auto;max-height:70vh;object-fit:contain}
 @media(max-width:480px){.ds-file-thumbnail{grid-template-columns:88px minmax(0,1fr);min-height:120px}.ds-file-thumbnail__preview{padding:10px}.ds-file-thumbnail__preview>img{height:88px}.ds-file-thumbnail__details{padding:14px;gap:4px}}
 .ds-card-notices{display:grid;gap:8px;margin:0 0 16px}.ds-card-notices>p{margin:0}
 .ds-card-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;margin-bottom:16px}.ds-card-header>h2{margin:0}.ds-card-header__actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+
+/* ReceiptSlip (plan 0079): the paper sits directly on what is behind it, so the perforations in the bottom edge show that through. On a card, which has the paper's colour, the paper takes a tint to keep its edge. The mask needs the seal and the shadow outside the paper. */
+/* The seal rises 26px above the paper, so the top padding makes room for it and the same margin sits above the seal and below the paper. */
+.receipt-slip{--receipt-paper:var(--surface);--receipt-hole:6px;--receipt-pitch:22px;container-type:inline-size;width:100%;min-width:0;margin:24px 0;padding:26px 0 0;box-sizing:border-box}
+.form-card .receipt-slip{--receipt-paper:var(--surface-subtle)}
+/* The outline is four hard shadows: a border would be cut by the mask, and these follow the perforations, so the edge stays visible on a card close to the paper's colour. */
+.receipt-slip__sheet{position:relative;max-width:620px;margin:0 auto;filter:drop-shadow(1px 0 0 var(--line)) drop-shadow(-1px 0 0 var(--line)) drop-shadow(0 1px 0 var(--line)) drop-shadow(0 -1px 0 var(--line)) drop-shadow(0 6px 14px #1018281f)}
+.receipt-slip__seal.fxp-status{position:absolute;z-index:1;top:-26px;left:50%;display:flex;align-items:center;justify-content:center;width:52px;height:52px;padding:0;border:5px solid var(--surface);border-radius:50%;box-sizing:border-box;transform:translateX(-50%)}
+.receipt-slip__paper{padding:40px 24px calc(var(--receipt-hole) + 26px);border-radius:16px 16px 0 0;background:var(--receipt-paper);-webkit-mask:radial-gradient(circle var(--receipt-hole) at 50% 100%,#0000 97%,#000) left bottom/var(--receipt-pitch) 100% round no-repeat;mask:radial-gradient(circle var(--receipt-hole) at 50% 100%,#0000 97%,#000) left bottom/var(--receipt-pitch) 100% round no-repeat}
+.receipt-slip__title{margin:0;padding-bottom:18px;border-bottom:1px solid var(--line);color:var(--ink);font-size:18px;font-weight:650;letter-spacing:-.01em;text-align:center}
+.receipt-slip__table{display:block;width:100%;border-collapse:collapse}
+.receipt-slip__table>tbody,.receipt-slip__table>tfoot{display:block}
+.receipt-slip__line{display:grid;grid-template-columns:104px minmax(0,1fr) auto auto;gap:6px 12px;align-items:start;padding:14px 0}
+.receipt-slip__line+.receipt-slip__line{padding-top:0}
+.receipt-slip__line>td{display:block;min-width:0;padding:0}
+.receipt-slip__line>td:empty{display:none}
+.receipt-slip__date{grid-column:1;grid-row:1/span 2;color:var(--muted);font-family:var(--font-mono);font-size:13px;font-variant-numeric:tabular-nums;line-height:21px}
+.receipt-slip__entry{grid-column:2;grid-row:1/span 2}
+.receipt-slip__name{display:block;color:var(--ink);font-size:14px;font-weight:600;line-height:21px;overflow-wrap:anywhere}
+.receipt-slip__name--void{color:var(--muted);font-weight:500}
+.receipt-slip__note{display:block;margin-top:2px;color:var(--muted);font-size:13px;font-weight:400;line-height:18px;overflow-wrap:anywhere;white-space:pre-line}
+.receipt-slip__amount{grid-column:3/-1;grid-row:1;text-align:right}
+.receipt-slip__status{grid-column:3/-1;grid-row:2;justify-self:end}
+.receipt-slip__line--action>.receipt-slip__status{grid-column:3;align-self:center}
+.receipt-slip__amount:empty+.receipt-slip__status{grid-row:1}
+.receipt-slip__action{grid-column:4;grid-row:2;justify-self:end}
+.receipt-slip__value{color:var(--ink);font-family:var(--font-mono);font-size:14px;font-weight:650;font-variant-numeric:tabular-nums;line-height:21px;white-space:normal}
+.receipt-slip__value--credit{color:var(--success);white-space:nowrap}
+.receipt-slip__value--debit{color:var(--error);white-space:nowrap}
+.receipt-slip__value--void{color:var(--muted);font-weight:500;white-space:nowrap}
+.receipt-slip__detail{display:flex;justify-content:space-between;gap:6px 24px;padding:14px 0 0}
+.receipt-slip__detail:last-child{padding-bottom:14px}
+.receipt-slip__detail>th,.receipt-slip__detail>td{display:block;min-width:0;padding:0;font-size:14px;line-height:21px}
+.receipt-slip__detail>th{flex:none;color:var(--muted);font-weight:400;text-align:left}
+.receipt-slip__detail>td{color:var(--ink);font-weight:600;overflow-wrap:anywhere;text-align:right}
+.receipt-slip__empty{display:block;padding:18px 0;color:var(--muted);font-size:14px;text-align:center}
+.receipt-slip__total{display:grid;justify-items:center;gap:2px;margin-top:6px;padding-top:18px;border-top:1px dashed var(--line);text-align:center}
+.receipt-slip__total>th,.receipt-slip__total>td{display:block;padding:0}
+.receipt-slip__total>th{color:var(--muted);font-size:13px;font-weight:500}
+.receipt-slip__total strong{display:block;color:var(--ink);font-family:var(--font-mono);font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:34px}
+[data-theme=dark] .receipt-slip__sheet{filter:drop-shadow(0 6px 14px #0000008c)}
+@container (max-width:479px){
+.receipt-slip__paper{padding-right:16px;padding-left:16px}
+.receipt-slip__line{grid-template-columns:minmax(0,1fr) auto}
+.receipt-slip__entry{grid-column:1;grid-row:1}
+.receipt-slip__amount{grid-column:2;grid-row:1;max-width:124px}
+.receipt-slip__date{grid-column:1/-1;grid-row:2;justify-self:start;align-self:center}
+.receipt-slip__status,.receipt-slip__line--action>.receipt-slip__status,.receipt-slip__amount:empty+.receipt-slip__status{grid-column:1/-1;grid-row:2}
+.receipt-slip__action{grid-column:1/-1;grid-row:3}
+}
+/* DetailColumns (plan 0079): details beside a receipt, with one space above, below and between. A receipt opening a column lines up with the other column's top. */
+.detail-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px;align-items:start;min-width:0;margin-block:24px}
+.detail-columns__main,.detail-columns__aside{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0}
+.detail-columns__aside>.receipt-slip{margin-block:0}
+.detail-columns .form-card>.section-title:first-child{margin-top:0}
+/* Both headings start at the top of their card, with or without a button beside one. */
+.detail-columns .form-card>.ds-card-header{align-items:flex-start}
+/* Two columns of answers only where a long email still fits in one line. */
+.detail-columns .review-section dl{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+/* The space above the columns is their own margin, also after a page title. */
+.page-title:has(+.detail-columns){margin-bottom:0}

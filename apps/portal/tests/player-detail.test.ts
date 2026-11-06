@@ -99,6 +99,15 @@ test("next action: first match of pending approval, awaiting payment, missing CV
   assert.deepEqual([none.kind, none.title, none.action], ["none", "No pending action", undefined]);
 });
 
+test("activity: a form amount with its automatic verification is one event, and a link entry says so (plan 0079)", () => {
+  const common = { amountMinor: 50000, currency: "USD", createdAt: "2026-09-04T10:00:00.000Z", reversesPayment: false };
+  const events = activityFrom({ submissions: [], decisions: [], links: [], pauses: [], payments: [
+    { ...common, entryId: "r1", type: "payment_reported", entryKey: "open-paid:s1" }, { ...common, entryId: "v1", type: "payment_verified", entryKey: "open-verified:s1" },
+    { ...common, entryId: "r2", type: "payment_reported", entryKey: "open-paid:s0" }, { ...common, entryId: "l1", type: "payment_reported", entryKey: "link-paid:k1" },
+  ] });
+  assert.deepEqual(events.map(event => event.title).sort(), ["Payment of USD 500 entered on the form, counted as verified", "Payment of USD 500 reported", "Payment of USD 500 reported by payment link"]);
+});
+
 test("activity: every event kind, newest first; a price reversal is not an event", () => {
   const events = activityFrom({
     submissions: [{ id: "s1", submittedAt: "2026-09-01T10:00:00.000Z", resubmittedFrom: null, closerName: "Jaden L." }, { id: "s2", submittedAt: "2026-09-03T10:00:00.000Z", resubmittedFrom: "s1", closerName: null }],

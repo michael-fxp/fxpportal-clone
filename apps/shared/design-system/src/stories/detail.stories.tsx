@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { Avatar, Button, Card, DetailHeader, DetailHeaderMeta, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Avatar, Button, Card, DetailColumns, DetailHeader, DetailHeaderMeta, Icon, Item, ReceiptSlip, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import { detailActivity } from "./fixtures";
 
 /** Plan 0068: the pieces of a detail page. Sample data only (invented names); the portal page shows real data. */
@@ -68,5 +68,57 @@ export const Page: Story = {
         <Timeline items={detailActivity.slice(0, 3)} label="Recent activity" />
       </Card>
     </div>
+  ),
+};
+
+/** Plan 0079: a payment history as a paper slip. Sample data only. Try it in both themes and at a narrow width. */
+export const Receipt: Story = {
+  name: "ReceiptSlip",
+  render: () => (
+    <Card>
+      <ReceiptSlip title="Payment history" seal={{ tone: "warning", icon: "clock", label: "Partially Paid" }}
+        total={{ label: "Remaining balance", value: "USD 700", note: "USD 500 once reported payments are verified" }}
+        lines={[
+          { id: "1", date: "Oct 19, 2026", entry: "Payment", note: "Bank transfer, first half", amount: "USD 500", amountTone: "credit", status: <StatusBadge tone="success">Verified</StatusBadge> },
+          { id: "2", date: "Oct 20, 2026", entry: "Payment", amount: "USD 200", amountTone: "void", status: <StatusBadge>Reversed</StatusBadge> },
+          { id: "3", date: "Oct 21, 2026", entry: "Reversal", note: "Entered by mistake", amount: "USD 200", amountTone: "debit" },
+          { id: "4", date: "Oct 22, 2026", entry: "Price correction", note: "The program was upgraded", amount: "USD 1,000 to USD 1,200" },
+          { id: "5", date: "Oct 23, 2026", entry: "Player paid by payment link, receipt uploaded", status: <StatusBadge tone="warning">Needs verification</StatusBadge> },
+          { id: "6", date: "Oct 24, 2026", entry: "Payment", amount: "USD 500", amountTone: "credit", status: <StatusBadge tone="warning">Provisional</StatusBadge>, action: <Button size="small" variant="outline"><Icon name="check-circle" size={16} /> Verify</Button> },
+        ]} />
+    </Card>
+  ),
+};
+
+export const ReceiptEmpty: Story = {
+  name: "ReceiptSlip, empty",
+  render: () => <Card><ReceiptSlip title="Payment history" seal={{ tone: "neutral", icon: "receipt", label: "Unverified" }} emptyText="No payments recorded yet." lines={[]} total={{ label: "Remaining balance", value: "USD 1,200" }} /></Card>,
+};
+
+export const ReceiptSlipDetails: Story = {
+  name: "ReceiptSlip, details",
+  render: () => (
+    <ReceiptSlip title="Program and payment" seal={{ tone: "neutral", icon: "receipt", label: "Receipt" }} total={{ label: "Remaining balance", value: "USD 700" }}
+      details={[
+        { label: "Program", value: "Single Window" },
+        { label: "Payment plan", value: "Split" },
+        { label: "Total program price", value: "USD 1,200", figure: true },
+        { label: "Amount paid so far", value: "USD 500", figure: true },
+      ]} />
+  ),
+};
+
+export const ReceiptSlipDetailsNoTotal: Story = {
+  name: "ReceiptSlip, details with no total",
+  render: () => <ReceiptSlip title="Program and payment" seal={{ tone: "neutral", icon: "receipt", label: "Receipt" }} details={[{ label: "Program", value: "Single Window" }, { label: "Payment plan", value: "Full Payment" }]} />,
+};
+
+export const DetailsBesideReceipt: Story = {
+  name: "DetailColumns",
+  render: () => (
+    <DetailColumns aside={<ReceiptSlip title="Program and payment" seal={{ tone: "neutral", icon: "receipt", label: "Receipt" }} total={{ label: "Remaining balance", value: "USD 700" }}
+      details={[{ label: "Program", value: "Single Window" }, { label: "Total program price", value: "USD 1,200", figure: true }, { label: "Amount paid so far", value: "USD 500", figure: true }]} />}>
+      <Card><h2 className="section-title">Player</h2><p className="muted">The details stay on the left, and the columns stack when two no longer fit.</p></Card>
+    </DetailColumns>
   ),
 };
