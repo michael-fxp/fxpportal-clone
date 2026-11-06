@@ -332,3 +332,36 @@ These changes exist only in `origin/staging` commit `8bee574`, because they need
 
 - The link step and decisions 8 and 9, as planned.
 - `/fxp-verify-behavior` and the staging check (acceptance 23's browser part and 24): QA's steps. The flow was only smoke-tested with HTTP requests against the local stubs.
+
+## Retro
+
+Bug numbers restart in round 3, so bugs 1 and 2 there aren't the bugs 1 and 2 of round 1. Rounds 1 and 2 had no Retro written at the time and were added in round 3, from their QA reports.
+
+**Round 1 (QA comment 6664685124, head `25dc09a`)**
+
+| Bug | Severity | Root cause | Why missed | State |
+|---|---|---|---|---|
+| 1. Refused file's reason above the button, and the message under it generic or stale | Minor | `UploadDropzone` showed a refusal in its own message and told the screen nothing, so the CV screens couldn't clear the selection or replace their earlier message | Tests: acceptance 4 says "under the button", but `tests/cv.test.ts` covered only `checkCvFile`'s answers, not where the message shows | Fixed in `b85bc21` |
+| 2. PDF box says "Drag your image here" | Cosmetic | Neither CV screen passed `prompt`, so the design system's default showed | Code: the default wording was left in place. Tests: no check of the box's wording | Fixed in `b85bc21` |
+| 3. `pnpm run check` fails with `tsx: command not found` | Major (tooling) | The design system ran `tsx` without declaring it. Not caused by this PR | Why it passed for the builder wasn't established | Fixed on main in `32ed81b` (Declare tsx in the design system) |
+
+**Round 2 (QA comment 6671196314, head `b85bc21`)**
+
+| Bug | Severity | Root cause | Why missed | State |
+|---|---|---|---|---|
+| 4. A chosen PDF's name shows twice | Cosmetic | For a non-image file, the upload box shows the name where an image's preview goes and again in its details | Tests: the round 1 fix's test rendered the box with no file chosen | Fixed in `dbec67f`. The receipt box keeps it on purpose |
+
+**Round 3 (QA comment 6691021235, head `7138305`): PASS 22, FAIL 0, partly tested 1, not tested 1**
+
+| Bug | Severity | Root cause | Why missed | State |
+|---|---|---|---|---|
+| 1. Refused file's reason below the fold on the admin's CV Review page (top at 923 px in a 900 px window) | Minor | The round 1 fix made the alert under the button the only message. On `cv-review-detail.tsx` that alert closes the Next step card, below the CV card and the box, and nothing scrolls to it. The refusal also leaves the box looking unchanged | Plan: acceptance 4 asks for position, not that the message is in view. Tests: `tests/cv.test.ts` checks source order only. Round 2 QA checked the admin alert's order, not the window. The player's card is shorter, so it didn't show there | Open, for the human |
+| 2. Player's revise route gives a raw validation message when `note` is missing | Cosmetic | `decideCv` (`src/server/cv.ts`, line 113) returns the schema's message for a note error. The custom messages in `src/lib/cv.ts` are on `min` and `max`, so a missing note fails the type check first and gets the library's default. The admin path uses fixed wording | Plan: acceptance 10 says "refused" with no wording. Tests: `tests/player-cv-api.test.ts` checks status 400 only. The page disables Send without a note, so no browser walk reaches it | Open, for the human |
+
+Fix list: no fixes needed. Neither bug loses data or blocks a task: the status doesn't change on a refused file, and bug 2 needs a hand-made request.
+
+Seen in round 3, not bugs of this plan:
+
+- **Sign-in form can put the password in a URL.** `login-form.tsx` renders `AuthForm` with no `method`, so a submit before hydration is a browser GET to `/login` with the email and password in the query. From reading the code only, not reproduced: QA waited for hydration. This branch doesn't change the form, which dates from 21 Oct 2026. It's a security question outside this plan, so it goes to the human. `change-password-form.tsx` also uses `AuthForm` and wasn't checked.
+- **`dashboard_player_counts_failed`:** logged once on the admin Dashboard. The cause is unverified. This branch doesn't change `src/app/(app)/page.tsx`.
+- **`SQLITE_BUSY` 500s:** two, when QA restarted the dev server with tabs open. Read as a test-run effect, not repeated, and not separately proven.
