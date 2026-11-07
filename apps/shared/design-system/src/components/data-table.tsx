@@ -83,7 +83,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
             {columns.map(column => <th key={column.key} className={column.className} scope="col" aria-sort={column.sortable && sort?.key === column.key ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}>{column.sortable && onSortChange ? <button type="button" onClick={() => changeSort(column.key)}>{column.header}<span aria-hidden="true">{sort?.key === column.key ? (sort.direction === "asc" ? " ↑" : " ↓") : ""}</span></button> : column.header}</th>)}
             {rowActions && <th scope="col" className="ds-table-actions"><span className="sr-only">Actions</span></th>}
           </tr></thead>
-          <tbody>{loading || error || !rows.length ? <tr><td colSpan={span} className="ds-table-state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="text" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</td></tr> : rows.map(row => {
+          <tbody>{loading || error || !rows.length ? <tr><td colSpan={span} className="ds-table-state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="clear" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</td></tr> : rows.map(row => {
             const key = rowKey(row);
             return <tr key={key} data-selected={selectable && selected.has(key) || undefined}>
               {selectable && <td className="ds-table-check"><input type="checkbox" aria-label={`Select row ${key}`} checked={selected.has(key)} onChange={() => toggle(key)} /></td>}

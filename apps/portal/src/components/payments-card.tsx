@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Figure, FormField, Icon, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
+import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { MAX_INSTALLMENTS, NOTE_MAX, dayText as day, formatMinor, minorToDecimal, parseMinor } from "@/lib/payments";
@@ -32,7 +32,7 @@ function receiptLines(detail: PaymentsDetail, id: string, onVerify?: (row: Payme
     return [{
       ...common, date: row.paidOn ? day(row.paidOn) : recordedDay(row.createdAt), entry: row.source === "form" ? "Amount paid on the form" : row.source === "link" ? UPLOAD_LINE : "Payment", amount: money(row.amountMinor), amountTone: row.state === "reversed" ? "void" as const : "credit" as const,
       status: <StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge>,
-      action: onVerify && row.canVerify ? <Button size="small" variant="outline" onClick={() => onVerify(row)}><Icon name="check-circle" size={16} /> Verify</Button> : undefined,
+      action: onVerify && row.canVerify ? <Button size="small" variant="secondary" onClick={() => onVerify(row)} icon="check-circle">Verify</Button> : undefined,
     }];
   });
   const allVerified = summary.verifiedMinor > 0 && summary.provisionalMinor === 0;
@@ -96,7 +96,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
   }
 
   if (loading && !detail) return <Card><h2 className="section-title">Payments</h2><p className="muted" role="status">Loading payments…</p></Card>;
-  if (!detail) return <Card><h2 className="section-title">Payments</h2><Alert tone="error">{error || "Payments could not be loaded."}</Alert><p><Button variant="outline" size="small" onClick={() => setReload(value => value + 1)}>Try again</Button></p></Card>;
+  if (!detail) return <Card><h2 className="section-title">Payments</h2><Alert tone="error">{error || "Payments could not be loaded."}</Alert><p><Button variant="secondary" size="small" onClick={() => setReload(value => value + 1)}>Try again</Button></p></Card>;
 
   const { summary, can } = detail, money = (minor: number) => formatMinor(minor, detail.currency);
   const nextDue = detail.nextDue, next = nextDue ? (receipt ? <><Figure>{money(nextDue.amountMinor)}</Figure> on <Figure>{day(nextDue.dueDate)}</Figure></> : `${money(nextDue.amountMinor)} on ${day(nextDue.dueDate)}`) : detail.schedule.pending ? "Schedule awaiting approval" : "None scheduled";
@@ -107,9 +107,9 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
   return (
     <Card>
       <CardHeader title="Payments">
-        {!review && !view && can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"}><Icon name="plus" size={16} /> Add payment</Button>}
-        {!review && !view && can.propose && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }}><Icon name="calendar" size={16} /> Propose schedule</Button>}
-        {!view && can.editPrice && <Button variant="outline" onClick={() => { setNotice(""); setDialog({ type: "price" }); }}><Icon name="edit" size={16} /> Edit price</Button>}
+        {!review && !view && can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"} icon="plus">Add payment</Button>}
+        {!review && !view && can.propose && <Button variant="secondary" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }} icon="calendar">Propose schedule</Button>}
+        {!view && can.editPrice && <Button variant="secondary" onClick={() => { setNotice(""); setDialog({ type: "price" }); }} icon="edit">Edit price</Button>}
       </CardHeader>
       {(review || (!view && can.add === "covered") || notice || error || summary.priceMinor === 0) && <CardNotices>
         {review && <p className="muted">{can.admin ? "Verify each Provisional payment against the actual payment, not only the receipt. The amount paid on a new registration's form already counts as verified." : "A Provisional payment stays provisional until an admin verifies it against the actual payment. The amount paid on a new registration's form already counts as verified."}</p>}
@@ -144,8 +144,8 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
               <td>{row.kind === "price_change" ? dash : <StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge>}</td>
               <td>{row.enteredBy}</td>
               <td><span className="actions">
-                {row.canVerify && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "verify", row }); }}><Icon name="check-circle" size={16} /> Verify</Button>}
-                {row.canReverse && <Button size="small" variant="outline" onClick={() => { setNotice(""); setDialog({ type: "reverse", row }); }}><Icon name={detail.can.admin ? "renew" : "x-circle"} size={16} /> {reverseLabel}</Button>}
+                {row.canVerify && <Button size="small" variant="secondary" onClick={() => { setNotice(""); setDialog({ type: "verify", row }); }} icon="check-circle">Verify</Button>}
+                {row.canReverse && <Button size="small" variant="secondary" onClick={() => { setNotice(""); setDialog({ type: "reverse", row }); }} icon={detail.can.admin ? "renew" : "x-circle"}>{reverseLabel}</Button>}
               </span></td>
             </tr>
           ))}
@@ -226,7 +226,7 @@ function AddPaymentDialog({ detail, busy, error, onClose, onSave }: { detail: Pa
         <FormField label="Receipt or reference note"><TextareaField bare rows={3} maxLength={NOTE_MAX} value={note} disabled={busy} onChange={event => setNote(event.target.value)} /></FormField>
         {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
         <ModalFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={busy}>Save payment</Button>
         </ModalFooter>
       </form>
@@ -257,7 +257,7 @@ export function EditPriceDialog({ detail, figure = content => content, busy, err
         <FormField label="Reason" required><TextareaField bare rows={3} maxLength={NOTE_MAX} placeholder="Why is the price being changed?" value={reason} disabled={busy} onChange={event => setReason(event.target.value)} /></FormField>
         {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
         <ModalFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={busy}>Save price</Button>
         </ModalFooter>
       </form>
@@ -286,13 +286,13 @@ function ProposeDialog({ detail, busy, error, onClose, onSave }: { detail: Payme
           <div className="fxp-row" key={index}>
             <FormField label={`Installment ${index + 1} amount`}><Input inputMode="decimal" autoComplete="off" value={row.amount} disabled={busy} onChange={event => change(index, { amount: event.target.value })} /></FormField>
             <FormField label={`Installment ${index + 1} due date`}><Input type="date" value={row.dueDate} disabled={busy} onChange={event => change(index, { dueDate: event.target.value })} /></FormField>
-            {rows.length > 1 && <Button type="button" variant="text" size="small" disabled={busy} onClick={() => setRows(list => list.filter((_, at) => at !== index))}>Remove</Button>}
+            {rows.length > 1 && <Button type="button" variant="clear" size="small" disabled={busy} onClick={() => setRows(list => list.filter((_, at) => at !== index))}>Remove</Button>}
           </div>
         ))}
-        <div><Button type="button" variant="outline" size="small" disabled={busy || rows.length >= MAX_INSTALLMENTS} onClick={() => setRows(list => [...list, { dueDate: "", amount: "" }])}><Icon name="plus" size={16} /> Add installment</Button></div>
+        <div><Button type="button" variant="secondary" size="small" disabled={busy || rows.length >= MAX_INSTALLMENTS} onClick={() => setRows(list => [...list, { dueDate: "", amount: "" }])} icon="plus">Add installment</Button></div>
         {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
         <ModalFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={busy}>Propose schedule</Button>
         </ModalFooter>
       </form>

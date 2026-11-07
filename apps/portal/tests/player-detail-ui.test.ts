@@ -47,8 +47,8 @@ test("header: back link to /players, initials, name, position and age, flag with
   assert.match(markup, /role="img" aria-label="United States">🇺🇸<\/span>Non-EU/);
   assert.match(markup, />1-Window Pathway</);
   assert.match(markup, /fxp-status--success">Active</);
-  assert.match(markup, /<span class="ds-tooltip-wrap"><button class="btn btn-outline" disabled="" type="button"><svg[^>]*>.*?<\/svg>Send Message<\/button><\/span>/);
-  assert.match(markup, /<span class="ds-tooltip-wrap"><button class="btn btn-outline" disabled="" type="button" aria-label="Edit \(coming soon\)">/);
+  assert.match(markup, /<span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button"><svg[^>]*>.*?<\/svg>Send Message<\/button><\/span>/);
+  assert.match(markup, /<span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button" aria-label="Edit \(coming soon\)">/);
 });
 
 test("six tabs in order, underline style, Overview selected and the panel labelled by it", () => {
@@ -78,7 +78,7 @@ test("Overview > Player Information: the rows with real values; Current Location
 
 test("Overview > Next Action has its title and a button; Recent Activity shows the latest few with dates and relative times", () => {
   const markup = html(full);
-  assert.match(markup, /<h2 id="player-next-title" class="section-title">Next Action<\/h2><div class="player-next">.*Balance outstanding.*<button class="btn player-next__button" type="button">View payments/);
+  assert.match(markup, /<h2 id="player-next-title" class="section-title">Next Action<\/h2><div class="player-next">.*Balance outstanding.*<button class="btn btn-primary player-next__button" type="button">View payments/);
   assert.equal(markup.split("ds-timeline__item ").length - 1, RECENT_ACTIVITY);
   assert.match(markup, /<time class="ds-timeline__date" dateTime="2026-09-12T12:00:00.000Z">Sep 12, 2026<\/time><span class="ds-timeline__title">Event 1<\/span><span class="ds-timeline__time">2 days ago<\/span>/);
   assert.match(markup, />View all<\/button>/, "more events than fit: a way to the Activity tab");

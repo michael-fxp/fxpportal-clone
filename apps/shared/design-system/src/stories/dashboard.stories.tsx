@@ -13,7 +13,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Header: Story = {
   name: "DashboardHeader",
-  render: () => <DashboardHeader eyebrow="Overview" title="Good morning, Jordan" subtitle="Here is what changed this week." aside={<Button variant="outline" size="small">Export</Button>} />,
+  render: () => <DashboardHeader eyebrow="Overview" title="Good morning, Jordan" subtitle="Here is what changed this week." aside={<Button variant="secondary" size="small">Export</Button>} />,
 };
 
 export const Kpis: Story = {
@@ -59,7 +59,7 @@ export const PanelAndLists: Story = {
   name: "Panel, BarList, Metric and chips",
   render: () => (
     <CardGrid min={300}>
-      <Panel title="Sources" action={<Button variant="text" size="small">View all</Button>}>
+      <Panel title="Sources" action={<Button variant="clear" size="small">View all</Button>}>
         <BarList label="Sources by enquiries" items={[{ label: "Website", value: 120, tone: "gold" }, { label: "Referrals", value: 64 }, { label: "Social", value: 28 }]} />
       </Panel>
       <Panel title="Summary">
@@ -97,7 +97,7 @@ export const Promo: Story = {
   render: () => (
     <div className="story-grid">
       <PromoCard title="Invite your squad" text="Send an invitation to add teammates to this project." illustration={<PromoArtwork />} actions={<Button size="small">Send invite</Button>} />
-      <PromoCard title="Text only" text="A promo card without artwork keeps its layout." actions={<Button variant="outline" size="small">Learn more</Button>} />
+      <PromoCard title="Text only" text="A promo card without artwork keeps its layout." actions={<Button variant="secondary" size="small">Learn more</Button>} />
     </div>
   ),
   play: async ({ canvasElement }) => {

@@ -1,6 +1,6 @@
 /* Dashboard widgets: charts, boards, profile, rail, lists and cards. Colours come from the FutxPerform tokens and the chart slots below. */
 :root{--chart-1:#916b1a;--chart-2:#2f6fd0;--chart-3:#1f9d57;--chart-4:#7c5cc4;--chart-muted:#7b8494;--chart-grid:#e6eaf1;--chart-track:#eef1f5;--chart-crosshair:#c4cbd6}
-[data-theme=dark]{--chart-1:#a87d22;--chart-2:#4f8fe0;--chart-3:#249b5e;--chart-4:#8a72d8;--chart-muted:#7a8494;--chart-grid:#2f3642;--chart-track:#2a303a;--chart-crosshair:#4a5361}
+[data-theme=dark]{--chart-1:#a87d22;--chart-2:#4f8fe0;--chart-3:#249b5e;--chart-4:#8a72d8;--chart-muted:#858585;--chart-grid:#2a2a2a;--chart-track:#262626;--chart-crosshair:#525252}
 
 /* Shared card surface for widgets. */
 .ds-project,.ds-profile,.ds-promo,.ds-accounts,.ds-delivery,.ds-files,.ds-upload-card,.ds-dated,.ds-chart,.ds-kanban__column,.ds-kpi,.ds-rail__section{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;min-width:0}

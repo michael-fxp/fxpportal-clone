@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "../src/components/item";
 import { ConfirmModal } from "../src/components/modal";
 import { Icon } from "../src/components/icons";
-import { ActionGroup } from "../src/components/action-group";
+import { ActionGroup, JoinedButtonGroup } from "../src/components/action-group";
 
 test("the short form renders the icon, title and description in the item parts", () => {
   const html = renderToStaticMarkup(createElement(Item, { icon: "check-circle", title: "Updates GHL", description: "The contact is updated." }));
@@ -71,4 +71,20 @@ test("ItemGroup is one column by default; columns={2} adds the two-column class,
 test("ActionGroup is a labelled group of buttons with the shared class", () => {
   const html = renderToStaticMarkup(createElement(ActionGroup, { label: "Actions" }, createElement("button", null, "A"), createElement("button", null, "B")));
   assert.equal(html, '<div role="group" aria-label="Actions" class="fxp-action-group"><button>A</button><button>B</button></div>');
+});
+
+test("JoinedButtonGroup is a labelled group whose items are non-submitting buttons, and repeated labels are allowed", () => {
+  const html = renderToStaticMarkup(createElement(JoinedButtonGroup, { label: "Export", items: [{ label: "Text" }, { label: "Text", disabled: true }] }));
+  assert.equal(html, '<div role="group" aria-label="Export" class="fxp-joined-group"><button type="button">Text</button><button type="button" disabled="">Text</button></div>');
+});
+
+test("JoinedButtonGroup draws decorative icons on the chosen side of the text only", () => {
+  const button = (item: { iconBefore?: "copy"; iconAfter?: "download" }) => renderToStaticMarkup(createElement(JoinedButtonGroup, { label: "Export", items: [{ label: "Text", ...item }] }));
+  const svgs = (html: string) => html.match(/<svg[^>]*aria-hidden="true"/g)?.length ?? 0;
+  const both = button({ iconBefore: "copy", iconAfter: "download" });
+  assert.equal(svgs(both), 2);
+  assert.match(both, /<\/svg>Text<svg/);
+  assert.match(button({ iconBefore: "copy" }), /<\/svg>Text<\/button>/);
+  assert.match(button({ iconAfter: "download" }), /<button type="button">Text<svg/);
+  assert.equal(svgs(button({})), 0);
 });

@@ -31,7 +31,7 @@ function SubmissionForm({ video, onDone }: { video?: PlayerVideo; onDone: () => 
     <form className="video-card__form" noValidate onSubmit={event => { event.preventDefault(); void action.run({ photos: filled(photos), clips: filled(clips), onScreenLabel, clipNote }); }}>
       {photos.map((photo, index) => <FormField key={index} label={`Photo link ${index + 1}`} markOptional={index >= 2}><Input type="url" value={photo} onChange={event => change(photos, setPhotos, index, event.target.value)} /></FormField>)}
       {clips.map((clip, index) => <FormField key={index} label={`Clip link ${index + 1}`} markOptional={index >= 1}><Input type="url" value={clip} onChange={event => change(clips, setClips, index, event.target.value)} /></FormField>)}
-      {clips.length < CLIPS_MAX && <Button type="button" size="small" variant="outline" onClick={() => setClips([...clips, ""])}>Add another clip</Button>}
+      {clips.length < CLIPS_MAX && <Button type="button" size="small" variant="secondary" onClick={() => setClips([...clips, ""])}>Add another clip</Button>}
       <FormField label="Clip note" markOptional help="Your jersey color and number, or timestamps with titles."><TextareaField value={clipNote} maxLength={NOTE_MAX} rows={3} onChange={event => setClipNote(event.target.value)} /></FormField>
       <FormField label="On-screen label" markOptional help={`Text for the video, such as "Header goal".`}><Input value={onScreenLabel} maxLength={LABEL_MAX} onChange={event => setLabel(event.target.value)} /></FormField>
       <Button type="submit" size="small" disabled={action.busy}>Send for review</Button>
@@ -50,7 +50,7 @@ function RevisionForm({ left, onDone }: { left: number; onDone: () => void }) {
   return (
     <form className="video-card__form" onSubmit={event => { event.preventDefault(); void action.run({ decision: "revise", note }); }}>
       <FormField label="What should change" help={`${left} of ${MAX_REVISIONS} revision requests left.`}><TextareaField value={note} maxLength={NOTE_MAX} rows={3} onChange={event => setNote(event.target.value)} /></FormField>
-      <Button type="submit" size="small" variant="outline" disabled={action.busy}>Request a revision</Button>
+      <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Request a revision</Button>
       <Notice text={action.problem} />
     </form>
   );

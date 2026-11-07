@@ -1,18 +1,25 @@
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from "react";
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ComponentProps } from "react";
+import { Icon, type IconName } from "./icons";
 import { cx } from "./utils";
 
-export type ButtonVariant = "primary" | "secondary" | "outline" | "text" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "destructive" | "clear";
 export type ButtonSize = "small" | "medium" | "large";
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: ButtonSize; loading?: boolean };
+type ButtonProps = ComponentProps<"button"> & { variant?: ButtonVariant; size?: ButtonSize; loading?: boolean; /** Decorative Phosphor icon before the text; hidden while `loading`. */ icon?: IconName };
 
-const variantClass: Record<ButtonVariant, string> = { primary: "", secondary: "btn-outline", outline: "btn-outline", text: "btn-text", danger: "btn-danger" };
+const variantClass: Record<ButtonVariant, string> = { primary: "btn-primary", secondary: "btn-secondary", destructive: "btn-destructive", clear: "btn-clear" };
 const sizeClass: Record<ButtonSize, string> = { small: "btn-sm", medium: "", large: "btn-lg" };
+const iconSize: Record<ButtonSize, number> = { small: 14, medium: 16, large: 18 };
 
-/** Onboarding button. `primary` is the filled gold button; `secondary` is an alias of `outline`. Like a native button it submits its form unless you pass `type="button"`. */
-export function Button({ variant = "primary", size = "medium", loading = false, className, children, disabled, ...props }: ButtonProps) {
+/** The classes of a `Button`, for a link that must stay a link but look like a button: `<Link className={buttonClass({ variant: "secondary" })} href="...">`. */
+export function buttonClass({ variant = "primary", size = "medium", className }: { variant?: ButtonVariant; size?: ButtonSize; className?: string } = {}) {
+  return cx("btn", variantClass[variant], sizeClass[size], className);
+}
+
+/** `primary` is filled gold, `secondary` outlined neutral, `destructive` filled red and `clear` has no fill or border until hover. Like a native button it submits its form unless you pass `type="button"`. */
+export function Button({ variant = "primary", size = "medium", loading = false, icon, className, children, disabled, ...props }: ButtonProps) {
   return (
-    <button className={cx("btn", variantClass[variant], sizeClass[size], className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
-      {loading ? "Loading…" : children}
+    <button className={buttonClass({ variant, size, className })} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
+      {loading ? "Loading…" : <>{icon ? <Icon name={icon} size={iconSize[size]} /> : null}{children}</>}
     </button>
   );
 }
