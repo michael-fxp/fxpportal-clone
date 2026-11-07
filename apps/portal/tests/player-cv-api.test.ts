@@ -11,7 +11,7 @@ import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
 import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
 import { ghlConfig } from "../src/server/ghl";
-import { openPortalDb } from "./portal-db";
+import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 
 /*
  * Plan 0075 through the real route handlers, with real session cookies from a local D1 and a local R2. GHL is a stub on the loopback address and Resend is the fake mailer: both are answered by a fake
@@ -19,7 +19,7 @@ import { openPortalDb } from "./portal-db";
  */
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "cv-test-password-1", FORM = "https://forms.example.test/cv";
 const CONTEXT = Symbol.for("__cloudflare-context__");
-const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB, APP_ENV: "production", RESEND_API_KEY: "test-key", RESEND_MAIL_FROM: "portal@example.test" };
+const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB, APP_ENV: "production", BETTER_AUTH_SECRET: TEST_SECRET, RESEND_API_KEY: "test-key", RESEND_MAIL_FROM: "portal@example.test" };
 const PDF = new TextEncoder().encode("%PDF-1.7 sample");
 
 const contacts: Record<string, Record<string, unknown>> = {};
@@ -41,6 +41,7 @@ test.after(() => { globalThis.fetch = realFetch; });
 
 async function signedIn(database: D1Database, id: string, role: string) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)").bind(id, id, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
   const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }) }));
   assert.equal(login.status, 200, `${id} signs in`);
   return login.headers.get("set-cookie")!.split(";")[0];

@@ -1,6 +1,8 @@
 import { MAX_ANSWERS_BYTES, MAX_REQUEST_BYTES, submissionReference, validateAll } from "@/lib/onboarding";
 import { canOnboard } from "@/lib/hubs";
 import { approvalStatusLabel } from "@/lib/player-approvals";
+import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "@/lib/mail-guard";
+import type { AppEnvironment } from "@/lib/version";
 import type { ApprovalStatus } from "@/lib/player-approvals";
 import { requireSameOrigin } from "./security";
 import { openingLedger, postEntries } from "./payments-ledger";
@@ -26,6 +28,8 @@ export type OnboardingActor = { id: string; email: string; role: string; status:
 
 export type OnboardingDeps = {
   database: D1Database;
+  /** Where this runs: staging refuses real addresses. A test or caller that leaves it out is a local run. */
+  environment?: AppEnvironment;
   /** The signed-in account for this request, or null without a valid session. */
   session: (request: Request) => Promise<OnboardingActor | null>;
   now?: () => number;
@@ -129,6 +133,8 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
 
   if (!checked.ok) return json({ error: "Check the form and try again.", fields: checked.errors }, 400);
   const answers = checked.answers;
+  // Staging's submissions stay made up (plan 0081): a real contact can be viewed there but not onboarded. Refused before any row or file is written.
+  if (!stagingEmailAllowed(deps.environment ?? "local", answers.playerEmail) || (answers.guardianEmail && !stagingEmailAllowed(deps.environment ?? "local", answers.guardianEmail))) return json({ error: STAGING_EMAIL_MESSAGE }, 400);
 
   // A correction names the submission the approver sent back. It must be this account's own, still waiting for changes, and not corrected already.
   let replaces: string | null = null;

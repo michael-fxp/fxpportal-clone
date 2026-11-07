@@ -21,7 +21,7 @@ import type { CloserListing, CloserPlayerDetail } from "../src/lib/closers";
 import type { OnboardingAnswers } from "../src/lib/onboarding";
 import { LEDGER_CHECK_SQL, loadInstallments, loadLedger } from "../src/server/payments-ledger";
 import { inlineSql, runBackfill } from "../src/server/payments-backfill";
-import { openPortalDb } from "./portal-db";
+import { openPortalDb, carryOverPasswords } from "./portal-db";
 import { issuePaymentLink, uploadReceipt } from "../src/server/payment-links";
 import { receiptFile, receiptUploaded, validAnswers } from "./onboarding-fixtures";
 
@@ -47,6 +47,7 @@ async function scenario(run: (env: Env, calls: string[]) => Promise<void>) {
 async function signedIn(database: D1Database, id: string, role: string) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
     .bind(id, id, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
   const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
     method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),
   }));

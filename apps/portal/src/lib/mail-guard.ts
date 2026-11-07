@@ -1,7 +1,7 @@
 import type { AppEnvironment } from "./version";
 
 /**
- * The recipient guard (plan 0067). Staging holds a copy of the production players and a local run loads the production settings, so outside production the portal
+ * The recipient guard (plan 0067). Staging can read real contacts live from GHL and a local run loads the production settings, so outside production the portal
  * emails only Resend's own test inbox, `delivered@resend.dev` (TEST_MAIL_RECIPIENTS, fixed in code: it is not a setting and no environment file can widen it), and its labelled form
  * `delivered+label@resend.dev` (plan 0072), so several test players can each have their own address. Production sends to anyone.
  * Pure: the one mailer function and the senders' pre-checks use it, so the rule is in one place.
@@ -33,3 +33,10 @@ export const subjectPrefix = (environment: AppEnvironment) => (environment === "
 export class MailRefusedError extends Error {
   constructor(environment: AppEnvironment) { super(mailRefusalMessage(environment)); this.name = "MailRefusedError"; }
 }
+
+/** The only domain staging's accounts, submissions and sign-in accept (plan 0081, Decision 15). Staging holds made-up people; real contacts only appear live from GHL and in the search copy. */
+const STAGING_EMAIL = /^[^\s@]+@example\.test$/;
+export const STAGING_EMAIL_MESSAGE = "Staging only accepts made-up @example.test addresses.";
+
+/** True when this address may become an account, a submission or a sign-in on this environment. Only staging limits it. */
+export const stagingEmailAllowed = (environment: AppEnvironment, email: string) => environment !== "staging" || STAGING_EMAIL.test(email.trim().toLowerCase());

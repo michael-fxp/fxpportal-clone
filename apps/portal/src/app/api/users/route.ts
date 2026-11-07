@@ -31,11 +31,17 @@ export async function POST(request: Request) {
     const database = await db(), email = input.email.toLowerCase();
     if (await database.prepare("SELECT id FROM account WHERE email=?").bind(email).first()) return Response.json({ error: "A user with this login email already exists." }, { status: 409 });
     const auth = await getAuth(), created = await auth.api.createUser({ headers: request.headers, body: { email, name: input.name, role: input.role, data: { status: "invited" } } }), id = created.user.id;
-    await database.batch([
-      database.prepare("UPDATE account SET role=?,status='invited',emailVerified=0 WHERE id=?").bind(input.role, id),
-      database.prepare("INSERT INTO invitations (id,user_id,expires_at) VALUES (?,?,datetime('now','+7 days'))").bind(crypto.randomUUID(), id),
-      ...(input.role === "staff" ? await hubStatements(id, hubs) : []),
-    ]);
+    try {
+      await database.batch([
+        database.prepare("UPDATE account SET role=?,status='invited',emailVerified=0 WHERE id=?").bind(input.role, id),
+        database.prepare("INSERT INTO invitations (id,user_id,expires_at) VALUES (?,?,datetime('now','+7 days'))").bind(crypto.randomUUID(), id),
+        ...(input.role === "staff" ? await hubStatements(id, hubs) : []),
+      ]);
+    } catch (error) {
+      // A failed invite leaves no account behind (plan 0002, defect 3, kept by plan 0081).
+      await database.prepare("DELETE FROM account WHERE id=?").bind(id).run().catch(() => undefined);
+      throw error;
+    }
     await audit(actor.id, "user.invited", id, { role: input.role, ...(input.role === "staff" ? { hubs: hubs.join(",") } : {}) });
     return Response.json({ id, status: "invited" }, { status: 201 });
   } catch (error) {

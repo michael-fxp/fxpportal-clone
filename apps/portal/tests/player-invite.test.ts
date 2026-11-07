@@ -184,15 +184,15 @@ test("outside production only a listed address is emailed: staging refuses the o
   try {
     const { sent, mailer } = fakeMailer(), pdf = fakePdf();
     const staging = logs();
-    try { await inviteApprovedPlayer(deps(database, mailer, "staging", pdf), await submission(database, "s1", "st@example.com")); } finally { staging.restore(); }
+    try { await inviteApprovedPlayer(deps(database, mailer, "staging", pdf), await submission(database, "s1", "st@example.test")); } finally { staging.restore(); }
     assert.equal(sent.length, 0); assert.equal(pdf.asked.length, 0, "no PDF is made for an address that will not be emailed");
     assert.ok(staging.lines.join("\n").includes("player_invite_refused"));
     assert.ok(!staging.lines.join("\n").match(/token=|st@example/), "staging logs no link, token or address");
     assert.equal(await count(database, "SELECT count(*) n FROM invitations"), 0, "no invitation, so no open link");
     assert.equal(await count(database, "SELECT count(*) n FROM account WHERE role='player'"), 1, "the account exists, invited, so Resend invite can send later");
 
-    await inviteApprovedPlayer(deps(database, mailer, "staging", { ...pdf, testRecipients: ["Tester@Example.com"] }), await submission(database, "s2", "tester@example.com"));
-    assert.equal(sent.length, 1); assert.deepEqual(pdf.asked, ["tester@example.com"]);
+    await inviteApprovedPlayer(deps(database, mailer, "staging", { ...pdf, testRecipients: ["Tester@Example.test"] }), await submission(database, "s2", "tester@example.test"));
+    assert.equal(sent.length, 1); assert.deepEqual(pdf.asked, ["tester@example.test"]);
     assert.equal(await openInvitations(database), 1);
 
     const local = logs();
@@ -204,9 +204,22 @@ test("outside production only a listed address is emailed: staging refuses the o
 
     // Staging without mail settings: nothing is made either.
     const none = logs();
-    try { await inviteApprovedPlayer(deps(database, undefined, "staging", { testRecipients: ["x@example.com"] }), await submission(database, "s4", "x@example.com")); } finally { none.restore(); }
+    try { await inviteApprovedPlayer(deps(database, undefined, "staging", { testRecipients: ["x@example.test"] }), await submission(database, "s4", "x@example.test")); } finally { none.restore(); }
     assert.ok(none.lines.join("\n").includes("player_invite_mail_unconfigured"));
-    assert.equal(await count(database, "SELECT count(*) n FROM invitations i JOIN account a ON a.id=i.user_id WHERE a.email='x@example.com'"), 0);
+    assert.equal(await count(database, "SELECT count(*) n FROM invitations i JOIN account a ON a.id=i.user_id WHERE a.email='x@example.test'"), 0);
+  } finally { await proxy.dispose(); }
+});
+
+test("plan 0081: on staging a real address gets no account, invitation or email; production and a local run behave as before", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    const { sent, mailer } = fakeMailer(), quiet = logs();
+    try { await inviteApprovedPlayer(deps(database, mailer, "staging", { testRecipients: ["real@gmail.com"] }), await submission(database, "s1", "real@gmail.com")); } finally { quiet.restore(); }
+    assert.equal(sent.length, 0);
+    assert.equal(await count(database, "SELECT count(*) n FROM account"), 0);
+    assert.equal(await count(database, "SELECT count(*) n FROM invitations"), 0);
+    assert.equal((await database.prepare("SELECT player_account_id p FROM onboarding_submissions WHERE id='s1'").first<{ p: string | null }>())?.p, null);
+    assert.ok(!quiet.lines.join("\n").includes("real@gmail"), "the address is not logged");
   } finally { await proxy.dispose(); }
 });
 
@@ -284,8 +297,8 @@ test("accepting the link: the player sets a password, is signed in with the play
     const cookie = ok.headers.get("set-cookie")!.split(";")[0];
     const session = await auth(database).api.getSession({ headers: new Headers({ cookie }) });
     assert.deepEqual([session?.user.role, session?.user.status, session?.user.hubs, session?.user.mustChangePassword], ["player", "active", [], false]);
-    const account = await database.prepare("SELECT status,emailVerified,password_hash FROM account WHERE id=?").bind(id).first<{ status: string; emailVerified: number; password_hash: string }>();
-    assert.deepEqual([account?.status, account?.emailVerified, account?.password_hash.startsWith("pbkdf2-sha256$")], ["active", 1, true]);
+    const account = await database.prepare("SELECT a.status,a.emailVerified,a.password_hash,c.password FROM account a JOIN credential c ON c.userId=a.id WHERE a.id=?").bind(id).first<{ status: string; emailVerified: number; password_hash: string | null; password: string }>();
+    assert.deepEqual([account?.status, account?.emailVerified, account?.password.startsWith("pbkdf2-sha256$"), account?.password_hash], ["active", 1, true, null]);
     assert.equal(await count(database, "SELECT count(*) n FROM invitations WHERE accepted_at IS NOT NULL AND revoked_at IS NULL"), 1, "the invitation is Used");
     const again = await accept(database, second, "another-secret-2");
     assert.deepEqual([again.status, await again.json()], [400, { error: "Invalid or expired link" }]);

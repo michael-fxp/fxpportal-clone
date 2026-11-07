@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { DEAD_LETTER_QUEUE, MAX_PAGES, STALE_AFTER_MS, handleBatch, parseMessage, processMessage, retryDelay, startRun } from "../src/indexer";
 import { GhlFailure } from "../src/ghl";
@@ -49,6 +51,18 @@ test("a run pages through GHL one page per message, chains the cursor, and final
     assert.deepEqual({ status: run.status, pages: run.pages_done, indexed: run.contacts_indexed, failures: run.failures, trigger: run.trigger }, { status: "done", pages: 3, indexed: 250, failures: 0, trigger: "cron" });
     assert.equal(run.finished_at, T0);
   } finally { await proxy.dispose(); }
+});
+
+test("plan 0081: a full run makes one kind of GHL call, POST /contacts/search; staging has no read-only switch here because it needs none", async () => {
+  const { proxy, env, queue, ghl, deps } = await setup(250);
+  try {
+    assert.ok(await startRun(env, "seed", T0));
+    await drain(env, queue, deps);
+    assert.ok(ghl.calls.length > 0);
+    assert.deepEqual([...new Set(ghl.calls.map(call => `${call.method} ${call.url}`))], ["POST https://services.leadconnectorhq.com/contacts/search"]);
+  } finally { await proxy.dispose(); }
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap(name => { const full = join(dir, name); return statSync(full).isDirectory() ? walk(full) : /\.ts$/.test(name) ? [full] : []; });
+  assert.deepEqual(walk(resolve("src")).filter(file => readFileSync(file, "utf8").includes("services.leadconnectorhq.com")).map(file => file.slice(resolve(".").length + 1)), ["src/ghl.ts"], "the host appears in one file");
 });
 
 test("the last page is the one that reaches GHL's total, or a short one when GHL gives no total", async () => {

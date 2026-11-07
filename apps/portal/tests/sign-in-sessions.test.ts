@@ -7,6 +7,7 @@ import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword } from "../src/server/password";
 import { signInHistory, signInMetadata } from "../src/server/sign-in-sessions";
 import { relativeSignInTime } from "../src/lib/sign-in-sessions";
+import { carryOverPasswords } from "./portal-db";
 
 test("sign-in metadata uses trusted context, parses common devices and handles missing values", () => {
   const request = new Request("https://portal.test", { headers: { "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "1.2.3.4", "cf-ipcountry": "US", "user-agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36" } });
@@ -23,12 +24,13 @@ test("login history records outcomes and rate limits; API isolates accounts and 
   const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: resolve("wrangler.jsonc"), persist: false });
   const database = proxy.env.DB;
   try {
-    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql", "0005_sign_in_sessions.sql", "0010_player_approver.sql"]) {
+    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql", "0005_sign_in_sessions.sql", "0010_player_approver.sql", "0023_better_auth_credential.sql"]) {
       const sql = await readFile(resolve("migrations", filename), "utf8");
       await database.batch(sql.replace(/--[^\n]*/g, "").split(";").map(s => s.trim()).filter(Boolean).map(s => database.prepare(s)));
     }
     const password = "History-test-pass-123", hash = await hashPassword(password);
     for (const id of ["viewer", "other"]) await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required) VALUES (?,?,?,'staff','active',1,?,0)").bind(id, id, `${id}@example.test`, hash).run();
+    await carryOverPasswords(database);
     const auth = createAccountAuth(database, { APP_URL: "http://localhost:3000", cf: { country: "PH", city: "Manila" } });
     const post = (body: unknown) => auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", { method: "POST", headers: { origin: "http://localhost:3000", "content-type": "application/json", "cf-connecting-ip": "203.0.113.7", "user-agent": "Mozilla (Windows NT 10) Chrome/130 Safari/537" }, body: JSON.stringify(body) }));
     const login = await post({ email: "VIEWER@example.test", password });

@@ -12,7 +12,7 @@ import { GET as welcomeFile } from "../src/app/welcome/[file]/route";
 import { POST as inviteUser } from "../src/app/api/users/route";
 import { PATCH as patchUser } from "../src/app/api/users/[id]/route";
 import { POST as resetPassword } from "../src/app/api/users/[id]/reset-password/route";
-import { openPortalDb } from "./portal-db";
+import { openPortalDb, carryOverPasswords } from "./portal-db";
 
 /*
  * Role scoping for the player role (plan 0067, from the design of plan 0059): the real route handlers, a real session cookie from a local D1, no GHL call and no network.
@@ -39,6 +39,7 @@ async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, 
 async function signedIn(database: D1Database, id: string, role: string) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
     .bind(id, id, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
   const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
     method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),
   }));

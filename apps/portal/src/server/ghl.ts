@@ -1,3 +1,4 @@
+import { appEnvironment } from "./environment";
 import { envValue } from "./runtime-env";
 import { customValue, hasAdvanced, matchFieldDefs, mapPlayer, mapPlayerDetail, matchesAdvanced, tabFilters } from "@/lib/players";
 import type { AdvancedFilters, FieldDefs, GhlContact, GhlField, GhlFilter, Player, PlayerDetailFields, PlayerTab } from "@/lib/players";
@@ -24,7 +25,8 @@ export async function ghlConfig(): Promise<GhlConfig> {
   try { [token, locationId, contactType, baseUrl, readOnly] = await Promise.all([envValue("GHL_PRIVATE_TOKEN"), envValue("GHL_LOCATION_ID"), envValue("REQUIRED_CONTACT_TYPE"), envValue("GHL_API_BASE"), envValue("GHL_READ_ONLY")]); }
   catch { console.error(JSON.stringify({ event: "env_decrypt_failed" })); throw new GhlError("Player data is not configured.", 503); }
   if (!token || !locationId) throw new GhlError("Player data is not configured.", 503);
-  return { token, locationId, contactType: (contactType || "Customer").toLowerCase(), baseUrl: localBaseUrl(baseUrl), readOnly: isReadOnly(readOnly) };
+  // Staging reads the production GHL location: read-only there whatever the setting says, because no test can see an encrypted value (plan 0081).
+  return { token, locationId, contactType: (contactType || "Customer").toLowerCase(), baseUrl: localBaseUrl(baseUrl), readOnly: isReadOnly(readOnly) || (await appEnvironment()) === "staging" };
 }
 
 /** A request that only reads: a GET, or the POST to /contacts/search (GHL's search takes a body, but changes nothing). Everything else writes. */

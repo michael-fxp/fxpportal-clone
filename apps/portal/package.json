@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.28",
+  "version": "0.3.33",
   "private": true,
   "type": "module",
   "scripts": {
@@ -25,11 +25,17 @@
     "e2e:cleanup": "tsx scripts/e2e-cleanup.ts",
     "payments:backfill": "tsx scripts/payments-backfill.ts",
     "mail:preview": "tsx scripts/mail-preview.ts",
-    "staging:refresh": "tsx scripts/staging-refresh.ts"
+    "staging:wipe": "tsx scripts/staging-wipe.ts",
+    "staging:seed": "tsx scripts/staging-seed.ts",
+    "staging:check": "tsx scripts/staging-check.ts",
+    "auth:cutover": "tsx scripts/auth-cutover.ts"
   },
   "dependencies": {
+    "@better-auth/infra": "0.4.27",
     "@fxp/design-system": "workspace:*",
     "@opennextjs/cloudflare": "1.20.12",
+    "better-auth": "1.7.18",
+    "better-call": "1.4.5",
     "eciesjs": "0.5.0",
     "next": "16.4.2",
     "react": "19.3.1",
