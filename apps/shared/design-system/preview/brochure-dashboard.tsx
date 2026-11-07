@@ -122,7 +122,7 @@ export function KanbanBrochure() {
     <BrochureSection id="kanban" title="Kanban board" summary="Columns of task cards. Drag a card to another column, or use the arrow buttons on a card, which move it one column at a time. Each move is announced. An empty column says where to drop." components={["KanbanBoard", "KanbanColumn", "TaskCard", "moveCard"]}>
       <Example title="Targets board" note="Drag a card or use its arrows. Reset restores the sample tasks." wide>
         <KanbanBoard label="Targets board" columns={columns} onMove={(cardId, columnId) => setColumns(current => moveCard(current, cardId, columnId))}
-          toolbar={<div className="brochure-row"><Button variant="outline" size="small" onClick={() => setColumns(kanbanColumns)}>Reset board</Button></div>} />
+          toolbar={<div className="brochure-row"><Button variant="secondary" size="small" onClick={() => setColumns(kanbanColumns)}>Reset board</Button></div>} />
       </Example>
       <Example title="Empty column" note="Blocked has no tasks yet. Drag a card onto it to see the drop hint." wide>
         <KanbanBoard label="Review board" columns={reviewColumns} onMove={(cardId, columnId) => setReviewColumns(current => moveCard(current, cardId, columnId))} />
@@ -159,12 +159,12 @@ export function ProfileBrochure() {
         <Example title="Profile summary" note={saved ? "Saved in this example only." : "Edit profile is a focusable action."} wide>
           <ProfileSummary name="Jordan Ellis" role="Developer" location="Rochester, NY" email="jordan@example.com" completion={75}
             stats={[{ label: "Earnings", value: "$4,500" }, { label: "Projects", value: "75" }, { label: "Success rate", value: "60%" }]}
-            actions={<Button variant="outline" size="small" onClick={() => setSaved(true)}>Edit profile</Button>} />
+            actions={<Button variant="secondary" size="small" onClick={() => setSaved(true)}>Edit profile</Button>} />
         </Example>
         <Example title="Promo with artwork" note="Learn more is an outline action; Try now changes to Requested and is disabled.">
           <PromoCard title="Have you tried the new mobile application?" text="Check your projects and targets on the go. Your data stays in sync." illustration={<PromoArtwork />}
             actions={<>
-              <Button variant="outline" size="small">Learn more</Button>
+              <Button variant="secondary" size="small">Learn more</Button>
               <Button size="small" disabled={requested} onClick={() => setRequested(true)}>{requested ? "Requested" : "Try now"}</Button>
             </>} />
         </Example>

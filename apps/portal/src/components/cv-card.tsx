@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Alert, Button, EmbeddedFrame, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
+import { Alert, Button, buttonClass, EmbeddedFrame, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_MESSAGES, CV_NOTE_MAX, CV_PLAYER_LABEL, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
@@ -15,7 +15,7 @@ type Step = "start" | "choose" | "own" | "upload";
 
 /** A button-styled link to a PDF or an outside page, in a new tab. */
 function OpenLink({ href, children, primary = false }: { href: string; children: React.ReactNode; primary?: boolean }) {
-  return <a className={primary ? "btn" : "btn btn-outline"} href={href} target="_blank" rel="noopener noreferrer">{children} <Icon name="external-link" size={16} /></a>;
+  return <a className={buttonClass({ variant: primary ? "primary" : "secondary" })} href={href} target="_blank" rel="noopener noreferrer">{children} <Icon name="external-link" size={16} /></a>;
 }
 
 /** The PDF upload box of the player's card and of CV Review. A refused file goes to `onRefused`, so its reason shows with the form's other notices under the button. */
@@ -67,7 +67,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
         <div className="cv-card__actions">
           <span className="cv-card__text">Your current CV</span>
           <OpenLink href={oldLink}>Open CV</OpenLink>
-          {replacing && step === "start" && <Button type="button" variant="outline" onClick={() => setStep("choose")}>Replace my CV</Button>}
+          {replacing && step === "start" && <Button type="button" variant="secondary" onClick={() => setStep("choose")}>Replace my CV</Button>}
         </div>
       )}
 
@@ -77,8 +77,8 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
         <>
           <p className="cv-card__text">{status === "own_failed" ? "Upload it again, or create one with us." : "Upload your own CV, or create one with us."}</p>
           <div className="cv-card__actions">
-            <Button type="button" onClick={() => { setError(""); setStep(status === "own_failed" ? "upload" : "own"); }}><Icon name="upload" size={18} />{status === "own_failed" ? "Upload my CV again" : "Upload my own CV"}</Button>
-            <Button type="button" variant="outline" loading={busy} onClick={chooseForm}>Create one with us</Button>
+            <Button type="button" onClick={() => { setError(""); setStep(status === "own_failed" ? "upload" : "own"); }} icon="upload">{status === "own_failed" ? "Upload my CV again" : "Upload my own CV"}</Button>
+            <Button type="button" variant="secondary" loading={busy} onClick={chooseForm}>Create one with us</Button>
           </div>
           {error && <Alert tone="error">{error}</Alert>}
         </>
@@ -90,7 +90,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
           <img className="cv-card__sample" src={CV_SAMPLE_IMAGE} alt="A sample FutXPerform CV for a made-up player" width={480} height={640} />
           <div className="cv-card__actions">
             <Button type="button" onClick={() => { setError(""); setStep("upload"); }}>Continue</Button>
-            <Button type="button" variant="outline" loading={busy} onClick={chooseForm}>Create one with us instead</Button>
+            <Button type="button" variant="secondary" loading={busy} onClick={chooseForm}>Create one with us instead</Button>
           </div>
           {error && <Alert tone="error">{error}</Alert>}
         </>
@@ -101,7 +101,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
           <CvDropzone id="cv-file" label="Your CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setFiles([]); setError(message); }} disabled={busy} />
           <div className="cv-card__actions">
             <Button type="button" loading={busy} onClick={upload}>Upload</Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => { setError(""); setStep("choose"); }}>Back</Button>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => { setError(""); setStep("choose"); }}>Back</Button>
           </div>
           {error && <Alert tone="error">{error}</Alert>}
         </>
@@ -133,8 +133,8 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
           <p className="cv-card__text">Your CV is ready. Have a look, then approve it or ask for a change.</p>
           <div className="cv-card__actions">
             <OpenLink href={FILE_ROUTE}>Open my CV</OpenLink>
-            <Button type="button" loading={busy} onClick={() => decision({ action: "approve" })}><Icon name="check-circle" size={18} />Approve</Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => { setReviseError(""); setRevising(true); }}><Icon name="edit" size={18} />Ask for a change</Button>
+            <Button type="button" loading={busy} onClick={() => decision({ action: "approve" })} icon="check-circle">Approve</Button>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => { setReviseError(""); setRevising(true); }} icon="edit">Ask for a change</Button>
           </div>
           {error && <Alert tone="error">{error}</Alert>}
           {revising && <ReasonModal open title="Ask for a change" label="What should change?" placeholder="Say what should be different in your CV." maxLength={CV_NOTE_MAX} confirmLabel="Send" busy={busy} error={reviseError}

@@ -59,7 +59,7 @@ export function ConfirmModal({ open, title, description, icon, tone = "brand", c
 }) {
   return (
     <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} icon={icon} tone={tone} size={size}
-      footer={<><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant={tone === "danger" ? "danger" : "primary"} loading={busy} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button></>}>
+      footer={<><Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant={tone === "danger" ? "destructive" : "primary"} loading={busy} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button></>}>
       {children ? <div className="fxp-stack">{children}{error && <Alert tone="error">{error}</Alert>}</div> : error && <Alert tone="error">{error}</Alert>}
     </Modal>
   );
@@ -78,7 +78,7 @@ export function ReasonModal({ open, title, description, icon, tone = "brand", la
         <TextareaField id={`${id}-reason`} rows={4} value={reason} maxLength={maxLength} placeholder={placeholder} required disabled={busy} onChange={event => setReason(event.target.value)} />
         {error && <Alert tone="error">{error}</Alert>}
         <ModalFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={busy} disabled={!reason.trim()}>{confirmLabel}</Button>
         </ModalFooter>
       </form>
@@ -107,7 +107,7 @@ export function PaymentLinkDialog({ open, resend = false, playerName, initialUrl
         </FormField>
         {error && <Alert tone="error">{error}</Alert>}
         <ModalFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={busy}>{resend ? "Resend link" : "Send link"}</Button>
         </ModalFooter>
       </form>

@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 import "../src/styles/index.css";
 import "./page.css";
 import {
-  ThemeProvider, ThemeSelector, ThemeToggle, themePreference, THEME_COOKIE, Button, ButtonGroup, ChecklistRow, Checkbox, CompoundField, ConfirmationPanel, ContextCard, Dropdown, Field, FormActions, FormField, FormSection, GuideDialog, Icon, PaymentChannelField, PhoneField, RepeatableRows,
+  ThemeProvider, ThemeSelector, ThemeToggle, themePreference, THEME_COOKIE, Button, buttonClass, ButtonGroup, ChecklistRow, Checkbox, CompoundField, ConfirmationPanel, ContextCard, Dropdown, Field, FormActions, FormField, FormSection, GuideDialog, Icon, PaymentChannelField, PhoneField, RepeatableRows,
   ReviewCard, SelectionDropdown, TextareaField, UploadDropzone, Wizard, WizardProgress,
 } from "@fxp/design-system";
 import { FXP_POSITION_OPTIONS } from "./onboarding-fixtures";
@@ -58,13 +58,15 @@ function ButtonSpecimen() {
   return (
     <div className="specimen">
       <div className="button-grid">
-        <span className="column-label">Text</span><span className="column-label">Filled</span><span className="column-label">Outline</span>
-        {sizes.flatMap(size => (["text", "primary", "outline"] as const).map(variant => <Button key={size + variant} size={size} variant={variant}>Button</Button>))}
+        <span className="column-label">Primary</span><span className="column-label">Secondary</span><span className="column-label">Destructive</span><span className="column-label">Clear</span>
+        {sizes.flatMap(size => (["primary", "secondary", "destructive", "clear"] as const).map(variant => <Button key={size + variant} size={size} variant={variant}>Button</Button>))}
+        {(["primary", "secondary", "destructive", "clear"] as const).map(variant => <Button key={variant + "-icon"} variant={variant} icon="check">With icon</Button>)}
       </div>
       <div className="state-line">
         <span>Hover</span><Button className="is-hover">Button</Button>
         <span>Pressed</span><Button className="is-pressed">Button</Button>
         <span>Disabled</span><Button disabled>Button</Button>
+        <span>Loading</span><Button loading>Button</Button>
         <span>Theme switch</span><ThemeToggle />
       </div>
     </div>
@@ -156,7 +158,7 @@ function CardsExample() {
   const [guide, setGuide] = useState(false);
   return (
     <div>
-      <ContextCard welcome title="Welcome to FUTXPERFORM" action={<button type="button" className="btn btn-outline" onClick={() => setGuide(true)}>View Guide</button>}>
+      <ContextCard welcome title="Welcome to FUTXPERFORM" action={<Button type="button" variant="secondary" onClick={() => setGuide(true)}>View Guide</Button>}>
         <p>Read the guide to learn what happens next.</p>
       </ContextCard>
       <ReviewCard title="Player details" rows={[["Birth date", "2008-04-02"], ["Country", "Spain"], ["Passport", ""]]} onEdit={() => {}} />
@@ -175,7 +177,7 @@ function StorybookSection() {
     <section className="ds-section" id="storybook" tabIndex={-1}>
       <h2 className="section-title" id="storybook-title" tabIndex={-1}>Storybook</h2>
       <p className="palette-caption">Every component on this page, and the dashboard set, as isolated stories. Each story has its controls, Light, Dark and System themes from the toolbar, an accessibility panel and interaction checks where a story has them.</p>
-      <p><a className="storybook-link" href={href}>Open Storybook</a></p>
+      <p><a className={buttonClass({ variant: "secondary" })} href={href}>Open Storybook</a></p>
     </section>
   );
 }

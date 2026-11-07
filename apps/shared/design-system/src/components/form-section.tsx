@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { useId } from "react";
+import { Button } from "./button";
 import { cx } from "./utils";
 
 /**
@@ -28,8 +29,8 @@ export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "
 }) {
   return (
     <div className={align === "start" ? "form-actions form-actions--start" : "form-actions"}>
-      {onSaveDraft && <button type="button" className="btn btn-text btn-sm" onClick={onSaveDraft}>{saveLabel}</button>}
-      <button type="submit" className="btn" disabled={busy} aria-busy={busy || undefined} {...submitProps}>{submitLabel}</button>
+      {onSaveDraft && <Button type="button" variant="clear" size="small" onClick={onSaveDraft}>{saveLabel}</Button>}
+      <Button type="submit" disabled={busy} aria-busy={busy || undefined} {...submitProps}>{submitLabel}</Button>
     </div>
   );
 }

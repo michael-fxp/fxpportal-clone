@@ -15,7 +15,7 @@
 
 /* Wizard extras: repeatable rows, confirmation. */
 .repeatable{display:grid;gap:0}
-.repeatable-add{display:inline-flex;align-items:center;gap:6px;justify-self:start}
+.repeatable-add{justify-self:start}
 .phone-caret{vertical-align:-1px;margin-left:4px}
 .confirmation{display:grid;gap:18px}
 .confirmation>.btn{justify-self:start}
@@ -37,9 +37,6 @@
 
 /* Payment channel field: the provider button sits under the dropdown at the left. */
 .channel-field__actions{display:flex;justify-content:flex-start;margin-top:10px}
-.btn.channel-open{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
-.btn[aria-disabled=true]{cursor:not-allowed;background:#eef1f5;color:#8a94a6;border-color:#e0e5ed}
-.btn[aria-disabled=true]:hover{background:#eef1f5;color:#8a94a6;border-color:#e0e5ed}
 
 /* Single-page form: titled sections stacked in one card, separated by a rule; one footer with Save draft and Submit. */
 .form-section{display:grid;gap:20px;padding:30px 0;border-top:1px solid var(--line);min-width:0}
@@ -48,5 +45,4 @@
 .form-section__heading p{margin:0;font-size:13px;color:var(--muted)}
 .form-section .mini-heading{margin:8px 0 0}
 .form-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:6px}.form-actions--start{justify-content:flex-start}
-.form-actions .btn{border-radius:11px;min-height:45px}
 @media(max-width:540px){.form-section{padding:24px 0}.form-section__heading h2{font-size:20px}.form-actions{flex-direction:column-reverse;align-items:stretch}.form-actions .btn{width:100%}}

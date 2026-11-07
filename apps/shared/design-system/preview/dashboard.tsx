@@ -5,7 +5,7 @@ import "../src/styles/index.css";
 import "./page.css";
 import {
   ActivityList, AppShell, Avatar, AvatarGroup, BarChart, Breadcrumbs, Button, CardGrid, ConnectedAccounts, ContactList, DashboardHeader, DashboardLayout,
-  DatedActivity, DeliveryList, DonutChart, EmptyState, Field, FileList, FileUploadCard, KanbanBoard, KpiCard, KpiRow, LineChart, Modal, ModalFooter, moveCard,
+  DatedActivity, DeliveryList, DonutChart, EmptyState, Field, FileList, FileUploadCard, JoinedButtonGroup, KanbanBoard, KpiCard, KpiRow, LineChart, Modal, ModalFooter, moveCard,
   Navbar, NotificationList, PromoArtwork, PromoCard, ProfileSummary, ProjectCard, RailSection, RecordDataTable, RightRail, SearchField, SegmentedControl, SidebarNav,
   SidebarToggle, SidebarUser, StatBand, StatusChip, Switch, Tabs, ThemeProvider, ThemeSelector, WorldMap,
 } from "../src/components";
@@ -85,7 +85,7 @@ function FormModal({ open, title, description, submitLabel, onClose, onSubmit, c
           {error && <p className="ds-form-error" role="alert">{error}</p>}
         </div>
         <ModalFooter>
-          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit">{submitLabel}</Button>
         </ModalFooter>
       </form>
@@ -207,7 +207,7 @@ function BoardScreen({ rail }: { rail: ReactNode }) {
         <div className="ds-board-panel__bar">
           <Tabs tabs={tabsForBoard} active={tab} onChange={setTab} id="board-tabs" panelId="board-panel" label="Project views" />
           <div className="fxp-row">
-            <Button variant="outline" size="small" onClick={() => setAddingTarget(true)}>Add target</Button>
+            <Button variant="secondary" size="small" onClick={() => setAddingTarget(true)}>Add target</Button>
             <Button size="small" onClick={() => setAddingUser(true)}>Add user</Button>
           </div>
         </div>
@@ -254,12 +254,12 @@ function ProfileScreen({ rail }: { rail: ReactNode }) {
     <Screen title="Profile" eyebrow="Pages · Profile" aside={sampleNote} rail={rail}>
       <ProfileSummary name={profile.name} role={profile.role} location={profile.location} email={profile.email} completion={profile.completion}
         stats={[{ label: "Earnings", value: "$4,500" }, { label: "Projects", value: "75" }, { label: "Success rate", value: "60%" }]}
-        actions={<Button variant="outline" size="small" onClick={() => setEditing(true)}>Edit profile</Button>} />
+        actions={<Button variant="secondary" size="small" onClick={() => setEditing(true)}>Edit profile</Button>} />
       <CardGrid min={340}>
         <BarChart title="Top selling products" description="Units sold this period." categories={["Phones", "Laptops", "Headphones", "Cameras", "Tablets", "Monitors"]} series={[{ label: "Units", values: [72, 98, 45, 84, 58, 68], tone: 1 }]} valueFormat={value => String(value)} tooltipValue={value => `${value} units`} />
         <PromoCard title="Have you tried the new mobile application?" text="Check your projects and targets on the go. Your data stays in sync." illustration={<PromoArtwork />}
           actions={<>
-            <Button variant="outline" size="small" onClick={() => notify("Learn more: this link would open the app page. Demo only.")}>Learn more</Button>
+            <Button variant="secondary" size="small" onClick={() => notify("Learn more: this link would open the app page. Demo only.")}>Learn more</Button>
             <Button size="small" disabled={promoRequested} onClick={() => { setPromoRequested(true); notify("Request recorded in this demo. No invitation was sent."); }}>{promoRequested ? "Requested" : "Try now"}</Button>
           </>} />
       </CardGrid>
@@ -376,6 +376,12 @@ function ComponentReference() {
         <figure className="ds-specimen"><figcaption>StatusChip</figcaption><div className="fxp-row"><StatusChip tone="green">Completed</StatusChip><StatusChip tone="blue">In progress</StatusChip><StatusChip tone="amber">Pending</StatusChip><StatusChip tone="red">Rejected</StatusChip><StatusChip>Draft</StatusChip></div></figure>
         <figure className="ds-specimen"><figcaption>Switch</figcaption><SwitchDemo /></figure>
         <figure className="ds-specimen"><figcaption>SegmentedControl</figcaption><SegmentedDemo /></figure>
+        <figure className="ds-specimen"><figcaption>JoinedButtonGroup</figcaption><JoinedButtonGroup label="Export" items={[{ label: "PDF" }, { label: "CSV" }, { label: "Excel" }]} /></figure>
+        <figure className="ds-specimen"><figcaption>JoinedButtonGroup with icons</figcaption><div style={{ display: "grid", justifyItems: "start", gap: 12 }}>
+          <JoinedButtonGroup label="Icon before the text" items={[{ label: "Copy", iconBefore: "copy" }, { label: "Upload", iconBefore: "upload" }]} />
+          <JoinedButtonGroup label="Icon after the text" items={[{ label: "Copy", iconAfter: "copy" }, { label: "Upload", iconAfter: "upload" }]} />
+          <JoinedButtonGroup label="Icons on both sides" items={[{ label: "Report", iconBefore: "file-pdf", iconAfter: "download" }, { label: "Table", iconBefore: "table", iconAfter: "download" }]} />
+        </div></figure>
         <figure className="ds-specimen"><figcaption>NotificationList</figcaption><NotificationList items={notifications} /></figure>
         <figure className="ds-specimen"><figcaption>ActivityList</figcaption><ActivityList items={activities.slice(0, 3)} /></figure>
         <figure className="ds-specimen"><figcaption>ContactList</figcaption><ContactList items={people.slice(0, 4).map((person, index) => ({ ...person, online: index % 2 === 0 }))} /></figure>

@@ -8,12 +8,12 @@ export function Switch({ checked, onChange, label, disabled = false }: { checked
   return <button type="button" role="switch" aria-checked={checked} aria-label={label} className="ds-switch" disabled={disabled} onClick={() => onChange(!checked)}><span /></button>;
 }
 
-/** Joined buttons for one choice. Clicking the chosen option again clears it when `clearable`. */
+/** One choice on attached equal-width buttons, styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */
 export function SegmentedControl<T extends string>({ options, value, onChange, label, clearable = true, disabled = false }: {
   options: readonly { value: T; label: string }[]; value: T | ""; onChange: (value: T | "") => void; label: string; clearable?: boolean; disabled?: boolean;
 }) {
   return (
-    <div className="ds-segmented" role="group" aria-label={label}>
+    <div className="fxp-joined-group ds-segmented" role="group" aria-label={label}>
       {options.map(option => (
         <button key={option.value} type="button" aria-pressed={value === option.value} disabled={disabled}
           onClick={() => onChange(value === option.value && clearable ? "" : option.value)}>{option.label}</button>

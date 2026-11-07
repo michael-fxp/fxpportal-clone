@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { Button } from "./button";
 import { cx } from "./utils";
 
 /**
@@ -55,7 +56,7 @@ export function RepeatRow({ title, onRemove, removeLabel = "Remove", children }:
     <div className="repeat-row">
       <div className="repeat-top">
         <strong>{title}</strong>
-        {onRemove && <button type="button" className="btn btn-text btn-sm" onClick={onRemove}>{removeLabel}</button>}
+        {onRemove && <Button type="button" variant="clear" size="small" onClick={onRemove}>{removeLabel}</Button>}
       </div>
       <div className="wizard-grid">{children}</div>
     </div>
@@ -68,7 +69,7 @@ export function ReviewCard({ title, rows, emptyText = "Not supplied", onEdit }: 
     <article className="review-card">
       <div className="review-title">
         <h3>{title}</h3>
-        {onEdit && <button type="button" className="btn btn-outline btn-sm" aria-label={"Edit " + title} onClick={onEdit}>Edit</button>}
+        {onEdit && <Button type="button" variant="secondary" size="small" aria-label={"Edit " + title} onClick={onEdit}>Edit</Button>}
       </div>
       <dl>{rows.flatMap(([key, value]) => [<dt key={key + "-term"}>{key}</dt>, <dd key={key + "-value"}>{value || emptyText}</dd>])}</dl>
     </article>
@@ -106,10 +107,10 @@ export function WizardActions({ onBack, showBack = false, onSaveDraft, nextLabel
 }) {
   return (
     <div className="wizard-actions">
-      <button type="button" className="btn btn-outline" hidden={!showBack} onClick={onBack}>{backLabel}</button>
+      <Button type="button" variant="secondary" hidden={!showBack} onClick={onBack}>{backLabel}</Button>
       <div className="wizard-actions-right">
-        {onSaveDraft && <button type="button" className="btn btn-text btn-sm" onClick={onSaveDraft}>Save draft</button>}
-        <button type="submit" className="btn" {...nextProps}>{nextLabel}</button>
+        {onSaveDraft && <Button type="button" variant="clear" size="small" onClick={onSaveDraft}>Save draft</Button>}
+        <Button type="submit" {...nextProps}>{nextLabel}</Button>
       </div>
     </div>
   );

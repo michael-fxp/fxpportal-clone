@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Button, ChecklistRow, ConfirmationPanel, ContextCard, DecisionHistory, DraftStatus, FormActions, FormSection, ReviewCard, ReviewSections, StatusPill, StepHeading, Wizard, WizardActions, WizardProgress, Field } from "@fxp/design-system";
+import { Button, buttonClass, ChecklistRow, ConfirmationPanel, ContextCard, DecisionHistory, DraftStatus, FormActions, FormSection, ReviewCard, ReviewSections, StatusPill, StepHeading, Wizard, WizardActions, WizardProgress, Field } from "@fxp/design-system";
 
 const steps = [
   { title: "Account", description: "Create your login" },
@@ -98,7 +98,7 @@ export const ConfirmationWithButton: Story = {
       <h3 className="mini-heading">What happens next</h3>
       <p>The approver reviews the submission. You can enter another player now.</p>
       <Button type="button">Onboard another player</Button>
-      <a className="btn" href="#back">Back to Closer Dashboard</a>
+      <a className={buttonClass()} href="#back">Back to Closer Dashboard</a>
     </ConfirmationPanel>
   ),
 };

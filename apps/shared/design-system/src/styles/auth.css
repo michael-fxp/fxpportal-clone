@@ -25,7 +25,7 @@
 .auth-card h2{font-family:"Inter Tight","Inter",sans-serif;font-size:30px;line-height:1.1;letter-spacing:-.035em;font-weight:800;margin:0 0 8px;color:var(--ink)}
 .auth-card-description{color:var(--muted);font-size:14px;line-height:1.6;margin:0 0 26px}
 .auth-form{display:grid;gap:16px}
-.auth-form>.btn{width:100%;min-height:46px;margin-top:4px}
+.auth-form>.btn{width:100%;margin-top:4px}
 .auth-form .fxp-alert{font-size:12px}
 .auth-password{position:relative}
 .auth-password .wizard-field input{padding-right:48px}
