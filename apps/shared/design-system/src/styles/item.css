@@ -16,3 +16,16 @@
 /* ActionGroup: related buttons in one wrapping row. */
 .fxp-action-group{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}
 @media(max-width:760px){.fxp-action-group>.btn{flex:1 1 100%}}
+/* JoinedButtonGroup: equal buttons attached in one outlined box. Theme tokens set every color, so dark mode needs no separate rule. */
+.fxp-joined-group{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;max-width:100%;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 1px 0 var(--line)}
+.fxp-joined-group>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:0;padding:9px 16px;border:0;border-radius:0;background:transparent;color:var(--text-secondary);font:inherit;font-size:14px;font-weight:600;line-height:20px;cursor:pointer;transition:background .15s,color .15s}
+.fxp-joined-group>button>svg{flex:none}
+.fxp-joined-group>button+button{border-left:1px solid var(--line)}
+.fxp-joined-group>button:first-child{border-radius:7px 0 0 7px}
+.fxp-joined-group>button:last-child{border-radius:0 7px 7px 0}
+.fxp-joined-group>button:only-child{border-radius:7px}
+.fxp-joined-group>button:hover:not(:disabled){background:var(--surface-subtle);color:var(--ink)}
+.fxp-joined-group>button:active:not(:disabled){background:var(--gold-surface);color:var(--gold-text)}
+.fxp-joined-group>button:focus-visible{position:relative;outline:2px solid var(--focus);outline-offset:-2px}
+.fxp-joined-group>button:disabled{color:var(--muted);opacity:.6;cursor:not-allowed}
+@media (prefers-reduced-motion:reduce){.fxp-joined-group>button{transition:none}}

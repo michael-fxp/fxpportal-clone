@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Alert, Button, Card, CardHeader, CardNotices, Icon, IconButton, IconLink } from "@fxp/design-system";
+import { Alert, Button, Card, CardHeader, CardNotices, Icon, IconButton, IconLink, JoinedButtonGroup } from "@fxp/design-system";
 
 const meta = {
   title: "Actions/Button",
@@ -81,4 +81,29 @@ export const States: Story = {
       <Button variant="outline" className="is-hover">Outline hover</Button>
     </div>
   ),
+};
+
+export const Joined: Story = {
+  name: "JoinedButtonGroup",
+  render: args => <JoinedButtonGroup label="Export" items={[{ label: "PDF", onClick: args.onClick }, { label: "CSV" }, { label: "Excel", disabled: true }]} />,
+  play: async ({ args, canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "PDF" }));
+    await expect(args.onClick).toHaveBeenCalledTimes(1);
+    await expect(canvas.getByRole("button", { name: "Excel" })).toBeDisabled();
+  },
+};
+
+export const JoinedWithIcons: Story = {
+  name: "JoinedButtonGroup with icons",
+  render: () => (
+    <div className="story-stack">
+      <JoinedButtonGroup label="Icon before the text" items={[{ label: "Copy", iconBefore: "copy" }, { label: "Upload", iconBefore: "upload" }, { label: "Download", iconBefore: "download" }]} />
+      <JoinedButtonGroup label="Icon after the text" items={[{ label: "Copy", iconAfter: "copy" }, { label: "Upload", iconAfter: "upload" }, { label: "Download", iconAfter: "download" }]} />
+      <JoinedButtonGroup label="Icons on both sides" items={[{ label: "Report", iconBefore: "file-pdf", iconAfter: "download" }, { label: "Table", iconBefore: "table", iconAfter: "download" }, { label: "Archive", iconBefore: "file-archive", iconAfter: "download", disabled: true }]} />
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
+    await expect(canvas.getByRole("button", { name: "Report" })).toBeEnabled();
+  },
 };

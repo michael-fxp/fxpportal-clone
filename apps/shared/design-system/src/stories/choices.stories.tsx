@@ -115,8 +115,8 @@ export const Segmented: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("radio", { name: "Closed" }));
-    await expect(canvas.getByRole("radio", { name: "Closed" })).toBeChecked();
+    await userEvent.click(canvas.getByRole("button", { name: "Closed" }));
+    await expect(canvas.getByRole("button", { name: "Closed" })).toHaveAttribute("aria-pressed", "true");
   },
 };
 

@@ -4,12 +4,12 @@
 :root[data-theme=light]{color-scheme:light}
 /* Shared surfaces and menus retain their semantic roles in either theme. */
 [data-theme=dark] :is(.app-shell){background:var(--canvas)}
-[data-theme=dark] :is(.app-sidebar,.dash-stat,.dash-panel,.form-card,dialog.modal,.fxp-dialog,.ds-tags,.ds-segmented,.fxp-dropdown__trigger,.fxp-selection__control,.wizard-field input,.wizard-field textarea,.wizard-field select,.ds-table-pagination button,.ds-table-check input){background:var(--surface);color:var(--ink);border-color:var(--line)}
-[data-theme=dark] :is(.app-topbar,.dash-metrics .dash-metric+.dash-metric,.ds-record-table th,.ds-record-table td,.ds-segmented button+button){border-color:var(--line)}
-[data-theme=dark] :is(.app-nav-item,.app-icon-button,.ds-action-trigger,.ds-action-menu button,.ds-table-person,.ds-table-date,.ds-table-tool.btn,.ds-table-page,.ds-segmented button,.fxp-dropdown__trigger,.fxp-selection__trigger,.fxp-selection__option,.fxp-dropdown__option){color:var(--ink)}
+[data-theme=dark] :is(.app-sidebar,.dash-stat,.dash-panel,.form-card,dialog.modal,.fxp-dialog,.ds-tags,.fxp-dropdown__trigger,.fxp-selection__control,.wizard-field input,.wizard-field textarea,.wizard-field select,.ds-table-pagination button,.ds-table-check input){background:var(--surface);color:var(--ink);border-color:var(--line)}
+[data-theme=dark] :is(.app-topbar,.dash-metrics .dash-metric+.dash-metric,.ds-record-table th,.ds-record-table td){border-color:var(--line)}
+[data-theme=dark] :is(.app-nav-item,.app-icon-button,.ds-action-trigger,.ds-action-menu button,.ds-table-person,.ds-table-date,.ds-table-tool.btn,.ds-table-page,.fxp-dropdown__trigger,.fxp-selection__trigger,.fxp-selection__option,.fxp-dropdown__option){color:var(--ink)}
 [data-theme=dark] .app-nav-toggle:hover{color:var(--ink)}
 [data-theme=dark] :is(.app-nav-title,.app-sidebar__hint,.app-user__text small,.navbar__crumbs a,.navbar__crumbs ol,.dash-stat li,.dash-stat__caption,.dash-metric>span,.modal__description,.modal__close,.ds-record-table th,.ds-table-count,.ds-table-size,.ds-table-person small,.ds-table-state,.field-label,.field-help,.fxp-dropdown__placeholder){color:var(--muted)}
-[data-theme=dark] :is(.app-nav-item.is-active,.app-nav-item:hover:not(.is-disabled),.app-icon-button:hover,.app-user__trigger:hover,.app-user__trigger[aria-expanded=true],.dash-stat__icon,.dash-bar,.dash-chip,.ds-table-toolbar,.ds-hub-chip,.ds-tags__list li,.ds-table-pagination button[aria-current=page],.ds-table-pagination button:hover:not(:disabled),.ds-action-trigger:hover,.ds-action-trigger[aria-expanded=true],.modal__close:hover,.ds-segmented button:hover:not(:disabled)){background:var(--surface-subtle);color:var(--ink)}
+[data-theme=dark] :is(.app-nav-item.is-active,.app-nav-item:hover:not(.is-disabled),.app-icon-button:hover,.app-user__trigger:hover,.app-user__trigger[aria-expanded=true],.dash-stat__icon,.dash-bar,.dash-chip,.ds-table-toolbar,.ds-hub-chip,.ds-tags__list li,.ds-table-pagination button[aria-current=page],.ds-table-pagination button:hover:not(:disabled),.ds-action-trigger:hover,.ds-action-trigger[aria-expanded=true],.modal__close:hover){background:var(--surface-subtle);color:var(--ink)}
 /* Popup menus sit one step above the card they open over; hover, keyboard highlight and the active suggestion one step above that. */
 [data-theme=dark] :is(.ds-action-menu,.fxp-dropdown__menu,.fxp-selection__menu,.ds-tags__menu,.search-field__results,.email-lookup__results){background:var(--menu-surface);color:var(--ink);border-color:var(--line)}
 [data-theme=dark] :is(.ds-action-menu button:hover:not(:disabled),.ds-action-menu button:focus-visible,.fxp-dropdown__option.is-highlighted,.fxp-selection__option:hover,.ds-tags__menu li:hover,.search-field__results li.is-active,.email-lookup__option.is-active){background:var(--menu-hover);color:var(--ink)}
@@ -20,7 +20,13 @@
 [data-theme=dark] :is(.ds-record-table tbody tr:hover td,.ds-record-table tbody tr[data-selected=true] td){background:var(--surface-subtle)}
 [data-theme=dark] :is(.ds-icon-action.btn){background:transparent;color:var(--text-secondary);border-color:var(--line)}
 [data-theme=dark] .ds-icon-action.btn:hover:not(:disabled):not(.is-disabled){background:var(--surface-subtle)}
-[data-theme=dark] :is(.fxp-dropdown__option[aria-selected=true],.fxp-selection__chip,.fxp-selection__option[aria-selected=true],.ds-segmented button[aria-pressed=true],.app-avatar,.fxp-badge,.fxp-alert:not(.fxp-alert--error):not(.fxp-alert--success)){background:var(--gold-surface);color:var(--gold-text);border-color:var(--line)}
+[data-theme=dark] :is(.fxp-dropdown__option[aria-selected=true],.fxp-selection__chip,.fxp-selection__option[aria-selected=true],.app-avatar,.fxp-badge,.fxp-alert:not(.fxp-alert--error):not(.fxp-alert--success)){background:var(--gold-surface);color:var(--gold-text);border-color:var(--line)}
+/* Segmented control: a recessed track and a gold thumb. Colors only; shape and motion stay in controls.css. */
+[data-theme=dark] .ds-segmented{background:var(--canvas);border-color:var(--line);box-shadow:inset 1px 2px 8px rgba(0,0,0,.4)}
+[data-theme=dark] .ds-segmented__thumb{background:var(--gold-selected);box-shadow:3px 3px 8px rgba(0,0,0,.35)}
+[data-theme=dark] .ds-segmented button{color:var(--muted)}
+[data-theme=dark] .ds-segmented button:hover:not(:disabled){color:var(--ink)}
+[data-theme=dark] .ds-segmented button[aria-pressed=true],[data-theme=dark] .ds-segmented button[aria-pressed=true]:hover:not(:disabled){color:var(--gold-text)}
 [data-theme=dark] .fxp-alert--error{background:var(--error-surface);color:var(--error);border-color:var(--error)}
 [data-theme=dark] :is(.ds-action-menu button.is-danger,.field-error){color:var(--error)}
 [data-theme=dark] .ds-action-menu__divider{background:var(--line)}

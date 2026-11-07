@@ -5,7 +5,7 @@ import "../src/styles/index.css";
 import "./page.css";
 import {
   ActivityList, AppShell, Avatar, AvatarGroup, BarChart, Breadcrumbs, Button, CardGrid, ConnectedAccounts, ContactList, DashboardHeader, DashboardLayout,
-  DatedActivity, DeliveryList, DonutChart, EmptyState, Field, FileList, FileUploadCard, KanbanBoard, KpiCard, KpiRow, LineChart, Modal, ModalFooter, moveCard,
+  DatedActivity, DeliveryList, DonutChart, EmptyState, Field, FileList, FileUploadCard, JoinedButtonGroup, KanbanBoard, KpiCard, KpiRow, LineChart, Modal, ModalFooter, moveCard,
   Navbar, NotificationList, PromoArtwork, PromoCard, ProfileSummary, ProjectCard, RailSection, RecordDataTable, RightRail, SearchField, SegmentedControl, SidebarNav,
   SidebarToggle, SidebarUser, StatBand, StatusChip, Switch, Tabs, ThemeProvider, ThemeSelector, WorldMap,
 } from "../src/components";
@@ -376,6 +376,12 @@ function ComponentReference() {
         <figure className="ds-specimen"><figcaption>StatusChip</figcaption><div className="fxp-row"><StatusChip tone="green">Completed</StatusChip><StatusChip tone="blue">In progress</StatusChip><StatusChip tone="amber">Pending</StatusChip><StatusChip tone="red">Rejected</StatusChip><StatusChip>Draft</StatusChip></div></figure>
         <figure className="ds-specimen"><figcaption>Switch</figcaption><SwitchDemo /></figure>
         <figure className="ds-specimen"><figcaption>SegmentedControl</figcaption><SegmentedDemo /></figure>
+        <figure className="ds-specimen"><figcaption>JoinedButtonGroup</figcaption><JoinedButtonGroup label="Export" items={[{ label: "PDF" }, { label: "CSV" }, { label: "Excel" }]} /></figure>
+        <figure className="ds-specimen"><figcaption>JoinedButtonGroup with icons</figcaption><div style={{ display: "grid", justifyItems: "start", gap: 12 }}>
+          <JoinedButtonGroup label="Icon before the text" items={[{ label: "Copy", iconBefore: "copy" }, { label: "Upload", iconBefore: "upload" }]} />
+          <JoinedButtonGroup label="Icon after the text" items={[{ label: "Copy", iconAfter: "copy" }, { label: "Upload", iconAfter: "upload" }]} />
+          <JoinedButtonGroup label="Icons on both sides" items={[{ label: "Report", iconBefore: "file-pdf", iconAfter: "download" }, { label: "Table", iconBefore: "table", iconAfter: "download" }]} />
+        </div></figure>
         <figure className="ds-specimen"><figcaption>NotificationList</figcaption><NotificationList items={notifications} /></figure>
         <figure className="ds-specimen"><figcaption>ActivityList</figcaption><ActivityList items={activities.slice(0, 3)} /></figure>
         <figure className="ds-specimen"><figcaption>ContactList</figcaption><ContactList items={people.slice(0, 4).map((person, index) => ({ ...person, online: index % 2 === 0 }))} /></figure>
