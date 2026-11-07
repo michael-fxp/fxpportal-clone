@@ -111,7 +111,7 @@ function request(method: string, path: string, body: unknown, cookie?: string, o
   return new Request(`${ORIGIN}${path}`, { method, headers: { host: "portal.test", origin, "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
 }
 const approverPut = (database: D1Database, id: string, enabled: unknown, cookie?: string, origin?: string) => setPlayerApprover({ database, auth: createAccountAuth(database, { APP_URL: ORIGIN }) }, request("PUT", `/api/users/${id}/player-approver`, { enabled }, cookie, origin), id);
-const userPatch = (database: D1Database, id: string, body: unknown, cookie?: string) => patchUser({ database, auth: createAccountAuth(database, { APP_URL: ORIGIN }) }, request("PATCH", `/api/users/${id}`, body, cookie), id);
+const userPatch = (database: D1Database, id: string, body: unknown, cookie?: string) => patchUser({ database, auth: createAccountAuth(database, { APP_URL: ORIGIN }), environment: "local" }, request("PATCH", `/api/users/${id}`, body, cookie), id);
 const errorOf = async (response: Response) => (await response.json() as { error?: string }).error ?? "";
 
 test("queue and detail approver status follow current account assignment, role, status and setup readiness", async () => {

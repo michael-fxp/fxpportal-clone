@@ -27,7 +27,7 @@ export async function openPortalDb(upTo?: string) {
 export const carryOverPasswords = (database: D1Database) => database.prepare("INSERT OR IGNORE INTO credential(id,accountId,providerId,userId,password) SELECT 'backfill:'||id,id,'credential',id,password_hash FROM account WHERE password_hash IS NOT NULL AND password_reset_required=0").run();
 
 /** The secret a local run uses when none is set. A test whose bindings say another environment passes this, so the cookies its local sign-in made still verify. */
-export const TEST_SECRET = librarySecret("local", undefined);
+export const TEST_SECRET = librarySecret("local", undefined, "test");
 
 /** A session row and its signed cookie, without a sign-in, for a test that only needs someone signed in. */
 export async function sessionCookieFor(database: D1Database, userId: string, appUrl = "http://localhost:3000") {

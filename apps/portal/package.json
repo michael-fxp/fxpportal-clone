@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.33",
+  "version": "0.3.34",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "lint": "eslint src tests scripts e2e playwright.config.ts --max-warnings=0",
     "typecheck": "tsc --noEmit && tsc -p e2e/tsconfig.json",
-    "test": "tsx --test tests/**/*.test.ts",
+    "test": "NODE_ENV=test tsx --test tests/**/*.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply portal-db-local --local",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
     "approvers:migrate": "dotenvx run -f .env.production -- tsx scripts/migrate-player-approvers.ts",

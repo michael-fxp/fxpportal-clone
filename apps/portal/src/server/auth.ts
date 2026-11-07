@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getEnv } from "@/lib/env";
 import { createAccountAuth } from "./account-auth";
+import { isMissingSecret, librarySecret, SECRET_NAME } from "./better-auth";
 import { appEnvironment } from "./environment";
 import { envValue } from "./runtime-env";
 
@@ -24,4 +25,10 @@ export async function session() {
   return (await getAuth()).api.getSession({
     headers: new Headers(await headers()),
   });
+}
+
+/** Whether sessions can be signed here: the secret is set and opens, or this is a local development run. Logs the setting's name, never a value. For /api/health (plan 0081, retro round 1). */
+export async function authSecretReady() {
+  try { librarySecret(await appEnvironment(), await envValue(SECRET_NAME)); return true; }
+  catch (error) { console.error(`Authentication is unavailable: ${SECRET_NAME} ${isMissingSecret(error) ? "is not set" : "could not be opened"}.`); return false; }
 }

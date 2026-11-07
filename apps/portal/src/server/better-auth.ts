@@ -15,8 +15,19 @@ const DAY = 86400;
 export const SESSION_SECONDS = 7 * DAY;
 export const INVALID_SIGN_IN = "Invalid email or password";
 export const TOO_MANY_ATTEMPTS = "Too many attempts. Try again later.";
-/** Used only where no secret is configured on a local run: random per process, so there is never a fixed secret and sessions end when the process does. */
-const localSecret = randomToken();
+/** The setting's name, for logs and errors. Never its value. */
+export const SECRET_NAME = "BETTER_AUTH_SECRET";
+/** Set on the error a missing secret throws. A name, not a class: the bundler copies this module into several chunks, so instanceof would not hold across them. */
+export const MISSING_SECRET = "MissingAuthSecret";
+export const isMissingSecret = (error: unknown) => error instanceof Error && error.name === MISSING_SECRET;
+/**
+ * Used only on a local development or test run with no secret: random, one per process, never fixed, so sessions end when the process does.
+ * Held on globalThis, not in a module constant: the bundler copies this module into each route's chunks, and a constant would give each copy its own secret (plan 0081, retro round 1).
+ */
+const LOCAL_SECRET = Symbol.for("fxp.betterAuth.localSecret");
+const localSecret = () => { const global = globalThis as unknown as Record<symbol, string | undefined>; return global[LOCAL_SECRET] ??= randomToken(); };
+/** The random fallback needs a local environment and a development or test process. A built Worker has NODE_ENV production, and an unset one counts as deployed. */
+export const localFallbackAllowed = (environment: AppEnvironment, nodeEnv: string | undefined) => environment === "local" && (nodeEnv === "development" || nodeEnv === "test");
 
 export type LibraryConfig = {
   database: D1Database;
@@ -31,10 +42,10 @@ export type LibraryConfig = {
   throttle: (key: string, limit: number) => Promise<void>;
 };
 
-export function librarySecret(environment: AppEnvironment, secret: string | undefined) {
+export function librarySecret(environment: AppEnvironment, secret: string | undefined, nodeEnv: string | undefined = process.env.NODE_ENV) {
   if (secret) return secret;
-  if (environment === "local") return localSecret;
-  throw new Error("BETTER_AUTH_SECRET is not set.");
+  if (localFallbackAllowed(environment, nodeEnv)) return localSecret();
+  throw Object.assign(new Error(`${SECRET_NAME} is not set.`), { name: MISSING_SECRET });
 }
 
 /** The library hashes on a miss, so a miss costs the same as a wrong password. Its hash must not throw on a password too short to store: nothing here ever stores this hash. */

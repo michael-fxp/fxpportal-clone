@@ -441,6 +441,7 @@ Owner's answers, 7 Nov 2026. Options are as the plan listed them.
 | 15 | Guards for the new exposure | Read-only forced by environment. Only `@example.test` for accounts, submissions and sign-in on staging | Chosen by the Senior Developer; small code in scope. Without it, approving a real contact puts a real address in `account`, and a typed address reaches the vendor. Acceptance 38, 40 |
 | 16 | Vendor reach on staging | **Owner, final:** accepts the full exposure. `/dash` admin endpoints stay on for vendor-signed tokens on staging, knowing a vendor token could set `seed-admin`'s password and read every GHL contact live, including date of birth, phone, parent email and minors' details. The unauthenticated invitation routes stay 404 | Confirms and tightens Decision 12. Staging only. Legal question still unresolved |
 | 17 | Cloudflare Access on staging | **Owner, final:** none. The owner accepts relying on sign-in alone. Long random seed-account passwords, rate limits kept | Closes the Access question in **Risks**; no longer raised at gate 2 as open |
+| 18 | `/api/health` and the secret (retro round 1) | **Owner:** approved adding `/api/health` to scope. It answers `ready:false` with 503 when `BETTER_AUTH_SECRET` is missing or can't be opened, so a deploy job without the secret fails after the Worker is up | Outside the plan's file list. The deploy workflows are unchanged: they already wait for `"ready":true` |
 
 ## As built
 
@@ -492,9 +493,9 @@ Two local runs of the staging build had the plugin on with a made-up key: the 8-
 ### Choices made while building
 
 - **Where the checks run:** the route, not the before hook, parses the body, normalises the email and strips everything but `email` and `password`, because the staging guard has to answer before the library runs and malformed JSON has to be recorded as today. Throttles and length checks are in the before hook, the refusal in `session.create.before`, history and token removal in the after hook, as planned. The after hook returns exactly `{ success: true }` or the one 401, rather than removing the token alone, so the forms see what they always did.
-- **Added beyond the listed sites:** `stagingEmailAllowed` also guards the user PATCH's email change, because that's another way a real address reaches `account`. Decision 15 reads "accounts", and it's one line.
+- **Added beyond the listed sites:** `stagingEmailAllowed` also guards the user PATCH's email change, because that's another way a real address reaches `account`. Decision 15 reads "accounts", and it's one line. The first build didn't pass the environment from the route, so the guard never held there; fixed in retro round 1.
 - **`trustedOrigins`** returns the request's Host-derived origin. `requireSameOrigin` has already checked it, and otherwise the library's own check refuses `127.0.0.1` against `localhost` or a workers.dev address against `APP_URL`.
-- **No secret:** staging and production refuse to start a session. A local run uses a random secret per process, never a fixed one, so `next dev` and the tests need no setup.
+- **No secret** (corrected in retro round 1): any built or deployed Worker refuses, whatever `APP_ENV` says, and is loud about it (503, a log line naming the setting, `/api/health` not ready). Only a local run with `NODE_ENV` `development` or `test` uses a random secret, one per process on `globalThis`, never a fixed one. The first build said "per process" but held it in a module constant, which the bundler copies into each route's chunks.
 - **`logger.level: "error"`:** the library's warnings add nothing and shouldn't reach Workers Logs.
 - **`/events/*` stays 404.** The plugin also adds those routes, on a library session. The plan allows only `/dash/*`. If the dashboard needs them, Connect shows it.
 - **`/dash/organization/:id/...` with an uppercase ID is 404.** The route pattern allows lowercase only, to block encoded spellings of the invitation routes, and there's no organization plugin here.
@@ -533,6 +534,16 @@ Still open and not included. Merging both conflicts only on the version line in 
 - **Real sign-in events as the vendor receives them:** seen only as the plugin's outgoing requests, with `fetch` stubbed.
 - **Local QA by the QA role and the wider e2e specs.**
 
+### Retro round 1 fixes
+
+Portal 0.3.34, 8 Nov 2026. Local only: nothing deployed, no GHL write, no mail, no vendor call.
+
+- **Secret:** `librarySecret` allows the random fallback only when the environment is `local` and `NODE_ENV` is `development` or `test`; it's held on `globalThis` under `Symbol.for`, so every chunk copy shares it. A missing secret throws an error named `MissingAuthSecret` (matched by name, since `instanceof` doesn't hold across copies). The `/api/auth` handler checks the secret first and answers 503 `{"error":"Authentication is unavailable."}` with one log line naming `BETTER_AUTH_SECRET`; the catch-all maps the same error to 503, not 400. `/api/health` adds `authSecretReady()` (in `src/server/auth.ts`): ready needs D1 and a secret that's set and opens.
+- **Real build:** `next build` inlines `NODE_ENV` as `"production"` into the compiled `librarySecret` (read in `.next/server`, 32 files hold the module), so a built Worker never takes the fallback.
+- **Tests:** `pnpm test` now sets `NODE_ENV=test`; the test secret is taken with `"test"` explicitly. New `tests/auth-secret.test.ts`: two module copies share one secret; refusal for `production`, `staging`, `local` and an unknown `APP_ENV` on a built or unset `NODE_ENV`; sign-in and `get-session` 503 through the real route with the name logged and no value; `/api/health` 503 `ready:false` for missing and unopenable secrets; a local development run signs in and stays signed in through the route; the user PATCH through the route on staging. Five of six failed on the code before the fix (the local sign-in one passed there too, since a test imports one copy).
+- **User PATCH:** the route passes `await appEnvironment()`. `patchUser` takes `UserPatchDeps`, where `environment` is required; `setPlayerApprover` keeps `UserAdminDeps`, which has none.
+- **Deploy workflows:** unchanged. Both already wait for `"ready":true`, so without the secret they now fail after the Worker is up, as intended. Production's `.env.production` still has no `BETTER_AUTH_SECRET`, so a production deploy of this branch would fail its health check (Stage 7, and Decision 13 keeps it unmerged).
+
 ### Owner's list before staging
 
 1. Turn on Workers Paid. Both builds exceed the Free limit.
@@ -543,3 +554,44 @@ Still open and not included. Merging both conflicts only on the version line in 
 6. Gate 2: a separate yes for the wipe, then a yes for the deploy. Merge this branch into `staging` keeping `0076`; other staging builds must include it from then on.
 7. In order: wipe; `--expect-empty`; pre-release (applies `0023`); seed; `auth:cutover --env staging`; `--before-fill`; `--fill-search`; `staging:check`; QA; benchmark; check again; Connect, by the owner or with the owner present.
 8. Decide on production. Until then, this PR stays unmerged.
+
+## Retro
+
+### Round 1
+
+QA report: PR #34, comment 6707745820, local run on 7 Nov 2026. Causes below were read from the code by the Senior Developer, compared with `384ea90`, the commit before this work. None of it was run in this retro.
+
+| Bug | Severity | Root cause | Why missed |
+|---|---|---|---|
+| 1. No secret: sign-in 200, every page back to `/login` | Major | `localSecret` in `src/server/better-auth.ts` is a module-level random value. Turbopack copies that module into each route's chunks: 24 files in `.next/server` hold it. So a route that signs the cookie and a page that verifies it can hold different secrets. Strongly inferred: QA saw it depend on the secret, and the chunk count fits, but no run printed the two values. `pnpm dev` should fail the same way, since `.env.production` has no such name (read, not run) | **Code:** "random per process" was assumed; it's per module copy. **Tests:** they import one copy, so all share a secret. **Plan:** Stage 1's `workerd` runs set a made-up secret, so the no-secret path never ran in a real build, yet As built says `next dev` needs no setup |
+| 1a. Found in this retro: a missing secret isn't loud where deployed, and the fallback isn't limited to local | Major | **Fallback:** it depends only on `environment === "local"`. `parseEnvironment` turns a missing or unknown `APP_ENV` into `local`, `appEnvironment()` returns `local` on any error, and `createAccountAuth` defaults to `local`. So a deployed Worker that lost `APP_ENV` would run on random secrets. **Silence:** the library starts only when used, so signed-out pages work. The handler's catch turns the throw into a 400 "Unable to complete authentication" with no log. `/api/health` checks only D1, so it stays `ready:true` and both deploy workflows pass | **Plan:** nothing required loud failure, only "refuse". **Tests:** the secret test asserts `getSession` throws for `staging` and `production`. It doesn't cover sign-in's answer, health or an unknown `APP_ENV`. QA's "not run" on unknown `APP_ENV` (34) is this gap |
+| 2. User email PATCH skips the staging guard (40) | Major | Confirmed. `src/app/api/users/[id]/route.ts` calls `patchUser` with no `environment`, and `user-admin.ts` uses `deps.environment ?? "local"`, so the guard passes everything. The other sites are wired: `getAuth`, the onboarding route, and `player-invite.ts`, where the field is required. `saveGuardian` has no guard, but on staging it stops earlier: a seed player can't resolve a real contact | **Code:** the field is optional, so the type check couldn't see the omission. **Tests:** the test calls `patchUser` with `environment: "staging"` directly, not through the route. As built listed this guard as added, with no check of the real route |
+| 3. Reset request returns 503 (8) | Minor, not from this PR | Confirmed unchanged. `getAuth()` passes no `deliverMail`, here and in `384ea90`, and the 503 fires before any account lookup. This is on every environment by the code, not only locally; production itself wasn't checked. It reveals nothing about the account, but contradicts the comment on mail availability | **Plan:** Current state records that staff reset has no mailer, yet Acceptance 8 expects the usual message. **Tests:** they pass a mailer |
+| 4. Old cookie on `/api/users` gets 403, not 401 (12) | Minor, not from this PR | Confirmed. `admin()` in that route answers 403 for no session, here and in `384ea90`. `get-session` is `null`, so no access is gained | **Plan:** the criterion was carried from `0002` without reading the route. **Tests:** the sign-out test checks `get-session`; `closer-access.test.ts` accepts 401 or 403 for signed out. As built marked 12 passed on that basis |
+| 5. Hydration error on `/reset-password?token=` | Minor, not from this PR | Confirmed unchanged. The page renders `<ResetPasswordForm/>` with no `linkToken`, so the server shows the email form and the browser the password form; the component's comment names the fix. The `current!.user` error on `/` is also in files this PR didn't change | Outside this plan's files; only a real browser shows it |
+
+**Partial, not bugs:** 36 (full mode), 39 (payment link and CV senders), 41 (adapter refusal, failure event). As built records these as covered in tests or with stubbed HTTP; QA hadn't run them itself.
+
+**Fix list**
+
+1. **Secret (bugs 1, 1a).** Env and secrets behaviour, but no new name, no value and no `.env` file change.
+   - **Deployed:** no secret means no session, on any build. The random fallback is allowed only when `environment` is `local` **and** `NODE_ENV` is exactly `development` or `test`. Unset counts as deployed. A built Worker with `APP_ENV` `local`, unknown or missing, and no secret, refuses. The Developer confirms on a real build that `NODE_ENV` is `production` there.
+   - **Loud:** sign-in and `get-session` answer 503, not 400, and log a line naming `BETTER_AUTH_SECRET`, never a value. `/api/health` answers `ready:false` with 503 when the secret is missing or can't be opened, so the deploy job fails.
+   - **Local:** `next dev` and `pnpm dev` with no secret sign in and stay signed in across pages. One random value per process, held on `globalThis`, never fixed. A restart ends sessions.
+   - **Tests:** two module copies get one secret; built-mode refusal for `production`, `staging`, `local` and unknown; sign-in's 503; health's 503. Correct As built and the README, which say "per process" and "no setup".
+2. **User email PATCH (bug 2).** On staging, a real address in `PATCH /api/users/<id>` gets 400 with `STAGING_EMAIL_MESSAGE`, and the row is unchanged. The route passes `await appEnvironment()`. `patchUser`'s `environment` becomes required, so the type check catches an omission. The regression test goes through the route handler with `APP_ENV=staging`. `local` and `production` stay as they are.
+
+**For the human**
+
+- **Deviation:** `/api/health` isn't in the plan's file list, and it's what both deploy jobs read. Without the secret, a staging or production deploy job fails after the Worker is already up. This is the intended loud failure, and it follows the owner's rule. Owner's list step 2 still comes first.
+- **Secrets:** nothing for the owner to generate beyond the existing list. A built local run (`pnpm preview`, `wrangler dev`) now needs a made-up secret in the process.
+
+**Minors for gate 3, no fix planned**
+
+- **Bug 3:** staff can't self-request a reset, by the code on every environment. Answering 200 would falsely say a link was sent. Wiring `approvalMailer` is a separate change, and Acceptance 39 allows it if done.
+- **Bug 4:** reword Acceptance 12 to "401 or 403", or change the route. No access is gained.
+- **Bug 5:** pass the token from the page. Small, separate. Also the `current!.user` server error on `/`.
+
+**Fix status (round 1):** 1 fixed, 2 fixed, both with regression tests that fail on the code before; see **As built**, Retro round 1 fixes. Minors 3, 4, 5 not touched.
+
+**QA recheck:** 1, 3, 10, 12 (sign-out only), 19 and 24 for the session after fix 1, with no secret on `next dev`; 34, including unknown `APP_ENV` on a real build; 7, 20, 22 and 40 for the PATCH path, through the route on staging env. Finish the partials: 36, 39, 41.

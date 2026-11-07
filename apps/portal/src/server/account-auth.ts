@@ -1,7 +1,7 @@
 import { serializeSignedCookie } from "better-call";
 import { hashPassword, randomToken, tokenHash, verifyPassword } from "./password";
 import { DASH_BLOCKED_PATHS, dashEnabled } from "./better-auth-dash";
-import { createLibrary, INVALID_SIGN_IN } from "./better-auth";
+import { createLibrary, INVALID_SIGN_IN, isMissingSecret, librarySecret, SECRET_NAME } from "./better-auth";
 import type { Library } from "./better-auth";
 import { setPasswordStatement, storedPassword } from "./credentials";
 import { requireSameOrigin } from "./security";
@@ -112,8 +112,14 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
     ]);
     return { user: { id } };
   }
+  /** No secret to sign sessions with: loud, never a 400 and never a value in the log (plan 0081, retro round 1). */
+  const secretMissing = () => {
+    console.error(`Authentication is unavailable: ${SECRET_NAME} is not set.`);
+    return Response.json({ error: "Authentication is unavailable." }, { status: 503 });
+  };
   async function handler(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname.replace(/\/$/, "");
+    try { librarySecret(environment, config.BETTER_AUTH_SECRET); } catch (error) { if (isMissingSecret(error)) return secretMissing(); throw error; }
     try {
       // Answered here, never by the library: its own get-session would return the raw token and skip the rule above.
       if (request.method === "GET" && path === "/api/auth/get-session") return Response.json(await getSession({ headers: request.headers }));
@@ -206,6 +212,7 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
       return new Response("Not found", { status: 404 });
     } catch (error) {
       if (error instanceof Response) return error;
+      if (isMissingSecret(error)) return secretMissing();
       return Response.json({ error: "Unable to complete authentication" }, { status: 400 });
     }
   }

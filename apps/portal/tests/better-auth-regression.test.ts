@@ -356,7 +356,7 @@ test("a secret is required outside a local run; a local run never uses a fixed o
 test("the last active admin can't be demoted or disabled, on the new sessions; a role or hub change signs that user out", async () => inPortal(async database => {
   await seed(database, "only-admin", { role: "admin" }); await seed(database, "worker");
   const a = auth(database), admin = cookieOf(await signIn(a, "only-admin")), worker = cookieOf(await signIn(a, "worker"));
-  const patch = (id: string, body: unknown) => patchUser({ database, auth: a }, new Request(`${LOCAL}/api/users/${id}`, { method: "PATCH", headers: { origin: LOCAL, cookie: admin, "content-type": "application/json" }, body: JSON.stringify(body) }), id);
+  const patch = (id: string, body: unknown) => patchUser({ database, auth: a, environment: "local" }, new Request(`${LOCAL}/api/users/${id}`, { method: "PATCH", headers: { origin: LOCAL, cookie: admin, "content-type": "application/json" }, body: JSON.stringify(body) }), id);
   assert.equal((await patch("only-admin", { role: "staff" })).status, 409);
   assert.equal((await patch("only-admin", { status: "disabled" })).status, 409);
   assert.ok(await a.api.getSession({ headers: new Headers({ cookie: admin }) }), "still admin");

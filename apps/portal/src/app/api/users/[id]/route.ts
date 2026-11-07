@@ -2,6 +2,7 @@ import { getAuth } from "@/server/auth";
 import { userById, auditEvents } from "@/server/users";
 import { db } from "@/server/db";
 import { patchUser } from "@/server/user-admin";
+import { appEnvironment } from "@/server/environment";
 
 async function admin(request: Request) {
   const a = await getAuth(), s = await a.api.getSession({ headers: request.headers });
@@ -18,5 +19,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  return patchUser({ database: await db(), auth: await getAuth() }, request, (await params).id);
+  return patchUser({ database: await db(), auth: await getAuth(), environment: await appEnvironment() }, request, (await params).id);
 }
