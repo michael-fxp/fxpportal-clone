@@ -3,8 +3,32 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SidebarGroup, SidebarGroupToggle, closedBadgeTotal } from "../src/components/app-shell";
+import { AppShell, SidebarGroup, SidebarGroupToggle, SidebarToggle, closedBadgeTotal } from "../src/components/app-shell";
 import type { SidebarGroupData } from "../src/components/app-shell";
+
+test("a nested item carries the nested class, also when disabled, and other items do not", () => {
+  const html = renderToStaticMarkup(createElement(SidebarGroup, { group: { items: [{ label: "Parent", icon: "players", href: "/p" }, { label: "Child", icon: "user-plus", href: "/c", nested: true }, { label: "Later", icon: "assets", nested: true, disabled: true, hint: "Soon" }] } }));
+  assert.equal(html.match(/app-nav-item--nested/g)?.length, 2);
+  assert.match(html, /class="app-nav-item" href="\/p"|href="\/p" class="app-nav-item"/);
+  assert.match(html, /app-nav-item app-nav-item--nested is-disabled/);
+});
+
+test("a pinned group is marked whether it is plain or collapsible", () => {
+  const list: SidebarGroupData["items"] = [{ label: "Settings", icon: "settings", href: "/settings" }];
+  assert.match(renderToStaticMarkup(createElement(SidebarGroup, { group: { pinned: true, items: list } })), /^<div class="app-nav-group app-nav-group--pinned">/);
+  assert.match(renderToStaticMarkup(createElement(SidebarGroup, { group: { pinned: true, collapsible: true, title: "More", items: list } })), /^<div class="app-nav-group app-nav-group--collapsible app-nav-group--pinned">/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(SidebarGroup, { group: { items: list } })), /pinned/);
+});
+
+test("the brand row has the collapse button, named for what it will do", () => {
+  const shell = (defaultCollapsed: boolean) => renderToStaticMarkup(createElement(AppShell, { brand: "FXP", pathname: "/", defaultCollapsed, sidebar: null, children: null }));
+  assert.match(shell(false), /app-sidebar__collapse" aria-label="Collapse sidebar" aria-controls="app-sidebar" aria-expanded="true"/);
+  assert.match(shell(true), /app-sidebar__collapse" aria-label="Expand sidebar" aria-controls="app-sidebar" aria-expanded="false"/);
+});
+
+test("the navbar toggle opens the drawer", () => {
+  assert.match(renderToStaticMarkup(createElement(SidebarToggle)), /class="app-icon-button app-sidebar-toggle" aria-label="Open menu"/);
+});
 
 const items: SidebarGroupData["items"] = [{ label: "Dashboard", icon: "briefcase", href: "/closers" }, { label: "My Players", icon: "players", href: "/closers/players" }];
 const render = (group: SidebarGroupData, current?: string) => renderToStaticMarkup(createElement(SidebarGroup, { group, current }));
