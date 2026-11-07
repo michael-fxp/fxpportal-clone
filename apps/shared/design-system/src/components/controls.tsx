@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useState } from "react";
 import { Icon } from "./icons";
 import { cx } from "./utils";
 
@@ -8,15 +8,12 @@ export function Switch({ checked, onChange, label, disabled = false }: { checked
   return <button type="button" role="switch" aria-checked={checked} aria-label={label} className="ds-switch" disabled={disabled} onClick={() => onChange(!checked)}><span /></button>;
 }
 
-/** Equal-width buttons for one choice, with a thumb that slides to the chosen one. Clicking the chosen option again clears it when `clearable`. */
+/** One choice on attached equal-width buttons, styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */
 export function SegmentedControl<T extends string>({ options, value, onChange, label, clearable = true, disabled = false }: {
   options: readonly { value: T; label: string }[]; value: T | ""; onChange: (value: T | "") => void; label: string; clearable?: boolean; disabled?: boolean;
 }) {
-  const selected = options.findIndex(option => option.value === value);
-  const position = { "--segments": options.length, "--selected": Math.max(selected, 0) } as CSSProperties;
   return (
-    <div className="ds-segmented" role="group" aria-label={label} style={position}>
-      {selected >= 0 ? <span className="ds-segmented__thumb" data-disabled={disabled || undefined} aria-hidden="true" /> : null}
+    <div className="fxp-joined-group ds-segmented" role="group" aria-label={label}>
       {options.map(option => (
         <button key={option.value} type="button" aria-pressed={value === option.value} disabled={disabled}
           onClick={() => onChange(value === option.value && clearable ? "" : option.value)}>{option.label}</button>

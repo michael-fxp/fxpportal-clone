@@ -21,12 +21,6 @@
 [data-theme=dark] :is(.ds-icon-action.btn){background:transparent;color:var(--text-secondary);border-color:var(--line)}
 [data-theme=dark] .ds-icon-action.btn:hover:not(:disabled):not(.is-disabled){background:var(--surface-subtle)}
 [data-theme=dark] :is(.fxp-dropdown__option[aria-selected=true],.fxp-selection__chip,.fxp-selection__option[aria-selected=true],.app-avatar,.fxp-badge,.fxp-alert:not(.fxp-alert--error):not(.fxp-alert--success)){background:var(--gold-surface);color:var(--gold-text);border-color:var(--line)}
-/* Segmented control: a recessed track and a gold thumb. Colors only; shape and motion stay in controls.css. */
-[data-theme=dark] .ds-segmented{background:var(--canvas);border-color:var(--line);box-shadow:inset 1px 2px 8px rgba(0,0,0,.4)}
-[data-theme=dark] .ds-segmented__thumb{background:var(--gold-selected);box-shadow:3px 3px 8px rgba(0,0,0,.35)}
-[data-theme=dark] .ds-segmented button{color:var(--muted)}
-[data-theme=dark] .ds-segmented button:hover:not(:disabled){color:var(--ink)}
-[data-theme=dark] .ds-segmented button[aria-pressed=true],[data-theme=dark] .ds-segmented button[aria-pressed=true]:hover:not(:disabled){color:var(--gold-text)}
 [data-theme=dark] .fxp-alert--error{background:var(--error-surface);color:var(--error);border-color:var(--error)}
 [data-theme=dark] :is(.ds-action-menu button.is-danger,.field-error){color:var(--error)}
 [data-theme=dark] .ds-action-menu__divider{background:var(--line)}

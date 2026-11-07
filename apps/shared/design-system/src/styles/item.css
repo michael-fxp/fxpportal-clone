@@ -29,3 +29,6 @@
 .fxp-joined-group>button:focus-visible{position:relative;outline:2px solid var(--focus);outline-offset:-2px}
 .fxp-joined-group>button:disabled{color:var(--muted);opacity:.6;cursor:not-allowed}
 @media (prefers-reduced-motion:reduce){.fxp-joined-group>button{transition:none}}
+/* SegmentedControl is a joined group whose chosen button stays filled, also on hover and when disabled. */
+.fxp-joined-group.ds-segmented>button[aria-pressed=true],.fxp-joined-group.ds-segmented>button[aria-pressed=true]:hover:not(:disabled){background:var(--gold-surface);color:var(--gold-text)}
+@media (forced-colors:active){.fxp-joined-group.ds-segmented>button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}}
