@@ -59,7 +59,15 @@ export function AuthCard({ eyebrow, title, description, logo = false, children }
   );
 }
 
-/** Stacked form layout for the sign-in card. */
-export function AuthForm({ className, ...props }: FormHTMLAttributes<HTMLFormElement>) {
-  return <form className={cx("auth-form", className)} {...props} />;
+/**
+ * The form for anything with a password field. It always posts, so a submit before React hydrates (or with JavaScript off) keeps the fields out of the address,
+ * where a plain form's GET would put them in the history and the access logs. `method` can't be overridden.
+ */
+export function PasswordForm(props: Omit<FormHTMLAttributes<HTMLFormElement>, "method">) {
+  return <form {...props} method="post" />;
+}
+
+/** Stacked `PasswordForm` layout for the sign-in card. */
+export function AuthForm({ className, ...props }: Omit<FormHTMLAttributes<HTMLFormElement>, "method">) {
+  return <PasswordForm className={cx("auth-form", className)} {...props} />;
 }

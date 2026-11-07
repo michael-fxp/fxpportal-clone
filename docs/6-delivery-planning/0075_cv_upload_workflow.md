@@ -362,7 +362,7 @@ Fix list: no fixes needed. Neither bug loses data or blocks a task: the status d
 
 Seen in round 3, not bugs of this plan:
 
-- **Sign-in form can put the password in a URL.** `login-form.tsx` renders `AuthForm` with no `method`, so a submit before hydration is a browser GET to `/login` with the email and password in the query. From reading the code only, not reproduced: QA waited for hydration. This branch doesn't change the form, which dates from 21 Oct 2026. It's a security question outside this plan, so it goes to the human. `change-password-form.tsx` also uses `AuthForm` and wasn't checked.
+- **Sign-in form can put the password in a URL** (later reproduced and fixed on its own branch, `fix/auth-form-password-in-url`, portal 0.3.32). `login-form.tsx` renders `AuthForm` with no `method`, so a submit before hydration is a browser GET to `/login` with the email and password in the query. From reading the code only, not reproduced: QA waited for hydration. This branch doesn't change the form, which dates from 21 Oct 2026. It's a security question outside this plan, so it goes to the human. `change-password-form.tsx` also uses `AuthForm` and wasn't checked.
 - **`dashboard_player_counts_failed`:** logged once on the admin Dashboard. The cause is unverified. This branch doesn't change `src/app/(app)/page.tsx`.
 - **`SQLITE_BUSY` 500s:** two, when QA restarted the dev server with tabs open. Read as a test-run effect, not repeated, and not separately proven.
 
