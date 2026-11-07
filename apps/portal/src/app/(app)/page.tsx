@@ -34,7 +34,7 @@ export default async function Dashboard() {
           </MetricGroup>
         </Panel>
       </DashboardColumns>
-      <Panel title="Needs Attention" comingSoon action={<Button variant="text" size="small" disabled>View all →</Button>}>
+      <Panel title="Needs Attention" comingSoon action={<Button variant="clear" size="small" disabled>View all →</Button>}>
         <DataTable>
           <thead><tr><th scope="col">Priority</th><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
           <tbody>
@@ -43,7 +43,7 @@ export default async function Dashboard() {
                 <td><PriorityDot tone={row.priority.tone} label={row.priority.label} /></td>
                 <td>{row.item}</td><td>{row.type}</td>
                 <td><StatusChip tone={row.status.tone}>{row.status.label}</StatusChip></td>
-                <td><Button variant="outline" size="small" disabled title="Sample data">{row.action}</Button></td>
+                <td><Button variant="secondary" size="small" disabled title="Sample data">{row.action}</Button></td>
               </tr>
             ))}
           </tbody>

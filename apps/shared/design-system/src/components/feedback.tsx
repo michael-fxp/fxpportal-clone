@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Button } from "./button";
 import { cx } from "./utils";
 
 /** Inline message. `error` is announced as an alert; `success` and `info` are status messages. */
@@ -10,9 +11,9 @@ export function DataTable({ children }: { children: ReactNode }) { return <div c
 export function Pagination({ page, pages, onPageChange }: { page: number; pages: number; onPageChange?: (page: number) => void }) {
   return (
     <nav className="fxp-row" aria-label="Pagination">
-      <button className="btn btn-outline" type="button" disabled={page <= 1} onClick={() => onPageChange?.(page - 1)}>Previous</button>
+      <Button variant="secondary" type="button" disabled={page <= 1} onClick={() => onPageChange?.(page - 1)}>Previous</Button>
       <span className="field-help" aria-live="polite">Page {page} of {pages}</span>
-      <button className="btn btn-outline" type="button" disabled={page >= pages} onClick={() => onPageChange?.(page + 1)}>Next</button>
+      <Button variant="secondary" type="button" disabled={page >= pages} onClick={() => onPageChange?.(page + 1)}>Next</Button>
     </nav>
   );
 }

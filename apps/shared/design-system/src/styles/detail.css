@@ -18,8 +18,8 @@
 .ds-detail-header__value{min-width:0;overflow-wrap:anywhere}
 .ds-detail-header__badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .ds-detail-header__actions{display:flex;flex:none;align-items:center;gap:10px;margin-left:auto;align-self:flex-start}
-.ds-detail-header__actions .btn-outline{border-color:var(--hero-line);background:transparent;color:var(--hero-ink)}
-.ds-detail-header__actions .btn-outline:hover:not(:disabled){background:var(--hero-hover)}
+.ds-detail-header__actions .btn-secondary{border-color:var(--hero-line);background:transparent;color:var(--hero-ink);box-shadow:none}
+.ds-detail-header__actions .btn-secondary:hover:not(:disabled){background:var(--hero-hover)}
 .ds-detail-header__actions .btn:disabled{opacity:.6}
 @media(max-width:640px){
  .ds-detail-header__body{flex-direction:column;align-items:flex-start;gap:16px}

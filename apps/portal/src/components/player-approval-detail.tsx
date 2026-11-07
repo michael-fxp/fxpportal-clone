@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, Figure, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { ActionGroup, Alert, Button, buttonClass, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, Figure, FileThumbnail, FileViewerModal, Icon, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import type { IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/receipt";
@@ -93,7 +93,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   }
 
   if (loading && !detail) return <p className="muted" role="status">Loading submission…</p>;
-  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This submission could not be loaded."}</Alert><Link className="btn btn-outline btn-sm" href="/approvals">Back to Approvals</Link></div>;
+  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This submission could not be loaded."}</Alert><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/approvals">Back to Approvals</Link></div>;
 
   const pending = detail.status === "pending_review", awaiting = detail.status === "awaiting_payment", receiptUrl = `/api/approvals/${encodeURIComponent(id)}/receipt`;
   const activity = approvalActivity({ decisions: detail.decisions, payments, readOnly: detail.readOnly });
@@ -120,7 +120,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog}
           before={detail.paymentLink.canSend ? (
             <PaymentLinkButton id={detail.id} endpoint="/api/approvals" playerName={detail.applicantName} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""}
-              variant={awaiting ? "primary" : "outline"} onSent={() => setReload(value => value + 1)} onNotice={next => { setLinkNotice(next); setNotice(""); setStale(""); }} />
+              variant={awaiting ? "primary" : "secondary"} onSent={() => setReload(value => value + 1)} onNotice={next => { setLinkNotice(next); setNotice(""); setStale(""); }} />
           ) : undefined} />
         {linkNotice && <Alert tone="success">{linkNotice.text}{linkNotice.link && <> Local link: <a className="link" href={linkNotice.link}>{linkNotice.link}</a></>}</Alert>}
         {stale && <Alert tone="error">{stale}</Alert>}
@@ -171,8 +171,8 @@ export function DecisionControls({ pending, canDecide, readOnly, onDecide, befor
     <ActionGroup label="Actions">
       {before}
       <Button type="button" onClick={() => onDecide("approve")}>Approve</Button>
-      <Button type="button" variant="outline" onClick={() => onDecide("request_changes")}>Request changes</Button>
-      <Button type="button" variant="danger" onClick={() => onDecide("reject")}>Reject</Button>
+      <Button type="button" variant="secondary" onClick={() => onDecide("request_changes")}>Request changes</Button>
+      <Button type="button" variant="destructive" onClick={() => onDecide("reject")}>Reject</Button>
     </ActionGroup>
   );
 }

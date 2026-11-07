@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Alert, Button, Card, CardHeader, CardNotices, Icon, IconButton, IconLink, JoinedButtonGroup } from "@fxp/design-system";
+import { Alert, Button, buttonClass, Card, CardHeader, CardNotices, Icon, IconButton, IconLink, JoinedButtonGroup } from "@fxp/design-system";
 
 const meta = {
   title: "Actions/Button",
@@ -8,7 +8,7 @@ const meta = {
   tags: ["autodocs"],
   args: { children: "Save changes", onClick: fn() },
   argTypes: {
-    variant: { control: "select", options: ["primary", "secondary", "outline", "text", "danger"] },
+    variant: { control: "select", options: ["primary", "secondary", "destructive", "clear"] },
     size: { control: "inline-radio", options: ["small", "medium", "large"] },
   },
 } satisfies Meta<typeof Button>;
@@ -23,18 +23,52 @@ export const Primary: Story = {
   },
 };
 
-export const Outline: Story = { args: { variant: "outline", children: "Cancel" } };
-export const Secondary: Story = { args: { variant: "secondary", children: "Secondary" } };
-export const TextButton: Story = { args: { variant: "text", children: "Skip for now" } };
-export const Danger: Story = { args: { variant: "danger", children: "Delete player" } };
+export const Secondary: Story = { args: { variant: "secondary", children: "Cancel" } };
+export const Destructive: Story = { args: { variant: "destructive", children: "Delete player" } };
+export const Clear: Story = { args: { variant: "clear", children: "Skip for now" } };
+export const Variants: Story = {
+  name: "All variants",
+  render: () => (
+    <div className="story-stack">
+      {(["small", "medium", "large"] as const).map(size => (
+        <div key={size} className="story-row">
+          <Button size={size} variant="destructive">Delete project</Button>
+          <Button size={size} variant="secondary">Stage for publish</Button>
+          <Button size={size} icon="check">Publish now</Button>
+          <Button size={size} variant="clear">Skip for now</Button>
+        </div>
+      ))}
+    </div>
+  ),
+};
+
+export const DisabledVariants: Story = {
+  name: "Disabled and loading",
+  render: () => (
+    <div className="story-stack">
+      {(["primary", "secondary", "destructive", "clear"] as const).map(variant => (
+        <div key={variant} className="story-row">
+          <Button variant={variant} disabled>Disabled</Button>
+          <Button variant={variant} loading>Saving</Button>
+        </div>
+      ))}
+    </div>
+  ),
+};
+
+export const LinkAsButton: Story = {
+  name: "Link that looks like a button",
+  render: () => <a className={buttonClass({ variant: "secondary" })} href="#open">Open the guide</a>,
+};
+
 export const WithIcon: Story = {
   name: "With icon",
   render: args => (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-      <Button {...args}><Icon name="plus" size={16} /> Add payment</Button>
-      <Button {...args} variant="outline"><Icon name="calendar" size={16} /> Propose schedule</Button>
-      <Button {...args} size="small" variant="outline"><Icon name="check-circle" size={16} /> Verify</Button>
-      <Button {...args} size="large"><Icon name="plus" size={20} /> Add payment</Button>
+      <Button {...args} icon="plus">Add payment</Button>
+      <Button {...args} variant="secondary" icon="calendar">Propose schedule</Button>
+      <Button {...args} size="small" variant="secondary" icon="check-circle">Verify</Button>
+      <Button {...args} size="large" icon="plus">Add payment</Button>
     </div>
   ),
 };
@@ -44,8 +78,8 @@ export const CardWithHeaderActions: Story = {
   render: () => (
     <Card>
       <CardHeader title="Payments">
-        <Button><Icon name="plus" size={16} /> Add payment</Button>
-        <Button variant="outline"><Icon name="calendar" size={16} /> Propose schedule</Button>
+        <Button icon="plus">Add payment</Button>
+        <Button variant="secondary" icon="calendar">Propose schedule</Button>
       </CardHeader>
       <CardNotices><Alert tone="success">Payment verified.</Alert></CardNotices>
       <p>The summary follows the notice, with a margin between them.</p>
@@ -58,7 +92,7 @@ export const Large: Story = { args: { size: "large", children: "Large" } };
 export const Disabled: Story = { args: { disabled: true, children: "Unavailable" } };
 export const Loading: Story = {
   args: { loading: true, children: "Saving" },
-  parameters: { docs: { description: { story: "While `loading` is set the button keeps its width, shows a spinner and ignores clicks." } } },
+  parameters: { docs: { description: { story: "While `loading` is set the button shows Loading…, hides its icon and ignores clicks." } } },
 };
 
 export const IconButtons: Story = {
@@ -78,7 +112,9 @@ export const States: Story = {
     <div className="story-row">
       <Button className="is-hover">Hover</Button>
       <Button className="is-pressed">Pressed</Button>
-      <Button variant="outline" className="is-hover">Outline hover</Button>
+      <Button variant="secondary" className="is-hover">Secondary hover</Button>
+      <Button variant="destructive" className="is-hover">Destructive hover</Button>
+      <Button variant="clear" className="is-hover">Clear hover</Button>
     </div>
   ),
 };

@@ -177,7 +177,7 @@ export function StatesBrochure() {
         <Example title="Button loading" note="Loading disables the button and marks it busy until the request finishes.">
           <div className="brochure-row">
             <Button loading>Saving</Button>
-            <Button variant="outline" disabled>Disabled</Button>
+            <Button variant="secondary" disabled>Disabled</Button>
           </div>
         </Example>
         <Example title="Table: loading, empty and error" note="The same table shows each state in place of its rows." wide>

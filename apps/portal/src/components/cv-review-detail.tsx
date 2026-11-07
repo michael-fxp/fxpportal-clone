@@ -83,8 +83,8 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
             <>
               <p className="cv-card__text">Open the PDF and do the quick check.</p>
               <div className="cv-card__actions">
-                <Button type="button" disabled={busy} onClick={() => setDialog("approve")}><Icon name="check-circle" size={18} />Approve</Button>
-                <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog("fail")}><Icon name="x-circle" size={18} />Fail the check</Button>
+                <Button type="button" disabled={busy} onClick={() => setDialog("approve")} icon="check-circle">Approve</Button>
+                <Button type="button" variant="secondary" disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</Button>
               </div>
             </>
           )}
@@ -100,7 +100,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
             <>
               <p className="cv-card__text">{status === "for_review" ? "Upload the prepared PDF. The player is emailed." : "The player's note is in the history below. Upload the new PDF once it is changed. The player is emailed."}</p>
               <CvDropzone id="cv-review-file" label="Prepared CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setNotice(null); setFiles([]); setError(message); }} disabled={busy} />
-              <div className="cv-card__actions"><Button type="button" loading={busy} onClick={upload}><Icon name="upload" size={18} />Upload PDF</Button></div>
+              <div className="cv-card__actions"><Button type="button" loading={busy} onClick={upload} icon="upload">Upload PDF</Button></div>
             </>
           )}
           {status === "ready_for_player" && <p className="cv-card__text">Waiting on the player: they approve it or ask for a change.</p>}

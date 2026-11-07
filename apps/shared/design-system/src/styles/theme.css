@@ -32,9 +32,6 @@
 [data-theme=dark] :is(.ds-action-menu button.is-danger,.field-error){color:var(--error)}
 [data-theme=dark] .ds-action-menu__divider{background:var(--line)}
 [data-theme=dark] .ds-action-menu button:disabled{color:var(--muted);opacity:.6}
-[data-theme=dark] .btn-danger{background:#a92b43;color:#fff}
-[data-theme=dark] .btn-danger:hover{background:#c03953}
-[data-theme=dark] .btn:not(.btn-outline):not(.btn-text):not(.btn-icon):not(.btn-danger){color:#211a0c}
 [data-theme=dark] .ds-table-status[data-status=active]{color:var(--success)}
 [data-theme=dark] .ds-table-status[data-status=invited]{color:#c4a4ff}
 [data-theme=dark] .ds-table-check input:checked,[data-theme=dark] .ds-table-check input:indeterminate{background:#cda249;border-color:#cda249}
@@ -86,7 +83,6 @@
 
 /* Onboarding controls keep light surfaces in the light theme; these give them dark surfaces and readable text. */
 [data-theme=dark] .wizard-progress{background:var(--surface);color:var(--text-secondary)}
-[data-theme=dark] .btn-text{color:var(--text-secondary)}
 [data-theme=dark] .fxp-checkbox{background:var(--surface);border-color:var(--line)}
 [data-theme=dark] .phone-country{background:var(--surface-subtle);color:var(--ink)}
 [data-theme=dark] .field{background:var(--surface);color:var(--ink);border-color:var(--line)}
@@ -128,12 +124,9 @@
 [data-theme=dark] .public-main>.form-card{border-color:var(--surface-subtle);box-shadow:0 18px 50px #00000040}
 [data-theme=dark] .public-brand small{color:var(--gold-text)}
 [data-theme=dark] .public-footnote{color:var(--muted)}
-[data-theme=dark] .btn-outline{background:transparent;color:var(--ink);border-color:var(--line)}
-[data-theme=dark] .btn-outline:hover,[data-theme=dark] .btn-outline.is-hover{background:var(--surface-subtle);color:var(--ink);border-color:var(--muted)}
-[data-theme=dark] .btn-text:hover,[data-theme=dark] .btn-icon:hover{background:var(--surface-subtle)}
+[data-theme=dark] .btn-icon:hover{background:var(--surface-subtle)}
 [data-theme=dark] .btn-icon{color:var(--text-secondary)}
-[data-theme=dark] .btn:disabled,[data-theme=dark] .btn[aria-disabled=true],[data-theme=dark] .btn[aria-disabled=true]:hover{background:var(--surface-subtle);color:var(--muted);border-color:var(--line)}
-[data-theme=dark] .btn:hover:not(.btn-outline):not(.btn-text):not(.btn-icon):not(.btn-danger):not(:disabled):not([aria-disabled=true]){background:var(--pressed)}
+[data-theme=dark] .btn-icon:disabled,[data-theme=dark] .btn-icon[aria-disabled=true],[data-theme=dark] .btn-icon[aria-disabled=true]:hover{background:var(--surface-subtle);color:var(--muted);border-color:var(--line)}
 [data-theme=dark] .notice{color:var(--gold-text);border-color:var(--line)}
 [data-theme=dark] .field:has(:disabled){background:var(--surface-subtle)}
 /* Bare textarea: the dark wizard-field textarea rule above would otherwise set these (same values) at the same specificity. Its hover, focus, invalid and disabled rules in onboarding.css are one class stronger and still win. */

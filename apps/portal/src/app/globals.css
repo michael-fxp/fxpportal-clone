@@ -63,7 +63,7 @@
 .player-next{display:grid;gap:14px;padding:16px;border:1px solid color-mix(in srgb,var(--soft) 45%,transparent);border-radius:16px;background:var(--gold-surface)}
 .player-next.is-done{border-color:var(--line);background:var(--surface-subtle)}
 .player-next .fxp-item{padding:0}
-.player-next__button.btn{width:100%;font-weight:600;text-decoration:none}
+.player-next__button.btn{width:100%}
 .player-flag{font-size:16px;line-height:1}
 .player-link{display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-weight:600;text-decoration:none}.player-link:hover{text-decoration:underline}
 .player-partners{margin:0;padding:0;list-style:none}

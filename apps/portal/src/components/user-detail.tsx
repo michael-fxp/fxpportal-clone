@@ -100,9 +100,9 @@ export function UserDetail({ id }: { id: string }) {
             <Button variant="secondary" disabled={busy} onClick={() => void revoke()}>Revoke sessions</Button>
             {u.status === "invited" && <>
               <Button variant="secondary" disabled={busy} onClick={() => void invite("resend")}>Resend invitation</Button>
-              <Button variant="danger" disabled={busy} onClick={() => void invite("revoke")}>Revoke invitation</Button>
+              <Button variant="destructive" disabled={busy} onClick={() => void invite("revoke")}>Revoke invitation</Button>
             </>}
-            <Button variant="danger" disabled={busy || u.status === "disabled"} onClick={() => void update({ status: "disabled" }, `Disable this account and revoke its sessions?${approverNote}`)}>Disable account</Button>
+            <Button variant="destructive" disabled={busy || u.status === "disabled"} onClick={() => void update({ status: "disabled" }, `Disable this account and revoke its sessions?${approverNote}`)}>Disable account</Button>
           </div>
           {message && <Alert tone={message.includes("saved") || message.includes("revoked") || message.includes("resent") ? "info" : "error"}>{message}</Alert>}
         </div>

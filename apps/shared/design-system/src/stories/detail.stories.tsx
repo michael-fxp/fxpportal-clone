@@ -13,7 +13,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const soon = (label: string, icon: "paper-plane" | "edit", iconOnly = false) => (
-  <Tooltip content="Coming soon"><Button variant="outline" disabled aria-label={iconOnly ? label : undefined}><Icon name={icon} size={18} />{!iconOnly && label}</Button></Tooltip>
+  <Tooltip content="Coming soon"><Button variant="secondary" disabled aria-label={iconOnly ? label : undefined} icon={icon}>{!iconOnly && label}</Button></Tooltip>
 );
 
 export const Header: Story = {
@@ -95,7 +95,7 @@ export const Receipt: Story = {
           { id: "3", date: "Oct 21, 2026", entry: "Reversal", note: "Entered by mistake", amount: "USD 200", amountTone: "debit" },
           { id: "4", date: "Oct 22, 2026", entry: "Price correction", note: "The program was upgraded", amount: "USD 1,000 to USD 1,200" },
           { id: "5", date: "Oct 23, 2026", entry: "Player paid by payment link, receipt uploaded", status: <StatusBadge tone="warning">Needs verification</StatusBadge> },
-          { id: "6", date: "Oct 24, 2026", entry: "Payment", amount: "USD 500", amountTone: "credit", status: <StatusBadge tone="warning">Provisional</StatusBadge>, action: <Button size="small" variant="outline"><Icon name="check-circle" size={16} /> Verify</Button> },
+          { id: "6", date: "Oct 24, 2026", entry: "Payment", amount: "USD 500", amountTone: "credit", status: <StatusBadge tone="warning">Provisional</StatusBadge>, action: <Button size="small" variant="secondary" icon="check-circle">Verify</Button> },
         ]} />
     </Card>
   ),

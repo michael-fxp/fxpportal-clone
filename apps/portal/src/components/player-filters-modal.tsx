@@ -63,10 +63,10 @@ export function PlayerFiltersModal({ applied, onApply, onClose }: { applied: Adv
           </div>
         </div>
         <ModalFooter className="modal__footer--split">
-          <Button type="button" variant="outline" onClick={() => setDraft(draftFromFilters({}))}>Clear all</Button>
+          <Button type="button" variant="secondary" onClick={() => setDraft(draftFromFilters({}))}>Clear all</Button>
           <span className="modal__spacer" />
           <Button type="submit">Apply filters</Button>
-          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
         </ModalFooter>
       </form>
     </Modal>

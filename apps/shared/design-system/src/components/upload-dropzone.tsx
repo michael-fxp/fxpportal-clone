@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "./button";
 import { Icon } from "./icons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
@@ -97,11 +98,11 @@ export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typ
             </div>
           ))}
         </div>
-        <button ref={choose} type="button" id={id + "-choose"} className="btn btn-outline btn-sm" disabled={disabled}
+        <Button ref={choose} type="button" id={id + "-choose"} variant="secondary" size="small" disabled={disabled}
           aria-label={(maxFiles > 1 ? "Choose files for " : "Choose file for ") + plainLabel} aria-invalid={!!error} aria-describedby={id + "-help " + id + "-error"}
           onClick={() => input.current?.click()}>
           {files.length ? (maxFiles > 1 ? "Add photos" : "Replace file") : maxFiles > 1 ? "Choose files" : "Choose file"}
-        </button>
+        </Button>
       </div>
       <p id={id + "-error"} className="field-error" role="alert" hidden={!error}>{error}</p>
     </div>
