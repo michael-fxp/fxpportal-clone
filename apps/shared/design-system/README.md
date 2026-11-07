@@ -60,7 +60,7 @@ Visible labels, native radios/checkboxes/select/dialog, `role` attributes on lis
 
 ## Notes and limits
 
-- In dark mode every popup menu (`Dropdown`, `SelectionDropdown`, `ActionMenu`, tag suggestions, `SearchField` results, `EmailLookupField` matches) uses `--menu-surface` (`#363d4a`), above the card it opens over, and its hover, keyboard highlight and active suggestion use `--menu-hover` (`#424a58`) (plans 0045 and 0046); the selected row keeps `--gold-surface`. Light is unchanged.
+- In dark mode every popup menu (`Dropdown`, `SelectionDropdown`, `ActionMenu`, tag suggestions, `SearchField` results, `EmailLookupField` matches) uses `--menu-surface` (`#262626`), above the card it opens over, and its hover, keyboard highlight and active suggestion use `--menu-hover` (`#333333`) (plans 0045 and 0046; values updated for the neutral dark palette); the selected row keeps `--gold-surface`. Light is unchanged.
 - The stylesheet is the onboarding cascade carried over as-is (dark-theme rules overridden by the final light theme), so computed styles match the page exactly. Dead overrides remain; trim them only with a visual comparison.
 - Player positions, payment channels and country lists for a specific form belong to the app. The gallery's samples live in `preview/`.
 - Country data: intl-tel-input v25.3.1 (MIT). Payment and action icons: see the attribution comments in `src/data/channel-icons.ts`.
