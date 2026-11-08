@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { Icon } from "./icons";
 import { Chevron, cx, normalizeOptions } from "./internal";
 import type { NormalizedOption, Option } from "./internal";
+import { tabTarget } from "./ui/focus";
 import { Select, SelectContent, SelectItem, SelectItemText, SelectTrigger } from "./ui/select";
 
 export type DropdownProps = {
@@ -57,7 +58,7 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
   const [inner, setInner] = useState(defaultValue);
   const current = value ?? inner;
   const [open, setOpen] = useState(false), [labelId, setLabelId] = useState<string>();
-  const select = useRef<HTMLSelectElement>(null), trigger = useRef<HTMLButtonElement>(null);
+  const select = useRef<HTMLSelectElement>(null), trigger = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null), tabTo = useRef<HTMLElement | null>(null);
   const selected = items.find(item => item.value === current);
   const withIcons = items.some(item => item.icon);
   const iconSlot = (icon: ReactNode) => withIcons ? <span className="fxp-dropdown__icon" aria-hidden="true">{icon}</span> : null;
@@ -89,7 +90,8 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
         <option value="">{placeholder}</option>
         {items.map(item => <option key={item.value} value={item.value} disabled={item.disabled}>{item.label}</option>)}
       </select>
-      <Select value={current === "" ? "" : toKey(current)} onValueChange={choose} open={open} onOpenChange={setOpen} disabled={disabled}>
+      {/* "" means nothing chosen, unless an option has the value "": then that option is chosen. */}
+      <Select value={current === "" && !items.some(item => item.value === "") ? "" : toKey(current)} onValueChange={choose} open={open} onOpenChange={setOpen} disabled={disabled}>
         <SelectTrigger ref={trigger} id={id + "-trigger"} className={cx("fxp-dropdown__trigger", !current && "is-placeholder")}
           aria-labelledby={labelId ? labelId + " " + id + "-summary" : undefined}
           aria-label={labelId ? undefined : aria["aria-label"] || name || "Select an option"}
@@ -98,7 +100,14 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
           <span id={id + "-summary"} className="fxp-dropdown__summary">{selected?.label || placeholder}</span>
           <Chevron className="fxp-dropdown__arrow" />
         </SelectTrigger>
-        <SelectContent className={cx("fxp-dropdown__menu", withIcons && "fxp-dropdown__menu--icons")} viewportClassName="fxp-dropdown__list" side="bottom" sideOffset={6} collisionPadding={12}
+        {/* Radix Select swallows Tab and traps focus; like before, Tab closes the list and focus moves on from the trigger once it has closed. */}
+        <SelectContent ref={list} className={cx("fxp-dropdown__menu", withIcons && "fxp-dropdown__menu--icons")} viewportClassName="fxp-dropdown__list" side="bottom" sideOffset={6} collisionPadding={12}
+          onKeyDown={event => {
+            const target = tabTarget(event, list.current, trigger.current, { anywhere: true, backPastTrigger: true });
+            if (!target) return;
+            event.preventDefault(); tabTo.current = target; setOpen(false);
+          }}
+          onCloseAutoFocus={event => { const target = tabTo.current; tabTo.current = null; if (target) { event.preventDefault(); target.focus(); } }}
           aria-labelledby={labelId} aria-label={labelId ? undefined : aria["aria-label"] || name || "Options"}>
           <InSelect.Provider value={true}>
             <DropdownOptions id={id} items={items} current={current} index={-1} iconSlot={iconSlot} onChoose={position => choose(items[position].value)} />

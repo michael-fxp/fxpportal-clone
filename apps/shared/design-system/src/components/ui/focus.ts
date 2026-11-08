@@ -10,24 +10,33 @@ function tabbables() {
   });
 }
 
+type TabOptions = { anywhere?: boolean; after?: HTMLElement | null; /** Shift+Tab goes to the stop before the trigger (for a list that kept focus on its trigger). */ backPastTrigger?: boolean };
+
 /**
- * Tab and Shift+Tab out of a popover or menu. Radix keeps focus inside them; the design system's pickers and menus let
- * Tab move on (to the first stop after `after`, the trigger by default) and Shift+Tab go back to the trigger, closing on
- * the way. Pickers only leave from their last or first control (`anywhere: false`); a menu leaves from any item, as before.
- * Returns true when it handled the key; the caller then closes the popover.
+ * Where Tab or Shift+Tab should go when leaving a popover or menu, or undefined when the key stays inside. Radix keeps focus
+ * inside them; the design system's pickers and menus let Tab move on (to the first stop after `after`, the trigger by default)
+ * and Shift+Tab go back to the trigger (or past it). Pickers only leave from their last or first control (`anywhere: false`);
+ * menus and lists leave from any item, as before.
  */
-export function tabOutOf(event: { key: string; shiftKey: boolean; preventDefault: () => void }, content: HTMLElement | null, trigger: HTMLElement | null, { anywhere = false, after }: { anywhere?: boolean; after?: HTMLElement | null } = {}) {
-  if (event.key !== "Tab" || !content || !trigger) return false;
+export function tabTarget(event: { key: string; shiftKey: boolean }, content: HTMLElement | null, trigger: HTMLElement | null, { anywhere = false, after, backPastTrigger = false }: TabOptions = {}) {
+  if (event.key !== "Tab" || !content || !trigger) return undefined;
   if (!anywhere) {
     const inside = tabbables().filter(element => content.contains(element));
     const edge = event.shiftKey ? inside[0] : inside[inside.length - 1];
-    if (inside.length && document.activeElement !== edge) return false;
+    if (inside.length && document.activeElement !== edge) return undefined;
   }
-  event.preventDefault();
-  if (event.shiftKey) { trigger.focus(); return true; }
   const order = tabbables().filter(element => !content.contains(element)), end = after ?? trigger;
+  if (event.shiftKey) return backPastTrigger ? order[order.indexOf(trigger) - 1] ?? trigger : trigger;
   const last = order.reduce((found, element, index) => (end === element || end.contains(element) ? index : found), order.indexOf(trigger));
-  (order[last + 1] ?? trigger).focus();
+  return order[last + 1] ?? trigger;
+}
+
+/** `tabTarget`, then focus it. Returns true when it handled the key; the caller then closes the popover. */
+export function tabOutOf(event: { key: string; shiftKey: boolean; preventDefault: () => void }, content: HTMLElement | null, trigger: HTMLElement | null, options?: TabOptions) {
+  const target = tabTarget(event, content, trigger, options);
+  if (!target) return false;
+  event.preventDefault();
+  target.focus();
   return true;
 }
 
