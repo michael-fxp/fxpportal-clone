@@ -6,6 +6,7 @@ import { Dropdown } from "./dropdown";
 import { Icon } from "./icons";
 import { Tooltip } from "./tooltip";
 import { cx } from "./utils";
+import { Label } from "./ui/label";
 
 export type PaymentChannel = {
   value: string; label: string;
@@ -42,7 +43,7 @@ export function PaymentChannelField({ channels, value, onChange, label = "Paymen
   const reason = !channel ? unselectedHint : `${channel.label} has no website to open`;
   return (
     <div className={cx("wizard-field", "channel-field", wide && "wide")}>
-      <label htmlFor={id}>{label}{required ? " *" : ""}</label>
+      <Label htmlFor={id}>{label}{required ? " *" : ""}</Label>
       <Dropdown id={id} name={name} options={options} value={value} placeholder={placeholder} required={required} onChange={onChange} aria-describedby={describedBy} aria-invalid={error ? true : undefined} />
       {error && <p id={errorId} className="field-error" role="alert">{error}</p>}
       <div className="channel-field__actions">

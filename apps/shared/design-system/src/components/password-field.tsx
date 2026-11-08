@@ -5,6 +5,7 @@ import { IconButton } from "./button";
 import { FormField, Input } from "./field";
 import { Icon } from "./icons";
 import { cx } from "./utils";
+import { Toggle } from "./ui/toggle";
 
 /**
  * Labelled password input with a show/hide button. `defaultVisible` starts it showing the text. `copyable` adds a copy button
@@ -23,9 +24,9 @@ export function PasswordField({ label = "Password", id, defaultVisible = false, 
         <Input id={id} type={visible ? "text" : "password"} autoComplete="current-password" {...props} />
       </FormField>
       {copyable && <IconButton className="auth-password-copy" aria-label={copied ? "Copied" : "Copy password"} onClick={copy}><Icon name={copied ? "check" : "copy"} size={19} /></IconButton>}
-      <IconButton className="auth-password-toggle" aria-label="Show password" aria-pressed={visible} onClick={() => setVisible(!visible)}>
-        <Icon name={visible ? "eye-off" : "eye"} size={19} />
-      </IconButton>
+      <Toggle asChild pressed={visible} onPressedChange={setVisible}>
+        <IconButton className="auth-password-toggle" aria-label="Show password"><Icon name={visible ? "eye-off" : "eye"} size={19} /></IconButton>
+      </Toggle>
     </div>
   );
 }

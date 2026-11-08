@@ -1,17 +1,19 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert } from "./feedback";
 import { FormField, Input, TextareaField } from "./field";
 import { Button } from "./button";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { cx } from "./utils";
+import { Label } from "./ui/label";
 
 export type ModalTone = "brand" | "success" | "danger" | "info";
 
 /**
- * Modal dialog on the native <dialog>: featured icon, title, description, body and a footer.
+ * Modal dialog on the shadcn/Radix Dialog: featured icon, title, description, body and a footer.
  * Esc, the close button and a click on the backdrop call `onClose`. Mount it only while needed so its form state resets.
  */
 export function Modal({ open, onClose, title, description, icon, tone = "brand", size = "md", footer, children }: {
@@ -21,26 +23,19 @@ export function Modal({ open, onClose, title, description, icon, tone = "brand",
   /** Buttons row. Inside a form, render `ModalFooter` in the body instead so submit works. */
   footer?: ReactNode; children?: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null), id = useId().replaceAll(":", "");
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
   return (
-    <dialog ref={ref} className={cx("modal", `modal--${size}`)} aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-description` : undefined}
-      onCancel={event => { event.preventDefault(); onClose(); }}
-      onClick={event => { if (event.target === ref.current) onClose(); }}>
-      <div className="modal__panel">
-        {icon && <span className="modal__icon" data-tone={tone}><span><Icon name={icon} size={22} /></span></span>}
-        <h2 className="modal__title" id={`${id}-title`}>{title}</h2>
-        {description && <p className="modal__description" id={`${id}-description`}>{description}</p>}
-        {children && <div className="modal__body">{children}</div>}
-        {footer && <ModalFooter>{footer}</ModalFooter>}
-        <button type="button" className="modal__close" aria-label="Close" onClick={onClose}><Icon name="close" size={20} /></button>
-      </div>
-    </dialog>
+    <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
+      <DialogContent className={cx("modal", `modal--${size}`)} overlayClassName="modal__backdrop" {...(description ? {} : { "aria-describedby": undefined })}>
+        <div className="modal__panel">
+          {icon && <span className="modal__icon" data-tone={tone}><span><Icon name={icon} size={22} /></span></span>}
+          <DialogTitle className="modal__title">{title}</DialogTitle>
+          {description && <DialogDescription className="modal__description">{description}</DialogDescription>}
+          {children && <div className="modal__body">{children}</div>}
+          {footer && <ModalFooter>{footer}</ModalFooter>}
+          <button type="button" className="modal__close" aria-label="Close" onClick={onClose}><Icon name="close" size={20} /></button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -74,7 +69,7 @@ export function ReasonModal({ open, title, description, icon, tone = "brand", la
   return (
     <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} icon={icon} tone={tone}>
       <form className="fxp-stack" onSubmit={event => { event.preventDefault(); if (reason.trim() && !busy) onSubmit(reason.trim()); }}>
-        <label htmlFor={`${id}-reason`} className="field-label">{label}</label>
+        <Label htmlFor={`${id}-reason`} className="field-label">{label}</Label>
         <TextareaField id={`${id}-reason`} rows={4} value={reason} maxLength={maxLength} placeholder={placeholder} required disabled={busy} onChange={event => setReason(event.target.value)} />
         {error && <Alert tone="error">{error}</Alert>}
         <ModalFooter>

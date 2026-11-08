@@ -5,15 +5,23 @@ import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { cx, initials } from "./utils";
 import type { ChartTone } from "./charts";
+import { Progress as ProgressPrimitive } from "./ui/progress";
+import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from "./ui/avatar";
 
 /** Person shown as an avatar. Without `src` the avatar shows initials on its tone. */
 export type Person = { name: string; tone?: ChartTone; src?: string; online?: boolean };
 
-/** Round avatar with initials (or a photo). The tone tints the background and keeps text on ink. */
+/** Round avatar with initials, or a photo on the shadcn/Radix Avatar (with the initials until it loads or if it fails). The tone tints the background and keeps text on ink. */
 export function Avatar({ name, tone = 1, src, size = "md", className }: { name: string; tone?: ChartTone; src?: string; size?: "sm" | "md" | "lg"; className?: string }) {
-  return src
-    ? <img className={cx("ds-avatar", `ds-avatar--${size}`, className)} src={src} alt={name} />
-    : <span className={cx("ds-avatar", `ds-avatar--${size}`, className)} data-tone={tone} role="img" aria-label={name}>{initials(name)}</span>;
+  const classes = cx("ds-avatar", `ds-avatar--${size}`, className);
+  // Without a photo there is nothing to load, so no Radix Avatar is needed: the initials are one span, as before.
+  if (!src) return <span className={classes} data-tone={tone} role="img" aria-label={name}>{initials(name)}</span>;
+  return (
+    <AvatarRoot className={classes} role="img" aria-label={name}>
+      <AvatarImage className="ds-avatar__image" src={src} alt="" />
+      <AvatarFallback>{initials(name)}</AvatarFallback>
+    </AvatarRoot>
+  );
 }
 
 /** Overlapping avatars with a "+N" count for the rest. The accessible name lists everyone. */
@@ -52,9 +60,7 @@ export function ProfileSummary({ name, role, location, email, avatar, completion
       {completion !== undefined && (
         <div className="ds-profile__completion">
           <span>Profile completion</span>
-          <div className="ds-meter" role="progressbar" aria-label="Profile completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion}>
-            <span style={{ width: `${Math.min(100, Math.max(0, completion))}%` }} />
-          </div>
+          <ProgressPrimitive className="ds-meter" aria-label="Profile completion" value={Math.min(100, Math.max(0, completion))} aria-valuenow={completion} indicator={<span />} indicatorStyle={{ width: `${Math.min(100, Math.max(0, completion))}%` }} />
           <b>{completion}%</b>
         </div>
       )}

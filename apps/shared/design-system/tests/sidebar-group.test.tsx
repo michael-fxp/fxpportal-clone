@@ -16,7 +16,7 @@ test("a nested item carries the nested class, also when disabled, and other item
 test("a pinned group is marked whether it is plain or collapsible", () => {
   const list: SidebarGroupData["items"] = [{ label: "Settings", icon: "settings", href: "/settings" }];
   assert.match(renderToStaticMarkup(createElement(SidebarGroup, { group: { pinned: true, items: list } })), /^<div class="app-nav-group app-nav-group--pinned">/);
-  assert.match(renderToStaticMarkup(createElement(SidebarGroup, { group: { pinned: true, collapsible: true, title: "More", items: list } })), /^<div class="app-nav-group app-nav-group--collapsible app-nav-group--pinned">/);
+  assert.match(renderToStaticMarkup(createElement(SidebarGroup, { group: { pinned: true, collapsible: true, title: "More", items: list } })), /^<div class="app-nav-group app-nav-group--collapsible app-nav-group--pinned" data-state="open">/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(SidebarGroup, { group: { items: list } })), /pinned/);
 });
 
@@ -41,9 +41,9 @@ test("a plain group has a title and its items directly under it, with no toggle"
 
 test("a collapsible group has a toggle button that controls an indented list, open to start with", () => {
   const html = render({ title: "Closers", collapsible: true, items }, "/closers");
-  assert.match(html, /<button type="button" class="app-nav-title app-nav-toggle app-sidebar__label" aria-expanded="true" aria-controls="([^"]+)">/);
+  assert.match(html, /<button type="button" class="app-nav-title app-nav-toggle app-sidebar__label" aria-expanded="true" aria-controls="([^"]+)" data-state="open">/);
   const controls = /aria-controls="([^"]+)"/.exec(html)?.[1];
-  assert.match(html, new RegExp(`<div id="${controls}" class="app-nav-sub">`), "the list is the element the toggle controls");
+  assert.match(html, new RegExp(`<div data-state="open" id="${controls}" class="app-nav-sub">`), "the list is the element the toggle controls");
   assert.doesNotMatch(html, /\shidden(=|>)/, "open: the list is not hidden");
   assert.match(html, /aria-current="page"[^>]*>[\s\S]*?Dashboard/, "the current item is marked inside the list");
 });

@@ -237,7 +237,9 @@ test("wizard: progress, heading badge, disabled future stops, Back hidden on ste
   const steps = [{ title: "One", description: "First." }, { title: "Two" }, { title: "Three" }];
   const props = { steps, completed: 0, onNavigate: () => undefined, onBack: () => undefined, onContinue: () => undefined, submitLabel: "Send it" };
   const first = renderToStaticMarkup(createElement(Wizard, { ...props, step: 0 }, createElement("p", null, "Fields")));
-  assert.match(first, /role="progressbar"[^>]*aria-valuenow="1"[^>]*aria-valuetext="Step 1 of 3: One"/);
+  const meter = first.match(/<div[^>]*role="progressbar"[^>]*>/)?.[0] ?? "";
+  assert.match(meter, /aria-valuenow="1"/);
+  assert.match(meter, /aria-valuetext="Step 1 of 3: One"/);
   assert.match(first, /data-step-badge="STEP 1"/);
   assert.match(first, /aria-current="step"/);
   assert.match(first, /<button class="btn btn-secondary" type="button" hidden="">Back<\/button>/, "no Back on the first step");
@@ -355,7 +357,7 @@ test("public layout: brand, main landmark, the theme switch at the top right, no
   assert.doesNotMatch(html, /FUTXPERFORM|Player onboarding/);
   assert.match(html, /FutXPerform team/);
   assert.match(html, /<main class="public-main" id="main"><p>Content<\/p><\/main>/);
-  assert.match(html, /<\/a><button type="button" class="theme-toggle" aria-label="Dark mode" aria-pressed="false"/, "the switch follows the brand in the header");
+  assert.match(html, /<\/a><button type="button" aria-pressed="false" data-state="off" class="theme-toggle" aria-label="Dark mode"/, "the switch follows the brand in the header");
   assert.doesNotMatch(html, /dataset\.theme/, "no script forces a theme");
   assert.match(html, /secure connection/);
   const dark = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "dark" }, createElement(PublicLayout, null, null)));
@@ -369,7 +371,7 @@ test("sign-in layout shows the theme switch in the form panel by default and hid
   const { ThemeProvider } = await import("../src/components/theme");
   const props = { brand: "FUTXPERFORM", brandLabel: "Hub", eyebrow: "Access", title: "Title", description: "Text" };
   const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "system" }, createElement(AuthLayout, props, createElement("p", null, "Card"))));
-  assert.match(html, /<section class="auth-signin"[^>]*><p>Card<\/p><div class="auth-signin__theme"><button type="button" class="theme-toggle" aria-label="Dark mode" aria-pressed="false"/, "the card stays the first child; the switch follows it in the markup");
+  assert.match(html, /<section class="auth-signin"[^>]*><p>Card<\/p><div class="auth-signin__theme"><button type="button" aria-pressed="false" data-state="off" class="theme-toggle" aria-label="Dark mode"/, "the card stays the first child; the switch follows it in the markup");
   const bare = renderToStaticMarkup(createElement(AuthLayout, { ...props, themeToggle: false }, null));
   assert.doesNotMatch(bare, /theme-toggle/);
 });
@@ -378,7 +380,7 @@ test("theme toggle needs a provider and carries a fixed name with a pressed stat
   const { ThemeToggle, ThemeProvider } = await import("../src/components/theme");
   assert.throws(() => renderToStaticMarkup(createElement(ThemeToggle)), /requires ThemeProvider/);
   const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "light" }, createElement(ThemeToggle)));
-  assert.match(html, /aria-label="Dark mode" aria-pressed="false"/);
+  assert.match(html, /aria-pressed="false"[^>]*aria-label="Dark mode"/);
   assert.equal([...html.matchAll(/<svg/g)].length, 2, "sun and moon are both rendered; CSS shows the right one");
 });
 
@@ -441,7 +443,7 @@ test("payment channel field: logos in the dropdown, a provider button that opens
 
 test("payment link dialog: the optional URL field, the send and resend wording, and the inline error", async () => {
   const { PaymentLinkDialog } = await import("../src/components/modal");
-  const render = (extra = {}) => renderToStaticMarkup(createElement(PaymentLinkDialog, { open: false, playerName: "Ada Lovelace", onSend: () => undefined, onClose: () => undefined, ...extra }));
+  const render = (extra = {}) => renderToStaticMarkup(createElement(PaymentLinkDialog, { open: true, playerName: "Ada Lovelace", onSend: () => undefined, onClose: () => undefined, ...extra }));
   const first = render();
   assert.match(first, /Send payment link/); assert.match(first, /Ada Lovelace gets a one-time link by email/); assert.match(first, /24 hours/);
   assert.match(first, /Payment link \(optional\)/); assert.match(first, /type="url"/); assert.match(first, /placeholder="https:\/\/"/);

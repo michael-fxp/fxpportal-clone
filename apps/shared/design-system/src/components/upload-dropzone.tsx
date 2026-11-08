@@ -1,9 +1,10 @@
 "use client";
-import { Button } from "./button";
+import { Button, IconButton } from "./button";
 import { Icon } from "./icons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { cx } from "./internal";
+import { Label } from "./ui/label";
 
 export type UploadDropzoneProps = {
   label: string;
@@ -73,7 +74,7 @@ export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typ
 
   return (
     <div className={cx("upload-component", className)}>
-      <label className="upload-label" htmlFor={id}>{label}</label>
+      <Label className="upload-label" htmlFor={id}>{label}</Label>
       <input ref={input} type="file" id={id} name={id} accept={accept} multiple={maxFiles > 1} disabled={disabled} className="sr-only" tabIndex={-1}
         aria-describedby={id + "-help " + id + "-error"} aria-invalid={!!error}
         onChange={event => { event.stopPropagation(); if (event.target.files?.length) apply(event.target.files, true); event.target.value = ""; }} />
@@ -93,8 +94,8 @@ export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typ
             <div className="file-result" key={file.name + index}>
               {file.type.startsWith("image/") ? <img src={previews[index]} alt={plainLabel + ": " + file.name} /> : singleFileName ? null : <span className="upload-file-name">{file.name}</span>}
               <div className="file-details"><div className="file-name">{file.name}</div><div className="file-size">{sizeText(file.size)}</div></div>
-              <button type="button" className="btn btn-icon" aria-label={"Remove " + file.name}
-                onClick={() => { apply(files.filter((_, i) => i !== index), false); choose.current?.focus(); }}><Icon name="close" size={16} /></button>
+              <IconButton aria-label={"Remove " + file.name}
+                onClick={() => { apply(files.filter((_, i) => i !== index), false); choose.current?.focus(); }}><Icon name="close" size={16} /></IconButton>
             </div>
           ))}
         </div>

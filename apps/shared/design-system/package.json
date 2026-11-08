@@ -46,6 +46,9 @@
     "vite": "8.3.4"
   },
   "dependencies": {
-    "@phosphor-icons/react": "2.1.10"
+    "@phosphor-icons/react": "2.1.10",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "radix-ui": "1.8.1"
   }
 }

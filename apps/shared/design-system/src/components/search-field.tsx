@@ -4,6 +4,7 @@ import type { Ref } from "react";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { cx } from "./utils";
+import { Label } from "./ui/label";
 
 /** One suggestion under the field. Disabled ones are listed but cannot be chosen. */
 export type SearchResult = { id: string; label: string; icon?: IconName; hint?: string; disabled?: boolean };
@@ -62,7 +63,7 @@ export function SearchField({ value, onChange, onSubmit, placeholder = "Search",
   return (
     <div className={cx("search-field", invalid && "is-invalid", className)} role="search" aria-label={label} data-variant={variant} data-state={state} data-filled={value ? "" : undefined} data-disabled={disabled ? "" : undefined}>
       <Icon name="search" size={20} />
-      <label className="sr-only" htmlFor={id}>{label}</label>
+      <Label className="sr-only" htmlFor={id}>{label}</Label>
       <input ref={setRefs} id={id} name={name} type="search" value={value} placeholder={placeholder} disabled={disabled} aria-invalid={invalid || undefined} autoComplete="off"
         onChange={event => { setFocused(true); onChange(event.target.value); }}
         {...(results ? { role: "combobox", "aria-expanded": listed, "aria-controls": `${id}-results`, "aria-autocomplete": "list" as const, "aria-activedescendant": listed && active >= 0 ? `${id}-result-${active}` : undefined } : {})}

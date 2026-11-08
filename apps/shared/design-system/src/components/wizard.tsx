@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { Button } from "./button";
 import { cx } from "./utils";
+import { Progress as ProgressPrimitive } from "./ui/progress";
 
 /**
  * Step counter, progress bar and numbered step buttons. Steps after `completed + 1` are disabled.
@@ -21,9 +22,8 @@ export function WizardProgress({ steps, step, completed = -1, label = "Applicati
       {showHeader ? (
         <>
           <div className="wizard-meta"><span>{label}</span><strong>Step {step + 1} of {count}</strong></div>
-          <div id={id + "-meter"} className="wizard-track" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={count} aria-valuenow={step + 1} aria-valuetext={`Step ${step + 1} of ${count}: ${steps[step]}`}>
-            <div className="wizard-fill" style={{ width: ((step + 1) / count) * 100 + "%" }} />
-          </div>
+          <ProgressPrimitive id={id + "-meter"} className="wizard-track" aria-label={label} aria-valuemin={1} value={step + 1} max={count} getValueLabel={() => `Step ${step + 1} of ${count}: ${steps[step]}`}
+            indicatorClassName="wizard-fill" indicatorStyle={{ width: ((step + 1) / count) * 100 + "%" }} />
         </>
       ) : <p id={id + "-status"} className="sr-only">Step {step + 1} of {count}: {steps[step]}</p>}
       <nav className="wizard-stops" aria-label="Application steps" aria-describedby={showHeader ? undefined : id + "-status"} tabIndex={0}>

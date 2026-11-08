@@ -17,6 +17,7 @@
 .ds-avatar[data-tone="3"]{background:color-mix(in srgb,var(--chart-3) 22%,var(--surface))}
 .ds-avatar[data-tone="4"]{background:color-mix(in srgb,var(--chart-4) 22%,var(--surface))}
 .ds-avatar[data-tone="muted"]{background:var(--surface-subtle)}
+.ds-avatar__image{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
 .ds-avatar--more{background:var(--surface-subtle);color:var(--text-secondary)}
 .ds-avatar-group{display:inline-flex;align-items:center}.ds-avatar-group>.ds-avatar+.ds-avatar{margin-left:-8px}
 
@@ -166,9 +167,9 @@ a.ds-kpi:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .ds-dated__day b{font-size:15px;color:var(--ink);font-weight:700}
 .ds-dated__day i{width:4px;height:4px;border-radius:50%;background:var(--chart-1)}
 .ds-dated__day:hover{background:var(--surface-subtle)}
-.ds-dated__day[aria-pressed=true]{background:var(--ink);color:var(--surface)}
-.ds-dated__day[aria-pressed=true] b{color:var(--surface)}
-.ds-dated__day[aria-pressed=true] i{background:var(--surface)}
+.ds-dated__day[data-state=on]{background:var(--ink);color:var(--surface)}
+.ds-dated__day[data-state=on] b{color:var(--surface)}
+.ds-dated__day[data-state=on] i{background:var(--surface)}
 .ds-dated ol li{display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .ds-dated ol li>div{min-width:0;display:grid;gap:2px}
 .ds-dated time{color:var(--muted);font-size:12px}

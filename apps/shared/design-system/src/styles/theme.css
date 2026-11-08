@@ -4,7 +4,7 @@
 :root[data-theme=light]{color-scheme:light}
 /* Shared surfaces and menus retain their semantic roles in either theme. */
 [data-theme=dark] :is(.app-shell){background:var(--canvas)}
-[data-theme=dark] :is(.dash-stat,.dash-panel,.form-card,dialog.modal,.fxp-dialog,.ds-tags,.fxp-dropdown__trigger,.fxp-selection__control,.wizard-field input,.wizard-field textarea,.wizard-field select,.ds-table-pagination button,.ds-table-check input){background:var(--surface);color:var(--ink);border-color:var(--line)}
+[data-theme=dark] :is(.dash-stat,.dash-panel,.form-card,.modal,.fxp-dialog,.ds-tags,.fxp-dropdown__trigger,.fxp-selection__control,.wizard-field input,.wizard-field textarea,.wizard-field select,.ds-table-pagination button,.ds-table-check input){background:var(--surface);color:var(--ink);border-color:var(--line)}
 [data-theme=dark] :is(.app-topbar,.dash-metrics .dash-metric+.dash-metric,.ds-record-table th,.ds-record-table td){border-color:var(--line)}
 [data-theme=dark] :is(.app-icon-button,.ds-action-trigger,.ds-action-menu button,.ds-table-person,.ds-table-date,.ds-table-tool.btn,.ds-table-page,.fxp-dropdown__trigger,.fxp-selection__trigger,.fxp-selection__option,.fxp-dropdown__option){color:var(--ink)}
 [data-theme=dark] .app-nav-toggle:hover{color:var(--ink)}
@@ -19,7 +19,7 @@
 [data-theme=dark] .form-card.users-table-card{border:1px solid var(--line)}
 /* Popup menus sit one step above the card they open over; hover, keyboard highlight and the active suggestion one step above that. */
 [data-theme=dark] :is(.ds-action-menu,.fxp-dropdown__menu,.fxp-selection__menu,.ds-tags__menu,.search-field__results,.email-lookup__results){background:var(--menu-surface);color:var(--ink);border-color:var(--line)}
-[data-theme=dark] :is(.ds-action-menu button:hover:not(:disabled),.ds-action-menu button:focus-visible,.fxp-dropdown__option.is-highlighted,.fxp-selection__option:hover,.ds-tags__menu li:hover,.search-field__results li.is-active,.email-lookup__option.is-active){background:var(--menu-hover);color:var(--ink)}
+[data-theme=dark] :is(.ds-action-menu button:hover:not(:disabled),.ds-action-menu button:focus-visible,.fxp-dropdown__option.is-highlighted,.fxp-dropdown__option[data-highlighted],.fxp-selection__option:hover,.ds-tags__menu li:hover,.search-field__results li.is-active,.email-lookup__option.is-active){background:var(--menu-hover);color:var(--ink)}
 [data-theme=dark] .search-field__results li:not(.is-disabled){color:var(--ink)}
 [data-theme=dark] .app-nav-item.is-disabled{color:var(--muted)}
 [data-theme=dark] .dash-bar>span{background:var(--muted)}
@@ -27,7 +27,7 @@
 [data-theme=dark] :is(.ds-record-table tbody tr:hover td,.ds-record-table tbody tr[data-selected=true] td){background:var(--surface-subtle)}
 [data-theme=dark] :is(.ds-icon-action.btn){background:transparent;color:var(--text-secondary);border-color:var(--line)}
 [data-theme=dark] .ds-icon-action.btn:hover:not(:disabled):not(.is-disabled){background:var(--surface-subtle)}
-[data-theme=dark] :is(.fxp-dropdown__option[aria-selected=true],.fxp-selection__chip,.fxp-selection__option[aria-selected=true],.app-avatar,.fxp-badge,.fxp-alert:not(.fxp-alert--error):not(.fxp-alert--success)){background:var(--gold-surface);color:var(--gold-text);border-color:var(--line)}
+[data-theme=dark] :is(.fxp-dropdown__option[aria-selected=true],.fxp-dropdown__option[data-state=checked],.fxp-selection__chip,.fxp-selection__option[aria-selected=true],.app-avatar,.fxp-badge,.fxp-alert:not(.fxp-alert--error):not(.fxp-alert--success)){background:var(--gold-surface);color:var(--gold-text);border-color:var(--line)}
 [data-theme=dark] .fxp-alert--error{background:var(--error-surface);color:var(--error);border-color:var(--error)}
 [data-theme=dark] :is(.ds-action-menu button.is-danger,.field-error){color:var(--error)}
 [data-theme=dark] .ds-action-menu__divider{background:var(--line)}
@@ -151,7 +151,7 @@
 [data-theme=dark] .upload-zone p,[data-theme=dark] .upload-zone .fine{color:var(--text-secondary)}
 [data-theme=dark] .upload-icon{color:var(--accent)}
 [data-theme=dark] .file-result img,[data-theme=dark] .upload-component .file-result img{border-color:var(--line)}
-[data-theme=dark] .phone-component .phone-picker{background:var(--surface);border-color:var(--line);box-shadow:0 14px 35px #00000066}
+[data-theme=dark] .phone-picker{background:var(--surface);border-color:var(--line);box-shadow:0 14px 35px #00000066}
 [data-theme=dark] .phone-search{background:var(--surface-subtle);color:var(--ink);border-color:var(--accent)}
 [data-theme=dark] .phone-country-list{scrollbar-color:var(--line) var(--surface)}
 [data-theme=dark] .phone-country-option{color:var(--ink)}
@@ -177,7 +177,7 @@
 /* Choice pills: a visible outline on the dialog surface, and a selected pill that is clearly filled (plan 0062). */
 [data-theme=dark] .choice-item{background:var(--surface-subtle);border-color:var(--muted);color:var(--ink)}
 [data-theme=dark] .choice-item:hover{background:var(--menu-surface);border-color:var(--text-secondary)}
-[data-theme=dark] .choice-item:has(input:checked){background:var(--gold-selected);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--gold-text)}
+[data-theme=dark] .choice-item:has(>.choice-option[data-state=checked]){background:var(--gold-selected);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--gold-text)}
 [data-theme=dark] .channel-link{border-color:var(--line)}
 [data-theme=dark] .channel-link:hover{background:var(--surface-subtle)}
 [data-theme=dark] .channel-logo-revolut{box-shadow:none}

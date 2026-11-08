@@ -1,38 +1,52 @@
 "use client";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
 import { Icon } from "./icons";
+import { Switch as SwitchPrimitive } from "./ui/switch";
+import { placeThumb } from "./internal";
 import { cx } from "./utils";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
+import { useFormReset } from "./form-reset";
+import { Slider } from "./ui/slider";
 
-/** On/off switch. */
+/** On/off switch on the shadcn/Radix Switch. */
 export function Switch({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className="ds-switch" disabled={disabled} onClick={() => onChange(!checked)}><span /></button>;
+  const button = useRef<HTMLButtonElement>(null), resetting = useFormReset(button);
+  return <SwitchPrimitive ref={button} checked={checked} onCheckedChange={next => { if (!resetting.current) onChange(next); }} aria-label={label} className="ds-switch" disabled={disabled} />;
 }
 
-/** One choice on attached equal-width buttons, styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */
+/** One choice on attached equal-width buttons (shadcn/Radix ToggleGroup), styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */
 export function SegmentedControl<T extends string>({ options, value, onChange, label, clearable = true, disabled = false }: {
   options: readonly { value: T; label: string }[]; value: T | ""; onChange: (value: T | "") => void; label: string; clearable?: boolean; disabled?: boolean;
 }) {
   return (
-    <div className="fxp-joined-group ds-segmented" role="group" aria-label={label}>
-      {options.map(option => (
-        <button key={option.value} type="button" aria-pressed={value === option.value} disabled={disabled}
-          onClick={() => onChange(value === option.value && clearable ? "" : option.value)}>{option.label}</button>
-      ))}
-    </div>
+    <ToggleGroup type="single" className="fxp-joined-group ds-segmented" aria-label={label} value={value} disabled={disabled}
+      onValueChange={next => { if (next || clearable) onChange(next as T | ""); }}>
+      {options.map(option => <ToggleGroupItem key={option.value} value={option.value}>{option.label}</ToggleGroupItem>)}
+    </ToggleGroup>
   );
 }
 
-/** Two-handle range slider built from two range inputs; the handles never cross. */
+/**
+ * Two-handle range slider on the shadcn/Radix Slider; the handles never cross (Radix `preserveThumbOrder`). Radix applies
+ * Home/End to the whole slider (Home moves the first thumb, End the last), so those two keys move only the focused thumb
+ * here, stopping at the other one, as the two range inputs did.
+ */
 export function RangeSlider({ min, max, value, onChange, labels = ["Minimum", "Maximum"], disabled = false }: {
   min: number; max: number; value: readonly [number, number]; onChange: (value: [number, number]) => void; labels?: readonly [string, string]; disabled?: boolean;
 }) {
-  const span = Math.max(1, max - min), left = ((value[0] - min) / span) * 100, right = ((value[1] - min) / span) * 100;
+  const root = useRef<HTMLSpanElement>(null), resetting = useFormReset(root);
+  function onKey(thumb: 0 | 1, event: KeyboardEvent<HTMLSpanElement>) {
+    if (event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault(); // Skips Radix's own Home/End.
+    const placed = placeThumb(value, thumb, event.key === "Home" ? min : max, min, max);
+    if (placed[0] !== value[0] || placed[1] !== value[1]) onChange(placed);
+  }
   return (
-    <div className="ds-range" aria-disabled={disabled || undefined}>
-      <div className="ds-range__track"><span style={{ left: `${left}%`, width: `${Math.max(0, right - left)}%` }} /></div>
-      <input type="range" min={min} max={max} value={value[0]} aria-label={labels[0]} disabled={disabled} onChange={event => onChange([Math.min(Number(event.target.value), value[1]), value[1]])} />
-      <input type="range" min={min} max={max} value={value[1]} aria-label={labels[1]} disabled={disabled} onChange={event => onChange([value[0], Math.max(Number(event.target.value), value[0])])} />
-    </div>
+    <Slider ref={root} className="ds-range" trackClassName="ds-range__track" thumbClassName="ds-range__thumb" thumbLabels={labels} aria-disabled={disabled || undefined}
+      min={min} max={max} value={[...value]} disabled={disabled} preserveThumbOrder
+      thumbProps={index => ({ onKeyDown: event => onKey(index as 0 | 1, event) })}
+      onValueChange={next => { if (!resetting.current) onChange([next[0], next[1]]); }} />
   );
 }
 

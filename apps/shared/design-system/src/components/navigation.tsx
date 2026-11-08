@@ -1,6 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
 import { useRef } from "react";
+import { Progress as ProgressPrimitive } from "./ui/progress";
 
 export function tabTarget(current: number, key: string, length: number) {
   if (!length) return 0;
@@ -42,12 +43,8 @@ export function Tabs({ tabs, active, onChange, children, id = "fxp-tabs", panelI
   );
 }
 
-/** Thin progress bar. Values clamp to 0–100. */
+/** Thin progress bar on the shadcn/Radix Progress. Values clamp to 0–100. */
 export function Progress({ value, label = "Progress" }: { value: number; label?: string }) {
   const safe = Math.min(100, Math.max(0, value));
-  return (
-    <div className="wizard-track" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={safe}>
-      <div className="wizard-fill" style={{ width: safe + "%" }} />
-    </div>
-  );
+  return <ProgressPrimitive className="wizard-track" aria-label={label} value={safe} indicatorClassName="wizard-fill" indicatorStyle={{ width: safe + "%" }} />;
 }
