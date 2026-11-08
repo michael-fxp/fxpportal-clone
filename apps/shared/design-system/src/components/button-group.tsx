@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { channelIcons } from "../data/channel-icons";
 import { cx } from "./internal";
 import { RadioGroup as RadioGroupRoot, RadioGroupItem } from "./ui/radio-group";
@@ -25,11 +25,25 @@ export function ButtonGroup({ label, options, id: idProp, name, helper = "", req
   const [inner, setInner] = useState(defaultValue);
   const current = value ?? inner;
   const described = id + "-help " + id + "-error";
+  const fieldset = useRef<HTMLFieldSetElement>(null), resetting = useRef(false);
+  // A form reset puts the choice back to its default without calling onChange, as the native radios did. Radix resets its
+  // radios too and reports that as a change, so changes reported during the reset are ignored.
+  useEffect(() => {
+    const form = fieldset.current?.form;
+    if (!form) return;
+    const reset = () => {
+      resetting.current = true;
+      if (value === undefined) setInner(defaultValue);
+      setTimeout(() => { resetting.current = false; }, 50);
+    };
+    form.addEventListener("reset", reset, true);
+    return () => form.removeEventListener("reset", reset, true);
+  }, [value, defaultValue]);
   return (
-    <fieldset id={id} className={cx("choice-field", !!error && "is-error", className)} aria-describedby={described}>
+    <fieldset ref={fieldset} id={id} className={cx("choice-field", !!error && "is-error", className)} aria-describedby={described}>
       <legend id={id + "-legend"} className={labelHidden ? "sr-only" : undefined}>{label}{required ? " (required)" : ""}</legend>
       <RadioGroupRoot asChild value={current} name={name} required={required} aria-labelledby={id + "-legend"}
-        onValueChange={next => { if (value === undefined) setInner(next); onChange?.(next); }}>
+        onValueChange={next => { if (resetting.current) return; if (value === undefined) setInner(next); onChange?.(next); }}>
         <div className="choice-options">
           {options.map(option => (
             <div className="choice-item" key={option.value}>
