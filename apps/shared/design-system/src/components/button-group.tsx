@@ -27,8 +27,8 @@ export function ButtonGroup({ label, options, id: idProp, name, helper = "", req
   const described = id + "-help " + id + "-error";
   return (
     <fieldset id={id} className={cx("choice-field", !!error && "is-error", className)} aria-describedby={described}>
-      <legend className={labelHidden ? "sr-only" : undefined}>{label}{required ? " (required)" : ""}</legend>
-      <RadioGroupRoot asChild value={current} name={name} required={required}
+      <legend id={id + "-legend"} className={labelHidden ? "sr-only" : undefined}>{label}{required ? " (required)" : ""}</legend>
+      <RadioGroupRoot asChild value={current} name={name} required={required} aria-labelledby={id + "-legend"}
         onValueChange={next => { if (value === undefined) setInner(next); onChange?.(next); }}>
         <div className="choice-options">
           {options.map(option => (
