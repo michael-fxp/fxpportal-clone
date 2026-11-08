@@ -5,7 +5,7 @@ import { Checkbox } from "./checkbox";
 import { Icon } from "./icons";
 import { Chevron, cx, normalizeOptions } from "./internal";
 import type { Option } from "./internal";
-import { tabOutOf } from "./ui/focus";
+import { keepMovedFocus, tabOutOf } from "./ui/focus";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Label } from "./ui/label";
 
@@ -94,7 +94,8 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
         <div id={id + "-error"} className="fxp-selection__error" aria-live="polite" hidden={!error}>{error}</div>
         <PopoverContent ref={menu} id={id + "-menu"} className="fxp-selection__menu" role="group" aria-labelledby={id + "-label"} side="bottom" align="start" sideOffset={6} collisionPadding={12}
           onOpenAutoFocus={event => { event.preventDefault(); focusChoice(); }}
-          onKeyDown={event => { if (tabOutOf(event, menu.current, trigger.current)) setOpen(false); }}
+          onKeyDown={event => { if (tabOutOf(event, menu.current, trigger.current, { after: root.current })) setOpen(false); }}
+          onCloseAutoFocus={event => keepMovedFocus(event, menu.current)}
           onInteractOutside={event => { if (root.current?.contains(event.target as Node)) event.preventDefault(); }}>
           <div className="fxp-selection__status" aria-live="polite">{multiple ? selected.length + " of " + limit + " selected" + (atLimit ? " · Remove one to choose another." : "") : "Choose one option"}</div>
           {items.map((item, position) => {

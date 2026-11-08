@@ -5,7 +5,7 @@ import { phoneCountries } from "../data/phone-countries";
 import type { PhoneCountry } from "../data/phone-countries";
 import { validatePhone } from "../phone";
 import { Icon } from "./icons";
-import { tabOutOf } from "./ui/focus";
+import { keepMovedFocus, tabOutOf } from "./ui/focus";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Label } from "./ui/label";
 
@@ -94,7 +94,7 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
         {help && <p className="field-help" id={id + "-help"}>{help}</p>}
         <p id={id + "-error"} className="field-error" aria-live="polite" hidden={!error}>{error}</p>
         <PopoverContent ref={picker} id={id + "-picker"} className="phone-picker" aria-label={accessibleLabel + " country code"} side="bottom" align="start" sideOffset={4.5} collisionPadding={12} onKeyDown={onPickerKey}
-          onCloseAutoFocus={event => { if (picked.current) { event.preventDefault(); picked.current = false; input.current?.focus(); } }}>
+          onCloseAutoFocus={event => { if (picked.current) { event.preventDefault(); picked.current = false; input.current?.focus(); } else keepMovedFocus(event, picker.current); }}>
           <input type="search" className="phone-search" placeholder="Search country or code" aria-label="Search country or calling code" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
           <div className="phone-country-list" ref={list}>
             {matches.map(item => (
