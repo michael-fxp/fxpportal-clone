@@ -1,6 +1,6 @@
 "use client";
 import type { ComponentProps, ReactNode } from "react";
-import { useRef, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { cn } from "./utils";
 
@@ -20,12 +20,14 @@ function DialogTrigger(props: ComponentProps<typeof DialogPrimitive.Trigger>) {
 const noSubscribe = () => () => undefined;
 
 /**
- * Radix's portal renders nothing on the server. Until the client has mounted, the dialog is rendered in place instead, so a
- * server render (and the markup tests) still show an open dialog and hydration matches; after that it moves to `document.body`.
+ * Radix's portal renders nothing on the server. A dialog that is server-rendered open (and the markup tests) is rendered in
+ * place instead, and stays there after hydration so nothing remounts or loses what was typed; a dialog opened on the client
+ * portals to `document.body` as upstream does.
  */
 function DialogPortal({ children, ...props }: ComponentProps<typeof DialogPrimitive.Portal>) {
-  const mounted = useSyncExternalStore(noSubscribe, () => true, () => false);
-  return mounted ? <DialogPrimitive.Portal {...props}>{children}</DialogPrimitive.Portal> : <>{children}</>;
+  const client = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const [inPlace] = useState(!client);
+  return inPlace ? <>{children}</> : <DialogPrimitive.Portal {...props}>{children}</DialogPrimitive.Portal>;
 }
 
 function DialogClose(props: ComponentProps<typeof DialogPrimitive.Close>) {
