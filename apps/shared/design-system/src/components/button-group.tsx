@@ -34,7 +34,8 @@ export function ButtonGroup({ label, options, id: idProp, name, helper = "", req
     const reset = () => {
       resetting.current = true;
       if (value === undefined) setInner(defaultValue);
-      setTimeout(() => { resetting.current = false; }, 50);
+      // Radix reports its reset synchronously from its own reset listener, so the flag only has to outlive this event's dispatch.
+      setTimeout(() => { resetting.current = false; }, 0);
     };
     form.addEventListener("reset", reset, true);
     return () => form.removeEventListener("reset", reset, true);

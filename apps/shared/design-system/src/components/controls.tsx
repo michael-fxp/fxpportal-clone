@@ -3,6 +3,7 @@ import { useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Icon } from "./icons";
 import { Switch as SwitchPrimitive } from "./ui/switch";
+import { movedThumbValue, placeThumb } from "./internal";
 import { cx } from "./utils";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 import { Slider } from "./ui/slider";
@@ -33,10 +34,7 @@ export function RangeSlider({ min, max, value, onChange, labels = ["Minimum", "M
   min: number; max: number; value: readonly [number, number]; onChange: (value: [number, number]) => void; labels?: readonly [string, string]; disabled?: boolean;
 }) {
   const active = useRef<0 | 1>(0), dragging = useRef(false), root = useRef<HTMLSpanElement>(null);
-  const place = (thumb: 0 | 1, next: number): [number, number] => {
-    const clamped = Math.min(max, Math.max(min, next));
-    return thumb === 0 ? [Math.min(clamped, value[1]), value[1]] : [value[0], Math.max(clamped, value[0])];
-  };
+  const place = (thumb: 0 | 1, next: number) => placeThumb(value, thumb, next, min, max);
   function onKey(thumb: 0 | 1, event: KeyboardEvent<HTMLSpanElement>) {
     const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[event.key];
     const next = event.key === "Home" ? min : event.key === "End" ? max : step !== undefined ? value[thumb] + step : undefined;
@@ -56,16 +54,16 @@ export function RangeSlider({ min, max, value, onChange, labels = ["Minimum", "M
         const at = min + ((event.clientX - rect.left) / Math.max(1, rect.width)) * (max - min);
         active.current = Math.abs(at - value[0]) < Math.abs(at - value[1]) ? 0 : 1;
         dragging.current = true;
-        window.addEventListener("pointerup", () => {
+        const end = () => {
           dragging.current = false;
+          window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end);
           root.current?.querySelectorAll<HTMLElement>("[role=slider]")[active.current]?.focus();
-        }, { once: true });
+        };
+        window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end);
       }}
       thumbProps={index => ({ onFocus: () => { if (!dragging.current) active.current = index as 0 | 1; }, onKeyDown: event => onKey(index as 0 | 1, event) })}
       onValueChange={next => {
-        // Radix sorts the values; the moved one is whichever is not the other thumb's current value.
-        const other = value[active.current === 0 ? 1 : 0], moved = next[0] === other ? next[1] : next[0];
-        const placed = place(active.current, moved);
+        const placed = place(active.current, movedThumbValue(next, value, active.current));
         if (placed[0] !== value[0] || placed[1] !== value[1]) onChange(placed);
       }} />
   );
