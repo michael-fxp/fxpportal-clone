@@ -4,6 +4,7 @@ import { Icon } from "./icons";
 import { Switch as SwitchPrimitive } from "./ui/switch";
 import { cx } from "./utils";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
+import { Slider } from "./ui/slider";
 
 /** On/off switch on the shadcn/Radix Switch. */
 export function Switch({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean }) {
@@ -22,17 +23,13 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
   );
 }
 
-/** Two-handle range slider built from two range inputs; the handles never cross. */
+/** Two-handle range slider on the shadcn/Radix Slider; the handles never cross. */
 export function RangeSlider({ min, max, value, onChange, labels = ["Minimum", "Maximum"], disabled = false }: {
   min: number; max: number; value: readonly [number, number]; onChange: (value: [number, number]) => void; labels?: readonly [string, string]; disabled?: boolean;
 }) {
-  const span = Math.max(1, max - min), left = ((value[0] - min) / span) * 100, right = ((value[1] - min) / span) * 100;
   return (
-    <div className="ds-range" aria-disabled={disabled || undefined}>
-      <div className="ds-range__track"><span style={{ left: `${left}%`, width: `${Math.max(0, right - left)}%` }} /></div>
-      <input type="range" min={min} max={max} value={value[0]} aria-label={labels[0]} disabled={disabled} onChange={event => onChange([Math.min(Number(event.target.value), value[1]), value[1]])} />
-      <input type="range" min={min} max={max} value={value[1]} aria-label={labels[1]} disabled={disabled} onChange={event => onChange([value[0], Math.max(Number(event.target.value), value[0])])} />
-    </div>
+    <Slider className="ds-range" trackClassName="ds-range__track" thumbClassName="ds-range__thumb" thumbLabels={labels} aria-disabled={disabled || undefined}
+      min={min} max={max} value={[...value]} disabled={disabled} onValueChange={next => onChange([next[0], next[1]])} />
   );
 }
 
