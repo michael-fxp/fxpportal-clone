@@ -12,9 +12,10 @@ function DropdownMenuTrigger(props: ComponentProps<typeof DropdownMenuPrimitive.
   return <DropdownMenuPrimitive.Trigger {...props} />;
 }
 
-function DropdownMenuContent({ className, sideOffset = 4, ...props }: ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+/** `container` is where the portal renders (upstream always uses `document.body`). */
+function DropdownMenuContent({ className, sideOffset = 4, container, ...props }: ComponentProps<typeof DropdownMenuPrimitive.Content> & { container?: HTMLElement | null }) {
   return (
-    <DropdownMenuPrimitive.Portal>
+    <DropdownMenuPrimitive.Portal container={container}>
       <DropdownMenuPrimitive.Content sideOffset={sideOffset} className={cn(className)} {...props} />
     </DropdownMenuPrimitive.Portal>
   );
