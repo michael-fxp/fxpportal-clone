@@ -1,7 +1,7 @@
 import { serializeSignedCookie } from "better-call";
 import { hashPassword, randomToken, tokenHash, verifyPassword } from "./password";
 import { DASH_BLOCKED_PATHS, dashEnabled } from "./better-auth-dash";
-import { createLibrary, INVALID_SIGN_IN, isMissingSecret, librarySecret, SECRET_NAME } from "./better-auth";
+import { accountIdFor, createLibrary, INVALID_SIGN_IN, isMissingSecret, librarySecret, SECRET_NAME } from "./better-auth";
 import type { Library } from "./better-auth";
 import { setPasswordStatement, storedPassword } from "./credentials";
 import { requireSameOrigin } from "./security";
@@ -27,15 +27,17 @@ const sessionAllowed = `((a.status='active' AND a.emailVerified=1) OR (a.status=
 /** Who may start a session at sign-in: the rule above, and no reset pending. */
 const signInAllowed = `(${sessionAllowed} AND (a.status<>'active' OR a.password_reset_required=0))`;
 type MailMessage = { to: string; subject: string; html: string; text: string };
-export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void };
+export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; BETTER_AUTH_SENTINEL?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void };
 /** A path under the plugin's prefix, with nothing unusual in it. Anything else under /api/auth is not known here, so it is a 404. */
+/** Sentinel's identification and proof-of-work headers, both spellings (@better-auth/infra 0.4.27). */
+const SENTINEL_CLIENT_HEADERS = ["x-request-id", "x-visitor-id", "x-pow-solution", "x-sentinel-request-id", "x-sentinel-visitor-id", "x-sentinel-pow-solution"];
 const DASH_PATH = /^\/api\/auth(\/dash\/[a-z0-9-]+(?:\/[a-z0-9-]+)*)$/;
 export function createAccountAuth(database: D1Database, config: AccountAuthConfig, deliverMail?: (message: MailMessage) => Promise<void>) {
   const environment = config.environment ?? "local";
   let built: Promise<Library> | undefined;
   /** Built on first use: most callers of getAuth() on a page load with no session never need it. */
   const library = () => built ??= createLibrary({
-    database, baseURL: config.APP_URL, secret: config.BETTER_AUTH_SECRET, environment, dashKey: config.BETTER_AUTH_API_KEY, cf: config.cf, background: config.background, throttle,
+    database, baseURL: config.APP_URL, secret: config.BETTER_AUTH_SECRET, environment, dashKey: config.BETTER_AUTH_API_KEY, sentinel: config.BETTER_AUTH_SENTINEL, cf: config.cf, background: config.background, throttle,
     mayStartSession: async userId => !!(await database.prepare(`SELECT 1 FROM account a WHERE a.id=? AND ${signInAllowed}`).bind(userId).first()),
   });
   const expiredOldCookie = `${OLD_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${new URL(config.APP_URL).protocol === "https:" ? "; Secure" : ""}`;
@@ -117,6 +119,18 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
     console.error(`Authentication is unavailable: ${SECRET_NAME} is not set.`);
     return Response.json({ error: "Authentication is unavailable." }, { status: 503 });
   };
+  /**
+   * The form gets exactly one of three answers (plan 0082, Decision 5): success, the portal's own 429 throttle, or the one 401. Anything else, such as a plugin's refusal thrown before the
+   * portal's answer could run, becomes the 401 with its sign-in history row. Only the status is logged.
+   */
+  async function oneAnswer(request: Request, email: string, answer: Response) {
+    if (answer.status === 200 || answer.status === 401 || answer.status === 429) return answer;
+    console.warn(`Sign-in answered ${answer.status} by the library; sent as the one 401.`);
+    await recordSignIn(database, request, await accountIdFor(database, email), "failure", config.cf);
+    const headers = new Headers({ "content-type": "application/json" });
+    for (const line of answer.headers.getSetCookie()) if (!line.includes("session_token=")) headers.append("set-cookie", line);
+    return new Response(JSON.stringify({ error: INVALID_SIGN_IN }), { status: 401, headers });
+  }
   async function handler(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname.replace(/\/$/, "");
     try { librarySecret(environment, config.BETTER_AUTH_SECRET); } catch (error) { if (isMissingSecret(error)) return secretMissing(); throw error; }
@@ -151,8 +165,11 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
           return Response.json({ error: INVALID_SIGN_IN }, { status: 401 });
         }
         // Only these two fields go on: the library's callbackURL and rememberMe do not exist here. Throttles, checks and sign-in history are its hooks (better-auth.ts).
+        // There is no Sentinel browser client, so identification headers can only be made up: dropped, so a caller cannot make the Worker look them up at the vendor (plan 0082).
         const headers = new Headers(request.headers); headers.set("content-type", "application/json"); headers.delete("content-length");
-        return withOldCookieExpired(request, await (await library()).handler(new Request(request.url, { method: "POST", headers, body: JSON.stringify({ email, password: body.password }) })));
+        for (const name of SENTINEL_CLIENT_HEADERS) headers.delete(name);
+        const answer = await (await library()).handler(new Request(request.url, { method: "POST", headers, body: JSON.stringify({ email, password: body.password }) }));
+        return withOldCookieExpired(request, await oneAnswer(request, email, answer));
       }
       if (path === "/api/auth/change-password" || path === "/api/auth/settings/change-password") {
         const settingsChange = path === "/api/auth/settings/change-password";

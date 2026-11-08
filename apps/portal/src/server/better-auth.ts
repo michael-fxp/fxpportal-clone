@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import type { BetterAuthPlugin } from "better-auth";
-import { loadDash, DASH_BLOCKED_PATHS } from "./better-auth-dash";
+import { loadDash, loadSentinel, DASH_BLOCKED_PATHS } from "./better-auth-dash";
 import { hashPassword, randomToken, verifyPassword } from "./password";
 import { recordSignIn } from "./sign-in-sessions";
 import type { SignInCfMetadata } from "./sign-in-sessions";
@@ -36,6 +36,8 @@ export type LibraryConfig = {
   secret?: string;
   environment: AppEnvironment;
   dashKey?: string;
+  /** BETTER_AUTH_SENTINEL: Sentinel runs only when this is "on", on staging with the key (plan 0082). */
+  sentinel?: string;
   cf?: SignInCfMetadata;
   validateSchema?: boolean;
   /** The SQL rule for who may hold a session, for the refusal at session creation. */
@@ -43,8 +45,8 @@ export type LibraryConfig = {
   throttle: (key: string, limit: number) => Promise<void>;
   /**
    * Keeps work that runs after the response alive: on Workers, `ctx.waitUntil` (plan 0081, retro round 2). Without it the library fires and forgets, and workerd cancels the dashboard plugin's
-   * event sends when the response ends. With it set, the library's runInBackgroundOrAwait no longer awaits either; here that is reached only by paths that are off (library mail callbacks,
-   * its rate limiter, the plugin's activityTracking and security), so nothing the portal relies on moves after the response.
+   * event sends when the response ends. With it set, the library's runInBackgroundOrAwait no longer awaits either. On staging that now carries the `lastActiveAt` writes (activity tracking) and
+   * Sentinel's failed-attempt reports (plan 0082); nothing the portal reads in the same request depends on them. Library mail callbacks and its rate limiter stay off.
    */
   background?: (work: Promise<unknown>) => void;
 };
@@ -60,7 +62,8 @@ const hashForLibrary = (password: string) => hashPassword(password.length < 8 ? 
 
 export async function createLibrary(config: LibraryConfig) {
   const { database, cf } = config;
-  const plugin = await loadDash({ appEnv: config.environment, key: config.dashKey });
+  const dash = await loadDash({ appEnv: config.environment, key: config.dashKey });
+  const sentinel = await loadSentinel({ appEnv: config.environment, key: config.dashKey, setting: config.sentinel });
   return betterAuth({
     appName: "FutXPerform Portal",
     baseURL: config.baseURL,
@@ -111,9 +114,10 @@ export async function createLibrary(config: LibraryConfig) {
         if (!email || !/^\S+@\S+\.\S+$/.test(email) || typeof ctx.body?.password !== "string" || ctx.body.password.length > 256) await refuse(new APIError("UNAUTHORIZED", { error: INVALID_SIGN_IN }));
       }),
     },
-    // The portal's answer runs last: after the dashboard plugin's own after hooks, so the plugin still sees a failed sign-in as the library's error and sends its failure event (retro round 2,
-    // Decision 19). The library runs `hooks.after` before every plugin's, so the answer is a plugin of its own, listed after the dashboard.
-    plugins: [...(plugin ? [plugin] : []), signInAnswer(database, cf)],
+    // The portal's answer runs last: after the dashboard plugin's and Sentinel's own after hooks, so both still see a failed sign-in as the library's error (the failure event, plan 0081
+    // Decision 19; the failed-attempt report, plan 0082). The library runs `hooks.after` before every plugin's, so the answer is a plugin of its own, listed last. The portal's `hooks.before`
+    // (throttles, shape check) runs before any plugin's, so a refused request never reaches Sentinel.
+    plugins: [...(dash ? [dash] : []), ...(sentinel ? [sentinel] : []), signInAnswer(database, cf)],
   });
 }
 /**
@@ -135,5 +139,5 @@ const signInAnswer = (database: D1Database, cf: SignInCfMetadata | undefined) =>
 } satisfies BetterAuthPlugin);
 export type Library = Awaited<ReturnType<typeof createLibrary>>;
 
-const accountIdFor = async (database: D1Database, email: string) =>
+export const accountIdFor = async (database: D1Database, email: string) =>
   email ? (await database.prepare("SELECT id FROM account WHERE email=? COLLATE NOCASE").bind(email).first<{ id: string }>())?.id ?? null : null;

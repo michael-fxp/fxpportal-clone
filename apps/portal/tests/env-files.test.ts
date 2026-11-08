@@ -27,8 +27,8 @@ const SETTINGS = {
 const OPTIONAL = {
   portal: {
     production: ["CV_FORM_URL", "RESEND_MAIL_FROM", "SUPPORT_CONTACT"],
-    // Plan 0081: BETTER_AUTH_API_KEY only in staging's file, never in production's; the owner adds BETTER_AUTH_SECRET at Stage 5b.
-    staging: ["BETTER_AUTH_API_KEY", "BETTER_AUTH_SECRET", "CV_FORM_URL", "RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT"],
+    // Plan 0081: BETTER_AUTH_API_KEY only in staging's file, never in production's; the owner adds BETTER_AUTH_SECRET at Stage 5b. Plan 0082: BETTER_AUTH_SENTINEL, staging only too.
+    staging: ["BETTER_AUTH_API_KEY", "BETTER_AUTH_SECRET", "BETTER_AUTH_SENTINEL", "CV_FORM_URL", "RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT"],
   },
   "portal-search-engine": { production: [], staging: [] },
 } as const;
