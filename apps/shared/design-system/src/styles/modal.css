@@ -1,9 +1,10 @@
-/* Modal: native dialog with a featured icon, close button and equal-width footer buttons. */
-dialog.modal{width:min(480px,calc(100vw - 32px));max-height:calc(100svh - 32px);padding:0;border:0;border-radius:20px;background:#fff;color:var(--ink);box-shadow:0 24px 64px rgba(16,24,40,.24);overflow:auto}
-dialog.modal--lg{width:min(580px,calc(100vw - 32px))}
-dialog.modal--xl{width:min(760px,calc(100vw - 32px))}
-dialog.modal--2xl{width:min(920px,calc(100vw - 32px))}
-dialog.modal::backdrop{background:rgba(23,25,28,.55)}
+/* Modal: shadcn/Radix dialog with a featured icon, close button and equal-width footer buttons. The first rule is what the native modal <dialog> used to get from the browser. */
+.modal{position:fixed;inset:0;z-index:55;margin:auto;height:fit-content;max-width:calc(100% - 6px - 2em);max-height:calc(100% - 6px - 2em);overflow:auto}
+.modal__backdrop{position:fixed;inset:0;z-index:55;background:rgba(23,25,28,.55)}
+.modal{width:min(480px,calc(100vw - 32px));max-height:calc(100svh - 32px);padding:0;border:0;border-radius:20px;background:#fff;color:var(--ink);box-shadow:0 24px 64px rgba(16,24,40,.24);overflow:auto}
+.modal--lg{width:min(580px,calc(100vw - 32px))}
+.modal--xl{width:min(760px,calc(100vw - 32px))}
+.modal--2xl{width:min(920px,calc(100vw - 32px))}
 .modal__panel{position:relative;padding:24px}
 .modal__icon{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;margin:-4px 0 12px -4px;border-radius:50%;background:var(--tone-soft)}
 .modal__icon>span{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:var(--tone-mid);color:var(--tone-ink)}

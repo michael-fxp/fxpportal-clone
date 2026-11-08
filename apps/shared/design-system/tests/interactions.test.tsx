@@ -441,7 +441,7 @@ test("payment channel field: logos in the dropdown, a provider button that opens
 
 test("payment link dialog: the optional URL field, the send and resend wording, and the inline error", async () => {
   const { PaymentLinkDialog } = await import("../src/components/modal");
-  const render = (extra = {}) => renderToStaticMarkup(createElement(PaymentLinkDialog, { open: false, playerName: "Ada Lovelace", onSend: () => undefined, onClose: () => undefined, ...extra }));
+  const render = (extra = {}) => renderToStaticMarkup(createElement(PaymentLinkDialog, { open: true, playerName: "Ada Lovelace", onSend: () => undefined, onClose: () => undefined, ...extra }));
   const first = render();
   assert.match(first, /Send payment link/); assert.match(first, /Ada Lovelace gets a one-time link by email/); assert.match(first, /24 hours/);
   assert.match(first, /Payment link \(optional\)/); assert.match(first, /type="url"/); assert.match(first, /placeholder="https:\/\/"/);

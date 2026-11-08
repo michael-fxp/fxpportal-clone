@@ -40,7 +40,7 @@ test("ItemGroup is a list with one list item per Item and no empty row for a ski
 });
 
 test("ConfirmModal shows children between the description and the error", () => {
-  const html = renderToStaticMarkup(createElement(ConfirmModal, { open: false, title: "Approve player", description: "Approve Ada?", confirmLabel: "Approve", error: "Could not save.", onConfirm: () => {}, onClose: () => {} },
+  const html = renderToStaticMarkup(createElement(ConfirmModal, { open: true, title: "Approve player", description: "Approve Ada?", confirmLabel: "Approve", error: "Could not save.", onConfirm: () => {}, onClose: () => {} },
     createElement(ItemGroup, null, createElement(Item, { title: "Updates GHL" }))));
   const at = (text: string) => html.indexOf(text);
   assert.ok(at("Approve Ada?") > -1 && at("Approve Ada?") < at("Updates GHL") && at("Updates GHL") < at("Could not save."), "description, then the items, then the error");
@@ -48,17 +48,17 @@ test("ConfirmModal shows children between the description and the error", () => 
 });
 
 test("ConfirmModal without children still shows the error as before", () => {
-  const html = renderToStaticMarkup(createElement(ConfirmModal, { open: false, title: "Pause", confirmLabel: "Pause", error: "Failed.", onConfirm: () => {}, onClose: () => {} }));
+  const html = renderToStaticMarkup(createElement(ConfirmModal, { open: true, title: "Pause", confirmLabel: "Pause", error: "Failed.", onConfirm: () => {}, onClose: () => {} }));
   assert.ok(html.includes("Failed."));
   assert.ok(!html.includes("fxp-stack"));
 });
 
 test("ConfirmModal keeps the confirm button off while confirmDisabled is set, and Cancel stays available", () => {
   const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
-  const off = renderToStaticMarkup(createElement(ConfirmModal, { open: false, title: "Approve player", confirmLabel: "Approve", confirmDisabled: true, onConfirm: () => {}, onClose: () => {} }));
+  const off = renderToStaticMarkup(createElement(ConfirmModal, { open: true, title: "Approve player", confirmLabel: "Approve", confirmDisabled: true, onConfirm: () => {}, onClose: () => {} }));
   assert.match(button(off, "Approve"), /disabled=""/, "the confirm button is disabled");
   assert.doesNotMatch(button(off, "Cancel"), /disabled/, "Cancel still works");
-  const on = renderToStaticMarkup(createElement(ConfirmModal, { open: false, title: "Approve player", confirmLabel: "Approve", onConfirm: () => {}, onClose: () => {} }));
+  const on = renderToStaticMarkup(createElement(ConfirmModal, { open: true, title: "Approve player", confirmLabel: "Approve", onConfirm: () => {}, onClose: () => {} }));
   assert.doesNotMatch(button(on, "Approve"), /disabled/, "enabled by default");
 });
 
