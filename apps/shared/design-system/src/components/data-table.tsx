@@ -6,6 +6,7 @@ import { Icon } from "./icons";
 import { cx } from "./utils";
 import { Dropdown } from "./dropdown";
 import { SearchField } from "./search-field";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 
 export type TableSort = { key: string; direction: "asc" | "desc" };
 export type DataTableColumn<T> = { key: string; header: string; render: (row: T) => ReactNode; sortable?: boolean; className?: string };
@@ -61,6 +62,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
   const sortable = columns.find(column => column.sortable);
   const span = columns.length + (selectable ? 1 : 0) + (rowActions ? 1 : 0);
   return (
+    <Collapsible asChild open={filtersOpen} onOpenChange={setFiltersOpen}>
     <section className="ds-data-table" id={id} aria-label={label} aria-busy={loading}>
       <div className="ds-table-toolbar">
         {toolbarStart && <div className="ds-table-start">{toolbarStart}</div>}
@@ -68,13 +70,14 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
           {onAdd && <IconButton className="ds-table-tool" aria-label={addLabel} onClick={onAdd}><Glyph type="add" /></IconButton>}
           {onFilterClick
             ? <button type="button" className="ds-table-filter-btn" aria-label={activeFilters ? `${filterLabel} (${activeFilters} active)` : filterLabel} onClick={onFilterClick}><Glyph type="filter" /><span>{filterLabel}</span>{activeFilters > 0 && <span className="ds-table-filter__count" aria-hidden="true">{activeFilters}</span>}</button>
-            : filters && <IconButton className="ds-table-tool" aria-label="Toggle filters" aria-expanded={filtersOpen} aria-controls={`${id}-filters`} onClick={() => setFiltersOpen(!filtersOpen)}><Glyph type="filter" /></IconButton>}
+            : filters && <CollapsibleTrigger asChild><IconButton className="ds-table-tool" aria-label="Toggle filters" aria-expanded={filtersOpen} aria-controls={`${id}-filters`}><Glyph type="filter" /></IconButton></CollapsibleTrigger>}
           {onSortChange && sortable && <IconButton className="ds-table-tool" aria-label={`Sort ${columns.find(c => c.key === sort?.key)?.header ?? sortable.header} ${sort?.direction === "asc" ? "descending" : "ascending"}`} onClick={() => changeSort(sort?.key ?? sortable.key)}><Glyph type="sort" /></IconButton>}
           {selectedCount > 0 && <span className="ds-table-selected" role="status">{selectedCount} selected</span>}
         </div>
         {onSearchChange && <SearchField className="ds-table-search" variant="outline" label={`Search ${label}`} value={search} onChange={onSearchChange} placeholder={searchPlaceholder} shortcut="mod+k" />}
       </div>
-      {filters && <div className="ds-table-filters" id={`${id}-filters`} hidden={!filtersOpen}>{filters}</div>}
+      {/* Kept mounted while closed (as before), so filter inputs keep what was typed; the hidden attribute hides the closed panel. */}
+      {filters && <CollapsibleContent forceMount className="ds-table-filters" id={`${id}-filters`} hidden={!filtersOpen}>{filters}</CollapsibleContent>}
       <div className="ds-table-scroll" role="region" aria-label={`${label} rows`} tabIndex={0}>
         <table className="ds-record-table">
           <caption className="sr-only">{label}</caption>
@@ -116,5 +119,6 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
         );
       })()}
     </section>
+    </Collapsible>
   );
 }
