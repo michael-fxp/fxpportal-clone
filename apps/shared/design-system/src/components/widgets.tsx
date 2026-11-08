@@ -15,6 +15,7 @@ import { UploadDropzone } from "./upload-dropzone";
 import type { ChartTone } from "./charts";
 import { cx } from "./utils";
 import { Progress as ProgressPrimitive } from "./ui/progress";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 /** Headline figure in a card. `tone="accent"` uses the gold tint for the card the eye should land on first. */
 export function KpiCard({ label, value, icon, delta, tone = "neutral", href }: {
@@ -185,7 +186,7 @@ export function FileUploadCard({ label = "Upload files", accept = "*/*", maxFile
   );
 }
 
-/** Week strip with a list of the selected day's events. Days are buttons with `aria-pressed`. */
+/** Week strip with a list of the selected day's events. Days are a shadcn/Radix ToggleGroup (one checked at a time). */
 export function DatedActivity({ days, selected, onSelect, events, label = "What's on the road" }: {
   days: readonly { key: string; weekday: string; day: number; hasEvents?: boolean }[]; selected: string; onSelect: (key: string) => void;
   events: readonly { id: string; dayKey: string; title: string; time: string; person?: Person }[]; label?: string;
@@ -194,13 +195,13 @@ export function DatedActivity({ days, selected, onSelect, events, label = "What'
   return (
     <section className="ds-dated" aria-label={label}>
       <h2>{label}</h2>
-      <div className="ds-dated__week" role="group" aria-label="Choose a day">
+      <ToggleGroup type="single" className="ds-dated__week" aria-label="Choose a day" value={selected} onValueChange={key => { if (key) onSelect(key); }}>
         {days.map(day => (
-          <button key={day.key} type="button" aria-pressed={day.key === selected} onClick={() => onSelect(day.key)} className="ds-dated__day">
+          <ToggleGroupItem key={day.key} value={day.key} className="ds-dated__day">
             <span>{day.weekday}</span><b>{day.day}</b>{day.hasEvents && <i aria-hidden="true" />}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
       {today.length === 0
         ? <p className="ds-dated__empty">Nothing planned for this day.</p>
         : <ol>{today.map(event => (

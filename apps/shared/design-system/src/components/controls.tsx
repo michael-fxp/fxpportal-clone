@@ -3,23 +3,22 @@ import { useId, useState } from "react";
 import { Icon } from "./icons";
 import { Switch as SwitchPrimitive } from "./ui/switch";
 import { cx } from "./utils";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 /** On/off switch on the shadcn/Radix Switch. */
 export function Switch({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean }) {
   return <SwitchPrimitive checked={checked} onCheckedChange={onChange} aria-label={label} className="ds-switch" disabled={disabled} />;
 }
 
-/** One choice on attached equal-width buttons, styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */
+/** One choice on attached equal-width buttons (shadcn/Radix ToggleGroup), styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */
 export function SegmentedControl<T extends string>({ options, value, onChange, label, clearable = true, disabled = false }: {
   options: readonly { value: T; label: string }[]; value: T | ""; onChange: (value: T | "") => void; label: string; clearable?: boolean; disabled?: boolean;
 }) {
   return (
-    <div className="fxp-joined-group ds-segmented" role="group" aria-label={label}>
-      {options.map(option => (
-        <button key={option.value} type="button" aria-pressed={value === option.value} disabled={disabled}
-          onClick={() => onChange(value === option.value && clearable ? "" : option.value)}>{option.label}</button>
-      ))}
-    </div>
+    <ToggleGroup type="single" className="fxp-joined-group ds-segmented" aria-label={label} value={value} disabled={disabled}
+      onValueChange={next => { if (next || clearable) onChange(next as T | ""); }}>
+      {options.map(option => <ToggleGroupItem key={option.value} value={option.value}>{option.label}</ToggleGroupItem>)}
+    </ToggleGroup>
   );
 }
 
