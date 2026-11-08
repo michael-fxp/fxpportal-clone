@@ -96,7 +96,7 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
           <span id={id + "-summary"} className="fxp-dropdown__summary">{selected?.label || placeholder}</span>
           <Chevron className="fxp-dropdown__arrow" />
         </SelectTrigger>
-        <SelectContent id={id + "-menu"} className={cx("fxp-dropdown__menu", withIcons && "fxp-dropdown__menu--icons")} viewportClassName="fxp-dropdown__list" side="bottom" sideOffset={6} collisionPadding={12}
+        <SelectContent className={cx("fxp-dropdown__menu", withIcons && "fxp-dropdown__menu--icons")} viewportClassName="fxp-dropdown__list" side="bottom" sideOffset={6} collisionPadding={12}
           aria-labelledby={labelId} aria-label={labelId ? undefined : aria["aria-label"] || name || "Options"}>
           <InSelect.Provider value={true}>
             <DropdownOptions id={id} items={items} current={current} index={-1} iconSlot={iconSlot} onChoose={position => choose(items[position].value)} />
