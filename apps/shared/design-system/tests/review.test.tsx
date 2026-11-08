@@ -80,7 +80,7 @@ test("FileViewerModal shows a PDF in a frame and any other file as an image, eac
   const pdf = renderToStaticMarkup(createElement(FileViewerModal, { src: "/files/1", type: "application/pdf", label: "Receipt for Ada", title: "Payment receipt", description: "PDF receipt, 2 KB", onClose: () => {} }));
   assert.match(pdf, /<iframe class="ds-file-viewer" src="\/files\/1" title="Receipt for Ada">/);
   assert.ok(!pdf.includes("<img"));
-  assert.match(pdf, /<a class="btn btn-outline" href="\/files\/1" target="_blank" rel="noopener noreferrer">Open in new tab<\/a>/);
+  assert.match(pdf, /<a class="btn btn-secondary" href="\/files\/1" target="_blank" rel="noopener noreferrer">Open in new tab<\/a>/);
   assert.ok(pdf.includes("Payment receipt") && pdf.includes("PDF receipt, 2 KB"));
   const image = renderToStaticMarkup(createElement(FileViewerModal, { src: "/files/2", type: "image/png", label: "Receipt for Ada", onClose: () => {} }));
   assert.match(image, /<img class="ds-file-viewer" src="\/files\/2" alt="Receipt for Ada"\/>/);

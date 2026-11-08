@@ -41,7 +41,7 @@ export const BreadcrumbsAndNavbar: Story = {
         start={<IconButton aria-label="Open menu"><Icon name="menu" /></IconButton>}
         breadcrumbs={[{ label: "Dashboard", href: "#" }, { label: "Overview" }]}
         search={<SearchField value="" onChange={fn()} placeholder="Search players" label="Search players" />}
-        actions={<Button variant="outline" size="small">Export</Button>}
+        actions={<Button variant="secondary" size="small">Export</Button>}
       />
     </div>
   ),
@@ -122,7 +122,7 @@ export const TooltipStory: Story = {
   render: () => (
     <div className="story-row">
       <Tooltip content="Copy link" shortcut="mod+c"><IconButton aria-label="Copy link"><Icon name="file-doc" /></IconButton></Tooltip>
-      <Tooltip content="Delete is not available" tone="light" placement="bottom"><Button variant="danger" disabled>Delete</Button></Tooltip>
+      <Tooltip content="Delete is not available" tone="light" placement="bottom"><Button variant="destructive" disabled>Delete</Button></Tooltip>
     </div>
   ),
   play: async ({ canvasElement }) => {

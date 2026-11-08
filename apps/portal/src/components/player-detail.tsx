@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Avatar, Button, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
@@ -21,7 +21,7 @@ const timeline = (events: readonly ActivityEvent[], now: number): TimelineItem[]
 
 /** A disabled header button with a "Coming soon" tooltip (plan 0068: Send Message and Edit are not built yet). */
 function Soon({ label, icon, iconOnly = false }: { label: string; icon: "paper-plane" | "edit"; iconOnly?: boolean }) {
-  return <Tooltip content="Coming soon"><Button type="button" variant="outline" disabled aria-label={iconOnly ? `${label} (coming soon)` : undefined}><Icon name={icon} size={18} />{iconOnly ? null : `${label}`}</Button></Tooltip>;
+  return <Tooltip content="Coming soon"><Button type="button" variant="secondary" disabled aria-label={iconOnly ? `${label} (coming soon)` : undefined} icon={icon}>{iconOnly ? null : `${label}`}</Button></Tooltip>;
 }
 
 /**
@@ -101,14 +101,14 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
         <h2 id="player-next-title" className="section-title">Next Action</h2>
         <div className={done ? "player-next is-done" : "player-next"}>
           <Item tone={done ? "success" : "warning"} icon={done ? "check-circle" : "clock"} title={nextAction.title} description={nextAction.description} />
-          {nextAction.action?.href && <Link className="btn player-next__button" href={nextAction.action.href}>{nextAction.action.label} <Icon name="arrow-right" size={18} /></Link>}
+          {nextAction.action?.href && <Link className={buttonClass({ className: "player-next__button" })} href={nextAction.action.href}>{nextAction.action.label} <Icon name="arrow-right" size={18} /></Link>}
           {nextAction.action?.tab && <Button type="button" className="player-next__button" onClick={() => onTabChange(nextAction.action!.tab!)}>{nextAction.action.label} <Icon name="arrow-right" size={18} /></Button>}
         </div>
       </section>
       <section className="player-overview__activity" aria-labelledby="player-recent-title">
         <div className="player-overview__heading">
           <h2 id="player-recent-title" className="section-title">Recent Activity</h2>
-          {detail.activity.length > RECENT_ACTIVITY && <Button type="button" variant="text" size="small" onClick={() => onTabChange("activity")}>View all</Button>}
+          {detail.activity.length > RECENT_ACTIVITY && <Button type="button" variant="clear" size="small" onClick={() => onTabChange("activity")}>View all</Button>}
         </div>
         <Timeline items={timeline(detail.activity.slice(0, RECENT_ACTIVITY), now)} label="Recent activity" />
       </section>

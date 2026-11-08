@@ -38,7 +38,7 @@ export const Profile: Story = {
       avatar={people[0]}
       completion={72}
       stats={[{ label: "Matches", value: "48" }, { label: "Goals", value: "9" }, { label: "Assists", value: "14" }]}
-      actions={<Button variant="outline" size="small">Edit profile</Button>}
+      actions={<Button variant="secondary" size="small">Edit profile</Button>}
     />
   ),
 };

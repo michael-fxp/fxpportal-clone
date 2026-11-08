@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Card, DashboardHeader, FormField, RecordDataTable, Select, StatusBadge, Tabs } from "@fxp/design-system";
+import { buttonClass, Card, DashboardHeader, FormField, RecordDataTable, Select, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { CLOSER_TABS, REGISTRATION_LABEL, REGISTRATION_TONE, formatMoney, submittedDate } from "@/lib/closers";
@@ -28,8 +28,8 @@ function columns(isAdmin: boolean): DataTableColumn<CloserPlayerRow>[] {
     { key: "submitted", header: "Submitted", render: row => submittedDate(row.submittedAt) },
     { key: "actions", header: "Actions", render: row => (
       <span className="actions">
-        <Link className="btn btn-outline btn-sm" href={`/closers/${row.id}`} aria-label={`View ${row.playerName || row.playerEmail}`}>View</Link>
-        {row.status === "changes_requested" && !isAdmin && <Link className="btn btn-sm" href={`/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</Link>}
+        <Link className={buttonClass({ variant: "secondary", size: "small" })} href={`/closers/${row.id}`} aria-label={`View ${row.playerName || row.playerEmail}`}>View</Link>
+        {row.status === "changes_requested" && !isAdmin && <Link className={buttonClass({ size: "small" })} href={`/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</Link>}
       </span>
     ) },
   ];

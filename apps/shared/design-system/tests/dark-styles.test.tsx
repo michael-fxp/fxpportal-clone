@@ -58,3 +58,23 @@ test("no dark rule paints the .choice-option label: it sits inside the rounded p
   const painted = rules(read("theme.css")).filter(([sel, body]) => sel.split(",").some(part => /\.choice-option\b/.test(part)) && /background/.test(body));
   assert.deepEqual(painted, []);
 });
+
+test("the dark neutrals are pure greys that start from the #131313 page color, with no blue cast", () => {
+  const block = /:root\[data-theme=dark\]\{([^}]*)\}/.exec(read("theme.css"))?.[1] ?? "";
+  const token = (name: string) => new RegExp(`--${name}:(#[0-9a-fA-F]{6})`).exec(block)?.[1];
+  assert.equal(token("canvas"), "#131313");
+  assert.equal(token("sidebar"), "#0f0f0f");
+  for (const name of ["canvas", "surface", "surface-subtle", "ink", "text-secondary", "muted", "line", "sidebar", "sidebar-active", "sidebar-line", "menu-surface", "menu-hover", "control-off"]) {
+    const value = token(name);
+    assert.ok(value, `${name} is set`);
+    assert.equal(value.slice(1, 3), value.slice(3, 5), `${name} ${value}`);
+    assert.equal(value.slice(3, 5), value.slice(5, 7), `${name} ${value}`);
+  }
+});
+
+test("cards with the page color and bordered fields keep a themed edge in dark mode", () => {
+  assert.match(rules(read("theme.css")).find(([sel]) => sel === "[data-theme=dark] .form-card.users-table-card")?.[1] ?? "", /border:1px solid var\(--line\)/);
+  for (const selector of ["[data-theme=dark] .field", "[data-theme=dark] .compound"]) {
+    assert.match(rules(read("theme.css")).find(([sel]) => sel === selector)?.[1] ?? "", /border-color:var\(--line\)/, selector);
+  }
+});

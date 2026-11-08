@@ -46,7 +46,7 @@ export function InviteForm({ defaultPassword, onInvited, onCancel }: { defaultPa
       {passwordField}
       {message && <Alert tone="error">{message}</Alert>}
       <ModalFooter>
-        {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}
+        {onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>}
         <Button type="submit" disabled={busy}>{busy ? "Inviting…" : "Invite account"}</Button>
       </ModalFooter>
     </form>

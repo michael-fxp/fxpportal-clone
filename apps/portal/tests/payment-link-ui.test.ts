@@ -24,7 +24,7 @@ test("the player's form has the Payment receipt dropzone, the privacy tick and a
   assert.match(markup, /Up to 10 MB/);
   assert.match(markup, /Drag your receipt here, or choose a file/, "the receipt box keeps its own wording");
   assert.match(markup, /I agree to the privacy statement/); assert.match(markup, /type="checkbox"/);
-  assert.match(markup, /<button type="submit"[^>]*>Send receipt<\/button>/);
+  assert.match(markup, /<button [^>]*type="submit"[^>]*>Send receipt<\/button>/);
   assert.doesNotMatch(markup, /a{64}/, "the token is never rendered into the form");
   assert.doesNotMatch(markup, /already on file/);
   assert.match(html(createElement(PayForm, { token: "a".repeat(64), replacing: true })), /A receipt is already on file\. The file you send now replaces it for the review\./);

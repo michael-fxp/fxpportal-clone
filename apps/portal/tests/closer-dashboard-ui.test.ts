@@ -54,7 +54,7 @@ test("the cards show a dash until the counts have loaded, and zero is a count", 
 test("Recent Registrations lists name (a link to the player), program, price, status and date, with View all", () => {
   const markup = recent({ rows: [row(), row({ id: "s2", playerName: "", playerEmail: "bo@example.test", program: "", totalPrice: "", status: "changes_requested" })] });
   assert.match(markup, /<h2>Recent Registrations<\/h2>/);
-  assert.match(markup, /<a class="btn btn-text btn-sm" href="\/closers\/players">View all<\/a>/);
+  assert.match(markup, /<a class="btn btn-clear btn-sm" href="\/closers\/players">View all<\/a>/);
   for (const header of ["Player name", "Program", "Total price", "Registration", "Submitted"]) assert.match(markup, new RegExp(`<th scope="col">${header}</th>`));
   assert.match(markup, /<a class="link" href="\/closers\/s1"><strong>Ada Lovelace<\/strong><\/a>/);
   assert.match(markup, /Elite Pathway/); assert.match(markup, /USD 1,200/); assert.match(markup, /Pending Approval/);

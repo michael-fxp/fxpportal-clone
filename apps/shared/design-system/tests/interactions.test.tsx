@@ -231,14 +231,14 @@ test("wizard: progress, heading badge, disabled future stops, Back hidden on ste
   assert.match(first, /role="progressbar"[^>]*aria-valuenow="1"[^>]*aria-valuetext="Step 1 of 3: One"/);
   assert.match(first, /data-step-badge="STEP 1"/);
   assert.match(first, /aria-current="step"/);
-  assert.match(first, /<button type="button" class="btn btn-outline" hidden="">Back<\/button>/, "no Back on the first step");
+  assert.match(first, /<button class="btn btn-secondary" type="button" hidden="">Back<\/button>/, "no Back on the first step");
   assert.match(first, />Continue<\/button>/);
   const third = /<button[^>]*class="wizard-stop"[^>]*disabled=""/.test(first);
   assert.ok(third, "the stop after completed + 1 is disabled");
   const last = renderToStaticMarkup(createElement(Wizard, { ...props, step: 2, error: "Fix this", draftStatus: "Draft saved", busy: true }, null));
   assert.match(last, />Send it<\/button>/);
   assert.match(last, /role="alert">Fix this</);
-  assert.match(last, /<button type="submit" class="btn" disabled="" aria-busy="true"/);
+  assert.match(last, /<button class="btn btn-primary" disabled="" aria-busy="true" type="submit"/);
   assert.match(last, /role="status">Draft saved</);
 });
 
@@ -417,10 +417,10 @@ test("payment channel field: logos in the dropdown, a provider button that opens
   const render = (value: string, extra = {}) => renderToStaticMarkup(createElement(PaymentChannelField, { channels, value, onChange: () => undefined, required: true, ...extra }));
   const none = render("");
   assert.match(none, /<label for="payment-channel">Payment channel \*<\/label>/);
-  assert.match(none, /<button type="button" class="btn btn-outline btn-sm channel-open" aria-disabled="true">/, "nothing chosen: disabled but focusable");
+  assert.match(none, /<button class="btn btn-secondary btn-sm" type="button" aria-disabled="true">/, "nothing chosen: disabled but focusable");
   assert.doesNotMatch(none, /<a /);
   const wise = render("wise");
-  assert.match(wise, /<a class="btn btn-outline btn-sm channel-open" href="https:\/\/wise.com\/" target="_blank" rel="noopener noreferrer">/);
+  assert.match(wise, /<a class="btn btn-secondary btn-sm" href="https:\/\/wise.com\/" target="_blank" rel="noopener noreferrer">/);
   assert.match(wise, /Open payment provider<span class="sr-only">: Wise, opens in a new tab<\/span>/);
   assert.match(wise, /channel-logo-wise/, "the chosen provider's logo is in the trigger");
   assert.match(render("bank"), /aria-disabled="true"/, "no known site: disabled");
@@ -472,12 +472,12 @@ test("form section: a labelled region with heading, description and fields; the 
   assert.match(bare, /aria-labelledby="form-section-[^"]+-title"/, "a generated id keeps the region named");
   assert.doesNotMatch(bare, /<p>/);
   const actions = renderToStaticMarkup(createElement(FormActions, { submitLabel: "Submit application", onSaveDraft: () => undefined }));
-  assert.match(actions, /<button type="button" class="btn btn-text btn-sm">Save draft<\/button><button type="submit" class="btn">Submit application<\/button>/);
+  assert.match(actions, /<button class="btn btn-clear btn-sm" type="button">Save draft<\/button><button class="btn btn-primary" type="submit">Submit application<\/button>/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(FormActions, {})), /Save draft/, "no Save draft without a handler");
   assert.match(renderToStaticMarkup(createElement(FormActions, {})), /^<div class="form-actions">/, "at the end by default");
   assert.match(renderToStaticMarkup(createElement(FormActions, { align: "start" })), /^<div class="form-actions form-actions--start">/, "align start moves the buttons to the start");
   const busy = renderToStaticMarkup(createElement(FormActions, { busy: true }));
-  assert.match(busy, /type="submit" class="btn" disabled="" aria-busy="true"/);
+  assert.match(busy, /class="btn btn-primary" disabled="" aria-busy="true" type="submit"/);
 });
 
 test("CardNotices stacks its notices in one block", async () => {

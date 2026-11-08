@@ -41,7 +41,7 @@ export function EditUserForm({ user, onSaved, onCancel }: { user: UserRow; onSav
       {(role !== user.role || (role === "staff" && hubs.join() !== user.hubs.join())) && <p className="muted">Changing the role or hub access signs the user out of all sessions.</p>}
       {error && <Alert tone="error">{error}</Alert>}
       <ModalFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
       </ModalFooter>
     </form>
@@ -76,8 +76,8 @@ export function ConfirmUserAction({ user, action, onDone, onCancel }: { user: Us
     <div className="fxp-stack">
       {error && <Alert tone="error">{error}</Alert>}
       <ModalFooter>
-        <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
-        <Button type="button" variant={action === "resend-invite" ? "primary" : "danger"} disabled={busy} onClick={() => void run()}>{busy ? "Working…" : copy.confirm}</Button>
+        <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant={action === "resend-invite" ? "primary" : "destructive"} disabled={busy} onClick={() => void run()}>{busy ? "Working…" : copy.confirm}</Button>
       </ModalFooter>
     </div>
   );

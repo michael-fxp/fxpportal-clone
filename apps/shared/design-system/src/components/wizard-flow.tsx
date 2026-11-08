@@ -1,6 +1,7 @@
 "use client";
 import type { FormEvent, ReactNode } from "react";
 import { useEffect, useId, useRef } from "react";
+import { Button } from "./button";
 import { Icon } from "./icons";
 import { DraftStatus, StepHeading, WizardActions, WizardProgress } from "./wizard";
 import { cx } from "./utils";
@@ -98,9 +99,9 @@ export function RepeatableRows<T extends object>({ label, items, onChange, creat
           {renderFields(item, index, patch => onChange(items.map((entry, at) => (at === index ? { ...entry, ...patch } : entry))))}
         </RepeatRowSlot>
       ))}
-      <button type="button" className="btn btn-outline btn-sm repeatable-add" disabled={items.length >= max} onClick={() => onChange([...items, createItem()])}>
-        <Icon name="plus" size={14} /> {addLabel ?? `Add ${noun}`}
-      </button>
+      <Button type="button" variant="secondary" size="small" className="repeatable-add" icon="plus" disabled={items.length >= max} onClick={() => onChange([...items, createItem()])}>
+        {addLabel ?? `Add ${noun}`}
+      </Button>
       {items.length >= max && <p className="field-help" role="status">You can add up to {max} {noun}s.</p>}
     </div>
   );
@@ -111,7 +112,7 @@ function RepeatRowSlot({ title, onRemove, removeLabel, children }: { title: stri
     <div className="repeat-row">
       <div className="repeat-top">
         <strong>{title}</strong>
-        {onRemove && <button type="button" className="btn btn-text btn-sm" aria-label={removeLabel} onClick={onRemove}>Remove</button>}
+        {onRemove && <Button type="button" variant="clear" size="small" aria-label={removeLabel} onClick={onRemove}>Remove</Button>}
       </div>
       <div className="wizard-grid">{children}</div>
     </div>

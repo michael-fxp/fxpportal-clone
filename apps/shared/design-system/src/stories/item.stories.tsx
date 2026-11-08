@@ -38,7 +38,7 @@ export const WithActions: Story = {
   render: () => (
     <ItemGroup aria-label="Requirements">
       <Item variant="outline" icon="paperclip" title="CV link" description="Added 12 Oct." actions={<StatusBadge tone="success" icon="check-circle">Done</StatusBadge>} />
-      <Item variant="outline" icon="play" title="Highlight video" description="Waiting for the player." actions={<Button type="button" variant="outline" size="small">Remind</Button>} />
+      <Item variant="outline" icon="play" title="Highlight video" description="Waiting for the player." actions={<Button type="button" variant="secondary" size="small">Remind</Button>} />
     </ItemGroup>
   ),
 };

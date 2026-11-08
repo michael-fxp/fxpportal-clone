@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { Button, Icon, ThemeSelector } from "../src/components";
+import { Button, ThemeSelector } from "../src/components";
 
 export type TocLink = { id: string; label: string };
 export type TocGroup = { title: string; links: readonly TocLink[] };
@@ -128,8 +128,8 @@ export function BrochureToc() {
   return (
     <aside ref={asideRef} className="brochure-toc" data-open={open ? "true" : "false"} onKeyDown={onKeyDown}>
       <div className="brochure-toc__head">
-        <Button variant="outline" size="small" className="brochure-toc__toggle" aria-expanded={open} aria-controls="brochure-toc-body" onClick={() => setOpen(value => !value)}>
-          <Icon name={open ? "close" : "menu"} size={16} />
+        <Button variant="secondary" size="small" className="brochure-toc__toggle" aria-expanded={open} aria-controls="brochure-toc-body" onClick={() => setOpen(value => !value)} icon={open ? "close" : "menu"}>
+          
           <span>Contents{activeLabel ? `: ${activeLabel}` : ""}</span>
         </Button>
         <span className="brochure-toc__title">Contents</span>

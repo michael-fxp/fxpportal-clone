@@ -1,5 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
+import { Button, buttonClass } from "./button";
 import { ChannelLogo } from "./channel-logo";
 import { Dropdown } from "./dropdown";
 import { Icon } from "./icons";
@@ -46,17 +47,16 @@ export function PaymentChannelField({ channels, value, onChange, label = "Paymen
       {error && <p id={errorId} className="field-error" role="alert">{error}</p>}
       <div className="channel-field__actions">
         {href ? (
-          <a className="btn btn-outline btn-sm channel-open" href={href} target="_blank" rel="noopener noreferrer">
-            <Icon name="arrow-up-right" size={16} />
+          <a className={buttonClass({ variant: "secondary", size: "small" })} href={href} target="_blank" rel="noopener noreferrer">
+            <Icon name="arrow-up-right" size={14} />
             {openLabel}
             <span className="sr-only">: {channel?.label}, opens in a new tab</span>
           </a>
         ) : (
           <Tooltip content={reason} placement="bottom">
-            <button type="button" className="btn btn-outline btn-sm channel-open" aria-disabled="true" onClick={event => event.preventDefault()}>
-              <Icon name="arrow-up-right" size={16} />
+            <Button type="button" variant="secondary" size="small" icon="arrow-up-right" aria-disabled="true" onClick={event => event.preventDefault()}>
               {openLabel}
-            </button>
+            </Button>
           </Tooltip>
         )}
       </div>

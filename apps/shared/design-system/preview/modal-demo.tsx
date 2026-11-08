@@ -16,9 +16,9 @@ export function ModalDemo() {
     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
       {examples.map(example => (
         <div key={example.label}>
-          <Button variant="outline" onClick={() => setOpen(example.label)}>{example.label}</Button>
+          <Button variant="secondary" onClick={() => setOpen(example.label)}>{example.label}</Button>
           {open === example.label && <Modal open icon={example.icon} tone={example.tone} title={example.title} description={example.text} onClose={() => setOpen(null)}
-            footer={<><Button variant="outline" onClick={() => setOpen(null)}>Cancel</Button><Button variant={example.tone === "danger" ? "danger" : "primary"} onClick={() => setOpen(null)}>Confirm</Button></>} />}
+            footer={<><Button variant="secondary" onClick={() => setOpen(null)}>Cancel</Button><Button variant={example.tone === "danger" ? "destructive" : "primary"} onClick={() => setOpen(null)}>Confirm</Button></>} />}
         </div>
       ))}
       <Button onClick={() => setOpen("Form")}>With form</Button>
@@ -26,7 +26,7 @@ export function ModalDemo() {
         <Modal open size="lg" icon="user-plus" title="Invite user" description="Forms sit in the body; put ModalFooter inside the form so submit works." onClose={() => setOpen(null)}>
           <form onSubmit={event => { event.preventDefault(); setOpen(null); }} style={{ display: "grid", gap: 16 }}>
             <FormField label="Name"><Input name="name" required /></FormField>
-            <ModalFooter><Button type="button" variant="outline" onClick={() => setOpen(null)}>Cancel</Button><Button type="submit">Invite</Button></ModalFooter>
+            <ModalFooter><Button type="button" variant="secondary" onClick={() => setOpen(null)}>Cancel</Button><Button type="submit">Invite</Button></ModalFooter>
           </form>
         </Modal>
       )}

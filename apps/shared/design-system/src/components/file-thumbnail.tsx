@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { buttonClass } from "./button";
 import { Icon } from "./icons";
 import { Modal } from "./modal";
 
@@ -44,7 +45,7 @@ export function FileViewerModal({ src, type, label, title = "File", description,
 }) {
   return (
     <Modal open size="xl" title={title} description={description} onClose={onClose}
-      footer={<a className="btn btn-outline" href={src} target="_blank" rel="noopener noreferrer">{openLabel}</a>}>
+      footer={<a className={buttonClass({ variant: "secondary" })} href={src} target="_blank" rel="noopener noreferrer">{openLabel}</a>}>
       {type === "application/pdf" ? <iframe className="ds-file-viewer" src={src} title={label} /> : <img className="ds-file-viewer" src={src} alt={label} />}
     </Modal>
   );
