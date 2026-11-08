@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getEnv } from "@/lib/env";
 import { createAccountAuth } from "./account-auth";
+import { SENTINEL_SETTING } from "./better-auth-dash";
 import { isMissingSecret, librarySecret, SECRET_NAME } from "./better-auth";
 import { appEnvironment } from "./environment";
 import { envValue } from "./runtime-env";
@@ -19,6 +20,8 @@ export async function getAuth() {
     BETTER_AUTH_SECRET: await envValue("BETTER_AUTH_SECRET"),
     // Only staging ever reads the dashboard key (plan 0081). In any other environment it is not looked at, even if it is there.
     BETTER_AUTH_API_KEY: environment === "staging" ? await envValue("BETTER_AUTH_API_KEY") : undefined,
+    // Sentinel's switch (plan 0082): off unless it is "on". Read on staging only, like the key.
+    BETTER_AUTH_SENTINEL: environment === "staging" ? await envValue(SENTINEL_SETTING) : undefined,
   });
 }
 
