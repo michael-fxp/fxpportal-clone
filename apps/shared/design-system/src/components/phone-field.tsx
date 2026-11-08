@@ -5,7 +5,7 @@ import { phoneCountries } from "../data/phone-countries";
 import type { PhoneCountry } from "../data/phone-countries";
 import { validatePhone } from "../phone";
 import { Icon } from "./icons";
-import { keepMovedFocus, tabOutOf } from "./ui/focus";
+import { keepMovedFocus, tabOutOf } from "./focus";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Label } from "./ui/label";
 

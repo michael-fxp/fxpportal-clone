@@ -2,7 +2,7 @@
 import { useId, useRef, useState } from "react";
 import { channelIcons } from "../data/channel-icons";
 import { cx } from "./internal";
-import { useFormReset } from "./ui/form-reset";
+import { useFormReset } from "./form-reset";
 import { RadioGroup as RadioGroupRoot, RadioGroupItem } from "./ui/radio-group";
 
 export type ChoiceOption = { value: string; label: string; icon?: keyof typeof channelIcons | string; url?: string; disabled?: boolean };

@@ -1,10 +1,11 @@
 "use client";
 import type { ReactNode } from "react";
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { Chevron, cx, normalizeOptions } from "./internal";
 import type { NormalizedOption, Option } from "./internal";
-import { tabTarget } from "./ui/focus";
+import { tabTarget } from "./focus";
+import { useFormReset } from "./form-reset";
 import { Select, SelectContent, SelectItem, SelectItemText, SelectTrigger } from "./ui/select";
 
 export type DropdownProps = {
@@ -67,18 +68,11 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
     const label = select.current?.labels?.[0];
     if (label) { if (!label.id) label.id = id + "-label"; setLabelId(label.id); } else setLabelId(undefined);
   });
-  useEffect(() => {
-    if (value !== undefined) return;
-    const form = select.current?.form;
-    if (!form) return;
-    const reset = () => queueMicrotask(() => setInner(defaultValue));
-    form.addEventListener("reset", reset);
-    return () => form.removeEventListener("reset", reset);
-  }, [value, defaultValue]);
+  // A form reset puts an uncontrolled Dropdown back to its default without calling onChange; Radix's own reset report is ignored.
+  const resetting = useFormReset(select, () => { if (value === undefined) setInner(defaultValue); });
 
   function choose(key: string | undefined) {
-    // Radix only reports "" or nothing when it resets itself (a form reset); the reset listener above handles that.
-    if (!key) return;
+    if (resetting.current || !key) return;
     const next = key === EMPTY ? "" : key;
     if (next !== current) { if (value === undefined) setInner(next); onChange?.(next); }
   }

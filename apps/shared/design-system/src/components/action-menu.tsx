@@ -3,7 +3,7 @@ import { createContext, useContext, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import { cx } from "./internal";
-import { keepMovedFocus, tabOutOf } from "./ui/focus";
+import { keepMovedFocus, tabOutOf } from "./focus";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 export type ActionMenuItem = { label: string; onSelect: () => void; tone?: "danger"; disabled?: boolean };

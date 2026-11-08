@@ -6,7 +6,7 @@ import { Switch as SwitchPrimitive } from "./ui/switch";
 import { placeThumb } from "./internal";
 import { cx } from "./utils";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
-import { useFormReset } from "./ui/form-reset";
+import { useFormReset } from "./form-reset";
 import { Slider } from "./ui/slider";
 
 /** On/off switch on the shadcn/Radix Switch. */

@@ -5,7 +5,7 @@ import { Checkbox } from "./checkbox";
 import { Icon } from "./icons";
 import { Chevron, cx, normalizeOptions } from "./internal";
 import type { Option } from "./internal";
-import { keepMovedFocus, tabOutOf } from "./ui/focus";
+import { keepMovedFocus, tabOutOf } from "./focus";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Label } from "./ui/label";
 
