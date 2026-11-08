@@ -41,7 +41,10 @@ export function ButtonGroup({ label, options, id: idProp, name, helper = "", req
     return () => form.removeEventListener("reset", reset, true);
   }, [value, defaultValue]);
   return (
-    <fieldset ref={fieldset} id={id} className={cx("choice-field", !!error && "is-error", className)} aria-describedby={described}>
+    <fieldset ref={fieldset} id={id} className={cx("choice-field", !!error && "is-error", className)} aria-describedby={described}
+      // The browser focuses an unanswered required group's first radio, here Radix's hidden one: send focus on to its visible pill,
+      // so the focus ring shows and the arrow keys move the real choice.
+      onFocus={event => { if (event.target instanceof HTMLInputElement && event.target.type === "radio") (event.target.previousElementSibling as HTMLElement | null)?.focus(); }}>
       <legend id={id + "-legend"} className={labelHidden ? "sr-only" : undefined}>{label}{required ? " (required)" : ""}</legend>
       <RadioGroupRoot asChild value={current} name={name} required={required} aria-labelledby={id + "-legend"}
         onValueChange={next => { if (resetting.current) return; if (value === undefined) setInner(next); onChange?.(next); }}>
