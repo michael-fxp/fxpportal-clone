@@ -1,6 +1,6 @@
 "use client";
 import type { ComponentProps, ReactNode } from "react";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { cn } from "./utils";
 
@@ -9,8 +9,11 @@ import { cn } from "./utils";
  * their own close button), `DialogContent` takes `overlayClassName` for its backdrop, and it returns focus to whatever
  * had it when the dialog opened (Radix returns it to a `DialogTrigger`, and these dialogs are opened by state, not by one).
  */
+/** Whether the dialog is open, for `DialogPortal`. */
+const DialogOpen = createContext(false);
+
 function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root {...props} />;
+  return <DialogOpen.Provider value={props.open ?? props.defaultOpen ?? false}><DialogPrimitive.Root {...props} /></DialogOpen.Provider>;
 }
 
 function DialogTrigger(props: ComponentProps<typeof DialogPrimitive.Trigger>) {
@@ -20,13 +23,15 @@ function DialogTrigger(props: ComponentProps<typeof DialogPrimitive.Trigger>) {
 const noSubscribe = () => () => undefined;
 
 /**
- * Radix's portal renders nothing on the server. A dialog that is server-rendered open (and the markup tests) is rendered in
- * place instead, and stays there after hydration so nothing remounts or loses what was typed; a dialog opened on the client
- * portals to `document.body` as upstream does.
+ * Radix's portal renders nothing on the server. A dialog that is open in a server render (and in the markup tests) is rendered
+ * in place instead, and stays there through hydration so nothing remounts or loses what was typed; once it closes, it portals
+ * to `document.body` like any dialog opened on the client, as upstream does. A closed dialog renders nothing on the server and
+ * in the first client render alike, so hydration matches.
  */
 function DialogPortal({ children, ...props }: ComponentProps<typeof DialogPrimitive.Portal>) {
-  const client = useSyncExternalStore(noSubscribe, () => true, () => false);
-  const [inPlace] = useState(!client);
+  const client = useSyncExternalStore(noSubscribe, () => true, () => false), open = useContext(DialogOpen);
+  const [inPlace, setInPlace] = useState(!client && open);
+  useEffect(() => { if (!open) setInPlace(false); }, [open]);
   return inPlace ? <>{children}</> : <DialogPrimitive.Portal {...props}>{children}</DialogPrimitive.Portal>;
 }
 
