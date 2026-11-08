@@ -651,3 +651,17 @@ QA recheck: PR #34, comment 6713615557, local run on 8 Nov 2026, on `f9fe8a6` (p
 - Point the plugin at the loopback stand-in with `BETTER_AUTH_API_URL` and `BETTER_AUTH_KV_URL` (read in `@better-auth/infra` `constants`), in the Worker's local vars, not in `.env.staging`.
 - The stand-in logs method, path and body keys of each request, and answers `/api/v1/events/track` with 200 after a 1 s delay, so a send not held by `waitUntil` would be cut off.
 - Pass: for each of 3 sign-ins, `user_signed_in` and `session_created` arrive, each holding only that seed account's name and email plus IP and user agent; sign-out arrives too. A second run on the same `wrangler dev` (warm isolate) gives the same. Fail on `f9fe8a6` with the same steps, to show the check can fail.
+
+### Round 3, closing
+
+QA recheck: PR #34, comment 6716140430, local run on 8 Nov 2026, on `f507dc1` (portal 0.3.35), built staging Worker with a loopback stand-in. Bug 6 is fixed: 36 events over 3 rounds, all held by `waitUntil`, no token, password or key in them. Decision 19's `user_sign_in_failed` is sent, and the client answer is unchanged. Regression 3, 9, 12, 25, 33, 34 and `pnpm run check` pass. No new bug.
+
+| Bug | Severity | Root cause | Why missed |
+|---|---|---|---|
+| `current!.user` server error on `/workspaces` with no session | Minor, not from this PR | Same as bug 5's note on `/`: the page reads the session with a non-null assertion before its redirect. `(app)/workspaces/page.tsx` is unchanged here | Outside this plan's files; only the Worker log shows it |
+
+**Fix list:** No fixes needed. Local QA is done; what's left needs real staging (Acceptance 31, 32, 37, 42, 43) and `Secure` on https (3).
+
+**Minors for gate 3, no fix planned:** 3 (staff reset 503), 4 (403 not 401 on `/api/users`), 5 (`/reset-password` hydration, `current!.user` on `/` and `/workspaces`), 7 (rehearsal persist roots), 7a (throttled check worded as GHL down).
+
+**Merging into `staging`:** `origin/staging` (`v0.3.31-staging`) isn't in this branch. A dry merge conflicts only on `apps/portal/package.json` (version, and the scripts block: keep 0081's four, drop `staging:refresh`, keep 0076's `video:*`) and the `PLAN_STATUS.md` header line. Migrations `0020` to `0023` don't clash, and `staging-refresh.ts` goes cleanly.
