@@ -1,12 +1,13 @@
 "use client";
 import type { ComponentProps, ReactNode } from "react";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { cn } from "./utils";
 
 /**
  * shadcn/ui Dialog on Radix Dialog. Differences from upstream: no Tailwind classes or icon (callers style it and draw
- * their own close button), and `DialogContent` takes `overlayClassName` for its backdrop.
+ * their own close button), `DialogContent` takes `overlayClassName` for its backdrop, and it returns focus to whatever
+ * had it when the dialog opened (Radix returns it to a `DialogTrigger`, and these dialogs are opened by state, not by one).
  */
 function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root {...props} />;
@@ -35,11 +36,21 @@ function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrim
   return <DialogPrimitive.Overlay className={cn(className)} {...props} />;
 }
 
-function DialogContent({ className, overlayClassName, children, ...props }: ComponentProps<typeof DialogPrimitive.Content> & { overlayClassName?: string; children?: ReactNode }) {
+function DialogContent({ className, overlayClassName, children, onOpenAutoFocus, onCloseAutoFocus, ...props }: ComponentProps<typeof DialogPrimitive.Content> & { overlayClassName?: string; children?: ReactNode }) {
+  const opener = useRef<HTMLElement | null>(null);
   return (
     <DialogPortal>
       <DialogOverlay className={overlayClassName} />
-      <DialogPrimitive.Content className={cn(className)} {...props}>{children}</DialogPrimitive.Content>
+      <DialogPrimitive.Content className={cn(className)} {...props}
+        onOpenAutoFocus={event => { opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null; onOpenAutoFocus?.(event); }}
+        onCloseAutoFocus={event => {
+          onCloseAutoFocus?.(event);
+          if (event.defaultPrevented || !opener.current?.isConnected) return;
+          event.preventDefault();
+          opener.current.focus();
+        }}>
+        {children}
+      </DialogPrimitive.Content>
     </DialogPortal>
   );
 }

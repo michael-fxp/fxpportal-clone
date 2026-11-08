@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useRef } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import { cx } from "./internal";
@@ -31,18 +31,22 @@ export function ActionMenuList({ items, onSelect }: { items: readonly ActionMenu
  * `items` may hold `{ divider: true }` entries to separate groups; the keys move across the items only. A tall card scrolls inside the window.
  */
 export function ActionMenu({ label, items, className, children, placement = "end" }: { label: string; items: readonly ActionMenuEntry[]; className?: string; children?: ReactNode; placement?: "start" | "end" }) {
+  const trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
   return (
     <span className="ds-action-menu-wrap">
       {/* Not modal: like before, the page stays usable and a dialog opened from an item is not blocked. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <button type="button" className={cx(!children && "ds-action-trigger", className)} aria-label={label}>
+          <button ref={trigger} type="button" className={cx(!children && "ds-action-trigger", className)} aria-label={label}>
             {children ?? <Icon name="more" size={20} weight="bold" />}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent className={cx("ds-action-menu", placement === "start" && "ds-action-menu--start")} aria-label={label} side="bottom" align={placement} sideOffset={6} collisionPadding={12}>
+        <DropdownMenuContent ref={menu} className={cx("ds-action-menu", placement === "start" && "ds-action-menu--start")} aria-label={label} side="bottom" align={placement} sideOffset={6} collisionPadding={12}
+          // Focus already moved on (to the trigger, or into a dialog an item opened): leave it there.
+          onCloseAutoFocus={event => { const active = document.activeElement; if (active && active !== document.body && !menu.current?.contains(active)) event.preventDefault(); }}>
           <InMenu.Provider value={true}>
-            <ActionMenuList items={items} onSelect={item => item.onSelect()} />
+            {/* Focus goes back to the trigger before the item runs, so a dialog it opens returns focus there. The item still runs inside the click, so clipboard writes keep their user gesture. */}
+            <ActionMenuList items={items} onSelect={item => { trigger.current?.focus(); item.onSelect(); }} />
           </InMenu.Provider>
         </DropdownMenuContent>
       </DropdownMenu>
