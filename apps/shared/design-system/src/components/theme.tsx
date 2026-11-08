@@ -5,6 +5,7 @@ import { Dropdown } from "./dropdown";
 import { Icon } from "./icons";
 import { resolveTheme, THEME_COOKIE } from "./theme-preference";
 import type { ThemePreference } from "./theme-preference";
+import { Toggle } from "./ui/toggle";
 
 const ThemeContext = createContext<{ preference: ThemePreference; /** The theme on screen right now (a System preference resolved). */ resolved: "light" | "dark"; setPreference: (value: ThemePreference) => void; setLock: (value: "light" | "dark" | null) => void } | null>(null);
 export function ThemeProvider({ initialPreference = "dark", children }: { initialPreference?: ThemePreference; children: ReactNode }) {
@@ -40,7 +41,7 @@ export function ThemeSelector() {
 }
 
 /**
- * Compact light/dark switch: one icon button, `aria-pressed` when dark is on. Both glyphs are in the markup and CSS shows the one
+ * Compact light/dark switch: one icon button on the shadcn/Radix Toggle, `aria-pressed` when dark is on. Both glyphs are in the markup and CSS shows the one
  * for the current theme, so a System preference never flashes or mismatches on hydration. Pressing it saves an explicit Light or Dark preference
  * (the same `fxp_theme` cookie as ThemeSelector).
  */
@@ -49,11 +50,11 @@ export function ThemeToggle({ className }: { className?: string }) {
   if (!theme) throw new Error("ThemeToggle requires ThemeProvider.");
   const dark = theme.resolved === "dark";
   return (
-    <button type="button" className={"theme-toggle" + (className ? " " + className : "")} aria-label="Dark mode" aria-pressed={dark} title={dark ? "Switch to light mode" : "Switch to dark mode"}
-      onClick={() => theme.setPreference(dark ? "light" : "dark")}>
+    <Toggle className={"theme-toggle" + (className ? " " + className : "")} aria-label="Dark mode" pressed={dark} title={dark ? "Switch to light mode" : "Switch to dark mode"}
+      onPressedChange={() => theme.setPreference(dark ? "light" : "dark")}>
       <Icon name="sun" size={20} className="theme-toggle__sun" />
       <Icon name="moon" size={20} className="theme-toggle__moon" />
-    </button>
+    </Toggle>
   );
 }
 

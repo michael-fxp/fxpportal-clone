@@ -357,7 +357,7 @@ test("public layout: brand, main landmark, the theme switch at the top right, no
   assert.doesNotMatch(html, /FUTXPERFORM|Player onboarding/);
   assert.match(html, /FutXPerform team/);
   assert.match(html, /<main class="public-main" id="main"><p>Content<\/p><\/main>/);
-  assert.match(html, /<\/a><button type="button" class="theme-toggle" aria-label="Dark mode" aria-pressed="false"/, "the switch follows the brand in the header");
+  assert.match(html, /<\/a><button type="button" aria-pressed="false" data-state="off" class="theme-toggle" aria-label="Dark mode"/, "the switch follows the brand in the header");
   assert.doesNotMatch(html, /dataset\.theme/, "no script forces a theme");
   assert.match(html, /secure connection/);
   const dark = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "dark" }, createElement(PublicLayout, null, null)));
@@ -371,7 +371,7 @@ test("sign-in layout shows the theme switch in the form panel by default and hid
   const { ThemeProvider } = await import("../src/components/theme");
   const props = { brand: "FUTXPERFORM", brandLabel: "Hub", eyebrow: "Access", title: "Title", description: "Text" };
   const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "system" }, createElement(AuthLayout, props, createElement("p", null, "Card"))));
-  assert.match(html, /<section class="auth-signin"[^>]*><p>Card<\/p><div class="auth-signin__theme"><button type="button" class="theme-toggle" aria-label="Dark mode" aria-pressed="false"/, "the card stays the first child; the switch follows it in the markup");
+  assert.match(html, /<section class="auth-signin"[^>]*><p>Card<\/p><div class="auth-signin__theme"><button type="button" aria-pressed="false" data-state="off" class="theme-toggle" aria-label="Dark mode"/, "the card stays the first child; the switch follows it in the markup");
   const bare = renderToStaticMarkup(createElement(AuthLayout, { ...props, themeToggle: false }, null));
   assert.doesNotMatch(bare, /theme-toggle/);
 });
@@ -380,7 +380,7 @@ test("theme toggle needs a provider and carries a fixed name with a pressed stat
   const { ThemeToggle, ThemeProvider } = await import("../src/components/theme");
   assert.throws(() => renderToStaticMarkup(createElement(ThemeToggle)), /requires ThemeProvider/);
   const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "light" }, createElement(ThemeToggle)));
-  assert.match(html, /aria-label="Dark mode" aria-pressed="false"/);
+  assert.match(html, /aria-pressed="false"[^>]*aria-label="Dark mode"/);
   assert.equal([...html.matchAll(/<svg/g)].length, 2, "sun and moon are both rendered; CSS shows the right one");
 });
 

@@ -4,6 +4,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { cx } from "./utils";
 import { Button } from "./button";
 import { Icon } from "./icons";
+import { Toggle } from "./ui/toggle";
 
 /** Categorical slot from the FutxPerform chart theme (`--chart-1` … `--chart-4`), or the neutral comparison series. */
 export type ChartTone = 1 | 2 | 3 | 4 | "muted";
@@ -80,9 +81,9 @@ export function ChartFigure({ title, description, legend, table, children, foote
           <h2>{title}</h2>
           {description && <p id={descriptionId}>{description}</p>}
         </div>
-        {!state && <button type="button" className="ds-chart__toggle" aria-pressed={view === "table"} onClick={() => setView(view === "chart" ? "table" : "chart")}>
+        {!state && <Toggle className="ds-chart__toggle" pressed={view === "table"} onPressedChange={pressed => setView(pressed ? "table" : "chart")}>
           {view === "table" ? "Show chart" : "Show as table"}
-        </button>}
+        </Toggle>}
       </figcaption>
       {legend && view === "chart" && !state && <div className="ds-chart__legend">{legend}</div>}
       {state ? <ChartStatus state={state} title={title} /> : view === "chart" ? children : <ChartDataTable table={table} />}
