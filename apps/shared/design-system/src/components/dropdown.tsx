@@ -75,7 +75,9 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
     return () => form.removeEventListener("reset", reset);
   }, [value, defaultValue]);
 
-  function choose(key: string) {
+  function choose(key: string | undefined) {
+    // Radix only reports "" or nothing when it resets itself (a form reset); the reset listener above handles that.
+    if (!key) return;
     const next = key === EMPTY ? "" : key;
     if (next !== current) { if (value === undefined) setInner(next); onChange?.(next); }
   }
