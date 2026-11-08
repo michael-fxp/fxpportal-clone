@@ -44,8 +44,9 @@ export async function snapshot(target: Target, bucket: Bucket, http?: () => Prom
     emails, contactIds,
     legacyCredentials: await one("SELECT count(*) n FROM legacy_credentials"),
     passwordHashes: await one("SELECT count(*) n FROM account WHERE password_hash IS NOT NULL"),
-    backfillCredentials: await one("SELECT count(*) n FROM credential WHERE id LIKE 'backfill:%'"),
-    credentialsOffDomain: await one("SELECT count(*) n FROM credential c LEFT JOIN account a ON a.id=c.userId WHERE a.email IS NULL OR lower(a.email) NOT LIKE '%@example.test'"),
+    // `credential` comes with migration 0023 at the deploy, so it is missing straight after the wipe (--expect-empty): no table means no rows.
+    backfillCredentials: exists(tables, "credential") ? await one("SELECT count(*) n FROM credential WHERE id LIKE 'backfill:%'") : 0,
+    credentialsOffDomain: exists(tables, "credential") ? await one("SELECT count(*) n FROM credential c LEFT JOIN account a ON a.id=c.userId WHERE a.email IS NULL OR lower(a.email) NOT LIKE '%@example.test'") : 0,
     objectKeys: await bucket.keys(),
     allowedObjectKeys: [...SEED_OBJECT_KEYS, ...rowKeys],
     engine: {

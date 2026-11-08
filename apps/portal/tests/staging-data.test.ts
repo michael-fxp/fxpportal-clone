@@ -74,6 +74,9 @@ test("staging-wipe: a dry run changes nothing; it refuses any target but staging
   assert.equal((await engine.prepare("SELECT count(*) n FROM search_contact").first<{ n: number }>())!.n, 0);
   assert.deepEqual(await bucket.keys(), []);
   assert.deepEqual(evaluateStaging(await snapshot(target, bucket), "expect-empty"), []);
+  // Real staging runs --expect-empty before the deploy applies 0023, so `credential` is not there yet.
+  await database.prepare("DROP TABLE credential").run();
+  assert.deepEqual(evaluateStaging(await snapshot(target, bucket), "expect-empty"), [], "a missing credential table counts as empty");
 }));
 
 test("staging:refresh is gone, and no script exports production", () => {
