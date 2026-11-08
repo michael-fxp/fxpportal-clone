@@ -113,7 +113,7 @@
 .phone-control .phone-country{flex:none;min-width:110px;border:0;border-right:1px solid var(--line);border-radius:15px 0 0 15px;background:#262626;color:var(--ink);padding:12px 10px;font-size:13px;font-weight:600}
 .phone-country:hover{background:#343434}
 .phone-control input{flex:1;min-width:0;width:0;padding:12px 14px;font-size:14px;border-radius:0 15px 15px 0}
-.phone-component .phone-picker{position:absolute;top:79px;left:0;right:0;z-index:20;border:1px solid #505050;border-radius:16px;background:var(--surface);padding:8px;box-shadow:0 14px 35px #0008}
+.phone-picker{position:relative;z-index:20;box-sizing:border-box;width:var(--radix-popover-trigger-width);border:1px solid #505050;border-radius:16px;background:var(--surface);padding:8px;box-shadow:0 14px 35px #0008}
 .phone-search{display:block;width:100%;box-sizing:border-box;border:1px solid var(--accent);border-radius:10px;background:#1a1a1a;padding:11px 12px;color:var(--ink);font-size:14px;outline-offset:2px}
 .phone-search:focus-visible{outline:2px solid var(--accent)}
 .phone-country-list{max-height:240px;overflow-y:auto;overscroll-behavior:contain;margin-top:6px;scrollbar-color:#666 #262626}
@@ -215,7 +215,7 @@
 .file-result img{border-color:var(--line)}
 .phone-control .phone-country{background:#f8fafc;border-color:var(--line);color:var(--ink)}
 .phone-country:hover{background:#edf1f6}
-.phone-component .phone-picker{background:#fff;border-color:#cbd5e4;box-shadow:0 12px 32px #26375224}
+.phone-picker{background:#fff;border-color:#cbd5e4;box-shadow:0 12px 32px #26375224}
 .phone-search{background:#fff;color:var(--ink);border-color:#cda249}
 .phone-country-list{scrollbar-color:#c4cbd5 #f4f6f9}
 .phone-country-option{color:var(--ink)}

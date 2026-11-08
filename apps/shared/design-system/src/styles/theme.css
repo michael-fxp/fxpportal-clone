@@ -151,7 +151,7 @@
 [data-theme=dark] .upload-zone p,[data-theme=dark] .upload-zone .fine{color:var(--text-secondary)}
 [data-theme=dark] .upload-icon{color:var(--accent)}
 [data-theme=dark] .file-result img,[data-theme=dark] .upload-component .file-result img{border-color:var(--line)}
-[data-theme=dark] .phone-component .phone-picker{background:var(--surface);border-color:var(--line);box-shadow:0 14px 35px #00000066}
+[data-theme=dark] .phone-picker{background:var(--surface);border-color:var(--line);box-shadow:0 14px 35px #00000066}
 [data-theme=dark] .phone-search{background:var(--surface-subtle);color:var(--ink);border-color:var(--accent)}
 [data-theme=dark] .phone-country-list{scrollbar-color:var(--line) var(--surface)}
 [data-theme=dark] .phone-country-option{color:var(--ink)}
