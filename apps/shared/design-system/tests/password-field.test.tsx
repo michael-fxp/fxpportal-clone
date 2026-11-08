@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AuthForm, PasswordForm } from "../src/components/auth";
 import { PasswordField } from "../src/components/password-field";
 
 test("the field is masked by default, with only the show button", () => {
@@ -20,4 +21,11 @@ test("defaultVisible shows the text and copyable adds the copy button before the
   assert.match(html, /class="auth-password auth-password--copy"/);
   assert.match(html, /aria-pressed="true"/);
   assert.ok(html.indexOf("Copy password") > -1 && html.indexOf("Copy password") < html.indexOf("Show password"));
+});
+
+test("PasswordForm and AuthForm always post, even if a caller slips in another method", () => {
+  for (const form of [PasswordForm, AuthForm]) {
+    assert.match(renderToStaticMarkup(createElement(form)), /<form[^>]* method="post"/);
+    assert.match(renderToStaticMarkup(createElement(form, { method: "get" } as never)), /<form[^>]* method="post"/);
+  }
 });
