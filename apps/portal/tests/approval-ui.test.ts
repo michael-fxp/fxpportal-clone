@@ -32,8 +32,8 @@ test("the Approve dialog says approval confirms the sale and payment information
   assert.ok(markup.includes(PAYMENT_CHECK_LABEL) && PAYMENT_CHECK_LABEL === "I verified the actual payment (not only the receipt)");
   assert.match(markup, /<input[^>]*type="checkbox"/);
   assert.doesNotMatch(markup.match(/<input[^>]*type="checkbox"[^>]*>/)![0], /checked/, "the tick starts empty");
-  assert.match(markup, /<button class="btn" disabled="" type="button">Approve<\/button>/, "Approve is off until the tick");
-  assert.match(markup, /<button class="btn btn-outline" type="button">Cancel<\/button>/, "Cancel is always available");
+  assert.match(markup, /<button class="btn btn-primary" disabled="" type="button">Approve<\/button>/, "Approve is off until the tick");
+  assert.match(markup, /<button class="btn btn-secondary" type="button">Cancel<\/button>/, "Cancel is always available");
   assert.doesNotMatch(markup, /Not confirmed|does not confirm payment/, "the old sentence is gone");
 });
 
@@ -159,7 +159,7 @@ test("who may open the queue: active admins and closers past the default passwor
 
 test("the onboarding form (plan 0067) saves the registration: its button says Save registration, and it has no Payment method, no Open payment provider button and no receipt field", () => {
   const markup = html(createElement(OnboardingForm));
-  assert.match(markup, /<button type="submit"[^>]*>Save registration<\/button>/);
+  assert.match(markup, /<button [^>]*type="submit"[^>]*>Save registration<\/button>/);
   assert.doesNotMatch(markup, /Submit for Admin Approval|>Submit<\/button>/);
   assert.doesNotMatch(markup, /Payment method|payment-channel|Open payment provider|channel-open/i, "no payment method");
   assert.doesNotMatch(markup, /type="file"|Payment receipt|id="receipt"/i, "no receipt field");

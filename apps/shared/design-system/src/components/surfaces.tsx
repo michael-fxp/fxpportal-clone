@@ -1,6 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef } from "react";
+import { Button, buttonClass } from "./button";
 import { cx } from "./internal";
 
 /** Rounded surface used for forms and panels. */
@@ -50,9 +51,9 @@ export function GuideDialog({ open, onClose, title = "Welcome to FUTXPERFORM", d
         <p>{note}</p>
         <div className="welcome-actions">
           {pdfUrl
-            ? <a className="btn btn-outline" href={pdfUrl} download target="_blank" rel="noopener noreferrer">Download PDF</a>
-            : <button type="button" className="btn btn-outline" disabled>Download unavailable</button>}
-          <button type="button" className="btn" onClick={onClose}>Close</button>
+            ? <a className={buttonClass({ variant: "secondary" })} href={pdfUrl} download target="_blank" rel="noopener noreferrer">Download PDF</a>
+            : <Button type="button" variant="secondary" disabled>Download unavailable</Button>}
+          <Button type="button" onClick={onClose}>Close</Button>
         </div>
       </div>
     </dialog>

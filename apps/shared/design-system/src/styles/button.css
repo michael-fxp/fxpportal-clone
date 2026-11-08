@@ -1,0 +1,44 @@
+/* The one button. `.btn` is the shared layout and carries no color: a color comes from exactly one variant class. Links styled as buttons get the same classes through `buttonClass`. */
+:root{
+  --btn-primary-bg:var(--action);--btn-primary-hover:#c2983e;--btn-primary-active:#b48930;--btn-primary-ink:#211a0c;
+  --btn-destructive-bg:#b42336;--btn-destructive-hover:#9a1d2e;--btn-destructive-active:#861827;--btn-destructive-ink:#fff;
+  --btn-disabled-bg:#eef1f5;--btn-disabled-ink:#8a94a6;--btn-disabled-line:#e0e5ed;
+  --btn-edge:inset 0 1px 0 #ffffff1f,inset 0 -2px 0 #0000000d,0 1px 2px #0000000d;
+  --btn-edge-outlined:inset 0 -2px 0 #0000000d,0 1px 2px #0000000d;
+  --btn-pressed:color-mix(in srgb,var(--surface-subtle) 90%,var(--ink));
+}
+:root[data-theme=dark]{
+  --btn-primary-hover:#e1b75f;
+  --btn-destructive-bg:#a92b43;--btn-destructive-hover:#c03953;--btn-destructive-active:#96253a;
+  --btn-disabled-bg:var(--surface-subtle);--btn-disabled-ink:var(--muted);--btn-disabled-line:var(--line);
+}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:8px 16px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ink);font-size:14px;font-weight:600;line-height:20px;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.btn>svg{flex:none}
+.btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.btn-sm{min-height:32px;padding:5px 12px;font-size:13px;gap:6px}
+.btn-lg{min-height:44px;padding:11px 20px;font-size:16px;line-height:20px}
+
+.btn-primary{background:var(--btn-primary-bg);border-color:color-mix(in srgb,var(--btn-primary-bg) 82%,#000);color:var(--btn-primary-ink);box-shadow:var(--btn-edge)}
+.btn-primary:hover,.btn-primary.is-hover{background:var(--btn-primary-hover);border-color:color-mix(in srgb,var(--btn-primary-hover) 82%,#000)}
+.btn-primary:active,.btn-primary.is-pressed{background:var(--btn-primary-active);border-color:color-mix(in srgb,var(--btn-primary-active) 82%,#000)}
+
+.btn-secondary{background:var(--surface);border-color:var(--line);color:var(--text-secondary);box-shadow:var(--btn-edge-outlined)}
+.btn-secondary:hover,.btn-secondary.is-hover{background:var(--surface-subtle);border-color:color-mix(in srgb,var(--line) 50%,var(--muted));color:var(--ink)}
+.btn-secondary:active,.btn-secondary.is-pressed{background:var(--btn-pressed);border-color:color-mix(in srgb,var(--line) 50%,var(--muted));color:var(--ink)}
+
+.btn-destructive{background:var(--btn-destructive-bg);border-color:color-mix(in srgb,var(--btn-destructive-bg) 82%,#000);color:var(--btn-destructive-ink);box-shadow:var(--btn-edge)}
+.btn-destructive:hover,.btn-destructive.is-hover{background:var(--btn-destructive-hover);border-color:color-mix(in srgb,var(--btn-destructive-hover) 82%,#000)}
+.btn-destructive:active,.btn-destructive.is-pressed{background:var(--btn-destructive-active);border-color:color-mix(in srgb,var(--btn-destructive-active) 82%,#000)}
+
+.btn-clear{color:var(--text-secondary)}
+.btn-clear:hover,.btn-clear.is-hover{background:var(--surface-subtle);border-color:var(--line);color:var(--ink)}
+.btn-clear:active,.btn-clear.is-pressed{background:var(--btn-pressed);border-color:var(--line);color:var(--ink)}
+
+/* After the variants, at the same specificity, so a disabled button never takes a hover or pressed color. */
+.btn:disabled,.btn[aria-disabled=true]{background:var(--btn-disabled-bg);border-color:var(--btn-disabled-line);color:var(--btn-disabled-ink);box-shadow:none;cursor:not-allowed}
+.btn-clear:disabled,.btn-clear[aria-disabled=true]{background:transparent;border-color:transparent}
+.btn[aria-busy=true]{cursor:progress}
+
+/* IconButton and IconLink share the `.btn` class but not its size or shape. */
+.btn-icon{min-height:0;padding:5px 10px;background:transparent;color:#475467;font-size:20px;line-height:1;border-radius:50%}
+.btn-icon:hover{background:#eef1f5}

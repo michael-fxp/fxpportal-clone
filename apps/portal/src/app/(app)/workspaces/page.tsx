@@ -1,3 +1,4 @@
+import { buttonClass } from "@fxp/design-system";
 import { HUBS, canUseCloserDashboard } from "@/lib/hubs";
 import { session } from "@/server/auth";
 
@@ -19,7 +20,7 @@ export default async function Workspaces() {
               <li className="hub-card" key={hub.key}>
                 <h2>{hub.label}</h2>
                 <p className="muted">{hub.description}</p>
-                {href ? <a className="btn" href={href}>Enter workspace</a> : <span className="hub-soon">Not connected yet</span>}
+                {href ? <a className={buttonClass()} href={href}>Enter workspace</a> : <span className="hub-soon">Not connected yet</span>}
               </li>
             );
           })}

@@ -14,11 +14,11 @@ function ModalDemo({ tone = "brand", size = "md" }: { tone?: "brand" | "success"
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>Open {tone} dialog</Button>
+      <Button variant="secondary" onClick={() => setOpen(true)}>Open {tone} dialog</Button>
       {open && (
         <Modal open onClose={() => setOpen(false)} title="Archive this player?" tone={tone} size={size}
           description="Archived players stay in reports but leave the active list."
-          footer={<ModalFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button variant={tone === "danger" ? "danger" : "primary"} onClick={() => setOpen(false)}>Archive</Button></ModalFooter>}>
+          footer={<ModalFooter><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button variant={tone === "danger" ? "destructive" : "primary"} onClick={() => setOpen(false)}>Archive</Button></ModalFooter>}>
           <p>Nothing is deleted. You can restore the player from the archive.</p>
         </Modal>
       )}
@@ -60,7 +60,7 @@ function ConfirmDemo() {
   }
   return (
     <>
-      <Button variant="danger" onClick={() => setOpen(true)}>Remove player</Button>
+      <Button variant="destructive" onClick={() => setOpen(true)}>Remove player</Button>
       <ConfirmModal open={open} tone="danger" title="Remove this player?" description="This removes the player from the club roster." confirmLabel="Remove player" busy={busy} error={error} onConfirm={confirm} onClose={() => setOpen(false)} />
     </>
   );
@@ -82,7 +82,7 @@ function ReasonDemo() {
   const [reason, setReason] = useState("");
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>Reject application</Button>
+      <Button variant="secondary" onClick={() => setOpen(true)}>Reject application</Button>
       <p className="story-note">Last reason: {reason || "none"}</p>
       <ReasonModal open={open} title="Reject this application?" description="The player receives this reason by email." label="Reason" placeholder="Explain what needs correcting" maxLength={160} confirmLabel="Reject" onSubmit={value => { setReason(value); setOpen(false); }} onClose={() => setOpen(false)} />
     </>
@@ -97,7 +97,7 @@ function PaymentLinkDemo({ resend = false }: { resend?: boolean }) {
   const [open, setOpen] = useState(false), [sent, setSent] = useState("");
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>{resend ? "Resend payment link" : "Send payment link"}</Button>
+      <Button variant="secondary" onClick={() => setOpen(true)}>{resend ? "Resend payment link" : "Send payment link"}</Button>
       <p className="story-note">Last link: {sent || "none"}</p>
       {open && <PaymentLinkDialog open resend={resend} playerName="Ada Lovelace" validate={value => (value && !/^https:\/\//i.test(value) ? "Enter a full https:// link, or leave this blank." : "")} onSend={value => { setSent(value || "no payment link"); setOpen(false); }} onClose={() => setOpen(false)} />}
     </>
@@ -118,9 +118,9 @@ function SurfacesDemo() {
   const [confirmation, setConfirmation] = useState(false);
   return (
     <div className="story-row">
-      <Button variant="outline" onClick={() => setDialog(true)}>Open dialog</Button>
-      <Button variant="outline" onClick={() => setDrawer(true)}>Open drawer</Button>
-      <Button variant="outline" onClick={() => setConfirmation(true)}>Open confirmation</Button>
+      <Button variant="secondary" onClick={() => setDialog(true)}>Open dialog</Button>
+      <Button variant="secondary" onClick={() => setDrawer(true)}>Open drawer</Button>
+      <Button variant="secondary" onClick={() => setConfirmation(true)}>Open confirmation</Button>
       <Dialog open={dialog} onClose={() => setDialog(false)}><h2>Dialog</h2><p>A plain surface for longer content.</p><Button onClick={() => setDialog(false)}>Done</Button></Dialog>
       <Drawer open={drawer} onClose={() => setDrawer(false)}><h2>Drawer</h2><p>Slides in for secondary details.</p><Button onClick={() => setDrawer(false)}>Close</Button></Drawer>
       <ConfirmationDialog open={confirmation} title="Changes saved" onClose={() => setConfirmation(false)}><p>Your profile was updated.</p><Button onClick={() => setConfirmation(false)}>Got it</Button></ConfirmationDialog>
@@ -138,7 +138,7 @@ function FileViewerDemo() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>View receipt</Button>
+      <Button variant="secondary" onClick={() => setOpen(true)}>View receipt</Button>
       {open && <FileViewerModal src={PIXEL} type="image/png" label="Payment receipt for Ada Lovelace" title="Payment receipt" description="PNG receipt, 1 KB" onClose={() => setOpen(false)} />}
     </>
   );

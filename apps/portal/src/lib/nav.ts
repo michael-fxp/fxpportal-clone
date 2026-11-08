@@ -3,14 +3,14 @@ import { CLOSER_DASHBOARD_ROLES, ROLES } from "./hubs";
 import type { HubKey, Role } from "./hubs";
 
 type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
-type GroupSpec = { title?: string; adminOnly?: boolean; /** Hidden from admins (closers only). */ hideForAdmin?: boolean; items: NavSpec[] };
+type GroupSpec = { pinned?: boolean; adminOnly?: boolean; /** Hidden from admins (closers only). */ hideForAdmin?: boolean; items: NavSpec[] };
 
 const soon = { disabled: true, hint: "Soon" } as const;
 
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Players (the page at /players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * Admins get one untitled section, Onboard Player, Approvals, Players, CV Review (plan 0075) and Videos (plan 0076), under Dashboard (plan 0065). The Closers group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone.
+ * Groups have no section headers, only the space between them. Admins get a player group under Dashboard (plan 0065): Players, with Onboard Player, Approvals, CV Review (plan 0075) and Videos (plan 0076) nested under it. The closers' group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone. Workspaces and Settings are pinned to the bottom of the sidebar.
  * Players see Home and Settings (plan 0073); admins do not see Home, because `visible` shows admins every item and the group is hidden from them.
  * Closers see only what lists the closer role. Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
@@ -20,13 +20,13 @@ const GROUPS: GroupSpec[] = [
     { label: "Dashboard", icon: "dashboard", href: "/" },
   ] },
   { adminOnly: true, items: [
-    { label: "Onboard Player", icon: "user-plus", href: "/onboarding", adminOnly: true },
-    { label: "Approvals", icon: "check-circle", href: "/approvals", adminOnly: true, count: "pendingApprovals" },
     { label: "Players", icon: "players", href: "/players", adminOnly: true },
-    { label: "CV Review", icon: "file-pdf", href: "/cv-review", adminOnly: true },
-    { label: "Videos", icon: "film", href: "/video", adminOnly: true },
+    { label: "Onboard Player", icon: "user-plus", href: "/onboarding", adminOnly: true, nested: true },
+    { label: "Approvals", icon: "check-circle", href: "/approvals", adminOnly: true, count: "pendingApprovals", nested: true },
+    { label: "CV Review", icon: "file-pdf", href: "/cv-review", adminOnly: true, nested: true },
+    { label: "Videos", icon: "film", href: "/video", adminOnly: true, nested: true },
   ] },
-  { title: "Closers", hideForAdmin: true, items: [
+  { hideForAdmin: true, items: [
     { label: "Dashboard", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
     { label: "Onboard Player", icon: "user-plus", href: "/onboarding", roles: CLOSER_DASHBOARD_ROLES },
     { label: "My Players", icon: "players", href: "/closers/players", roles: CLOSER_DASHBOARD_ROLES },
@@ -39,8 +39,8 @@ const GROUPS: GroupSpec[] = [
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
     { label: "Messages", icon: "messages", ...soon },
   ] },
-  { title: "Administration", adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }] },
-  { items: [
+  { adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }] },
+  { pinned: true, items: [
     { label: "Workspaces", icon: "workspaces", href: "/workspaces" },
     { label: "Settings", icon: "settings", href: "/settings", roles: ROLES },
   ] },
@@ -57,11 +57,11 @@ export function buildNav(user: { role: string; hubs: readonly string[] }, counts
   const admin = user.role === "admin";
   return GROUPS
     .filter(group => admin ? !group.hideForAdmin : !group.adminOnly)
-    .map(({ title, items }) => ({
-      title,
+    .map(({ pinned, items }) => ({
+      pinned,
       items: items.filter(item => visible(item, user)).map(item => {
         const count = admin && item.count ? counts[item.count] : undefined;
-        return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint };
+        return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint, nested: item.nested };
       }),
     }))
     .filter(group => group.items.length);

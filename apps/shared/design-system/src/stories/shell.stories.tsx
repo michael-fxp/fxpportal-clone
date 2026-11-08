@@ -9,8 +9,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const groups = [
-  { items: [{ label: "Dashboard", icon: "dashboard" as const, href: "#dashboard" }, { label: "Players", icon: "players" as const, href: "#players", badge: 12 }] },
-  { title: "Admin", items: [{ label: "Settings", icon: "settings" as const, href: "#settings" }, { label: "Billing", icon: "requests" as const, href: "#billing", disabled: true, hint: "Coming soon" }] },
+  { items: [{ label: "Dashboard", icon: "dashboard" as const, href: "#dashboard" }] },
+  { title: "Player management", collapsible: true, items: [
+    { label: "Players", icon: "players" as const, href: "#players" },
+    { label: "Onboard Player", icon: "user-plus" as const, href: "#onboarding", nested: true },
+    { label: "Approvals", icon: "check-circle" as const, href: "#approvals", badge: 12, nested: true },
+  ] },
+  { title: "Admin", items: [{ label: "Billing", icon: "requests" as const, href: "#billing", disabled: true, hint: "Coming soon" }] },
+  { pinned: true, items: [{ label: "Settings", icon: "settings" as const, href: "#settings" }] },
 ];
 
 const menu = [

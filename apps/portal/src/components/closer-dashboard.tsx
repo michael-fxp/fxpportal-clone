@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Button, DashboardHeader, DataTable, EmptyState, Panel, StatCard, StatGrid, StatusBadge } from "@fxp/design-system";
+import { Button, buttonClass, DashboardHeader, DataTable, EmptyState, Panel, StatCard, StatGrid, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { RECENT_REGISTRATIONS, REGISTRATION_LABEL, REGISTRATION_TONE, dashboardCards, formatMoney, submittedDate } from "@/lib/closers";
 import type { CloserListing, CloserPlayerRow } from "@/lib/closers";
@@ -22,8 +22,8 @@ export function RegistrationStats({ counts }: { counts?: CloserListing["counts"]
 /** The latest registrations in a compact table, with View all to My Players. */
 export function RecentRegistrations({ rows, loading, error, onRetry }: { rows?: CloserPlayerRow[]; loading: boolean; error: string; onRetry: () => void }) {
   return (
-    <Panel title="Recent Registrations" action={<Link className="btn btn-text btn-sm" href="/closers/players">View all</Link>}>
-      {error ? <div role="alert">{error} <Button type="button" variant="text" size="small" onClick={onRetry}>Try again</Button></div>
+    <Panel title="Recent Registrations" action={<Link className={buttonClass({ variant: "clear", size: "small" })} href="/closers/players">View all</Link>}>
+      {error ? <div role="alert">{error} <Button type="button" variant="clear" size="small" onClick={onRetry}>Try again</Button></div>
         : !rows ? (loading ? <p className="muted" role="status">Loading registrations…</p> : null)
         : !rows.length ? <EmptyState>No registrations yet.</EmptyState>
         : (

@@ -180,7 +180,7 @@ export function FileUploadCard({ label = "Upload files", accept = "*/*", maxFile
       <UploadDropzone label="Files to upload" accept={accept} maxFiles={maxFiles} prompt="Drop files here or choose files" help="Up to 5 files. Nothing is sent until you choose Upload."
         value={files} onChange={next => { setFiles(next); onChange?.(next); }} />
       <div className="ds-upload-card__actions">
-        <Button variant="outline" size="small" type="button" disabled={files.length === 0} onClick={() => onUpload?.(files)}>Upload {files.length > 0 ? `${files.length} file${files.length === 1 ? "" : "s"}` : ""}</Button>
+        <Button variant="secondary" size="small" type="button" disabled={files.length === 0} onClick={() => onUpload?.(files)}>Upload {files.length > 0 ? `${files.length} file${files.length === 1 ? "" : "s"}` : ""}</Button>
       </div>
     </section>
   );

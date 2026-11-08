@@ -1,15 +1,22 @@
 /* Semantic theme tokens. Light remains the existing onboarding palette. */
-:root{--surface-subtle:#f2f3f6;--text-secondary:#41434a;--gold-surface:#fff4d9;--gold-text:#765313;--error-surface:#fff5f5;--success:#067647}
-:root[data-theme=dark]{color-scheme:dark;--canvas:#14171c;--surface:#1e232b;--surface-subtle:#2a303a;--ink:#edf0f5;--text-secondary:#d0d6e0;--muted:#a5afbf;--line:#424c5c;--soft:#cda249;--pressed:#e1b75f;--focus:#e1b75f;--error:#ff9ba8;--error-surface:#3a252e;--accent:#e1b75f;--action:#cda249;--gold-surface:#393123;--gold-text:#f0ce83;--success:#6bdd9c;--menu-surface:#363d4a;--menu-hover:#424a58;--gold-selected:#4d3f1d;--control-off:#667386}
+:root{--sidebar:#fff;--sidebar-active:#f1f1f4;--sidebar-line:#e6e8ee;--sidebar-tree:#d3d5dc;--surface-subtle:#f2f3f6;--text-secondary:#41434a;--gold-surface:#fff4d9;--gold-text:#765313;--error-surface:#fff5f5;--success:#067647}
+:root[data-theme=dark]{color-scheme:dark;--canvas:#131313;--sidebar:#0f0f0f;--sidebar-active:#181818;--sidebar-line:#232323;--sidebar-tree:#3a3a3a;--surface:#131313;--surface-subtle:#1f1f1f;--ink:#f5f5f5;--text-secondary:#d4d4d4;--muted:#a3a3a3;--line:#303030;--soft:#cda249;--pressed:#e1b75f;--focus:#e1b75f;--error:#ff9ba8;--error-surface:#352022;--accent:#e1b75f;--action:#cda249;--gold-surface:#393123;--gold-text:#f0ce83;--success:#6bdd9c;--menu-surface:#262626;--menu-hover:#333333;--gold-selected:#4d3f1d;--control-off:#6b6b6b}
 :root[data-theme=light]{color-scheme:light}
 /* Shared surfaces and menus retain their semantic roles in either theme. */
 [data-theme=dark] :is(.app-shell){background:var(--canvas)}
-[data-theme=dark] :is(.app-sidebar,.dash-stat,.dash-panel,.form-card,dialog.modal,.fxp-dialog,.ds-tags,.ds-segmented,.fxp-dropdown__trigger,.fxp-selection__control,.wizard-field input,.wizard-field textarea,.wizard-field select,.ds-table-pagination button,.ds-table-check input){background:var(--surface);color:var(--ink);border-color:var(--line)}
-[data-theme=dark] :is(.app-topbar,.dash-metrics .dash-metric+.dash-metric,.ds-record-table th,.ds-record-table td,.ds-segmented button+button){border-color:var(--line)}
-[data-theme=dark] :is(.app-nav-item,.app-icon-button,.ds-action-trigger,.ds-action-menu button,.ds-table-person,.ds-table-date,.ds-table-tool.btn,.ds-table-page,.ds-segmented button,.fxp-dropdown__trigger,.fxp-selection__trigger,.fxp-selection__option,.fxp-dropdown__option){color:var(--ink)}
+[data-theme=dark] :is(.dash-stat,.dash-panel,.form-card,dialog.modal,.fxp-dialog,.ds-tags,.fxp-dropdown__trigger,.fxp-selection__control,.wizard-field input,.wizard-field textarea,.wizard-field select,.ds-table-pagination button,.ds-table-check input){background:var(--surface);color:var(--ink);border-color:var(--line)}
+[data-theme=dark] :is(.app-topbar,.dash-metrics .dash-metric+.dash-metric,.ds-record-table th,.ds-record-table td){border-color:var(--line)}
+[data-theme=dark] :is(.app-icon-button,.ds-action-trigger,.ds-action-menu button,.ds-table-person,.ds-table-date,.ds-table-tool.btn,.ds-table-page,.fxp-dropdown__trigger,.fxp-selection__trigger,.fxp-selection__option,.fxp-dropdown__option){color:var(--ink)}
 [data-theme=dark] .app-nav-toggle:hover{color:var(--ink)}
 [data-theme=dark] :is(.app-nav-title,.app-sidebar__hint,.app-user__text small,.navbar__crumbs a,.navbar__crumbs ol,.dash-stat li,.dash-stat__caption,.dash-metric>span,.modal__description,.modal__close,.ds-record-table th,.ds-table-count,.ds-table-size,.ds-table-person small,.ds-table-state,.field-label,.field-help,.fxp-dropdown__placeholder){color:var(--muted)}
-[data-theme=dark] :is(.app-nav-item.is-active,.app-nav-item:hover:not(.is-disabled),.app-icon-button:hover,.app-user__trigger:hover,.app-user__trigger[aria-expanded=true],.dash-stat__icon,.dash-bar,.dash-chip,.ds-table-toolbar,.ds-hub-chip,.ds-tags__list li,.ds-table-pagination button[aria-current=page],.ds-table-pagination button:hover:not(:disabled),.ds-action-trigger:hover,.ds-action-trigger[aria-expanded=true],.modal__close:hover,.ds-segmented button:hover:not(:disabled)){background:var(--surface-subtle);color:var(--ink)}
+[data-theme=dark] :is(.app-icon-button:hover,.dash-stat__icon,.dash-bar,.dash-chip,.ds-table-toolbar,.ds-hub-chip,.ds-tags__list li,.ds-table-pagination button[aria-current=page],.ds-table-pagination button:hover:not(:disabled),.ds-action-trigger:hover,.ds-action-trigger[aria-expanded=true],.modal__close:hover){background:var(--surface-subtle);color:var(--ink)}
+/* Sidebar: its own darker surface and hairlines. Items are quieter than the page text until hovered or current. */
+[data-theme=dark] .app-sidebar{color:var(--ink)}
+[data-theme=dark] .app-nav-item{color:var(--text-secondary)}
+[data-theme=dark] :is(.app-nav-item.is-active,.app-nav-item:hover:not(.is-disabled)){color:var(--ink)}
+[data-theme=dark] .app-sidebar__collapse:hover{background:var(--sidebar-active)}
+/* Cards share the page color in dark mode, so each one needs a hairline to keep its edge. */
+[data-theme=dark] .form-card.users-table-card{border:1px solid var(--line)}
 /* Popup menus sit one step above the card they open over; hover, keyboard highlight and the active suggestion one step above that. */
 [data-theme=dark] :is(.ds-action-menu,.fxp-dropdown__menu,.fxp-selection__menu,.ds-tags__menu,.search-field__results,.email-lookup__results){background:var(--menu-surface);color:var(--ink);border-color:var(--line)}
 [data-theme=dark] :is(.ds-action-menu button:hover:not(:disabled),.ds-action-menu button:focus-visible,.fxp-dropdown__option.is-highlighted,.fxp-selection__option:hover,.ds-tags__menu li:hover,.search-field__results li.is-active,.email-lookup__option.is-active){background:var(--menu-hover);color:var(--ink)}
@@ -20,14 +27,11 @@
 [data-theme=dark] :is(.ds-record-table tbody tr:hover td,.ds-record-table tbody tr[data-selected=true] td){background:var(--surface-subtle)}
 [data-theme=dark] :is(.ds-icon-action.btn){background:transparent;color:var(--text-secondary);border-color:var(--line)}
 [data-theme=dark] .ds-icon-action.btn:hover:not(:disabled):not(.is-disabled){background:var(--surface-subtle)}
-[data-theme=dark] :is(.fxp-dropdown__option[aria-selected=true],.fxp-selection__chip,.fxp-selection__option[aria-selected=true],.ds-segmented button[aria-pressed=true],.app-avatar,.fxp-badge,.fxp-alert:not(.fxp-alert--error):not(.fxp-alert--success)){background:var(--gold-surface);color:var(--gold-text);border-color:var(--line)}
+[data-theme=dark] :is(.fxp-dropdown__option[aria-selected=true],.fxp-selection__chip,.fxp-selection__option[aria-selected=true],.app-avatar,.fxp-badge,.fxp-alert:not(.fxp-alert--error):not(.fxp-alert--success)){background:var(--gold-surface);color:var(--gold-text);border-color:var(--line)}
 [data-theme=dark] .fxp-alert--error{background:var(--error-surface);color:var(--error);border-color:var(--error)}
 [data-theme=dark] :is(.ds-action-menu button.is-danger,.field-error){color:var(--error)}
 [data-theme=dark] .ds-action-menu__divider{background:var(--line)}
 [data-theme=dark] .ds-action-menu button:disabled{color:var(--muted);opacity:.6}
-[data-theme=dark] .btn-danger{background:#a92b43;color:#fff}
-[data-theme=dark] .btn-danger:hover{background:#c03953}
-[data-theme=dark] .btn:not(.btn-outline):not(.btn-text):not(.btn-icon):not(.btn-danger){color:#211a0c}
 [data-theme=dark] .ds-table-status[data-status=active]{color:var(--success)}
 [data-theme=dark] .ds-table-status[data-status=invited]{color:#c4a4ff}
 [data-theme=dark] .ds-table-check input:checked,[data-theme=dark] .ds-table-check input:indeterminate{background:#cda249;border-color:#cda249}
@@ -37,7 +41,7 @@
 [data-theme=dark] .search-field input{color:var(--ink)}
 [data-theme=dark] .search-field kbd{color:var(--muted);border-color:var(--line)}
 [data-theme=dark] .ds-tooltip--light{background:var(--surface-subtle);color:var(--ink)}
-[data-theme=dark] .ds-tooltip--dark{background:#e6eaf0;color:#17191c}
+[data-theme=dark] .ds-tooltip--dark{background:#ededed;color:#131313}
 [data-theme=dark] .ds-tooltip--dark kbd{color:#b8b8bd}
 [data-theme=dark] .ds-tooltip--light kbd{color:var(--muted)}
 [data-theme=dark] .dash-chip[data-tone=amber]{background:#43341e;color:#ffd58a}
@@ -54,7 +58,7 @@
 [data-theme=dark] .fxp-selection__menu>.fxp-selection__option.is-selected{background:var(--gold-surface);color:var(--gold-text)}
 [data-theme=dark] .fxp-selection__option>input[type=radio]{background:var(--surface);border-color:var(--line)}
 [data-theme=dark] .fxp-selection__option>input[type=radio]:checked{border-color:var(--accent)}
-[data-theme=dark] .dash-soon{background:rgba(20,23,28,.3)}
+[data-theme=dark] .dash-soon{background:rgba(19,19,19,.3)}
 [data-theme=dark] .ds-table-filters select{background:var(--surface);color:var(--ink);border-color:var(--line)}
 [data-theme=dark] .fxp-dropdown__trigger:disabled,[data-theme=dark] .fxp-selection__trigger:disabled{color:var(--muted)}
 [data-theme=dark] .wizard-field>label,[data-theme=dark] .wizard-field>span{color:var(--text-secondary)}
@@ -79,10 +83,13 @@
 
 /* Onboarding controls keep light surfaces in the light theme; these give them dark surfaces and readable text. */
 [data-theme=dark] .wizard-progress{background:var(--surface);color:var(--text-secondary)}
-[data-theme=dark] .btn-text{color:var(--text-secondary)}
 [data-theme=dark] .fxp-checkbox{background:var(--surface);border-color:var(--line)}
 [data-theme=dark] .phone-country{background:var(--surface-subtle);color:var(--ink)}
-[data-theme=dark] .field{background:var(--surface);color:var(--ink)}
+[data-theme=dark] .field{background:var(--surface);color:var(--ink);border-color:var(--line)}
+[data-theme=dark] .field:hover{border-color:var(--muted)}
+[data-theme=dark] .field:focus-within{border-color:var(--focus)}
+[data-theme=dark] .field.is-error{border-color:var(--error)}
+[data-theme=dark] .compound{background:var(--surface);border-color:var(--line)}
 [data-theme=dark] .field input,[data-theme=dark] .field textarea,[data-theme=dark] .field select{background:var(--surface);color:var(--ink);border-color:var(--line)}
 [data-theme=dark] .field-label{color:var(--text-secondary)}
 [data-theme=dark] .wizard-meta{color:var(--muted)}
@@ -117,12 +124,9 @@
 [data-theme=dark] .public-main>.form-card{border-color:var(--surface-subtle);box-shadow:0 18px 50px #00000040}
 [data-theme=dark] .public-brand small{color:var(--gold-text)}
 [data-theme=dark] .public-footnote{color:var(--muted)}
-[data-theme=dark] .btn-outline{background:transparent;color:var(--ink);border-color:var(--line)}
-[data-theme=dark] .btn-outline:hover,[data-theme=dark] .btn-outline.is-hover{background:var(--surface-subtle);color:var(--ink);border-color:var(--muted)}
-[data-theme=dark] .btn-text:hover,[data-theme=dark] .btn-icon:hover{background:var(--surface-subtle)}
+[data-theme=dark] .btn-icon:hover{background:var(--surface-subtle)}
 [data-theme=dark] .btn-icon{color:var(--text-secondary)}
-[data-theme=dark] .btn:disabled,[data-theme=dark] .btn[aria-disabled=true],[data-theme=dark] .btn[aria-disabled=true]:hover{background:var(--surface-subtle);color:var(--muted);border-color:var(--line)}
-[data-theme=dark] .btn:hover:not(.btn-outline):not(.btn-text):not(.btn-icon):not(.btn-danger):not(:disabled):not([aria-disabled=true]){background:var(--pressed)}
+[data-theme=dark] .btn-icon:disabled,[data-theme=dark] .btn-icon[aria-disabled=true],[data-theme=dark] .btn-icon[aria-disabled=true]:hover{background:var(--surface-subtle);color:var(--muted);border-color:var(--line)}
 [data-theme=dark] .notice{color:var(--gold-text);border-color:var(--line)}
 [data-theme=dark] .field:has(:disabled){background:var(--surface-subtle)}
 /* Bare textarea: the dark wizard-field textarea rule above would otherwise set these (same values) at the same specificity. Its hover, focus, invalid and disabled rules in onboarding.css are one class stronger and still win. */

@@ -79,8 +79,8 @@ function ToastButtons() {
   return (
     <div className="story-row">
       <Button type="button" onClick={() => toast("CV link copied")}>Show a toast</Button>
-      <Button type="button" variant="outline" onClick={() => toast("Profile copied", { size: "sm" })}>Show a small toast</Button>
-      <Button type="button" variant="outline" onClick={() => toast("Could not copy", { tone: "error" })}>Show an error toast</Button>
+      <Button type="button" variant="secondary" onClick={() => toast("Profile copied", { size: "sm" })}>Show a small toast</Button>
+      <Button type="button" variant="secondary" onClick={() => toast("Could not copy", { tone: "error" })}>Show an error toast</Button>
     </div>
   );
 }

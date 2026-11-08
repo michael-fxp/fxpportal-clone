@@ -58,7 +58,7 @@ function MissingFilesForm({ video, onDone }: { video: AdminVideo; onDone: () => 
   return (
     <form className="video-card__form" onSubmit={event => { event.preventDefault(); void action.run({ decision: "missing", note }); }}>
       <FormField label="What is missing"><TextareaField value={note} maxLength={NOTE_MAX} rows={2} onChange={event => setNote(event.target.value)} /></FormField>
-      <Button type="submit" size="small" variant="outline" disabled={action.busy}>Mark files missing</Button>
+      <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Mark files missing</Button>
       <Notice text={action.problem} />
     </form>
   );
@@ -86,7 +86,7 @@ function FinalCheckForm({ video, onDone }: { video: AdminVideo; onDone: () => vo
       <Notice text={pass.problem} />
       <form className="video-card__form" onSubmit={event => { event.preventDefault(); void back.run({ decision: "return", note }); }}>
         <FormField label="What the editor should change"><TextareaField value={note} maxLength={NOTE_MAX} rows={2} onChange={event => setNote(event.target.value)} /></FormField>
-        <Button type="submit" size="small" variant="outline" disabled={pass.busy || back.busy}>Return to editor</Button>
+        <Button type="submit" size="small" variant="secondary" disabled={pass.busy || back.busy}>Return to editor</Button>
         <Notice text={back.problem} />
       </form>
     </div>
@@ -115,7 +115,7 @@ function CapcutForm({ video, onDone }: { video: EditorVideo; onDone: () => void 
   return (
     <form className="video-card__form" noValidate onSubmit={event => { event.preventDefault(); void action.run({ capcutUrl }); }}>
       <FormField label="CapCut link"><Input type="url" value={capcutUrl} onChange={event => setCapcutUrl(event.target.value)} /></FormField>
-      <Button type="submit" size="small" variant="outline" disabled={action.busy}>Save CapCut link</Button>
+      <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Save CapCut link</Button>
       <Notice text={action.problem} />
     </form>
   );
@@ -181,7 +181,7 @@ export function useBoard<T>(path: string, failure = "The board could not be load
 
 export function BoardState({ problem, onRetry }: { problem: string; onRetry: () => void }) {
   return problem
-    ? <div className="video-card__form"><Button type="button" variant="outline" size="small" onClick={onRetry}>Try again</Button><Alert tone="error">{problem}</Alert></div>
+    ? <div className="video-card__form"><Button type="button" variant="secondary" size="small" onClick={onRetry}>Try again</Button><Alert tone="error">{problem}</Alert></div>
     : <p className="muted" role="status">Loading videos…</p>;
 }
 

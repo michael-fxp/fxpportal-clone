@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Alert, Card, Icon, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { Alert, buttonClass, Card, Icon, ReviewSections, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { REGISTRATION_LABEL, REGISTRATION_TONE } from "@/lib/closers";
 import type { CloserPlayerDetail } from "@/lib/closers";
@@ -34,7 +34,7 @@ export function CloserPlayerView({ id }: { id: string }) {
   }, [id, focusRevision, reload]);
 
   if (loading && !detail) return <p className="muted" role="status">Loading player…</p>;
-  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This player could not be loaded."}</Alert><Link className="btn btn-outline btn-sm" href="/closers/players">Back to My Players</Link></div>;
+  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This player could not be loaded."}</Alert><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/closers/players">Back to My Players</Link></div>;
   const name = detail.groups[0]?.rows.slice(0, 2).map(row => row.value).filter(Boolean).join(" ") || "Player";
   return (
     <div className="admin-grid">
@@ -43,11 +43,11 @@ export function CloserPlayerView({ id }: { id: string }) {
         <div className="approval-head"><StatusBadge tone={REGISTRATION_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
         {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "info"}>{detail.status === "rejected" ? "Rejected" : "Changes requested"}: {detail.decisionReason}</Alert>}
         {detail.status === "awaiting_payment" && <Alert tone="info">The player has not uploaded a payment receipt yet. Send them the payment link; the registration goes to Approvals once the receipt is in.</Alert>}
-        {detail.canResubmit && <p><Link className="btn" href={`/onboarding?from=${detail.id}`}>Edit and resubmit</Link></p>}
+        {detail.canResubmit && <p><Link className={buttonClass()} href={`/onboarding?from=${detail.id}`}>Edit and resubmit</Link></p>}
         {detail.paymentLink.latest && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? ` · sent ${when(detail.paymentLink.latest.sentAt)}` : ""}{detail.paymentLink.latest.state === "sent" ? ` · expires ${when(detail.paymentLink.latest.expiresAt)}` : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
         {detail.paymentLink.canSend && (
           <div className="approval-actions">
-            <PaymentLinkButton id={detail.id} playerName={name} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""} variant={detail.status === "awaiting_payment" ? "primary" : "outline"} onSent={() => setReload(value => value + 1)} />
+            <PaymentLinkButton id={detail.id} playerName={name} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""} variant={detail.status === "awaiting_payment" ? "primary" : "secondary"} onSent={() => setReload(value => value + 1)} />
           </div>
         )}
       </Card>

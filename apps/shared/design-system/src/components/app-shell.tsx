@@ -10,19 +10,25 @@ import { Logo } from "./logo";
 import { activeHref, cx, initials } from "./utils";
 
 export type ShellLink = ComponentType<AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }> | "a";
-type ShellContext = { collapsed: boolean; pathname: string; Link: ShellLink; toggle: () => void; openMenu: () => void };
-const Shell = createContext<ShellContext>({ collapsed: false, pathname: "/", Link: "a", toggle: () => {}, openMenu: () => {} });
+type ShellContext = { collapsed: boolean; pathname: string; Link: ShellLink; openMenu: () => void };
+const Shell = createContext<ShellContext>({ collapsed: false, pathname: "/", Link: "a", openMenu: () => {} });
 
-export type SidebarItemData = { label: string; icon: IconName; href?: string; badge?: number | string; disabled?: boolean; hint?: string };
+export type SidebarItemData = {
+  label: string; icon: IconName; href?: string; badge?: number | string; disabled?: boolean; hint?: string;
+  /** Show this item under the item before it, indented and joined by a tree line. */
+  nested?: boolean;
+};
 export type SidebarGroupData = {
   title?: string; action?: { label: string; href: string }; items: readonly SidebarItemData[];
-  /** The title becomes a button that shows or hides the items, which are indented under it. Needs a `title`; ignored while the sidebar is collapsed to icons. */
+  /** The title becomes a button that shows or hides the items. Needs a `title`; ignored while the sidebar is collapsed to icons. */
   collapsible?: boolean;
+  /** Push this group to the bottom of the sidebar, above the footer. Use it on the last group. */
+  pinned?: boolean;
 };
 
 /**
- * Application frame: a collapsible sidebar card plus the page area. Below 900 px the sidebar is a drawer opened from the navbar's `SidebarToggle`.
- * The sidebar collapses from the navbar's `SidebarToggle`; the state is kept in a cookie so the server can render the right width on the next visit.
+ * Application frame: a collapsible sidebar plus the page area. The sidebar collapses from the button in its brand row; the state is kept in a cookie so the server can render the right
+ * width on the next visit. Below 900 px the sidebar is a drawer opened from the navbar's `SidebarToggle`.
  */
 export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, sidebarFooter, navbar, contained = false, contentTag = "main", children }: {
   brand: string; brandHref?: string; pathname: string; Link?: ShellLink; defaultCollapsed?: boolean; cookieName?: string;
@@ -30,7 +36,7 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
   sidebar: ReactNode;
   /** Pinned to the bottom of the sidebar: usually `SidebarUser`. */
   sidebarFooter?: ReactNode;
-  /** The bar above the page. Use `Navbar`; it should include a `SidebarToggle`. Defaults to a bar with only the toggle. */
+  /** The bar above the page. Use `Navbar`; it should include a `SidebarToggle` to open the drawer on narrow screens. Defaults to a bar with only the toggle. */
   navbar?: ReactNode;
   /** Fill a fixed-height parent instead of the viewport (for the gallery). */
   contained?: boolean;
@@ -51,11 +57,12 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
     document.cookie = `${cookieName}=${next ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
   }
   return (
-    <Shell.Provider value={{ collapsed, pathname, Link, toggle, openMenu: () => setOpen(true) }}>
+    <Shell.Provider value={{ collapsed, pathname, Link, openMenu: () => setOpen(true) }}>
       <div className={cx("app-shell", contained && "app-shell--contained")} data-collapsed={collapsed || undefined} data-open={open || undefined}>
         <aside className="app-sidebar" id="app-sidebar" aria-label="Main navigation">
           <div className="app-sidebar__brand">
             <Link href={brandHref} className="app-sidebar__logo" aria-label={`${brand} home`}><Logo width={36} alt="" /><span className="app-sidebar__label">{brand}</span></Link>
+            <button type="button" className="app-icon-button app-sidebar__collapse" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="app-sidebar" aria-expanded={!collapsed} onClick={toggle}><Icon name={collapsed ? "chevrons-right" : "chevrons-left"} size={14} /></button>
             <button type="button" className="app-icon-button app-sidebar__close" aria-label="Close menu" onClick={() => setOpen(false)}><Icon name="close" /></button>
           </div>
           <div className="app-sidebar__body" onClick={event => { if ((event.target as HTMLElement).closest("a")) setOpen(false); }}>{sidebar}</div>
@@ -71,12 +78,12 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
   );
 }
 
-/** Button for the navbar: collapses the sidebar on wide screens and opens the drawer on narrow ones. */
+/** Button for the navbar that opens the sidebar drawer. It shows only below 900 px; on wider screens the sidebar collapses from the button in its own brand row. */
 export function SidebarToggle() {
-  const { toggle, openMenu } = useContext(Shell);
+  const { openMenu } = useContext(Shell);
   return (
-    <button type="button" className="app-icon-button" aria-label="Toggle sidebar" aria-controls="app-sidebar" onClick={() => (window.matchMedia("(max-width: 900px)").matches ? openMenu() : toggle())}>
-      <Icon name="collapse" />
+    <button type="button" className="app-icon-button app-sidebar-toggle" aria-label="Open menu" aria-controls="app-sidebar" onClick={openMenu}>
+      <Icon name="menu" />
     </button>
   );
 }
@@ -88,7 +95,6 @@ export function SidebarUser({ name, role, menu }: { name: string; role: string; 
       <ActionMenu label={`${initials(name)} ${name} ${role}, account menu`} items={menu} placement="start" className="app-user__trigger">
         <span className="app-avatar" aria-hidden="true">{initials(name)}</span>{" "}
         <span className="app-user__text app-sidebar__label"><strong>{name}</strong>{" "}<small>{role}</small></span>
-        <Icon name="chevron-up" size={18} className="app-sidebar__label" />
       </ActionMenu>
     </div>
   );
@@ -103,9 +109,10 @@ function SidebarItem({ item, current }: { item: SidebarItemData; current?: strin
     {item.disabled && item.hint && <span className="app-sidebar__hint app-sidebar__label">{item.hint}</span>}
   </>;
   const title = collapsed ? item.label : item.disabled ? item.hint : undefined;
-  if (item.disabled || !item.href) return <span className="app-nav-item is-disabled" aria-disabled="true" title={title}>{body}</span>;
+  const nested = item.nested && "app-nav-item--nested";
+  if (item.disabled || !item.href) return <span className={cx("app-nav-item", nested, "is-disabled")} aria-disabled="true" title={title}>{body}</span>;
   const active = item.href === current;
-  return <Link href={item.href} className={cx("app-nav-item", active && "is-active")} aria-current={active ? "page" : undefined} aria-label={collapsed ? item.label : undefined} title={title}>{body}</Link>;
+  return <Link href={item.href} className={cx("app-nav-item", nested, active && "is-active")} aria-current={active ? "page" : undefined} aria-label={collapsed ? item.label : undefined} title={title}>{body}</Link>;
 }
 
 /** Total of the numeric badges of `items` (text badges such as "Soon" are ignored), shown on a collapsible group's toggle while it is closed. 0 when there is nothing to show. */
@@ -123,7 +130,7 @@ export function SidebarGroupToggle({ title, items, open, controls, onToggle }: {
   );
 }
 
-/** One group of the sidebar. A `collapsible` group has a toggle title (open by default, and opened again whenever the current page is inside it) and indented items. While it is closed the toggle carries the total of its items' numeric badges. */
+/** One group of the sidebar. A `collapsible` group has a toggle title (open by default, and opened again whenever the current page is inside it). While it is closed the toggle carries the total of its items' numeric badges. */
 export function SidebarGroup({ group, current }: { group: SidebarGroupData; current?: string }) {
   const { collapsed, Link } = useContext(Shell);
   const id = useId(), foldable = !!group.collapsible && !!group.title;
@@ -131,9 +138,10 @@ export function SidebarGroup({ group, current }: { group: SidebarGroupData; curr
   const holdsCurrent = current !== undefined && group.items.some(item => item.href === current);
   useEffect(() => { if (holdsCurrent) setOpen(true); }, [holdsCurrent]);
   const items = group.items.map(item => <SidebarItem key={item.label} item={item} current={current} />);
+  const pinned = group.pinned && "app-nav-group--pinned";
   if (!foldable) {
     return (
-      <div className="app-nav-group">
+      <div className={cx("app-nav-group", pinned)}>
         {group.title && (
           <div className="app-nav-title app-sidebar__label"><span>{group.title}</span>{group.action && <Link href={group.action.href} aria-label={group.action.label}><Icon name="plus" size={16} /></Link>}</div>
         )}
@@ -142,7 +150,7 @@ export function SidebarGroup({ group, current }: { group: SidebarGroupData; curr
     );
   }
   return (
-    <div className="app-nav-group app-nav-group--collapsible">
+    <div className={cx("app-nav-group app-nav-group--collapsible", pinned)}>
       <SidebarGroupToggle title={group.title as string} items={group.items} open={open} controls={id} onToggle={() => setOpen(value => !value)} />
       <div id={id} className="app-nav-sub" hidden={!open && !collapsed}>{items}</div>
     </div>

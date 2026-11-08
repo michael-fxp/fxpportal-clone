@@ -63,7 +63,7 @@ function ChartStatus({ state, title }: { state: ChartState; title: string }) {
   }
   return (
     <div className="ds-chart__status is-error" role="alert"><Icon name="warning" size={24} /><strong>{title} could not load</strong><span>{state.message ?? "Check the connection and try again."}</span>
-      {state.onRetry && <Button variant="outline" size="small" onClick={state.onRetry}>Try again</Button>}</div>
+      {state.onRetry && <Button variant="secondary" size="small" onClick={state.onRetry}>Try again</Button>}</div>
   );
 }
 
