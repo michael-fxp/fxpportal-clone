@@ -98,6 +98,16 @@ Needs 0081's staging prerequisites first (Workers Paid, secrets, gate 2). Then, 
 3. Read the Worker log for `[Dash] Security check failed` on the first sign-in. If it shows a 4xx such as 402, the free key isn't accepted: set the Worker variable `BETTER_AUTH_SENTINEL=off` on `portal-staging` (or `dotenvx set BETTER_AUTH_SENTINEL off -f .env.staging` and redeploy), per Decision 2. Activity tracking stays on.
 4. Note the detections count after any e2e run.
 
+## Verified on staging
+
+8 Nov 2026, `v0.3.38-staging` (health ready, 0.3.38), Sentinel on, dashboard project "FutXPerform Portal Staging" on Starter (free). Signed in only as `seed-closer@example.test` and `seed-admin@example.test`; `wrangler tail portal-staging` (env staging) ran throughout.
+
+1. **The vendor accepts Sentinel on the free plan: yes.** First sign-in: 200 `{"success":true}` with cookie; no `[Dash] Security check failed` line and no wrapper "would have refused" line on any of the 6 sign-in POSTs (the tail showed no logs at all on them). Dashboard Sentinel tab: Allowed 1, Blocked 0, Challenged 0, "Checks passed", `/sign-in/email`, seed-closer, country Philippines.
+2. **Passing checks count toward the 1,000 detections: yes, one per sign-in attempt, pass or fail.** Billing, Usage, "Security detection": 0 before; 1 after the first right sign-in; 4 after 3 more right sign-ins (seed-admin, all 200); 6 after 2 wrong passwords (seed-closer, both 401 `{"error":"Invalid email or password"}`, no cookie). `track-failed-login` and `clear-failed-attempts` added nothing beyond the one per check. "Audit log" went 1, 3, 9, 11 of 10k. So e2e and QA sign-ins use the quota one each.
+3. **Can the dashboard override the log-only settings: not testable on Starter.** Sentinel's "Configure" opens Settings, Security, which shows only "Upgrade to use Advanced Security Policies ... available on Pro and Enterprise plans" with no controls. Nothing was changed in the dashboard, so nothing needed restoring. From the source (0.4.27 `checkSecurity` and `resolveAdmission`), the plugin acts on the vendor's returned `action` and doesn't cap it by the local `log` setting, so a server-side policy on a paid plan could turn a verdict into block or challenge; `observeOnly` drops such a refusal (as built, block and cooldown cases). Unverified live.
+
+Also seen: Worker wall time per sign-in POST 1.0 to 2.4 s with the awaited check (1.3 to 3.8 s seen by the client from the Philippines). Activity tracking's `lastActiveAt` in the dashboard wasn't checked.
+
 ## Retro
 
 None yet.
