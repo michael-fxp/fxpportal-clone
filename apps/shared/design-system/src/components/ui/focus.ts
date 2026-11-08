@@ -1,7 +1,8 @@
 /** Focusable elements in document order that the Tab key would reach. Radix's invisible focus guards are not stops. */
 function tabbables() {
   const all = [...document.querySelectorAll<HTMLElement>("a[href],button,input,select,textarea,[tabindex]")]
-    .filter(element => element.tabIndex >= 0 && !element.matches(":disabled,[hidden] *,input[type=hidden],[data-radix-focus-guard]") && element.getClientRects().length > 0);
+    .filter(element => element.tabIndex >= 0 && !element.matches(":disabled,[hidden] *,input[type=hidden],[data-radix-focus-guard]") && !element.closest("[inert]")
+      && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
   // A group of named radios is one Tab stop: the checked radio, or the first one when none is checked.
   return all.filter(element => {
     if (!(element instanceof HTMLInputElement) || element.type !== "radio" || !element.name) return true;
