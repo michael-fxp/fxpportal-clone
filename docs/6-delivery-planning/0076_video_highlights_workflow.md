@@ -1,6 +1,6 @@
 # Plan: Video Highlights workflow in the portal
 
-Status: PR A (staff side) built, not deployed (portal 0.3.19; merged with main 7 Nov 2026, portal 0.3.29, not merged to main). PR B follows in a separate run; PR C and phase 2 come later. Written 5 Nov 2026, revised 6 Nov 2026.
+Status: PR A (staff side) and PR B (player side) built, merged with main 7 Nov 2026 (portal 0.3.29 and 0.3.30), neither merged to main and not in production. Staging ran PR B at `edb1f95` before this merge. PR C and phase 2 come later. Written 5 Nov 2026, revised 6 Nov 2026.
 
 Source: Confluence [2 - Video Highlights](https://chpecson.atlassian.net/wiki/spaces/SD/pages/5767169/2+-+Video+Highlights).
 
@@ -186,7 +186,55 @@ The Confluence page says to keep the video for 1 month for the editor's payout, 
 
 ## As built
 
-PR A, 6 Nov 2026, portal 0.3.19; merged with main 7 Nov 2026, portal 0.3.29. PR B, PR C and phase 2 are not built.
+PR A, 6 Nov 2026, portal 0.3.19. PR B, 6 Nov 2026, portal 0.3.20, stacked on PR A. Merged with main 7 Nov 2026: PR A portal 0.3.29, PR B portal 0.3.30. PR C and phase 2 are not built.
+
+### Merged with main, 7 Nov 2026
+
+Main brought plans 0075, 0079 and 0080. The tag `v0.3.29-staging` already exists (`ad77abc`, main plus this plan), so a staging release of PR A alone at 0.3.29 would need another number. PR B's 0.3.30 is free.
+
+- **Migrations:** `0020` and `0021` keep their numbers, and `0075` is `0022_player_cvs`. No table is shared. `cv_url` stays a copy of GHL's link, and an approved CV is read from `player_cvs`. Apply all three before this code goes live, because Player Detail reads `player_videos` and `player_cvs`, and the admin board reads both.
+- **Carried over from the staging combined build,** as plan 0075's **As built** asks: an approved CV in `player_cvs` wins on the player's card (`playerCvLink`) and the admin board (`cv_approved`); editors get neither. A player's Next Action is payment, what the CV needs, a missing video, then "Your CV is with the team", because the video has no CV gate (decision 6). Admin nav is Players, CV Review, Videos. The Assets tab keeps both cards, the admin-only CV row and the finished video fallback.
+- **Still open:** plan 0075's Retro round 4, bug 1: the video card still says "No CV on file yet" after the player approves their CV, until a reload. It is not changed here, and neither is the Next Action that stays until a reload after sending footage.
+
+### PR B: player side
+
+**Fixes from QA, 6 Nov 2026, still portal 0.3.20** (nothing was released with that version)
+
+- **Bug 1, criterion 2.** The admin card has an "Editor:" line with the name. The avatar stays as it was, and so do `KanbanBoard` and `AvatarGroup`.
+- **Bug 2, criterion 19.** The Highlight video row on Assets shows GHL's link, else the final link of a video in `done`, read from D1 (`doneVideoLink`), else Not recorded. No GHL write. The row is shared, so staff Player Detail shows the same. Earlier statuses never reach the row, so a player cannot open an unchecked link (decision 2). The card's state does not use this link: decision 5 still looks at GHL's link alone.
+- **Bug 3, criterion 1.** A Missing Files card shows the note once, under "Missing:". The move's note hides only when "Missing:" has text, so a card with nothing there still shows it.
+- **Bug 4, criterion 21.** With no requests left the lead line reads "Watch your video, then approve it."
+- **Bug 5, criterion 12.** The Kanban story's check names its own note (`Move log`). The query was there before PR A: the board's live region is on `main` too. Only the story changed.
+
+**For owner review**
+
+- **A finished video blocks a new submission.** Acceptance 18 only rules out a second open video, and the index allows one after `done`. The card shows `done` with no form and the route answers 409, so a second video stays a decision for the owner.
+- **Clip note and on-screen label are optional.** Acceptance 15 lists what refuses, and these are not on it. The admin's review catches a gap. Requiring them is a small change.
+- **Approve has no confirm step and no undo.** The plan asks for neither.
+- **After the third request, the contact is `SUPPORT_CONTACT`.** It is the support text the Welcome email already uses. Without it, the card uses Home's "details in your Welcome guide".
+
+**Choices the plan left open**
+
+- **`uploaded` never rests.** Acceptance 14 and 16 need the video in Review after one press, and admins have no button at `uploaded`. So a submission logs `uploaded` then `admin_review` and stores `admin_review`; a correction logs `files_missing`, `uploaded`, `admin_review`. `nextStatus` still decides each step. A seeded `uploaded` video can be sent on from the form.
+- **Migration `0021` adds `player_videos.cv_url`,** a copy of the CV link when the player submits or corrects, because boards make no GHL call per card and decision 6 needs "No CV" there. A CV added later still reads "No CV" until a correction. The player's card reads the live link.
+- **The editor card has no CV link.** A CV carries the contact details that acceptance 8 keeps from editors.
+- **An open video beats a GHL video link.** Decision 5 speaks of players with no video in the workflow. If GHL gets a link while a video is open, hiding the video would strand it.
+- **Player's status words.** Editing covers `ready_for_editing` (as the plan says), `editing` and `final_review`. The rest are `PLAYER_VIDEO_LABEL`.
+- **The final link is hidden until Player Review.** Otherwise a player could open a link the admin has not checked (decision 2), or the old one during a revision.
+- **A correction replaces all photos and clips** and clears the note; the event log keeps the note.
+- **At most 10 clips,** 120 characters for the label, 30 submissions an hour per player.
+- **A bad body answers 400.** A strict schema refuses any field naming a video or contact, even from the owner of that video.
+- **Next Action changed for players.** It told them to send a missing video to the team, which contradicted the new form. It now points to the Assets tab, and a video in the workflow no longer counts as missing. It does not yet prompt for a review or missing files.
+- **Local QA helpers added:** `video:player` (throwaway account, `.test` addresses only) and `video:stub` (GHL reads on the loopback, every write refused). `video:seed` gained `--contact` and `--revisions`.
+
+**Known limits**
+
+- **The Players table and the staff Next Action still read GHL,** so a finished video reads as missing there until PR C writes the link. The player's Next Action already treats it as not missing.
+- **A returned revision hides the player's note on the card.** The board's note is the latest move's, so when an admin returns a revised video the editor sees the admin's note. The player's note stays in the event log. It comes from PR A's query and is not changed.
+- **`e2e/76-video-boards.spec.ts` covers only the refusals of the player route,** and is still skipped: the suite has no player account and targets a deployed portal.
+- **Migration clash, settled:** `0075` merged first as `0022_player_cvs`, so `0021` keeps its number.
+
+### PR A: staff side
 
 **For owner review**
 
@@ -206,7 +254,7 @@ PR A, 6 Nov 2026, portal 0.3.19; merged with main 7 Nov 2026, portal 0.3.29. PR 
 
 **Known limits**
 
-- **`player_review`, `uploaded` and `files_missing` cannot move in PR A:** their moves are the player's, and `nextStatus` holds them but no route calls them until PR B.
+- **`player_review`, `uploaded` and `files_missing` could not move in PR A:** their moves are the player's, and PR B added the routes.
 - **"All hubs" chip left as it is.** It still compares against the full staff hub count, so it only shows for someone who really holds all four, Highlight Editors included. Current staff now show their hubs as chips.
 - **Staff whose only hub was Highlight Editors** have no hubs after `0020`. An admin editing such an account without sending a hub list gives them the default hubs, because of the existing rule in `user-admin.ts`. Not changed.
 - **Seeded cards link to Player Detail with a fake contact,** which answers not found.
@@ -254,11 +302,11 @@ PR A: staff side
 
 PR B: player side
 
-- [ ] `/api/player/video` routes, `OWN_ACCOUNT`, tests
-- [ ] Submission form and player card on the Assets tab
-- [ ] Approve and revise, limit of 3 on the server, then approve or contact admin (decision 7)
-- [ ] In-flight rule: a GHL video link means complete (decision 5). `playerCvLink`, no gate, "No CV" on the admin card (decision 6)
-- [ ] README, `PLAN_STATUS.md`, version bump
+- [x] `/api/player/video` routes, `OWN_ACCOUNT`, tests
+- [x] Submission form and player card on the Assets tab
+- [x] Approve and revise, limit of 3 on the server, then approve or contact admin (decision 7)
+- [x] In-flight rule: a GHL video link means complete (decision 5). `playerCvLink`, no gate, "No CV" on the admin card (decision 6)
+- [x] README, `PLAN_STATUS.md`, version bump
 
 PR C: side effects. Not this run. Stop for the human before any GHL write or real mail.
 
@@ -373,3 +421,47 @@ None for this run; questions 8-11 stay open for PR C and phase 2
     - **Everything for 30 days.** Raw stays too; easier late fixes, higher cost and more footage of minors.
     - **Raw at approval, final kept.** No expiry on the final video and CapCut; storage grows.
     - **All at approval.** Lowest cost; nothing left for the payout reference.
+
+## Retro
+
+This plan's earlier QA fixes are the five in **As built**, under "Fixes from QA, 6 Nov 2026". Plan 0075 has its own rounds 1 to 4. Neither numbering carries over: bugs here are named M1-1 to M1-5, and M1-1 is the bug that plan 0075 calls round 4, bug 1.
+
+**PR 26 merged review, round 1 (M1), 7 Nov 2026 (QA comment 6697183547, head `c233161`, PR A, PR B and main merged): criteria 1-24 and 37, 25 pass, 0 fail. Local run only; the staging run was not done**
+
+Paths are under `apps/portal`. Root causes come from reading the code at `c233161`. Nothing was run for this retro; the behaviour is QA's.
+
+| Bug | Severity | Root cause | Why missed | State |
+|---|---|---|---|---|
+| M1-1. Video card says "No CV on file yet" after the player approves their CV, until a reload | Minor | `PlayerVideoCard` fetches `/api/player/video` when it mounts and after its own actions (`useBoard`, `video-boards.tsx`, line 178). `CvCard`'s `onChanged` is `router.refresh()` (`player-detail.tsx`, line 178), which renews server props but does not remount the card, and the card takes no props, so it never fetches again. The route's answer is right | Code: the merge with plan 0075 made the route read `player_cvs` (`playerCvLink`), so the CV card can change the video card's answer, and the two cards were not connected. Plan: **As built** records it as still open. Tests: `player-video-api.test.ts` checks the route and `player-video-ui.test.ts` renders the card's view with no effects, so nothing covers both cards together | Open, for the human |
+| M1-2. Next Action still asks for footage after sending it, until a reload | Minor | `nextAction` is worked out on the server (`toPlayerView`, `videoStarted`) and comes as a prop. After a submission the card's `onChanged` only calls its own `load()` (`player-video-card.tsx`, line 108). `<PlayerVideoCard />` gets no callback (`player-detail.tsx`, line 134), though `onCvChanged` would do it. Tabs use `pushState`, so changing tab fetches nothing | Code: PR B had no page refresh at all (`341f7a3` and `edb1f95` have no `router.refresh`). Plan 0075 added one for the CV card only. Plan: PR B's Next Action change covers what the server answers, not a page already open. Tests: `player-detail-player.test.ts`, line 148 passes `videoStarted: true` to the pure function; no test covers the change on an open page. `e2e/76-video-boards.spec.ts` is still skipped and does not read Next Action | Open, for the human |
+| M1-3. Same final video link twice, for staff and for the player | Cosmetic | Two features show one link. Staff: PR A's Video workflow "Final video" row (`player-detail.tsx`, line 141) and the Highlight video row (line 126). Player: the card's "Final video" (`player-video-card.tsx`, line 71) and the same Highlight video row. The pair came from `edb1f95`, which added `doneVideoUrl` to the row for criterion 19 | Plan: criterion 19 and PR A's scope each ask for a link, and neither says what happens when they match. Code: the `edb1f95` fix did not check what was already on the tab. Tests: `player-detail-ui.test.ts`, lines 112-118 check the row alone | Open, for the human |
+| M1-4. Double frame on the video forms' text boxes | Cosmetic | The four fields use `TextareaField` inside `FormField` without `bare` (`video-boards.tsx`, lines 60 and 88; `player-video-card.tsx`, lines 35 and 52). `.field` draws the outer box and the later `.wizard-field textarea` rule draws the inner one (`onboarding.css`, lines 7 and 167). This is the case plan 0047 solved with `bare` | Code: the default mode is the wrong one inside `FormField`, and nothing warns about it. Plan 0047's rule is only in its own plan and the design system README. Plan: this plan doesn't mention it. Tests: the UI tests check labels, not the frame, and the board stories don't render these forms. `/fxp-qa` found it on the first full walk of this build | Open, for the human |
+| M1-5. Player's "Highlight video missing" has no button to Assets | Minor | `playerNextAction` returns no `action` for it (`lib/player-detail.ts`, line 189), so the button code in `Overview` has nothing to show. PR B had no buttons on any player Next Action. Plan 0075 added `toAssets` to its CV cases, and the merge kept the video case's plain text | Plan: neither plan asks for a button, and the two were built separately. Tests: `player-detail-player.test.ts`, line 153 expects no action on every case but "Add your CV", so the gap is written in as expected. The admin's version has the button (`player-detail.test.ts`, line 96) | Open, for the owner: QA notes it may be intended |
+
+Fix list: no fixes needed. All five keep QA's severity. No data is lost and no task is blocked: the routes and D1 are right, the player can still send footage, and a reload corrects bugs M1-1 and M1-2.
+
+Seen in this round, from reading the code only, not reproduced:
+
+- **M1-1 and M1-2 should also touch two nearby cases.** Leaving Assets and coming back remounts the card (`player-detail.tsx`, line 62), so that should also correct M1-1. After a player approves their video, the Highlight video row reads `doneVideoUrl` from props, so it should say Not recorded until a reload. QA's report doesn't cover either.
+- **M1-3 has a constraint.** Staff need the Video workflow link before `done`, when it is the only one, and a GHL link can differ from the final link, so only a matching pair can be merged. Removing the player's row or the card's link changes what criterion 19 and the 6 Nov fix asked for.
+
+**PR 26 staging, round 2 (S1), 7 Nov 2026 (QA comment 6700076372, head `cb96e57`, `v0.3.30-staging`): 42 passed, 6 failed, 39 skipped; video spec 3 of 3. No bug against this plan**
+
+Paths are under `apps/portal`. The failures are QA's. The reading below is of the code at `cb96e57`; nothing was run for this retro.
+
+| Failing spec | Root cause | Why missed | State |
+|---|---|---|---|
+| `50-admin:17` | Outdated spec, checked. It looks on the page's default view, Pending (`player-approvals-page.tsx`, line 50). A new submission is saved as `awaiting_payment` (`server/onboarding.ts`, line 165), which plan 0067 lists on its own tab. `70-approval:121` already looks there | Tests: plan 0067 listed `20`, `30`, `40`, `70` and `75` to adjust, not `50` | Outside this plan |
+| `20-dashboard:134` | Outdated spec, checked. The button goes to `/onboarding` (`closer-players.tsx`, line 76), as plan 0065 moved it. `20-dashboard:76` says the old address is gone. The next step wants a "Dashboard" tab, and this page has no such tab | Tests: plan 0065 changed the button in `7f802d3` and left this test | Outside this plan |
+| `10-access:41`, `20-dashboard:14`, `20-dashboard:48`, `50-admin:26` | Outdated specs, by QA's reasons. Spec lines and `nav.ts` read here, the failures not re-run | Tests: broad locators and old text, as QA lists them | Outside this plan |
+
+Not caused by this PR: against `origin/main` (`52a96f7`) the only e2e change is the new `76-video-boards.spec.ts`, and `closer-players.tsx` and `player-approvals-page.tsx` are unchanged. The same tests at the same lines, with the same button target and default view, are in the three older builds with no `/video` nav entry. Earlier reports differ on one reason: PR 15 put `20-dashboard:48` down to data order, not capitals.
+
+Fix list: no fixes needed. M1-1 to M1-5 stay open for the human.
+
+Still unproven:
+
+- **No run on main.** The older builds carried other unmerged plans, so "fails on main too" is inferred from the code.
+- **Steps after each failing line did not run on this build.** Clicking the button and seeing the form is covered only by `20-dashboard:76`, which opens the address directly.
+- **`70-approval:121` was skipped here,** so this build's only sign of the row on the Awaiting payment tab is QA's own check.
+- **The workflow on staging.** The video spec is read only, so a video walked through it has only the local evidence from M1.

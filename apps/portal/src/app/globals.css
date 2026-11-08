@@ -78,6 +78,8 @@
 .video-card__form{display:grid;gap:8px;min-width:0}
 .video-card__form .btn{justify-self:start}
 .video-card__note{margin:0;font-size:13px;overflow-wrap:anywhere}
+.video-player-card{display:grid;gap:12px;margin-top:24px;min-width:0;overflow-wrap:anywhere}
+.video-player-card p{margin:0}
 
 /* CV workflow (plan 0075): the player's card on the Assets tab and the admin's review page. Notices sit under the button that triggers them. */
 .player-assets{display:grid;gap:16px;min-width:0}.player-assets>.section-title{margin:0}

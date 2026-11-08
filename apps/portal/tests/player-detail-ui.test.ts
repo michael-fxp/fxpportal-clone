@@ -109,6 +109,16 @@ test("the other tabs: Assets links or Not recorded, Opportunities partners, Soci
   assert.match(html(prePortal, "payments"), /No payment record in the portal\./);
 });
 
+test("the Highlight video row: GHL's link wins, else a finished portal video's link, else Not recorded (plan 0076)", () => {
+  const withDone: PlayerDetail = { ...full, doneVideoUrl: "https://example.test/final" };
+  for (const audience of ["admin", "player"] as const) {
+    assert.match(row(html(withDone, "assets", audience), "Highlight video"), /href="https:\/\/example\.test\/final"[^>]*>Open video/, audience);
+    assert.doesNotMatch(row(html(withDone, "assets", audience), "Highlight video"), /Not recorded/, audience);
+    assert.match(row(html({ ...withDone, player: { ...full.player, videoUrl: "https://example.test/ghl" } }, "assets", audience), "Highlight video"), /href="https:\/\/example\.test\/ghl"/, audience);
+    assert.match(row(html({ ...full, doneVideoUrl: "" }, "assets", audience), "Highlight video"), /Not recorded/, audience);
+  }
+});
+
 test("the player's own Home (plan 0073): no back link, no buttons, three tabs, no hidden tab's content, no staff links, the crumbless header keeps name, position and age", () => {
   const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." } };
   const markup = html(view, "overview", "player");

@@ -168,23 +168,26 @@ export type PlayerDetail = {
   guardian: GuardianDetails | null;
   /** The player's newest video in the portal (plan 0076), read only, for staff. Not in the player's own view: their card comes with PR B. */
   video?: VideoSummary | null;
+  /** The final link of a portal video in `done`, from D1 (plan 0076): what the Highlight video row shows when GHL has no link. Never an earlier status, which a player may not open (decision 2). */
+  doneVideoUrl?: string;
   /** The CV workflow's record in D1 (plan 0075); null when the player has made no choice yet. */
   cv: PlayerCv | null;
   activity: ActivityEvent[];
   nextAction: NextAction;
 };
 
-/** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then their CV (plan 0075), then a missing video. Never a link to a staff page. */
-export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status"> | null }): NextAction {
-  const { status, payment, player, cv } = state, toAssets = { label: "View assets", tab: "assets" as const };
+/** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */
+export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status"> | null; videoStarted?: boolean }): NextAction {
+  const { status, payment, player, cv, videoStarted = false } = state, toAssets = { label: "View assets", tab: "assets" as const };
   if (status === "awaiting_payment" || payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." };
   if (cvMissing(cv, player)) return { kind: "assets", title: "Add your CV", description: "Upload your own CV, or create one with us.", action: toAssets };
   if (cv?.status === "ready_for_player") return { kind: "assets", title: "Review your CV", description: "Approve it, or ask for a change.", action: toAssets };
   if (cv?.status === "own_failed") return { kind: "assets", title: "Your CV needs a change", description: "The team left you a note. Upload it again, or create one with us.", action: toAssets };
   // The portal cannot tell whether the form was sent, so this stays until an admin moves it on.
   if (cv?.status === "form_sent") return { kind: "assets", title: "Complete your CV form", description: "Fill in the CV form, if you have not sent it yet.", action: toAssets };
+  // Plan 0076: a player sends footage on the Assets tab, and one who has done so is not asked again. The video has no CV gate (decision 6), so this comes before "with the team", which says nothing is needed.
+  if (!player.videoUrl && !videoStarted) return { kind: "assets", title: "Highlight video missing", description: "Send your footage on the Assets tab." };
   if (cv && cv.status !== "approved") return { kind: "assets", title: "Your CV is with the team", description: "Nothing is needed from you right now." };
-  if (!player.videoUrl) return { kind: "assets", title: "Highlight video missing", description: "Contact the FutXPerform team about your video." };
   return { kind: "none", title: "No pending action", description: "Nothing is needed from you right now." };
 }
 
@@ -193,8 +196,8 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
  * No partners, no raw Program Status (the Players list stays, for the badge), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
  * Of the CV (plan 0075): status, source, the latest note and whether a PDF exists. No CV review link, event actors or history.
  */
-export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null }): PlayerDetail {
-  const { detail, activityInput, staffName } = source, staff = staffName?.trim() ?? "";
+export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
+  const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
   return {
     player: { ...detail.player, partners: [], programStatus: "" },
     submission: null,
@@ -202,8 +205,9 @@ export function toPlayerView(source: { detail: PlayerDetail; activityInput: Acti
     payment: detail.payment,
     pause: null,
     guardian: null,
+    doneVideoUrl: detail.doneVideoUrl,
     cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile },
     activity: activityFrom({ ...activityInput, submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
-    nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, cv: detail.cv }),
+    nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, cv: detail.cv, videoStarted }),
   };
 }

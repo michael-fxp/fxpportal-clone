@@ -10,7 +10,7 @@ import { readGuardian } from "./guardian";
 import { CONTACT_ID, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { loadLedger } from "./payments-ledger";
-import { videoSummary } from "./videos";
+import { doneVideoLink, videoSummary } from "./videos";
 
 export { CONTACT_ID };
 
@@ -52,7 +52,7 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
       WHERE s.player_account_id = ? AND s.ghl_contact_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(account.id, own.contactId).all<SubmissionRow>();
   const { detail, activityInput } = await compose(database, own.player, own.contactId, submissions);
-  const view = toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null });
+  const view = toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!(await videoSummary(database, own.contactId)) });
   if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
   return { status: "ready", detail: view };
 }
@@ -89,6 +89,7 @@ async function compose(database: D1Database, player: PlayerDetailFields, contact
     payment: summary && summary.priceMinor > 0 ? { label, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, remainingMinor: summary.remainingMinor, currency: summary.currency } : null,
     pause: open ? { reason: open.reason, startedAt: open.started_at } : null,
     guardian: null,
+    doneVideoUrl: await doneVideoLink(database, contactId),
     cv,
     activity: activityFrom(activityInput),
     nextAction: nextActionFor({ submission, payment: label, player, cv }),

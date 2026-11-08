@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.29",
+  "version": "0.3.30",
   "private": true,
   "type": "module",
   "scripts": {
@@ -26,7 +26,9 @@
     "payments:backfill": "tsx scripts/payments-backfill.ts",
     "mail:preview": "tsx scripts/mail-preview.ts",
     "staging:refresh": "tsx scripts/staging-refresh.ts",
-    "video:seed": "tsx scripts/video-seed.ts"
+    "video:seed": "tsx scripts/video-seed.ts",
+    "video:player": "tsx scripts/video-player.ts",
+    "video:stub": "tsx scripts/verify/ghl-read-stub.ts"
   },
   "dependencies": {
     "@fxp/design-system": "workspace:*",

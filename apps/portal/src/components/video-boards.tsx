@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { Alert, Button, Dropdown, FormField, Icon, Input, KanbanBoard, TextareaField } from "@fxp/design-system";
 import type { KanbanColumnData, TaskCardData } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { ADMIN_COLUMNS, CAPCUT_STATUSES, EDITOR_COLUMNS, EMPTY_COLUMN, NOTE_MAX, VIDEO_STATUS_LABEL, assignmentTimeline } from "@/lib/video";
+import { ADMIN_COLUMNS, CAPCUT_STATUSES, EDITOR_COLUMNS, EMPTY_COLUMN, NOTE_MAX, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline } from "@/lib/video";
 import type { AdminVideo, BoardColumn, EditorVideo, VideoEditor } from "@/lib/video";
 
 /**
@@ -12,7 +13,7 @@ import type { AdminVideo, BoardColumn, EditorVideo, VideoEditor } from "@/lib/vi
  */
 
 /** Posts one action and keeps its own notice. The typed answers stay in the form when it fails; the board reloads when it works. */
-function useVideoAction(path: string, onDone: () => void) {
+export function useVideoAction(path: string, onDone: () => void) {
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
   async function run(body?: unknown) {
     setBusy(true); setProblem("");
@@ -25,17 +26,18 @@ function useVideoAction(path: string, onDone: () => void) {
   }
   return { busy, problem, run };
 }
-const Notice = ({ text }: { text: string }) => (text ? <Alert tone="error">{text}</Alert> : null);
+export const Notice = ({ text }: { text: string }) => (text ? <Alert tone="error">{text}</Alert> : null);
 
-function OpenLink({ href, label }: { href: string; label: string }) {
+export function OpenLink({ href, label }: { href: string; label: string }) {
   return <a className="player-link" href={href} target="_blank" rel="noopener noreferrer">{label} <Icon name="external-link" size={14} /></a>;
 }
 
 /** What a card always shows: label, clip note, timeline, the last note and every link. */
-function VideoFacts({ video }: { video: EditorVideo }) {
+function VideoFacts({ video, children }: { video: EditorVideo; children?: ReactNode }) {
   const numbered = (urls: readonly string[], name: string) => urls.map((url, index) => <li key={url + index}><OpenLink href={url} label={`${name} ${index + 1}`} /></li>);
   return (
     <div className="video-card">
+      {children}
       {video.onScreenLabel && <p><strong>On-screen label:</strong> {video.onScreenLabel}</p>}
       {video.clipNote && <p><strong>Clip note:</strong> {video.clipNote}</p>}
       {video.assignedAt && <p><strong>Timeline:</strong> {assignmentTimeline(video.assignedAt)}</p>}
@@ -123,6 +125,9 @@ function toColumns<V extends EditorVideo>(columns: readonly BoardColumn[], video
   return columns.map(({ id, title, tone, statuses }) => ({ id, title, tone, cards: videos.filter(video => statuses.includes(video.status)).map(card) }));
 }
 
+/** The "Missing:" line of a card. It says what the move's note says, so the card shows that note once, here. */
+const missingNoteOf = (video: AdminVideo) => (video.status === "files_missing" ? video.missingFilesNote : null);
+
 /** Admin board. Actions only where the admin has one: Review (a video the player has sent) and Final Check. Every other column is read only. */
 export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => void }) {
   const columns = toColumns(ADMIN_COLUMNS, videos, video => ({
@@ -130,8 +135,12 @@ export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: re
     people: video.editorName ? [{ name: video.editorName }] : undefined,
     actions: (
       <>
-        <VideoFacts video={video} />
-        {video.status === "files_missing" && video.missingFilesNote && <p className="video-card__note"><strong>Missing:</strong> {video.missingFilesNote}</p>}
+        {/* Decision 6: no CV does not stop a submission, so the admin sees it here and can mark files missing. */}
+        <VideoFacts video={missingNoteOf(video) ? { ...video, latestNote: null } : video}>
+          {video.editorName && <p><strong>Editor:</strong> {video.editorName}</p>}
+          <p><strong>CV:</strong> {video.cvUrl ? <OpenLink href={video.cvUrl} label="Open CV" /> : NO_CV}</p>
+        </VideoFacts>
+        {missingNoteOf(video) && <p className="video-card__note"><strong>Missing:</strong> {video.missingFilesNote}</p>}
         {video.status === "admin_review" && <><AssignForm video={video} editors={editors} onDone={onChanged} /><MissingFilesForm video={video} onDone={onChanged} /></>}
         {video.status === "final_review" && <FinalCheckForm video={video} onDone={onChanged} />}
       </>
@@ -157,20 +166,20 @@ export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly E
   return <KanbanBoard label="Editing" columns={columns} emptyText={EMPTY_COLUMN} />;
 }
 
-function useBoard<T>(path: string) {
+export function useBoard<T>(path: string, failure = "The board could not be loaded.") {
   const [data, setData] = useState<T>(), [problem, setProblem] = useState("");
   const load = useCallback(async () => {
     try {
       const response = await fetch(path, { cache: "no-store" });
-      if (!response.ok) { setProblem(await failureMessage(response, "The board could not be loaded.")); return; }
+      if (!response.ok) { setProblem(await failureMessage(response, failure)); return; }
       setData(await response.json() as T); setProblem("");
-    } catch { setProblem("The board could not be loaded."); }
-  }, [path]);
+    } catch { setProblem(failure); }
+  }, [path, failure]);
   useEffect(() => { void load(); }, [load]);
   return { data, problem, load };
 }
 
-function BoardState({ problem, onRetry }: { problem: string; onRetry: () => void }) {
+export function BoardState({ problem, onRetry }: { problem: string; onRetry: () => void }) {
   return problem
     ? <div className="video-card__form"><Button type="button" variant="secondary" size="small" onClick={onRetry}>Try again</Button><Alert tone="error">{problem}</Alert></div>
     : <p className="muted" role="status">Loading videos…</p>;

@@ -28,7 +28,7 @@ function BoardDemo() {
           setLog(`Moved "${card?.title}" to ${column?.title}.`);
         }}
       />
-      <p className="story-note" role="status">{log}</p>
+      <p className="story-note" role="status" aria-label="Move log">{log}</p>
     </div>
   );
 }
@@ -40,7 +40,8 @@ export const Kanban: Story = {
     const canvas = within(canvasElement);
     const moveButtons = canvas.getAllByRole("button", { name: /Move .* to / });
     await userEvent.click(moveButtons[0]);
-    await expect(canvas.getByRole("status")).toHaveTextContent("Moved");
+    // The board has a live region of its own with the same role, so name the story's note.
+    await expect(canvas.getByRole("status", { name: "Move log" })).toHaveTextContent("Moved");
   },
 };
 

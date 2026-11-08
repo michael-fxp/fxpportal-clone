@@ -308,6 +308,13 @@ These changes exist only in `origin/staging` commit `8bee574`, because they need
 - **Player Next Action order:** payment, what the CV needs from the player, a missing video, then "Your CV is with the team", so that line no longer says nothing is needed while footage is.
 - **Admin nav and Assets tab:** Players, CV Review, Videos in the nav, and the Assets tab keeps both cards, the admin-only CV row and the finished video fallback.
 
+**Combined staging build with `0076`, portal 0.3.21.** Staging had already applied `0020_player_videos` and `0021_player_video_cv`, so on this build the migration is `0022_player_cvs.sql`, with the same contents. What changed for the two plans to work together:
+
+- **CV on the video card and board.** An approved CV in `player_cvs` wins over GHL's link on the player's video card (`playerCvLink`) and the admin board (`server/videos.ts`, read from D1, no GHL call). Any other status leaves GHL's link. `player_videos.cv_url` stays a copy of GHL's link, and editors get neither.
+- **Next Action.** A player's order is payment, what the CV needs from them, a missing video, then "Your CV is with the team". The video has no CV gate (`0076` decision 6), so a CV with the team no longer says nothing is needed while footage is.
+- **Nav.** The admin section is Onboard Player, Approvals, Players, CV Review, Videos.
+- **Assets tab.** The player sees the CV card, the rows, then the video card. An admin sees the rows, the CV summary, then the video workflow. The CV row stays admin only, and the Highlight video row keeps `0076`'s fallback to a finished video's link.
+
 **Still needed from the owner**
 
 - **`CV_FORM_URL`:** not set in any environment, so "create one with us" is refused with no status change. There is no default. Acceptance 24 (the real form in the frame on staging) can't run until the address is supplied.

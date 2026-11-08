@@ -3,7 +3,7 @@ import { statePath } from "./support/accounts";
 import { needs } from "./support/page";
 
 /**
- * Video Highlights boards (plan 0076, PR A). Written ahead of the deploy: skipped (reported as fixme) until it is deployed, then run with E2E_VIDEO_BOARDS=1.
+ * Video Highlights boards and the player's routes (plan 0076, PR A and PR B). Written ahead of the deploy: skipped (reported as fixme) until it is deployed, then run with E2E_VIDEO_BOARDS=1.
  * Read only, as in the production rules of plan 0035: it opens pages and calls GET routes, and never presses a card's button.
  */
 test.fixme(process.env.E2E_VIDEO_BOARDS !== "1", "plan 0076 is built but not deployed yet; set E2E_VIDEO_BOARDS=1 once it is deployed");
@@ -11,7 +11,7 @@ test.fixme(process.env.E2E_VIDEO_BOARDS !== "1", "plan 0076 is built but not dep
 test.describe("signed out", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
   test("the video routes refuse without a session", async ({ request }) => {
-    for (const path of ["/api/videos", "/api/videos/editing"]) expect((await request.get(path)).status(), path).toBe(401);
+    for (const path of ["/api/videos", "/api/videos/editing", "/api/player/video"]) expect((await request.get(path)).status(), path).toBe(401);
   });
 });
 
@@ -23,7 +23,7 @@ test.describe("a closer", () => {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/forbidden$/);
     }
-    for (const path of ["/api/videos", "/api/videos/editing"]) expect((await request.get(path)).status(), path).toBe(403);
+    for (const path of ["/api/videos", "/api/videos/editing", "/api/player/video"]) expect((await request.get(path)).status(), path).toBe(403);
   });
 });
 
