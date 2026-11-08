@@ -25,10 +25,13 @@ export function tabTarget(event: { key: string; shiftKey: boolean }, content: HT
     const edge = event.shiftKey ? inside[0] : inside[inside.length - 1];
     if (inside.length && document.activeElement !== edge) return undefined;
   }
-  const order = tabbables().filter(element => !content.contains(element)), end = after ?? trigger;
-  if (event.shiftKey) return backPastTrigger ? order[order.indexOf(trigger) - 1] ?? trigger : trigger;
+  // Inside a dialog, stay inside it and wrap around, as the dialog's own focus trap does (it is paused while the popover's is active).
+  const scope = trigger.closest<HTMLElement>("[role=dialog],[role=alertdialog]");
+  const order = tabbables().filter(element => !content.contains(element) && (!scope || scope.contains(element))), end = after ?? trigger;
+  const wrap = (index: number) => (scope ? order[(index + order.length) % order.length] : order[index]) ?? trigger;
+  if (event.shiftKey) return backPastTrigger ? wrap(order.indexOf(trigger) - 1) : trigger;
   const last = order.reduce((found, element, index) => (end === element || end.contains(element) ? index : found), order.indexOf(trigger));
-  return order[last + 1] ?? trigger;
+  return wrap(last + 1);
 }
 
 /** `tabTarget`, then focus it. Returns true when it handled the key; the caller then closes the popover. */
