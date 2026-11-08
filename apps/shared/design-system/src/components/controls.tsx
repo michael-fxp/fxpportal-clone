@@ -1,11 +1,12 @@
 "use client";
 import { useId, useState } from "react";
 import { Icon } from "./icons";
+import { Switch as SwitchPrimitive } from "./ui/switch";
 import { cx } from "./utils";
 
-/** On/off switch. */
+/** On/off switch on the shadcn/Radix Switch. */
 export function Switch({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className="ds-switch" disabled={disabled} onClick={() => onChange(!checked)}><span /></button>;
+  return <SwitchPrimitive checked={checked} onCheckedChange={onChange} aria-label={label} className="ds-switch" disabled={disabled} />;
 }
 
 /** One choice on attached equal-width buttons, styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */
