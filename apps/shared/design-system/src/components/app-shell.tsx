@@ -9,6 +9,7 @@ import type { IconName } from "./icons";
 import { Logo } from "./logo";
 import { activeHref, cx, initials } from "./utils";
 import { Collapsible, CollapsibleContent } from "./ui/collapsible";
+import { Avatar as AvatarRoot } from "./ui/avatar";
 
 export type ShellLink = ComponentType<AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }> | "a";
 type ShellContext = { collapsed: boolean; pathname: string; Link: ShellLink; openMenu: () => void };
@@ -94,7 +95,7 @@ export function SidebarUser({ name, role, menu }: { name: string; role: string; 
   return (
     <div className="app-user">
       <ActionMenu label={`${initials(name)} ${name} ${role}, account menu`} items={menu} placement="start" className="app-user__trigger">
-        <span className="app-avatar" aria-hidden="true">{initials(name)}</span>{" "}
+        <AvatarRoot asChild><span className="app-avatar" aria-hidden="true">{initials(name)}</span></AvatarRoot>{" "}
         <span className="app-user__text app-sidebar__label"><strong>{name}</strong>{" "}<small>{role}</small></span>
       </ActionMenu>
     </div>
