@@ -1,7 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
 import { useId } from "react";
-import { Button, buttonClass } from "./button";
+import { Button, IconButton, buttonClass } from "./button";
 import { cx } from "./internal";
 import { Dialog as DialogRoot, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 
@@ -30,7 +30,7 @@ export function GuideDialog({ open, onClose, title = "Welcome to FUTXPERFORM", d
       <DialogContent className="welcome-dialog" overlayClassName="welcome-dialog__backdrop" aria-labelledby={id + "-title"} aria-describedby={id + "-description"}>
         <div className="welcome-dialog-header">
           <DialogTitle id={id + "-title"}>{title}</DialogTitle>
-          <button type="button" className="btn btn-icon" aria-label={"Close " + title} onClick={onClose}>×</button>
+          <IconButton aria-label={"Close " + title} onClick={onClose}>×</IconButton>
         </div>
         <div className="welcome-dialog-body">
           <DialogDescription id={id + "-description"}>{description}</DialogDescription>
