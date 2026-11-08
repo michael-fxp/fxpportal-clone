@@ -177,7 +177,7 @@
 /* Choice pills: a visible outline on the dialog surface, and a selected pill that is clearly filled (plan 0062). */
 [data-theme=dark] .choice-item{background:var(--surface-subtle);border-color:var(--muted);color:var(--ink)}
 [data-theme=dark] .choice-item:hover{background:var(--menu-surface);border-color:var(--text-secondary)}
-[data-theme=dark] .choice-item:has(input:checked){background:var(--gold-selected);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--gold-text)}
+[data-theme=dark] .choice-item:has(>.choice-option[data-state=checked]){background:var(--gold-selected);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--gold-text)}
 [data-theme=dark] .channel-link{border-color:var(--line)}
 [data-theme=dark] .channel-link:hover{background:var(--surface-subtle)}
 [data-theme=dark] .channel-logo-revolut{box-shadow:none}

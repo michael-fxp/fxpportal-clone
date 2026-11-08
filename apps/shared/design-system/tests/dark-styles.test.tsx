@@ -22,7 +22,7 @@ test(".fxp-label takes its color from a theme token, not a fixed hex", () => {
 test("theme.css has dark rules for the choice pills: a visible border, a distinct selected fill, hover", () => {
   const css = read("theme.css");
   const dark = (suffix: string) => rules(css).find(([sel]) => sel === `[data-theme=dark] .choice-item${suffix}`);
-  const base = dark(""), hover = dark(":hover"), selected = dark(":has(input:checked)");
+  const base = dark(""), hover = dark(":hover"), selected = dark(":has(>.choice-option[data-state=checked])");
   assert.ok(base && hover && selected, "base, hover and selected dark rules exist");
   assert.match(base[1], /border-color:var\(--muted\)/);
   assert.match(selected[1], /background:var\(--gold-selected\)/);
@@ -42,7 +42,7 @@ test("every .choice-item rule in theme.css is dark only, so light mode and the o
 test("the light choice pill rules are unchanged", () => {
   const onboarding = read("onboarding.css");
   assert.match(onboarding, /\.choice-item\{background:#fff;border-color:#cbd5e4;color:var\(--ink\)\}/);
-  assert.match(onboarding, /\.choice-item:has\(input:checked\)\{background:#fff4d9;border-color:#cda249;color:#31250e\}/);
+  assert.match(onboarding, /\.choice-item:has\(>\.choice-option\[data-state=checked\]\)\{background:#fff4d9;border-color:#cda249;color:#31250e\}/);
 });
 
 test("the audited fixed light colors each have a dark rule that uses tokens", () => {
@@ -55,7 +55,7 @@ test("the audited fixed light colors each have a dark rule that uses tokens", ()
 });
 
 test("no dark rule paints the .choice-option label: it sits inside the rounded pill and a square background would cover the pill's corners and selected fill", () => {
-  const painted = rules(read("theme.css")).filter(([sel, body]) => sel.split(",").some(part => /\.choice-option\b/.test(part)) && /background/.test(body));
+  const painted = rules(read("theme.css")).filter(([sel, body]) => sel.split(",").some(part => /\.choice-option\b/.test(part.replace(/:has\([^)]*\)/g, ""))) && /background/.test(body));
   assert.deepEqual(painted, []);
 });
 

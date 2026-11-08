@@ -80,27 +80,27 @@
 .choice-field{border:0;padding:0;margin:0;min-width:0}
 .choice-field legend{padding:0;margin-bottom:10px;font-size:13px;font-weight:500}
 .choice-options{display:flex;flex-wrap:wrap;gap:8px}
-.choice-option{position:relative;cursor:pointer}
+.choice-option{position:relative;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:inherit;cursor:pointer;-webkit-appearance:none;appearance:none}.choice-option:focus-visible{outline:none}
 .choice-option span{display:block;border:1px solid #505050;border-radius:999px;padding:9px 16px;background:#1a1a1a;color:var(--ink);font-size:13px;transition:background .15s,border-color .15s}
 .choice-option:hover span{border-color:#999;background:#313131}
-.choice-option input:checked+span{background:var(--accent);border-color:var(--accent);color:#171717}
-.choice-option input:focus-visible+span{outline:2px solid var(--accent);outline-offset:3px}
+.choice-option[data-state=checked]>span{background:var(--accent);border-color:var(--accent);color:#171717}
+.choice-option:focus-visible>span{outline:2px solid var(--accent);outline-offset:3px}
 .choice-field.is-error .choice-options{outline:1px solid var(--error);outline-offset:5px;border-radius:16px}
 .choice-field .field-help{margin-top:6px}
-.choice-option input:disabled+span{opacity:.45;cursor:not-allowed}
+.choice-option:disabled>span{opacity:.45;cursor:not-allowed}
 .choice-item{display:flex;align-items:stretch;border:1px solid #505050;border-radius:999px;background:#1a1a1a;overflow:visible;color:var(--ink);transition:background .15s,border-color .15s}
 .choice-item:hover{border-color:#999;background:#313131}
-.choice-item:has(input:checked){background:var(--accent);border-color:var(--accent);color:#171717}
+.choice-item:has(>.choice-option[data-state=checked]){background:var(--accent);border-color:var(--accent);color:#171717}
 .choice-item .choice-option{display:flex;align-items:center}
 .choice-item .choice-content{display:flex;align-items:center;gap:8px;border:0;padding:10px 12px;background:transparent;color:inherit;border-radius:999px;font-size:13px}
-.choice-item .choice-option:hover span,.choice-item .choice-option input:checked+span{background:transparent;color:inherit}
-.choice-item .choice-option input:focus-visible+span{outline:2px solid var(--accent);outline-offset:4px}
+.choice-item .choice-option:hover span,.choice-item .choice-option[data-state=checked]>span{background:transparent;color:inherit}
+.choice-item .choice-option:focus-visible>span{outline:2px solid var(--accent);outline-offset:4px}
 .channel-logo{display:flex;align-items:center;width:19px;height:19px;flex-shrink:0}
 .channel-logo svg{display:block;width:100%;height:100%}
 .channel-link{display:flex;align-items:center;justify-content:center;width:34px;min-height:42px;border-left:1px solid #ffffff24;border-radius:0 999px 999px 0;color:inherit;text-decoration:none}
 .channel-link svg{width:16px;height:16px}
 .channel-link:hover{background:#ffffff18}
-.choice-item:has(input:checked) .channel-link{border-color:#17171730}
+.choice-item:has(>.choice-option[data-state=checked]) .channel-link{border-color:#17171730}
 .channel-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .channel-logo-zoho{width:42px;height:20px}
 .channel-logo-revolut{background:#fff;border-radius:5px;padding:3px;box-sizing:content-box;width:16px;height:16px}
@@ -199,14 +199,14 @@
 .notice{color:#7b5918;border-color:#e9d8af}
 .choice-item{background:#fff;border-color:#cbd5e4;color:var(--ink)}
 .choice-item:hover{background:#f8fafc;border-color:#98a7bc}
-.choice-item:has(input:checked){background:#fff4d9;border-color:#cda249;color:#31250e}
+.choice-item:has(>.choice-option[data-state=checked]){background:#fff4d9;border-color:#cda249;color:#31250e}
 .choice-item .choice-content{background:transparent;color:inherit}
 .channel-link{border-color:#e1e6ee}
 .channel-link:hover{background:#f1f4f8}
-.choice-item:has(input:checked) .channel-link{border-color:#e4c887}
-.choice-item:has(input:checked) .channel-link:hover{background:#f9e9c1}
+.choice-item:has(>.choice-option[data-state=checked]) .channel-link{border-color:#e4c887}
+.choice-item:has(>.choice-option[data-state=checked]) .channel-link:hover{background:#f9e9c1}
 .channel-logo-revolut{box-shadow:0 0 0 1px #e2e6ec}
-.choice-option input:focus-visible+span{outline-color:var(--focus)}
+.choice-option:focus-visible>span{outline-color:var(--focus)}
 .upload-zone{background:#fafbfd;border-color:#bfcbdc}
 .upload-zone.is-dragover{background:#fff8e8;border-color:#b1852e}
 .upload-zone p{color:#475467}
