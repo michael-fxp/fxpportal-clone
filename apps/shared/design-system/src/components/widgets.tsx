@@ -14,6 +14,7 @@ import type { Person } from "./people";
 import { UploadDropzone } from "./upload-dropzone";
 import type { ChartTone } from "./charts";
 import { cx } from "./utils";
+import { Progress as ProgressPrimitive } from "./ui/progress";
 
 /** Headline figure in a card. `tone="accent"` uses the gold tint for the card the eye should land on first. */
 export function KpiCard({ label, value, icon, delta, tone = "neutral", href }: {
@@ -60,9 +61,7 @@ export function ProjectCard({ title, icon, dueDate, team, progress, completed, t
       </header>
       <div className="ds-project__team"><AvatarGroup people={team} max={3} /></div>
       <div className="ds-project__progress">
-        <div className="ds-meter" role="progressbar" aria-label={`${title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-          <span style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
-        </div>
+        <ProgressPrimitive className="ds-meter" aria-label={`${title} progress`} value={Math.min(100, Math.max(0, percent))} aria-valuenow={percent} indicator={<span />} indicatorStyle={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
         <div className="ds-project__figures">
           <span><b>{completed}</b> / {total} total tasks</span>
           <span>{percent}%</span>

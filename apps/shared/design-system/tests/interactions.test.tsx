@@ -237,7 +237,9 @@ test("wizard: progress, heading badge, disabled future stops, Back hidden on ste
   const steps = [{ title: "One", description: "First." }, { title: "Two" }, { title: "Three" }];
   const props = { steps, completed: 0, onNavigate: () => undefined, onBack: () => undefined, onContinue: () => undefined, submitLabel: "Send it" };
   const first = renderToStaticMarkup(createElement(Wizard, { ...props, step: 0 }, createElement("p", null, "Fields")));
-  assert.match(first, /role="progressbar"[^>]*aria-valuenow="1"[^>]*aria-valuetext="Step 1 of 3: One"/);
+  const meter = first.match(/<div[^>]*role="progressbar"[^>]*>/)?.[0] ?? "";
+  assert.match(meter, /aria-valuenow="1"/);
+  assert.match(meter, /aria-valuetext="Step 1 of 3: One"/);
   assert.match(first, /data-step-badge="STEP 1"/);
   assert.match(first, /aria-current="step"/);
   assert.match(first, /<button class="btn btn-secondary" type="button" hidden="">Back<\/button>/, "no Back on the first step");

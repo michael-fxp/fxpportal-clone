@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { cx, initials } from "./utils";
 import type { ChartTone } from "./charts";
+import { Progress as ProgressPrimitive } from "./ui/progress";
 
 /** Person shown as an avatar. Without `src` the avatar shows initials on its tone. */
 export type Person = { name: string; tone?: ChartTone; src?: string; online?: boolean };
@@ -52,9 +53,7 @@ export function ProfileSummary({ name, role, location, email, avatar, completion
       {completion !== undefined && (
         <div className="ds-profile__completion">
           <span>Profile completion</span>
-          <div className="ds-meter" role="progressbar" aria-label="Profile completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion}>
-            <span style={{ width: `${Math.min(100, Math.max(0, completion))}%` }} />
-          </div>
+          <ProgressPrimitive className="ds-meter" aria-label="Profile completion" value={Math.min(100, Math.max(0, completion))} aria-valuenow={completion} indicator={<span />} indicatorStyle={{ width: `${Math.min(100, Math.max(0, completion))}%` }} />
           <b>{completion}%</b>
         </div>
       )}
