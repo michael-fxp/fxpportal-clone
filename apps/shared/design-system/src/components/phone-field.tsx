@@ -6,6 +6,7 @@ import type { PhoneCountry } from "../data/phone-countries";
 import { validatePhone } from "../phone";
 import { Icon } from "./icons";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Label } from "./ui/label";
 
 export { validatePhone };
 
@@ -68,7 +69,7 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <div className={"phone-component" + (className ? " " + className : "")}>
-        {label && <label className="phone-label" htmlFor={id}>{label}{required ? " (required)" : ""}</label>}
+        {label && <Label className="phone-label" htmlFor={id}>{label}{required ? " (required)" : ""}</Label>}
         <PopoverAnchor asChild>
           <div className={"field phone-control" + (error ? " is-error" : "")}>
             <PopoverTrigger asChild>

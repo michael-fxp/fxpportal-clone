@@ -8,6 +8,7 @@ import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { cx } from "./utils";
+import { Label } from "./ui/label";
 
 export type ModalTone = "brand" | "success" | "danger" | "info";
 
@@ -68,7 +69,7 @@ export function ReasonModal({ open, title, description, icon, tone = "brand", la
   return (
     <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} icon={icon} tone={tone}>
       <form className="fxp-stack" onSubmit={event => { event.preventDefault(); if (reason.trim() && !busy) onSubmit(reason.trim()); }}>
-        <label htmlFor={`${id}-reason`} className="field-label">{label}</label>
+        <Label htmlFor={`${id}-reason`} className="field-label">{label}</Label>
         <TextareaField id={`${id}-reason`} rows={4} value={reason} maxLength={maxLength} placeholder={placeholder} required disabled={busy} onChange={event => setReason(event.target.value)} />
         {error && <Alert tone="error">{error}</Alert>}
         <ModalFooter>

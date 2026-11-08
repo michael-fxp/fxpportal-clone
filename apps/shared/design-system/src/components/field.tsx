@@ -2,6 +2,7 @@
 import type { InputHTMLAttributes, ReactElement, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { cloneElement, isValidElement, useId, useState } from "react";
 import { cx } from "./internal";
+import { Label } from "./ui/label";
 
 export type FieldVariant = "stacked" | "inline" | "plain";
 export type FieldState = "default" | "hover" | "focus";
@@ -21,10 +22,10 @@ type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
 /** Boxed input from the design system: stacked label, inline label or no label. */
 export function Field({ label, variant = "stacked", state = "default", invalid, className, disabled, ...props }: FieldProps) {
   return (
-    <label className={cx("field", variant === "inline" && "field-inline", variant === "plain" && "field-plain", state !== "default" && "is-" + state, invalid && "is-error", className)}>
+    <Label className={cx("field", variant === "inline" && "field-inline", variant === "plain" && "field-plain", state !== "default" && "is-" + state, invalid && "is-error", className)}>
       {label && variant !== "plain" && <span className="field-label">{label}</span>}
       <input aria-label={variant === "plain" ? label : undefined} aria-invalid={invalid || undefined} disabled={disabled} {...props} />
-    </label>
+    </Label>
   );
 }
 
@@ -48,10 +49,10 @@ export function TextareaField({ state = "default", invalid, counter = true, bare
     );
   }
   return (
-    <label className={cx("field", "textarea-wrap", state !== "default" && "is-" + state, invalid && "is-error", className)}>
+    <Label className={cx("field", "textarea-wrap", state !== "default" && "is-" + state, invalid && "is-error", className)}>
       {textarea()}
       {count}
-    </label>
+    </Label>
   );
 }
 
@@ -63,10 +64,10 @@ export function CompoundField({ children, vertical = false, checkbox }: { childr
       {items.map((child, index) => {
         const last = index === items.length - 1;
         return (
-          <label key={index} className={checkbox && last ? "with-check" : undefined}>
+          <Label key={index} className={checkbox && last ? "with-check" : undefined}>
             {child}
             {checkbox && last && <input type="checkbox" {...checkbox} />}
-          </label>
+          </Label>
         );
       })}
     </div>
@@ -99,7 +100,7 @@ export function FormField({ label, children, help, error, required = false, mark
   const forId = isValidElement(children) ? (children as ReactElement<{ id?: string }>).props.id || id : id;
   return (
     <div className={cx("wizard-field", wide && "wide", className)}>
-      <label htmlFor={forId}>{label}{required ? " *" : markOptional ? " (optional)" : ""}</label>
+      <Label htmlFor={forId}>{label}{required ? " *" : markOptional ? " (optional)" : ""}</Label>
       {child}
       {help && <p id={helpId} className="field-help">{help}</p>}
       {error && <p id={errorId} className="field-error" role="alert">{error}</p>}

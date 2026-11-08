@@ -6,6 +6,7 @@ import { Icon } from "./icons";
 import { Chevron, cx, normalizeOptions } from "./internal";
 import type { Option } from "./internal";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Label } from "./ui/label";
 
 export type SelectionDropdownProps = {
   label: string; options: readonly Option[];
@@ -65,7 +66,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
   return (
     <Popover open={open && !disabled} onOpenChange={setOpen}>
       <div className={cx("fxp-selection", disabled && "is-disabled", className)} ref={root}>
-        <label className="fxp-selection__label" id={id + "-label"} htmlFor={id}>{label}{required ? " *" : ""}</label>
+        <Label className="fxp-selection__label" id={id + "-label"} htmlFor={id}>{label}{required ? " *" : ""}</Label>
         <PopoverAnchor asChild>
           <div className="fxp-selection__control">
             <PopoverTrigger asChild>
@@ -105,11 +106,11 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
               );
             }
             return (
-              <label key={item.value} className={cx("fxp-selection__option", checked && "is-selected")}>
+              <Label key={item.value} className={cx("fxp-selection__option", checked && "is-selected")}>
                 <input type="radio" id={id + "-option-" + position} name={id + "-options"} value={item.value} checked={checked} disabled={disabled} data-selection-option="true"
                   onChange={() => { commit([item.value]); setOpen(false); }} />
                 <span>{item.label}</span>
-              </label>
+              </Label>
             );
           })}
         </PopoverContent>

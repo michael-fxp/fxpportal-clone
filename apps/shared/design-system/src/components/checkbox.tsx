@@ -1,6 +1,7 @@
 import type { InputHTMLAttributes } from "react";
 import { useId } from "react";
 import { cx } from "./utils";
+import { Label } from "./ui/label";
 
 type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: string; description?: string; compact?: boolean; wrapperClassName?: string };
 
@@ -9,12 +10,12 @@ export function Checkbox({ label, description, compact = false, wrapperClassName
   const generated = useId(), inputId = id || "checkbox-" + generated.replaceAll(":", "");
   const labelId = inputId + "-label", descriptionId = inputId + "-description";
   return (
-    <label className={cx("fxp-checkbox", compact && "fxp-checkbox--compact", wrapperClassName)} htmlFor={inputId}>
+    <Label className={cx("fxp-checkbox", compact && "fxp-checkbox--compact", wrapperClassName)} htmlFor={inputId}>
       <input {...props} className={className} type="checkbox" id={inputId} aria-labelledby={labelId} aria-describedby={description ? descriptionId : undefined} />
       <span className="fxp-checkbox__copy">
         <span id={labelId} className="fxp-checkbox__label">{label}</span>
         {description && <span id={descriptionId} className="fxp-checkbox__description">{description}</span>}
       </span>
-    </label>
+    </Label>
   );
 }

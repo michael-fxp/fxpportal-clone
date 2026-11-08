@@ -4,6 +4,7 @@ import { Icon } from "./icons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { cx } from "./internal";
+import { Label } from "./ui/label";
 
 export type UploadDropzoneProps = {
   label: string;
@@ -73,7 +74,7 @@ export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typ
 
   return (
     <div className={cx("upload-component", className)}>
-      <label className="upload-label" htmlFor={id}>{label}</label>
+      <Label className="upload-label" htmlFor={id}>{label}</Label>
       <input ref={input} type="file" id={id} name={id} accept={accept} multiple={maxFiles > 1} disabled={disabled} className="sr-only" tabIndex={-1}
         aria-describedby={id + "-help " + id + "-error"} aria-invalid={!!error}
         onChange={event => { event.stopPropagation(); if (event.target.files?.length) apply(event.target.files, true); event.target.value = ""; }} />
