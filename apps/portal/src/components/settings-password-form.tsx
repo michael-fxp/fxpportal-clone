@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Alert, Button, PasswordField } from "@fxp/design-system";
+import { Alert, Button, PasswordField, PasswordForm } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 
 export function SettingsPasswordForm() {
@@ -20,12 +20,12 @@ export function SettingsPasswordForm() {
     finally { setBusy(false); }
   }
   return (
-    <form className="fxp-stack" aria-labelledby="change-password-title" aria-busy={busy} onSubmit={submit} onChange={() => { setError(""); setSuccess(false); }}>
+    <PasswordForm className="fxp-stack" aria-labelledby="change-password-title" aria-busy={busy} onSubmit={submit} onChange={() => { setError(""); setSuccess(false); }}>
       <PasswordField label="New password" name="newPassword" autoComplete="new-password" required minLength={8} maxLength={256} disabled={busy} />
       <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" required minLength={8} maxLength={256} disabled={busy} />
       {error && <Alert tone="error">{error}</Alert>}
       {success && <Alert>Password changed. Your other sessions have been signed out.</Alert>}
       <div><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Change password"}</Button></div>
-    </form>
+    </PasswordForm>
   );
 }

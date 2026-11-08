@@ -9,8 +9,10 @@ import { db } from "@/server/db";
 import { appEnvironment } from "@/server/environment";
 import { ghlConfig } from "@/server/ghl";
 import { guardianCardState } from "@/server/guardian";
+import { refusePasswordInUrl } from "@/server/password-url";
 
-export default async function Settings() {
+export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await refusePasswordInUrl("/settings", searchParams);
   const environment = await appEnvironment();
   // Plan 0073: only a player's Settings reads GHL, for the guardian card. Other roles make no new read and see the same page.
   const user = (await session())?.user;
