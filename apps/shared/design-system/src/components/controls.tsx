@@ -1,16 +1,18 @@
 "use client";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Icon } from "./icons";
 import { Switch as SwitchPrimitive } from "./ui/switch";
 import { placeThumb } from "./internal";
 import { cx } from "./utils";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
+import { useFormReset } from "./ui/form-reset";
 import { Slider } from "./ui/slider";
 
 /** On/off switch on the shadcn/Radix Switch. */
 export function Switch({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean }) {
-  return <SwitchPrimitive checked={checked} onCheckedChange={onChange} aria-label={label} className="ds-switch" disabled={disabled} />;
+  const button = useRef<HTMLButtonElement>(null), resetting = useFormReset(button);
+  return <SwitchPrimitive ref={button} checked={checked} onCheckedChange={next => { if (!resetting.current) onChange(next); }} aria-label={label} className="ds-switch" disabled={disabled} />;
 }
 
 /** One choice on attached equal-width buttons (shadcn/Radix ToggleGroup), styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */
@@ -33,6 +35,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
 export function RangeSlider({ min, max, value, onChange, labels = ["Minimum", "Maximum"], disabled = false }: {
   min: number; max: number; value: readonly [number, number]; onChange: (value: [number, number]) => void; labels?: readonly [string, string]; disabled?: boolean;
 }) {
+  const root = useRef<HTMLSpanElement>(null), resetting = useFormReset(root);
   function onKey(thumb: 0 | 1, event: KeyboardEvent<HTMLSpanElement>) {
     if (event.key !== "Home" && event.key !== "End") return;
     event.preventDefault(); // Skips Radix's own Home/End.
@@ -40,10 +43,10 @@ export function RangeSlider({ min, max, value, onChange, labels = ["Minimum", "M
     if (placed[0] !== value[0] || placed[1] !== value[1]) onChange(placed);
   }
   return (
-    <Slider className="ds-range" trackClassName="ds-range__track" thumbClassName="ds-range__thumb" thumbLabels={labels} aria-disabled={disabled || undefined}
+    <Slider ref={root} className="ds-range" trackClassName="ds-range__track" thumbClassName="ds-range__thumb" thumbLabels={labels} aria-disabled={disabled || undefined}
       min={min} max={max} value={[...value]} disabled={disabled} preserveThumbOrder
       thumbProps={index => ({ onKeyDown: event => onKey(index as 0 | 1, event) })}
-      onValueChange={next => onChange([next[0], next[1]])} />
+      onValueChange={next => { if (!resetting.current) onChange([next[0], next[1]]); }} />
   );
 }
 

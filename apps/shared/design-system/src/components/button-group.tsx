@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { channelIcons } from "../data/channel-icons";
 import { cx } from "./internal";
+import { useFormReset } from "./ui/form-reset";
 import { RadioGroup as RadioGroupRoot, RadioGroupItem } from "./ui/radio-group";
 
 export type ChoiceOption = { value: string; label: string; icon?: keyof typeof channelIcons | string; url?: string; disabled?: boolean };
@@ -25,26 +26,14 @@ export function ButtonGroup({ label, options, id: idProp, name, helper = "", req
   const [inner, setInner] = useState(defaultValue);
   const current = value ?? inner;
   const described = id + "-help " + id + "-error";
-  const fieldset = useRef<HTMLFieldSetElement>(null), resetting = useRef(false);
-  // A form reset puts the choice back to its default without calling onChange, as the native radios did. Radix resets its
-  // radios too and reports that as a change, so changes reported during the reset are ignored.
-  useEffect(() => {
-    const form = fieldset.current?.form;
-    if (!form) return;
-    const reset = () => {
-      resetting.current = true;
-      if (value === undefined) setInner(defaultValue);
-      // Radix reports its reset synchronously from its own reset listener, so the flag only has to outlive this event's dispatch.
-      setTimeout(() => { resetting.current = false; }, 0);
-    };
-    form.addEventListener("reset", reset, true);
-    return () => form.removeEventListener("reset", reset, true);
-  }, [value, defaultValue]);
+  const fieldset = useRef<HTMLFieldSetElement>(null);
+  // A form reset puts the choice back to its default without calling onChange, as the native radios did.
+  const resetting = useFormReset(fieldset, () => { if (value === undefined) setInner(defaultValue); });
   return (
     <fieldset ref={fieldset} id={id} className={cx("choice-field", !!error && "is-error", className)} aria-describedby={described}
       // The browser focuses an unanswered required group's first radio, here Radix's hidden one: send focus on to its visible pill,
       // so the focus ring shows and the arrow keys move the real choice.
-      onFocus={event => { if (event.target instanceof HTMLInputElement && event.target.type === "radio") (event.target.previousElementSibling as HTMLElement | null)?.focus(); }}>
+      onFocus={event => { if (event.target instanceof HTMLInputElement && event.target.type === "radio") event.target.closest(".choice-item")?.querySelector<HTMLElement>("[role=radio]")?.focus(); }}>
       <legend id={id + "-legend"} className={labelHidden ? "sr-only" : undefined}>{label}{required ? " (required)" : ""}</legend>
       <RadioGroupRoot asChild value={current} name={name} required={required} aria-labelledby={id + "-legend"}
         onValueChange={next => { if (resetting.current) return; if (value === undefined) setInner(next); onChange?.(next); }}>
