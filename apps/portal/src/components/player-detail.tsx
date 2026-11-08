@@ -6,6 +6,7 @@ import { Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailH
 import type { TimelineItem } from "@fxp/design-system";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
+import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { useCrumbTitle } from "./crumb-title";
 import { CvAdminSummary, CvCard } from "./cv-card";
 import { PaymentsCard } from "./payments-card";
@@ -116,7 +117,7 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
 }
 
 function Assets({ detail, audience, onCvChanged }: { detail: Detail; audience: DetailAudience; onCvChanged?: () => void }) {
-  const { player, cv } = detail, admin = audience === "admin";
+  const { player, cv, video } = detail, admin = audience === "admin";
   // Plan 0075: the player's CV is all in the CV card. For an admin an approved CV in D1 wins over the GHL link; until then the GHL link stays.
   const cvLink = cv?.status === "approved" ? `/api/cv-review/${encodeURIComponent(player.id)}/file` : player.cvUrl;
   const links: [string, string, string][] = [...(admin ? [["CV", cvLink, "Open CV"] as [string, string, string]] : []), ["Highlight video", player.videoUrl, "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
@@ -126,6 +127,16 @@ function Assets({ detail, audience, onCvChanged }: { detail: Detail; audience: D
       {admin ? null : <CvCard cv={cv} oldLink={player.cvUrl} onChanged={onCvChanged} />}
       <dl className="player-info">{links.map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">{open} <Icon name="external-link" size={16} /></a> : missing}</dd></div>)}</dl>
       {admin && <CvAdminSummary cv={cv} />}
+      {/* Plan 0076: read only, for staff. The status and final link come from D1; the row above still reads GHL until PR C writes the final link there. */}
+      {video && (
+        <>
+          <h3 className="section-title">Video workflow</h3>
+          <dl className="player-info">
+            <div><dt>Status</dt><dd>{VIDEO_STATUS_LABEL[video.status]}</dd></div>
+            <div><dt>Final video</dt><dd>{video.finalUrl ? <a className="player-link" href={video.finalUrl} target="_blank" rel="noopener noreferrer">Open final video <Icon name="external-link" size={16} /></a> : missing}</dd></div>
+          </dl>
+        </>
+      )}
     </section>
   );
 }

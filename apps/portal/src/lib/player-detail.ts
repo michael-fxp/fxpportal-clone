@@ -7,6 +7,7 @@ import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor }
 import type { ApprovalStatus } from "./player-approvals";
 import { tabLabels } from "./players";
 import type { Player, PlayerDetailFields, PlayerTab } from "./players";
+import type { VideoSummary } from "./video";
 
 /**
  * Pure helpers for the Player Detail page (plan 0068): labels, the next action and the activity list. The server composes the data
@@ -165,6 +166,8 @@ export type PlayerDetail = {
   pause: { reason: string; startedAt: string } | null;
   /** The guardian the player saved in Settings (plan 0073), for the admin's read-only row. Never in the player's own view: they manage it in Settings. */
   guardian: GuardianDetails | null;
+  /** The player's newest video in the portal (plan 0076), read only, for staff. Not in the player's own view: their card comes with PR B. */
+  video?: VideoSummary | null;
   /** The CV workflow's record in D1 (plan 0075); null when the player has made no choice yet. */
   cv: PlayerCv | null;
   activity: ActivityEvent[];

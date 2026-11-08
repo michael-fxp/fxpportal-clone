@@ -1,0 +1,39 @@
+import { test, expect } from "@playwright/test";
+import { statePath } from "./support/accounts";
+import { needs } from "./support/page";
+
+/**
+ * Video Highlights boards (plan 0076, PR A). Written ahead of the deploy: skipped (reported as fixme) until it is deployed, then run with E2E_VIDEO_BOARDS=1.
+ * Read only, as in the production rules of plan 0035: it opens pages and calls GET routes, and never presses a card's button.
+ */
+test.fixme(process.env.E2E_VIDEO_BOARDS !== "1", "plan 0076 is built but not deployed yet; set E2E_VIDEO_BOARDS=1 once it is deployed");
+
+test.describe("signed out", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  test("the video routes refuse without a session", async ({ request }) => {
+    for (const path of ["/api/videos", "/api/videos/editing"]) expect((await request.get(path)).status(), path).toBe(401);
+  });
+});
+
+test.describe("a closer", () => {
+  test.use({ storageState: statePath("closer") });
+  test.beforeEach(async ({}, testInfo) => needs("closer", testInfo));
+  test("is refused both boards, by address and by API", async ({ page, request }) => {
+    for (const path of ["/video", "/video/editing"]) {
+      await page.goto(path);
+      await expect(page, path).toHaveURL(/\/forbidden$/);
+    }
+    for (const path of ["/api/videos", "/api/videos/editing"]) expect((await request.get(path)).status(), path).toBe(403);
+  });
+});
+
+test.describe("an admin", () => {
+  test.use({ storageState: statePath("admin") });
+  test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
+  test("sees the board's columns, and no 'Move a task in'", async ({ page }) => {
+    await page.goto("/video");
+    const board = page.getByRole("region", { name: "Videos" });
+    for (const title of ["Missing Files", "Review", "Final Check", "Records"]) await expect(board.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByText("Move a task in")).toHaveCount(0);
+  });
+});

@@ -10,7 +10,7 @@ const soon = { disabled: true, hint: "Soon" } as const;
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Players (the page at /players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * Groups have no section headers, only the space between them. Admins get a player group under Dashboard (plan 0065): Players, with Onboard Player, Approvals and CV Review (plan 0075) nested under it. The closers' group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone. Workspaces and Settings are pinned to the bottom of the sidebar.
+ * Groups have no section headers, only the space between them. Admins get a player group under Dashboard (plan 0065): Players, with Onboard Player, Approvals, CV Review (plan 0075) and Videos (plan 0076) nested under it. The closers' group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone. Workspaces and Settings are pinned to the bottom of the sidebar.
  * Players see Home and Settings (plan 0073); admins do not see Home, because `visible` shows admins every item and the group is hidden from them.
  * Closers see only what lists the closer role. Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
@@ -24,6 +24,7 @@ const GROUPS: GroupSpec[] = [
     { label: "Onboard Player", icon: "user-plus", href: "/onboarding", adminOnly: true, nested: true },
     { label: "Approvals", icon: "check-circle", href: "/approvals", adminOnly: true, count: "pendingApprovals", nested: true },
     { label: "CV Review", icon: "file-pdf", href: "/cv-review", adminOnly: true, nested: true },
+    { label: "Videos", icon: "film", href: "/video", adminOnly: true, nested: true },
   ] },
   { hideForAdmin: true, items: [
     { label: "Dashboard", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
@@ -32,6 +33,7 @@ const GROUPS: GroupSpec[] = [
     { label: "Approvals", icon: "check-circle", href: "/approvals", roles: CLOSER_DASHBOARD_ROLES, count: "pendingApprovals" },
   ] },
   { items: [
+    { label: "Editing", icon: "scissors", href: "/video/editing", hub: "highlight_editors" },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", adminOnly: true, ...soon },
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
@@ -81,6 +83,8 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/closers/players") return [home, { label: "Closers", href: "/closers" }, { label: "My Players" }];
   if (path === "/onboarding") return role === "admin" ? [home, { label: "Players", href: "/players" }, { label: "Onboard Player" }] : [home, { label: "Closers", href: "/closers" }, { label: "Onboarding" }];
   if (path.startsWith("/closers/")) return [home, { label: "Closers", href: "/closers" }, { label: "Player" }];
+  if (path === "/video") return [home, { label: "Videos" }];
+  if (path === "/video/editing") return [home, { label: "Editing" }];
   if (path === "/approvals") return [home, { label: "Approvals" }];
   if (path.startsWith("/approvals/")) return [home, { label: "Approvals", href: "/approvals" }, { label: "Review" }];
   if (path === "/cv-review") return [home, { label: "CV Review" }];
