@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.35",
+  "version": "0.3.36",
   "private": true,
   "type": "module",
   "scripts": {
@@ -28,7 +28,10 @@
     "staging:wipe": "tsx scripts/staging-wipe.ts",
     "staging:seed": "tsx scripts/staging-seed.ts",
     "staging:check": "tsx scripts/staging-check.ts",
-    "auth:cutover": "tsx scripts/auth-cutover.ts"
+    "auth:cutover": "tsx scripts/auth-cutover.ts",
+    "video:seed": "tsx scripts/video-seed.ts",
+    "video:player": "tsx scripts/video-player.ts",
+    "video:stub": "tsx scripts/verify/ghl-read-stub.ts"
   },
   "dependencies": {
     "@better-auth/infra": "0.4.27",

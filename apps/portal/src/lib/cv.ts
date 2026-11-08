@@ -64,6 +64,10 @@ export function cvFormAddress(raw: string | undefined, environment: AppEnvironme
 }
 export const CV_FORM_UNSET_MESSAGE = "The CV form is not available right now. Upload your own CV, or try again later.";
 
+/** Where a stored CV opens: the player's own route, which reads the contact from the session, and the admins' route. */
+export const CV_OWN_FILE = "/api/player/cv/file";
+export const cvReviewFile = (contactId: string) => `/api/cv-review/${encodeURIComponent(contactId)}/file`;
+
 export const CV_ACCEPT = "application/pdf";
 export const CV_TYPE_LABEL = "PDF file";
 export const CV_PROMPT = "Drag your PDF here, or choose a file";

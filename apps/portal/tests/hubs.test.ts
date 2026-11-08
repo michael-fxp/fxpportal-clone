@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canOnboard, canUseCloserDashboard, effectiveHubs, HUB_KEYS, hubOptions, ROLES, STAFF_HUB_KEYS, validateHubs } from "../src/lib/hubs";
+import { canOnboard, canUseCloserDashboard, DEFAULT_STAFF_HUB_KEYS, effectiveHubs, HUB_KEYS, hubOptions, ROLES, STAFF_HUB_KEYS, validateHubs } from "../src/lib/hubs";
 
 test("admins always have every hub and ignore a requested list", () => {
   assert.deepEqual(effectiveHubs("admin", []), [...HUB_KEYS]);
@@ -14,8 +14,11 @@ test("a closer's only hub is Closers, whatever is stored or requested, and is ne
   assert.deepEqual(validateHubs("closer"), []);
   assert.deepEqual([canOnboard("admin"), canOnboard("closer"), canOnboard("staff"), canOnboard("")], [true, true, false, false]);
 });
-test("staff default to every hub, keep standard order and drop duplicates", () => {
-  assert.deepEqual(validateHubs("staff"), [...STAFF_HUB_KEYS]);
+test("staff default to every hub except Highlight Editors, which is opt-in (plan 0076), keep standard order and drop duplicates", () => {
+  assert.deepEqual(validateHubs("staff"), ["creatives", "recruitment", "administration"]);
+  assert.deepEqual(validateHubs("staff"), [...DEFAULT_STAFF_HUB_KEYS]);
+  assert.ok(STAFF_HUB_KEYS.includes("highlight_editors"), "it can still be given");
+  assert.deepEqual(validateHubs("staff", ["highlight_editors"]), ["highlight_editors"]);
   assert.deepEqual(validateHubs("staff", ["recruitment", "creatives", "creatives"]), ["creatives", "recruitment"]);
   assert.deepEqual(effectiveHubs("staff", ["recruitment", "creatives"]), ["creatives", "recruitment"]);
 });

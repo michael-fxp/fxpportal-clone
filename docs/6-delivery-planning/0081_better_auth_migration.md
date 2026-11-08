@@ -557,6 +557,15 @@ Portal 0.3.35, 8 Nov 2026. Local only: nothing deployed, no GHL write, no mail, 
 - **Built staging Worker, loopback stand-in:** `CLOUDFLARE_ENV=staging` `next build` and `opennextjs-cloudflare build --skipNextBuild` (no dotenvx key in the process), then `wrangler dev` with a scratch config and scratch local D1, all under `sandbox-exec` allowing loopback only, DNS denied. Local Worker vars only (a scratch `.dev.vars`, not `.env.staging`): `APP_ENV=staging`, made-up secret and key, `BETTER_AUTH_API_URL` and `BETTER_AUTH_KV_URL` at the stand-in, `GHL_READ_ONLY=true`, made-up GHL and mail settings. The stand-in answered `/api/v1/events/track` after 1 s. One made-up `seed-closer@example.test` account. Two rounds on one `wrangler dev` (second warm): 3 sign-ins, 3 sign-outs and 1 failed sign-in each. **Fixed:** 20 events, all `POST /api/v1/events/track`: 6 `user_signed_in`, 6 `session_created`, 6 `user_signed_out`, 2 `user_sign_in_failed`; every one held only `seed-closer`, `Seed Closer`, `seed-closer@example.test`, `127.0.0.1` and `curl`'s user agent, no token or password; no KV call. Responses stayed 20 to 70 ms, so the 1 s send runs after the response. **`f9fe8a6`, same steps:** 0 events. Client answers identical in both: 200 `{"success":true}`, sign-out 200, failure 401 `{"error":"Invalid email or password"}`. No DNS lookup or non-loopback connection was allowed by the sandbox; the system log showed no denied DNS lookup and no `better-auth.com`.
 - Not done: the dashboard itself (Acceptance 32) and real Workers, which need the deploy and the owner.
 
+### Combined staging build with plan 0076
+
+Portal 0.3.36, 8 Nov 2026. `origin/staging` (plan 0076 Video Highlights, unmerged) merged into this branch; scripts keep this plan's and 0076's `video:*`, no `staging:refresh`. Local only. Fixes, no behaviour or scope change for either plan:
+
+- `localPlayerSql` (`src/server/videos.ts`, used by `video:player`) wrote `account.password_hash`; it now inserts the account without a hash and sets the password with `setPasswordSql`, so the one-writer test holds unweakened. Re-running still replaces the password; `--clear` deletes the account, and `credential` and `session` go with it (cascade).
+- 0076's `video-api` and `player-video-api` test fixtures carry the hash into `credential` with `carryOverPasswords`, as the 0075 tests do. Its routes already used `getAuth().api.getSession` and `user` fields this plan keeps; no `fxp_session`, session SQL or `staging-refresh` in 0076 code. `video:seed` and the staging seed's video rows touch no accounts beyond the `@example.test` seed set.
+- `staging-data.test.ts` built stand-in video tables; migration `0020` now makes the real ones, so the stand-in is gone and the seed test runs on the real schema.
+- Left: 0076's plan still names `staging:refresh` in a risk; staging no longer copies production, so that risk is moot on this build.
+
 ### Owner's list before staging
 
 1. Turn on Workers Paid. Both builds exceed the Free limit.

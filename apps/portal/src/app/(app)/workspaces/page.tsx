@@ -14,8 +14,8 @@ export default async function Workspaces() {
       {allowed.length ? (
         <ul className="hub-grid">
           {allowed.map(hub => {
-            // Administration and Closers live in this app; the others are connected as they are built.
-            const href = hub.key === "administration" && user.role === "admin" ? "/users" : hub.key === "closers" && canUseCloserDashboard(user.role) ? "/closers" : undefined;
+            // Administration, Closers and Highlight Editors live in this app; the others are connected as they are built.
+            const href = hub.key === "administration" && user.role === "admin" ? "/users" : hub.key === "closers" && canUseCloserDashboard(user.role) ? "/closers" : hub.key === "highlight_editors" ? "/video/editing" : undefined;
             return (
               <li className="hub-card" key={hub.key}>
                 <h2>{hub.label}</h2>

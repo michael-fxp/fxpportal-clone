@@ -32,7 +32,7 @@ const SEED_PASSWORD = "made-up-seed-password-0123456789-abcdef", LOCAL = "http:/
 const silent = () => undefined;
 const walk = (dir: string): string[] => readdirSync(dir).flatMap(name => { const full = join(dir, name); return statSync(full).isDirectory() ? walk(full) : /\.tsx?$/.test(name) ? [full] : []; });
 
-async function world(run: (context: { database: D1Database; engine: D1Database; target: Target; bucket: ReturnType<typeof localBucket>; files: R2Bucket; hasVideoTables: boolean }) => Promise<void>, options: { video?: boolean } = {}) {
+async function world(run: (context: { database: D1Database; engine: D1Database; target: Target; bucket: ReturnType<typeof localBucket>; files: R2Bucket }) => Promise<void>) {
   const { proxy, database, files } = await openPortalDb();
   const engineProxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: resolve("../portal-search-engine/wrangler.jsonc"), persist: false });
   const engine = engineProxy.env.DB;
@@ -40,13 +40,12 @@ async function world(run: (context: { database: D1Database; engine: D1Database; 
     for (const name of readdirSync(resolve("../portal-search-engine/migrations")).filter(file => file.endsWith(".sql")).sort()) {
       await engine.batch(readFileSync(resolve("../portal-search-engine/migrations", name), "utf8").replace(/--[^\n]*/g, "").split(";").map(statement => statement.trim()).filter(Boolean).map(statement => engine.prepare(statement)));
     }
-    if (options.video) await database.batch(["CREATE TABLE player_videos (id TEXT PRIMARY KEY, ghl_contact_id TEXT NOT NULL, player_name TEXT NOT NULL, status TEXT NOT NULL, assigned_editor_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)", "CREATE TABLE player_video_files (id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES player_videos(id) ON DELETE CASCADE, kind TEXT NOT NULL, url TEXT NOT NULL, created_at TEXT NOT NULL)"].map(sql => database.prepare(sql)));
     const of = (name: "portal" | "engine") => name === "portal" ? database : engine;
     const target: Target = {
       query: async (name, sql) => (await of(name).prepare(sql).all<Record<string, unknown>>()).results,
       execute: async (name, sql) => { await of(name).batch(sql.split(/;\s*\n/).map(statement => statement.trim().replace(/;$/, "")).filter(Boolean).map(statement => of(name).prepare(statement))); },
     };
-    await run({ database, engine, target, bucket: localBucket(files), files, hasVideoTables: !!options.video });
+    await run({ database, engine, target, bucket: localBucket(files), files });
   } finally { await proxy.dispose(); await engineProxy.dispose(); }
 }
 const goodHttp = () => Promise.resolve({ players: 200, searchDone: true, searchContacts: 5 });
@@ -105,11 +104,11 @@ test("staging-seed: refuses a short password, a dry run writes nothing, repeats 
   assert.equal((await database.prepare("SELECT count(*) n FROM sign_in_sessions").first<{ n: number }>())!.n, 2);
 }));
 
-test("staging-seed fills a video row per status when plan 0076's tables are there", async () => world(async ({ database, target, bucket }) => {
+test("staging-seed fills a video row per status in plan 0076's tables (migration 0020)", async () => world(async ({ database, target, bucket }) => {
   await seed(target, bucket, { yes: true, password: SEED_PASSWORD, log: silent });
   assert.equal((await database.prepare("SELECT count(DISTINCT status) n FROM player_videos").first<{ n: number }>())!.n, 9);
   assert.equal((await database.prepare("SELECT count(*) n FROM player_video_files WHERE url NOT LIKE 'https://example.test/%'").first<{ n: number }>())!.n, 0);
-}, { video: true }));
+}));
 
 test("staging-check passes on seed data, and fails on each thing that should not be there", async () => world(async ({ database, engine, target, bucket, files }) => {
   await seed(target, bucket, { yes: true, password: SEED_PASSWORD, log: silent });
