@@ -2,6 +2,7 @@ import { Children } from "react";
 import type { HTMLAttributes, ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 import type { StatusTone } from "./status-badge";
+import { Separator } from "./ui/separator";
 import { cx } from "./utils";
 
 export type ItemVariant = "default" | "outline" | "muted";
@@ -44,4 +45,5 @@ export function ItemTitle({ children, className, ...rest }: HTMLAttributes<HTMLP
 export function ItemDescription({ children, className, ...rest }: HTMLAttributes<HTMLParagraphElement>) { return <p className={cx("fxp-item__description", className)} {...rest}>{children}</p>; }
 /** Right-hand side: a button, a badge or a link. It drops under the text on narrow widths. */
 export function ItemActions({ children, className, ...rest }: HTMLAttributes<HTMLDivElement>) { return <div className={cx("fxp-item__actions", className)} {...rest}>{children}</div>; }
-export function ItemSeparator({ className, ...rest }: HTMLAttributes<HTMLHRElement>) { return <hr className={cx("fxp-item-separator", className)} {...rest} />; }
+/** A line between items, on the shadcn/Radix Separator (still an `hr`). */
+export function ItemSeparator({ className, ...rest }: HTMLAttributes<HTMLHRElement>) { return <Separator asChild><hr className={cx("fxp-item-separator", className)} {...rest} /></Separator>; }
