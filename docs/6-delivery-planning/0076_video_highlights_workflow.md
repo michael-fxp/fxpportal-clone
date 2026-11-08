@@ -444,3 +444,24 @@ Seen in this round, from reading the code only, not reproduced:
 
 - **M1-1 and M1-2 should also touch two nearby cases.** Leaving Assets and coming back remounts the card (`player-detail.tsx`, line 62), so that should also correct M1-1. After a player approves their video, the Highlight video row reads `doneVideoUrl` from props, so it should say Not recorded until a reload. QA's report doesn't cover either.
 - **M1-3 has a constraint.** Staff need the Video workflow link before `done`, when it is the only one, and a GHL link can differ from the final link, so only a matching pair can be merged. Removing the player's row or the card's link changes what criterion 19 and the 6 Nov fix asked for.
+
+**PR 26 staging, round 2 (S1), 7 Nov 2026 (QA comment 6700076372, head `cb96e57`, `v0.3.30-staging`): 42 passed, 6 failed, 39 skipped; video spec 3 of 3. No bug against this plan**
+
+Paths are under `apps/portal`. The failures are QA's. The reading below is of the code at `cb96e57`; nothing was run for this retro.
+
+| Failing spec | Root cause | Why missed | State |
+|---|---|---|---|
+| `50-admin:17` | Outdated spec, checked. It looks on the page's default view, Pending (`player-approvals-page.tsx`, line 50). A new submission is saved as `awaiting_payment` (`server/onboarding.ts`, line 165), which plan 0067 lists on its own tab. `70-approval:121` already looks there | Tests: plan 0067 listed `20`, `30`, `40`, `70` and `75` to adjust, not `50` | Outside this plan |
+| `20-dashboard:134` | Outdated spec, checked. The button goes to `/onboarding` (`closer-players.tsx`, line 76), as plan 0065 moved it. `20-dashboard:76` says the old address is gone. The next step wants a "Dashboard" tab, and this page has no such tab | Tests: plan 0065 changed the button in `7f802d3` and left this test | Outside this plan |
+| `10-access:41`, `20-dashboard:14`, `20-dashboard:48`, `50-admin:26` | Outdated specs, by QA's reasons. Spec lines and `nav.ts` read here, the failures not re-run | Tests: broad locators and old text, as QA lists them | Outside this plan |
+
+Not caused by this PR: against `origin/main` (`52a96f7`) the only e2e change is the new `76-video-boards.spec.ts`, and `closer-players.tsx` and `player-approvals-page.tsx` are unchanged. The same tests at the same lines, with the same button target and default view, are in the three older builds with no `/video` nav entry. Earlier reports differ on one reason: PR 15 put `20-dashboard:48` down to data order, not capitals.
+
+Fix list: no fixes needed. M1-1 to M1-5 stay open for the human.
+
+Still unproven:
+
+- **No run on main.** The older builds carried other unmerged plans, so "fails on main too" is inferred from the code.
+- **Steps after each failing line did not run on this build.** Clicking the button and seeing the form is covered only by `20-dashboard:76`, which opens the address directly.
+- **`70-approval:121` was skipped here,** so this build's only sign of the row on the Awaiting payment tab is QA's own check.
+- **The workflow on staging.** The video spec is read only, so a video walked through it has only the local evidence from M1.

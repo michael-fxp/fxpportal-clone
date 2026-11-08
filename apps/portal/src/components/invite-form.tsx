@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Alert, Button, FormField, Input, ModalFooter, PasswordField } from "@fxp/design-system";
+import { Alert, Button, FormField, Input, ModalFooter, PasswordField, PasswordForm } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { DEFAULT_STAFF_HUB_KEYS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
@@ -39,7 +39,7 @@ export function InviteForm({ defaultPassword, onInvited, onCancel }: { defaultPa
   );
 
   return (
-    <form className="fxp-stack" onSubmit={submit}>
+    <PasswordForm className="fxp-stack" onSubmit={submit}>
       <FormField label="Display name"><Input name="name" required /></FormField>
       <FormField label="Account login email"><Input name="email" type="email" required /></FormField>
       <RoleHubFields role={role} onRoleChange={setRole} hubs={hubs} onHubsChange={setHubs} />
@@ -49,6 +49,6 @@ export function InviteForm({ defaultPassword, onInvited, onCancel }: { defaultPa
         {onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>}
         <Button type="submit" disabled={busy}>{busy ? "Inviting…" : "Invite account"}</Button>
       </ModalFooter>
-    </form>
+    </PasswordForm>
   );
 }
