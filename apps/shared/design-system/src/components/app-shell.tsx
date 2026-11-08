@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useContext, useEffect, useId, useState } from "react";
-import type { AnchorHTMLAttributes, ComponentType, ReactNode } from "react";
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ComponentType, ReactNode } from "react";
 import { ActionMenu } from "./action-menu";
 import type { ActionMenuItem } from "./action-menu";
 import { Icon } from "./icons";
@@ -8,8 +8,7 @@ import { Navbar } from "./navbar";
 import type { IconName } from "./icons";
 import { Logo } from "./logo";
 import { activeHref, cx, initials } from "./utils";
-import { Collapsible, CollapsibleContent } from "./ui/collapsible";
-import { Avatar as AvatarRoot } from "./ui/avatar";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 
 export type ShellLink = ComponentType<AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }> | "a";
 type ShellContext = { collapsed: boolean; pathname: string; Link: ShellLink; openMenu: () => void };
@@ -95,7 +94,7 @@ export function SidebarUser({ name, role, menu }: { name: string; role: string; 
   return (
     <div className="app-user">
       <ActionMenu label={`${initials(name)} ${name} ${role}, account menu`} items={menu} placement="start" className="app-user__trigger">
-        <AvatarRoot asChild><span className="app-avatar" aria-hidden="true">{initials(name)}</span></AvatarRoot>{" "}
+        <span className="app-avatar" aria-hidden="true">{initials(name)}</span>{" "}
         <span className="app-user__text app-sidebar__label"><strong>{name}</strong>{" "}<small>{role}</small></span>
       </ActionMenu>
     </div>
@@ -123,10 +122,13 @@ export function closedBadgeTotal(items: readonly SidebarItemData[]) {
 }
 
 /** The toggle of a collapsible group: the title, the badge total only while the group is closed (open, the count sits on its item), and the chevron. The badge is part of the button's name. */
-export function SidebarGroupToggle({ title, items, open, controls, onToggle }: { title: string; items: readonly SidebarItemData[]; open: boolean; controls: string; onToggle: () => void }) {
+export function SidebarGroupToggle({ title, items, open, controls, onToggle, onClick, ...rest }: { title: string; items: readonly SidebarItemData[]; open: boolean; controls: string; onToggle?: () => void }
+  & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "type" | "className" | "aria-expanded" | "aria-controls">) {
   const total = open ? 0 : closedBadgeTotal(items);
+  // `rest` and `onClick` come from the Radix Collapsible trigger when the toggle sits in a SidebarGroup; the toggle's own state and ids win over Radix's.
+  const { "aria-expanded": _expanded, "aria-controls": _controls, ...attributes } = rest as typeof rest & { "aria-expanded"?: unknown; "aria-controls"?: unknown };
   return (
-    <button type="button" className="app-nav-title app-nav-toggle app-sidebar__label" aria-expanded={open} aria-controls={controls} onClick={onToggle}>
+    <button type="button" className="app-nav-title app-nav-toggle app-sidebar__label" aria-expanded={open} aria-controls={controls} {...attributes} onClick={event => { onClick?.(event); onToggle?.(); }}>
       <span>{title}</span>{total > 0 && <span className="app-badge app-nav-toggle__badge">{total}</span>}<Icon name="chevron" size={16} />
     </button>
   );
@@ -155,7 +157,7 @@ export function SidebarGroup({ group, current }: { group: SidebarGroupData; curr
   return (
     <Collapsible asChild open={open || collapsed} onOpenChange={setOpen}>
       <div className={cx("app-nav-group app-nav-group--collapsible", pinned)}>
-        <SidebarGroupToggle title={group.title as string} items={group.items} open={open} controls={id} onToggle={() => setOpen(value => !value)} />
+        <CollapsibleTrigger asChild><SidebarGroupToggle title={group.title as string} items={group.items} open={open} controls={id} /></CollapsibleTrigger>
         <CollapsibleContent id={id} className="app-nav-sub">{items}</CollapsibleContent>
       </div>
     </Collapsible>

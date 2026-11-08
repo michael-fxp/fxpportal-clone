@@ -41,7 +41,7 @@ test("a plain group has a title and its items directly under it, with no toggle"
 
 test("a collapsible group has a toggle button that controls an indented list, open to start with", () => {
   const html = render({ title: "Closers", collapsible: true, items }, "/closers");
-  assert.match(html, /<button type="button" class="app-nav-title app-nav-toggle app-sidebar__label" aria-expanded="true" aria-controls="([^"]+)">/);
+  assert.match(html, /<button type="button" class="app-nav-title app-nav-toggle app-sidebar__label" aria-expanded="true" aria-controls="([^"]+)" data-state="open">/);
   const controls = /aria-controls="([^"]+)"/.exec(html)?.[1];
   assert.match(html, new RegExp(`<div data-state="open" id="${controls}" class="app-nav-sub">`), "the list is the element the toggle controls");
   assert.doesNotMatch(html, /\shidden(=|>)/, "open: the list is not hidden");

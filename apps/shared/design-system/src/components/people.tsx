@@ -11,11 +11,11 @@ import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from "./ui/avatar";
 /** Person shown as an avatar. Without `src` the avatar shows initials on its tone. */
 export type Person = { name: string; tone?: ChartTone; src?: string; online?: boolean };
 
-/** Round avatar with initials (or a photo, with the initials until it loads or if it fails), on the shadcn/Radix Avatar. The tone tints the background and keeps text on ink. */
+/** Round avatar with initials, or a photo on the shadcn/Radix Avatar (with the initials until it loads or if it fails). The tone tints the background and keeps text on ink. */
 export function Avatar({ name, tone = 1, src, size = "md", className }: { name: string; tone?: ChartTone; src?: string; size?: "sm" | "md" | "lg"; className?: string }) {
   const classes = cx("ds-avatar", `ds-avatar--${size}`, className);
-  // Without a photo there is nothing to load, so the root carries the initials itself (the markup is one span, as before).
-  if (!src) return <AvatarRoot asChild><span className={classes} data-tone={tone} role="img" aria-label={name}>{initials(name)}</span></AvatarRoot>;
+  // Without a photo there is nothing to load, so no Radix Avatar is needed: the initials are one span, as before.
+  if (!src) return <span className={classes} data-tone={tone} role="img" aria-label={name}>{initials(name)}</span>;
   return (
     <AvatarRoot className={classes} role="img" aria-label={name}>
       <AvatarImage className="ds-avatar__image" src={src} alt="" />

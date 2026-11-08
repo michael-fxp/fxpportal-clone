@@ -52,12 +52,15 @@ export function GuideDialog({ open, onClose, title = "Welcome to FUTXPERFORM", d
   );
 }
 
-/** Admin dialog on the shadcn/Radix Dialog. Not part of the onboarding design; shares its palette. `title` is its accessible name (hidden; `ConfirmationDialog` shows its own). */
-function AdminDialog({ open, children, onClose, title, hiddenTitle = true }: { open: boolean; children: ReactNode; onClose?: () => void; title: string; hiddenTitle?: boolean }) {
+/**
+ * Admin dialog on the shadcn/Radix Dialog. Not part of the onboarding design; shares its palette. `Dialog` and `Drawer` have no title of
+ * their own, as before: an empty, hidden Radix title keeps Radix satisfied without giving them a made-up name. `ConfirmationDialog` shows its title.
+ */
+function AdminDialog({ open, children, onClose, untitled = false }: { open: boolean; children: ReactNode; onClose?: () => void; untitled?: boolean }) {
   return (
     <DialogRoot open={open} onOpenChange={next => { if (!next) onClose?.(); }}>
       <DialogContent className="fxp-dialog" overlayClassName="fxp-dialog__backdrop" aria-describedby={undefined} onPointerDownOutside={event => event.preventDefault()}>
-        {hiddenTitle && <DialogTitle className="sr-only">{title}</DialogTitle>}
+        {untitled && <DialogTitle className="sr-only" aria-hidden="true" />}
         {children}
       </DialogContent>
     </DialogRoot>
@@ -65,11 +68,11 @@ function AdminDialog({ open, children, onClose, title, hiddenTitle = true }: { o
 }
 
 export function Dialog({ open, children, onClose }: { open: boolean; children: ReactNode; onClose?: () => void }) {
-  return <AdminDialog open={open} onClose={onClose} title="Dialog">{children}</AdminDialog>;
+  return <AdminDialog open={open} onClose={onClose} untitled>{children}</AdminDialog>;
 }
 export function Drawer({ open, children, onClose }: { open: boolean; children: ReactNode; onClose?: () => void }) {
-  return <AdminDialog open={open} onClose={onClose} title="Side panel"><aside className="fxp-drawer" aria-label="Side panel">{children}</aside></AdminDialog>;
+  return <AdminDialog open={open} onClose={onClose} untitled><aside className="fxp-drawer" aria-label="Side panel">{children}</aside></AdminDialog>;
 }
 export function ConfirmationDialog({ open, title, children, onClose }: { open: boolean; title: string; children: ReactNode; onClose?: () => void }) {
-  return <AdminDialog open={open} onClose={onClose} title={title} hiddenTitle={false}><div className="fxp-dialog__body"><DialogTitle>{title}</DialogTitle>{children}</div></AdminDialog>;
+  return <AdminDialog open={open} onClose={onClose}><div className="fxp-dialog__body"><DialogTitle>{title}</DialogTitle>{children}</div></AdminDialog>;
 }
