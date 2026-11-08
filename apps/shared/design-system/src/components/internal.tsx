@@ -15,8 +15,3 @@ export function placeThumb(value: readonly [number, number], thumb: 0 | 1, next:
   return thumb === 0 ? [Math.min(clamped, value[1]), value[1]] : [value[0], Math.max(clamped, value[0])];
 }
 
-/** RangeSlider: Radix reports both values sorted; the moved one is whichever is not the other thumb's current value. */
-export function movedThumbValue(next: readonly number[], value: readonly [number, number], thumb: 0 | 1) {
-  const other = value[thumb === 0 ? 1 : 0];
-  return next[0] === other ? next[1] : next[0];
-}
