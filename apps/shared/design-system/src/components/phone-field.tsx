@@ -5,6 +5,7 @@ import { phoneCountries } from "../data/phone-countries";
 import type { PhoneCountry } from "../data/phone-countries";
 import { validatePhone } from "../phone";
 import { Icon } from "./icons";
+import { tabOutOf } from "./ui/focus";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Label } from "./ui/label";
 
@@ -36,7 +37,7 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
   const [innerNational, setNational] = useState(defaultValue);
   const national = value ?? innerNational;
   const [open, setOpen] = useState(false), [query, setQuery] = useState("");
-  const trigger = useRef<HTMLButtonElement>(null), input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), picked = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null), input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), picker = useRef<HTMLDivElement>(null), picked = useRef(false);
   const matches = useMemo(() => {
     const text = query.trim().toLowerCase();
     return [...phoneCountries]
@@ -56,6 +57,7 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
   }
   function onOpenChange(next: boolean) { if (next) setQuery(""); setOpen(next); }
   function onPickerKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (tabOutOf(event, picker.current, trigger.current)) { setOpen(false); return; }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
     if (!rows.length) return;
@@ -91,7 +93,7 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
         </PopoverAnchor>
         {help && <p className="field-help" id={id + "-help"}>{help}</p>}
         <p id={id + "-error"} className="field-error" aria-live="polite" hidden={!error}>{error}</p>
-        <PopoverContent id={id + "-picker"} className="phone-picker" aria-label={accessibleLabel + " country code"} side="bottom" align="start" sideOffset={4.5} collisionPadding={12} onKeyDown={onPickerKey}
+        <PopoverContent ref={picker} id={id + "-picker"} className="phone-picker" aria-label={accessibleLabel + " country code"} side="bottom" align="start" sideOffset={4.5} collisionPadding={12} onKeyDown={onPickerKey}
           onCloseAutoFocus={event => { if (picked.current) { event.preventDefault(); picked.current = false; input.current?.focus(); } }}>
           <input type="search" className="phone-search" placeholder="Search country or code" aria-label="Search country or calling code" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
           <div className="phone-country-list" ref={list}>
