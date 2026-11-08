@@ -6,7 +6,7 @@ import { appEnvironment } from "./environment";
 import { envValue } from "./runtime-env";
 
 export async function getAuth() {
-  const { env: bindings, cf } = await getCloudflareContext({ async: true });
+  const { env: bindings, cf, ctx } = await getCloudflareContext({ async: true });
   const config = getEnv({
     APP_URL: await envValue("APP_URL"),
     BUSINESS_TIME_ZONE: await envValue("BUSINESS_TIME_ZONE"),
@@ -14,6 +14,8 @@ export async function getAuth() {
   const environment = await appEnvironment();
   return createAccountAuth(bindings.DB as D1Database, {
     ...config, cf, environment,
+    // Work after the response (the dashboard plugin's events) is held by the request's lifetime, or workerd cancels it (plan 0081, retro round 2). Called on ctx: detached, workerd throws Illegal invocation.
+    background: work => ctx.waitUntil(work),
     BETTER_AUTH_SECRET: await envValue("BETTER_AUTH_SECRET"),
     // Only staging ever reads the dashboard key (plan 0081). In any other environment it is not looked at, even if it is there.
     BETTER_AUTH_API_KEY: environment === "staging" ? await envValue("BETTER_AUTH_API_KEY") : undefined,

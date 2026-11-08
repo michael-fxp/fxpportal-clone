@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import type { BetterAuthPlugin } from "better-auth";
 import { loadDash, DASH_BLOCKED_PATHS } from "./better-auth-dash";
 import { hashPassword, randomToken, verifyPassword } from "./password";
 import { recordSignIn } from "./sign-in-sessions";
@@ -40,6 +41,12 @@ export type LibraryConfig = {
   /** The SQL rule for who may hold a session, for the refusal at session creation. */
   mayStartSession: (userId: string) => Promise<boolean>;
   throttle: (key: string, limit: number) => Promise<void>;
+  /**
+   * Keeps work that runs after the response alive: on Workers, `ctx.waitUntil` (plan 0081, retro round 2). Without it the library fires and forgets, and workerd cancels the dashboard plugin's
+   * event sends when the response ends. With it set, the library's runInBackgroundOrAwait no longer awaits either; here that is reached only by paths that are off (library mail callbacks,
+   * its rate limiter, the plugin's activityTracking and security), so nothing the portal relies on moves after the response.
+   */
+  background?: (work: Promise<unknown>) => void;
 };
 
 export function librarySecret(environment: AppEnvironment, secret: string | undefined, nodeEnv: string | undefined = process.env.NODE_ENV) {
@@ -77,7 +84,7 @@ export async function createLibrary(config: LibraryConfig) {
       password: { hash: hashForLibrary, verify: ({ hash, password }) => verifyPassword(password, hash) },
     },
     // validateSchema would read the whole schema through PRAGMAs for every instance, and there is one per request. tests/better-auth-regression.test.ts runs that check against the migrations instead.
-    advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] }, database: { validateSchema: config.validateSchema ?? false } },
+    advanced: { ...(config.background ? { backgroundTasks: { handler: config.background } } : {}), ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] }, database: { validateSchema: config.validateSchema ?? false } },
     databaseHooks: {
       session: {
         create: {
@@ -103,17 +110,29 @@ export async function createLibrary(config: LibraryConfig) {
         }
         if (!email || !/^\S+@\S+\.\S+$/.test(email) || typeof ctx.body?.password !== "string" || ctx.body.password.length > 256) await refuse(new APIError("UNAUTHORIZED", { error: INVALID_SIGN_IN }));
       }),
-      after: createAuthMiddleware(async ctx => {
-        if (ctx.path !== "/sign-in/email") return;
-        const session = ctx.context.newSession;
-        if (ctx.request) await recordSignIn(database, ctx.request, session?.user.id ?? await accountIdFor(database, typeof ctx.body?.email === "string" ? ctx.body.email : ""), session ? "success" : "failure", cf);
-        // The session token stays in the signed cookie: the body is what the sign-in form has always been sent. Every failure has one answer, so nothing tells an unknown email from a wrong password.
-        return session ? ctx.json({ success: true }) : ctx.json({ error: INVALID_SIGN_IN }, { status: 401 });
-      }),
     },
-    plugins: plugin ? [plugin] : [],
+    // The portal's answer runs last: after the dashboard plugin's own after hooks, so the plugin still sees a failed sign-in as the library's error and sends its failure event (retro round 2,
+    // Decision 19). The library runs `hooks.after` before every plugin's, so the answer is a plugin of its own, listed after the dashboard.
+    plugins: [...(plugin ? [plugin] : []), signInAnswer(database, cf)],
   });
 }
+/**
+ * Sign-in history, then one answer for the form: exactly `{ success: true }` or the one 401. The session token stays in the signed cookie, and every failure has one answer, so nothing tells an
+ * unknown email from a wrong password.
+ */
+const signInAnswer = (database: D1Database, cf: SignInCfMetadata | undefined) => ({
+  id: "fxp-sign-in-answer",
+  hooks: {
+    after: [{
+      matcher: (ctx: { path?: string }) => ctx.path === "/sign-in/email",
+      handler: createAuthMiddleware(async ctx => {
+        const session = ctx.context.newSession;
+        if (ctx.request) await recordSignIn(database, ctx.request, session?.user.id ?? await accountIdFor(database, typeof ctx.body?.email === "string" ? ctx.body.email : ""), session ? "success" : "failure", cf);
+        return session ? ctx.json({ success: true }) : ctx.json({ error: INVALID_SIGN_IN }, { status: 401 });
+      }),
+    }],
+  },
+} satisfies BetterAuthPlugin);
 export type Library = Awaited<ReturnType<typeof createLibrary>>;
 
 const accountIdFor = async (database: D1Database, email: string) =>

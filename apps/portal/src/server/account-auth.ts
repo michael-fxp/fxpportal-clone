@@ -27,7 +27,7 @@ const sessionAllowed = `((a.status='active' AND a.emailVerified=1) OR (a.status=
 /** Who may start a session at sign-in: the rule above, and no reset pending. */
 const signInAllowed = `(${sessionAllowed} AND (a.status<>'active' OR a.password_reset_required=0))`;
 type MailMessage = { to: string; subject: string; html: string; text: string };
-export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; environment?: AppEnvironment };
+export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void };
 /** A path under the plugin's prefix, with nothing unusual in it. Anything else under /api/auth is not known here, so it is a 404. */
 const DASH_PATH = /^\/api\/auth(\/dash\/[a-z0-9-]+(?:\/[a-z0-9-]+)*)$/;
 export function createAccountAuth(database: D1Database, config: AccountAuthConfig, deliverMail?: (message: MailMessage) => Promise<void>) {
@@ -35,7 +35,7 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
   let built: Promise<Library> | undefined;
   /** Built on first use: most callers of getAuth() on a page load with no session never need it. */
   const library = () => built ??= createLibrary({
-    database, baseURL: config.APP_URL, secret: config.BETTER_AUTH_SECRET, environment, dashKey: config.BETTER_AUTH_API_KEY, cf: config.cf, throttle,
+    database, baseURL: config.APP_URL, secret: config.BETTER_AUTH_SECRET, environment, dashKey: config.BETTER_AUTH_API_KEY, cf: config.cf, background: config.background, throttle,
     mayStartSession: async userId => !!(await database.prepare(`SELECT 1 FROM account a WHERE a.id=? AND ${signInAllowed}`).bind(userId).first()),
   });
   const expiredOldCookie = `${OLD_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${new URL(config.APP_URL).protocol === "https:" ? "; Secure" : ""}`;

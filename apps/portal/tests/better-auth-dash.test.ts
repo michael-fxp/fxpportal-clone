@@ -190,6 +190,66 @@ test("plugin on: a sign-in event holds only that account's name and email plus t
   for (const token of tokens) assert.equal(text.includes(token), false, "no session token in an event");
 }));
 
+/** Events as the plugin sends them: the body of each POST to /api/v1/events/track. */
+const events = (calls: Call[]) => calls.filter(call => HOSTS.test(call.url) && new URL(call.url).pathname === "/api/v1/events/track").map(call => JSON.parse(call.body ?? "{}") as { eventType: string; eventData: Record<string, unknown> });
+
+test("retro round 2, bug 6: work after the response goes to the background handler, and the event send completes inside what it holds", async () => inPortal(async database => {
+  await seed(database, "seed-closer");
+  const held: Promise<unknown>[] = [], done: string[] = [];
+  // Like workerd: nothing keeps a send alive unless it is held. Each send takes a while, and is marked when it has really finished.
+  const before = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const answer = await before(input, init), url = input instanceof Request ? input.url : String(input);
+    if (url.includes("/api/v1/events/track")) { await new Promise(wait => setTimeout(wait, 150)); done.push(JSON.parse(String(init?.body)).eventType); }
+    return answer;
+  }) as typeof fetch;
+  try {
+    const auth = staging(database, { background: (work: Promise<unknown>) => { held.push(work); } });
+    const login = await auth.handler(signInRequest("seed-closer@example.test", PASSWORD));
+    assert.deepEqual([login.status, await login.json()], [200, { success: true }]);
+    assert.ok(held.length > 0, "the library handed its after-response work to the handler");
+    assert.equal(done.length, 0, "nothing has finished when the response is out");
+    // What waitUntil does: hold every piece of work, including work that hands on more, until all of it has settled.
+    for (let seen = 0; seen < held.length;) { const batch = held.slice(seen); seen = held.length; await Promise.allSettled(batch); }
+    assert.ok(done.includes("user_signed_in") && done.includes("session_created"), `sent inside the held work: ${done.join(", ")}`);
+    const sent = events(outbound);
+    assert.ok(sent.length >= 2);
+    const text = JSON.stringify(sent);
+    assert.ok(text.includes("seed-closer@example.test") && text.includes("Made Up seed-closer"));
+    assert.equal(text.includes(PASSWORD), false);
+    assert.match(readFileSync(resolve("src/server/auth.ts"), "utf8"), /background: work => ctx\.waitUntil\(work\)/, "getAuth holds the work with the request's waitUntil, called on ctx");
+  } finally { globalThis.fetch = before; }
+}));
+
+test("retro round 2, item 6a (Decision 19): a failed sign-in sends the plugin's failure event, and the client, the throttle and the sign-in history see what they did before", async () => inPortal(async database => {
+  await seed(database, "seed-closer"); await seed(database, "off", "disabled");
+  const auth = staging(database, { cf: { country: "PH", city: "Manila" } });
+  /** Buckets are hashed: one per email and one for the IP, so the counts alone show both throttles. */
+  const attempts = async () => (await database.prepare("SELECT attempts FROM auth_rate_limits ORDER BY attempts").all<{ attempts: number }>()).results.map(row => row.attempts);
+  const historyOf = async (id: string) => (await database.prepare("SELECT status FROM sign_in_sessions WHERE account_id=? ORDER BY rowid").bind(id).all<{ status: string }>()).results.map(row => row.status);
+  for (const [email, password] of [["seed-closer@example.test", "wrong-password-1"], ["nobody@example.test", "wrong-password-2"], ["off@example.test", PASSWORD]]) {
+    const answer = await auth.handler(signInRequest(email, password));
+    assert.deepEqual([answer.status, await answer.json()], [401, { error: "Invalid email or password" }], email);
+    assert.equal(answer.headers.getSetCookie().some(line => line.includes("session_token=") && !/max-age=0/i.test(line)), false, `${email}: no session cookie`);
+  }
+  await settle();
+  const failed = events(outbound).filter(event => event.eventType === "user_sign_in_failed");
+  assert.deepEqual(failed.map(event => event.eventData.userEmail).sort(), ["nobody@example.test", "off@example.test", "seed-closer@example.test"], "one failure event per failed sign-in, with the email as typed");
+  const closer = failed.find(event => event.eventData.userEmail === "seed-closer@example.test")!;
+  assert.deepEqual([closer.eventData.userId, closer.eventData.userName], ["seed-closer", "Made Up seed-closer"]);
+  assert.equal(failed.find(event => event.eventData.userEmail === "nobody@example.test")!.eventData.userName, "unknown");
+  const text = JSON.stringify(failed);
+  for (const secret of ["wrong-password-1", "wrong-password-2", PASSWORD, "pbkdf2"]) assert.equal(text.includes(secret), false, secret);
+  // Sign-in history and the throttle, as before: one failure row for each known account, and the per-email and per-IP counters.
+  assert.deepEqual(await historyOf("seed-closer"), ["failure"]);
+  assert.deepEqual(await historyOf("off"), ["failure"]);
+  assert.deepEqual(await attempts(), [1, 1, 1, 3]);
+  const ok = await auth.handler(signInRequest("seed-closer@example.test", PASSWORD));
+  assert.deepEqual([ok.status, await ok.json()], [200, { success: true }]);
+  assert.deepEqual(await historyOf("seed-closer"), ["failure", "success"]);
+  assert.deepEqual(await attempts(), [1, 1, 2, 4]);
+}));
+
 test("no mail callback is set, so the plugin's mail routes send nothing", async () => inPortal(async database => {
   const library = await createLibrary({ database, baseURL: ORIGIN, environment: "staging", secret: TEST_SECRET, dashKey: KEY, throttle: async () => undefined, mayStartSession: async () => true });
   const { options } = await library.$context;
