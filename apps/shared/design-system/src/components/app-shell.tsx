@@ -8,6 +8,7 @@ import { Navbar } from "./navbar";
 import type { IconName } from "./icons";
 import { Logo } from "./logo";
 import { activeHref, cx, initials } from "./utils";
+import { Collapsible, CollapsibleContent } from "./ui/collapsible";
 
 export type ShellLink = ComponentType<AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }> | "a";
 type ShellContext = { collapsed: boolean; pathname: string; Link: ShellLink; openMenu: () => void };
@@ -149,11 +150,14 @@ export function SidebarGroup({ group, current }: { group: SidebarGroupData; curr
       </div>
     );
   }
+  // A shadcn/Radix Collapsible. While the sidebar is collapsed to icons every group shows its items, so the content stays open then.
   return (
-    <div className={cx("app-nav-group app-nav-group--collapsible", pinned)}>
-      <SidebarGroupToggle title={group.title as string} items={group.items} open={open} controls={id} onToggle={() => setOpen(value => !value)} />
-      <div id={id} className="app-nav-sub" hidden={!open && !collapsed}>{items}</div>
-    </div>
+    <Collapsible asChild open={open || collapsed} onOpenChange={setOpen}>
+      <div className={cx("app-nav-group app-nav-group--collapsible", pinned)}>
+        <SidebarGroupToggle title={group.title as string} items={group.items} open={open} controls={id} onToggle={() => setOpen(value => !value)} />
+        <CollapsibleContent id={id} className="app-nav-sub">{items}</CollapsibleContent>
+      </div>
+    </Collapsible>
   );
 }
 
