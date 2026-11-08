@@ -7,9 +7,9 @@ import { sentinel as rawSentinel } from "@better-auth/infra";
 import { parseEnvFile } from "../src/lib/env-file";
 import { createAccountAuth } from "../src/server/account-auth";
 import { createLibrary } from "../src/server/better-auth";
-import { ACTIVITY_INTERVAL_MS, loadDash, loadSentinel, SENTINEL_SECURITY, SENTINEL_SETTING, sentinelEnabled } from "../src/server/better-auth-dash";
+import { ACTIVITY_INTERVAL_MS, loadDash, loadSentinel, observeOnly, SENTINEL_SECURITY, SENTINEL_SETTING, sentinelEnabled } from "../src/server/better-auth-dash";
 import { sentinel as stub } from "../src/server/better-auth-infra-stub";
-import { hashPassword } from "../src/server/password";
+import { hashPassword, verifyPassword } from "../src/server/password";
 import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 
 /*
@@ -19,8 +19,11 @@ import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 const ORIGIN = "https://portal.test", KEY = "made-up-dash-key", PASSWORD = "made-up-password-123", WRONG = "wrong-password-1";
 type Call = { url: string; path: string; body?: string };
 const outbound: Call[] = [];
-/** What the fake vendor answers to /api/v1/security/check. */
-type Verdict = "allow" | "block" | "credential_stuffing_cooldown" | 402 | 400 | 429 | 500 | "timeout";
+/**
+ * What the fake vendor answers to /api/v1/security/check. "block" is a `bot_detected` block; the other reasons are blocks with that reason. "challenge" is a proof-of-work challenge, which the plugin
+ * turns into allow when it has no visitor ID (and the portal never gives it one). On a paid plan a dashboard policy could make the real vendor answer any of these (plan 0082, Verified on staging, 3).
+ */
+type Verdict = "allow" | "block" | "credential_stuffing_cooldown" | "geo_blocked" | "rate_limited" | "challenge" | 402 | 400 | 429 | 500 | "timeout";
 let verdict: Verdict = "allow";
 const realFetch = globalThis.fetch;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -33,9 +36,16 @@ test.before(() => {
       if (verdict === "timeout") return new Promise<Response>((_, reject) => { const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined); signal?.addEventListener("abort", () => reject(signal.reason ?? new DOMException("aborted", "AbortError"))); setTimeout(() => reject(new Error("the fake vendor never answered")), 10_000); });
       if (typeof verdict === "number") return json({ error: "made-up vendor error" }, verdict);
       if (verdict === "allow") return json({ action: "allow" });
-      return json({ action: "block", reason: verdict === "block" ? "bot_detected" : "credential_stuffing_cooldown" });
+      if (verdict === "challenge") return json({ action: "challenge", reason: "bot_detected", challenge: "made-up" });
+      return json({ action: "block", reason: verdict === "block" ? "bot_detected" : verdict });
     }
     if (path === "/api/v1/security/track-failed-login") return json({ blocked: false });
+    // The checks the portal keeps off, each answering its strongest refusal: a test that reaches one of them would see a 403.
+    if (path === "/api/v1/security/stale-user") return json({ isStale: true, action: "block", daysSinceLastActive: 400, staleDays: 90 });
+    if (path === "/api/v1/security/impossible-travel") return json({ isImpossible: true, action: "block" });
+    if (path === "/api/v1/security/free-trial-abuse/reserve") return json({ reserved: false, isAbuse: true, action: "block", accountCount: 9, maxAccounts: 1 });
+    // Identification, for the tests that give the raw plugin a visitor ID and a location. The portal drops the headers that would ask for it.
+    if (path.startsWith("/api/v1/identify/")) return json({ visitorId: "made-up-visitor", requestId: path.split("/").at(-1), ip: "203.0.113.7", location: { city: "Made Up", country: { code: "PH", name: "Philippines" } } });
     return json({});
   }) as typeof fetch;
 });
@@ -110,7 +120,15 @@ test("why the wrapper is there: the plugin as shipped fails closed, so a vendor 
   }
 }));
 
-const MATRIX: Verdict[] = ["allow", "block", "credential_stuffing_cooldown", 402, 400, 429, 500, "timeout"];
+const MATRIX: Verdict[] = ["allow", "block", "credential_stuffing_cooldown", "geo_blocked", "rate_limited", "challenge", 402, 400, 429, 500, "timeout"];
+/** The answers the wrapper drops as a 403: every block verdict, and the plugin failing closed on a 400 or 402. */
+const REFUSED: Verdict[] = ["block", "credential_stuffing_cooldown", "geo_blocked", "rate_limited", 402, 400];
+/** Every check carries the portal's settings unchanged, so whatever the vendor decides, it was told log only. */
+const assertLogOnlyConfig = (body: string | undefined, label: string) => {
+  const config = (JSON.parse(body ?? "{}") as { config?: Record<string, { action?: string; enabled?: boolean }> }).config;
+  assert.deepEqual(config, SENTINEL_SECURITY, `${label}: the config sent`);
+  for (const [name, value] of Object.entries(config ?? {})) assert.ok(value.enabled === false || value.action === "log", `${label}: ${name} is ${JSON.stringify(value)}`);
+};
 for (const setting of ["on", "off", undefined] as const) {
   test(`kill switch ${String(setting)}: for every vendor answer a right password signs in and a wrong one gets the one 401, with the same history rows and throttle counts`, async () => inPortal(async database => {
     await seed(database, "seed-closer");
@@ -129,16 +147,81 @@ for (const setting of ["on", "off", undefined] as const) {
         await settle();
         const checks = security().filter(call => call.path === "/api/v1/security/check").length;
         assert.equal(checks, setting === "on" ? 2 : 0, `${String(setting)} ${answer}: one check per sign-in when on, none when off`);
+        for (const call of security().filter(call => call.path === "/api/v1/security/check")) assertLogOnlyConfig(call.body, `${String(setting)} ${answer}`);
         if (setting !== "on") assert.deepEqual(security(), [], "off: no Sentinel call at all");
         // On, a refusal (a verdict, or the plugin failing closed on a 400 or 402) was thrown and dropped by the wrapper: logged, never answered. Fail-open answers throw nothing.
         const refused = warnings.filter(line => line.includes("Sentinel would have refused /sign-in/email (403)")).length;
-        assert.equal(refused, setting === "on" && ["block", "credential_stuffing_cooldown", 402, 400].includes(answer) ? 2 : 0, `${String(setting)} ${answer}: ${warnings.join(" | ")}`);
+        assert.equal(refused, setting === "on" && REFUSED.includes(answer) ? 2 : 0, `${String(setting)} ${answer}: ${warnings.join(" | ")}`);
+        // A challenge with no visitor ID becomes allow inside the plugin, so nothing is thrown: no refusal at all, and no 423 the wrapper had to drop.
+        assert.equal(warnings.some(line => line.includes("would have refused")) && !REFUSED.includes(answer), false, `${String(setting)} ${answer}: only a block or a fail-closed answer is refused`);
+        assert.equal(warnings.some(line => line.includes("(423)")), false, `${String(setting)} ${answer}: no proof-of-work challenge`);
+        // The vendor's dashboard over-reports: it is told "blocked" or "challenged" for these sign-ins although the portal answered as with Sentinel off.
+        const flagged = outbound.filter(call => call.path === "/api/v1/events/track").some(call => /"(blocked|challenged)"/.test(call.body ?? ""));
+        assert.equal(flagged, setting === "on" && [...REFUSED, "challenge"].includes(answer), `${String(setting)} ${answer}: reported to the dashboard as blocked or challenged`);
         assert.equal(warnings.some(line => line.includes("sent as the one 401")), false, "the wrapper, not the mapping, kept the answer");
       }
     });
     assert.deepEqual(await historyOf(database, "seed-closer"), MATRIX.flatMap(() => ["success", "failure"]), "one row per attempt, as with Sentinel off");
   }));
 }
+
+type BeforeHook = { matcher: (context: unknown) => boolean; handler: (input: unknown) => Promise<unknown> };
+test("a challenge with a visitor ID: the raw admission hook throws the 423 proof-of-work error, and observeOnly logs it and returns undefined", async () => {
+  verdict = "challenge"; outbound.length = 0;
+  try {
+    const plugin = rawSentinel({ apiKey: KEY, sentinelHeaders: "modern", security: SENTINEL_SECURITY });
+    // The admission hook is the last before hook: identification, then email and phone checks, then admission.
+    const admission = (plugin.hooks.before as unknown as BeforeHook[]).at(-1)!;
+    const wrapped = (observeOnly(plugin).hooks.before as unknown as BeforeHook[]).at(-1)!;
+    // What the identification hook leaves on the context when the vendor's KV knows the visitor: the one thing the portal never has, so only this test reaches a 423.
+    const input = () => ({ path: "/sign-in/email", method: "POST", body: { email: "seed-closer@example.test", password: PASSWORD }, headers: new Headers({ origin: ORIGIN }), request: new Request(`${ORIGIN}/api/auth/sign-in/email`, { method: "POST" }), context: { visitorId: "made-up-visitor", untrustedVisitorId: "made-up-visitor", ip: "203.0.113.7", requestId: null, identification: null, runInBackground: () => undefined, runInBackgroundOrAwait: async (work: Promise<unknown>) => { await work; } } });
+    assert.equal(admission.matcher(input()), true, "the hook the library would run on a sign-in");
+    await assert.rejects(admission.handler(input()), (error: { statusCode?: number; body?: { code?: string } }) => error.statusCode === 423 && error.body?.code === "POW_CHALLENGE_REQUIRED", "unwrapped, the challenge is thrown");
+    const result = await quietly(async warnings => {
+      const answer = await wrapped.handler(input());
+      assert.deepEqual(warnings.filter(line => line.includes("Sentinel would have refused")), ["Sentinel would have refused /sign-in/email (423); observe only, so it goes on."]);
+      return answer;
+    });
+    assert.equal(result, undefined, "swallowed: the sign-in goes on");
+    const checks = security().filter(call => call.path === "/api/v1/security/check");
+    assert.equal(checks.length, 2, "one check per call, both from the fake vendor");
+    for (const call of checks) { assertLogOnlyConfig(call.body, "challenge"); assert.equal((JSON.parse(call.body!) as { visitorId?: string }).visitorId, "made-up-visitor"); }
+  } finally { verdict = "allow"; }
+});
+
+/** A library with sign-up on and Sentinel unwrapped, so only the plugin's own after hooks and init database hooks stand between a refusal and the answer. */
+const rawLibrary = (database: D1Database, security: Record<string, unknown>) => betterAuth({ baseURL: ORIGIN, basePath: "/api/auth", secret: TEST_SECRET, database, telemetry: { enabled: false }, logger: { level: "error" }, rateLimit: { enabled: false }, user: { modelName: "account" }, account: { modelName: "credential" }, emailAndPassword: { enabled: true, password: { hash: hashPassword, verify: ({ hash, password }) => verifyPassword(password, hash) } }, plugins: [rawSentinel({ apiKey: KEY, sentinelHeaders: "modern", security })] });
+const identified = { "x-sentinel-request-id": "made-up-request", "x-sentinel-visitor-id": "made-up-visitor" };
+const signUp = (email: string) => request("sign-up/email", { json: { name: "Made Up", email, password: PASSWORD }, headers: { origin: ORIGIN, "cf-connecting-ip": "203.0.113.7", ...identified } });
+const OFF_CHECKS = ["/api/v1/security/stale-user", "/api/v1/security/impossible-travel", "/api/v1/security/free-trial-abuse/reserve"];
+
+test("the hooks observeOnly does not wrap (after hooks, init database hooks) cannot refuse with the portal's settings, even when the vendor would block", async () => inPortal(async database => {
+  await seed(database, "seed-closer");
+  // With the settings the portal ships: the vendor answers block to all three, but none is ever asked, so sign-in and sign-up succeed with a visitor ID and a location in hand.
+  const ours = rawLibrary(database, SENTINEL_SECURITY);
+  const signedIn = await quietly(() => ours.handler(signIn("seed-closer@example.test", PASSWORD, identified)));
+  assert.deepEqual(signedIn.status, 200, "sign-in");
+  const signedUp = await quietly(() => ours.handler(signUp("made-up-new@example.test")));
+  assert.equal(signedUp.status, 200, "sign-up");
+  await settle();
+  assert.ok(outbound.some(call => call.path.startsWith("/api/v1/identify/")), "the raw plugin did load a visitor ID and location");
+  assert.deepEqual(security().filter(call => OFF_CHECKS.includes(call.path)), [], "no check the portal keeps off was asked");
+  // Through the portal too: sign-in is 200 and sign-up is not served (404), never a 403.
+  const auth = staging(database, "on");
+  assert.equal((await quietly(() => auth.handler(signIn("seed-closer@example.test", PASSWORD, identified)))).status, 200);
+  assert.equal((await auth.handler(request("sign-up/email", { json: { name: "Made Up", email: "made-up-other@example.test", password: PASSWORD }, headers: { origin: ORIGIN, "cf-connecting-ip": "203.0.113.7" } }))).status, 404);
+  await settle();
+  assert.deepEqual(security().filter(call => OFF_CHECKS.includes(call.path)), []);
+  // The control: the same fake vendor with those checks on does refuse, so the answers above are the settings at work, not a fake that never blocks.
+  outbound.length = 0; await database.prepare("DELETE FROM session").run();
+  const on = rawLibrary(database, { ...SENTINEL_SECURITY, impossibleTravel: { enabled: true, action: "block" }, freeTrialAbuse: { enabled: true, action: "block" } });
+  assert.equal((await quietly(() => on.handler(signIn("seed-closer@example.test", PASSWORD, identified)))).status, 403, "impossible travel (session create) refuses");
+  assert.equal((await quietly(() => on.handler(signUp("made-up-third@example.test")))).status, 403, "free-trial abuse (user create) refuses");
+  const stale = rawLibrary(database, { ...SENTINEL_SECURITY, staleUsers: { enabled: true, action: "block" } });
+  assert.equal((await quietly(() => stale.handler(signIn("seed-closer@example.test", PASSWORD)))).status, 403, "a stale user (after hook) refuses");
+  await settle();
+  for (const path of OFF_CHECKS) assert.ok(security().some(call => call.path === path), `${path} was asked`);
+}));
 
 test("what Sentinel is sent: no password, only the @example.test address typed, the tester's IP, and an HMAC on failure", async () => inPortal(async database => {
   await seed(database, "seed-closer");
