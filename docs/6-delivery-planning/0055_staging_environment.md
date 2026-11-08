@@ -83,6 +83,8 @@ flowchart LR
 
 **8. Cloudflare resources** are created by hand once, as for production (the workflow does not create them): 2 D1 databases, 2 queues, 1 R2 bucket (private). The API token already covers Workers, D1 and Queues.
 
+**Superseded by plan 0081 (7 Nov 2026), on that branch only until it merges:** staging no longer holds a copy of production. `staging:refresh` and its script are removed; `staging:wipe`, `staging:seed` and `staging:check` replace them, with made-up accounts and GHL data only through the read-only search seed. What follows is the history.
+
 **9. Data: a copy of production** (decided 28 Oct 2026, replacing "empty plus a seed script"). A script, `pnpm staging:refresh` (the owner runs it; it reads production and writes only to staging), does what plan 0056 did by hand:
 - **Portal database:** `d1 export` of `portal-db-production`, loaded into `portal-db-staging` in parent-first order (D1 checks foreign keys per statement, so a plain import fails), after dropping the staging tables, so a refresh is a full replace. Row counts of every table are compared afterwards.
 - **Not copied:** the tables of live sign-ins and one-time tokens (`session`, `sign_in_sessions`, `auth_tokens`, `verification`, `auth_rate_limits`), so nobody holds a production session or reset link that works on staging. Accounts and their password hashes are copied, so people sign in to staging with their production passwords.

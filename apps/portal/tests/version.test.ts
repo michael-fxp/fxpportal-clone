@@ -51,7 +51,7 @@ const database = (works: boolean) => ({ prepare: () => ({ first: async () => { i
 
 test("/api/health reports ready, the version and the environment of the Worker", async () => {
   for (const environment of ["staging", "production"]) {
-    const response = await withBindings({ DB: database(true), APP_ENV: environment }, () => health());
+    const response = await withBindings({ DB: database(true), APP_ENV: environment, BETTER_AUTH_SECRET: "made-up-secret-value" }, () => health());
     assert.equal(response.status, 200);
     const text = await response.text();
     assert.equal(text, JSON.stringify({ ready: true, version: pkg.version, environment }));
@@ -60,7 +60,7 @@ test("/api/health reports ready, the version and the environment of the Worker",
 });
 
 test("/api/health still says which environment it is when the database is down", async () => {
-  const response = await withBindings({ DB: database(false), APP_ENV: "staging" }, () => health());
+  const response = await withBindings({ DB: database(false), APP_ENV: "staging", BETTER_AUTH_SECRET: "made-up-secret-value" }, () => health());
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { ready: false, version: pkg.version, environment: "staging" });
 });

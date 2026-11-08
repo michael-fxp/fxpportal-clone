@@ -8,13 +8,14 @@ import { hashPassword, ITERATIONS, verifyPassword } from "../src/server/password
 import { DEFAULT_PASSWORD } from "../src/server/default-password";
 import { resetDefaultPassword } from "../src/server/reset-default-password";
 import { HUB_KEYS } from "../src/lib/hubs";
+import { carryOverPasswords } from "./portal-db";
 
 test("account migration and opaque-session/invitation/reset lifecycle", async () => {
   const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: resolve("wrangler.jsonc"), persist: false });
   const database = proxy.env.DB;
   const emails: { to: string; subject: string; html: string; text: string }[] = [];
   try {
-    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql", "0005_sign_in_sessions.sql", "0010_player_approver.sql"]) {
+    for (const filename of ["0001_identity.sql", "0002_account_auth.sql", "0003_roles_hub_access.sql", "0004_must_change_password.sql", "0005_sign_in_sessions.sql", "0010_player_approver.sql", "0023_better_auth_credential.sql"]) {
       const sql = await readFile(resolve("migrations", filename), "utf8");
       if (filename.startsWith("0002")) {
         await database.prepare("INSERT INTO user(id,name,email,role,status,emailVerified) VALUES ('legacy','Legacy','legacy@example.test','admin','active',1)").run();
@@ -50,6 +51,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal(await verifyPassword(password, "bad"), false);
     assert.ok(ITERATIONS <= 100_000, "Cloudflare Workers reject PBKDF2 above 100,000 iterations"); assert.match(hash, /^pbkdf2-sha256\$100000\$/);
     await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required) VALUES ('admin','Admin','admin@example.test','admin','active',1,?,0)").bind(hash).run();
+    await carryOverPasswords(database);
     const auth = createAccountAuth(database, { APP_URL: "http://localhost:3000" }, async message => { emails.push(message); });
     const noEmail = createAccountAuth(database, { APP_URL: "http://localhost:3000" });
     const unavailable = await noEmail.handler(new Request("http://localhost:3000/api/auth/request-password-reset", { method: "POST", headers: { origin: "http://localhost:3000", "content-type": "application/json" }, body: JSON.stringify({ email: "admin@example.test" }) }));
@@ -61,9 +63,11 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     const login = await post("sign-in/email", { email: "ADMIN@example.test", password }); assert.equal(login.status, 200);
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     assert.match(login.headers.get("set-cookie")!, /HttpOnly; SameSite=Lax/);
-    const rawToken = cookie.split("=")[1];
+    // Plan 0081, Decision 6: the token is plain at rest, and the cookie carries it with a signature, so the database value alone does not authenticate.
+    const rawToken = decodeURIComponent(cookie.split("=")[1]);
     const stored = await database.prepare("SELECT token FROM session WHERE userId='admin'").first<{ token: string }>();
-    assert.notEqual(stored?.token, rawToken);
+    assert.ok(rawToken.startsWith(`${stored?.token}.`), "signed cookie");
+    assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: `better-auth.session_token=${stored?.token}` }) }), null, "the stored token without a signature does not authenticate");
     const current = await auth.api.getSession({ headers: new Headers({ cookie }) });
     assert.equal(current?.user.id, "admin"); assert.deepEqual(current?.user.hubs, [...HUB_KEYS]); assert.equal("password_hash" in current!.user, false);
     await database.prepare("UPDATE account SET status='disabled' WHERE id='admin'").run();
@@ -147,7 +151,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
       { newPassword: settingsPassword, confirmPassword: "different-password" },
       { newPassword: DEFAULT_PASSWORD, confirmPassword: DEFAULT_PASSWORD },
     ]) assert.equal((await post(settingsPath, invalid, adminCookie)).status, 400);
-    assert.equal(await verifyPassword(reset.newPassword, (await database.prepare("SELECT password_hash FROM account WHERE id='admin'").first<{ password_hash: string }>())!.password_hash), true, "invalid requests do not change the password");
+    assert.equal(await verifyPassword(reset.newPassword, (await database.prepare("SELECT password FROM credential WHERE userId='admin'").first<{ password: string }>())!.password), true, "invalid requests do not change the password");
     assert.equal((await post(settingsPath, settingsBody, adminCookie)).status, 200);
     assert.equal((await auth.api.getSession({ headers: new Headers({ cookie: adminCookie }) }))?.user.id, "admin", "current session survives");
     assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: otherAdminCookie }) }), null, "other session revoked");
@@ -161,13 +165,13 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal((await resetDefault(created.user.id, hireCookie2)).status, 403, "staff cannot reset passwords");
     assert.equal((await resetDefault(created.user.id, adminCookie, "http://evil.test")).status, 403);
     assert.equal((await resetDefault("not-a-user", adminCookie)).status, 404);
-    assert.equal(await verifyPassword("Another-new-pass2", (await database.prepare("SELECT password_hash FROM account WHERE id=?").bind(created.user.id).first<{ password_hash: string }>())!.password_hash), true, "denied requests leave credentials unchanged");
+    assert.equal(await verifyPassword("Another-new-pass2", (await database.prepare("SELECT password FROM credential WHERE userId=?").bind(created.user.id).first<{ password: string }>())!.password), true, "denied requests leave credentials unchanged");
     await database.prepare("UPDATE account SET must_change_password=1 WHERE id='admin'").run();
     assert.equal((await resetDefault(created.user.id, adminCookie)).status, 403, "admin must complete password change first");
     await database.prepare("UPDATE account SET must_change_password=0 WHERE id='admin'").run();
     await database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES ('reset-before-admin',?,'reset',9999999999,1)").bind(created.user.id).run();
     assert.equal((await resetDefault(created.user.id, adminCookie)).status, 200);
-    const resetAccount = await database.prepare("SELECT password_hash,must_change_password,password_reset_required FROM account WHERE id=?").bind(created.user.id).first<{ password_hash: string; must_change_password: number; password_reset_required: number }>();
+    const resetAccount = await database.prepare("SELECT c.password password_hash,a.must_change_password,a.password_reset_required FROM account a JOIN credential c ON c.userId=a.id WHERE a.id=?").bind(created.user.id).first<{ password_hash: string; must_change_password: number; password_reset_required: number }>();
     assert.notEqual(resetAccount!.password_hash, DEFAULT_PASSWORD);
     assert.equal(await verifyPassword(DEFAULT_PASSWORD, resetAccount!.password_hash), true);
     assert.equal(resetAccount!.must_change_password, 1); assert.equal(resetAccount!.password_reset_required, 0);

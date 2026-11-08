@@ -4,7 +4,7 @@ import { GET } from "../src/app/api/players/[id]/route";
 import { createAccountAuth } from "../src/server/account-auth";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
-import { openPortalDb } from "./portal-db";
+import { openPortalDb, carryOverPasswords } from "./portal-db";
 
 /*
  * Plan 0068: GET /api/players/[id] through the real route handler, with real session cookies from a local D1. GHL is a stub on the loopback address
@@ -40,6 +40,7 @@ async function withBindings<T>(env: Record<string, unknown>, run: () => Promise<
 async function signedIn(database: D1Database, id: string, role: string) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
     .bind(id, id, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
   const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
     method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),
   }));

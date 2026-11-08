@@ -4,6 +4,8 @@ import { FINAL_APPROVER_MESSAGE, approverIneligibility } from "@/lib/player-appr
 import { MANAGED_ROLES, validateHubs } from "@/lib/hubs";
 import { audit, auditEvents, hubStatements, otherActiveApprovers, userById } from "./users";
 import { requireSameOrigin } from "./security";
+import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "@/lib/mail-guard";
+import type { AppEnvironment } from "@/lib/version";
 
 /**
  * Account changes by an admin: the user PATCH and the Player Approver switch. Each handler takes its database and auth so tests can run it
@@ -11,6 +13,8 @@ import { requireSameOrigin } from "./security";
  * The Player Approver flag is only ever changed here, never by the user PATCH: a flag sent to PATCH is ignored.
  */
 export type UserAdminDeps = { database: D1Database; auth: ReturnType<typeof createAccountAuth> };
+/** The user PATCH can change an email, so it needs the environment for the staging guard. Required, so a caller that leaves it out fails the type check (plan 0081, retro round 1). */
+export type UserPatchDeps = UserAdminDeps & { environment: AppEnvironment };
 
 const patch = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -30,7 +34,7 @@ async function actingAdmin(deps: UserAdminDeps, request: Request) {
 }
 
 /** Edits name, email, role, status and hubs. Changing the role or disabling the account signs the user out. */
-export async function patchUser(deps: UserAdminDeps, request: Request, id: string): Promise<Response> {
+export async function patchUser(deps: UserPatchDeps, request: Request, id: string): Promise<Response> {
   try {
     requireSameOrigin(request);
     const actor = await actingAdmin(deps, request), input = patch.parse(await request.json()), target = await userById(id, deps.database);
@@ -45,6 +49,7 @@ export async function patchUser(deps: UserAdminDeps, request: Request, id: strin
     const losesApprover = target.isPlayerApprover && (role !== "admin" || status !== "active");
     if (losesApprover && await otherActiveApprovers(id, deps.database) === 0) return Response.json({ error: FINAL_APPROVER_MESSAGE }, { status: 409 });
     if (input.email && input.email.toLowerCase() !== target.email.toLowerCase()) {
+      if (!stagingEmailAllowed(deps.environment, input.email)) return Response.json({ error: STAGING_EMAIL_MESSAGE }, { status: 400 });
       if (await deps.database.prepare("SELECT id FROM account WHERE email=? AND id<>?").bind(input.email.toLowerCase(), id).first()) return Response.json({ error: "A user with this login email already exists." }, { status: 409 });
     }
     // Staff keep their current hubs unless a new list is sent; a demoted admin starts with every hub.

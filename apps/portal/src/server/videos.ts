@@ -1,6 +1,7 @@
 import { cvReviewFile } from "@/lib/cv";
 import { CAPCUT_STATUSES, MAX_REVISIONS, PLAYER_EDITABLE, VIDEO_STATUSES, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoSubmission, VideoSummary } from "@/lib/video";
+import { setPasswordSql } from "./credentials";
 
 /**
  * D1 side of the Video Highlights workflow (plan 0076). No GHL call and no mail anywhere in this file.
@@ -270,12 +271,13 @@ export const CLEAR_SEED_SQL = "DELETE FROM player_videos WHERE id LIKE 'seed-%'"
 
 const quoted = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const localPlayerId = (email: string) => `local-player-${email}`;
-/** SQL for `scripts/video-player.ts`: a throwaway player and the approved submission that links it to a contact, as `resolveOwnContact` reads it. Running it again replaces the password. */
+/** SQL for `scripts/video-player.ts`: a throwaway player and the approved submission that links it to a contact, as `resolveOwnContact` reads it. The password goes through `setPasswordSql` (plan 0081); running it again replaces it. */
 export function localPlayerSql(input: { email: string; name: string; contactId: string; passwordHash: string; now: string }): string {
   const id = localPlayerId(input.email), [first, ...last] = input.name.split(" ");
   const answers = JSON.stringify({ firstName: first, lastName: last.join(" ") });
   return [
-    `INSERT INTO account (id, name, email, emailVerified, role, status, password_hash, password_reset_required, must_change_password) VALUES (${quoted(id)}, ${quoted(input.name)}, ${quoted(input.email)}, 1, 'player', 'active', ${quoted(input.passwordHash)}, 0, 0) ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash`,
+    `INSERT INTO account (id, name, email, emailVerified, role, status, password_reset_required, must_change_password) VALUES (${quoted(id)}, ${quoted(input.name)}, ${quoted(input.email)}, 1, 'player', 'active', 0, 0) ON CONFLICT(id) DO NOTHING`,
+    setPasswordSql(id, input.passwordHash, `local-video:${id}`, input.now).replace(/;$/, ""),
     `INSERT OR REPLACE INTO onboarding_submissions (id, created_at, submitted_at, updated_at, player_email, ghl_contact_id, answers_json, files_json, status, player_account_id) VALUES (${quoted(`s-${id}`)}, ${quoted(input.now)}, ${quoted(input.now)}, ${quoted(input.now)}, ${quoted(input.email)}, ${quoted(input.contactId)}, ${quoted(answers)}, '[]', 'approved', ${quoted(id)})`,
   ].join(";\n");
 }

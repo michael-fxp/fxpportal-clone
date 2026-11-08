@@ -7,7 +7,7 @@ import { GET as readPlayer } from "../src/app/api/closers/players/[id]/route";
 import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
 import { REGISTRATION_LABEL, REGISTRATION_TONE, formatMoney, isOutstanding, remainingBalance, startingTab } from "../src/lib/closers";
 import type { CloserListing, CloserPlayerDetail } from "../src/lib/closers";
-import { applyMigrationFile, openPortalDb } from "./portal-db";
+import { applyMigrationFile, openPortalDb, carryOverPasswords } from "./portal-db";
 import { validAnswers } from "./onboarding-fixtures";
 
 /*
@@ -26,6 +26,7 @@ async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, 
 async function signedIn(database: D1Database, id: string, role: string) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
     .bind(id, id, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
   const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
     method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),
   }));

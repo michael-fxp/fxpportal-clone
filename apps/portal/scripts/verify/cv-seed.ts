@@ -6,12 +6,13 @@
  */
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
+import { setPasswordSql } from "../../src/server/credentials";
 import { hashPassword } from "../../src/server/password";
 
 const password = process.env.VERIFY_PASSWORD ?? "";
 if (password.length < 8) throw new Error("Set VERIFY_PASSWORD to at least 8 characters.");
 const hash = await hashPassword(password), at = new Date().toISOString(), quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-const account = (id: string, email: string, role: string) => `INSERT OR REPLACE INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (${quote(id)},${quote(id)},${quote(email)},${quote(role)},'active',1,${quote(hash)},0,0);`;
+const account = (id: string, email: string, role: string) => `INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password) VALUES (${quote(id)},${quote(id)},${quote(email)},${quote(role)},'active',1,0,0) ON CONFLICT(id) DO UPDATE SET role=excluded.role,status='active';${setPasswordSql(id, hash)}`;
 const player = (id: string, contact: string) => [
   account(id, `${id}@example.test`, "player"),
   `INSERT OR REPLACE INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES (${quote(`s-${id}`)},${quote(at)},${quote(at)},${quote(at)},${quote(`${id}@example.test`)},${quote(contact)},'{}','[]','approved',${quote(id)});`,

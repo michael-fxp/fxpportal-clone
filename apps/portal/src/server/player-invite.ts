@@ -1,8 +1,9 @@
 import { applicantName } from "@/lib/player-approvals";
 import { INVITE_HOURS, playerInviteMail } from "@/lib/player-invite-mail";
-import { mailAllowed, mailRefusalMessage } from "@/lib/mail-guard";
+import { mailAllowed, mailRefusalMessage, stagingEmailAllowed } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
+import { clearPasswordStatements } from "./credentials";
 import { randomToken, tokenHash } from "./password";
 
 /**
@@ -90,13 +91,15 @@ const liveInvitation = (database: D1Database, accountId: string) => database.pre
 export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: string; email: string; answers: Parameters<typeof applicantName>[0] }): Promise<void> {
   try {
     const { database } = deps, email = submission.email.trim().toLowerCase();
+    // Staging's accounts stay made up (plan 0081): a real address never gets a row here, even though no mail would go to it.
+    if (!stagingEmailAllowed(deps.environment, email)) { log("player_invite_staging_address_refused"); return; }
     const done = await database.prepare("SELECT player_account_id FROM onboarding_submissions WHERE id=?").bind(submission.id).first<{ player_account_id: string | null }>();
     if (!done || done.player_account_id) { log("player_invite_already_handled"); return; }
     const name = applicantName(submission.answers) || email.split("@")[0];
     const find = () => database.prepare("SELECT id,role,status,name,email FROM account WHERE email=? COLLATE NOCASE").bind(email).first<{ id: string; role: string; status: string; name: string; email: string }>();
     let account = await find();
     if (!account) {
-      await database.prepare("INSERT OR IGNORE INTO account(id,name,email,emailVerified,role,status,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,0,'player','invited',NULL,1,0)")
+      await database.prepare("INSERT OR IGNORE INTO account(id,name,email,emailVerified,role,status,password_reset_required,must_change_password) VALUES (?,?,?,0,'player','invited',1,0)")
         .bind((deps.newId ?? crypto.randomUUID.bind(crypto))(), name, email).run();
       account = await find();
     }
@@ -106,7 +109,8 @@ export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: s
     if (account.status === "active") { log("player_invite_already_active"); return; }
     if (account.status === "disabled") {
       await database.batch([
-        database.prepare("UPDATE account SET status='invited',password_hash=NULL,password_reset_required=1,must_change_password=0,emailVerified=0,updatedAt=CURRENT_TIMESTAMP WHERE id=? AND role='player'").bind(account.id),
+        database.prepare("UPDATE account SET status='invited',password_reset_required=1,must_change_password=0,emailVerified=0,updatedAt=CURRENT_TIMESTAMP WHERE id=? AND role='player'").bind(account.id),
+        ...clearPasswordStatements(database, account.id),
         database.prepare("DELETE FROM session WHERE userId=?").bind(account.id),
       ]);
     } else if (await liveInvitation(database, account.id)) { log("player_invite_already_open"); return; }

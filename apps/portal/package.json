@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.32",
+  "version": "0.3.37",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "lint": "eslint src tests scripts e2e playwright.config.ts --max-warnings=0",
     "typecheck": "tsc --noEmit && tsc -p e2e/tsconfig.json",
-    "test": "tsx --test tests/**/*.test.ts",
+    "test": "NODE_ENV=test tsx --test tests/**/*.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply portal-db-local --local",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
     "approvers:migrate": "dotenvx run -f .env.production -- tsx scripts/migrate-player-approvers.ts",
@@ -25,14 +25,20 @@
     "e2e:cleanup": "tsx scripts/e2e-cleanup.ts",
     "payments:backfill": "tsx scripts/payments-backfill.ts",
     "mail:preview": "tsx scripts/mail-preview.ts",
-    "staging:refresh": "tsx scripts/staging-refresh.ts",
+    "staging:wipe": "tsx scripts/staging-wipe.ts",
+    "staging:seed": "tsx scripts/staging-seed.ts",
+    "staging:check": "tsx scripts/staging-check.ts",
+    "auth:cutover": "tsx scripts/auth-cutover.ts",
     "video:seed": "tsx scripts/video-seed.ts",
     "video:player": "tsx scripts/video-player.ts",
     "video:stub": "tsx scripts/verify/ghl-read-stub.ts"
   },
   "dependencies": {
+    "@better-auth/infra": "0.4.27",
     "@fxp/design-system": "workspace:*",
     "@opennextjs/cloudflare": "1.20.12",
+    "better-auth": "1.7.18",
+    "better-call": "1.4.5",
     "eciesjs": "0.5.0",
     "next": "16.4.2",
     "react": "19.3.1",

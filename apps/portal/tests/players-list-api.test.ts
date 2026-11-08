@@ -4,7 +4,7 @@ import { GET } from "../src/app/api/players/route";
 import { createAccountAuth } from "../src/server/account-auth";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
-import { openPortalDb } from "./portal-db";
+import { openPortalDb, carryOverPasswords } from "./portal-db";
 
 /*
  * Plan 0071: the Payment Plan on GET /api/players, through the real route handler with real session cookies from a local D1. GHL is a stub on the loopback address
@@ -40,6 +40,7 @@ const bindings = (database: D1Database, files: R2Bucket) => ({ DB: database, POR
 async function signedIn(database: D1Database, id: string, role: string) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
     .bind(id, id, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
   const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
     method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),
   }));
@@ -108,7 +109,7 @@ test("GET /api/players: a failing plan lookup is logged with no personal data an
     await submission(database, "c1", "split", OLD);
     contacts = [contact("c1", ["Full"]), contact("c2")];
     // Sign-in reads the other tables; only the plan lookup fails.
-    const failing = { prepare(sql: string) { if (sql.includes("onboarding_submissions")) throw new Error("D1 is down"); return database.prepare(sql); }, batch: database.batch.bind(database) } as unknown as D1Database;
+    const failing = { prepare(sql: string) { if (sql.includes("onboarding_submissions")) throw new Error("D1 is down"); return database.prepare(sql); }, batch: database.batch.bind(database), exec: database.exec.bind(database) } as unknown as D1Database;
     const logged = t.mock.method(console, "error", () => undefined);
     await withBindings(bindings(failing, files), async () => {
       assert.deepEqual((await plans("tab=active", admin)).byId, { c1: "full", c2: "" });

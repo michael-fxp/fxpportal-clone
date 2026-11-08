@@ -15,7 +15,7 @@ import { POST as check } from "../src/app/api/videos/[id]/check/route";
 import { POST as start } from "../src/app/api/videos/[id]/start/route";
 import { POST as final } from "../src/app/api/videos/[id]/final/route";
 import { POST as inviteUser } from "../src/app/api/users/route";
-import { applyMigrationFile, openPortalDb } from "./portal-db";
+import { applyMigrationFile, carryOverPasswords, openPortalDb } from "./portal-db";
 
 /*
  * The staff side of plan 0076 through the real route handlers, with real session cookies from a local D1. A guard on global fetch records anything that tries to leave the process,
@@ -35,6 +35,7 @@ async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, 
 async function signedIn(database: D1Database, id: string, role: string, hubs: string[] = []) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
     .bind(id, `Name ${id}`, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
   for (const hub of hubs) await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES (?,?)").bind(id, hub).run();
   const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
     method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),

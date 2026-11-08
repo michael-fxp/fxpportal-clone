@@ -1,6 +1,7 @@
 import type { createAccountAuth } from "./account-auth";
 import { DEFAULT_PASSWORD } from "./default-password";
 import { hashPassword } from "./password";
+import { setPasswordStatement } from "./credentials";
 import { requireSameOrigin } from "./security";
 
 /** Reset credentials without changing account status or permissions. */
@@ -16,7 +17,8 @@ export async function resetDefaultPassword(database: D1Database, auth: ReturnTyp
     if (target.role === "player") return Response.json({ error: "Players do not use the default password. Resend the invite instead." }, { status: 409 });
     const hash = await hashPassword(DEFAULT_PASSWORD);
     await database.batch([
-      database.prepare("UPDATE account SET password_hash=?,must_change_password=1,password_reset_required=0,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(hash, id),
+      database.prepare("UPDATE account SET must_change_password=1,password_reset_required=0,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(id),
+      setPasswordStatement(database, id, hash),
       database.prepare("DELETE FROM session WHERE userId=?").bind(id),
       database.prepare("DELETE FROM auth_tokens WHERE account_id=?").bind(id),
       database.prepare("INSERT INTO audit_events(id,actor_user_id,action,affected_user_id,metadata_json) VALUES (?,?, 'user.password_reset_to_default',?, '{}')").bind(crypto.randomUUID(), current.user.id, id),

@@ -16,7 +16,7 @@ import { GET as editingBoard } from "../src/app/api/videos/editing/route";
 import { GET as adminBoard } from "../src/app/api/videos/route";
 import type { AdminVideo, PlayerVideoCardData } from "../src/lib/video";
 import { ghlStubAnswer } from "../scripts/verify/ghl-read-stub-answer";
-import { openPortalDb } from "./portal-db";
+import { carryOverPasswords, openPortalDb } from "./portal-db";
 
 /*
  * The player's side of plan 0076 through the real route handlers, with real session cookies from a local D1. GHL is a stub on the loopback address, answered by a fake global fetch.
@@ -53,6 +53,7 @@ async function run<T>(body: (database: D1Database) => Promise<T>) {
 async function signedIn(database: D1Database, id: string, role: string, hubs: string[] = []) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
     .bind(id, `Name ${id}`, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
   for (const hub of hubs) await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES (?,?)").bind(id, hub).run();
   const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
     method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),

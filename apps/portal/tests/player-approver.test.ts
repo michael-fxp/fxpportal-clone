@@ -8,11 +8,10 @@ import type { ApprovalViewer } from "../src/lib/player-approvals";
 import { legacyApproverEmails, planApproverMigration } from "../src/lib/player-approver-migration";
 import type { MigrationAccount } from "../src/lib/player-approver-migration";
 import { createAccountAuth } from "../src/server/account-auth";
-import { randomToken, tokenHash } from "../src/server/password";
 import { decideApproval, getApproval, listApprovals } from "../src/server/player-approvals";
 import type { ApprovalDeps } from "../src/server/player-approvals";
 import { patchUser, setPlayerApprover } from "../src/server/user-admin";
-import { applyMigrationFile, openPortalDb } from "./portal-db";
+import { applyMigrationFile, openPortalDb, sessionCookieFor } from "./portal-db";
 import { validAnswers } from "./onboarding-fixtures";
 
 const ORIGIN = "https://portal.test";
@@ -103,12 +102,7 @@ async function account(database: D1Database, row: Seed) {
     .bind(row.id, `${row.id} name`, `${row.id}@example.test`, row.role ?? "admin", row.status ?? "active", row.mustChange ? 1 : 0, row.flag ? 1 : 0).run();
   for (const hub of row.hubs ?? []) await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES (?,?)").bind(row.id, hub).run();
 }
-/** A live session for the account; returns the cookie header value. Only the token's hash is stored, as in the app. */
-async function sessionCookie(database: D1Database, userId: string) {
-  const token = randomToken();
-  await database.prepare("INSERT INTO session(id,expiresAt,token,userId) VALUES (?,?,?,?)").bind(crypto.randomUUID(), new Date(Date.now() + 86_400_000).toISOString(), await tokenHash(token), userId).run();
-  return `fxp_session=${token}`;
-}
+const sessionCookie = (database: D1Database, userId: string) => sessionCookieFor(database, userId, ORIGIN);
 const flagOf = async (database: D1Database, id: string) => (await database.prepare("SELECT is_player_approver v FROM account WHERE id=?").bind(id).first<{ v: number }>())?.v;
 const roleOf = async (database: D1Database, id: string) => (await database.prepare("SELECT role FROM account WHERE id=?").bind(id).first<{ role: string }>())?.role;
 const auditRows = async (database: D1Database, action = "user.player_approver_changed") => (await database.prepare("SELECT actor_user_id,affected_user_id,metadata_json FROM audit_events WHERE action=? ORDER BY created_at, id").bind(action).all<{ actor_user_id: string; affected_user_id: string; metadata_json: string }>()).results;
@@ -117,7 +111,7 @@ function request(method: string, path: string, body: unknown, cookie?: string, o
   return new Request(`${ORIGIN}${path}`, { method, headers: { host: "portal.test", origin, "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
 }
 const approverPut = (database: D1Database, id: string, enabled: unknown, cookie?: string, origin?: string) => setPlayerApprover({ database, auth: createAccountAuth(database, { APP_URL: ORIGIN }) }, request("PUT", `/api/users/${id}/player-approver`, { enabled }, cookie, origin), id);
-const userPatch = (database: D1Database, id: string, body: unknown, cookie?: string) => patchUser({ database, auth: createAccountAuth(database, { APP_URL: ORIGIN }) }, request("PATCH", `/api/users/${id}`, body, cookie), id);
+const userPatch = (database: D1Database, id: string, body: unknown, cookie?: string) => patchUser({ database, auth: createAccountAuth(database, { APP_URL: ORIGIN }), environment: "local" }, request("PATCH", `/api/users/${id}`, body, cookie), id);
 const errorOf = async (response: Response) => (await response.json() as { error?: string }).error ?? "";
 
 test("queue and detail approver status follow current account assignment, role, status and setup readiness", async () => {
@@ -302,7 +296,7 @@ test("approval decisions read the stored flag on every request: removing it refu
     assert.equal((await reject("s1", approver)).status, 200, "a flagged active admin decides");
     assert.equal((await reject("s2", plain)).status, 403, "an unflagged admin cannot");
     assert.equal((await reject("s2", staff)).status, 403, "staff with the hub cannot");
-    assert.equal((await reject("s2", "fxp_session=" + "0".repeat(64))).status, 401, "an unknown session cannot");
+    assert.equal((await reject("s2", "better-auth.session_token=" + "0".repeat(64))).status, 401, "an unknown session cannot");
     assert.equal(await (await readQueue(plain)).json().then((body: { approverConfigured: boolean }) => body.approverConfigured), true, "the banner is off while an approver exists");
 
     // The final approver cannot be removed, but a replacement lets the first one go; the next decision is refused at once.

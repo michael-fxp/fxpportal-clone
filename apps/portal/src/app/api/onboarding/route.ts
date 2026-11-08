@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { handleOnboarding } from "@/server/onboarding";
 import { getAuth } from "@/server/auth";
+import { appEnvironment } from "@/server/environment";
 
 /**
  * Player onboarding submission (multipart: answers, and `from` for a correction) for admins and closers. Needs an active session; no GHL call and no file. See src/server/onboarding.ts for the checks.
@@ -11,6 +12,7 @@ export async function POST(request: Request) {
     const { env } = await getCloudflareContext({ async: true });
     return await handleOnboarding(request, {
       database: env.DB as D1Database,
+      environment: await appEnvironment(),
       session: async req => (await (await getAuth()).api.getSession({ headers: req.headers }))?.user ?? null,
     });
   } catch {

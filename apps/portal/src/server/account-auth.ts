@@ -1,4 +1,9 @@
+import { serializeSignedCookie } from "better-call";
 import { hashPassword, randomToken, tokenHash, verifyPassword } from "./password";
+import { DASH_BLOCKED_PATHS, dashEnabled } from "./better-auth-dash";
+import { createLibrary, INVALID_SIGN_IN, isMissingSecret, librarySecret, SECRET_NAME } from "./better-auth";
+import type { Library } from "./better-auth";
+import { setPasswordStatement, storedPassword } from "./credentials";
 import { requireSameOrigin } from "./security";
 import { recordSignIn } from "./sign-in-sessions";
 import type { SignInCfMetadata } from "./sign-in-sessions";
@@ -6,30 +11,67 @@ import { DEFAULT_PASSWORD } from "./default-password";
 import { effectiveHubs, MANAGED_ROLES } from "../lib/hubs";
 import { STAFF_INVITE_SECONDS, STAFF_RESET_SECONDS, staffAuthMail } from "../lib/staff-auth-mail";
 import type { HubKey } from "../lib/hubs";
+import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "../lib/mail-guard";
+import type { AppEnvironment } from "../lib/version";
 
 export type Account = { id: string; email: string; name: string; role: string; status: string; emailVerified: number };
 export type SessionUser = Account & { hubs: HubKey[]; mustChangePassword: boolean; isPlayerApprover: boolean };
-type Credentials = Account & { password_hash: string | null; password_reset_required: number; must_change_password: number };
-const COOKIE = "fxp_session";
-const DAY = 86400;
+/** The cookie of the custom sessions this replaced (plan 0081): ignored, and expired on the next sign-in or sign-out. */
+const OLD_COOKIE = "fxp_session";
 const now = () => Math.floor(Date.now() / 1000);
 const publicColumns = "a.id,a.email,a.name,a.role,a.status,a.emailVerified,a.must_change_password,a.is_player_approver";
 /** A pending invitation: not accepted, not revoked, not expired. */
 const invitationOpen = (alias: string) => `EXISTS (SELECT 1 FROM invitations i WHERE i.user_id=${alias}.id AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>CURRENT_TIMESTAMP)`;
 /** Accounts that may hold a session: active ones, or invited ones still on their default password (they can only change it). */
 const sessionAllowed = `((a.status='active' AND a.emailVerified=1) OR (a.status='invited' AND a.must_change_password=1 AND ${invitationOpen("a")}))`;
+/** Who may start a session at sign-in: the rule above, and no reset pending. */
+const signInAllowed = `(${sessionAllowed} AND (a.status<>'active' OR a.password_reset_required=0))`;
 type MailMessage = { to: string; subject: string; html: string; text: string };
-export function createAccountAuth(database: D1Database, config: { APP_URL: string; cf?: SignInCfMetadata }, deliverMail?: (message: MailMessage) => Promise<void>) {
-  const cookie = (token: string, maxAge: number) => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(config.APP_URL).protocol === "https:" ? "; Secure" : ""}`;
+export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void };
+/** A path under the plugin's prefix, with nothing unusual in it. Anything else under /api/auth is not known here, so it is a 404. */
+const DASH_PATH = /^\/api\/auth(\/dash\/[a-z0-9-]+(?:\/[a-z0-9-]+)*)$/;
+export function createAccountAuth(database: D1Database, config: AccountAuthConfig, deliverMail?: (message: MailMessage) => Promise<void>) {
+  const environment = config.environment ?? "local";
+  let built: Promise<Library> | undefined;
+  /** Built on first use: most callers of getAuth() on a page load with no session never need it. */
+  const library = () => built ??= createLibrary({
+    database, baseURL: config.APP_URL, secret: config.BETTER_AUTH_SECRET, environment, dashKey: config.BETTER_AUTH_API_KEY, cf: config.cf, background: config.background, throttle,
+    mayStartSession: async userId => !!(await database.prepare(`SELECT 1 FROM account a WHERE a.id=? AND ${signInAllowed}`).bind(userId).first()),
+  });
+  const expiredOldCookie = `${OLD_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${new URL(config.APP_URL).protocol === "https:" ? "; Secure" : ""}`;
+  /** Whether the request carries the library's session cookie, so that a visitor with none costs no library start. */
+  const hasSessionCookie = (headers: Headers) => !!headers.get("cookie")?.includes(".session_token=");
   async function getSession({ headers }: { headers: Headers }) {
-    const token = headers.get("cookie")?.split(";").map(s => s.trim()).find(s => s.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
-    if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-    const record = await database.prepare(`SELECT ${publicColumns},s.id session_id,s.expiresAt FROM session s JOIN account a ON a.id=s.userId WHERE s.token=? AND s.expiresAt>? AND ${sessionAllowed}`).bind(await tokenHash(token), new Date().toISOString()).first<Account & { must_change_password: number; is_player_approver: number; session_id: string; expiresAt: string }>();
+    if (!hasSessionCookie(headers)) return null;
+    // The library checks the cookie's signature and the session's expiry. The rule for who may hold a session stays here, one SQL rule, on every request. Its token never leaves this function.
+    const found = await (await library()).api.getSession({ headers });
+    if (!found) return null;
+    const record = await database.prepare(`SELECT ${publicColumns},s.id session_id,s.expiresAt FROM session s JOIN account a ON a.id=s.userId WHERE s.id=? AND ${sessionAllowed}`).bind(found.session.id).first<Account & { must_change_password: number; is_player_approver: number; session_id: string; expiresAt: string }>();
     if (!record) return null;
     const { session_id, expiresAt, must_change_password, is_player_approver, ...account } = record;
     const stored = (await database.prepare("SELECT hub FROM user_hub_access WHERE user_id=?").bind(account.id).all<{ hub: string }>()).results.map(row => row.hub);
     const user: SessionUser = { ...account, hubs: effectiveHubs(account.role, stored), mustChangePassword: must_change_password === 1, isPlayerApprover: is_player_approver === 1 };
     return { user, session: { id: session_id, expiresAt } };
+  }
+  /** Sends a session for this account through the library and answers with its signed cookie (a player who has just accepted an activation link). */
+  async function sessionCookie(userId: string) {
+    const context = await (await library()).$context;
+    const session = await context.internalAdapter.createSession(userId);
+    if (!session) throw new Error("Session was not created.");
+    const { name, attributes } = context.authCookies.sessionToken;
+    return serializeSignedCookie(name, session.token, context.secret, { ...attributes, maxAge: context.sessionConfig.expiresIn }) as Promise<string>;
+  }
+  /** The browser's old session ended with the password change that just happened. */
+  async function clearedSessionCookie() {
+    const { name, attributes } = (await (await library()).$context).authCookies.sessionToken;
+    return `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${attributes.secure ? "; Secure" : ""}`;
+  }
+  /** The library's answer, plus the expired old cookie when the browser still sent one. */
+  function withOldCookieExpired(request: Request, response: Response) {
+    if (!request.headers.get("cookie")?.includes(`${OLD_COOKIE}=`)) return response;
+    const headers = new Headers(response.headers);
+    headers.append("set-cookie", expiredOldCookie);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   }
   async function throttle(key: string, limit: number) {
     const bucket = await tokenHash(`${key}:${Math.floor(now() / 900)}`);
@@ -62,20 +104,34 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
     const current = await getSession({ headers });
     if (current?.user.role !== "admin") throw new Response("Forbidden", { status: 403 });
     if (!(MANAGED_ROLES as readonly string[]).includes(body.role)) throw new Error("Invalid role.");
+    if (!stagingEmailAllowed(environment, body.email)) throw new Error(STAGING_EMAIL_MESSAGE);
     const id = crypto.randomUUID();
-    await database.prepare("INSERT INTO account(id,name,email,emailVerified,role,status,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,0,?,'invited',?,0,1)").bind(id, body.name, body.email.trim().toLowerCase(), body.role, await hashPassword(DEFAULT_PASSWORD)).run();
+    await database.batch([
+      database.prepare("INSERT INTO account(id,name,email,emailVerified,role,status,password_reset_required,must_change_password) VALUES (?,?,?,0,?,'invited',0,1)").bind(id, body.name, body.email.trim().toLowerCase(), body.role),
+      setPasswordStatement(database, id, await hashPassword(DEFAULT_PASSWORD)),
+    ]);
     return { user: { id } };
   }
+  /** No secret to sign sessions with: loud, never a 400 and never a value in the log (plan 0081, retro round 1). */
+  const secretMissing = () => {
+    console.error(`Authentication is unavailable: ${SECRET_NAME} is not set.`);
+    return Response.json({ error: "Authentication is unavailable." }, { status: 503 });
+  };
   async function handler(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname.replace(/\/$/, "");
+    try { librarySecret(environment, config.BETTER_AUTH_SECRET); } catch (error) { if (isMissingSecret(error)) return secretMissing(); throw error; }
     try {
+      // Answered here, never by the library: its own get-session would return the raw token and skip the rule above.
       if (request.method === "GET" && path === "/api/auth/get-session") return Response.json(await getSession({ headers: request.headers }));
+      // The plugin's routes alone skip the same-origin check: the vendor's calls carry a foreign or no Origin, and their gate is a vendor-signed JWT. They exist only when the plugin may run.
+      const dashPath = DASH_PATH.exec(path)?.[1];
+      if (dashPath && !DASH_BLOCKED_PATHS.includes(dashPath) && dashEnabled({ appEnv: environment, key: config.BETTER_AUTH_API_KEY })) return await (await library()).handler(request);
       if (request.method !== "POST") return new Response("Not found", { status: 404 });
       requireSameOrigin(request);
       if (path === "/api/auth/sign-out") {
-        const current = await getSession({ headers: request.headers });
-        if (current) await database.prepare("DELETE FROM session WHERE id=?").bind(current.session.id).run();
-        return Response.json({ success: true }, { headers: { "set-cookie": cookie("", 0) } });
+        // The sign-out button posts JSON; the library refuses other media types with a 415, and an empty body has nothing the library needs.
+        const headers = new Headers(request.headers); headers.set("content-type", "application/json"); headers.delete("content-length");
+        return withOldCookieExpired(request, await (await library()).handler(new Request(request.url, { method: "POST", headers, body: "{}" })));
       }
       let body: Record<string, unknown>;
       try {
@@ -87,22 +143,16 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
       }
       const ip = request.headers.get("cf-connecting-ip") || "local";
       if (path === "/api/auth/sign-in/email") {
-        let account: Credentials | null = null, success = false;
-        try {
-          const email = typeof body.email === "string" && body.email.length <= 254 ? body.email.trim().toLowerCase() : "";
-          if (email) account = await database.prepare("SELECT id,email,name,role,status,emailVerified,password_hash,password_reset_required,must_change_password FROM account WHERE email=? COLLATE NOCASE").bind(email).first<Credentials>();
+        const email = typeof body.email === "string" && body.email.length <= 254 ? body.email.trim().toLowerCase() : "";
+        // A real address typed at staging's public sign-in must not reach the library, whose plugin would send it to the vendor. The same answer as a wrong password.
+        if (!stagingEmailAllowed(environment, email)) {
           await throttle(`login-ip:${ip}`, 100);
-          if (email) await throttle(`login-email:${email}`, 10);
-          if (!email || typeof body.password !== "string" || body.password.length > 256) return Response.json({ error: "Invalid email or password" }, { status: 401 });
-          const valid = await verifyPassword(body.password, account?.password_hash ?? null);
-          const activeOk = account?.status === "active" && !!account.emailVerified && !account.password_reset_required;
-          const invitedOk = account?.status === "invited" && account.must_change_password === 1 && !!(await database.prepare(`SELECT 1 FROM account a WHERE a.id=? AND ${invitationOpen("a")}`).bind(account.id).first());
-          if (!valid || !account || !(activeOk || invitedOk)) return Response.json({ error: "Invalid email or password" }, { status: 401 });
-          const token = randomToken();
-          await database.prepare("INSERT INTO session(id,expiresAt,token,userId) VALUES (?,?,?,?)").bind(crypto.randomUUID(), new Date((now() + 7 * DAY) * 1000).toISOString(), await tokenHash(token), account.id).run();
-          success = true;
-          return Response.json({ success: true }, { headers: { "set-cookie": cookie(token, 7 * DAY) } });
-        } finally { await recordSignIn(database, request, account?.id ?? null, success ? "success" : "failure", config.cf); }
+          await recordSignIn(database, request, null, "failure", config.cf);
+          return Response.json({ error: INVALID_SIGN_IN }, { status: 401 });
+        }
+        // Only these two fields go on: the library's callbackURL and rememberMe do not exist here. Throttles, checks and sign-in history are its hooks (better-auth.ts).
+        const headers = new Headers(request.headers); headers.set("content-type", "application/json"); headers.delete("content-length");
+        return withOldCookieExpired(request, await (await library()).handler(new Request(request.url, { method: "POST", headers, body: JSON.stringify({ email, password: body.password }) })));
       }
       if (path === "/api/auth/change-password" || path === "/api/auth/settings/change-password") {
         const settingsChange = path === "/api/auth/settings/change-password";
@@ -114,14 +164,14 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
         if (settingsChange && (typeof body.confirmPassword !== "string" || body.confirmPassword !== body.newPassword)) return Response.json({ error: "The new passwords do not match." }, { status: 400 });
         // Settings accepts the authenticated session; the existing change flow still verifies the current password.
         if (!settingsChange && !current.user.mustChangePassword) {
-          const stored = await database.prepare("SELECT password_hash FROM account WHERE id=?").bind(current.user.id).first<{ password_hash: string | null }>();
-          if (typeof body.currentPassword !== "string" || body.currentPassword.length > 256 || !(await verifyPassword(body.currentPassword, stored?.password_hash ?? null))) return Response.json({ error: "Current password is incorrect." }, { status: 401 });
+          if (typeof body.currentPassword !== "string" || body.currentPassword.length > 256 || !(await verifyPassword(body.currentPassword, await storedPassword(database, current.user.id)))) return Response.json({ error: "Current password is incorrect." }, { status: 401 });
           if (body.newPassword === body.currentPassword) return Response.json({ error: "Choose a password different from the current one." }, { status: 400 });
         }
         if (body.newPassword === DEFAULT_PASSWORD) return Response.json({ error: "Choose a password different from the default." }, { status: 400 });
         const hash = await hashPassword(body.newPassword);
         await database.batch([
-          database.prepare("UPDATE account SET password_hash=?,must_change_password=0,password_reset_required=0,status='active',emailVerified=1,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(hash, current.user.id),
+          database.prepare("UPDATE account SET must_change_password=0,password_reset_required=0,status='active',emailVerified=1,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(current.user.id),
+          setPasswordStatement(database, current.user.id, hash),
           database.prepare("UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(current.user.id),
           database.prepare("DELETE FROM session WHERE userId=? AND id<>?").bind(current.user.id, current.session.id),
         ]);
@@ -147,22 +197,22 @@ export function createAccountAuth(database: D1Database, config: { APP_URL: strin
         const password = await hashPassword(body.newPassword), claim = randomToken();
         const results = await database.batch([
           database.prepare("UPDATE auth_tokens SET claim=? WHERE token_hash=? AND claim IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM account WHERE id=account_id AND status<>'disabled') AND (kind='reset' OR EXISTS (SELECT 1 FROM invitations WHERE user_id=account_id AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP))").bind(claim, digest, now()),
-          database.prepare("UPDATE account SET password_hash=?,password_reset_required=0,status='active',emailVerified=1,updatedAt=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)").bind(password, token.account_id, digest, claim),
+          database.prepare("UPDATE account SET password_reset_required=0,status='active',emailVerified=1,updatedAt=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)").bind(token.account_id, digest, claim),
+          setPasswordStatement(database, token.account_id, password, { sql: "EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)", values: [digest, claim] }),
           database.prepare("DELETE FROM session WHERE userId=? AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)").bind(token.account_id, digest, claim),
           database.prepare("UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)").bind(token.account_id, digest, claim),
         ]);
         if (results[0].meta.changes !== 1) return Response.json({ error: "Invalid or expired link" }, { status: 400 });
         // A player who accepts the activation link is signed in and sent to the player page (plan 0059). Everyone else signs in with the new password, as before.
         if (token.kind === "invite" && token.role === "player") {
-          const session = randomToken();
-          await database.prepare("INSERT INTO session(id,expiresAt,token,userId) VALUES (?,?,?,?)").bind(crypto.randomUUID(), new Date((now() + 7 * DAY) * 1000).toISOString(), await tokenHash(session), token.account_id).run();
-          return Response.json({ status: true, redirectTo: "/player" }, { headers: { "set-cookie": cookie(session, 7 * DAY) } });
+          return Response.json({ status: true, redirectTo: "/player" }, { headers: { "set-cookie": await sessionCookie(token.account_id) } });
         }
-        return Response.json({ status: true }, { headers: { "set-cookie": cookie("", 0) } });
+        return Response.json({ status: true }, { headers: { "set-cookie": await clearedSessionCookie() } });
       }
       return new Response("Not found", { status: 404 });
     } catch (error) {
       if (error instanceof Response) return error;
+      if (isMissingSecret(error)) return secretMissing();
       return Response.json({ error: "Unable to complete authentication" }, { status: 400 });
     }
   }

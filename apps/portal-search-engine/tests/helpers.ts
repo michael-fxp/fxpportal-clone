@@ -34,7 +34,7 @@ export function testEnv(database: D1Database, queue: FakeQueue, extra: Partial<E
 }
 
 export type FakeContact = { id: string; firstName?: string; lastName?: string; email?: string; type?: string };
-export type GhlCall = { url: string; headers: Record<string, string>; body: { locationId: string; page: number; pageLimit: number; filters: unknown } };
+export type GhlCall = { url: string; method: string; headers: Record<string, string>; body: { locationId: string; page: number; pageLimit: number; filters: unknown } };
 
 /**
  * A fake GHL contacts search: pages the given contacts by the page and pageLimit in the request, and records each call. `fail` scripts a failure for a page,
@@ -45,7 +45,7 @@ export function fakeGhl(contacts: FakeContact[], options: { total?: boolean } = 
   const fail = new Map<number, { status: number; headers?: Record<string, string>; times: number }>();
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as GhlCall["body"];
-    calls.push({ url: String(input), headers: init?.headers as Record<string, string>, body });
+    calls.push({ url: String(input), method: init?.method ?? "GET", headers: init?.headers as Record<string, string>, body });
     const scripted = fail.get(body.page);
     if (scripted && scripted.times > 0) { scripted.times--; return new Response("upstream details", { status: scripted.status, headers: scripted.headers }); }
     const start = (body.page - 1) * body.pageLimit;
