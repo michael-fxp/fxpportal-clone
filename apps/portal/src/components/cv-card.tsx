@@ -2,14 +2,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Alert, Button, buttonClass, EmbeddedFrame, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
-import { CV_ACCEPT, CV_MESSAGES, CV_NOTE_MAX, CV_PLAYER_LABEL, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
+import { CV_ACCEPT, CV_MESSAGES, CV_NOTE_MAX, CV_OWN_FILE, CV_PLAYER_LABEL, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 
 /** The public placeholder (plan 0075, decision 6). It shows a made-up player; the owner supplies the real image. */
 export const CV_SAMPLE_IMAGE = "/cv-sample-placeholder.svg";
-const FILE_ROUTE = "/api/player/cv/file";
+const FILE_ROUTE = CV_OWN_FILE;
 
 type Step = "start" | "choose" | "own" | "upload";
 

@@ -1,5 +1,6 @@
 // Regression checks for the dashboard widgets. Run with `pnpm test` in this package (uses the local tsx).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,6 +22,42 @@ test("moveCard moves a card to the end of its target and keeps every card", () =
   assert.deepEqual(next.find(column => column.id === "doing")?.cards.map(card => card.id), ["c", "a"]);
   assert.equal(next.flatMap(column => column.cards).length, 3);
   assert.equal(columns[0].cards.length, 2, "input is not mutated");
+});
+
+test("the Kanban story's check names its note, because the board has a status live region too (plan 0076)", () => {
+  const story = readFileSync(new URL("../src/stories/boards.stories.tsx", import.meta.url), "utf8");
+  const board = renderToStaticMarkup(createElement(KanbanBoard, { label: "Board", columns }));
+  assert.match(board, /role="status"/, "the board's live region");
+  assert.match(story, /role="status" aria-label="Move log"/);
+  assert.match(story, /getByRole\("status", \{ name: "Move log" \}\)/);
+  assert.doesNotMatch(story, /getByRole\("status"\)/);
+});
+
+test("a board without onMove has no dragging and no move buttons; a card takes a link and actions; the empty text can be replaced (plan 0076)", () => {
+  const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Videos", emptyText: "Nothing here.", columns: [
+    { id: "a", title: "Review", tone: 1, cards: [{ id: "x", title: "Sam", href: "/players/1", actions: createElement("button", { type: "button" }, "Pass") }] },
+    { id: "b", title: "Done", tone: 2, cards: [] },
+  ] }));
+  assert.ok(html.includes('<a href="/players/1">Sam</a>'), "the title links");
+  assert.match(html, /class="ds-task__actions"><button type="button">Pass<\/button>/);
+  assert.ok(html.includes("Nothing here."));
+  assert.ok(!html.includes("Move a task in"));
+  assert.ok(!html.includes("draggable"));
+  assert.ok(!html.includes("ds-task__moves"));
+});
+
+test("a board with onMove and no new props is as before: draggable, move buttons, the old empty text, no actions block", () => {
+  const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Tasks", columns, onMove: () => undefined }));
+  assert.ok(html.includes('draggable="true"'));
+  assert.ok(html.includes("ds-task__moves"));
+  assert.ok(html.includes("No tasks here. Move a task in to start."));
+  assert.ok(!html.includes("ds-task__actions"));
+});
+
+test("only a draggable card gets the grab cursor (plan 0076)", () => {
+  const css = readFileSync(new URL("../src/styles/widgets.css", import.meta.url), "utf8");
+  assert.ok(css.includes('.ds-task[draggable="true"]{cursor:grab;user-select:none}'));
+  assert.ok(!/\.ds-task\{cursor:grab/.test(css));
 });
 
 test("moveCard with an unknown card leaves the board unchanged", () => {

@@ -5,6 +5,7 @@ import { resetFieldCache } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
 import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
 import { postEntries } from "../src/server/payments-ledger";
+import { seedVideoSql } from "../src/server/videos";
 import { openPortalDb } from "./portal-db";
 
 /*
@@ -113,14 +114,39 @@ test("the serialized record has no pause reason, partner name, raw Program Statu
   } finally { await proxy.dispose(); }
 });
 
-test("Next Action in player words: payment owed, then the CV (plan 0075), then a missing video, else nothing; never a link to a staff page", () => {
+test("the player's Highlight video link comes from D1 only once the video is done, on both pages, and GHL is only read (plan 0076)", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl(), own = async () => { const seen = await getOwnPlayerDetail(stub.config, database, account("a", "ann@example.test")); assert.ok(seen.status === "ready"); return seen.detail; };
+    assert.equal((await own()).doneVideoUrl, "", "no video yet");
+    for (const status of ["final_review", "player_review", "revision"] as const) {
+      await database.exec(seedVideoSql({ statuses: [status], contactId: "ca", editorId: "a", suffix: status }).replaceAll("\n", " "));
+      const detail = await own();
+      assert.equal(detail.doneVideoUrl, "", status);
+      assert.ok(!JSON.stringify(detail).includes("/seed/final"), `${status}: the link does not reach the player's page`);
+      await database.prepare("DELETE FROM player_videos").run();
+    }
+    await database.exec(seedVideoSql({ statuses: ["done"], contactId: "ca", editorId: "a", suffix: "d" }).replaceAll("\n", " "));
+    assert.equal((await own()).doneVideoUrl, "https://example.com/seed/final.mp4");
+    assert.equal((await own()).player.videoUrl, "https://example.test/v", "GHL's link is left as it is, so the row keeps it first");
+    assert.equal((await getPlayerDetail(stub.config, database, "ca"))?.doneVideoUrl, "https://example.com/seed/final.mp4", "the staff page has it too");
+    await database.prepare("DELETE FROM player_video_files").run();
+    assert.equal((await own()).doneVideoUrl, "", "done with no final link");
+    assert.ok(stub.calls.every(call => call.startsWith("GET ")), "no GHL write");
+  } finally { await proxy.dispose(); }
+});
+
+test("Next Action in player words: payment owed, then the CV (plan 0075), then a missing video (plan 0076), else nothing; never a link to a staff page", () => {
   const player = { cvUrl: "https://example.test/cv", videoUrl: "https://example.test/v" };
   const cases = [
     [playerNextAction({ status: "approved", payment: "Deposit paid", player }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
     [playerNextAction({ status: "approved", payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
     [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
-    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Contact the FutXPerform team about your video."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send your footage on the Assets tab."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" }, videoStarted: true }), "No pending action", "Nothing is needed from you right now."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { cvUrl: "", videoUrl: "" }, videoStarted: true }), "Add your CV", "Upload your own CV, or create one with us."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player }), "No pending action", "Nothing is needed from you right now."],
   ] as const;
   const toAssets = { label: "View assets", tab: "assets" };
@@ -130,6 +156,14 @@ test("Next Action in player words: payment owed, then the CV (plan 0075), then a
     assert.equal(withCv(status).title, title, status); assert.deepEqual(withCv(status).action, button ? toAssets : undefined, status);
   }
   assert.equal(playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" }, cv: { status: "approved" } }).title, "No pending action", "an approved CV is not missing");
+  // Plans 0075 and 0076 together: the video has no CV gate, so a CV with the team does not say "nothing is needed" while footage is. What the CV asks of the player still comes first.
+  const noVideo = (status: "own_check" | "for_review" | "form_sent" | "approved", videoStarted = false) => playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" }, cv: { status }, videoStarted }).title;
+  assert.equal(noVideo("own_check"), "Highlight video missing");
+  assert.equal(noVideo("for_review"), "Highlight video missing");
+  assert.equal(noVideo("approved"), "Highlight video missing");
+  assert.equal(noVideo("form_sent"), "Complete your CV form");
+  assert.equal(noVideo("own_check", true), "Your CV is with the team");
+  assert.equal(noVideo("approved", true), "No pending action");
 });
 
 test("toPlayerView takes the staff name from the account name only, so a blank name is Not recorded", () => {

@@ -27,8 +27,8 @@ test.after(() => { globalThis.fetch = realFetch; });
 
 /** Routes that are open on purpose: sign-in itself, the health check and the player's own payment page (its one-time token is the credential). Everything else needs a session and a role. */
 const PUBLIC = [/^auth\//, /^health\//, /^pay\//];
-/** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api) and their own CV (plan 0075, tested in player-cv-api). */
-const OWN_ACCOUNT = [/^sign-in-sessions\//, /^player\/guardian\//, /^player\/cv\//];
+/** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api), their own video (plan 0076, tested in player-video-api) and their own CV (plan 0075, tested in player-cv-api). */
+const OWN_ACCOUNT = [/^sign-in-sessions\//, /^player\/guardian\//, /^player\/video/, /^player\/cv\//];
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, run: () => Promise<T>) {
@@ -78,7 +78,7 @@ test("a player gets 403 from every API route that is not public, whatever the me
       const player = await signedIn(database, "player-a", "player");
       const routes = (await apiRoutes()).filter(route => ![...PUBLIC, ...OWN_ACCOUNT].some(pattern => pattern.test(route.key)));
       const keys = routes.map(route => route.key);
-      for (const added of ["approvals/[id]/payment-link/", "closers/players/[id]/payment-link/", "onboarding/", "approvals/", "users/[id]/invitation/", "players/", "players/[id]/"]) assert.ok(keys.includes(added), `${added} is scanned`);
+      for (const added of ["approvals/[id]/payment-link/", "closers/players/[id]/payment-link/", "onboarding/", "approvals/", "users/[id]/invitation/", "players/", "players/[id]/", "videos/", "videos/editing/", "videos/[id]/review/", "videos/[id]/assign/", "videos/[id]/check/", "videos/[id]/start/", "videos/[id]/final/"]) assert.ok(keys.includes(added), `${added} is scanned`);
       assert.ok(routes.length >= 25, `all the routes are scanned (${routes.length})`);
       for (const route of routes) {
         assert.ok(route.methods.length > 0, `${route.key} exports a method`);

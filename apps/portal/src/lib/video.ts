@@ -1,0 +1,159 @@
+import { z } from "zod";
+import { CV_OWN_FILE } from "./cv";
+import type { PlayerCv } from "./cv";
+import { eventDate } from "./player-detail";
+import { safeUrl } from "./players";
+import type { Player } from "./players";
+
+/**
+ * The Video Highlights rules (plan 0076), pure so every move can be tested. `nextStatus` holds every move and the limit of 3, including the player's moves.
+ * Step numbers are the Confluence page's. Nothing here reaches GHL or sends mail.
+ */
+export const VIDEO_STATUSES = ["uploaded", "admin_review", "files_missing", "ready_for_editing", "editing", "final_review", "player_review", "revision", "done"] as const;
+export type VideoStatus = typeof VIDEO_STATUSES[number];
+export const VIDEO_STATUS_LABEL: Record<VideoStatus, string> = {
+  uploaded: "Uploaded", admin_review: "In review", files_missing: "Files missing", ready_for_editing: "Ready for editing", editing: "Editing",
+  final_review: "Final check", player_review: "Player review", revision: "Revision", done: "Done",
+};
+export const MAX_REVISIONS = 3;
+export const NOTE_MAX = 1000;
+
+export type VideoAction = "submit" | "correct" | "mark_missing" | "assign" | "start" | "submit_final" | "pass_check" | "return_check" | "approve" | "request_revision";
+export type VideoActorKind = "admin" | "editor" | "player";
+export type VideoActor = { kind: VideoActorKind; id: string };
+export type VideoState = { status: VideoStatus; revisionCount: number; assignedEditorId: string | null };
+export type VideoRefusal = "not_allowed" | "not_assigned" | "wrong_status" | "own_check" | "revision_limit";
+export type VideoMove = { ok: true; status: VideoStatus; revisionCount: number } | { ok: false; reason: VideoRefusal };
+
+const MOVES: Record<VideoAction, { from: readonly VideoStatus[]; to: VideoStatus; who: readonly VideoActorKind[] }> = {
+  submit: { from: ["uploaded"], to: "admin_review", who: ["player"] }, // 1 to 2
+  correct: { from: ["files_missing"], to: "uploaded", who: ["player"] }, // 2b, back to 1
+  mark_missing: { from: ["admin_review"], to: "files_missing", who: ["admin"] }, // 2a to 2b
+  assign: { from: ["admin_review"], to: "ready_for_editing", who: ["admin"] }, // 2a to 3: assigning is what passes the review
+  start: { from: ["ready_for_editing"], to: "editing", who: ["editor", "admin"] }, // 4 to 5
+  submit_final: { from: ["editing", "revision"], to: "final_review", who: ["editor", "admin"] }, // 5 or 8 to 5a
+  pass_check: { from: ["final_review"], to: "player_review", who: ["admin"] }, // 5a to 6
+  return_check: { from: ["final_review"], to: "editing", who: ["admin"] }, // 5a back to the editor; a revised video goes back to `revision`
+  approve: { from: ["player_review"], to: "done", who: ["player"] }, // 6 to 9
+  request_revision: { from: ["player_review"], to: "revision", who: ["player"] }, // 6 to 7
+};
+
+/** Where this actor's action takes this video, or why it may not. An editor must be the assigned one, and nobody passes a check on a video assigned to them. */
+export function nextStatus(video: VideoState, action: VideoAction, actor: VideoActor): VideoMove {
+  const move = MOVES[action], refuse = (reason: VideoRefusal): VideoMove => ({ ok: false, reason });
+  if (!move.who.includes(actor.kind)) return refuse("not_allowed");
+  if (actor.kind === "editor" && video.assignedEditorId !== actor.id) return refuse("not_assigned");
+  if ((action === "pass_check" || action === "return_check") && video.assignedEditorId === actor.id) return refuse("own_check");
+  if (!move.from.includes(video.status)) return refuse("wrong_status");
+  if (action === "request_revision") {
+    if (video.revisionCount >= MAX_REVISIONS) return refuse("revision_limit");
+    return { ok: true, status: move.to, revisionCount: video.revisionCount + 1 };
+  }
+  if (action === "return_check") return { ok: true, status: video.revisionCount > 0 ? "revision" : "editing", revisionCount: video.revisionCount };
+  return { ok: true, status: move.to, revisionCount: video.revisionCount };
+}
+
+/** A CapCut link can be saved without moving the video from the moment editing starts until the player approves (the 3-day rule of PR C asks for it during Player Review). */
+export const CAPCUT_STATUSES: readonly VideoStatus[] = ["editing", "revision", "final_review", "player_review"];
+
+type VideoViewer = { role: string; status?: string; mustChangePassword?: boolean | null; hubs?: readonly string[] | null };
+const usable = (user: VideoViewer) => user.status === "active" && !user.mustChangePassword;
+/** The admin board and its moves. */
+export const canManageVideos = (user: VideoViewer) => usable(user) && user.role === "admin";
+/** The editor board: admins, or staff holding the Highlight Editors hub. Holding the hub alone shows nothing: every query also filters by assignment (`server/videos.ts`). */
+export const canUseEditingBoard = (user: VideoViewer) => usable(user) && (user.role === "admin" || (user.role === "staff" && !!user.hubs?.includes("highlight_editors")));
+
+/** A card as the admin board sees it. */
+export type AdminVideo = {
+  id: string; contactId: string; playerName: string; status: VideoStatus; editorName: string | null; assignedAt: string | null; cvUrl: string;
+  onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionCount: number; latestNote: string | null;
+  photos: string[]; clips: string[]; finalUrl: string; capcutUrl: string;
+};
+/** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
+export type EditorVideo = Omit<AdminVideo, "contactId" | "missingFilesNote" | "cvUrl">;
+export type VideoEditor = { id: string; name: string };
+/** The Assets tab's read-only line for staff. */
+export type VideoSummary = { status: VideoStatus; finalUrl: string };
+
+export type BoardColumn = { id: string; title: string; tone: 1 | 2 | 3 | 4; statuses: readonly VideoStatus[] };
+/**
+ * Admin board: the Confluence columns (Missing Files, Review, Records) plus Final Check. Decision for owner review (plan's As built): the statuses with no Confluence column sit in
+ * read-only columns of their own name, and `uploaded` shares Review. The Reminders column waits for PR C, which has its data.
+ */
+export const ADMIN_COLUMNS: readonly BoardColumn[] = [
+  { id: "missing", title: "Missing Files", tone: 4, statuses: ["files_missing"] },
+  { id: "review", title: "Review", tone: 1, statuses: ["uploaded", "admin_review"] },
+  { id: "ready", title: "Ready for Editing", tone: 2, statuses: ["ready_for_editing"] },
+  { id: "editing", title: "Editing", tone: 2, statuses: ["editing"] },
+  { id: "revision", title: "Revision", tone: 2, statuses: ["revision"] },
+  { id: "final", title: "Final Check", tone: 1, statuses: ["final_review"] },
+  { id: "player", title: "Player Review", tone: 2, statuses: ["player_review"] },
+  { id: "records", title: "Records", tone: 3, statuses: ["done"] },
+];
+export const EDITOR_COLUMNS: readonly BoardColumn[] = [
+  { id: "ready", title: "To Start", tone: 1, statuses: ["ready_for_editing"] },
+  { id: "editing", title: "Editing", tone: 1, statuses: ["editing"] },
+  { id: "revision", title: "Revision", tone: 4, statuses: ["revision"] },
+  { id: "final", title: "Final Check", tone: 2, statuses: ["final_review"] },
+  { id: "player", title: "Player Review", tone: 2, statuses: ["player_review"] },
+  { id: "done", title: "Done", tone: 3, statuses: ["done"] },
+];
+export const EMPTY_COLUMN = "No videos here.";
+
+/** The CV link a player sees on their video card (decision 6: shown when there is one, never required). An approved CV in `player_cvs` (plan 0075) wins; until then GHL's link stays, as on the CV card. */
+export const playerCvLink = (player: Pick<Player, "cvUrl">, cv?: Pick<PlayerCv, "status"> | null) => (cv?.status === "approved" ? CV_OWN_FILE : player.cvUrl);
+export const NO_CV = "No CV";
+
+/** What a player reads. The admin's check and the hand-over to an editor are not the player's steps, so they all read Editing (step 3 of the plan's table). */
+export const PLAYER_VIDEO_LABEL: Record<VideoStatus, string> = {
+  uploaded: "Uploaded", admin_review: "In review", files_missing: "Files missing", ready_for_editing: "Editing", editing: "Editing", final_review: "Editing",
+  player_review: "Ready for your review", revision: "Editing your changes", done: "Done",
+};
+/** A player sees the final link only from Player Review on: an earlier one has not passed the admin's check (decision 2). */
+export const finalLinkVisible = (status: VideoStatus) => status === "player_review" || status === "done";
+/** A player may send their links again only in these statuses. `uploaded` never rests in a real run, because a submission goes straight on to Review; a seeded one can. */
+export const PLAYER_EDITABLE: readonly VideoStatus[] = ["uploaded", "files_missing"];
+
+/** A video as its own player sees it: no ID, contact, editor, CapCut link or staff note, on the server. Nothing in here can name another video. */
+export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: string[]; finalUrl: string };
+/** The player's card: the submit form, a video in the workflow, a video link already in GHL (decision 5), or no usable contact yet. `support` is only there when the player has to contact an admin. */
+export type PlayerVideoCardData =
+  | { state: "not_ready" }
+  | { state: "form"; cvUrl: string }
+  | { state: "complete"; cvUrl: string; videoUrl: string }
+  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string };
+
+export const EDITING_HOURS = "24-48 hours";
+/** "24-48 hours, due Nov 07, 2026 to Nov 08, 2026", counted from the assignment, in the business time zone. */
+export function assignmentTimeline(assignedAt: string): string {
+  const after = (hours: number) => new Date(Date.parse(assignedAt) + hours * 3_600_000).toISOString();
+  return `${EDITING_HOURS}, due ${eventDate(after(24))} to ${eventDate(after(48))}`;
+}
+
+const LINK_PROBLEM = "must be a full link starting with http:// or https://";
+const link = (name: string) => z.string().max(2000, `${name} is too long.`).refine(value => !!safeUrl(value), `${name} ${LINK_PROBLEM}.`).transform(value => safeUrl(value));
+const note = (name: string) => z.string().trim().min(1, `Write ${name}.`).max(NOTE_MAX, `The note can be at most ${NOTE_MAX} characters.`);
+export const reviewSchema = z.strictObject({ decision: z.literal("missing"), note: note("what is missing") });
+export const assignSchema = z.strictObject({ editorId: z.string().min(1, "Choose an editor.").max(120) });
+export const checkSchema = z.discriminatedUnion("decision", [
+  z.strictObject({ decision: z.literal("pass") }),
+  z.strictObject({ decision: z.literal("return"), note: note("what the editor should change") }),
+]);
+/** A final link moves the video to Final Check, with a CapCut link if there is one. A CapCut link alone is saved without a move. */
+export const finalSchema = z.strictObject({ finalUrl: link("The final video link").optional(), capcutUrl: link("The CapCut link").optional() }).refine(value => value.finalUrl || value.capcutUrl, "Add the final video link.");
+export const PHOTOS_MIN = 2, PHOTOS_MAX = 3, CLIPS_MAX = 10, LABEL_MAX = 120;
+/** Step 1: links only (decision 4). Blank rows never reach the server, and a missing list counts as an empty one, so the refusal still names the field. The label and clip note are optional: the admin's review catches a gap. */
+export const submissionSchema = z.strictObject({
+  photos: z.array(link("Each photo link")).min(PHOTOS_MIN, `Add at least ${PHOTOS_MIN} photo links.`).max(PHOTOS_MAX, `Add at most ${PHOTOS_MAX} photo links.`).prefault([]),
+  clips: z.array(link("Each clip link")).min(1, "Add at least one clip link.").max(CLIPS_MAX, `Add at most ${CLIPS_MAX} clip links.`).prefault([]),
+  onScreenLabel: z.string().trim().max(LABEL_MAX, `The on-screen label can be at most ${LABEL_MAX} characters.`).prefault(""),
+  clipNote: z.string().trim().max(NOTE_MAX, `The clip note can be at most ${NOTE_MAX} characters.`).prefault(""),
+});
+export type VideoSubmission = z.output<typeof submissionSchema>;
+export const decisionSchema = z.discriminatedUnion("decision", [
+  z.strictObject({ decision: z.literal("approve") }),
+  z.strictObject({ decision: z.literal("revise"), note: note("what should change") }),
+]);
+export type VideoDecision = z.output<typeof decisionSchema>;
+/** The first problem, in words for the notice under the button. */
+export const videoProblem = (error: z.ZodError, fallback = "Check the form and try again.") => error.issues[0]?.code === "invalid_type" ? fallback : error.issues[0]?.message ?? fallback;
