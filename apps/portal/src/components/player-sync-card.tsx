@@ -8,12 +8,13 @@ import type { SyncRun, SyncStatus } from "@/lib/player-sync";
 
 /**
  * The import page's "Last sync" card (plan 0083, PR C): the newest `ghl_sync_runs` row and the admin's Sync now, which runs the nightly sync once.
- * Built from the design system; the result sits under the button.
+ * Built from the design system. A failed or skipped run's reason shows once, in the alert under the button. The import page keys it on its reload counter,
+ * so an applied import reloads it.
  */
-type SyncState = { lastRun: SyncRun | null; syncAllowed: boolean };
+type SyncState = { lastRun: SyncRun | null; syncAllowed: boolean; scheduled: boolean };
 
 const STATUS_TONES: Record<SyncStatus, StatusTone> = { done: "success", failed: "danger", skipped: "warning" };
-const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }); };
+const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? iso : `${date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })} (Manila)`; };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What a run did, in one sentence. */
 export const runSummary = (run: SyncRun) => run.status === "done"
@@ -46,12 +47,13 @@ export function PlayerSyncCard() {
     finally { setBusy(false); }
   }
 
-  const run = state?.lastRun;
+  const run = state?.lastRun, notice = result ?? (run && run.status !== "done" ? run : null);
   return (
     <Card>
       <CardHeader title="Last sync" />
       <div className="fxp-stack">
-        <p className="muted">Every night at 02:30 (Manila) the sync adds the GHL players that the GHL rule puts in a tab and that are not in the portal yet. It never changes an existing player or its status.</p>
+        <p className="muted">The sync adds the GHL players that the GHL rule puts in a tab and that are not in the portal yet. It never changes an existing player or its status.</p>
+        {state && <p className="muted">{state.scheduled ? "Every night at 02:30 (Manila)." : "No schedule in this environment."}</p>}
         {loadError && <Alert tone="error">{loadError}</Alert>}
         {!state && !loadError && <p className="muted" role="status">Loading…</p>}
         {state && !state.syncAllowed && <Alert tone="error">Sync is off on staging: Players data is not stored there (plan 0081, Staging data rules).</Alert>}
@@ -59,11 +61,10 @@ export function PlayerSyncCard() {
         {run && <>
           <p><StatusBadge tone={STATUS_TONES[run.status]}>{syncStatusLabels[run.status]}</StatusBadge> {syncTriggerLabels[run.trigger]}, {when(run.finishedAt)}</p>
           {run.status !== "skipped" && <StatBand items={[{ label: "Read", value: String(run.seen) }, { label: "Added", value: String(run.added) }, { label: "Not in a list", value: String(run.skipped) }]} />}
-          {run.error && <p className="muted">{syncErrorText[run.error]}</p>}
         </>}
         {state && <ActionStack notice={<>
           {error && <Alert tone="error">{error}</Alert>}
-          {result && <Alert tone={result.status === "done" ? "success" : result.status === "failed" ? "error" : undefined}>{runSummary(result)}</Alert>}
+          {notice && <Alert tone={notice.status === "done" ? "success" : notice.status === "failed" ? "error" : undefined}>{runSummary(notice)}</Alert>}
         </>}>
           <Button type="button" variant="secondary" icon="renew" loading={busy} disabled={!state.syncAllowed} onClick={() => void syncNow()}>Sync now</Button>
         </ActionStack>}

@@ -107,7 +107,7 @@ export function PlayerImportPage() {
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && state.importsAllowed && <EmailImportCard />}
-      <PlayerSyncCard />
+      <PlayerSyncCard key={reload} />
       {/* Always last on the page: every sync run, newest first. Read only, so it shows on staging too. */}
       <SyncHistoryCard />
     </div>

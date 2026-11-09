@@ -92,6 +92,8 @@ async function searchPage(config: GhlConfig, filters: GhlFilter[], page: number,
 }
 
 const INCOMPLETE = "GHL returned an incomplete list of players, so nothing was used. Reload the page and try again.";
+/** An incomplete read (see searchComplete): a 503 with the INCOMPLETE message, its own class so the nightly sync can tell it apart from other GHL errors. */
+export class GhlIncompleteError extends GhlError { constructor() { super(INCOMPLETE, 503); } }
 
 /**
  * Every contact the search returns, read in pages of 100 with a stable sort and deduplicated by id (plan 0083, decision 10). Refuses the whole read (503)
@@ -103,14 +105,14 @@ async function searchComplete(config: GhlConfig, filters: GhlFilter[], q?: strin
   for (let page = 1; page <= ALL_MAX_PAGES; page++) {
     const result = await searchPage(config, filters, page, ALL_PAGE_SIZE, q, STABLE_SORT);
     // A page without a usable total can't prove the read is complete (it would stop after page 1), so the whole read is refused.
-    if (!result.totalKnown) { console.error(JSON.stringify({ event: "ghl_read_no_total", page })); throw new GhlError(INCOMPLETE, 503); }
+    if (!result.totalKnown) { console.error(JSON.stringify({ event: "ghl_read_no_total", page })); throw new GhlIncompleteError(); }
     total = result.total; read += result.contacts.length;
     for (const contact of result.contacts) if (contact?.id && !found.has(contact.id)) found.set(contact.id, contact);
     if (result.contacts.length < ALL_PAGE_SIZE || read >= total) break;
   }
   if (found.size < total) {
     console.error(JSON.stringify({ event: "ghl_read_incomplete", distinct: found.size, total }));
-    throw new GhlError(INCOMPLETE, 503);
+    throw new GhlIncompleteError();
   }
   return [...found.values()];
 }

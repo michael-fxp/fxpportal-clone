@@ -5,11 +5,12 @@ import { lastSyncRun, runSync } from "@/server/player-sync";
 
 const NO_STORE = { "cache-control": "no-store" };
 
-/** The import page's "Last sync" card (plan 0083, PR C): the newest run, and whether Sync now runs here (never on staging). Admins only. */
+/** The import page's "Last sync" card (plan 0083, PR C): the newest run, whether Sync now runs here (never on staging) and whether the nightly run is scheduled (production only). Admins only. */
 export async function GET(request: Request) {
   try {
     await importAdmin(request, false);
-    return Response.json({ lastRun: await lastSyncRun(await db()), syncAllowed: (await appEnvironment()) !== "staging" }, { headers: NO_STORE });
+    const environment = await appEnvironment();
+    return Response.json({ lastRun: await lastSyncRun(await db()), syncAllowed: environment !== "staging", scheduled: environment === "production" }, { headers: NO_STORE });
   } catch (error) { return importFailure(error, "player_sync_state_failed", "The last sync could not be loaded. Try again."); }
 }
 

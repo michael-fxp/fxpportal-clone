@@ -4,6 +4,7 @@ import { GET as syncState, POST as syncNowRoute } from "../src/app/api/players/s
 import { POST as cronRoute } from "../src/app/api/players/sync/cron/route";
 import type { SyncRun } from "../src/lib/player-sync";
 import { applyImport } from "../src/server/player-import";
+import { APPLY_JSON_LIMIT } from "../src/server/player-import";
 import { lastSyncRun, runSync } from "../src/server/player-sync";
 import { ACTIVE, configFor, cookieFor, COMPLETED, count, fakeGhl, ghlFetch, importWorld, ONBOARDING, openPauses, person, portalPause, routeRequest, statuses, withBindings } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
@@ -111,19 +112,59 @@ test("a GHL failure, a refused token, an incomplete read or no GHL settings give
       // Page 2 repeats a contact of page 1, so the raw count still equals the total, but one contact is missing.
       ["ghl_incomplete", () => { state.pages = (page, rows) => (page === 2 ? [state.contacts[0], ...rows.slice(1)] : rows); }, () => sync(database, state)],
       ["ghl_incomplete", () => { state.total = 500; }, () => sync(database, state)],
+      ["ghl_incomplete", () => { state.omitTotal = true; }, () => sync(database, state)],
       ["ghl_unconfigured", () => undefined, () => runSync(database, "cron", async () => { throw new Error("no settings"); })],
     ];
     for (const [error, arrange, act] of cases) {
-      Object.assign(state, { failSearch: undefined, pages: undefined, total: undefined });
+      Object.assign(state, { failSearch: undefined, pages: undefined, total: undefined, omitTotal: undefined });
       arrange();
       const run = await act();
       assert.deepEqual([run.status, run.error, run.added], ["failed", error, 0], error);
       assert.equal(await count(database, "player_contacts"), 1, `${error}: nothing written`);
     }
     assert.deepEqual((await runs(database)).map(row => [row.status, row.error, row.added]), cases.map(([error]) => ["failed", error, 0]));
-    Object.assign(state, { failSearch: undefined, pages: undefined, total: undefined });
+    Object.assign(state, { failSearch: undefined, pages: undefined, total: undefined, omitTotal: undefined });
     assert.equal((await sync(database, state)).added, 120, "the next run retries and succeeds");
     assert.deepEqual(writes(state), []);
+  } finally { await proxy.dispose(); }
+});
+
+test("only new players count toward the write limit: existing ones are not sent; too many new ones fail as too_large and write nothing", async () => {
+  const { proxy, database } = await importWorld();
+  try {
+    const long = "x".repeat(20_000), longPlayer = (id: string) => person(id, long, id, { tags: ACTIVE });
+    const state = fakeGhl(Array.from({ length: 50 }, (_, index) => longPlayer(`old${index}`)));
+    await seed(database, state, []);
+    // Already in D1 (added by hand here: the seed itself could not carry them), so the sync leaves them out of its JSON.
+    await database.batch(state.contacts.map(contact => database.prepare("INSERT INTO player_contacts (contact_id, status, added_by, created_at, updated_at) VALUES (?, 'active', 'test', '2026-01-01', '2026-01-01')").bind(contact.id)));
+    assert.ok(50 * 2 * long.length > APPLY_JSON_LIMIT, "the 50 rows together pass the limit");
+    state.contacts.push(longPlayer("new0"));
+    const run = await sync(database, state);
+    assert.deepEqual([run.status, run.seen, run.added], ["done", 51, 1]);
+    state.contacts.push(...Array.from({ length: 50 }, (_, index) => longPlayer(`new${index + 1}`)));
+    const tooLarge = await sync(database, state);
+    assert.deepEqual([tooLarge.status, tooLarge.error, tooLarge.added, tooLarge.seen], ["failed", "too_large", 0, 101]);
+    assert.equal(await count(database, "player_contacts"), 51, "nothing written");
+    assert.deepEqual((await runs(database)).at(-1), { id: tooLarge.id, trigger: "cron", status: "failed", seen: 101, added: 0, skipped: 0, error: "too_large" });
+  } finally { await proxy.dispose(); }
+});
+
+test("a failing write rolls the batch back and records a write_failed run; the next run adds the players", async () => {
+  const { proxy, database } = await importWorld();
+  try {
+    const state = fakeGhl([person("c0", "Zero", "Seed", { tags: ACTIVE })]);
+    await seed(database, state, [{ contactId: "c0", status: "active" }]);
+    await portalPause(database, "c1", "Old portal pause");
+    state.contacts.push(person("c1", "Ann", "One", { tags: ACTIVE }), person("c2", "Bo", "Two", { tags: ONBOARDING }));
+    const broken = new Proxy(database, { get: (target, key) => key === "batch"
+      ? (statements: D1PreparedStatement[]) => target.batch([...statements.slice(0, -1), target.prepare("INSERT INTO no_such_table VALUES (1)"), statements.at(-1)!])
+      : (Reflect.get(target, key) as (...args: unknown[]) => unknown).bind(target) });
+    const run = await sync(broken, state);
+    assert.deepEqual([run.status, run.error, run.added, run.seen], ["failed", "write_failed", 0, 3]);
+    assert.equal(await count(database, "player_contacts"), 1, "the INSERT rolled back");
+    assert.deepEqual(await openPauses(database), { "c1": "Old portal pause" }, "the pause close rolled back");
+    assert.deepEqual((await runs(database)).map(row => [row.status, row.error]), [["failed", "write_failed"]]);
+    assert.equal((await sync(database, state)).added, 2);
   } finally { await proxy.dispose(); }
 });
 
@@ -132,7 +173,14 @@ test("the cron route: refuses a missing or wrong secret, refuses everything when
   try {
     ghl = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE })]);
     await withBindings(database, files, async () => {
-      for (const secret of [undefined, "", SECRET, "anything"]) assert.equal((await cronRoute(cronRequest(secret))).status, 401, `unset secret, header ${secret}`);
+      const logged: string[] = [], realError = console.error;
+      console.error = (line: string) => { logged.push(line); };
+      try {
+        for (const secret of [undefined, ""]) assert.equal((await cronRoute(cronRequest(secret))).status, 401, `unset secret, header ${secret}`);
+        assert.deepEqual(logged, [], "a call without the header logs nothing, so anonymous calls cannot flood the logs");
+        for (const secret of [SECRET, "anything"]) assert.equal((await cronRoute(cronRequest(secret))).status, 401, `unset secret, header ${secret}`);
+      } finally { console.error = realError; }
+      assert.deepEqual(logged.map(line => (JSON.parse(line) as { event: string }).event), ["player_sync_cron_unconfigured", "player_sync_cron_unconfigured"]);
     });
     await withBindings(database, files, async () => {
       for (const secret of [undefined, "", "wrong", `${SECRET}x`, SECRET.slice(0, -1)]) {
@@ -173,7 +221,7 @@ test("Sync now: 401 signed out, 403 for staff, cross-origin and staging; an admi
       assert.equal((await syncNowRoute(routeRequest("/api/players/sync", {}, staff))).status, 403);
       assert.equal((await syncState(routeRequest("/api/players/sync", undefined, staff, "GET"))).status, 403);
       assert.equal((await syncNowRoute(routeRequest("/api/players/sync", {}, admin, "POST", "https://evil.test"))).status, 403);
-      assert.deepEqual(await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json(), { lastRun: null, syncAllowed: true });
+      assert.deepEqual(await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json(), { lastRun: null, syncAllowed: true, scheduled: false }, "no schedule outside production");
       const skipped = await syncNowRoute(routeRequest("/api/players/sync", {}, admin));
       assert.equal(skipped.status, 200);
       assert.deepEqual(((await skipped.json()) as SyncRun).status, "skipped");
@@ -193,8 +241,14 @@ test("Sync now: 401 signed out, 403 for staff, cross-origin and staging; an admi
       const response = await syncNowRoute(routeRequest("/api/players/sync", {}, admin));
       assert.equal(response.status, 403);
       assert.match(await response.text(), /staging/);
-      assert.equal(((await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json()) as { syncAllowed: boolean }).syncAllowed, false);
+      const staged = await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json() as { syncAllowed: boolean; scheduled: boolean };
+      assert.deepEqual([staged.syncAllowed, staged.scheduled], [false, false]);
     }, { APP_ENV: "staging", BETTER_AUTH_SECRET: TEST_SECRET });
+    await withBindings(database, files, async () => {
+      const admin = await cookieFor(database, "admin-1");
+      const live = await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json() as { syncAllowed: boolean; scheduled: boolean };
+      assert.deepEqual([live.syncAllowed, live.scheduled], [true, true], "the nightly run is scheduled in production only");
+    }, { APP_ENV: "production", BETTER_AUTH_SECRET: TEST_SECRET });
     assert.deepEqual(writes(ghl), []);
   } finally { await proxy.dispose(); }
 });
