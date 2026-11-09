@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Avatar, AvatarGroup, BarChart, Button, CardGrid, ChartLegend, DonutChart, EmptyState, KanbanBoard, KpiCard, KpiRow, LineChart, moveCard, PromoArtwork, PromoCard, ProfileSummary, ProjectCard, Tabs, WorldMap } from "../src/components";
+import { Avatar, AvatarGroup, BarChart, Button, CardGrid, ChartLegend, DonutChart, EmptyState, KanbanBoard, KpiCard, KpiRow, LineChart, moveCard, orderColumns, PromoArtwork, PromoCard, ProfileSummary, ProjectCard, Tabs, WorldMap } from "../src/components";
 import type { KanbanColumnData } from "../src/components";
 import { BrochureSection, chartStateFor, DataState, Example, ExampleGrid, StateChooser } from "./brochure-kit";
 import { kanbanColumns, locationMarkers, months, people, projectionSeries, projects, projectStatusSegments, revenueSeries, salesSegments, tasksOverview, yearMonths, agentsSeries } from "./dashboard-fixtures";
@@ -111,7 +111,7 @@ export function ProjectsBrochure() {
   );
 }
 
-/** Kanban board: pointer or native drag between columns, keyboard move buttons, and an empty column. */
+/** Kanban board: drag cards within and across columns, drag columns by their handle, keyboard moves on the handles, and an empty column. */
 export function KanbanBrochure() {
   const [columns, setColumns] = useState<KanbanColumnData[]>(kanbanColumns);
   const [reviewColumns, setReviewColumns] = useState<KanbanColumnData[]>([
@@ -119,13 +119,14 @@ export function KanbanBrochure() {
     { id: "blocked", title: "Blocked", tone: 4, cards: [] },
   ]);
   return (
-    <BrochureSection id="kanban" title="Kanban board" summary="Columns of task cards. Drag a card to another column, or use the arrow buttons on a card, which move it one column at a time. Each move is announced. An empty column says where to drop." components={["KanbanBoard", "KanbanColumn", "TaskCard", "moveCard"]}>
-      <Example title="Targets board" note="Drag a card or use its arrows. Reset restores the sample tasks." wide>
-        <KanbanBoard label="Targets board" columns={columns} onMove={(cardId, columnId) => setColumns(current => moveCard(current, cardId, columnId))}
+    <BrochureSection id="kanban" title="Kanban board" summary="Columns of task cards. Drag a card within its column or to another; drag a column by the handle in its head. From the keyboard, focus a handle, press Space, move with the arrow keys and press Space again; Escape puts it back. Each move is announced." components={["KanbanBoard", "KanbanColumn", "TaskCard", "moveCard", "orderColumns", "useBoardArrangement"]}>
+      <Example title="Targets board" note="Drag a card or a column, or use the handles with the keyboard. Reset restores the sample tasks." wide>
+        <KanbanBoard label="Targets board" columns={columns} onMove={(cardId, columnId, index) => setColumns(current => moveCard(current, cardId, columnId, index))}
+          onColumnsReorder={ids => setColumns(current => orderColumns(current, ids))}
           toolbar={<div className="brochure-row"><Button variant="secondary" size="small" onClick={() => setColumns(kanbanColumns)}>Reset board</Button></div>} />
       </Example>
       <Example title="Empty column" note="Blocked has no tasks yet. Drag a card onto it to see the drop hint." wide>
-        <KanbanBoard label="Review board" columns={reviewColumns} onMove={(cardId, columnId) => setReviewColumns(current => moveCard(current, cardId, columnId))} />
+        <KanbanBoard label="Review board" columns={reviewColumns} onMove={(cardId, columnId, index) => setReviewColumns(current => moveCard(current, cardId, columnId, index))} />
       </Example>
     </BrochureSection>
   );

@@ -5,7 +5,7 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PlayerDetailView } from "../src/components/player-detail";
-import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
+import { ADMIN_DROPS, EDITOR_DROPS, VideoAdminBoardView, VideoEditorBoardView, dropFor } from "../src/components/video-boards";
 import { buildNav, breadcrumbsFor } from "../src/lib/nav";
 import type { AdminVideo } from "../src/lib/video";
 
@@ -20,14 +20,27 @@ const admin = (videos: AdminVideo[], editors = [{ id: "e", name: "Carla" }]) => 
 const editor = (videos: AdminVideo[]) => renderToStaticMarkup(createElement(VideoEditorBoardView, { videos, onChanged: () => undefined }));
 const card = (html: string, status: string) => html.slice(html.indexOf(`data-card-id="v-${status}"`), html.indexOf("</article>", html.indexOf(`data-card-id="v-${status}"`)));
 
-test("admin board: the columns in order, no dragging, no 'Move a task in', and the player's name links to Player Detail", () => {
+test("admin board: the columns in order, a drag handle on every card and column, the board's own empty text, and the player's name links to Player Detail", () => {
   const html = admin([video("admin_review")]);
   assert.deepEqual([...html.matchAll(/<h2 id="kanban-[^"]*">([^<]*)</g)].map(match => match[1]), ["Missing Files", "Review", "Ready for Editing", "Editing", "Revision", "Final Check", "Player Review", "Records"]);
-  assert.ok(!html.includes("draggable"));
-  assert.ok(!html.includes("Move a task in"));
+  assert.ok(html.includes('aria-label="Move Pia admin_review"'), "the card's keyboard handle");
+  assert.ok(html.includes('aria-label="Move Final Check column"'), "columns can be reordered");
+  assert.ok(!html.includes("Drop a card here"));
   assert.ok(html.includes("No videos here."));
   assert.ok(html.includes('<a href="/players/c-admin_review">Pia admin_review</a>'));
-  assert.ok(!html.includes('aria-label="Move'));
+  assert.ok(!html.includes("Reset order"), "nothing arranged yet");
+});
+
+test("a drop may change column only where the card has a one-press button for that move, and sends that button's request", () => {
+  assert.deepEqual(ADMIN_DROPS.map(drop => `${drop.from}>${drop.to}`), ["final>player"]);
+  assert.deepEqual(EDITOR_DROPS.map(drop => `${drop.from}>${drop.to}`), ["ready>editing"]);
+  assert.equal(dropFor(ADMIN_DROPS, "final", "player")?.path("v 1"), "/api/videos/v%201/check");
+  assert.deepEqual(dropFor(ADMIN_DROPS, "final", "player")?.body, { decision: "pass" });
+  assert.equal(dropFor(EDITOR_DROPS, "ready", "editing")?.path("v1"), "/api/videos/v1/start");
+  for (const [from, to] of [["review", "ready"], ["review", "missing"], ["final", "revision"], ["player", "final"], ["ready", "review"]]) assert.equal(dropFor(ADMIN_DROPS, from, to), undefined, `${from}>${to} needs a form`);
+  for (const [from, to] of [["editing", "final"], ["revision", "final"], ["editing", "ready"]]) assert.equal(dropFor(EDITOR_DROPS, from, to), undefined, `${from}>${to} needs a form`);
+  const source = readFileSync("src/components/video-boards.tsx", "utf8");
+  assert.match(source, /<Button type="button" size="small" disabled=\{pass\.busy \|\| back\.busy\} onClick=\{\(\) => void pass\.run\(\{ decision: "pass" \}\)\}>Pass to player<\/Button>/, "the button sends the same body");
 });
 
 test("admin board: Review has assign and missing files, Final Check has pass and return, every other column is read only", () => {
@@ -36,7 +49,8 @@ test("admin board: Review has assign and missing files, Final Check has pass and
   for (const label of ["Assign editor", "Mark files missing"]) assert.ok(review.includes(label), label);
   const check = card(all, "final_review");
   for (const label of ["Pass to player", "Return to editor"]) assert.ok(check.includes(label), label);
-  for (const status of ["uploaded", "files_missing", "ready_for_editing", "editing", "player_review", "revision", "done"]) assert.ok(!card(all, status).includes("<button"), `${status} has no button`);
+  // The drag handle is the only button on a read-only card.
+  for (const status of ["uploaded", "files_missing", "ready_for_editing", "editing", "player_review", "revision", "done"]) assert.equal(card(all, status).split("<button").length - 1, 1, `${status} has only its handle`);
 });
 
 test("admin board: a Missing Files card shows its note once, under Missing, with or without an event note", () => {

@@ -1,145 +1,274 @@
 "use client";
-import type { DragEvent, ReactNode } from "react";
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { Icon } from "./icons";
-import { IconButton } from "./button";
 import { AvatarGroup } from "./people";
 import type { Person } from "./people";
 import type { ChartTone } from "./charts";
+import { StatusBadge } from "./status-badge";
+import type { StatusTone } from "./status-badge";
 import { cx } from "./utils";
+import { Kanban, KanbanBoard as KanbanStrip, KanbanColumnContent, useKanbanColumn, useKanbanItem, useKanbanLayout } from "./ui/kanban";
+import type { KanbanActive } from "./ui/kanban";
 
+export type TaskPriority = "low" | "medium" | "high";
 export type TaskCardData = {
-  id: string; title: string; tag?: string; tagTone?: ChartTone; description?: string; people?: readonly Person[];
+  id: string; title: string;
+  /** Short reference above the title, such as "DS-31". */
+  code?: string;
+  /** Effort next to the code, such as "8 pts". */
+  estimate?: string;
+  priority?: TaskPriority;
+  /** One coloured chip, such as a status. */
+  tag?: string; tagTone?: ChartTone;
+  /** Plain chips under the description. */
+  labels?: readonly string[];
+  description?: string; people?: readonly Person[];
+  /** Due date as shown, such as "Aug 25". */
+  due?: string;
   comments?: number; attachments?: number;
   /** Makes the title a link. */
   href?: string;
-  /** Anything the card's owner wants under the card: links, forms, buttons. Works with or without `onMove`. */
+  /**
+   * Anything the card's owner wants under the card: links, forms, buttons. Pressing or typing in them never starts a drag.
+   * A card shown in another column during a drag is a new node, so a form's unsent input there starts empty again; keep such state outside the card if it must survive a drag.
+   */
   actions?: ReactNode;
 };
-export type KanbanColumnData = { id: string; title: string; tone: ChartTone; cards: readonly TaskCardData[] };
+export type KanbanColumnData = {
+  id: string; title: string; tone: ChartTone;
+  /** Small line above the title, such as "In flight". */
+  eyebrow?: string;
+  cards: readonly TaskCardData[];
+};
 
-/**
- * Task card. Cards move between columns in three ways: drag and drop (native, so it also works with assistive
- * technology that drags), the move buttons (the keyboard route), and Escape cancels a drag in progress.
- */
-export function TaskCard({ card, column, columns, onMove, dragging = false, onDragStart, onDragEnd }: {
-  card: TaskCardData; column: string; columns: readonly KanbanColumnData[]; onMove?: (cardId: string, columnId: string) => void;
-  /** True while this card is being dragged. */
-  dragging?: boolean;
-  onDragStart?: (cardId: string) => void; onDragEnd?: () => void;
-}) {
-  const index = columns.findIndex(item => item.id === column);
-  const left = columns[index - 1], right = columns[index + 1];
+const PRIORITY_TONE: Record<TaskPriority, StatusTone> = { high: "danger", medium: "warning", low: "info" };
+const PRIORITY_LABEL: Record<TaskPriority, string> = { high: "High", medium: "Medium", low: "Low" };
+
+/** The card's face. Used in the column and, while dragging, in the overlay that follows the pointer. */
+export function TaskCardFace({ card, handle, headingId }: { card: TaskCardData; handle?: ReactNode; headingId?: string }) {
+  const [first, ...others] = card.people ?? [];
   return (
-    <article className={cx("ds-task", dragging && "is-dragging")} aria-labelledby={`task-${card.id}`} data-card-id={card.id}
-      draggable={!!onMove || undefined}
-      onDragStart={onMove ? (event: DragEvent<HTMLElement>) => { event.dataTransfer.setData("text/plain", card.id); event.dataTransfer.effectAllowed = "move"; onDragStart?.(card.id); } : undefined}
-      onDragEnd={onMove ? () => onDragEnd?.() : undefined}>
-      {card.tag && <span className="ds-task__tag" data-tone={card.tagTone ?? 1}>{card.tag}</span>}
-      <h3 id={`task-${card.id}`}>{card.href ? <a href={card.href}>{card.title}</a> : card.title}</h3>
-      {card.description && <p>{card.description}</p>}
+    <>
+      <div className="ds-task__head">
+        <div className="ds-task__heading">
+          {(card.code || card.estimate) && (
+            <p className="ds-task__eyebrow">{card.code && <span>{card.code}</span>}{card.code && card.estimate && <span className="ds-task__dot" aria-hidden="true" />}{card.estimate && <span>{card.estimate}</span>}</p>
+          )}
+          <h3 id={headingId}>{card.href ? <a href={card.href}>{card.title}</a> : card.title}</h3>
+        </div>
+        {card.priority && <StatusBadge tone={PRIORITY_TONE[card.priority]}><span className="sr-only">Priority: </span>{PRIORITY_LABEL[card.priority]}</StatusBadge>}
+        {handle}
+      </div>
+      {card.description && <p className="ds-task__description">{card.description}</p>}
+      {(card.tag || (card.labels && card.labels.length > 0)) && (
+        <ul className="ds-task__labels" aria-label="Labels">
+          {card.tag && <li className="ds-task__tag" data-tone={card.tagTone ?? 1}>{card.tag}</li>}
+          {card.labels?.map(label => <li key={label} className="ds-task__label">{label}</li>)}
+        </ul>
+      )}
       <footer>
-        {card.people && card.people.length > 0 ? <AvatarGroup people={card.people} max={3} /> : <span className="ds-meta">Unassigned</span>}
+        {first
+          ? others.length ? <AvatarGroup people={card.people ?? []} max={3} /> : <span className="ds-task__person"><AvatarGroup people={[first]} /><span aria-hidden="true">{first.name}</span></span>
+          : <span className="ds-meta">Unassigned</span>}
         <span className="ds-task__counts">
           {card.comments !== undefined && <span><Icon name="messages" size={14} />{card.comments}<span className="sr-only"> comments</span></span>}
           {card.attachments !== undefined && <span><Icon name="paperclip" size={14} />{card.attachments}<span className="sr-only"> attachments</span></span>}
+          {card.due && <span><Icon name="calendar" size={14} /><span className="sr-only">Due </span>{card.due}</span>}
         </span>
       </footer>
-      {card.actions && <div className="ds-task__actions">{card.actions}</div>}
-      {onMove && (left || right) && (
-        <div className="ds-task__moves">
-          {left && <IconButton className="ds-task__move" aria-label={`Move ${card.title} to ${left.title}`} onClick={() => onMove(card.id, left.id)}><Icon name="left" size={14} /></IconButton>}
-          {right && <IconButton className="ds-task__move" aria-label={`Move ${card.title} to ${right.title}`} onClick={() => onMove(card.id, right.id)}><Icon name="right" size={14} /></IconButton>}
-        </div>
-      )}
-    </article>
+    </>
   );
 }
 
-/** Column of a board: a coloured top rule, the title, the count and the cards. `data-column-id` is how a drop finds its target. */
-export function KanbanColumn({ column, columns, onMove, emptyText = "No tasks here. Move a task in to start.", draggingId, dropTarget, onDragStart, onDragEnd, onDropCard, onDragOver, onDragLeave }: {
-  column: KanbanColumnData; columns: readonly KanbanColumnData[]; onMove?: (cardId: string, columnId: string) => void;
-  /** What an empty column says. */
-  emptyText?: string;
-  draggingId?: string | null;
-  /** True while a dragged card is over this column. */
-  dropTarget?: boolean;
-  onDragStart?: (cardId: string) => void; onDragEnd?: () => void;
-  onDropCard?: (cardId: string, columnId: string) => void; onDragOver?: (columnId: string) => void; onDragLeave?: (columnId: string) => void;
-}) {
-  const headingId = `kanban-${column.id}`;
-  const dragEnabled = !!onMove;
+/** A card on the board. The whole card drags with a pointer; its handle is the keyboard route. */
+export function TaskCard({ card, columnId }: { card: TaskCardData; columnId: string }) {
+  const item = useKanbanItem(card.id, columnId);
+  const handle = item.handle && (
+    <button type="button" className="ds-kanban__handle ds-task__handle" aria-label={`Move ${card.title}`} {...item.handle}>
+      <Icon name="drag" size={16} />
+    </button>
+  );
   return (
-    <section className={cx("ds-kanban__column", dropTarget && "is-drop-target")} data-tone={column.tone} data-column-id={column.id} aria-labelledby={headingId}
-      onDragOver={dragEnabled && draggingId ? event => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; onDragOver?.(column.id); } : undefined}
-      onDragLeave={dragEnabled ? event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onDragLeave?.(column.id); } : undefined}
-      onDrop={dragEnabled ? event => { event.preventDefault(); const cardId = event.dataTransfer.getData("text/plain") || draggingId; if (cardId) onDropCard?.(cardId, column.id); } : undefined}>
-      <header>
-        <h2 id={headingId}>{column.title}</h2>
-        <span className="ds-kanban__count" aria-label={`${column.cards.length} tasks`}>{column.cards.length}</span>
-      </header>
-      {column.cards.length === 0
-        ? <p className="ds-kanban__empty">{dropTarget ? "Release to move the task here." : emptyText}</p>
-        : <ul>{column.cards.map(card => (
-          <li key={card.id}>
-            <TaskCard card={card} column={column.id} columns={columns} onMove={onMove} dragging={draggingId === card.id}
-              onDragStart={onDragStart} onDragEnd={onDragEnd} />
-          </li>
-        ))}</ul>}
+    <li ref={item.setNodeRef} style={item.style} className="ds-kanban__item">
+      <article className={cx("ds-task", item.lifted && "is-lifted", item.keyboardLifted && "is-held")} aria-labelledby={`task-${card.id}`} data-card-id={card.id}
+        data-movable={item.movable || undefined} {...item.listeners}>
+        <TaskCardFace card={card} handle={handle} headingId={`task-${card.id}`} />
+        {card.actions && <div className="ds-task__actions" data-kanban-no-drag="">{card.actions}</div>}
+      </article>
+    </li>
+  );
+}
+
+/** The column's head: dot, eyebrow, title, count and, when columns move, a handle. */
+function ColumnHead({ column, count, handle, headingId }: { column: KanbanColumnData; count: number; handle?: ReactNode; headingId?: string }) {
+  return (
+    <header className="ds-kanban__head">
+      <div>
+        {column.eyebrow && <p className="ds-kanban__eyebrow"><span className="ds-kanban__dot" aria-hidden="true" />{column.eyebrow}</p>}
+        <div className="ds-kanban__title">
+          {!column.eyebrow && <span className="ds-kanban__dot" aria-hidden="true" />}
+          <h2 id={headingId}>{column.title}</h2>
+          <span className="ds-kanban__count" aria-label={`${count} ${count === 1 ? "item" : "items"}`}>{count}</span>
+        </div>
+      </div>
+      {handle}
+    </header>
+  );
+}
+
+/** A column of the board. `data-column-id` names it for tests and styles. */
+export function KanbanColumn({ column, cards, emptyText }: { column: KanbanColumnData; cards: ReadonlyMap<string, TaskCardData>; emptyText: string }) {
+  const state = useKanbanColumn(column.id);
+  const handle = state.handle && (
+    <button type="button" className="ds-kanban__handle" aria-label={`Move ${column.title} column`} {...state.handle}>
+      <Icon name="drag" size={16} />
+    </button>
+  );
+  const items = state.items.map(id => cards.get(id)).filter((card): card is TaskCardData => !!card);
+  return (
+    <section ref={state.setNodeRef} style={state.style} className={cx("ds-kanban__column", state.lifted && "is-lifted", state.keyboardLifted && "is-held", state.blocked && "is-blocked", state.receiving && "is-receiving")}
+      data-tone={column.tone} data-column-id={column.id} aria-labelledby={`kanban-${column.id}`}>
+      <ColumnHead column={column} count={items.length} handle={handle} headingId={`kanban-${column.id}`} />
+      {state.blocked && <p className="ds-kanban__blocked" aria-hidden="true"><Icon name="lock" size={14} />Cannot move here</p>}
+      <KanbanColumnContent columnId={column.id}>
+        <ul className="ds-kanban__cards">
+          {items.map(card => <TaskCard key={card.id} card={card} columnId={column.id} />)}
+          {items.length === 0 && <li className="ds-kanban__empty">{emptyText}</li>}
+        </ul>
+      </KanbanColumnContent>
     </section>
   );
 }
 
-type DragState = { cardId: string; over: string | null };
+/** The columns in the live order, so a column moved from the keyboard shows in its new place before the drop. */
+function Columns({ byId, cards, emptyText }: { byId: ReadonlyMap<string, KanbanColumnData>; cards: ReadonlyMap<string, TaskCardData>; emptyText: string }) {
+  return useKanbanLayout().map(({ id }) => byId.get(id)).filter((column): column is KanbanColumnData => !!column)
+    .map(column => <KanbanColumn key={column.id} column={column} cards={cards} emptyText={emptyText} />);
+}
+
+/** A column as it follows the pointer. */
+function ColumnOverlay({ column }: { column: KanbanColumnData }) {
+  return (
+    <section className="ds-kanban__column is-overlay" data-tone={column.tone} aria-hidden="true">
+      <ColumnHead column={column} count={column.cards.length} handle={<span className="ds-kanban__handle"><Icon name="drag" size={16} /></span>} />
+      <ul className="ds-kanban__cards">{column.cards.map(card => <li key={card.id}><article className="ds-task"><TaskCardFace card={card} /></article></li>)}</ul>
+    </section>
+  );
+}
 
 /**
- * Board of columns. Drag a card to another column; the move buttons do the same from the keyboard.
- * Moves are announced in a live region. Columns scroll sideways on narrow screens rather than squeezing the cards.
- * Leave out `onMove` for a board whose moves need a form or a server check: no dragging and no move buttons; a card's `actions` carry the controls instead.
+ * Board of columns, after the shadcn registry Kanban.
+ * - `onMove` lets cards move: drag one within its column or to another; the handle on each card does the same from the keyboard.
+ * - `canMove` limits which columns a card may go to; a column it may not go to says so while the card is over it.
+ * - `onColumnsReorder` lets columns move by the handle in their head.
+ * Every pick up, move and drop is announced in a live region. Columns scroll sideways on narrow screens rather than squeezing the cards.
+ * Leave out `onMove` for a board whose moves all need a form or a server check: cards then stay put and their `actions` carry the controls.
  */
-export function KanbanBoard({ columns, onMove, label, toolbar, emptyText }: {
-  columns: readonly KanbanColumnData[]; onMove?: (cardId: string, columnId: string) => void; label: string; toolbar?: ReactNode;
-  /** What an empty column says. Without it, the text invites moving a task in. */
+export function KanbanBoard({ columns, onMove, canMove, onColumnsReorder, label, toolbar, emptyText }: {
+  columns: readonly KanbanColumnData[];
+  /** A card was dropped: the column and its index there. Return `false` when the move waits on something (a confirm step), so the board does not announce it as done. */
+  onMove?: (cardId: string, columnId: string, index: number) => void | false;
+  canMove?: (cardId: string, fromColumnId: string, toColumnId: string) => boolean;
+  /** A column was dropped: the new order of every column id. */
+  onColumnsReorder?: (columnIds: string[]) => void;
+  label: string; toolbar?: ReactNode;
+  /** What an empty column says. Without it, the text invites a drop when cards can move. */
   emptyText?: string;
 }) {
-  const [drag, setDrag] = useState<DragState | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const columnOf = (cardId: string) => columns.find(column => column.cards.some(card => card.id === cardId));
-  const move = (cardId: string, columnId: string) => {
-    const from = columnOf(cardId);
-    const card = columns.flatMap(column => column.cards).find(item => item.id === cardId);
-    const target = columns.find(column => column.id === columnId);
-    if (!card || !target || from?.id === columnId) return;
-    onMove?.(cardId, columnId);
-    setAnnouncement(`Moved ${card.title} to ${target.title}.`);
-  };
+  const cards = useMemo(() => new Map(columns.flatMap(column => column.cards.map(card => [card.id, card] as const))), [columns]);
+  const layout = useMemo(() => columns.map(column => ({ id: column.id, items: column.cards.map(card => card.id) })), [columns]);
+  const byId = useMemo(() => new Map(columns.map(column => [column.id, column])), [columns]);
+  const overlay = useCallback((active: KanbanActive) => {
+    if (active.kind === "column") { const column = byId.get(active.id); return column ? <ColumnOverlay column={column} /> : null; }
+    const card = cards.get(active.id);
+    // The whole card, actions included but inert, so the copy matches the size of the card it lifts.
+    return card ? <article className="ds-task is-overlay" aria-hidden="true"><TaskCardFace card={card} />{card.actions && <div className="ds-task__actions" inert>{card.actions}</div>}</article> : null;
+  }, [byId, cards]);
+  const empty = emptyText ?? (onMove ? "No tasks yet. Drop a card here." : "No tasks here.");
   return (
     <div className="ds-kanban">
       {toolbar}
-      <div className="ds-kanban__board" role="region" aria-label={label} tabIndex={0}
-        onKeyDown={event => { if (event.key === "Escape") setDrag(null); }}>
-        {columns.map(column => (
-          <KanbanColumn key={column.id} column={column} columns={columns} onMove={onMove ? move : undefined} emptyText={emptyText}
-            draggingId={drag?.cardId ?? null}
-            dropTarget={!!drag && drag.over === column.id && columnOf(drag.cardId)?.id !== column.id}
-            onDragStart={cardId => setDrag({ cardId, over: null })}
-            onDragEnd={() => setDrag(null)}
-            onDragOver={columnId => setDrag(current => current && current.over !== columnId ? { ...current, over: columnId } : current)}
-            onDragLeave={columnId => setDrag(current => current && current.over === columnId ? { ...current, over: null } : current)}
-            onDropCard={(cardId, columnId) => { setDrag(null); move(cardId, columnId); }} />
-        ))}
+      <div className="ds-kanban__board" role="region" aria-label={label} tabIndex={0}>
+        <Kanban layout={layout} announce={setAnnouncement} renderOverlay={overlay} canMove={canMove}
+          itemLabel={id => cards.get(id)?.title ?? "card"} columnLabel={id => byId.get(id)?.title ?? "column"}
+          onItemMove={onMove}
+          onColumnMove={onColumnsReorder ? (columnId, index) => {
+            const ids = columns.map(column => column.id).filter(id => id !== columnId);
+            ids.splice(index, 0, columnId);
+            onColumnsReorder(ids);
+          } : undefined}>
+          <KanbanStrip>
+            <Columns byId={byId} cards={cards} emptyText={empty} />
+          </KanbanStrip>
+        </Kanban>
       </div>
       <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
     </div>
   );
 }
 
-/** Moves a card to another column; returns a new array so React state updates. */
-export function moveCard(columns: readonly KanbanColumnData[], cardId: string, toColumn: string): KanbanColumnData[] {
+/** Moves a card to a column, at `index` (the end without one); returns a new array so React state updates. */
+export function moveCard(columns: readonly KanbanColumnData[], cardId: string, toColumn: string, index?: number): KanbanColumnData[] {
   const card = columns.flatMap(column => column.cards).find(item => item.id === cardId);
-  if (!card) return [...columns];
-  return columns.map(column => ({
-    ...column,
-    cards: column.id === toColumn ? [...column.cards.filter(item => item.id !== cardId), card] : column.cards.filter(item => item.id !== cardId),
-  }));
+  if (!card || !columns.some(column => column.id === toColumn)) return [...columns];
+  return columns.map(column => {
+    const rest = column.cards.filter(item => item.id !== cardId);
+    if (column.id !== toColumn) return rest.length === column.cards.length ? column : { ...column, cards: rest };
+    const at = index === undefined ? rest.length : Math.max(0, Math.min(index, rest.length));
+    return { ...column, cards: [...rest.slice(0, at), card, ...rest.slice(at)] };
+  });
+}
+
+/** Puts columns in the given order of ids; columns not named keep their place after the named ones. */
+export function orderColumns<T extends { id: string }>(columns: readonly T[], ids: readonly string[]): T[] {
+  const rank = new Map(ids.map((id, index) => [id, index]));
+  return [...columns].map((column, index) => ({ column, index })).sort((a, b) => (rank.get(a.column.id) ?? ids.length + a.index) - (rank.get(b.column.id) ?? ids.length + b.index)).map(item => item.column);
+}
+
+type SavedOrder = { columns: string[]; cards: Record<string, string[]> };
+const ids = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
+/** Reads a stored arrangement; anything that is not lists of ids is dropped, so a bad value never breaks the board. */
+export function parseSavedOrder(raw: string | null): SavedOrder {
+  try {
+    const parsed = JSON.parse(raw ?? "null") as { columns?: unknown; cards?: unknown } | null;
+    const cards = parsed?.cards && typeof parsed.cards === "object" && !Array.isArray(parsed.cards)
+      ? Object.fromEntries(Object.entries(parsed.cards).filter(([, value]) => Array.isArray(value)).map(([column, value]) => [column, ids(value)])) : {};
+    return { columns: ids(parsed?.columns), cards };
+  } catch { return { columns: [], cards: {} }; }
+}
+const readOrder = (key: string): SavedOrder => {
+  try { return parseSavedOrder(window.localStorage.getItem(key)); } catch { return { columns: [], cards: {} }; }
+};
+
+/** Cards in a viewer's saved order, with cards the viewer has not arranged yet (new work) first, in the data's order. */
+export function arrangeCards<T extends { id: string }>(cards: readonly T[], saved: readonly string[]): T[] {
+  const known = new Set(saved);
+  return [...cards.filter(card => !known.has(card.id)), ...orderColumns(cards.filter(card => known.has(card.id)), saved)];
+}
+
+/**
+ * Keeps one viewer's own arrangement of a board whose data comes from elsewhere: column order and card order within columns, in this browser only.
+ * Columns it has not seen go after the arranged ones; cards it has not seen go first, so new work never sinks. Nothing is shared and nothing changes on the server.
+ */
+export function useBoardArrangement(storageKey: string) {
+  const [order, setOrder] = useState<SavedOrder>({ columns: [], cards: {} });
+  useEffect(() => setOrder(readOrder(storageKey)), [storageKey]);
+  const save = useCallback((next: SavedOrder) => {
+    setOrder(next);
+    try { window.localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Private windows can refuse storage; the arrangement then lasts until reload. */ }
+  }, [storageKey]);
+  const arrange = useCallback((columns: readonly KanbanColumnData[]) => orderColumns(columns, order.columns).map(column => {
+    const saved = order.cards[column.id];
+    return saved?.length ? { ...column, cards: arrangeCards(column.cards, saved) } : column;
+  }), [order]);
+  /** Records a card's new place within its column, from the board as shown. Moves to another column belong to the data, not to the arrangement. */
+  const placeCard = useCallback((shown: readonly KanbanColumnData[], cardId: string, columnId: string, index: number) => {
+    const column = moveCard(shown, cardId, columnId, index).find(item => item.id === columnId);
+    if (column) save({ columns: order.columns, cards: { ...order.cards, [columnId]: column.cards.map(card => card.id) } });
+  }, [order, save]);
+  const placeColumns = useCallback((columnIds: string[]) => save({ ...order, columns: columnIds }), [order, save]);
+  const reset = useCallback(() => save({ columns: [], cards: {} }), [save]);
+  return { arrange, placeCard, placeColumns, reset, arranged: order.columns.length > 0 || Object.keys(order.cards).length > 0 };
 }

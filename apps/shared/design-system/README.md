@@ -88,7 +88,11 @@ Reusable dashboard components reconstructed from the Snow UI reference screensho
 - **Metrics and cards** (`widgets.tsx`): `KpiCard`, `KpiRow`, `ProjectCard`, `PromoCard`, `StatBand`, `CardGrid`, `DashboardLayout`.
 - **Lists and forms** (`widgets.tsx`): `ConnectedAccounts` (uses `Switch`), `DeliveryList`, `FileList`, `FileUploadCard` (uses `UploadDropzone`), `DatedActivity`.
 - **People** (`people.tsx`): `Avatar`, `AvatarGroup`, `ProfileSummary`, `RightRail`, `RailSection`, `NotificationList`, `ActivityList`, `ContactList`.
-- **Boards** (`kanban.tsx`): `KanbanBoard`, `KanbanColumn`, `TaskCard`, `moveCard`. Cards move with buttons, which is the keyboard route; drag and drop is not included.
+- **Boards** (`kanban.tsx`, on the shadcn-style primitives in `ui/kanban.tsx`, which use dnd-kit): `KanbanBoard`, `KanbanColumn`, `TaskCard`, `TaskCardFace`, `moveCard`, `orderColumns`, `useBoardArrangement`. After the shadcn registry Kanban.
+  - `onMove(cardId, columnId, index)` lets cards move within and across columns; `onColumnsReorder(ids)` lets columns move by the handle in their head; `canMove(cardId, from, to)` limits where a card may go, and a refused column says so while the card is over it.
+  - Pointer: the whole card drags, except from its links, fields and buttons; a copy follows the pointer and the card's place shows faded. Touch: a short press starts the drag, so a swipe still scrolls the board.
+  - Keyboard: focus a handle, Space or Enter picks up, arrows move (up and down within a column, left and right across, skipping refused columns), Space or Enter drops, Escape or Tab cancels. Every step is announced in the board's live region.
+  - `useBoardArrangement(key)` keeps one viewer's column and card order in their browser, for boards whose data comes from a server.
 - **Existing primitives reused:** `AppShell`, `SidebarNav`, `Navbar`, `Breadcrumbs`, `SearchField`, `Tabs`, `SegmentedControl`, `RecordDataTable`, `StatusChip`, `DashboardHeader`, `Panel`, `BarList`, `Switch`, `UploadDropzone`, `ActionMenu`, `Button`.
 
 Gallery: `preview/dashboard.html` (Vite entry, served at `/dashboard.html`). It is composed from the components above with sample data in `preview/dashboard-fixtures.ts`. Screens are `#overview`, `#projects`, `#board`, `#orders`, `#profile` and `#components`.

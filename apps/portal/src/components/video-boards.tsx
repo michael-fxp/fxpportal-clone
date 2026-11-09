@@ -1,14 +1,17 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, Button, Dropdown, FormField, Icon, Input, KanbanBoard, TextareaField } from "@fxp/design-system";
+import { Alert, Button, ConfirmModal, Dropdown, FormField, Icon, Input, KanbanBoard, TextareaField, useBoardArrangement } from "@fxp/design-system";
 import type { KanbanColumnData, TaskCardData } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { ADMIN_COLUMNS, CAPCUT_STATUSES, EDITOR_COLUMNS, EMPTY_COLUMN, NOTE_MAX, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline } from "@/lib/video";
 import type { AdminVideo, BoardColumn, EditorVideo, VideoEditor } from "@/lib/video";
 
 /**
- * The Video Highlights boards (plan 0076), built on `KanbanBoard` without `onMove`: no dragging, because each move has a form or a server check. Every notice sits under the button that triggered it.
+ * The Video Highlights boards (plan 0076) on `KanbanBoard`. Every notice sits under the button that triggered it.
+ * Dragging: each viewer may reorder columns and cards within a column for themselves (kept in this browser, nothing on the server).
+ * A card may change column by drag only where its card has a one-press button for that move (`ADMIN_DROPS`, `EDITOR_DROPS`): the drop asks first, then sends the same request.
+ * Every other move needs a form or a server check, so the board refuses it while the card is over that column.
  * The `...View` parts have no fetching, so the markup tests render them directly.
  */
 
@@ -121,6 +124,74 @@ function CapcutForm({ video, onDone }: { video: EditorVideo; onDone: () => void 
   );
 }
 
+/** A column change a drop may make: from, to, the request the card's own button sends for it, and how the confirm step words it. */
+export type BoardDrop = { from: string; to: string; path: (videoId: string) => string; body: unknown; title: string; text: (player: string) => string; confirm: string; failure: string };
+export const ADMIN_DROPS: readonly BoardDrop[] = [
+  { from: "final", to: "player", path: id => `/api/videos/${encodeURIComponent(id)}/check`, body: { decision: "pass" }, title: "Pass to player",
+    text: player => `${player}'s video goes to the player for review. This cannot be undone from the board.`, confirm: "Pass to player", failure: "The video could not be passed to the player. Try again." },
+];
+export const EDITOR_DROPS: readonly BoardDrop[] = [
+  { from: "ready", to: "editing", path: id => `/api/videos/${encodeURIComponent(id)}/start`, body: {}, title: "Start editing",
+    text: player => `You start editing ${player}'s video. The 24-48 hour timeline keeps running.`, confirm: "Start editing", failure: "Editing could not be started. Try again." },
+];
+export const dropFor = (drops: readonly BoardDrop[], from: string, to: string) => drops.find(drop => drop.from === from && drop.to === to);
+
+/**
+ * A board the viewer can arrange, with the drops above. A drop that changes column asks first, in the same words as the card's button, then sends that button's request.
+ * The card stays where it is until the server has answered and the board has reloaded; a failure shows in the dialog, under its button.
+ */
+function VideoBoard({ storageKey, label, columns, drops, onChanged }: {
+  storageKey: string; label: string; columns: KanbanColumnData[]; drops: readonly BoardDrop[];
+  /** Reloads the board; settles when the new data is in, with false if the reload failed. */
+  onChanged: () => unknown;
+}) {
+  const arrangement = useBoardArrangement(storageKey);
+  const [asking, setAsking] = useState<{ drop: BoardDrop; cardId: string; player: string } | null>(null);
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [notice, setNotice] = useState("");
+  const shown = arrangement.arrange(columns);
+  // New data settles an old "could not reload" notice.
+  const signature = columns.map(column => `${column.id}:${column.cards.map(card => card.id).join(",")}`).join("|");
+  useEffect(() => setNotice(""), [signature]);
+  const close = () => { if (!busy) { setAsking(null); setProblem(""); } };
+  async function send() {
+    if (!asking) return;
+    setBusy(true); setProblem("");
+    try {
+      const response = await fetch(asking.drop.path(asking.cardId), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asking.drop.body) });
+      if (!response.ok) { setProblem(await failureMessage(response, asking.drop.failure)); return; }
+      // The move is done either way; only a failed reload leaves the board out of date, and then it says so.
+      const reloaded = await onChanged();
+      const moved = asking.cardId;
+      setAsking(null);
+      // The card's handle was replaced in its new column, so focus would fall to the page: put it on the moved card.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-kanban-for="item:${CSS.escape(moved)}"]`)?.focus({ preventScroll: true }));
+      setNotice(reloaded === false ? `${asking.drop.title}: done, but the board could not reload. Refresh the page.` : "");
+    } catch { setProblem(asking.drop.failure); }
+    finally { setBusy(false); }
+  }
+  return (
+    <>
+      <KanbanBoard label={label} columns={shown} emptyText={EMPTY_COLUMN}
+        canMove={(_cardId, from, to) => !!dropFor(drops, from, to)}
+        onMove={(cardId, columnId, index) => {
+          const from = shown.find(column => column.cards.some(card => card.id === cardId));
+          const drop = from && from.id !== columnId ? dropFor(drops, from.id, columnId) : undefined;
+          if (drop) { setAsking({ drop, cardId, player: from?.cards.find(card => card.id === cardId)?.title ?? "This player" }); return false; }
+          if (from?.id === columnId) arrangement.placeCard(shown, cardId, columnId, index);
+        }}
+        onColumnsReorder={arrangement.placeColumns}
+        toolbar={arrangement.arranged || notice ? (
+          <div className="video-card__form">
+            {arrangement.arranged && <Button type="button" size="small" variant="secondary" onClick={arrangement.reset}>Reset order</Button>}
+            {notice && <Alert tone="info">{notice}</Alert>}
+          </div>
+        ) : undefined} />
+      {asking && <ConfirmModal open title={asking.drop.title} icon="check-circle" description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={busy} error={problem}
+        onConfirm={() => void send()} onClose={close} />}
+    </>
+  );
+}
+
 function toColumns<V extends EditorVideo>(columns: readonly BoardColumn[], videos: readonly V[], card: (video: V) => TaskCardData): KanbanColumnData[] {
   return columns.map(({ id, title, tone, statuses }) => ({ id, title, tone, cards: videos.filter(video => statuses.includes(video.status)).map(card) }));
 }
@@ -129,7 +200,7 @@ function toColumns<V extends EditorVideo>(columns: readonly BoardColumn[], video
 const missingNoteOf = (video: AdminVideo) => (video.status === "files_missing" ? video.missingFilesNote : null);
 
 /** Admin board. Actions only where the admin has one: Review (a video the player has sent) and Final Check. Every other column is read only. */
-export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => void }) {
+export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => unknown }) {
   const columns = toColumns(ADMIN_COLUMNS, videos, video => ({
     id: video.id, title: video.playerName, href: `/players/${encodeURIComponent(video.contactId)}`, tag: VIDEO_STATUS_LABEL[video.status], tagTone: "muted",
     people: video.editorName ? [{ name: video.editorName }] : undefined,
@@ -146,11 +217,11 @@ export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: re
       </>
     ),
   }));
-  return <KanbanBoard label="Videos" columns={columns} emptyText={EMPTY_COLUMN} />;
+  return <VideoBoard storageKey="fxp.board.videos" label="Videos" columns={columns} drops={ADMIN_DROPS} onChanged={onChanged} />;
 }
 
 /** Editor board: start, final link, CapCut link. An editor never gets another editor's video from the server. */
-export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly EditorVideo[]; onChanged: () => void }) {
+export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly EditorVideo[]; onChanged: () => unknown }) {
   const columns = toColumns(EDITOR_COLUMNS, videos, video => ({
     id: video.id, title: video.playerName, tag: VIDEO_STATUS_LABEL[video.status], tagTone: "muted",
     people: video.editorName ? [{ name: video.editorName }] : undefined,
@@ -163,17 +234,19 @@ export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly E
       </>
     ),
   }));
-  return <KanbanBoard label="Editing" columns={columns} emptyText={EMPTY_COLUMN} />;
+  return <VideoBoard storageKey="fxp.board.editing" label="Editing" columns={columns} drops={EDITOR_DROPS} onChanged={onChanged} />;
 }
 
 export function useBoard<T>(path: string, failure = "The board could not be loaded.") {
   const [data, setData] = useState<T>(), [problem, setProblem] = useState("");
+  /** Resolves true once new data is in, false when the reload failed. */
   const load = useCallback(async () => {
     try {
       const response = await fetch(path, { cache: "no-store" });
-      if (!response.ok) { setProblem(await failureMessage(response, failure)); return; }
+      if (!response.ok) { setProblem(await failureMessage(response, failure)); return false; }
       setData(await response.json() as T); setProblem("");
-    } catch { setProblem(failure); }
+      return true;
+    } catch { setProblem(failure); return false; }
   }, [path, failure]);
   useEffect(() => { void load(); }, [load]);
   return { data, problem, load };
@@ -188,11 +261,11 @@ export function BoardState({ problem, onRetry }: { problem: string; onRetry: () 
 export function VideoAdminBoard() {
   const { data, problem, load } = useBoard<{ videos: AdminVideo[]; editors: VideoEditor[] }>("/api/videos");
   if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
-  return <VideoAdminBoardView videos={data.videos} editors={data.editors} onChanged={() => void load()} />;
+  return <VideoAdminBoardView videos={data.videos} editors={data.editors} onChanged={load} />;
 }
 
 export function VideoEditorBoard() {
   const { data, problem, load } = useBoard<{ videos: EditorVideo[] }>("/api/videos/editing");
   if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
-  return <VideoEditorBoardView videos={data.videos} onChanged={() => void load()} />;
+  return <VideoEditorBoardView videos={data.videos} onChanged={load} />;
 }

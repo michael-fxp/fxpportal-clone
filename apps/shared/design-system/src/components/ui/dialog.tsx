@@ -54,7 +54,8 @@ function DialogContent({ className, overlayClassName, children, onOpenAutoFocus,
           onCloseAutoFocus?.(event);
           if (event.defaultPrevented || !opener.current?.isConnected) return;
           event.preventDefault();
-          opener.current.focus();
+          // Back to the opener without scrolling: the page stays where the user left it (QA on PR 39 saw a jump after a board drop).
+          opener.current.focus({ preventScroll: true });
         }}>
         {children}
       </DialogPrimitive.Content>
