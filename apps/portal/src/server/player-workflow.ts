@@ -33,7 +33,7 @@ export async function paymentPlans(database: D1Database, contactIds: string[]): 
   return plans;
 }
 
-export const WORKFLOW_RACE = "Another change to this player was saved first, so this one was not applied. Refresh the list.";
+export const WORKFLOW_RACE = "Another change to this player was saved first, so this one was not applied. The list has been refreshed.";
 
 /**
  * Activate, complete, pause, unpause or renew one player, on D1 only (plan 0083 decision 7): nothing is written to GHL.

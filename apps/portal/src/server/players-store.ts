@@ -42,7 +42,7 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  */
 async function tabRows(database: D1Database, tab: PlayerTab, q = ""): Promise<Row[]> {
   // shown_name is the name the row displays (the snapshot's GHL contact name), so a name seen in the list can always be found.
-  const { results } = await database.prepare("SELECT contact_id, first_name, last_name, email, list_json, CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.name') END AS shown_name FROM player_contacts WHERE status = ?").bind(tab).all<Row & { email: string | null; shown_name: string | null }>();
+  const { results } = await database.prepare("SELECT contact_id, first_name, last_name, email, list_json, CASE WHEN json_valid(list_json) AND json_type(list_json, '$.name') = 'text' THEN json_extract(list_json, '$.name') END AS shown_name FROM player_contacts WHERE status = ?").bind(tab).all<Row & { email: string | null; shown_name: string | null }>();
   const fold = (value: string) => foldText(value).replace(/\s+/g, " ").trim(), needle = fold(q);
   return results.map(row => ({ row, first: fold(row.first_name), last: fold(row.last_name) }))
     .filter(({ row, first, last }) => !needle || `${first} ${last}`.includes(needle) || fold(row.shown_name ?? "").includes(needle) || fold(row.email ?? "").includes(needle))

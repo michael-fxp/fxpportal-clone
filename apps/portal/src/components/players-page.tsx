@@ -141,8 +141,8 @@ export function PlayersPage() {
       const response = await fetch(`/api/players/${encodeURIComponent(pending.player.id)}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: pending.action, reason }) });
       if (!response.ok) {
         const message = await failureMessage(response, "The player could not be updated. Try again.");
-        // 409: the player moved on elsewhere. The dialog closes, the reason shows under the list's tools, and the list reloads so the row goes to its new tab.
-        if (response.status === 409) { setPending(null); setNotice(message); setRetry(value => value + 1); return; }
+        // 409: the player moved on elsewhere. The dialog closes, the reason shows as an error toast (it has no button left to sit under), and the list reloads.
+        if (response.status === 409) { setPending(null); toast(message, { tone: "error" }); setRetry(value => value + 1); return; }
         throw new Error(message);
       }
       // The player now belongs to another tab: drop the row here, then reload for fresh totals.
