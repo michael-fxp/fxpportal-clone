@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Button, buttonClass, ChecklistRow, ConfirmationPanel, ContextCard, DecisionHistory, DraftStatus, FormActions, FormSection, ReviewCard, ReviewSections, StatusPill, StepHeading, Wizard, WizardActions, WizardProgress, Field } from "@fxp/design-system";
+import { Button, buttonClass, ChecklistRow, ConfirmationPanel, ProgressSteps, ContextCard, DecisionHistory, DraftStatus, FormActions, FormSection, ReviewCard, ReviewSections, StatusPill, StepHeading, Wizard, WizardActions, WizardProgress, Field } from "@fxp/design-system";
 
 const steps = [
   { title: "Account", description: "Create your login" },
@@ -110,4 +110,28 @@ export const Confirmation: Story = {
       <p>Keep this reference for your records.</p>
     </ConfirmationPanel>
   ),
+};
+
+const flow = [
+  { title: "Player details", description: "Contact and payment" },
+  { title: "Payment link", description: "Sent to the player" },
+  { title: "Receipt", description: "Player pays and uploads" },
+  { title: "Approval", description: "Admin reviews" },
+];
+
+/** Read-only steps of a flow that spans several pages: complete, current, upcoming, and a step needing attention. */
+export const ProgressStepsStates: Story = {
+  render: () => (
+    <div style={{ display: "grid", gap: 40 }}>
+      <ProgressSteps steps={flow} current={0} label="Start" />
+      <ProgressSteps steps={flow} current={2} label="In progress" />
+      <ProgressSteps steps={flow.map((step, index) => index === 1 ? { ...step, description: "Link expired: resend" } : step)} current={1} error label="Needs attention" />
+      <ProgressSteps steps={flow} current={4} label="Complete" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("list", { name: "In progress" }).querySelector('[aria-current="step"]')).toHaveTextContent("Receipt");
+    await expect(canvas.getByRole("list", { name: "Complete" }).querySelector('[aria-current="step"]')).toBeNull();
+  },
 };

@@ -144,10 +144,10 @@ test("the player name links to the detail page in the same tab; on the Paused ta
 
 const headers = (tab: PlayerTab, visible?: Parameters<typeof playerColumns>[2]) => playerColumns(tab, recorder().handlers, visible).map(column => column.header);
 
-test("each tab has its own column list: Partners is on Active, Completed and Paused, not on Onboarding; Payment Plan is on all four (plan 0071)", () => {
+test("each tab has its own column list: Partners is on Active, Completed and Paused, not on Onboarding; Payment Plan is on all four (plan 0071); Status on Onboarding only", () => {
   const all = ["Player name", "Window", "Passport region", "Passport country", "Player position", "Partners", "Payment Plan", "Actions"];
   for (const tab of ["active", "completed", "paused"] as const) assert.deepEqual(headers(tab), all, tab);
-  assert.deepEqual(headers("onboarding"), all.filter(header => header !== "Partners"));
+  assert.deepEqual(headers("onboarding"), ["Player name", "Status", ...all.filter(header => header !== "Partners" && header !== "Player name")], "Onboarding adds Status after the name");
   for (const tab of ["active", "completed", "paused", "onboarding"] as const) assert.equal(TAB_COLUMNS[tab].length, headers(tab).length, tab);
 });
 
@@ -164,4 +164,25 @@ test("the Payment Plan cell says Full Payment or Split; no plan and custom show 
   const muted = '<span class="muted">—</span>';
   assert.equal(cell(""), muted);
   assert.equal(cell("custom"), muted);
+});
+
+const saved: Player = { ...noLinks, id: "sub 1", name: "Mira Stone", window: "Double", passportRegion: "", passportCountry: [], positions: [], registration: { status: "awaiting_payment", submittedAt: "2026-03-03T00:00:00.000Z" } };
+
+test("a saved registration on the Onboarding tab opens its Approvals page and its menu has View registration only", () => {
+  assert.equal(playerHref(saved), "/approvals/sub%201");
+  const { calls, handlers } = recorder(), entries = playerMenuItems(saved, "onboarding", handlers);
+  assert.deepEqual(labels(entries), ["View registration"]);
+  item(entries, "View registration").onSelect();
+  assert.deepEqual(calls, ["view sub 1"]);
+  const name = renderToStaticMarkup(playerColumns("onboarding", handlers)[0].render(saved) as never);
+  assert.match(name, /^<a class="player-name-link" href="\/approvals\/sub%201">Mira Stone<\/a>$/);
+});
+
+test("the Onboarding Status cell shows the registration's status, and Approved for a GHL contact", () => {
+  const status = playerColumns("onboarding", recorder().handlers).find(column => column.header === "Status")!;
+  const html = (target: Player) => renderToStaticMarkup(status.render(target) as never);
+  assert.match(html(saved), /fxp-status--neutral[^>]*>.*Awaiting payment/);
+  assert.match(html({ ...saved, registration: { status: "pending_review", submittedAt: "" } }), /fxp-status--warning[^>]*>.*Pending Approval/);
+  assert.match(html({ ...saved, registration: { status: "changes_requested", submittedAt: "" } }), /fxp-status--info[^>]*>.*Changes requested/);
+  assert.match(html(player), /fxp-status--success[^>]*>.*Approved/);
 });

@@ -13,6 +13,8 @@ import type { PaymentLinkInfo } from "@/lib/payment-link";
 import { APPROVAL_TONE, DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, applicationGroups, approvalActivity, approvalStatusLabel, isFigureLine, playerContact, receiptTypeLabel, showsStatusCard, submittedText } from "@/lib/player-approvals";
 import type { ApprovalDecisionRecord, ApprovalFile, ApprovalStatus, Decision, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
+import { onboardingProgress } from "@/lib/onboarding-progress";
+import { OnboardingSteps } from "./onboarding-steps";
 import { PaymentLinkButton } from "./payment-link-button";
 import { PaymentsCard } from "./payments-card";
 import { PlayerApproverStatus } from "./player-approver-status";
@@ -107,6 +109,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
           ...(contact.email || contact.whatsapp ? [<DetailHeaderContact key="contact" email={contact.email} phone={contact.whatsapp} />] : []),
         ]}
         badges={<StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>} />
+      <OnboardingSteps progress={onboardingProgress(detail.status, detail.paymentLink.latest?.state ?? null)} />
       {!loading && !error && !detail.readOnly && detail.approvers && <PlayerApproverStatus approvers={detail.approvers} />}
       {error && <Alert tone="error">{error}</Alert>}
       {showsStatusCard({ status: detail.status, repeats: detail.repeats.length, readOnly: detail.readOnly, hasLink, canSend: detail.paymentLink.canSend, linkNotice: linkNotice !== null, notice: notice !== "" || stale !== "" }) && <Card className="approval-status-card">

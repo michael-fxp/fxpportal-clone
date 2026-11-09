@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { PLAYER_TABS, POSITIONS } from "@/lib/players";
+import { PLAYER_TABS, POSITIONS, hasAdvanced } from "@/lib/players";
 import type { AdvancedFilters, Player } from "@/lib/players";
 import { getAuth } from "@/server/auth";
 import { db } from "@/server/db";
 import { GhlError, ghlConfig, listPlayers } from "@/server/ghl";
+import { onboardingPage } from "@/server/onboarding-registrations";
 import { openPauseReasons, paymentPlans } from "@/server/player-workflow";
 
 const list = z.array(z.string().trim().min(1).max(80)).max(30);
@@ -33,19 +34,23 @@ export async function GET(request: Request) {
     if (!parsed.success) return Response.json({ error: "Invalid request." }, { status: 400 });
     const { tab, page, pageSize, q, tm, ...rest } = parsed.data;
     const advanced: AdvancedFilters = { ...rest, tm: tm === undefined ? undefined : tm === "1" };
-    const result = await listPlayers(await ghlConfig(), { tab, page, pageSize, q, advanced });
+    // The Onboarding tab also lists the registrations saved from the Onboard Player form and not approved yet; advanced filters match GHL fields only.
+    const result = tab === "onboarding" && !hasAdvanced(advanced)
+      ? await onboardingPage(await ghlConfig(), await db(), { page, pageSize, q })
+      : await listPlayers(await ghlConfig(), { tab, page, pageSize, q, advanced });
     if (tab === "paused" && result.rows.length) {
       // Reasons come from the portal's own record; a lookup failure only hides the tooltips.
       const reasons = await openPauseReasons(await db(), result.rows.map(row => row.id)).catch(() => ({} as Record<string, string>));
       result.rows = result.rows.map(row => ({ ...row, pauseReason: reasons[row.id] ?? "" }));
     }
-    if (result.rows.length) {
+    const contactIds = result.rows.filter(row => !row.registration).map(row => row.id);
+    if (contactIds.length) {
       // The portal's plan wins, `custom` included; only a player with no portal plan keeps the GHL value. A lookup failure leaves the GHL values in place.
-      const plans = await db().then(database => paymentPlans(database, result.rows.map(row => row.id))).catch(() => {
+      const plans = await db().then(database => paymentPlans(database, contactIds)).catch(() => {
         console.error(JSON.stringify({ event: "players_plan_lookup_failed" }));
         return {} as Record<string, Player["paymentPlan"]>;
       });
-      result.rows = result.rows.map(row => ({ ...row, paymentPlan: plans[row.id] ?? row.paymentPlan }));
+      result.rows = result.rows.map(row => row.registration ? row : ({ ...row, paymentPlan: plans[row.id] ?? row.paymentPlan }));
     }
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch (error) {

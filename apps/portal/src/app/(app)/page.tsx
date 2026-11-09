@@ -3,7 +3,9 @@ import { BarList, Button, DashboardColumns, DashboardHeader, DataTable, Metric, 
 import { activity, needsAttention, pathway, stats } from "@/lib/dashboard-sample";
 import { firstName, formatLongDate, greeting, hourIn } from "@/lib/dashboard";
 import { session } from "@/server/auth";
+import { db } from "@/server/db";
 import { ghlConfig, playerCounts } from "@/server/ghl";
+import { listRegistrations } from "@/server/onboarding-registrations";
 import { envValue } from "@/server/runtime-env";
 import type { PlayerCounts } from "@/server/ghl";
 
@@ -16,6 +18,11 @@ export default async function Dashboard() {
   let counts: PlayerCounts | null = null;
   if (user.role === "admin") {
     try { counts = await playerCounts(await ghlConfig()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
+    // Onboarding also counts the saved registrations not approved yet, as the Players Onboarding tab lists them. A lookup failure leaves the GHL count.
+    if (counts) {
+      const saved = await listRegistrations(await db(), { offset: 0, limit: 0 }).then(result => result.total).catch(() => 0);
+      counts = { ...counts, onboarding: counts.onboarding + saved };
+    }
   }
   const zone = (await envValue("BUSINESS_TIME_ZONE")) || "Asia/Manila", now = new Date();
   return (

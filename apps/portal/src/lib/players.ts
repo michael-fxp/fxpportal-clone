@@ -103,7 +103,10 @@ export function planFromGhl(value: unknown): PaymentPlan {
 }
 
 export type Player = {
-  id: string; name: string; window: "Single" | "Double"; passportRegion: string; passportCountry: string[]; positions: string[];
+  /** A GHL contact ID, or for a registration row (`registration`) the submission ID. */
+  id: string; name: string;
+  /** Empty only on a registration whose program has no window (VSL). */
+  window: "Single" | "Double" | ""; passportRegion: string; passportCountry: string[]; positions: string[];
   partners: string[]; cvUrl: string; videoUrl: string; tmUrl: string;
   /** Whole years, or null without a date of birth. */
   age: number | null; preferredCountries: string[]; club: string;
@@ -111,7 +114,25 @@ export type Player = {
   pauseReason?: string;
   /** From GHL here; `/api/players` lays the portal's own value over it (plan 0071). */
   paymentPlan: PaymentPlan;
+  /** Set on an Onboarding row that is a saved registration not approved yet (not a GHL contact): its status and when it was saved. */
+  registration?: { status: RegistrationStatus; submittedAt: string };
 };
+
+/** The registration statuses listed in the Onboarding tab, before the player is approved and becomes a GHL contact. */
+export const REGISTRATION_STATUSES = ["awaiting_payment", "pending_review", "changes_requested"] as const;
+export type RegistrationStatus = typeof REGISTRATION_STATUSES[number];
+
+/** A saved registration as an Onboarding row: the name, window and plan from its answers; the GHL-only columns stay empty. */
+export function registrationRow(input: { id: string; status: RegistrationStatus; submittedAt: string; answers: { firstName: string; lastName: string; playerEmail: string; program: string; paymentPlan: string } }): Player {
+  const { answers } = input;
+  const name = titleCase(`${answers.firstName} ${answers.lastName}`.trim()) || answers.playerEmail.trim() || "Unnamed player";
+  const window = answers.program === "Double Window" ? "Double" : answers.program === "Single Window" ? "Single" : "";
+  const paymentPlan: PaymentPlan = answers.paymentPlan === "full" || answers.paymentPlan === "split" || answers.paymentPlan === "custom" ? answers.paymentPlan : "";
+  return {
+    id: input.id, name, window, passportRegion: "", passportCountry: [], positions: [], partners: [], cvUrl: "", videoUrl: "", tmUrl: "",
+    age: null, preferredCountries: [], club: "", paymentPlan, registration: { status: input.status, submittedAt: input.submittedAt },
+  };
+}
 
 /** Merge every non-empty value of all matching fields (GHL keeps preferred countries in two fields). */
 export function customValues(contact: GhlContact, defs: readonly GhlField[]): string[] {

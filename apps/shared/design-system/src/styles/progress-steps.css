@@ -1,0 +1,25 @@
+/* ProgressSteps: read-only steps of a flow that spans pages. Centred markers joined by a dotted line, title and description under each marker. */
+.progress-steps{--ps-marker:26px;display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;margin:0;padding:4px 0;list-style:none;min-width:0}
+.progress-step{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;min-width:0;padding:0 8px;text-align:center}
+/* The connector runs from the previous marker's centre to this one's, behind both markers. */
+.progress-step+.progress-step::before{content:"";position:absolute;top:calc(var(--ps-marker) / 2);right:50%;left:-50%;border-top:2px dotted var(--line)}
+.progress-step--after-complete::before{border-top-style:solid!important;border-top-color:var(--success)!important}
+.progress-step__marker{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--ps-marker);height:var(--ps-marker);box-sizing:border-box;border:1.5px solid var(--line);border-radius:50%;background:var(--surface);color:var(--muted);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.progress-step--complete .progress-step__marker{border-color:var(--success);background:var(--success);color:var(--surface)}
+.progress-step--current .progress-step__marker{border-color:var(--accent);color:var(--ink);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}
+.progress-step--error .progress-step__marker{border-color:var(--error);background:var(--error);color:var(--surface);box-shadow:0 0 0 4px color-mix(in srgb,var(--error) 20%,transparent)}
+.progress-step__text{display:grid;gap:2px;min-width:0}
+.progress-step__title{color:var(--ink);font-size:14px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.progress-step__description{color:var(--muted);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.progress-step--upcoming .progress-step__title{color:var(--muted);font-weight:600}
+.progress-step--upcoming .progress-step__description{opacity:.8}
+/* Narrow screens: a vertical list, the line running down the left between markers. */
+@media(max-width:640px){
+  .progress-steps{grid-auto-flow:row;grid-auto-columns:auto;gap:18px}
+  .progress-step{flex-direction:row;align-items:flex-start;gap:12px;padding:0;text-align:left}
+  .progress-step+.progress-step::before{content:none}
+  /* Each stop draws the line down to the next one, from under its marker across the gap. */
+  .progress-step:not(:last-child)::after{content:"";position:absolute;top:calc(var(--ps-marker) + 4px);bottom:-14px;left:calc(var(--ps-marker) / 2 - 1px);border-left:2px dotted var(--line)}
+  .progress-step--complete:not(:last-child)::after{border-left-style:solid;border-left-color:var(--success)}
+  .progress-step__text{padding-top:3px}
+}
