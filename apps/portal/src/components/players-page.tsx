@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionMenu, buttonClass, Card, Icon, ConfirmModal, ReasonModal, RecordDataTable, StatusBadge, Tabs, Tooltip, useToast } from "@fxp/design-system";
+import { ActionMenu, Alert, buttonClass, Card, Icon, ConfirmModal, ReasonModal, RecordDataTable, StatusBadge, Tabs, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
@@ -11,8 +11,9 @@ import type { AdvancedFilters, Player, PlayerTab, WorkflowAction } from "@/lib/p
 import { PlayerFiltersModal } from "./player-filters-modal";
 
 const PAGE_SIZES = [20, 50, 100] as const;
-const DONE: Record<WorkflowAction, string> = { complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
+const DONE: Record<WorkflowAction, string> = { activate: "was activated", complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
 const CONFIRM: Record<Exclude<WorkflowAction, "pause">, { title: string; icon: IconName; confirm: string; text: (name: string) => string }> = {
+  activate: { title: "Activate player", icon: "user-check", confirm: "Activate", text: name => `Activate ${name}? They leave Onboarding and move to the Active Players list.` },
   complete: { title: "Mark player complete", icon: "check", confirm: "Mark complete", text: name => `Mark ${name} as completed? They move to the Completed Players list and any pause is lifted.` },
   unpause: { title: "Unpause player", icon: "play", confirm: "Unpause", text: name => `Unpause ${name}? They return to the Active Players list.` },
   renew: { title: "Renew player", icon: "renew", confirm: "Renew", text: name => `Renew ${name}? They leave the Completed Players list and return to Active Players.` },
@@ -20,8 +21,9 @@ const CONFIRM: Record<Exclude<WorkflowAction, "pause">, { title: string; icon: I
 const tabs = PLAYER_TABS.map(value => ({ value, label: tabLabels[value] }));
 
 const dash = <span className="muted">—</span>;
-/** Workflow items per tab: Active completes or pauses, Paused resumes, Completed renews. Onboarding has none yet. */
-const WORKFLOW_ITEMS: Partial<Record<PlayerTab, { action: WorkflowAction; label: string }[]>> = {
+/** Workflow items per tab: Onboarding activates (plan 0083), Active completes or pauses, Paused resumes, Completed renews. */
+const WORKFLOW_ITEMS: Record<PlayerTab, { action: WorkflowAction; label: string }[]> = {
+  onboarding: [{ action: "activate", label: "Activate" }],
   active: [{ action: "complete", label: "Mark complete" }, { action: "pause", label: "Pause" }],
   paused: [{ action: "unpause", label: "Unpause" }],
   completed: [{ action: "renew", label: "Renew" }],
@@ -48,7 +50,7 @@ export const playerHref = (player: Pick<Player, "id" | "registration">) => `${pl
 
 /**
  * The items of a row's Actions menu (plan 0044): View details (plan 0068), then Open and Copy for the CV, video and TM links (disabled without that link),
- * Copy profile (always), then a divider and the workflow actions of the tab. Onboarding has no workflow, so no divider either. A saved registration (Onboarding) has View registration only.
+ * Copy profile (always), then a divider and the workflow actions of the tab (Onboarding: Activate, plan 0083). A saved registration (Onboarding) has View registration only.
  */
 export function playerMenuItems(player: Player, tab: PlayerTab, handlers: PlayerMenuHandlers): ActionMenuEntry[] {
   // A saved registration is not a GHL contact yet: it has no links, profile or workflow, only its Approvals page.
@@ -59,7 +61,7 @@ export function playerMenuItems(player: Player, tab: PlayerTab, handlers: Player
   ]);
   links.push({ label: "Copy profile", onSelect: () => handlers.copy(profileText(player), "Profile copied") });
   links.unshift({ label: "View details", onSelect: () => handlers.view(player) });
-  const workflow = (WORKFLOW_ITEMS[tab] ?? []).map(({ action, label }): ActionMenuItem => ({ label, onSelect: () => handlers.workflow(player, action) }));
+  const workflow = WORKFLOW_ITEMS[tab].map(({ action, label }): ActionMenuItem => ({ label, onSelect: () => handlers.workflow(player, action) }));
   return workflow.length ? [...links, { divider: true }, ...workflow] : links;
 }
 
@@ -94,12 +96,12 @@ export const playerColumns = (tab: PlayerTab, handlers: PlayerMenuHandlers, visi
 export function PlayersPage() {
   const [tab, setTab] = useState<PlayerTab>("active"), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const [search, setSearch] = useState(""), [q, setQ] = useState(""), [advanced, setAdvanced] = useState<AdvancedFilters>({}), [filtersOpen, setFiltersOpen] = useState(false);
-  const [data, setData] = useState<{ rows: Player[]; total: number }>({ rows: [], total: 0 });
+  const [data, setData] = useState<{ rows: Player[]; total: number; seeded?: boolean }>({ rows: [], total: 0 });
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const { toast } = useToast(), router = useRouter();
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
 
-  // Typing waits briefly so each keystroke is not a GHL request.
+  // Typing waits briefly so each keystroke is not a request.
   useEffect(() => { const timer = setTimeout(() => { setQ(search); setPage(1); }, 350); return () => clearTimeout(timer); }, [search]);
   useEffect(() => {
     const controller = new AbortController();
@@ -110,10 +112,10 @@ export function PlayersPage() {
         if (q) params.set("q", q);
         filtersToParams(advanced, params);
         let response = await fetch(`/api/players?${params}`, { signal: controller.signal });
-        // A server error (a cold start that ran out of CPU time, a GHL hiccup) is retried once before the error shows.
+        // A server error (a cold start that ran out of CPU time) is retried once before the error shows.
         if (response.status >= 500) { await new Promise(resolve => setTimeout(resolve, 700)); response = await fetch(`/api/players?${params}`, { signal: controller.signal }); }
         if (!response.ok) throw new Error(await failureMessage(response, "Players could not be loaded."));
-        const result = await response.json() as { rows: Player[]; total: number };
+        const result = await response.json() as { rows: Player[]; total: number; seeded?: boolean };
         if (!controller.signal.aborted) setData(result);
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Players could not be loaded.");
@@ -140,7 +142,7 @@ export function PlayersPage() {
       if (!response.ok) throw new Error(await failureMessage(response, "The player could not be updated. Try again."));
       // The player now belongs to another tab: drop the row here, then reload for fresh totals.
       const { player, action } = pending;
-      setData(current => ({ rows: current.rows.filter(row => row.id !== player.id), total: Math.max(0, current.total - 1) }));
+      setData(current => ({ ...current, rows: current.rows.filter(row => row.id !== player.id), total: Math.max(0, current.total - 1) }));
       setNotice(`${player.name} ${DONE[action]}.`); setPending(null); setRetry(value => value + 1);
     } catch (failure) {
       setActionError(failure instanceof Error ? failure.message : "The player could not be updated. Try again.");
@@ -152,13 +154,15 @@ export function PlayersPage() {
       <Card className="users-table-card">
         {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the link is too. */}
         <div className="players-tools"><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link></div>
+        {/* Plan 0083: Players are read from D1, so nothing is listed until the one-time seed has been applied. */}
+        {data.seeded === false && <Alert>Not seeded yet. Players are listed here once the one-time seed from the Lark sheet has been applied. <Link href="/players/import">Run the seed on the import page</Link>.</Alert>}
         {notice && <p className="muted" role="status">{notice}</p>}
         <RecordDataTable label="Players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as PlayerTab); setPage(1); }} label="Player lists" id="players-tabs" />} columns={playerColumns(tab, handlers)} rows={data.rows} rowKey={row => row.id}
           search={search} onSearchChange={setSearch} searchPlaceholder="Search players"
           onFilterClick={() => setFiltersOpen(true)} activeFilters={countAdvanced(advanced)}
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["player", "players"]}
-          loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage="No players match this list or search." />
+          loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={data.seeded === false ? "Not seeded yet." : "No players match this list or search."} />
       </Card>
       {pending?.action === "pause" && <ReasonModal open title="Pause player" icon="pause" description={`Pause ${pending.player.name}? They move to the Paused Players list.`} label="Reason for pausing" placeholder="Why is this player being paused?" maxLength={PAUSE_REASON_MAX} confirmLabel="Pause player" busy={busy} error={actionError} onSubmit={reason => void runAction(reason)} onClose={closeAction} />}
       {pending && pending.action !== "pause" && <ConfirmModal open title={CONFIRM[pending.action].title} icon={CONFIRM[pending.action].icon} description={CONFIRM[pending.action].text(pending.player.name)} confirmLabel={CONFIRM[pending.action].confirm} busy={busy} error={actionError} onConfirm={() => void runAction()} onClose={closeAction} />}

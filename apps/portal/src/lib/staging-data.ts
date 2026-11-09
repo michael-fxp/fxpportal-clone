@@ -96,7 +96,7 @@ export type StagingSnapshot = {
   allowedObjectKeys: string[];
   engine: { contacts: number; runs: number; latestRunDone: boolean; contactsFromNoSeedRun: number };
   /** Answers signed in as seed-admin. Left out with --before-fill's no-network mode and --expect-empty. */
-  http?: { players: number; searchDone: boolean; searchContacts: number };
+  http?: { searchStatus: number; searchDone: boolean; searchContacts: number };
 };
 
 /** The rule, as a list of failures by name and count. Empty means pass. It cannot prove a value is not real, only that it came through the allowed paths. */
@@ -126,7 +126,8 @@ export function evaluateStaging(snapshot: StagingSnapshot, mode: CheckMode): str
     if (snapshot.engine.contacts + snapshot.engine.runs > 0) problems.push(`search engine: ${snapshot.engine.contacts + snapshot.engine.runs} rows before the fill, expected 0`);
     return problems;
   }
-  if (snapshot.http?.players !== 200) problems.push(`GET /api/players answered ${snapshot.http?.players ?? "nothing"}, so GHL is not answering`);
+  // Plan 0083 PR B: Players reads D1 now, so the search engine's status (its run reads GHL) is the proof that GHL answers.
+  if (snapshot.http?.searchStatus !== 200) problems.push(`GET /api/search/status answered ${snapshot.http?.searchStatus ?? "nothing"}, so GHL is not answering`);
   if (!snapshot.http?.searchDone || !snapshot.engine.latestRunDone) problems.push("search: the latest run is not done");
   if (!snapshot.engine.contacts || !snapshot.http?.searchContacts) problems.push("search: no contacts");
   if (snapshot.engine.contactsFromNoSeedRun) problems.push(`search_contact: ${snapshot.engine.contactsFromNoSeedRun} contacts from no seed run, so a copy was made by hand`);

@@ -52,16 +52,14 @@ test("Paused offers Unpause and Completed offers Renew, each after the divider",
   assert.deepEqual(labels(menu("completed")), [...LINKS, "---", "Renew"]);
 });
 
-test("Onboarding has the links only: no workflow and no divider", () => {
-  const entries = menu("onboarding");
-  assert.deepEqual(labels(entries), LINKS);
-  assert.ok(entries.every(isItem));
+test("Onboarding: the links, a divider, then Activate (plan 0083)", () => {
+  assert.deepEqual(labels(menu("onboarding")), [...LINKS, "---", "Activate"]);
 });
 
 test("the divider appears exactly when both groups exist, and never first or last", () => {
   for (const tab of ["active", "paused", "completed", "onboarding"] as const) {
-    const entries = menu(tab), dividers = entries.filter(entry => !isItem(entry)).length, hasWorkflow = tab !== "onboarding";
-    assert.equal(dividers, hasWorkflow ? 1 : 0, tab);
+    const entries = menu(tab), dividers = entries.filter(entry => !isItem(entry)).length;
+    assert.equal(dividers, 1, `${tab}: every tab has a workflow item since plan 0083`);
     if (dividers) assert.ok(isItem(entries[0]) && isItem(entries[entries.length - 1]), `${tab}: the divider is between groups`);
   }
 });
@@ -100,8 +98,8 @@ test("Copy profile copies profileText (name plus the three links, n/a for a miss
 
 test("workflow items start their action for this player", () => {
   const { calls, handlers } = recorder();
-  for (const [tab, label] of [["active", "Mark complete"], ["active", "Pause"], ["paused", "Unpause"], ["completed", "Renew"]] as const) item(playerMenuItems(player, tab, handlers), label).onSelect();
-  assert.deepEqual(calls, ["complete c1", "pause c1", "unpause c1", "renew c1"]);
+  for (const [tab, label] of [["onboarding", "Activate"], ["active", "Mark complete"], ["active", "Pause"], ["paused", "Unpause"], ["completed", "Renew"]] as const) item(playerMenuItems(player, tab, handlers), label).onSelect();
+  assert.deepEqual(calls, ["activate c1", "complete c1", "pause c1", "unpause c1", "renew c1"]);
 });
 
 test("the table has the read-only columns and one Actions column holding a menu labelled with the player's name", () => {

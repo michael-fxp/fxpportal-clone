@@ -1,7 +1,5 @@
 import { PAUSE_REASON_MAX, planWorkflow } from "@/lib/players";
-import type { PaymentPlan, WorkflowAction } from "@/lib/players";
-import { clearPlayerCaches, getPlayerState, setProgramStatus, updateTags } from "./ghl";
-import type { GhlConfig } from "./ghl";
+import type { PaymentPlan, PlayerTab, WorkflowAction } from "@/lib/players";
 
 type Viewer = { status: string; role: string; mustChangePassword?: boolean | number | null };
 
@@ -35,31 +33,42 @@ export async function paymentPlans(database: D1Database, contactIds: string[]): 
   return plans;
 }
 
+export const WORKFLOW_RACE = "Another change to this player was saved first, so this one was not applied. Refresh the list.";
+
 /**
- * Complete, pause, unpause or renew one player. Checks the precondition against the live contact (409 on mismatch),
- * writes GHL (tags first, then Program Status), and only then records the change in D1, so a GHL failure leaves no D1 write.
+ * Activate, complete, pause, unpause or renew one player, on D1 only (plan 0083 decision 7): nothing is written to GHL.
+ * Reads the player's status (404 without a `player_contacts` row), checks it is an allowed from-status (409), then runs one `db.batch`, which D1 runs as one transaction:
+ * the status UPDATE guarded on the status it read and stamped with a new `last_write_id`, then the pause opened (pause) or closed (any other action) and the audit row,
+ * both guarded on that `last_write_id`. If the UPDATE changed no row, another action got there first: the guarded statements change nothing either, and the answer is 409.
  */
-export async function runPlayerWorkflow(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, action: WorkflowAction, reason = "") {
+export async function runPlayerWorkflow(database: D1Database, actor: { id: string }, contactId: string, action: WorkflowAction, reason = "") {
   const text = reason.trim();
   if (action === "pause" && (!text || text.length > PAUSE_REASON_MAX)) throw new WorkflowError(text ? "The pause reason is too long." : "A pause reason is required.", 400);
-  const player = await getPlayerState(config, contactId);
+  const player = await database.prepare("SELECT status, coalesce(nullif(json_extract(list_json, '$.name'), ''), trim(first_name || ' ' || last_name)) AS name FROM player_contacts WHERE contact_id = ?")
+    .bind(contactId).first<{ status: PlayerTab; name: string | null }>();
   if (!player) throw new WorkflowError("Player not found.", 404);
-  const plan = planWorkflow(action, player.tags, player.programStatus);
+  const plan = planWorkflow(action, player.status);
   if (plan.error !== undefined) throw new WorkflowError(plan.error, 409);
-  await updateTags(config, contactId, "add", plan.addTags);
-  await updateTags(config, contactId, "remove", plan.removeTags);
-  if (plan.programStatus !== undefined) await setProgramStatus(config, contactId, plan.programStatus);
-  clearPlayerCaches();
-  try {
-    const now = new Date().toISOString(), statements = [];
-    if (action === "pause") statements.push(database.prepare("INSERT INTO player_pause(id,contact_id,reason,started_at,actor_user_id) VALUES (?,?,?,?,?) ON CONFLICT(contact_id) WHERE resumed_at IS NULL DO UPDATE SET reason=excluded.reason, actor_user_id=excluded.actor_user_id").bind(crypto.randomUUID(), contactId, text, now, actor.id));
-    else if (plan.programStatus === "" || plan.removeTags.includes("program_paused")) statements.push(database.prepare("UPDATE player_pause SET resumed_at=?, resumed_by_user_id=? WHERE contact_id=? AND resumed_at IS NULL").bind(now, actor.id, contactId));
-    // audit_events is keyed by account; a player is not one, so the acting account is recorded and the contact goes in the metadata.
-    statements.push(database.prepare("INSERT INTO audit_events(id,actor_user_id,action,affected_user_id,metadata_json) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(), actor.id, `player.${action}`, actor.id, JSON.stringify({ contactId, ...(action === "pause" ? { reason: text } : {}) })));
-    await database.batch(statements);
-  } catch {
-    console.error(JSON.stringify({ event: "player_workflow_record_failed", action }));
-    throw new WorkflowError("The change was applied but could not be recorded. Refresh the list.", 500);
+  const writeId = crypto.randomUUID(), now = new Date().toISOString();
+  // The pause and audit statements only act when the status UPDATE of this request is the one that landed.
+  const mine = "EXISTS (SELECT 1 FROM player_contacts WHERE contact_id = ? AND last_write_id = ?)";
+  const statements = [
+    database.prepare("UPDATE player_contacts SET status = ?, last_write_id = ?, updated_at = ? WHERE contact_id = ? AND status = ?").bind(plan.to, writeId, now, contactId, player.status),
+    action === "pause"
+      // A repeated or pre-release open pause keeps one open row (migration 0006) and takes this reason.
+      ? database.prepare(`INSERT INTO player_pause (id, contact_id, reason, started_at, actor_user_id) SELECT ?, ?, ?, ?, ? WHERE ${mine}
+          ON CONFLICT (contact_id) WHERE resumed_at IS NULL DO UPDATE SET reason = excluded.reason, actor_user_id = excluded.actor_user_id`).bind(crypto.randomUUID(), contactId, text, now, actor.id, contactId, writeId)
+      : database.prepare(`UPDATE player_pause SET resumed_at = ?, resumed_by_user_id = ? WHERE contact_id = ? AND resumed_at IS NULL AND ${mine}`).bind(now, actor.id, contactId, contactId, writeId),
+    // audit_events is keyed by account; a player is not one, so the acting account is recorded and the contact goes in the metadata, with the status it moved from.
+    database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) SELECT ?, ?, ?, ?, ? WHERE ${mine}`)
+      .bind(crypto.randomUUID(), actor.id, `player.${action}`, actor.id, JSON.stringify({ contactId, from: player.status, to: plan.to, ...(action === "pause" ? { reason: text } : {}) }), contactId, writeId),
+  ];
+  let results: D1Result[];
+  try { results = await database.batch(statements); }
+  catch {
+    console.error(JSON.stringify({ event: "player_workflow_write_failed", action }));
+    throw new WorkflowError("The player could not be updated. Try again.", 500);
   }
-  return { id: contactId, name: player.name, action };
+  if (!results[0].meta.changes) throw new WorkflowError(WORKFLOW_RACE, 409);
+  return { id: contactId, name: player.name || "Unnamed player", action, status: plan.to };
 }

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mapPlayer, matchFieldDefs, planFromGhl, safeUrl, tabFilters, toList } from "../src/lib/players";
-import { GhlError, listPlayers, resetFieldCache } from "../src/server/ghl";
+import { facetsOf, mapPlayer, matchFieldDefs, planFromGhl, playerList, safeUrl, toList } from "../src/lib/players";
 
 const fields = [
   { id: "ps", name: "Program Status", fieldKey: "contact.program_status" },
@@ -24,12 +23,18 @@ test("fields match by label with the best alias first", () => {
   assert.equal(matchFieldDefs([{ id: "q", name: "Additional Info > Transfermarkt Link" }]).tmUrl[0].id, "q");
 });
 
-test("tab filters use Program Status and tags", () => {
-  assert.deepEqual(tabFilters("paused", defs), [{ field: "customFields.ps", operator: "eq", value: "Pause" }]);
-  assert.deepEqual(tabFilters("completed", defs), [{ field: "tags", operator: "contains", value: "program_completed" }]);
-  assert.deepEqual(tabFilters("onboarding", defs).map(f => `${f.field}:${f.operator}:${f.value ?? ""}`), ["tags:contains:pro_pathway", "tags:not_contains:shortlist_completed", "customFields.ps:not_exists:"]);
-  assert.deepEqual(tabFilters("active", defs).map(f => `${f.field}:${f.operator}:${f.value ?? ""}`), ["tags:contains:pro_pathway", "tags:contains:shortlist_completed", "tags:not_contains:program_completed", "customFields.ps:not_eq:Pause"]);
-  assert.throws(() => tabFilters("active", matchFieldDefs([])), /Program Status/);
+test("the GHL rule (plan 0083: it only proposes the status of a player an import adds) uses Program Status and tags", () => {
+  assert.equal(playerList(["pro_pathway"], "Pause"), "paused");
+  assert.equal(playerList(["program_completed"], ""), "completed");
+  assert.equal(playerList(["pro_pathway"], ""), "onboarding");
+  assert.equal(playerList(["pro_pathway", "shortlist_completed"], ""), "active");
+  assert.equal(playerList(["pro_pathway"], "Extended"), null);
+  assert.equal(playerList([], ""), null);
+});
+
+test("facets: distinct values across players, most common first, then by name", () => {
+  const facets = facetsOf([{ passportCountry: ["Italian", "USA"], partners: ["Club B"], preferredCountries: ["Spain"] }, { passportCountry: ["USA"], partners: ["Club A", "Club B"], preferredCountries: [] }]);
+  assert.deepEqual(facets, { countries: ["USA", "Italian"], partners: ["Club B", "Club A"], preferred: ["Spain"] });
 });
 
 
@@ -47,36 +52,6 @@ test("contacts map to rows; only http(s) links are kept", () => {
   assert.equal(mapPlayer({ id: "5", customFields: [{ id: "pc", value: "Italian, USA" }] }, defs).passportRegion, "EU");
   assert.equal(mapPlayer({ id: "6" }, defs).passportRegion, "");
   assert.equal(safeUrl("ftp://x"), ""); assert.deepEqual(toList(""), []);
-});
-
-test("listPlayers pages through GHL with server-side filters and survives a 429", async () => {
-  resetFieldCache();
-  const calls: { path: string; body?: Record<string, unknown> }[] = [];
-  let limited = true;
-  const fetchImpl = (async (input: string, init?: RequestInit) => {
-    const path = String(input).replace("https://services.leadconnectorhq.com", "");
-    calls.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    assert.match(String((init?.headers as Record<string, string>).Authorization), /^Bearer secret$/);
-    if (path.startsWith("/locations/")) return Response.json({ customFields: fields });
-    if (limited) { limited = false; return new Response("slow down", { status: 429 }); }
-    return Response.json({ total: 61, contacts: [{ id: "a", contactName: "A" }, { id: "b", contactName: "B" }] });
-  }) as unknown as typeof fetch;
-  const result = await listPlayers({ token: "secret", locationId: "loc", contactType: "customer", fetchImpl }, { tab: "paused", page: 3, pageSize: 25, q: " yoon " });
-  assert.deepEqual(result, { rows: result.rows, total: 61, page: 3, pageSize: 25 }); assert.equal(result.rows.length, 2);
-  const search = calls.filter(call => call.path === "/contacts/search").at(-1)!.body!;
-  assert.equal(search.page, 3); assert.equal(search.pageLimit, 25); assert.equal(search.query, "yoon"); assert.equal(search.locationId, "loc");
-  assert.deepEqual(search.filters, [{ field: "type", operator: "eq", value: "customer" }, { field: "customFields.ps", operator: "eq", value: "Pause" }]);
-  assert.equal(calls.filter(call => call.path === "/contacts/search").length, 2, "retried once after 429");
-  assert.equal(calls.filter(call => call.path.startsWith("/locations/")).length, 1);
-  await listPlayers({ token: "secret", locationId: "loc", contactType: "customer", fetchImpl }, { tab: "active", page: 1, pageSize: 500 });
-  assert.equal(calls.filter(call => call.path.startsWith("/locations/")).length, 1, "field definitions are cached");
-  assert.equal(calls.at(-1)!.body!.pageLimit, 100, "page size is capped at 100");
-});
-
-test("GHL failures become a generic error without details", async () => {
-  resetFieldCache();
-  const fetchImpl = (async () => new Response("internal details", { status: 403 })) as unknown as typeof fetch;
-  await assert.rejects(listPlayers({ token: "t", locationId: "l", contactType: "customer", fetchImpl }, { tab: "active", page: 1, pageSize: 25 }), (error: unknown) => error instanceof GhlError && !error.message.includes("internal") && error.status === 502);
 });
 
 import { ageFrom, countAdvanced, isFreeAgent, draftFromFilters, filtersFromDraft, filtersToParams, hasAdvanced, matchesAdvanced } from "../src/lib/players";
@@ -121,43 +96,6 @@ test("filter draft round-trips and only switched-on groups apply", () => {
 test("filters serialise to query params", () => {
   const params = filtersToParams({ countries: ["A", "B"], ageMin: 18, tm: false, status: "Non-EU" });
   assert.deepEqual(params.getAll("countries"), ["A", "B"]); assert.equal(params.get("ageMin"), "18"); assert.equal(params.get("ageMax"), null); assert.equal(params.get("tm"), "0"); assert.equal(params.get("status"), "Non-EU");
-});
-
-test("with advanced filters the tab is loaded, filtered and paged in memory", async () => {
-  resetFieldCache();
-  const contacts = Array.from({ length: 130 }, (_, index) => ({ id: `c${index}`, contactName: `P${index}`, dateOfBirth: index % 2 ? "2006-01-01" : "1990-01-01", customFields: [{ id: "pp", value: "CB (3/4)" }] }));
-  const pages: number[] = [];
-  const fetchImpl = (async (input: string, init?: RequestInit) => {
-    const path = String(input).replace("https://services.leadconnectorhq.com", "");
-    if (path.startsWith("/locations/")) return Response.json({ customFields: fields });
-    const body = JSON.parse(String(init?.body)); pages.push(body.page);
-    return Response.json({ total: contacts.length, contacts: contacts.slice((body.page - 1) * body.pageLimit, body.page * body.pageLimit) });
-  }) as unknown as typeof fetch;
-  const config = { token: "t", locationId: "l", contactType: "customer", fetchImpl };
-  const result = await listPlayers(config, { tab: "active", page: 2, pageSize: 25, advanced: { ageMin: 18, ageMax: 23, positions: ["CB"] } });
-  assert.deepEqual(pages, [1, 2], "all GHL pages were read, then it stopped");
-  assert.equal(result.total, 65); assert.equal(result.rows.length, 25); assert.equal(result.page, 2);
-  assert.ok(result.rows.every(row => row.age !== null && row.age <= 23));
-  const last = await listPlayers(config, { tab: "active", page: 3, pageSize: 25, advanced: { ageMin: 18, ageMax: 23 } });
-  assert.equal(last.rows.length, 15, "last page holds the remainder");
-});
-
-import { playerCounts, resetCountCache } from "../src/server/ghl";
-test("dashboard counts ask GHL for one row per tab and cache the result", async () => {
-  resetFieldCache(); resetCountCache();
-  const totals: Record<string, number> = { "tags:contains:pro_pathway,tags:contains:shortlist_completed,tags:not_contains:program_completed,customFields.ps:not_eq:Pause": 113, "tags:contains:program_completed": 58, "customFields.ps:eq:Pause": 16, "tags:contains:pro_pathway,tags:not_contains:shortlist_completed,customFields.ps:not_exists:": 51 };
-  let searches = 0;
-  const fetchImpl = (async (input: string, init?: RequestInit) => {
-    if (String(input).includes("/locations/")) return Response.json({ customFields: fields });
-    searches += 1;
-    const body = JSON.parse(String(init?.body));
-    assert.equal(body.pageLimit, 1);
-    const key = body.filters.slice(1).map((f: { field: string; operator: string; value?: string }) => `${f.field}:${f.operator}:${f.value ?? ""}`).join(",");
-    return Response.json({ total: totals[key], contacts: [] });
-  }) as unknown as typeof fetch;
-  const config = { token: "t", locationId: "l", contactType: "customer", fetchImpl };
-  assert.deepEqual(await playerCounts(config), { active: 113, completed: 58, paused: 16, onboarding: 51 });
-  await playerCounts(config); assert.equal(searches, 4, "second call is served from cache");
 });
 
 import { profileText } from "../src/lib/players";

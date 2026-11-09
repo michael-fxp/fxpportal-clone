@@ -59,15 +59,16 @@ export async function snapshot(target: Target, bucket: Bucket, http?: () => Prom
   };
 }
 
-/** Signs in as seed-admin and asks the two questions the database cannot answer. Prints nothing of what it reads. */
+/** Signs in as seed-admin and asks what the database cannot answer: whether the search engine (and so GHL) answers, and its latest run. Prints nothing of what it reads. */
 export function portalAnswers(baseUrl: string, password: string, fetchImpl: typeof fetch = fetch) {
   return async (): Promise<PortalAnswers> => {
     const login = await fetchImpl(`${baseUrl}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: baseUrl }, body: JSON.stringify({ email: "seed-admin@example.test", password }) });
-    if (login.status !== 200) return { players: login.status, searchDone: false, searchContacts: 0 };
+    if (login.status !== 200) return { searchStatus: login.status, searchDone: false, searchContacts: 0 };
     const cookie = login.headers.getSetCookie().find(line => line.includes("session_token="))!.split(";")[0], headers = { cookie };
-    const players = (await fetchImpl(`${baseUrl}/api/players`, { headers })).status;
-    const status = await (await fetchImpl(`${baseUrl}/api/search/status`, { headers })).json().catch(() => null) as { run?: { status?: string }; contacts?: number } | null;
-    return { players, searchDone: status?.run?.status === "done", searchContacts: status?.contacts ?? 0 };
+    // Plan 0083 PR B: GET /api/players reads D1 and no longer proves that GHL answers; the search engine's status does, since its run reads GHL.
+    const answer = await fetchImpl(`${baseUrl}/api/search/status`, { headers });
+    const status = await answer.json().catch(() => null) as { run?: { status?: string }; contacts?: number } | null;
+    return { searchStatus: answer.status, searchDone: status?.run?.status === "done", searchContacts: status?.contacts ?? 0 };
   };
 }
 

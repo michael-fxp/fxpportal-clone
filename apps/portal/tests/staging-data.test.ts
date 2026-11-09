@@ -48,7 +48,7 @@ async function world(run: (context: { database: D1Database; engine: D1Database; 
     await run({ database, engine, target, bucket: localBucket(files), files });
   } finally { await proxy.dispose(); await engineProxy.dispose(); }
 }
-const goodHttp = () => Promise.resolve({ players: 200, searchDone: true, searchContacts: 5 });
+const goodHttp = () => Promise.resolve({ searchStatus: 200, searchDone: true, searchContacts: 5 });
 const seedRun = async (engine: D1Database) => {
   await engine.prepare(`INSERT INTO search_index_runs(id,"trigger",started_at,status) VALUES ('run-1','seed',1,'done')`).run();
   await engine.prepare("INSERT INTO search_contact(id,first_name,run_id) VALUES ('contact-1','Name','run-1')").run();
@@ -137,8 +137,8 @@ test("staging-check passes on seed data, and fails on each thing that should not
   await fails("UPDATE onboarding_submissions SET ghl_contact_id='realContactId123' WHERE id='seed-sub-pending'", "UPDATE onboarding_submissions SET ghl_contact_id=NULL WHERE id='seed-sub-pending'", /onboarding_submissions: 1 contact IDs/);
   await fails("INSERT INTO player_contacts(contact_id,status,added_by,created_at,updated_at) VALUES ('realContactId123','active','apply-1','t','t')", "DELETE FROM player_contacts", /player_contacts: 1 contact IDs/);
   await fails("INSERT INTO search_contact(id,first_name,run_id) VALUES ('copied','Name','run-by-hand')", "DELETE FROM search_contact WHERE id='copied'", /1 contacts from no seed run/, engine);
-  const noGhl = await check("full", () => Promise.resolve({ players: 503, searchDone: true, searchContacts: 5 }));
-  assert.ok(noGhl.some(problem => /GHL is not answering/.test(problem)));
+  const noGhl = await check("full", () => Promise.resolve({ searchStatus: 503, searchDone: true, searchContacts: 5 }));
+  assert.ok(noGhl.some(problem => /search\/status answered 503, so GHL is not answering/.test(problem)), "plan 0083 PR B: the GHL probe is the search engine's status");
   // Allowed: a real contact ID in player_pause and audit_events, a skipped- ID on a submission.
   await database.prepare("INSERT INTO player_pause(id,contact_id,reason,actor_user_id) VALUES ('pause-1','realContactId123','QA','seed-admin')").run();
   await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id='skipped-1234' WHERE id='seed-sub-pending'").run();
@@ -159,7 +159,8 @@ test("staging-check and --fill-search sign in as seed-admin, ask only the portal
     if (path === "/api/search/status") return Response.json({ run: { status: "done" }, contacts: 7 });
     return Response.json({ rows: [] });
   }) as typeof fetch;
-  assert.deepEqual(await portalAnswers(LOCAL, SEED_PASSWORD, fake)(), { players: 200, searchDone: true, searchContacts: 7 });
+  assert.deepEqual(await portalAnswers(LOCAL, SEED_PASSWORD, fake)(), { searchStatus: 200, searchDone: true, searchContacts: 7 });
+  assert.deepEqual(calls, ["POST /api/auth/sign-in/email", "GET /api/search/status"], "plan 0083 PR B: no GET /api/players, which reads D1 and proves nothing about GHL");
   calls.length = 0;
   const lines: string[] = [];
   assert.equal(await fillSearch(LOCAL, SEED_PASSWORD, { fetchImpl: fake, pollMs: 1, log: line => lines.push(line) }), 7);

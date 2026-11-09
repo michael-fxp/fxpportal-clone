@@ -2,7 +2,7 @@ import { activityFrom, nextActionFor, paymentStatusLabel, toPlayerView } from "@
 import type { ActivityInput, PlayerDetail } from "@/lib/player-detail";
 import { summarize } from "@/lib/payments";
 import type { ApprovalStatus } from "@/lib/player-approvals";
-import type { PlayerDetailFields } from "@/lib/players";
+import type { GhlPlayerDetail } from "@/lib/players";
 import { cvFormUrl, cvSummary } from "./cv";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
@@ -10,6 +10,7 @@ import { readGuardian } from "./guardian";
 import { CONTACT_ID, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { loadLedger } from "./payments-ledger";
+import { playerStatus } from "./players-store";
 import { doneVideoLink, videoSummary } from "./videos";
 
 export { CONTACT_ID };
@@ -19,7 +20,7 @@ const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, 
 
 /**
  * One player for the Player Detail page (plan 0068), keyed by GHL contact ID, or undefined when GHL has no such player of the required type.
- * GHL gives the profile (two reads: the cached field list and the contact). D1 gives the registrations made in the portal for this contact: the ones linked to it
+ * GHL gives the profile (two reads: the cached field list and the contact). D1 gives the player's status (the badge; no `player_contacts` row is "not in a list", plan 0083) and the registrations made in the portal for this contact: the ones linked to it
  * (`ghl_contact_id`, set on approval) and the ones not linked yet whose player email is the contact's email, so a registration still waiting for payment or approval shows too.
  * The newest registration is the one the page describes; the activity covers all of them, plus pauses recorded by the portal. Nothing is written anywhere.
  * A player onboarded before the portal has no D1 rows: every D1 part is then empty.
@@ -57,11 +58,11 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
   return { status: "ready", detail: view };
 }
 
-/** The page's data from one player's GHL fields and the given registrations (newest first). */
-async function compose(database: D1Database, player: PlayerDetailFields, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput }> {
+/** The page's data from one player's GHL fields, the player's D1 status and the given registrations (newest first). */
+async function compose(database: D1Database, profile: GhlPlayerDetail, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput }> {
   const ids = submissions.map(row => row.id), marks = ids.map(() => "?").join(",");
   const many = async <T,>(sql: string) => (ids.length ? (await database.prepare(sql).bind(...ids).all<T>()).results : []);
-  const [decisions, links, payments, pauses, cv] = await Promise.all([
+  const [decisions, links, payments, pauses, cv, list] = await Promise.all([
     many<{ id: string; decision: ActivityInput["decisions"][number]["decision"]; decided_at: string }>(`SELECT id, decision, decided_at FROM onboarding_decisions WHERE submission_id IN (${marks})`),
     many<{ id: string; sent_at: string }>(`SELECT id, sent_at FROM payment_links WHERE sent_at IS NOT NULL AND submission_id IN (${marks})`),
     // One line per entry (the debit side). A reversal counts only when it undoes a reported payment; the reversal of its verification and price edits are not events.
@@ -70,7 +71,10 @@ async function compose(database: D1Database, player: PlayerDetailFields, contact
       FROM payments p WHERE p.side = 'debit' AND p.entry_type IN ('payment_reported', 'payment_verified', 'reversal') AND p.submission_id IN (${marks})`),
     database.prepare("SELECT id, reason, started_at, resumed_at FROM player_pause WHERE contact_id = ? ORDER BY started_at DESC").bind(contactId).all<{ id: string; reason: string; started_at: string; resumed_at: string | null }>().then(result => result.results),
     cvSummary(database, contactId),
+    // The list comes from D1 only, never from GHL's tags or Program Status (plan 0083 PR B step 4).
+    playerStatus(database, contactId),
   ]);
+  const player = { ...profile, list };
   const current = submissions[0];
   const summary = current ? summarize(await loadLedger(database, current.id)) : null;
   const label = paymentStatusLabel(summary);

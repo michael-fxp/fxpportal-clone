@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { activityFrom, birthLabel, countryCode, detailTab, detailTabs, eventDate, flagEmoji, nextActionFor, pathwayLabel, paymentStatusLabel, positionLabel, programBadge, relativeTime } from "../src/lib/player-detail";
 import { birthDate, mapPlayer, mapPlayerDetail, matchFieldDefs, playerList } from "../src/lib/players";
-import { GhlError, getPlayer, getPlayerState, resetFieldCache } from "../src/server/ghl";
+import { GhlError, getPlayer, resetFieldCache } from "../src/server/ghl";
 import { getPlayerDetail } from "../src/server/player-detail";
 import { postEntries } from "../src/server/payments-ledger";
 import { openPortalDb } from "./portal-db";
@@ -61,20 +61,23 @@ test("nationality flag from the first passport country, by name or code; unknown
   assert.equal(countryCode("Filipino citizen"), "ph"); assert.equal(flagEmoji("Canadian"), "🇨🇦"); assert.equal(countryCode("Martian"), "");
 });
 
-test("GHL mapping: date of birth, email, phone, Program Status and the list, on top of the table row", () => {
+test("GHL mapping: date of birth, email, phone and Program Status on top of the table row, and no list (plan 0083: the list comes from D1 only)", () => {
   const player = mapPlayerDetail(james, defs);
-  assert.deepEqual({ ...player }, { ...mapPlayer(james, defs), dateOfBirth: "2002-02-14", email: "James@Example.test", phone: "+15550100", programStatus: "", list: "active" });
+  assert.deepEqual({ ...player }, { ...mapPlayer(james, defs), dateOfBirth: "2002-02-14", email: "James@Example.test", phone: "+15550100", programStatus: "" });
+  assert.equal("list" in player, false, "no GHL-derived list, though the GHL rule would say active");
+  assert.equal("list" in mapPlayerDetail({ ...james, tags: ["pro_pathway"], customFields: [{ id: "ps", value: "Pause" }] }, defs), false);
   assert.equal(birthDate(Date.UTC(2002, 1, 14)), "2002-02-14", "epoch milliseconds, as GHL sends it");
   assert.equal(birthDate("not a date"), null); assert.equal(birthDate(undefined), null);
   const bare = mapPlayerDetail({ id: "c9" }, defs);
-  assert.deepEqual([bare.dateOfBirth, bare.email, bare.phone, bare.list, bare.age], [null, "", "", null, null], "missing values stay empty, never undefined");
+  assert.deepEqual([bare.dateOfBirth, bare.email, bare.phone, bare.age], [null, "", "", null], "missing values stay empty, never undefined");
   assert.equal(playerList(["pro_pathway", "shortlist_completed", "program_completed"], ""), "completed");
   assert.equal(playerList(["pro_pathway"], "Pause"), "paused");
   assert.equal(playerList(["pro_pathway"], ""), "onboarding");
   assert.equal(playerList([], ""), null);
-  assert.deepEqual(programBadge({ list: "active", programStatus: "" }), { label: "Active", tone: "success" });
-  assert.deepEqual(programBadge({ list: "paused", programStatus: "Pause" }), { label: "Paused", tone: "warning" });
-  assert.deepEqual(programBadge({ list: null, programStatus: "" }), { label: "Not in a list", tone: "neutral" });
+  assert.deepEqual(programBadge({ list: "active" }), { label: "Active", tone: "success" });
+  assert.deepEqual(programBadge({ list: "paused" }), { label: "Paused", tone: "warning" });
+  assert.deepEqual(programBadge({ list: null }), { label: "Not in a list", tone: "neutral" });
+  assert.deepEqual(programBadge({ list: null, programStatus: "Pause" } as never), { label: "Not in a list", tone: "neutral" }, "plan 0083: never the GHL Program Status");
 });
 
 test("payment status label from verified payments against the price", () => {
@@ -134,14 +137,12 @@ test("activity: every event kind, newest first; a price reversal is not an event
   assert.deepEqual(activityFrom({ submissions: [], decisions: [], links: [], payments: [], pauses: [] }), []);
 });
 
-test("getPlayer reads the contact and shares the type check with getPlayerState: another contact type or a 404 is undefined; only GET requests", async () => {
+test("getPlayer reads the contact with the type check: another contact type or a 404 is undefined; only GET requests", async () => {
   resetFieldCache();
   const ghl = mockGhl({ c1: james, lead: { ...james, id: "lead", type: "lead" } });
   assert.equal((await getPlayer(ghl.config, "c1"))?.name, "James T.");
   assert.equal(await getPlayer(ghl.config, "lead"), undefined);
   assert.equal(await getPlayer(ghl.config, "nobody"), undefined);
-  assert.equal(await getPlayerState(ghl.config, "lead"), undefined);
-  assert.deepEqual((await getPlayerState(ghl.config, "c1"))?.tags, ["pro_pathway", "shortlist_completed"]);
   assert.ok(ghl.calls.every(call => call.method === "GET"), "nothing but reads");
 });
 
@@ -151,7 +152,6 @@ test("getPlayer: GHL's 400 for an unknown contact ID is not found (QA bug 1); ot
     ? Response.json({ customFields: fields }) : new Response("no", { status })) as unknown as typeof fetch });
   assert.equal(await getPlayer(answer(400), "aaaaaaaaaaaaaaaaaaaa"), undefined);
   await assert.rejects(getPlayer(answer(401), "c1"), (error: GhlError) => error.status === 502 && error.upstream === 401);
-  await assert.rejects(getPlayerState(answer(400), "aaaaaaaaaaaaaaaaaaaa"), (error: GhlError) => error.upstream === 400, "the workflow read keeps its behaviour");
 });
 
 test("getPlayerDetail: a pre-portal player (GHL only) opens with every D1 part empty", async () => {
@@ -162,6 +162,7 @@ test("getPlayerDetail: a pre-portal player (GHL only) opens with every D1 part e
     const detail = await getPlayerDetail(ghl.config, database, "c1");
     assert.ok(detail);
     assert.deepEqual([detail.submission, detail.closer, detail.payment, detail.pause, detail.activity], [null, null, null, null, []]);
+    assert.equal(detail.player.list, null, "plan 0083: no player_contacts row is not in a list, though the GHL rule says active");
     assert.equal(detail.nextAction.kind, "assets");
     assert.equal(await getPlayerDetail(ghl.config, database, "missing"), undefined);
     assert.equal(await getPlayerDetail(ghl.config, database, "bad id!"), undefined, "a malformed ID never reaches GHL");
@@ -189,6 +190,8 @@ test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by th
       { ...common, entryId: "pay1", type: "payment_reported", amountMinor: 40000, paidOn: "2026-09-02", at: "2026-09-02T10:00:00.000Z" },
       { ...common, entryId: "ver1", type: "payment_verified", relatedEntryId: "pay1", amountMinor: 40000, paidOn: "2026-09-02", at: "2026-09-04T10:00:00.000Z" },
     ]);
+    // Plan 0083: the status is D1's (completed), not what GHL's tags and Program Status say (paused).
+    await database.prepare("INSERT INTO player_contacts(contact_id,status,added_by,created_at,updated_at) VALUES ('c1','completed','apply-1','t','t')").run();
     const ghl = mockGhl({ c1: { ...james, tags: ["program_paused", "pro_pathway", "shortlist_completed"], customFields: [...james.customFields, { id: "ps", value: "Pause" }, { id: "vd", value: "https://example.test/v" }] } });
     const detail = await getPlayerDetail(ghl.config, database, "c1");
     assert.ok(detail);
@@ -196,7 +199,8 @@ test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by th
     assert.deepEqual(detail.closer, { name: "Jaden L." });
     assert.deepEqual(detail.payment, { label: "Deposit paid", priceMinor: 120000, verifiedMinor: 40000, remainingMinor: 80000, currency: "USD" });
     assert.deepEqual(detail.pause, { reason: "Injured", startedAt: "2026-09-05T10:00:00.000Z" });
-    assert.equal(detail.player.list, "paused");
+    assert.equal(detail.player.list, "completed");
+    assert.deepEqual(programBadge(detail.player), { label: "Completed", tone: "info" });
     assert.deepEqual([detail.nextAction.kind, detail.nextAction.title], ["payment", "Balance outstanding"]);
     assert.deepEqual(detail.activity.map(event => event.title), [
       "Paused: Injured", "Payment of USD 400 verified", "Registration approved", "Payment of USD 400 reported", "Payment link sent",
