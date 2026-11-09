@@ -37,15 +37,27 @@ The deploy workflows (`.github/workflows/deploy-staging.yml`, `deploy-production
 Build the portal with OpenNext, then run both Workers in one `wrangler dev` from `apps/portal`, with throwaway `.dev.vars` files (gitignored) and a fresh local D1:
 
 ```sh
-# apps/portal/.dev.vars and apps/ghl-contact-sync/.dev.vars (example only; delete them afterwards)
+# apps/ghl-contact-sync/.dev.vars (example only; delete it afterwards)
 SYNC_CRON_SECRET=local-only-made-up-secret
+# apps/portal/.dev.vars (example only; delete it afterwards): the same secret, and GHL pointed at the local read-only stub
+SYNC_CRON_SECRET=local-only-made-up-secret
+GHL_PRIVATE_TOKEN=local-fake-token
+GHL_LOCATION_ID=local-fake-location
+REQUIRED_CONTACT_TYPE=customer
+GHL_API_BASE=http://127.0.0.1:4976
+GHL_READ_ONLY=true
 
 cd apps/portal
-pnpm exec tsx scripts/opennext.ts build            # or: dotenvx run -f .env.production -- opennextjs-cloudflare build
+PATH="$PWD/node_modules/.bin:$PATH" pnpm exec tsx scripts/opennext.ts build --env production   # dotenvx must be on PATH
 pnpm exec wrangler d1 migrations apply portal-db-local --local --persist-to /tmp/fxp-sync-check
+pnpm exec tsx scripts/verify/ghl-read-stub.ts --players 5                                     # in another terminal
 pnpm exec wrangler dev -c ../ghl-contact-sync/wrangler.jsonc -c wrangler.jsonc --test-scheduled --persist-to /tmp/fxp-sync-check
-curl localhost:8787/cdn-cgi/handler/scheduled       # before a seed: a skipped run in ghl_sync_runs
+curl localhost:8787/cdn-cgi/handler/scheduled       # before a seed: a skipped run (not_seeded) in ghl_sync_runs
+pnpm exec wrangler d1 execute portal-db-local --local --persist-to /tmp/fxp-sync-check --command "INSERT INTO player_seed (id, apply_id, applied_by, applied_at) VALUES (1, 'local-check', 'nobody', '2026-01-01T00:00:00Z')"
+curl localhost:8787/cdn-cgi/handler/scheduled       # a done run that adds the stub's listed players; a second curl adds 0
 ```
+
+Port 8787 is the cron Worker (the first config), which has no `fetch()`; the portal is reached only through the binding. Remove both `.dev.vars` and the persist directory afterwards.
 
 ## Logs
 
