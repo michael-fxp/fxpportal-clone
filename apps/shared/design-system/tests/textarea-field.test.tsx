@@ -27,3 +27,12 @@ test("the default mode keeps the .field label box with the counter inside", () =
   const html = renderToStaticMarkup(createElement(TextareaField, { maxLength: 200, defaultValue: "hi", invalid: true }));
   assert.equal(html, '<label class="field textarea-wrap is-error"><textarea rows="1" maxLength="200" aria-invalid="true">hi</textarea><span class="counter">2/200</span></label>');
 });
+
+test("inside a FormField the default mode drops its outer box, so the textarea has one border and the counter sits below", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = renderToStaticMarkup(createElement(FormField, { label: "What is missing" }, createElement(TextareaField, { maxLength: 1000 })));
+  assert.match(html, /<div class="wizard-field"><label[^>]*>What is missing<\/label><label class="field textarea-wrap">/, "the .field box is a direct child of .wizard-field");
+  const css = readFileSync(new URL("../src/styles/onboarding.css", import.meta.url), "utf8");
+  assert.ok(css.includes(".wizard-field>.field.textarea-wrap,.wizard-field>.field.textarea-wrap:is(:hover,:focus-within,.is-hover,.is-focus,.is-error){padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}"));
+  assert.ok(css.includes(".wizard-field>.field.textarea-wrap>.counter{margin-top:6px"));
+});
