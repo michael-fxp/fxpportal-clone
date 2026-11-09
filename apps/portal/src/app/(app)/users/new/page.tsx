@@ -3,5 +3,5 @@ import { InviteForm } from "@/components/invite-form";
 import { DEFAULT_PASSWORD } from "@/server/default-password";
 
 export default function NewUser() {
-  return <><div className="page-title"><p className="muted">Account administration</p><h1>Invite user</h1></div><Card><InviteForm defaultPassword={DEFAULT_PASSWORD} /></Card></>;
+  return <><h1 className="sr-only">Invite user</h1><Card><InviteForm defaultPassword={DEFAULT_PASSWORD} /></Card></>;
 }

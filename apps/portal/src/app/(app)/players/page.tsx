@@ -13,7 +13,7 @@ export default async function Players() {
   if (current?.user.role !== "admin") redirect("/forbidden");
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">Manage player profiles, statuses, and partner visibility.</p><h1>Players</h1></div>
+      <h1 className="sr-only">Players</h1>
       <PlayersPage />
     </div>
   );

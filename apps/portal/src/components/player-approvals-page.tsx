@@ -75,7 +75,7 @@ export function PlayerApprovalsPage({ readOnly = false }: { readOnly?: boolean }
   const tabs = APPROVAL_VIEWS.map(item => ({ value: item.value, label: `${item.label} (${data.counts[item.value]})` }));
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">{readOnly ? "Your submissions and where each one stands in approval" : "Onboarding submissions waiting for a decision"}</p><h1>Approvals</h1></div>
+      <h1 className="sr-only">Approvals</h1>
       {!readOnly && !loading && !error && data.approvers && <PlayerApproverStatus approvers={data.approvers} />}
       <Card className="users-table-card">
         <RecordDataTable label="Player approvals" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as ApprovalStatus); setPage(1); }} label="Approval status" id="approvals-tabs" />}

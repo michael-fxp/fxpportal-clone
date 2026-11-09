@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Alert, buttonClass, Card, Icon, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { Alert, buttonClass, Card, ReviewSections, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { REGISTRATION_LABEL, REGISTRATION_TONE } from "@/lib/closers";
 import type { CloserPlayerDetail } from "@/lib/closers";
@@ -38,7 +38,7 @@ export function CloserPlayerView({ id }: { id: string }) {
   const name = detail.groups[0]?.rows.slice(0, 2).map(row => row.value).filter(Boolean).join(" ") || "Player";
   return (
     <div className="admin-grid">
-      <div className="page-title"><Link className="back-link" href="/closers/players"><Icon name="left" size={16} /> Back to My Players</Link><p className="muted">Closer: {detail.closerName || "—"} · Submitted {when(detail.submittedAt)}</p><h1>{name}</h1></div>
+      <h1 className="sr-only">{name}</h1>
       <Card>
         <div className="approval-head"><StatusBadge tone={REGISTRATION_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
         {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "info"}>{detail.status === "rejected" ? "Rejected" : "Changes requested"}: {detail.decisionReason}</Alert>}

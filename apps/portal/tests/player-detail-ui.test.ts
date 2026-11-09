@@ -36,10 +36,11 @@ const prePortal: PlayerDetail = {
 const html = (detail: PlayerDetail, tab: DetailTab = "overview", audience: "admin" | "player" = "admin") => renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: NOW, tab, onTabChange: () => undefined, audience }));
 const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`))?.[1] ?? "";
 
-test("header: back link to /players, initials, name, position and age, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
+test("header: no back link, initials, name, position and age, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
   const markup = html(full);
-  // Gate 3: the back link is outside the header card, above it, with Onboarding's page-title and back-link classes.
-  assert.match(markup, /^<div class="player-detail"><div class="page-title"><a class="back-link" href="\/players">.*?Back to Players<\/a><\/div><header class="ds-detail-header"/);
+  // The page header and the Back to Players link are gone: the detail header comes first, and the breadcrumb is the way back.
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header"/);
+  assert.doesNotMatch(markup, /Back to Players|back-link|page-title/);
   assert.doesNotMatch(markup, /ds-detail-header__back/);
   assert.match(markup, /aria-label="James T\.">JT<\/span>/);
   assert.match(markup, /<h1 [^>]*class="ds-detail-header__title">James T\.<\/h1>/);

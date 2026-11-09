@@ -38,8 +38,6 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
   const headline = [player.positions.join(" / "), player.age === null ? "" : `Age ${player.age}`].filter(Boolean);
   return (
     <div className="player-detail">
-      {/* Gate 3: the back link sits above the cards, the same page-title and back-link as Onboarding. */}
-      {admin && <div className="page-title"><Link className="back-link" href="/players"><Icon name="left" size={16} /> Back to Players</Link></div>}
       <DetailHeader
         title={player.name}
         meta={[

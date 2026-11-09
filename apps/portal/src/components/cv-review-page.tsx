@@ -30,7 +30,7 @@ export function CvReviewPage({ rows, now }: { rows: readonly CvQueueRow[]; now: 
   const tabs = VIEWS.map(item => ({ value: item.value, label: `${item.label} (${item.value === "needs" ? needs.length : rows.length})` }));
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">Check uploaded CVs and send prepared PDFs to players</p><h1>CV Review</h1></div>
+      <h1 className="sr-only">CV Review</h1>
       <Card className="users-table-card">
         <RecordDataTable label="CV review queue" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as "needs" | "all"); setPage(1); }} label="CV review view" id="cv-review-tabs" />}
           columns={cvQueueColumns(now)} rows={shown.slice((current - 1) * pageSize, current * pageSize)} rowKey={row => row.contactId}

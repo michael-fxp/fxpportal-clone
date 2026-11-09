@@ -10,7 +10,7 @@ export default async function Workspaces() {
   const allowed = HUBS.filter(hub => user.hubs.includes(hub.key));
   return (
     <>
-      <div className="page-title"><p className="muted">Signed in as {user.name}</p><h1>Choose your workspace</h1></div>
+      <h1 className="sr-only">Choose your workspace</h1>
       {allowed.length ? (
         <ul className="hub-grid">
           {allowed.map(hub => {

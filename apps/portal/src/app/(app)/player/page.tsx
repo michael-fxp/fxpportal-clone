@@ -27,7 +27,7 @@ export default async function PlayerHome() {
   if (detail) return <PlayerDetail detail={detail} now={Date.now()} audience="player" />;
   return (
     <div className="admin-grid">
-      <div className="page-title"><h1>Home</h1></div>
+      <h1 className="sr-only">Home</h1>
       {failure ? <Alert tone="error">{failure}</Alert> : (
         <Card>
           <h2 className="section-title">Your profile is being set up</h2>
