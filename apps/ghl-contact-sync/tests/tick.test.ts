@@ -40,6 +40,28 @@ for (const status of [401, 403, 500, 502, 503]) {
   });
 }
 
+test("a skipped run (2xx) is logged as done and returned", async () => {
+  const { portal } = fakePortal(200, { status: "skipped", seen: 0, added: 0, skipped: 0, error: "not_seeded" });
+  const { result, lines } = await quiet(() => tick(portal, "made-up-secret"));
+  assert.equal(result.status, "skipped");
+  assert.equal(JSON.parse(lines[0]).event, "ghl_contact_sync_done");
+});
+
+for (const body of [{}, { status: "failed", error: "write_failed" }, { status: "running" }, "not json"]) {
+  test(`a 2xx without a done or skipped status throws and is logged as failed (${JSON.stringify(body)})`, async () => {
+    const portal: PortalFetcher = typeof body === "string"
+      ? { fetch: async () => new Response(body, { status: 200 }) }
+      : fakePortal(200, body).portal;
+    await assert.rejects(quiet(() => tick(portal, "made-up-secret")), (error: Error & { lines: string[] }) => {
+      assert.match(error.message, /200 without a run status/);
+      const line = JSON.parse(error.lines[0]);
+      assert.equal(line.event, "ghl_contact_sync_failed");
+      assert.equal(line.http, 200);
+      return true;
+    });
+  });
+}
+
 test("a non-JSON error answer still throws", async () => {
   const portal: PortalFetcher = { fetch: async () => new Response("Forbidden", { status: 403 }) };
   await assert.rejects(quiet(() => tick(portal, "made-up-secret")), /403/);
@@ -53,12 +75,24 @@ test("without the secret it calls nothing and throws", async () => {
   }
 });
 
-test("the entry point exports its default handler with scheduled() only, and the handler awaits the tick", async () => {
+test("the entry point exports its default handler with scheduled() only; the handler awaits the tick and calls noRetry() on a failure", async () => {
   const entry = await import("../src/index");
   assert.deepEqual(Object.keys(entry), ["default"]);
   assert.deepEqual(Object.keys(entry.default), ["scheduled"]);
-  const { portal, requests } = fakePortal(502, { status: "failed" });
-  const env = { PORTAL: portal as unknown as Fetcher, SYNC_CRON_SECRET: "made-up-secret" };
-  await assert.rejects(quiet(() => entry.default.scheduled({ cron: "30 18 * * *", scheduledTime: 0, noRetry: () => undefined } as ScheduledController, env)), /502/);
-  assert.equal(requests.length, 1);
+  const controller = (noRetries: number[]) => ({ cron: "30 18 * * *", scheduledTime: 0, noRetry: () => { noRetries.push(1); } }) as ScheduledController;
+
+  const failed = fakePortal(502, { status: "failed" }), failedRetries: number[] = [];
+  const failedEnv = { PORTAL: failed.portal as unknown as Fetcher, SYNC_CRON_SECRET: "made-up-secret" };
+  await assert.rejects(quiet(() => entry.default.scheduled(controller(failedRetries), failedEnv)), /502/);
+  assert.equal(failed.requests.length, 1);
+  assert.equal(failedRetries.length, 1, "a failed run calls noRetry() before rethrowing");
+
+  const done = fakePortal(), doneRetries: number[] = [];
+  await quiet(() => entry.default.scheduled(controller(doneRetries), { PORTAL: done.portal as unknown as Fetcher, SYNC_CRON_SECRET: "made-up-secret" }));
+  assert.equal(done.requests.length, 1);
+  assert.equal(doneRetries.length, 0, "a done run does not call noRetry()");
+
+  const unconfiguredRetries: number[] = [];
+  await assert.rejects(quiet(() => entry.default.scheduled(controller(unconfiguredRetries), { PORTAL: done.portal as unknown as Fetcher })), /SYNC_CRON_SECRET/);
+  assert.equal(unconfiguredRetries.length, 1, "no secret: noRetry() too");
 });

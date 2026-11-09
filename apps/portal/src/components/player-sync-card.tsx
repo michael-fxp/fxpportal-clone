@@ -8,8 +8,9 @@ import type { SyncRun, SyncStatus } from "@/lib/player-sync";
 
 /**
  * The import page's "Last sync" card (plan 0083, PR C): the newest `ghl_sync_runs` row and the admin's Sync now, which runs the nightly sync once.
- * Built from the design system. A failed or skipped run's reason shows once, in the alert under the button. The import page keys it on its reload counter,
- * so an applied import reloads it.
+ * Built from the design system. A failed or skipped run's reason shows once, in the alert under the button, and not while Sync now runs. The import page keys
+ * it on its reload counter, so an applied import reloads it, and passes `seeded`: before the seed Sync now is disabled with a hint. On staging the page's own alert
+ * says imports and Sync now are off, so this card shows none.
  */
 type SyncState = { lastRun: SyncRun | null; syncAllowed: boolean; scheduled: boolean };
 
@@ -18,10 +19,10 @@ const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What a run did, in one sentence. */
 export const runSummary = (run: SyncRun) => run.status === "done"
-  ? `${plural(run.added, "player")} added from ${plural(run.seen, "player-type contact")} read (${run.skipped} not in a list). Existing players were not changed.`
+  ? `${plural(run.added, "player")} added from ${plural(run.seen, "player-type contact")} read (${run.skipped} not in a GHL list, current players included). Existing players were not changed.`
   : (run.error ? syncErrorText[run.error] : "Nothing was written.");
 
-export function PlayerSyncCard() {
+export function PlayerSyncCard({ seeded }: { seeded: boolean }) {
   const [state, setState] = useState<SyncState | null>(null), [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [result, setResult] = useState<SyncRun | null>(null);
 
@@ -47,7 +48,7 @@ export function PlayerSyncCard() {
     finally { setBusy(false); }
   }
 
-  const run = state?.lastRun, notice = result ?? (run && run.status !== "done" ? run : null);
+  const run = state?.lastRun, notice = busy ? null : result ?? (run && run.status !== "done" ? run : null);
   return (
     <Card>
       <CardHeader title="Last sync" />
@@ -56,17 +57,17 @@ export function PlayerSyncCard() {
         {state && <p className="muted">{state.scheduled ? "Every night at 02:30 (Manila)." : "No schedule in this environment."}</p>}
         {loadError && <Alert tone="error">{loadError}</Alert>}
         {!state && !loadError && <p className="muted" role="status">Loading…</p>}
-        {state && !state.syncAllowed && <Alert tone="error">Sync is off on staging: Players data is not stored there (plan 0081, Staging data rules).</Alert>}
         {state && !run && <p>No sync has run yet.</p>}
         {run && <>
           <p><StatusBadge tone={STATUS_TONES[run.status]}>{syncStatusLabels[run.status]}</StatusBadge> {syncTriggerLabels[run.trigger]}, {when(run.finishedAt)}</p>
-          {run.status !== "skipped" && <StatBand items={[{ label: "Read", value: String(run.seen) }, { label: "Added", value: String(run.added) }, { label: "Not in a list", value: String(run.skipped) }]} />}
+          {run.status !== "skipped" && <StatBand items={[{ label: "Read", value: String(run.seen) }, { label: "Added", value: String(run.added) }, { label: "Not in a GHL list (current players included)", value: String(run.skipped) }]} />}
         </>}
         {state && <ActionStack notice={<>
+          {!seeded && state.syncAllowed && <p className="muted">Available after the seed.</p>}
           {error && <Alert tone="error">{error}</Alert>}
           {notice && <Alert tone={notice.status === "done" ? "success" : notice.status === "failed" ? "error" : undefined}>{runSummary(notice)}</Alert>}
         </>}>
-          <Button type="button" variant="secondary" icon="renew" loading={busy} disabled={!state.syncAllowed} onClick={() => void syncNow()}>Sync now</Button>
+          <Button type="button" variant="secondary" icon="renew" loading={busy} disabled={!state.syncAllowed || !seeded} onClick={() => void syncNow()}>Sync now</Button>
         </ActionStack>}
       </div>
     </Card>

@@ -88,7 +88,7 @@ export function PlayerImportPage() {
       <Card className="import-card">
         <CardHeader title={state.seeded ? "Import from GHL" : "Seed Players from the Lark sheet"} />
         <div className="fxp-stack">
-          {!state.importsAllowed && <Alert tone="error">Imports are off on staging: Players data is not stored there (plan 0081, Staging data rules). Check imports locally against the GHL stub.</Alert>}
+          {!state.importsAllowed && <Alert tone="error">Imports and Sync now are off on staging: Players data is not stored there (plan 0081, Staging data rules). Check them locally against the GHL stub.</Alert>}
           {state.seeded
             ? <p>Seeded on {when(state.seed!.appliedAt)} by {state.seed!.appliedBy}. The Lark sheet is not read again. An import adds GHL players that are not in the portal yet and refreshes the list columns of existing ones; it never changes a status.</p>
             : <>
@@ -107,7 +107,7 @@ export function PlayerImportPage() {
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && state.importsAllowed && <EmailImportCard />}
-      <PlayerSyncCard key={reload} />
+      <PlayerSyncCard key={reload} seeded={state.seeded} />
       {/* Always last on the page: every sync run, newest first. Read only, so it shows on staging too. */}
       <SyncHistoryCard />
     </div>

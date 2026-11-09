@@ -14,7 +14,7 @@ It has **no public address**: `workers_dev` and preview URLs are off, no route i
 
 ## What a run does
 
-`src/index.ts` awaits `tick()` from `src/tick.ts`, which sends `POST https://portal.internal/api/players/sync/cron` with the header `x-fxp-cron: <SYNC_CRON_SECRET>` through the binding and waits for the answer (the run row: status, counts and an error code, never contact data). A non-2xx answer (401 wrong or missing secret, 403 staging, 502 a failed run, 500) throws, so the failed run shows in this Worker's logs; nothing retries until the next night. Without the secret the tick calls nothing and throws.
+`src/index.ts` awaits `tick()` from `src/tick.ts`, which sends `POST https://portal.internal/api/players/sync/cron` with the header `x-fxp-cron: <SYNC_CRON_SECRET>` through the binding and waits for the answer (the run row: status, counts and an error code, never contact data). A non-2xx answer (401 wrong or missing secret, 403 staging, 502 a failed run, 500), or a 2xx whose JSON `status` is not `done` or `skipped`, throws, so the failed run shows in this Worker's logs; `scheduled()` calls `controller.noRetry()` before rethrowing, so nothing retries until the next night. Without the secret the tick calls nothing and throws.
 
 ## Secret: `SYNC_CRON_SECRET` (owner step, once per environment)
 
@@ -69,4 +69,4 @@ Workers Logs (Cloudflare dashboard > Workers > ghl-contact-sync-production > Obs
 |---|---|
 | `pnpm dev` | `wrangler dev --test-scheduled` on its own (the `PORTAL` binding only answers when the portal runs in the same `wrangler dev`, above). |
 | `pnpm run deploy --env staging` | `wrangler deploy` (CI does this). |
-| `pnpm test` | `tick.ts` with a fake portal (the path, the method, the secret header, a throw on any non-2xx, nothing sent without the secret, the secret never logged), the entry point exports `scheduled()` only, and the wrangler config per environment. No network. |
+| `pnpm test` | `tick.ts` with a fake portal (the path, the method, the secret header, a throw on any non-2xx and on a 2xx without a done or skipped status, nothing sent without the secret, the secret never logged), the entry point exports `scheduled()` only and calls `noRetry()` on a failure only, and the wrangler config per environment. No network. |

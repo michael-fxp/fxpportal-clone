@@ -14,8 +14,8 @@ const NO_STORE = { "cache-control": "no-store" };
  */
 export async function POST(request: Request) {
   if (!(await cronAuthorized(request))) return Response.json({ error: "Unauthorized." }, { status: 401, headers: NO_STORE });
-  if ((await appEnvironment()) === "staging") return Response.json({ error: IMPORTS_OFF_ON_STAGING }, { status: 403, headers: NO_STORE });
   try {
+    if ((await appEnvironment()) === "staging") return Response.json({ error: IMPORTS_OFF_ON_STAGING }, { status: 403, headers: NO_STORE });
     const run = await runSync(await db(), "cron");
     return Response.json(run, { status: run.status === "failed" ? 502 : 200, headers: NO_STORE });
   } catch {
