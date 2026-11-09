@@ -1,10 +1,11 @@
 import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/lib/players";
 import type { AdvancedFilters, Player, PlayerFacets, PlayerTab } from "@/lib/players";
+import { foldText } from "@/lib/player-import";
 import type { PlayerSnapshot } from "@/lib/player-import";
 
 /**
  * Players from D1 (plan 0083 PR B): `player_contacts` decides who is a player, the tab (status) and the list columns (`list_json`, the snapshot an import wrote).
- * Lists, counts and the search run in SQL; advanced filters and facets run in memory over the snapshots (a few hundred rows). No GHL call anywhere here.
+ * A tab is read whole (a few hundred rows); the search, order, paging, advanced filters and facets run in memory. No GHL call anywhere here.
  */
 export type PlayerPage = { rows: Player[]; total: number; page: number; pageSize: number };
 export type PlayerCounts = Record<PlayerTab, number>;
@@ -33,35 +34,31 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
   };
 }
 
-/** The search as a LIKE pattern, lowercased, wildcards escaped. */
-const pattern = (q: string) => `%${q.trim().toLowerCase().replace(/[\\%_]/g, match => `\\${match}`)}%`;
-/** First and last name together (so a full-name search works), the last name alone and the email. There is no phone column, so phone search is gone. */
-const SEARCH = "(lower(first_name || ' ' || last_name) LIKE ?2 ESCAPE '\\' OR lower(last_name) LIKE ?2 ESCAPE '\\' OR lower(email) LIKE ?2 ESCAPE '\\')";
-const ORDER = "ORDER BY first_name COLLATE NOCASE, last_name COLLATE NOCASE, contact_id";
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * A tab's rows that match the search on the full name (which covers the last name alone) or the email, ordered by first then last name, then contact id.
+ * Both run here on folded text, not in SQL: D1's lower(), LIKE and NOCASE fold ASCII only, so "alvaro" would miss "Álvaro" and accented names would sort after Z.
+ */
+async function tabRows(database: D1Database, tab: PlayerTab, q = ""): Promise<Row[]> {
+  const { results } = await database.prepare("SELECT contact_id, first_name, last_name, email, list_json FROM player_contacts WHERE status = ?").bind(tab).all<Row & { email: string | null }>();
+  const needle = foldText(q.trim());
+  return results.map(row => ({ row, first: foldText(row.first_name), last: foldText(row.last_name) }))
+    .filter(({ row, first, last }) => !needle || `${first} ${last}`.includes(needle) || foldText(row.email ?? "").includes(needle))
+    .sort((a, b) => compare(a.first, b.first) || compare(a.last, b.last) || compare(a.row.contact_id, b.row.contact_id)).map(({ row }) => row);
+}
 
 /** The players of one tab, ordered by first then last name, then contact id: `limit` rows from `offset`, and the tab's total for this search. */
 export async function listTab(database: D1Database, tab: PlayerTab, options: { q?: string; offset: number; limit: number }): Promise<{ rows: Player[]; total: number }> {
-  const q = options.q?.trim(), where = `status = ?1${q ? ` AND ${SEARCH}` : ""}`, binds = q ? [tab, pattern(q)] : [tab];
-  const [count, page] = await Promise.all([
-    database.prepare(`SELECT count(*) AS n FROM player_contacts WHERE ${where}`).bind(...binds).first<{ n: number }>(),
-    options.limit > 0
-      ? database.prepare(`SELECT contact_id, first_name, last_name, list_json FROM player_contacts WHERE ${where} ${ORDER} LIMIT ${Math.trunc(options.limit)} OFFSET ${Math.max(0, Math.trunc(options.offset))}`).bind(...binds).all<Row>()
-      : Promise.resolve({ results: [] as Row[] }),
-  ]);
-  return { rows: page.results.map(row => rowToPlayer(row)), total: count?.n ?? 0 };
+  const rows = await tabRows(database, tab, options.q), offset = Math.max(0, Math.trunc(options.offset));
+  return { rows: rows.slice(offset, offset + Math.max(0, Math.trunc(options.limit))).map(row => rowToPlayer(row)), total: rows.length };
 }
 
-/** One page of a tab. With advanced filters, the tab's players (after the search) are read whole, filtered in memory and paged there. */
+/** One page of a tab. With advanced filters, the matching players are filtered in memory before paging. */
 export async function listPlayers(database: D1Database, options: { tab: PlayerTab; page: number; pageSize: number; q?: string; advanced?: AdvancedFilters }): Promise<PlayerPage> {
   const pageSize = Math.min(100, Math.max(1, options.pageSize)), page = Math.max(1, options.page);
-  if (!options.advanced || !hasAdvanced(options.advanced)) {
-    const { rows, total } = await listTab(database, options.tab, { q: options.q, offset: (page - 1) * pageSize, limit: pageSize });
-    return { rows, total, page, pageSize };
-  }
-  const q = options.q?.trim();
-  const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, list_json FROM player_contacts WHERE status = ?1${q ? ` AND ${SEARCH}` : ""} ${ORDER}`)
-    .bind(...(q ? [options.tab, pattern(q)] : [options.tab])).all<Row>();
-  const matches = results.map(row => rowToPlayer(row)).filter(player => matchesAdvanced(player, options.advanced!));
+  if (!options.advanced || !hasAdvanced(options.advanced)) return { ...(await listTab(database, options.tab, { q: options.q, offset: (page - 1) * pageSize, limit: pageSize })), page, pageSize };
+  const matches = (await tabRows(database, options.tab, options.q)).map(row => rowToPlayer(row)).filter(player => matchesAdvanced(player, options.advanced!));
   return { rows: matches.slice((page - 1) * pageSize, page * pageSize), total: matches.length, page, pageSize };
 }
 

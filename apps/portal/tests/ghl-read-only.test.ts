@@ -17,7 +17,7 @@ function fake(config: Partial<GhlConfig> = {}) {
     calls.push({ url: url.replace("https://services.leadconnectorhq.com", ""), method: init?.method ?? "GET", body: typeof init?.body === "string" ? init.body : undefined });
     if (url.includes("/customFields")) return Response.json({ customFields: [{ id: "ps", name: "Program Status", fieldKey: "contact.program_status" }] });
     if (url.includes("/contacts/search/duplicate")) return Response.json({ contact: { id: "found-1" } });
-    if (url.includes("/contacts/search")) return Response.json({ contacts: [{ id: "c1", email: "a@example.test", firstName: "A", lastName: "B" }], total: 1 });
+    if (url.includes("/contacts/search")) return Response.json({ contacts: [{ id: "c1", email: "a@example.test", firstName: "A", lastName: "B", type: "customer" }], total: 1 });
     if (init?.method === "POST" && url.endsWith("/contacts/")) return Response.json({ contact: { id: "real-new-id" } });
     return Response.json({});
   }) as typeof fetch;

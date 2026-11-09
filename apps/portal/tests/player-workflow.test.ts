@@ -74,6 +74,16 @@ test("each transition moves the D1 status, opens or closes the pause and audits 
   } finally { await proxy.dispose(); }
 });
 
+test("a malformed list_json does not block an action: the name falls back to the first and last name", async () => {
+  const { proxy, database } = await importWorld();
+  try {
+    await player(database, "c1", "active");
+    await database.prepare("UPDATE player_contacts SET list_json = '{broken' WHERE contact_id = 'c1'").run();
+    assert.deepEqual(await runPlayerWorkflow(database, ADMIN, "c1", "complete"), { id: "c1", name: "Ann Player", action: "complete", status: "completed" });
+    assert.deepEqual(await statuses(database), { c1: "completed" });
+  } finally { await proxy.dispose(); }
+});
+
 test("a pause over an open pre-release portal pause keeps one open row and takes the new reason", async () => {
   const { proxy, database } = await importWorld();
   try {

@@ -235,7 +235,7 @@ test("GET /api/players Onboarding: a failing registration lookup is logged with 
 type Listing = { seeded: boolean; rows: { id: string; name: string; age: number | null; registration?: unknown }[]; total: number };
 const listing = async (query: string, cookie: string) => { const response = await ask(query, cookie); assert.equal(response.status, 200, query); return await response.json() as Listing; };
 
-test("GET /api/players before the seed: 200 with seeded false and no rows on every tab, registrations included; facets are empty", async () => {
+test("GET /api/players before the seed: 200 with seeded false and no D1 players on every tab; the Onboarding tab still lists saved registrations; facets are empty", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     await withBindings(bindings(database, files), async () => {
@@ -243,7 +243,11 @@ test("GET /api/players before the seed: 200 with seeded false and no rows on eve
       // Rows without the marker (as an interrupted QA reset might leave) are still not listed: the seed marker decides.
       await seedPlayers(database, [contact("c1"), { ...contact("c2"), status: "onboarding" }], false);
       await registration(database, "r1", "awaiting_payment", NEW, { firstName: "A" });
-      for (const tab of ["active", "completed", "paused", "onboarding"]) assert.deepEqual(await listing(`tab=${tab}`, admin), { seeded: false, rows: [], total: 0, page: 1, pageSize: 25 } as unknown as Listing, tab);
+      for (const tab of ["active", "completed", "paused"]) assert.deepEqual(await listing(`tab=${tab}`, admin), { seeded: false, rows: [], total: 0, page: 1, pageSize: 25 } as unknown as Listing, tab);
+      // Staging is never seeded, so the registrations saved from the Onboard Player form stay listed; the D1 Onboarding player c2 does not.
+      const onboardingTab = await listing("tab=onboarding", admin);
+      assert.deepEqual([onboardingTab.seeded, onboardingTab.rows.map(row => row.id), onboardingTab.total], [false, ["r1"], 1], "registrations only");
+      assert.deepEqual((await listing("tab=onboarding&positions=ST", admin)).rows, [], "advanced filters match players only, so none before the seed");
       await database.prepare("DELETE FROM player_contacts").run();
       const cookie = admin;
       assert.deepEqual(await (await facetsRoute(new Request(`${ORIGIN}/api/players/facets`, { headers: { host: "portal.test", cookie } }))).json(), { countries: [], partners: [], preferred: [] });
@@ -274,7 +278,7 @@ test("GET /api/players after the seed: each tab lists its D1 status only; full-n
       assert.deepEqual(await ids("tab=active&q=ana%20silva"), ["a1"], "a full name finds the player");
       assert.deepEqual(await ids("tab=active&q=SILVA"), ["a1"], "the last name, any case");
       assert.deepEqual(await ids("tab=active&q=bo.kim%40example"), ["a2"], "the email");
-      assert.deepEqual(await ids("tab=active&q=100%25"), ["x_1"], "LIKE wildcards match literally");
+      assert.deepEqual(await ids("tab=active&q=100%25"), ["x_1"], "% and _ match literally");
       assert.deepEqual(await ids("tab=active&q=_"), ["x_1"]);
       assert.deepEqual(await ids("tab=paused&q=ana"), [], "a search stays in its tab");
       assert.deepEqual(await ids("tab=active&countries=brazil"), ["a1", "a2"], "an advanced filter over list_json");
@@ -282,9 +286,32 @@ test("GET /api/players after the seed: each tab lists its D1 status only; full-n
       assert.deepEqual(await ids("tab=active&positions=GK&q=kim"), ["a2"], "a search and a filter together");
       const filteredPage = await listing("tab=active&partners=Club%20A&pageSize=1&page=2", admin);
       assert.deepEqual([filteredPage.rows.map(row => row.id), filteredPage.total], [["a1"], 2], "filtered lists page in memory");
+      // Paused: the open pause reason recorded by the portal rides on the row; a player paused outside the portal has an empty one.
+      await database.prepare("INSERT INTO player_pause(id,contact_id,reason,started_at,actor_user_id) VALUES ('pp1','p1','Injured','t','admin-h')").run();
+      assert.deepEqual((await listing("tab=paused", admin)).rows.map(row => [row.id, (row as { pauseReason?: string }).pauseReason]), [["p1", "Injured"]], "the pause reason overlay");
       const facets = await (await facetsRoute(new Request(`${ORIGIN}/api/players/facets`, { headers: { host: "portal.test", cookie: admin } }))).json() as { countries: string[]; partners: string[] };
       assert.deepEqual([facets.countries, facets.partners], [["Brazilian", "Korean"], ["Club A", "Club B"]], "facets across every player in D1");
     });
     assert.equal(fetches, 0);
+  } finally { await proxy.dispose(); }
+});
+
+test("GET /api/players: the search ignores accents and case, and accented names sort with their letter, not after Z", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings(bindings(database, files), async () => {
+      const admin = await signedIn(database, "admin-i", "admin");
+      await seedPlayers(database, [
+        { id: "z1", first: "Zoe", last: "Moss" }, { id: "a1", first: "Álvaro", last: "Núñez", email: "alvaro@example.test" }, { id: "a2", first: "alan", last: "Ortiz" },
+        { id: "e1", first: "Émile", last: "Roy" }, { id: "e2", first: "Eli", last: "Ramos" },
+      ]);
+      const ids = async (query: string) => (await listing(query, admin)).rows.map(row => row.id);
+      assert.deepEqual(await ids("tab=active"), ["a2", "a1", "e2", "e1", "z1"], "Álvaro between alan and Eli; Émile after Eli");
+      for (const q of ["alvaro", "ÁLVARO", "álvaro nuñez", "nunez", "NÚÑEZ"]) assert.deepEqual(await ids(`tab=active&q=${encodeURIComponent(q)}`), ["a1"], q);
+      assert.deepEqual(await ids("tab=active&q=emile"), ["e1"], "an unaccented first name");
+      const page = await listing("tab=active&q=r&pageSize=2&page=2", admin);
+      assert.deepEqual([page.rows.map(row => row.id), page.total], [["e2", "e1"], 4], "counts and paging follow the in-memory search");
+      assert.deepEqual(await ids("tab=active&q=al&positions=ST"), ["a2", "a1"], "with an advanced filter too");
+    });
   } finally { await proxy.dispose(); }
 });

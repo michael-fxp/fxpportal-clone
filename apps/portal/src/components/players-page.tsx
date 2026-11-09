@@ -139,7 +139,11 @@ export function PlayersPage() {
     setBusy(true); setActionError("");
     try {
       const response = await fetch(`/api/players/${encodeURIComponent(pending.player.id)}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: pending.action, reason }) });
-      if (!response.ok) throw new Error(await failureMessage(response, "The player could not be updated. Try again."));
+      if (!response.ok) {
+        // 409: the player moved on elsewhere, so reload the list and the row goes to its new tab.
+        if (response.status === 409) setRetry(value => value + 1);
+        throw new Error(await failureMessage(response, "The player could not be updated. Try again."));
+      }
       // The player now belongs to another tab: drop the row here, then reload for fresh totals.
       const { player, action } = pending;
       setData(current => ({ ...current, rows: current.rows.filter(row => row.id !== player.id), total: Math.max(0, current.total - 1) }));
@@ -162,7 +166,7 @@ export function PlayersPage() {
           onFilterClick={() => setFiltersOpen(true)} activeFilters={countAdvanced(advanced)}
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["player", "players"]}
-          loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={data.seeded === false ? "Not seeded yet." : "No players match this list or search."} />
+          loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage="No players match this list or search." />
       </Card>
       {pending?.action === "pause" && <ReasonModal open title="Pause player" icon="pause" description={`Pause ${pending.player.name}? They move to the Paused Players list.`} label="Reason for pausing" placeholder="Why is this player being paused?" maxLength={PAUSE_REASON_MAX} confirmLabel="Pause player" busy={busy} error={actionError} onSubmit={reason => void runAction(reason)} onClose={closeAction} />}
       {pending && pending.action !== "pause" && <ConfirmModal open title={CONFIRM[pending.action].title} icon={CONFIRM[pending.action].icon} description={CONFIRM[pending.action].text(pending.player.name)} confirmLabel={CONFIRM[pending.action].confirm} busy={busy} error={actionError} onConfirm={() => void runAction()} onClose={closeAction} />}

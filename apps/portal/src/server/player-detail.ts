@@ -20,7 +20,7 @@ const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, 
 
 /**
  * One player for the Player Detail page (plan 0068), keyed by GHL contact ID, or undefined when GHL has no such player of the required type.
- * GHL gives the profile (two reads: the cached field list and the contact). D1 gives the player's status (the badge; no `player_contacts` row is "not in a list", plan 0083) and the registrations made in the portal for this contact: the ones linked to it
+ * GHL gives the profile (two reads: the cached field list and the contact). D1 gives the player's status (`player.list`; no `player_contacts` row is "not in a list", plan 0083) and the registrations made in the portal for this contact: the ones linked to it
  * (`ghl_contact_id`, set on approval) and the ones not linked yet whose player email is the contact's email, so a registration still waiting for payment or approval shows too.
  * The newest registration is the one the page describes; the activity covers all of them, plus pauses recorded by the portal. Nothing is written anywhere.
  * A player onboarded before the portal has no D1 rows: every D1 part is then empty.

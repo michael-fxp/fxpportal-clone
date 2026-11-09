@@ -29,8 +29,10 @@ export function importContact(contact: GhlContact, defs: FieldDefs): ImportConta
 /** The columns an apply writes for one contact: one item of the JSON parameter the batch reads with `json_each`. */
 export const contactRow = (contact: ImportContact) => ({ id: contact.contactId, first: contact.firstName, last: contact.lastName, email: contact.email, list: contact.listJson });
 
+/** Accents and case removed: "Álvaro" and "alvaro" fold to the same text. The Players search and order use it too (D1 folds ASCII only). */
+export const foldText = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** Accents, case, punctuation and extra spaces removed (decision 6). Apostrophes and dots are dropped; other separators become one space. */
-export const normalizeName = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/['’`.]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+export const normalizeName = (value: string) => foldText(value).replace(/['’`.]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 /** The first and the last word of a normalised name: the looser key for a "possible" match. */
 const firstLast = (name: string) => { const words = name.split(" ").filter(Boolean); return words.length > 1 ? `${words[0]} ${words.at(-1)}` : name; };
 
