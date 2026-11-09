@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Alert, Badge, Button, Card, FormField, Icon, Input, Select, SelectionDropdown, Switch } from "@fxp/design-system";
+import { Alert, Badge, Button, Card, FormField, Input, Select, SelectionDropdown, Switch } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { allHubOptions, HUB_KEYS, hubOptions, MANAGED_ROLES, roleLabels, STAFF_HUBS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
@@ -10,15 +9,9 @@ type AuditEvent = { id: string; action: string; created_at: string; actor_name?:
 type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; audit?: AuditEvent[] };
 const JSON_HEADERS = { "content-type": "application/json" };
 
-/** Always goes to the list, not browser history, like the other detail pages (plan 0062). */
-export function BackToUsers() {
-  return <div className="page-title"><Link className="back-link" href="/users"><Icon name="left" size={16} /> Back to Users</Link></div>;
-}
-
-/** What shows until the account has loaded: the back link, then "Loading user…" or the reason it could not be loaded. */
+/** What shows until the account has loaded: "Loading user…" or the reason it could not be loaded. */
 export function UserDetailPending({ message }: { message: string }) {
   return <>
-    <BackToUsers />
     {message ? <Alert tone="error">{message}</Alert> : <p>Loading user…</p>}
   </>;
 }
@@ -70,11 +63,10 @@ export function UserDetail({ id }: { id: string }) {
 
   return (
     <>
-    <BackToUsers />
     <div className="detail-grid">
       <Card>
         <div className="fxp-stack">
-          <h1>{u.name}</h1>
+          <h1 className="sr-only">{u.name}</h1>
           <FormField label="Display name"><Input defaultValue={u.name} onBlur={e => e.target.value !== u.name && void update({ name: e.target.value })} /></FormField>
           <FormField label="Login email" help="Changing this address does not send an email automatically."><Input type="email" defaultValue={u.email} onBlur={e => e.target.value !== u.email && void update({ email: e.target.value })} /></FormField>
           <FormField label="Role">

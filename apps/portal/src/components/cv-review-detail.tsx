@@ -66,7 +66,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
 
   return (
     <div className="cv-review">
-      <div className="page-title"><Link className="back-link" href="/cv-review"><Icon name="left" size={16} /> Back to CV Review</Link><h1>{review.playerName || "Unnamed player"}</h1></div>
+      <h1 className="sr-only">{review.playerName || "Unnamed player"}</h1>
       <Card>
         <div className="cv-card__head"><h2 className="section-title">CV</h2><StatusBadge tone={CV_STATUS_TONE[status]}>{CV_STATUS_LABEL[status]}</StatusBadge></div>
         <dl className="player-info">

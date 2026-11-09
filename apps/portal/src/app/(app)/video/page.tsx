@@ -11,7 +11,7 @@ export default async function VideoPage() {
   if (!current?.user || !canManageVideos(current.user)) redirect("/forbidden");
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">Check footage, assign an editor and check the finished video.</p><h1>Videos</h1></div>
+      <h1 className="sr-only">Videos</h1>
       <VideoAdminBoard />
     </div>
   );

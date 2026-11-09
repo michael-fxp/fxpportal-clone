@@ -11,7 +11,7 @@ export default async function VideoEditingPage() {
   if (!current?.user || !canUseEditingBoard(current.user)) redirect("/forbidden");
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">Videos assigned for editing.</p><h1>Editing</h1></div>
+      <h1 className="sr-only">Editing</h1>
       <VideoEditorBoard />
     </div>
   );

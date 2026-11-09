@@ -54,7 +54,7 @@ export function UsersPage({ defaultPassword }: { defaultPassword: string }) {
   function filter(set: (value: string) => void, value: string) { set(value); setPage(1); }
   return (
     <div className="admin-grid">
-      <div className="page-title"><p className="muted">Account administration</p><h1>Manage users</h1></div>
+      <h1 className="sr-only">Manage users</h1>
       {notice && <div role="status"><Alert>{notice}</Alert></div>}
       <Card className="users-table-card">
         <RecordDataTable label="Users" columns={columns} rows={data.rows} rowKey={row => row.id}

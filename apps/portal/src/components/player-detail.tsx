@@ -2,10 +2,10 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Avatar, Button, buttonClass, Card, DetailColumns, EmptyState, Icon, Item, Tabs, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile } from "@/lib/cv";
-import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
+import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, pathwayLabel, positionLabel, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { useCrumbTitle } from "./crumb-title";
@@ -21,40 +21,16 @@ const missing = <span className="player-info__empty">{NOT_RECORDED}</span>;
 const orMissing = (value: ReactNode) => (value === "" || value === null || value === undefined ? missing : value);
 const timeline = (events: readonly ActivityEvent[], now: number): TimelineItem[] => events.map(event => ({ id: event.id, title: event.title, tone: event.tone, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now) }));
 
-/** A disabled header button with a "Coming soon" tooltip (plan 0068: Send Message and Edit are not built yet). */
-function Soon({ label, icon, iconOnly = false }: { label: string; icon: "paper-plane" | "edit"; iconOnly?: boolean }) {
-  return <Tooltip content="Coming soon"><Button type="button" variant="secondary" disabled aria-label={iconOnly ? `${label} (coming soon)` : undefined} icon={icon}>{iconOnly ? null : `${label}`}</Button></Tooltip>;
-}
-
 /**
  * Player Detail (plan 0068), admin only and read only: the header, six tabs and the Overview. `tab` and `onTabChange` come from `PlayerDetail`, which keeps the tab in `?tab=`;
  * this part has no router hooks, so the markup tests render it directly; `onCvChanged` is how the CV card asks for fresh data. `now` is the request time, so the relative times match between server and browser.
  * `audience="player"` is the player's own Home (plan 0073): no back link, no Send Message or Edit, three tabs, a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
  */
 export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void }) {
-  const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
-  const badge = admin || player.list ? programBadge(player) : null;
-  const country = player.passportCountry[0] ?? "", flag = country ? flagEmoji(country) : "";
-  const headline = [player.positions.join(" / "), player.age === null ? "" : `Age ${player.age}`].filter(Boolean);
+  const tab = detailTab(asked, audience);
   return (
     <div className="player-detail">
-      {/* Gate 3: the back link sits above the cards, the same page-title and back-link as Onboarding. */}
-      {admin && <div className="page-title"><Link className="back-link" href="/players"><Icon name="left" size={16} /> Back to Players</Link></div>}
-      <DetailHeader
-        title={player.name}
-        meta={[
-          // The status badge sits at the end of the position and age line, so the header keeps the reference's height (QA fix round).
-          <>
-            {headline.length ? headline.map(part => <DetailHeaderMeta key={part}>{part}</DetailHeaderMeta>) : <DetailHeaderMeta>Position and age not recorded</DetailHeaderMeta>}
-            {badge && <span className="player-detail__badge"><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>}
-          </>,
-          <>
-            <DetailHeaderMeta>{flag ? <span className="player-flag" role="img" aria-label={country}>{flag}</span> : country ? <Icon name="flag" size={16} /> : null}{player.passportRegion || "Passport not recorded"}</DetailHeaderMeta>
-            <DetailHeaderMeta>{pathwayLabel(player.window)} Pathway</DetailHeaderMeta>
-          </>,
-        ]}
-        actions={admin ? <><Soon label="Send Message" icon="paper-plane" /><Soon label="Edit" icon="edit" iconOnly /></> : undefined}
-      />
+      <h1 className="sr-only">{detail.player.name}</h1>
       <Card className="player-detail__body">
         <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value))} id="player-tabs" panelId="player-panel" label="Player sections" />
         <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">

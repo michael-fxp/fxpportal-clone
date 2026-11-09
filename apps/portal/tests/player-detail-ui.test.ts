@@ -36,19 +36,12 @@ const prePortal: PlayerDetail = {
 const html = (detail: PlayerDetail, tab: DetailTab = "overview", audience: "admin" | "player" = "admin") => renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: NOW, tab, onTabChange: () => undefined, audience }));
 const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`))?.[1] ?? "";
 
-test("header: back link to /players, initials, name, position and age, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
+test("no header: no back link, no detail header band, no Send Message or Edit; the page keeps a screen-reader-only h1 with the name", () => {
   const markup = html(full);
-  // Gate 3: the back link is outside the header card, above it, with Onboarding's page-title and back-link classes.
-  assert.match(markup, /^<div class="player-detail"><div class="page-title"><a class="back-link" href="\/players">.*?Back to Players<\/a><\/div><header class="ds-detail-header"/);
-  assert.doesNotMatch(markup, /ds-detail-header__back/);
-  assert.match(markup, /aria-label="James T\.">JT<\/span>/);
-  assert.match(markup, /<h1 [^>]*class="ds-detail-header__title">James T\.<\/h1>/);
-  assert.match(markup, /<span class="ds-detail-header__part">ST<\/span><span class="ds-detail-header__part">Age 24<\/span>/);
-  assert.match(markup, /role="img" aria-label="United States">🇺🇸<\/span>Non-EU/);
-  assert.match(markup, />1-Window Pathway</);
-  assert.match(markup, /fxp-status--success">Active</);
-  assert.match(markup, /<span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button"><svg[^>]*>.*?<\/svg>Send Message<\/button><\/span>/);
-  assert.match(markup, /<span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button" aria-label="Edit \(coming soon\)">/);
+  // The page header, the dark detail header band and the Back to Players link are gone; the breadcrumb is the way back.
+  assert.match(markup, /^<div class="player-detail"><h1 class="sr-only">James T\.<\/h1><section class="[^"]*player-detail__body/);
+  assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header|Send Message|coming soon/);
+  assert.equal(markup.match(/<h1/g)?.length, 1);
 });
 
 test("six tabs in order, underline style, Overview selected and the panel labelled by it", () => {
@@ -91,7 +84,6 @@ test("a pre-portal player: every missing value says Not recorded (never blank or
   assert.match(row(markup, "Payment Status"), /No payment record/);
   assert.match(markup, /No recent activity\./);
   assert.match(markup, /No pending action/);
-  assert.match(markup, /Position and age not recorded/); assert.match(markup, /Passport not recorded/); assert.match(markup, />Not in a list</);
   assert.doesNotMatch(markup, /undefined|null|NaN/);
   assert.doesNotMatch(markup, /player-next__button/, "nothing to do, no button");
 });
@@ -119,12 +111,12 @@ test("the Highlight video row: GHL's link wins, else a finished portal video's l
   }
 });
 
-test("the player's own Home (plan 0073): no back link, no buttons, three tabs, no hidden tab's content, no staff links, the crumbless header keeps name, position and age", () => {
+test("the player's own Home (plan 0073): no back link, no header band, no buttons, three tabs, no hidden tab's content, no staff links", () => {
   const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." } };
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
-  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header"/);
-  assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /Age 24/);
+  assert.match(markup, /^<div class="player-detail"><h1 class="sr-only">James T\.<\/h1>/);
+  assert.doesNotMatch(markup, /ds-detail-header/);
   assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Assets", "Activity"]);
   assert.doesNotMatch(markup, /player-next__button/, "no action button");
   assert.match(markup, /Payment outstanding/);
@@ -139,11 +131,8 @@ test("the player's own Home (plan 0073): no back link, no buttons, three tabs, n
   assert.match(html(view, "assets", "player"), /Open CV/);
 });
 
-test("the player's badge shows only for a Players list: never the raw Program Status or Not in a list", () => {
-  assert.match(html({ ...full, player: { ...full.player, list: "paused" } }, "overview", "player"), /fxp-status--warning">Paused</);
-  const markup = html({ ...full, player: { ...full.player, list: null, programStatus: "Onboarding Call" } }, "overview", "player");
-  assert.doesNotMatch(markup, /player-detail__badge|Not in a list|Onboarding Call/);
-  assert.match(html({ ...full, player: { ...full.player, list: null, programStatus: "" } }), />Not in a list</, "the admin page keeps it");
+test("no status badge on Player Detail: the header band that held it is gone for admins and players", () => {
+  for (const audience of ["admin", "player"] as const) assert.doesNotMatch(html({ ...full, player: { ...full.player, list: "paused" } }, "overview", audience), /player-detail__badge|ds-detail-header/, audience);
 });
 
 test("the player's CV card (plan 0075): the choice, the old link with Replace my CV, the frame with its new-tab link, Approved with Open CV; no staff link", () => {

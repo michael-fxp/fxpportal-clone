@@ -23,10 +23,10 @@ const row = (over: Partial<CloserPlayerRow> = {}): CloserPlayerRow => ({
 });
 const recent = (props: Partial<Parameters<typeof RecentRegistrations>[0]> = {}) => html(createElement(RecentRegistrations, { rows: [row()], loading: false, error: "", onRetry: () => undefined, ...props }));
 
-test("the header has the title and the subtitle, and no Onboard player button (the sidebar has the link)", () => {
+test("the header is only a screen-reader title: no visible heading, no subtitle, no Onboard player button", () => {
   const markup = html(createElement(CloserDashboardHeader));
-  assert.match(markup, /<h1>Closer Dashboard<\/h1>/);
-  assert.match(markup, /Player registrations, approvals and payment tracking\./);
+  assert.match(markup, /^<h1 class="sr-only">Closer Dashboard<\/h1>$/);
+  assert.doesNotMatch(markup, /Player registrations, approvals and payment tracking/);
   assert.doesNotMatch(markup, /Onboard player|Add New Player|<a /);
 });
 

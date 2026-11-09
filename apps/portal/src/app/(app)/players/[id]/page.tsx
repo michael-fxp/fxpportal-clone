@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Alert, Icon } from "@fxp/design-system";
+import { Alert } from "@fxp/design-system";
 import { PlayerDetail } from "@/components/player-detail";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
 import { session } from "@/server/auth";
@@ -23,7 +22,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
     failure = error instanceof GhlError ? error.message : "The player could not be loaded. Try again.";
     if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_detail_page_failed" }));
   }
-  if (failure) return <div className="admin-grid"><div className="page-title"><Link className="back-link" href="/players"><Icon name="left" size={16} /> Back to Players</Link><h1>Player</h1></div><Alert tone="error">{failure}</Alert></div>;
+  if (failure) return <div className="admin-grid"><h1 className="sr-only">Player</h1><Alert tone="error">{failure}</Alert></div>;
   if (!detail) notFound();
   return <PlayerDetail detail={detail} now={Date.now()} />;
 }

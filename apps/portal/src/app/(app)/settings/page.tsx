@@ -19,7 +19,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const guardian = user?.role === "player" ? await guardianCardState(await db(), user, ghlConfig) : null;
   return (
     <div className="admin-grid">
-      <div className="page-title"><h1>Settings</h1></div>
+      <h1 className="sr-only">Settings</h1>
       {guardian && <GuardianCard state={guardian} />}
       <Card>
         <h2>Appearance</h2>

@@ -1,6 +1,4 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Icon } from "@fxp/design-system";
 import { OnboardingForm } from "@/components/onboarding-form";
 import { OnboardingSteps } from "@/components/onboarding-steps";
 import { FORM_PROGRESS, onboardingProgress } from "@/lib/onboarding-progress";
@@ -28,15 +26,9 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
     if (row) initial = { ...withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>), consent: false };
   }
   const correcting = initial !== undefined;
-  // Admins have no Closer Dashboard: their way back is Players (plan 0065).
-  const back = current.user.role === "admin" ? { href: "/players", label: "Back to Players" } : { href: "/closers", label: "Back to Closer Dashboard" };
   return (
     <div className="admin-grid">
-      <div className="page-title">
-        <Link className="back-link" href={back.href}><Icon name="left" size={16} /> {back.label}</Link>
-        <h1>Onboard player</h1>
-        <p className="muted">{correcting ? "The approver asked for changes. Correct the details and save them, then send the player a new payment link so they can upload their receipt again." : "Enter the player's details, then send them a payment link. The player pays and uploads their own receipt, and the registration goes to Approvals. Until it is approved, the saved registration is listed on the Players Onboarding tab."}</p>
-      </div>
+      <h1 className="sr-only">Onboard player</h1>
       <OnboardingSteps progress={correcting ? onboardingProgress("changes_requested", null) : FORM_PROGRESS} />
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Button, buttonClass, DashboardHeader, DataTable, EmptyState, Panel, StatCard, StatGrid, StatusBadge } from "@fxp/design-system";
+import { Button, buttonClass, DataTable, EmptyState, Panel, StatCard, StatGrid, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { RECENT_REGISTRATIONS, REGISTRATION_LABEL, REGISTRATION_TONE, dashboardCards, formatMoney, submittedDate } from "@/lib/closers";
 import type { CloserListing, CloserPlayerRow } from "@/lib/closers";
@@ -11,7 +11,7 @@ const dash = <span className="muted">—</span>;
 
 /** Title and subtitle. The form is reached from the sidebar (Onboard Player), not from a button here. */
 export function CloserDashboardHeader() {
-  return <DashboardHeader title="Closer Dashboard" subtitle="Player registrations, approvals and payment tracking." />;
+  return <h1 className="sr-only">Closer Dashboard</h1>;
 }
 
 /** Registrations, Pending Approval, Approved and Needs Changes. The figures show a dash until the listing has loaded. */

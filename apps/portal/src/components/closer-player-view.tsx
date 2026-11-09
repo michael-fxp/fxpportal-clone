@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Alert, buttonClass, Card, Icon, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { Alert, buttonClass, Card, ReviewSections, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { REGISTRATION_LABEL, REGISTRATION_TONE } from "@/lib/closers";
 import type { CloserPlayerDetail } from "@/lib/closers";
@@ -36,11 +36,11 @@ export function CloserPlayerView({ id }: { id: string }) {
   }, [id, focusRevision, reload]);
 
   if (loading && !detail) return <p className="muted" role="status">Loading player…</p>;
-  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This player could not be loaded."}</Alert><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/closers/players">Back to My Players</Link></div>;
+  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This player could not be loaded."}</Alert></div>;
   const name = detail.groups[0]?.rows.slice(0, 2).map(row => row.value).filter(Boolean).join(" ") || "Player";
   return (
     <div className="admin-grid">
-      <div className="page-title"><Link className="back-link" href="/closers/players"><Icon name="left" size={16} /> Back to My Players</Link><p className="muted">Closer: {detail.closerName || "—"} · Submitted {when(detail.submittedAt)}</p><h1>{name}</h1></div>
+      <h1 className="sr-only">{name}</h1>
       <OnboardingSteps progress={onboardingProgress(detail.status, detail.paymentLink.latest?.state ?? null)} />
       <Card>
         <div className="approval-head"><StatusBadge tone={REGISTRATION_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>

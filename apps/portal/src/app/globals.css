@@ -5,7 +5,7 @@
 @media(max-width:760px){.users-table-card.form-card{padding:16px 12px}}
 
 /* Workspace chooser. */
-.hub-grid{list-style:none;margin:24px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.hub-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
 .hub-card{display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--surface)}
 .hub-card h2{margin:0;font-size:18px}
 .hub-card p{margin:0;flex:1}
@@ -41,8 +41,6 @@
 /* Player Detail (plan 0068): the dark header card, then the light card with the tabs. Overview: Player Information and Next Action side by side, Recent Activity below. */
 /* Gate 3: the back link above (as on Onboarding), then the header card and the tab card as two separate cards with the normal gap. */
 .player-detail{display:grid;gap:16px;min-width:0}
-.player-detail>.page-title{margin:28px 0 0}
-.player-detail>.page-title .back-link{margin-bottom:0}
 .player-detail__body.form-card{display:grid;gap:22px;min-width:0;padding:8px clamp(16px,2.5vw,28px) 28px;border-radius:20px}
 /* 12px from the part before it on the same line (the band's column gap less 13px), and no indent when it wraps to a line of its own. */
 .player-detail__badge{display:inline-flex}
@@ -89,6 +87,6 @@
 .cv-card__note{margin:0;padding:12px 14px;border-radius:10px;background:var(--surface-subtle);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .cv-card__actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.cv-card__actions .btn{text-decoration:none}
 .cv-card__sample{display:block;width:100%;max-width:320px;height:auto;border:1px solid var(--line);border-radius:10px}
-.cv-review{display:grid;gap:16px;min-width:0}.cv-review .page-title{margin-bottom:0}
+.cv-review{display:grid;gap:16px;min-width:0}
 .cv-review__field{max-width:520px}
 @media(max-width:560px){.cv-card{padding:14px}.cv-card__actions .btn{flex:1 1 100%}}
