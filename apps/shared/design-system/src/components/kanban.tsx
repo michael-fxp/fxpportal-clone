@@ -167,8 +167,8 @@ function ColumnOverlay({ column }: { column: KanbanColumnData }) {
  */
 export function KanbanBoard({ columns, onMove, canMove, onColumnsReorder, label, toolbar, emptyText }: {
   columns: readonly KanbanColumnData[];
-  /** A card was dropped: the column and its index there. */
-  onMove?: (cardId: string, columnId: string, index: number) => void;
+  /** A card was dropped: the column and its index there. Return `false` when the move waits on something (a confirm step), so the board does not announce it as done. */
+  onMove?: (cardId: string, columnId: string, index: number) => void | false;
   canMove?: (cardId: string, fromColumnId: string, toColumnId: string) => boolean;
   /** A column was dropped: the new order of every column id. */
   onColumnsReorder?: (columnIds: string[]) => void;

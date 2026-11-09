@@ -149,6 +149,9 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged }: {
   const [asking, setAsking] = useState<{ drop: BoardDrop; cardId: string; player: string } | null>(null);
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [notice, setNotice] = useState("");
   const shown = arrangement.arrange(columns);
+  // New data settles an old "could not reload" notice.
+  const signature = columns.map(column => `${column.id}:${column.cards.map(card => card.id).join(",")}`).join("|");
+  useEffect(() => setNotice(""), [signature]);
   const close = () => { if (!busy) { setAsking(null); setProblem(""); } };
   async function send() {
     if (!asking) return;
@@ -158,7 +161,10 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged }: {
       if (!response.ok) { setProblem(await failureMessage(response, asking.drop.failure)); return; }
       // The move is done either way; only a failed reload leaves the board out of date, and then it says so.
       const reloaded = await onChanged();
+      const moved = asking.cardId;
       setAsking(null);
+      // The card's handle was replaced in its new column, so focus would fall to the page: put it on the moved card.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-kanban-for="item:${CSS.escape(moved)}"]`)?.focus({ preventScroll: true }));
       setNotice(reloaded === false ? `${asking.drop.title}: done, but the board could not reload. Refresh the page.` : "");
     } catch { setProblem(asking.drop.failure); }
     finally { setBusy(false); }
@@ -170,8 +176,8 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged }: {
         onMove={(cardId, columnId, index) => {
           const from = shown.find(column => column.cards.some(card => card.id === cardId));
           const drop = from && from.id !== columnId ? dropFor(drops, from.id, columnId) : undefined;
-          if (drop) setAsking({ drop, cardId, player: from?.cards.find(card => card.id === cardId)?.title ?? "This player" });
-          else if (from?.id === columnId) arrangement.placeCard(shown, cardId, columnId, index);
+          if (drop) { setAsking({ drop, cardId, player: from?.cards.find(card => card.id === cardId)?.title ?? "This player" }); return false; }
+          if (from?.id === columnId) arrangement.placeCard(shown, cardId, columnId, index);
         }}
         onColumnsReorder={arrangement.placeColumns}
         toolbar={arrangement.arranged || notice ? (

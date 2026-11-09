@@ -112,7 +112,7 @@ function useKanban() {
 export type KanbanProps = {
   layout: KanbanLayout;
   /** A card was dropped: its column and its index there. Without it, cards do not move. */
-  onItemMove?: (itemId: string, toColumnId: string, toIndex: number) => void;
+  onItemMove?: (itemId: string, toColumnId: string, toIndex: number) => void | false;
   /** A column was dropped at a new index. Without it, columns do not move. */
   onColumnMove?: (columnId: string, toIndex: number) => void;
   /** May this card leave its column for that one? Moves within a column are always allowed. */
@@ -205,7 +205,11 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
     }
     const from = find(origin.current, was.id), to = find(final, was.id);
     if (!from || !to) return;
-    if (from.columnId !== to.columnId || from.index !== to.index) { onItemMove?.(was.id, to.columnId, to.index); announce(`Moved ${itemLabel(was.id)} to ${position(final, was.id)}.`); }
+    if (from.columnId !== to.columnId || from.index !== to.index) {
+      // `false`: the parent has not moved it yet (it asks first), so say where it would go rather than that it moved.
+      const answer = onItemMove?.(was.id, to.columnId, to.index);
+      announce(answer === false ? `${itemLabel(was.id)}: confirm the move to ${columnLabel(to.columnId)}.` : `Moved ${itemLabel(was.id)} to ${position(final, was.id)}.`);
+    }
     else announce(`Dropped ${itemLabel(was.id)}. It did not move.`);
   };
 
@@ -229,7 +233,7 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
     const name = kind === "item" ? itemLabel(targetId) : `${columnLabel(targetId)} column`;
     const layoutNow = result.layout ?? current;
     if (result.outcome === "refused") {
-      announce(`${name} cannot move ${event.key === "ArrowLeft" ? "left" : "right"}: ${columnLabel(result.refused[0])}${result.refused.length > 1 ? " and the columns past it" : ""} do not take it.`);
+      announce(`${name} cannot move ${event.key === "ArrowLeft" ? "left" : "right"}: ${columnLabel(result.refused[0])}${result.refused.length > 1 ? " and the columns past it do" : " does"} not take it.`);
       clearTimeout(blockedTimer.current);
       setBlocked(result.refused[0]);
       blockedTimer.current = setTimeout(() => setBlocked(null), 1600);
@@ -328,7 +332,7 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
         accessibility={{ announcements: { onDragStart: () => undefined, onDragOver: () => undefined, onDragMove: () => undefined, onDragEnd: () => undefined, onDragCancel: () => undefined }, screenReaderInstructions: { draggable: "" } }}>
         {children}
         <p id={instructions} hidden>Press Space or Enter to pick up. Use the arrow keys to move, Space or Enter to drop, Escape to cancel.</p>
-        {mounted && createPortal(<DragOverlay dropAnimation={{ duration: 180, easing: "ease" }}>{overlay}</DragOverlay>, document.body)}
+        {mounted && createPortal(<DragOverlay dropAnimation={reducedMotion() ? null : { duration: 180, easing: "ease" }}>{overlay}</DragOverlay>, document.body)}
       </DndContext>
     </KanbanContext.Provider>
   );
@@ -347,13 +351,22 @@ function focusWhileHeld(node: HTMLElement | null, held: boolean, restore: { curr
   if (back) restore.current = null;
   // Back after a hold only when focus was lost with the old node; never take it from where the user put it.
   const lost = !document.activeElement || document.activeElement === document.body;
-  if ((held || (back && lost)) && document.activeElement !== node) node.focus({ preventScroll: false });
+  if ((held || (back && lost)) && document.activeElement !== node) {
+    // Scroll only as far as needed to keep it in view, so the page does not jump.
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
 }
+
+/** Sorting and dropping slide unless the viewer asked for less motion; dnd-kit sets these inline, so CSS alone cannot stop them. */
+const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+/** A Space keyup on a handle never clicks it: some browsers click on keyup even when the keydown was handled. */
+const noSpaceClick = (event: KeyboardEvent<HTMLElement>) => { if (event.key === " ") event.preventDefault(); };
 
 /** What a column needs: its drop target, its sortable position, its handle and its state. */
 export function useKanbanColumn(columnId: string) {
   const { layout, active, keyboard, blocked, originColumn, columnsMovable, instructions, onHandleKeyDown, onHandleClick, onHandleBlur, restore } = useKanban();
-  const sortable = useSortable({ id: columnKey(columnId), data: { kind: "column", id: columnId, columnId } satisfies Data, disabled: { draggable: !columnsMovable, droppable: false } });
+  const sortable = useSortable({ id: columnKey(columnId), data: { kind: "column", id: columnId, columnId } satisfies Data, disabled: { draggable: !columnsMovable, droppable: false }, ...(reducedMotion() ? { transition: null } : {}) });
   const items = layout.find(column => column.id === columnId)?.items ?? [];
   const lifted = active?.kind === "column" && active.id === columnId;
   const holdsActiveItem = active?.kind === "item" && items.includes(active.id) && originColumn !== columnId;
@@ -368,7 +381,7 @@ export function useKanbanColumn(columnId: string) {
     handle: columnsMovable ? {
       ref: (node: HTMLElement | null) => { sortable.setActivatorNodeRef(node); focusWhileHeld(node, lifted && keyboard, restore, handleFor("column", columnId)); },
       ...sortable.listeners, "data-kanban-handle": "", "data-kanban-for": handleFor("column", columnId), "aria-describedby": instructions, "aria-pressed": lifted && keyboard,
-      onKeyDown: (event: KeyboardEvent<HTMLElement>) => onHandleKeyDown("column", columnId, event), onBlur: onHandleBlur,
+      onKeyDown: (event: KeyboardEvent<HTMLElement>) => onHandleKeyDown("column", columnId, event), onKeyUp: noSpaceClick, onBlur: onHandleBlur,
       onClick: (event: MouseEvent<HTMLElement>) => onHandleClick("column", columnId, event),
     } : null,
   };
@@ -384,7 +397,7 @@ export function KanbanColumnContent({ columnId, children }: { columnId: string; 
 /** What a card needs: its sortable node, the pointer listeners for the whole card, its keyboard handle and its state. */
 export function useKanbanItem(itemId: string, columnId: string) {
   const { active, keyboard, itemsMovable, instructions, onHandleKeyDown, onHandleClick, onHandleBlur, restore } = useKanban();
-  const sortable = useSortable({ id: itemKey(itemId), data: { kind: "item", id: itemId, columnId } satisfies Data, disabled: !itemsMovable });
+  const sortable = useSortable({ id: itemKey(itemId), data: { kind: "item", id: itemId, columnId } satisfies Data, disabled: !itemsMovable, ...(reducedMotion() ? { transition: null } : {}) });
   const lifted = active?.kind === "item" && active.id === itemId;
   return {
     lifted, keyboardLifted: lifted && keyboard, movable: itemsMovable,
@@ -394,7 +407,7 @@ export function useKanbanItem(itemId: string, columnId: string) {
     handle: itemsMovable ? {
       ref: (node: HTMLElement | null) => { sortable.setActivatorNodeRef(node); focusWhileHeld(node, lifted && keyboard, restore, handleFor("item", itemId)); },
       "data-kanban-handle": "", "data-kanban-for": handleFor("item", itemId), "aria-describedby": instructions, "aria-pressed": lifted && keyboard,
-      onKeyDown: (event: KeyboardEvent<HTMLElement>) => onHandleKeyDown("item", itemId, event), onBlur: onHandleBlur,
+      onKeyDown: (event: KeyboardEvent<HTMLElement>) => onHandleKeyDown("item", itemId, event), onKeyUp: noSpaceClick, onBlur: onHandleBlur,
       onClick: (event: MouseEvent<HTMLElement>) => onHandleClick("item", itemId, event),
     } : null,
   };
