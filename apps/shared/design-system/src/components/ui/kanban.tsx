@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -75,12 +75,32 @@ export function stepLayout(layout: KanbanLayout, kind: KanbanDragKind, id: strin
   return { outcome: "moved", layout: next };
 }
 
+/**
+ * Where a dropped card lands, from the preview: dropped on another card of its column, it takes that card's index, which is what the sortable preview showed.
+ * A move to another column already happened in the preview while dragging.
+ */
+export function dropLayout(preview: KanbanLayout, itemId: string, overItemId: string | null): Layout {
+  const next = clone(preview), at = find(next, itemId);
+  if (!at || !overItemId || overItemId === itemId) return next;
+  const overIndex = next[at.column].items.indexOf(overItemId);
+  if (overIndex >= 0) next[at.column].items = arrayMove(next[at.column].items, at.index, overIndex);
+  return next;
+}
+
 type Context = {
-  layout: Layout; active: KanbanActive | null; keyboard: boolean; blocked: string | null; itemsMovable: boolean; columnsMovable: boolean; instructions: string;
+  layout: Layout; active: KanbanActive | null; keyboard: boolean; blocked: string | null;
+  /** The column the held card started in. */
+  originColumn: string | null; itemsMovable: boolean; columnsMovable: boolean; instructions: string;
   onHandleKeyDown: (kind: KanbanDragKind, id: string, event: KeyboardEvent<HTMLElement>) => void;
   /** A click with no pointer (a screen reader's activation) picks up too, or drops what this handle holds. */
   onHandleClick: (kind: KanbanDragKind, id: string, event: MouseEvent<HTMLElement>) => void;
+  onHandleKeyUp: () => void;
+  /** Focus leaving the held handle for anything but its own new node ends the hold. */
+  onHandleBlur: () => void;
 };
+
+/** Ties a handle to what it moves, so focus checks can find the held one. */
+const handleFor = (kind: KanbanDragKind, id: string) => `${kind}:${id}`;
 const KanbanContext = createContext<Context | null>(null);
 function useKanban() {
   const context = useContext(KanbanContext);
@@ -118,10 +138,17 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
   const current = preview ?? clone(layout);
   const latest = useRef(current); latest.current = current;
   const activeRef = useRef(active); activeRef.current = active;
+  const keyboardRef = useRef(keyboard); keyboardRef.current = keyboard;
+  /** A Space keydown we handled; some browsers still send a click on keyup, which must not pick up or drop again. */
+  const spaceDown = useRef(false);
   const lastOver = useRef<UniqueIdentifier | null>(null);
   const justMoved = useRef(false);
   useEffect(() => setMounted(true), []);
   useEffect(() => { justMoved.current = false; }, [preview]);
+  // New data from the parent while something is held: the preview is out of date, so put it back rather than hide the change.
+  const signature = layout.map(column => `${column.id}:${column.items.join(",")}`).join("|");
+  const cancelRef = useRef<() => void>(() => undefined);
+  useEffect(() => { if (activeRef.current) cancelRef.current(); }, [signature]);
 
   const sensors = useSensors(
     useSensor(KanbanMouseSensor, { activationConstraint: { distance: 6 } }),
@@ -150,6 +177,7 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
     reset();
     if (was) announce(was.kind === "item" ? `Cancelled. ${itemLabel(was.id)} is back in ${position(origin.current, was.id)}.` : `Cancelled. ${columnLabel(was.id)} column is back in place.`);
   };
+  cancelRef.current = cancel;
   const commit = (final: Layout) => {
     const was = activeRef.current;
     reset();
@@ -169,12 +197,13 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
   /** Keyboard moves on a handle. */
   const onHandleKeyDown = (kind: KanbanDragKind, targetId: string, event: KeyboardEvent<HTMLElement>) => {
     const pick = event.key === " " || event.key === "Enter";
+    if (pick && event.repeat) { event.preventDefault(); return; }
     if (!active) {
       if (!pick) return;
-      event.preventDefault(); begin({ kind, id: targetId }, true); return;
+      event.preventDefault(); spaceDown.current = event.key === " "; begin({ kind, id: targetId }, true); return;
     }
     if (!keyboard || active.id !== targetId || active.kind !== kind) return;
-    if (pick) { event.preventDefault(); commit(current); return; }
+    if (pick) { event.preventDefault(); spaceDown.current = event.key === " "; commit(current); return; }
     if (event.key === "Escape") { event.preventDefault(); cancel(); return; }
     if (event.key === "Tab") { cancel(); return; }
     const result = stepLayout(current, kind, targetId, event.key, (itemId, columnId) => allowed(itemId, columnId));
@@ -189,8 +218,21 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
 
   const onHandleClick = (kind: KanbanDragKind, targetId: string, event: MouseEvent<HTMLElement>) => {
     if (event.detail !== 0) return;
+    if (spaceDown.current) { spaceDown.current = false; return; }
     if (!active) begin({ kind, id: targetId }, true);
     else if (keyboard && active.id === targetId && active.kind === kind) commit(current);
+  };
+
+  // The click a browser may send after Space comes right after keyup; past that, a click with no pointer is a screen reader's.
+  const onHandleKeyUp = () => { if (spaceDown.current) setTimeout(() => { spaceDown.current = false; }, 0); };
+  const onHandleBlur = () => {
+    setTimeout(() => {
+      const held = activeRef.current;
+      if (!held || !keyboardRef.current) return;
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && focused.dataset.kanbanFor === handleFor(held.kind, held.id)) return;
+      cancelRef.current();
+    }, 0);
   };
 
   const collision: CollisionDetection = useCallback(args => {
@@ -250,21 +292,13 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
       return;
     }
     if (!target || blocked) { cancel(); return; }
-    const at = find(next, data.id);
-    if (at && target.kind === "item" && target.id !== data.id && next[at.column].items.includes(target.id)) {
-      // Before or after the card it was dropped on, by which half the dragged card's middle is in.
-      const items = next[at.column].items.filter(item => item !== data.id);
-      const translated = dragged.rect.current.translated;
-      const below = !!over && !!translated && translated.top + translated.height / 2 > over.rect.top + over.rect.height / 2;
-      items.splice(items.indexOf(target.id) + (below ? 1 : 0), 0, data.id);
-      next[at.column].items = items;
-    }
-    commit(next);
+    commit(dropLayout(next, data.id, target.kind === "item" ? target.id : null));
   };
 
-  const value = useMemo<Context>(() => ({
-    layout: current, active, keyboard, blocked, itemsMovable: !!onItemMove, columnsMovable: !!onColumnMove, instructions, onHandleKeyDown, onHandleClick,
-  }), [current, active, keyboard, blocked, onItemMove, onColumnMove, instructions]); // eslint-disable-line react-hooks/exhaustive-deps -- onHandleKeyDown reads the same state
+  const value: Context = {
+    layout: current, active, keyboard, blocked, originColumn: active?.kind === "item" ? find(origin.current, active.id)?.columnId ?? null : null,
+    itemsMovable: !!onItemMove, columnsMovable: !!onColumnMove, instructions, onHandleKeyDown, onHandleClick, onHandleKeyUp, onHandleBlur,
+  };
 
   const overlay = active && !keyboard && renderOverlay ? renderOverlay(active) : null;
   return (
@@ -286,24 +320,30 @@ export function KanbanBoard({ children }: { children: ReactNode }) {
   return <SortableContext items={layout.map(column => columnKey(column.id))} strategy={horizontalListSortingStrategy}>{children}</SortableContext>;
 }
 
+/** A held handle keeps focus when its card or column moves: React may give it a new node, or move the node, which drops focus. */
+function focusWhileHeld(node: HTMLElement | null, held: boolean) {
+  if (node && held && document.activeElement !== node) node.focus({ preventScroll: false });
+}
+
 /** What a column needs: its drop target, its sortable position, its handle and its state. */
 export function useKanbanColumn(columnId: string) {
-  const { layout, active, keyboard, blocked, columnsMovable, instructions, onHandleKeyDown, onHandleClick } = useKanban();
+  const { layout, active, keyboard, blocked, originColumn, columnsMovable, instructions, onHandleKeyDown, onHandleClick, onHandleKeyUp, onHandleBlur } = useKanban();
   const sortable = useSortable({ id: columnKey(columnId), data: { kind: "column", id: columnId, columnId } satisfies Data, disabled: { draggable: !columnsMovable, droppable: false } });
   const items = layout.find(column => column.id === columnId)?.items ?? [];
   const lifted = active?.kind === "column" && active.id === columnId;
-  const holdsActiveItem = active?.kind === "item" && items.includes(active.id);
+  const holdsActiveItem = active?.kind === "item" && items.includes(active.id) && originColumn !== columnId;
   return {
     items, lifted, keyboardLifted: lifted && keyboard,
     /** True while a held card hovers this column and may not land here. */
     blocked: active?.kind === "item" && blocked === columnId,
-    /** True while a held card is in this column after moving here. */
+    /** True while a held card has moved into this column from another. */
     receiving: holdsActiveItem,
     setNodeRef: sortable.setNodeRef,
     style: { transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition } satisfies CSSProperties,
     handle: columnsMovable ? {
-      ref: sortable.setActivatorNodeRef, ...sortable.listeners, "data-kanban-handle": "", "aria-describedby": instructions, "aria-pressed": lifted && keyboard,
-      onKeyDown: (event: KeyboardEvent<HTMLElement>) => onHandleKeyDown("column", columnId, event),
+      ref: (node: HTMLElement | null) => { sortable.setActivatorNodeRef(node); focusWhileHeld(node, lifted && keyboard); },
+      ...sortable.listeners, "data-kanban-handle": "", "data-kanban-for": handleFor("column", columnId), "aria-describedby": instructions, "aria-pressed": lifted && keyboard,
+      onKeyDown: (event: KeyboardEvent<HTMLElement>) => onHandleKeyDown("column", columnId, event), onKeyUp: onHandleKeyUp, onBlur: onHandleBlur,
       onClick: (event: MouseEvent<HTMLElement>) => onHandleClick("column", columnId, event),
     } : null,
   };
@@ -318,19 +358,18 @@ export function KanbanColumnContent({ columnId, children }: { columnId: string; 
 
 /** What a card needs: its sortable node, the pointer listeners for the whole card, its keyboard handle and its state. */
 export function useKanbanItem(itemId: string, columnId: string) {
-  const { active, keyboard, itemsMovable, instructions, onHandleKeyDown, onHandleClick } = useKanban();
+  const { active, keyboard, itemsMovable, instructions, onHandleKeyDown, onHandleClick, onHandleKeyUp, onHandleBlur } = useKanban();
   const sortable = useSortable({ id: itemKey(itemId), data: { kind: "item", id: itemId, columnId } satisfies Data, disabled: !itemsMovable });
   const lifted = active?.kind === "item" && active.id === itemId;
-  const focusWhileHeld = useCallback((node: HTMLElement | null) => { if (node && lifted && keyboard && document.activeElement !== node) node.focus({ preventScroll: false }); }, [lifted, keyboard]);
   return {
     lifted, keyboardLifted: lifted && keyboard, movable: itemsMovable,
     setNodeRef: sortable.setNodeRef,
     listeners: itemsMovable ? sortable.listeners : undefined,
     style: { transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition } satisfies CSSProperties,
     handle: itemsMovable ? {
-      ref: (node: HTMLElement | null) => { sortable.setActivatorNodeRef(node); focusWhileHeld(node); },
-      "data-kanban-handle": "", "aria-describedby": instructions, "aria-pressed": lifted && keyboard,
-      onKeyDown: (event: KeyboardEvent<HTMLElement>) => onHandleKeyDown("item", itemId, event),
+      ref: (node: HTMLElement | null) => { sortable.setActivatorNodeRef(node); focusWhileHeld(node, lifted && keyboard); },
+      "data-kanban-handle": "", "data-kanban-for": handleFor("item", itemId), "aria-describedby": instructions, "aria-pressed": lifted && keyboard,
+      onKeyDown: (event: KeyboardEvent<HTMLElement>) => onHandleKeyDown("item", itemId, event), onKeyUp: onHandleKeyUp, onBlur: onHandleBlur,
       onClick: (event: MouseEvent<HTMLElement>) => onHandleClick("item", itemId, event),
     } : null,
   };

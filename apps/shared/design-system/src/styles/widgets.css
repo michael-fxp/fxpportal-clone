@@ -99,7 +99,7 @@ button.ds-rail__contact:hover .ds-rail__name{text-decoration:underline}
 /* Kanban, after the shadcn registry Kanban: tinted column heads, cards on a quiet column, a handle for the keyboard and for columns. */
 .ds-kanban{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
 .ds-kanban__board{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(272px,1fr);gap:12px;align-items:stretch;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
-.ds-kanban__column{--col:var(--chart-1);display:grid;grid-template-rows:auto 1fr auto;align-content:start;gap:8px;padding:8px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--surface-subtle) 70%,var(--surface));color:var(--ink);min-width:0;scroll-snap-align:start;transition:border-color .15s,background-color .15s,box-shadow .15s}
+.ds-kanban__column{--col:var(--chart-1);display:grid;grid-template-rows:auto auto 1fr;align-content:start;gap:8px;padding:8px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--surface-subtle) 70%,var(--surface));color:var(--ink);min-width:0;scroll-snap-align:start;transition:border-color .15s,background-color .15s,box-shadow .15s}
 .ds-kanban__column[data-tone="2"]{--col:var(--chart-2)}.ds-kanban__column[data-tone="3"]{--col:var(--chart-3)}.ds-kanban__column[data-tone="4"]{--col:var(--chart-4)}.ds-kanban__column[data-tone="muted"]{--col:var(--chart-muted)}
 .ds-kanban__head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px 10px 12px 12px;border-radius:10px;background:linear-gradient(90deg,color-mix(in srgb,var(--col) 24%,transparent),color-mix(in srgb,var(--col) 7%,transparent) 55%,transparent)}
 .ds-kanban__eyebrow{display:flex;align-items:center;gap:7px;margin:0 0 4px;color:var(--text-secondary);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
@@ -113,7 +113,7 @@ button.ds-rail__contact:hover .ds-rail__name{text-decoration:underline}
 .ds-kanban__cards{display:grid;gap:8px;margin:0;padding:0;list-style:none;min-height:72px;align-content:start}
 .ds-kanban__item{min-width:0}
 .ds-kanban__empty{display:grid;place-items:center;min-height:72px;padding:14px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:13px;text-align:center}
-.ds-kanban__blocked{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:6px;color:var(--error);font-size:12px;font-weight:600}
+.ds-kanban__blocked{position:sticky;top:8px;z-index:1;display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:6px 10px;border-radius:8px;background:var(--error-surface);color:var(--error);font-size:12px;font-weight:600}
 .ds-kanban__column.is-receiving{border-color:color-mix(in srgb,var(--col) 55%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--col) 35%,transparent)}
 .ds-kanban__column.is-blocked{border-color:var(--error);border-style:dashed;cursor:not-allowed}
 .ds-kanban__column.is-lifted:not(.is-overlay){opacity:.45}
@@ -123,6 +123,7 @@ button.ds-rail__contact:hover .ds-rail__name{text-decoration:underline}
 .ds-task[data-movable]{cursor:grab;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 .ds-task[data-movable]:hover{box-shadow:0 2px 8px #0f172a14}
 .ds-task[data-movable] .ds-task__actions{cursor:auto;-webkit-user-select:text;user-select:text}
+.ds-task.is-overlay .ds-task__actions{pointer-events:none}
 .ds-task.is-lifted{opacity:.4;border-style:dashed;box-shadow:none}
 .ds-task.is-held{opacity:1;border-style:solid;box-shadow:0 0 0 2px var(--focus),0 10px 24px #0f172a24}
 .ds-task.is-overlay{cursor:grabbing;box-shadow:0 18px 40px #0f172a40;transform:rotate(1.5deg)}
@@ -218,8 +219,6 @@ a.ds-kpi:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media(max-width:1180px){.ds-layout.has-rail{grid-template-columns:minmax(0,1fr)}.ds-layout .ds-rail{position:static;border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}.ds-rail{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}}
 @media(max-width:700px){.ds-kanban__board{grid-auto-columns:minmax(84vw,1fr);scroll-snap-type:x mandatory}.ds-donut{grid-template-columns:1fr;justify-items:center}.ds-donut__legend{width:100%}.ds-profile__completion{grid-template-columns:1fr auto}.ds-profile__completion>span{grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.ds-donut__segment{transition:none}}
-
-/* Kanban drag: the card follows the pointer and the column under it lights up. */
 
 /* Location map: land outline with value bubbles. */
 .ds-map{position:relative;aspect-ratio:2/1;min-width:0;border-radius:12px;background:var(--surface-subtle);overflow:visible}

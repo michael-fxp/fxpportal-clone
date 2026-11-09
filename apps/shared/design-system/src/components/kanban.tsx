@@ -91,7 +91,7 @@ export function TaskCard({ card, columnId }: { card: TaskCardData; columnId: str
       <article className={cx("ds-task", item.lifted && "is-lifted", item.keyboardLifted && "is-held")} aria-labelledby={`task-${card.id}`} data-card-id={card.id}
         data-movable={item.movable || undefined} {...item.listeners}>
         <TaskCardFace card={card} handle={handle} />
-        {card.actions && <div className="ds-task__actions">{card.actions}</div>}
+        {card.actions && <div className="ds-task__actions" data-kanban-no-drag="">{card.actions}</div>}
       </article>
     </li>
   );
@@ -127,13 +127,13 @@ export function KanbanColumn({ column, cards, emptyText }: { column: KanbanColum
     <section ref={state.setNodeRef} style={state.style} className={cx("ds-kanban__column", state.lifted && "is-lifted", state.keyboardLifted && "is-held", state.blocked && "is-blocked", state.receiving && "is-receiving")}
       data-tone={column.tone} data-column-id={column.id} aria-labelledby={`kanban-${column.id}`}>
       <ColumnHead column={column} count={items.length} handle={handle} />
+      {state.blocked && <p className="ds-kanban__blocked" aria-hidden="true"><Icon name="lock" size={14} />Cannot move here</p>}
       <KanbanColumnContent columnId={column.id}>
         <ul className="ds-kanban__cards">
           {items.map(card => <TaskCard key={card.id} card={card} columnId={column.id} />)}
           {items.length === 0 && <li className="ds-kanban__empty">{emptyText}</li>}
         </ul>
       </KanbanColumnContent>
-      {state.blocked && <p className="ds-kanban__blocked" aria-hidden="true"><Icon name="lock" size={14} />Cannot move here</p>}
     </section>
   );
 }
@@ -174,7 +174,8 @@ export function KanbanBoard({ columns, onMove, canMove, onColumnsReorder, label,
   const overlay = useCallback((active: KanbanActive) => {
     if (active.kind === "column") { const column = byId.get(active.id); return column ? <ColumnOverlay column={column} /> : null; }
     const card = cards.get(active.id);
-    return card ? <article className="ds-task is-overlay" aria-hidden="true"><TaskCardFace card={card} /></article> : null;
+    // The whole card, actions included but inert, so the copy matches the size of the card it lifts.
+    return card ? <article className="ds-task is-overlay" aria-hidden="true"><TaskCardFace card={card} />{card.actions && <div className="ds-task__actions" inert>{card.actions}</div>}</article> : null;
   }, [byId, cards]);
   const empty = emptyText ?? (onMove ? "No tasks yet. Drop a card here." : "No tasks here.");
   return (
@@ -218,16 +219,29 @@ export function orderColumns<T extends { id: string }>(columns: readonly T[], id
 }
 
 type SavedOrder = { columns: string[]; cards: Record<string, string[]> };
-const readOrder = (key: string): SavedOrder => {
+const ids = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
+/** Reads a stored arrangement; anything that is not lists of ids is dropped, so a bad value never breaks the board. */
+export function parseSavedOrder(raw: string | null): SavedOrder {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(key) ?? "null") as Partial<SavedOrder> | null;
-    return { columns: Array.isArray(parsed?.columns) ? parsed.columns.filter(id => typeof id === "string") : [], cards: parsed?.cards && typeof parsed.cards === "object" ? parsed.cards : {} };
+    const parsed = JSON.parse(raw ?? "null") as { columns?: unknown; cards?: unknown } | null;
+    const cards = parsed?.cards && typeof parsed.cards === "object" && !Array.isArray(parsed.cards)
+      ? Object.fromEntries(Object.entries(parsed.cards).filter(([, value]) => Array.isArray(value)).map(([column, value]) => [column, ids(value)])) : {};
+    return { columns: ids(parsed?.columns), cards };
   } catch { return { columns: [], cards: {} }; }
+}
+const readOrder = (key: string): SavedOrder => {
+  try { return parseSavedOrder(window.localStorage.getItem(key)); } catch { return { columns: [], cards: {} }; }
 };
+
+/** Cards in a viewer's saved order, with cards the viewer has not arranged yet (new work) first, in the data's order. */
+export function arrangeCards<T extends { id: string }>(cards: readonly T[], saved: readonly string[]): T[] {
+  const known = new Set(saved);
+  return [...cards.filter(card => !known.has(card.id)), ...orderColumns(cards.filter(card => known.has(card.id)), saved)];
+}
 
 /**
  * Keeps one viewer's own arrangement of a board whose data comes from elsewhere: column order and card order within columns, in this browser only.
- * Cards and columns it has not seen keep the data's order after the arranged ones. Nothing is shared and nothing changes on the server.
+ * Columns it has not seen go after the arranged ones; cards it has not seen go first, so new work never sinks. Nothing is shared and nothing changes on the server.
  */
 export function useBoardArrangement(storageKey: string) {
   const [order, setOrder] = useState<SavedOrder>({ columns: [], cards: {} });
@@ -237,13 +251,13 @@ export function useBoardArrangement(storageKey: string) {
     try { window.localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Private windows can refuse storage; the arrangement then lasts until reload. */ }
   }, [storageKey]);
   const arrange = useCallback((columns: readonly KanbanColumnData[]) => orderColumns(columns, order.columns).map(column => {
-    const ids = order.cards[column.id];
-    return ids?.length ? { ...column, cards: orderColumns(column.cards, ids) } : column;
+    const saved = order.cards[column.id];
+    return saved?.length ? { ...column, cards: arrangeCards(column.cards, saved) } : column;
   }), [order]);
-  /** Records where a card was dropped, from the board as shown. */
+  /** Records a card's new place within its column, from the board as shown. Moves to another column belong to the data, not to the arrangement. */
   const placeCard = useCallback((shown: readonly KanbanColumnData[], cardId: string, columnId: string, index: number) => {
-    const moved = moveCard(shown, cardId, columnId, index);
-    save({ columns: order.columns, cards: { ...order.cards, ...Object.fromEntries(moved.filter(column => column.id === columnId || shown.find(item => item.id === column.id)?.cards.some(card => card.id === cardId)).map(column => [column.id, column.cards.map(card => card.id)])) } });
+    const column = moveCard(shown, cardId, columnId, index).find(item => item.id === columnId);
+    if (column) save({ columns: order.columns, cards: { ...order.cards, [columnId]: column.cards.map(card => card.id) } });
   }, [order, save]);
   const placeColumns = useCallback((columnIds: string[]) => save({ ...order, columns: columnIds }), [order, save]);
   const reset = useCallback(() => save({ columns: [], cards: {} }), [save]);

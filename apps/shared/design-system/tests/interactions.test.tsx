@@ -5,8 +5,8 @@ import { test } from "node:test";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { niceTicks, nextActive, LineChart, DonutChart, BarChart } from "../src/components/charts";
-import { KanbanBoard, moveCard, orderColumns, type KanbanColumnData } from "../src/components/kanban";
-import { canStartDrag, stepLayout } from "../src/components/ui/kanban";
+import { arrangeCards, KanbanBoard, moveCard, orderColumns, parseSavedOrder, type KanbanColumnData } from "../src/components/kanban";
+import { canStartDrag, dropLayout, stepLayout } from "../src/components/ui/kanban";
 import { WorldMap, markerPosition } from "../src/components/world-map";
 import { tabTarget } from "../src/components/navigation";
 import { WORLD_LAND_PATH, WORLD_MAP_VIEWBOX } from "../src/data/world-map";
@@ -40,7 +40,7 @@ test("a board without onMove has no handles and no grab; a card takes a link and
     { id: "b", title: "Done", tone: 2, cards: [] },
   ] }));
   assert.ok(html.includes('<a href="/players/1">Sam</a>'), "the title links");
-  assert.match(html, /class="ds-task__actions"><button type="button">Pass<\/button>/);
+  assert.match(html, /class="ds-task__actions" data-kanban-no-drag=""><button type="button">Pass<\/button>/);
   assert.ok(html.includes("Nothing here."));
   assert.ok(!html.includes("data-kanban-handle"));
   assert.ok(!html.includes("data-movable"));
@@ -75,6 +75,8 @@ test("only a movable card gets the grab cursor, and its fields stay selectable",
   const css = readFileSync(new URL("../src/styles/widgets.css", import.meta.url), "utf8");
   assert.ok(css.includes(".ds-task[data-movable]{cursor:grab;"));
   assert.ok(css.includes(".ds-task[data-movable] .ds-task__actions{cursor:auto;-webkit-user-select:text;user-select:text}"));
+  const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Tasks", onMove: () => undefined, columns: [{ id: "a", title: "A", tone: 1, cards: [{ id: "x", title: "X", actions: "Note" }] }] }));
+  assert.ok(html.includes('class="ds-task__actions" data-kanban-no-drag="">Note'), "pressing in the actions never starts a drag, so their text can be selected");
   assert.ok(!/\.ds-task\{cursor:grab/.test(css));
 });
 
@@ -104,6 +106,25 @@ test("stepLayout: arrows move a held card within and across columns, skip refuse
   assert.equal(stepLayout(layout, "column", "done", "ArrowRight")?.outcome, "edge");
   assert.equal(stepLayout(layout, "item", "a", "Home"), null);
   assert.deepEqual(layout[0].items, ["a", "b"], "input is not mutated");
+});
+
+test("dropLayout: a card dropped on another of its column takes that card's index, as the sortable preview shows", () => {
+  const layout = [{ id: "x", items: ["a", "b", "c"] }, { id: "y", items: ["d"] }];
+  assert.deepEqual(dropLayout(layout, "a", "c")[0].items, ["b", "c", "a"], "down onto the last card");
+  assert.deepEqual(dropLayout(layout, "c", "a")[0].items, ["c", "a", "b"], "up onto the first card");
+  assert.deepEqual(dropLayout(layout, "a", null)[0].items, ["a", "b", "c"], "dropped on the column: where the preview put it");
+  assert.deepEqual(dropLayout(layout, "a", "d").map(column => column.items), [["a", "b", "c"], ["d"]], "a card of another column changes nothing here");
+  assert.deepEqual(layout[0].items, ["a", "b", "c"], "input is not mutated");
+});
+
+test("parseSavedOrder keeps only lists of ids, so a bad stored value never breaks the board", () => {
+  assert.deepEqual(parseSavedOrder('{"columns":["b",1,"a"],"cards":{"review":"x","done":["v1",2],"list":[]}}'), { columns: ["b", "a"], cards: { done: ["v1"], list: [] } });
+  for (const raw of [null, "", "nope", "[]", '{"cards":[1]}', "42"]) assert.deepEqual(parseSavedOrder(raw), { columns: [], cards: {} }, String(raw));
+});
+
+test("arrangeCards puts cards the viewer has not arranged first, then the arranged ones in their order", () => {
+  const cards = [{ id: "old1" }, { id: "new" }, { id: "old2" }];
+  assert.deepEqual(arrangeCards(cards, ["old2", "old1", "gone"]).map(card => card.id), ["new", "old2", "old1"]);
 });
 
 test("a drag never starts from a field, link or button inside a card, but does from a handle", () => {
