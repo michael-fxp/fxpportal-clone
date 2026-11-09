@@ -1,0 +1,84 @@
+import { contactRow, importContact, statusLabels } from "@/lib/player-import";
+import type { PlayerStatus } from "@/lib/player-import";
+import { findContactByEmail, getFieldDefs, getPlayerContact, searchPlayersByEmail } from "./ghl";
+import type { GhlConfig } from "./ghl";
+import { deniedAs503, ImportError, seedState } from "./player-import";
+
+/**
+ * Import by email (plan 0083, decision 14): one player-type GHL contact by its exact email, whatever its tags, added with the status the admin chooses, or only
+ * refreshed when it is a player already. Player type only, so a parent's or a lead's contact sharing the email is never picked. Anytime after the seed.
+ */
+export type EmailMatch = { contactId: string; name: string; email: string; tags: string[]; ghlStatus: PlayerStatus | null; currentStatus: PlayerStatus | null };
+export type EmailPreview = { matches: EmailMatch[]; outcome?: "other_type" | "none" };
+export const OTHER_TYPE = "No player-type contact was found for this email. Another GHL contact uses it, often a parent. If that contact is the player, change its type in GHL, then try again.";
+export const NO_CONTACT = "No GHL contact has this email.";
+
+async function afterSeed(database: D1Database) {
+  if (!(await seedState(database))) throw new ImportError("Run the seed first: import by email opens after it.", 409);
+}
+
+const ghlCall = async <T>(run: () => Promise<T>): Promise<T> => { try { return await run(); } catch (error) { throw deniedAs503(error); } };
+
+/** The exact player-type matches, each with its D1 status. With none, GHL's duplicate search tells a contact of another type from no contact at all. Writes nothing. */
+export async function previewEmailImport(config: GhlConfig, database: D1Database, email: string): Promise<EmailPreview> {
+  await afterSeed(database);
+  const wanted = email.trim().toLowerCase();
+  let contacts = await ghlCall(() => searchPlayersByEmail(config, wanted));
+  let outcome: EmailPreview["outcome"];
+  if (!contacts.length) {
+    const other = await ghlCall(() => findContactByEmail(config, wanted));
+    const player = other && await ghlCall(() => getPlayerContact(config, other.id));
+    if (player) contacts = [player.contact];
+    else outcome = other ? "other_type" : "none";
+  }
+  const defs = await ghlCall(() => getFieldDefs(config));
+  const rows = contacts.map(contact => importContact(contact, defs));
+  const stored = new Map<string, PlayerStatus>();
+  for (const row of rows) {
+    const found = await database.prepare("SELECT status FROM player_contacts WHERE contact_id = ?").bind(row.contactId).first<{ status: PlayerStatus }>();
+    if (found) stored.set(row.contactId, found.status);
+  }
+  return { matches: rows.map(row => ({ contactId: row.contactId, name: row.name, email: row.email, tags: row.tags, ghlStatus: row.ghlStatus, currentStatus: stored.get(row.contactId) ?? null })), ...(outcome ? { outcome } : {}) };
+}
+
+export type EmailApplyResult = { contactId: string; name: string; outcome: "added" | "refreshed" | "already_added"; status: PlayerStatus; message: string };
+
+/**
+ * Adds or refreshes the picked contact in one batch. It reads the contact again (409 when it is gone or no longer of the player type), and D1 decides new or existing:
+ * a new one needs `status` (400 without), an existing one keeps its status whatever was sent. The pause statements only touch a row this INSERT added.
+ */
+export async function applyEmailImport(config: GhlConfig, database: D1Database, actor: { id: string }, input: { contactId: string; status?: PlayerStatus }): Promise<EmailApplyResult> {
+  await afterSeed(database);
+  const found = await ghlCall(() => getPlayerContact(config, input.contactId));
+  if (!found) throw new ImportError("This contact is no longer a player-type contact in GHL, so nothing was written. Find the email again.", 409);
+  const contact = importContact(found.contact, found.defs), row = contactRow(contact);
+  const existing = await database.prepare("SELECT status FROM player_contacts WHERE contact_id = ?").bind(contact.contactId).first<{ status: PlayerStatus }>();
+  if (!existing && !input.status) throw new ImportError("Choose a status for the new player.", 400);
+  const applyId = crypto.randomUUID(), now = new Date().toISOString(), id = contact.contactId;
+  const ours = "SELECT contact_id FROM player_contacts WHERE contact_id = ? AND added_by = ?";
+  const statements = [
+    existing
+      ? database.prepare("UPDATE player_contacts SET first_name = ?, last_name = ?, email = ?, list_json = ?, updated_at = ? WHERE contact_id = ?").bind(row.first, row.last, row.email, row.list, now, id)
+      : database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT (contact_id) DO NOTHING`).bind(id, row.first, row.last, row.email, input.status!, row.list, applyId, now, now),
+    database.prepare(`INSERT INTO player_pause (id, contact_id, reason, started_at, actor_user_id) SELECT lower(hex(randomblob(16))), contact_id, 'Imported (email)', ?, ? FROM player_contacts
+      WHERE contact_id = ? AND added_by = ? AND status = 'paused' ON CONFLICT (contact_id) WHERE resumed_at IS NULL DO NOTHING`).bind(now, actor.id, id, applyId),
+    database.prepare(`UPDATE player_pause SET resumed_at = ?, resumed_by_user_id = ? WHERE resumed_at IS NULL AND contact_id IN (${ours} AND status <> 'paused')`).bind(now, actor.id, id, applyId),
+    database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'players.import_email', ?, json_object('contactId', ?,
+      'status', (SELECT status FROM player_contacts WHERE contact_id = ?), 'outcome', CASE WHEN ? THEN 'refreshed' WHEN EXISTS (${ours}) THEN 'added' ELSE 'already_added' END))`)
+      .bind(crypto.randomUUID(), actor.id, actor.id, id, id, existing ? 1 : 0, id, applyId),
+    database.prepare("SELECT status, added_by FROM player_contacts WHERE contact_id = ?").bind(id),
+  ];
+  let after: { status: PlayerStatus; added_by: string } | undefined;
+  try { after = ((await database.batch(statements)).at(-1)?.results as { status: PlayerStatus; added_by: string }[])[0]; }
+  catch {
+    console.error(JSON.stringify({ event: "player_import_email_failed" }));
+    throw new ImportError("The player could not be written, so nothing was changed. Try again.", 500);
+  }
+  const status = after?.status ?? input.status!, label = statusLabels[status];
+  const outcome: EmailApplyResult["outcome"] = existing ? "refreshed" : after?.added_by === applyId ? "added" : "already_added";
+  const message = outcome === "added" ? `${contact.name} was added to ${label}.`
+    : outcome === "already_added" ? `${contact.name} was already added by someone else just now. Status kept as ${label}.`
+    : input.status ? `Already a player: refreshed, status kept as ${label}.` : `${contact.name} was refreshed. Status kept as ${label}.`;
+  return { contactId: id, name: contact.name, outcome, status, message };
+}

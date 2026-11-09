@@ -135,6 +135,7 @@ test("staging-check passes on seed data, and fails on each thing that should not
   await fails("INSERT INTO legacy_credentials(id,accountId,providerId,userId,password) VALUES ('old','seed-staff','credential','seed-staff','h')", "DELETE FROM legacy_credentials", /legacy_credentials: 1/);
   await fails(() => files.put("submissions/copied/receipt.pdf", "x"), () => files.delete("submissions/copied/receipt.pdf"), /bucket: 1 objects/);
   await fails("UPDATE onboarding_submissions SET ghl_contact_id='realContactId123' WHERE id='seed-sub-pending'", "UPDATE onboarding_submissions SET ghl_contact_id=NULL WHERE id='seed-sub-pending'", /onboarding_submissions: 1 contact IDs/);
+  await fails("INSERT INTO player_contacts(contact_id,status,added_by,created_at,updated_at) VALUES ('realContactId123','active','apply-1','t','t')", "DELETE FROM player_contacts", /player_contacts: 1 contact IDs/);
   await fails("INSERT INTO search_contact(id,first_name,run_id) VALUES ('copied','Name','run-by-hand')", "DELETE FROM search_contact WHERE id='copied'", /1 contacts from no seed run/, engine);
   const noGhl = await check("full", () => Promise.resolve({ players: 503, searchDone: true, searchContacts: 5 }));
   assert.ok(noGhl.some(problem => /GHL is not answering/.test(problem)));
