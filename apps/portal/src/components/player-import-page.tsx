@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ActionStack, Alert, Button, Card, CardHeader, ConfirmModal, DataTable, Dropdown, FormField, Input, Item, ItemGroup, RecordDataTable, SegmentedControl, StatBand, StatusBadge, UploadDropzone } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
+import { PlayerSyncCard } from "./player-sync-card";
 import { readLarkWorkbook } from "@/lib/lark-sheet";
 import type { Grid, LarkWorkbook } from "@/lib/lark-sheet";
 import { applyRequest, choiceOf, EMAIL_NO_CONTACT, EMAIL_OTHER_TYPE, confirmSummary, isWritable, larkTabLabels, LARK_TABS, PLAYER_STATUSES, statusLabels, syncWillAdd, unappliedLabels, warningLabels } from "@/lib/player-import";
@@ -106,6 +107,7 @@ export function PlayerImportPage() {
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && state.importsAllowed && <EmailImportCard />}
+      <PlayerSyncCard />
       {/* Always last on the page: every sync run, newest first. Read only, so it shows on staging too. */}
       <SyncHistoryCard />
     </div>

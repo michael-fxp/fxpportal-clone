@@ -1,0 +1,73 @@
+"use client";
+import { useEffect, useState } from "react";
+import { ActionStack, Alert, Button, Card, CardHeader, StatBand, StatusBadge } from "@fxp/design-system";
+import type { StatusTone } from "@fxp/design-system";
+import { failureMessage } from "@/lib/http";
+import { syncErrorText, syncStatusLabels, syncTriggerLabels } from "@/lib/player-sync";
+import type { SyncRun, SyncStatus } from "@/lib/player-sync";
+
+/**
+ * The import page's "Last sync" card (plan 0083, PR C): the newest `ghl_sync_runs` row and the admin's Sync now, which runs the nightly sync once.
+ * Built from the design system; the result sits under the button.
+ */
+type SyncState = { lastRun: SyncRun | null; syncAllowed: boolean };
+
+const STATUS_TONES: Record<SyncStatus, StatusTone> = { done: "success", failed: "danger", skipped: "warning" };
+const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }); };
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** What a run did, in one sentence. */
+export const runSummary = (run: SyncRun) => run.status === "done"
+  ? `${plural(run.added, "player")} added from ${plural(run.seen, "player-type contact")} read (${run.skipped} not in a list). Existing players were not changed.`
+  : (run.error ? syncErrorText[run.error] : "Nothing was written.");
+
+export function PlayerSyncCard() {
+  const [state, setState] = useState<SyncState | null>(null), [loadError, setLoadError] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [result, setResult] = useState<SyncRun | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    fetch("/api/players/sync").then(async response => {
+      if (!response.ok) throw new Error(await failureMessage(response, "The last sync could not be loaded."));
+      const next = await response.json() as SyncState;
+      if (live) setState(next);
+    }).catch((failure: unknown) => { if (live) setLoadError(failure instanceof Error ? failure.message : "The last sync could not be loaded."); });
+    return () => { live = false; };
+  }, []);
+
+  async function syncNow() {
+    setBusy(true); setError(""); setResult(null);
+    try {
+      const response = await fetch("/api/players/sync", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      if (!response.ok) throw new Error(await failureMessage(response, "The sync could not be run. Try again."));
+      const run = await response.json() as SyncRun;
+      setResult(run);
+      setState(current => current && { ...current, lastRun: run });
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "The sync could not be run. Try again."); }
+    finally { setBusy(false); }
+  }
+
+  const run = state?.lastRun;
+  return (
+    <Card>
+      <CardHeader title="Last sync" />
+      <div className="fxp-stack">
+        <p className="muted">Every night at 02:30 (Manila) the sync adds the GHL players that the GHL rule puts in a tab and that are not in the portal yet. It never changes an existing player or its status.</p>
+        {loadError && <Alert tone="error">{loadError}</Alert>}
+        {!state && !loadError && <p className="muted" role="status">Loading…</p>}
+        {state && !state.syncAllowed && <Alert tone="error">Sync is off on staging: Players data is not stored there (plan 0081, Staging data rules).</Alert>}
+        {state && !run && <p>No sync has run yet.</p>}
+        {run && <>
+          <p><StatusBadge tone={STATUS_TONES[run.status]}>{syncStatusLabels[run.status]}</StatusBadge> {syncTriggerLabels[run.trigger]}, {when(run.finishedAt)}</p>
+          {run.status !== "skipped" && <StatBand items={[{ label: "Read", value: String(run.seen) }, { label: "Added", value: String(run.added) }, { label: "Not in a list", value: String(run.skipped) }]} />}
+          {run.error && <p className="muted">{syncErrorText[run.error]}</p>}
+        </>}
+        {state && <ActionStack notice={<>
+          {error && <Alert tone="error">{error}</Alert>}
+          {result && <Alert tone={result.status === "done" ? "success" : result.status === "failed" ? "error" : undefined}>{runSummary(result)}</Alert>}
+        </>}>
+          <Button type="button" variant="secondary" icon="renew" loading={busy} disabled={!state.syncAllowed} onClick={() => void syncNow()}>Sync now</Button>
+        </ActionStack>}
+      </div>
+    </Card>
+  );
+}
