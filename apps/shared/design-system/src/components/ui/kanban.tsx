@@ -147,12 +147,12 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
   const blockedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastOver = useRef<UniqueIdentifier | null>(null);
   const justMoved = useRef(false);
-  useEffect(() => setMounted(true), []);
+  useEffect(() => { setMounted(true); return () => clearTimeout(blockedTimer.current); }, []);
   useEffect(() => { justMoved.current = false; }, [preview]);
   // New data from the parent while something is held: the preview is out of date, so put it back rather than hide the change.
   const latestLayout = useRef(layout); latestLayout.current = layout;
   const signature = layout.map(column => `${column.id}:${column.items.join(",")}`).join("|");
-  const cancelRef = useRef<() => void>(() => undefined);
+  const cancelRef = useRef<(focusBack?: boolean) => void>(() => undefined);
   useEffect(() => {
     if (!activeRef.current) return;
     if (keyboardRef.current) { cancelRef.current(); return; }
@@ -174,21 +174,22 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
   };
 
   const begin = (next: KanbanActive, viaKeyboard: boolean) => {
-    origin.current = clone(layout);
+    origin.current = clone(layout); restore.current = null;
     setPreview(clone(layout)); setActive(next); setKeyboard(viaKeyboard); setBlocked(null);
     const name = next.kind === "item" ? itemLabel(next.id) : `${columnLabel(next.id)} column`;
     announce(viaKeyboard
       ? `Picked up ${name}. ${next.kind === "item" ? "Arrow keys move it within and across columns" : "Left and right arrows move it"}; Space drops it, Escape cancels.`
       : `Picked up ${name}.`);
   };
-  const reset = () => {
+  /** Ends a hold. `focusBack`: a keyboard hold's handle takes focus again if focus fell to the page; not when the user moved focus away themselves. */
+  const reset = (focusBack = true) => {
     const was = activeRef.current;
-    if (was && keyboardRef.current) restore.current = handleFor(was.kind, was.id);
+    restore.current = was && keyboardRef.current && focusBack ? handleFor(was.kind, was.id) : null;
     clearTimeout(blockedTimer.current);
     setPreview(null); setActive(null); setKeyboard(false); setBlocked(null); lastOver.current = null; };
-  const cancel = () => {
+  const cancel = (focusBack = true) => {
     const was = activeRef.current;
-    reset();
+    reset(focusBack);
     if (was) announce(was.kind === "item" ? `Cancelled. ${itemLabel(was.id)} is back in ${position(origin.current, was.id)}.` : `Cancelled. ${columnLabel(was.id)} column is back in place.`);
   };
   cancelRef.current = cancel;
@@ -211,7 +212,8 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
   /** Keyboard moves on a handle. */
   const onHandleKeyDown = (kind: KanbanDragKind, targetId: string, event: KeyboardEvent<HTMLElement>) => {
     const pick = event.key === " " || event.key === "Enter";
-    if (pick && event.repeat) { event.preventDefault(); return; }
+    // A held Space repeats; each repeat moves the window, so the click some browsers send on its keyup is still ignored.
+    if (pick && event.repeat) { event.preventDefault(); if (event.key === " ") spaceAt.current = Date.now(); return; }
     if (!active) {
       if (!pick) return;
       event.preventDefault(); if (event.key === " ") spaceAt.current = Date.now(); begin({ kind, id: targetId }, true); return;
@@ -227,7 +229,7 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
     const name = kind === "item" ? itemLabel(targetId) : `${columnLabel(targetId)} column`;
     const layoutNow = result.layout ?? current;
     if (result.outcome === "refused") {
-      announce(`${name} cannot go to ${result.refused.map(columnLabel).join(" or ")}.`);
+      announce(`${name} cannot move ${event.key === "ArrowLeft" ? "left" : "right"}: ${columnLabel(result.refused[0])}${result.refused.length > 1 ? " and the columns past it" : ""} do not take it.`);
       clearTimeout(blockedTimer.current);
       setBlocked(result.refused[0]);
       blockedTimer.current = setTimeout(() => setBlocked(null), 1600);
@@ -249,7 +251,7 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
       if (!held || !keyboardRef.current) return;
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && focused.dataset.kanbanFor === handleFor(held.kind, held.id)) return;
-      cancelRef.current();
+      cancelRef.current(false);
     }, 0);
   };
 
@@ -322,7 +324,7 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
   return (
     <KanbanContext.Provider value={value}>
       <DndContext id={id} sensors={sensors} collisionDetection={collision} measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
-        onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={cancel}
+        onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => cancel()}
         accessibility={{ announcements: { onDragStart: () => undefined, onDragOver: () => undefined, onDragMove: () => undefined, onDragEnd: () => undefined, onDragCancel: () => undefined }, screenReaderInstructions: { draggable: "" } }}>
         {children}
         <p id={instructions} hidden>Press Space or Enter to pick up. Use the arrow keys to move, Space or Enter to drop, Escape to cancel.</p>
@@ -343,7 +345,9 @@ function focusWhileHeld(node: HTMLElement | null, held: boolean, restore: { curr
   if (!node) return;
   const back = restore.current === key;
   if (back) restore.current = null;
-  if ((held || back) && document.activeElement !== node) node.focus({ preventScroll: false });
+  // Back after a hold only when focus was lost with the old node; never take it from where the user put it.
+  const lost = !document.activeElement || document.activeElement === document.body;
+  if ((held || (back && lost)) && document.activeElement !== node) node.focus({ preventScroll: false });
 }
 
 /** What a column needs: its drop target, its sortable position, its handle and its state. */
