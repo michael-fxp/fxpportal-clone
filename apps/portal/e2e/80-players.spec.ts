@@ -89,7 +89,7 @@ test("the Onboarding tab's menu has the links, a separator and Activate (plan 00
   await page.keyboard.press("Escape");
 });
 
-test("the player name opens the detail page: header, six tabs that change ?tab=, a reload keeps the tab, Back to Players returns (plan 0068)", async ({ page }) => {
+test("the player name opens the detail page: six tabs that change ?tab=, a reload keeps the tab, the breadcrumb returns to Players (plan 0068; header buttons and Back link removed by #43)", async ({ page }) => {
   const row = await firstActiveRow(page);
   const link = row.getByRole("cell").first().getByRole("link");
   const name = (await link.innerText()).trim();
@@ -97,7 +97,6 @@ test("the player name opens the detail page: header, six tabs that change ?tab=,
   await expect(page).toHaveURL(/\/players\/[^/?]+$/);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("navigation", { name: /breadcrumb/i }).getByText(name)).toBeVisible();
-  for (const button of [/^Send Message$/, /^Edit/]) await expect(page.getByRole("button", { name: button })).toBeDisabled();
   const tabs = page.getByRole("tablist", { name: "Player sections" }).getByRole("tab");
   await expect(tabs).toHaveText(["Overview", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
   await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
@@ -106,7 +105,7 @@ test("the player name opens the detail page: header, six tabs that change ?tab=,
   await expect(page).toHaveURL(/\?tab=assets$/);
   await page.reload();
   await expect(page.getByRole("tab", { name: "Assets" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("link", { name: "Back to Players" }).click();
+  await page.getByRole("navigation", { name: /breadcrumb/i }).getByRole("link", { name: "Players" }).click();
   await expect(page).toHaveURL(/\/players$/);
 });
 
