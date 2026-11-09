@@ -2,7 +2,7 @@ import { withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { REGISTRATION_STATUSES, registrationRow } from "@/lib/players";
 import type { Player, RegistrationStatus } from "@/lib/players";
-import { listTab } from "./players-store";
+import { likePattern, listTab } from "./players-store";
 import type { PlayerPage } from "./players-store";
 
 /**
@@ -12,15 +12,13 @@ import type { PlayerPage } from "./players-store";
  */
 const WHERE = `s.status IN (${REGISTRATION_STATUSES.map(status => `'${status}'`).join(", ")})
   AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)`;
-const NAME = "lower(trim(coalesce(json_extract(s.answers_json, '$.firstName'), '') || ' ' || coalesce(json_extract(s.answers_json, '$.lastName'), '')))";
-
-/** The search as a LIKE pattern on the name and the player's email, wildcards escaped. */
-const pattern = (q: string) => `%${q.trim().toLowerCase().replace(/[\\%_]/g, match => `\\${match}`)}%`;
+/** The name the search matches (with the player's email), by plain LIKE: case-insensitive for A-Z only, accents as typed (see `likePattern`). */
+const NAME = "trim(coalesce(json_extract(s.answers_json, '$.firstName'), '') || ' ' || coalesce(json_extract(s.answers_json, '$.lastName'), ''))";
 
 export async function listRegistrations(database: D1Database, options: { q?: string; offset: number; limit: number }): Promise<{ rows: Player[]; total: number }> {
   const q = options.q?.trim();
-  const where = q ? `${WHERE} AND (${NAME} LIKE ?1 ESCAPE '\\' OR lower(s.player_email) LIKE ?1 ESCAPE '\\')` : WHERE;
-  const binds = q ? [pattern(q)] : [];
+  const where = q ? `${WHERE} AND (${NAME} LIKE ?1 ESCAPE '\\' OR s.player_email LIKE ?1 ESCAPE '\\')` : WHERE;
+  const binds = q ? [likePattern(q)] : [];
   const [count, page] = await Promise.all([
     database.prepare(`SELECT COUNT(*) AS n FROM onboarding_submissions s WHERE ${where}`).bind(...binds).first<{ n: number }>(),
     options.limit > 0

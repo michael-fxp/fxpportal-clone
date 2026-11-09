@@ -204,6 +204,10 @@ test("GET /api/players Onboarding: saved registrations not approved yet come fir
       assert.deepEqual(search.rows.filter(row => row.registration).map(row => row.id), ["r-pending"], "the search matches a registration's name");
       assert.deepEqual((await onboarding("q=r-new%40example&pageSize=100", admin)).rows.filter(row => row.registration).map(row => row.id), ["r-new"], "and its email");
       assert.deepEqual((await onboarding("q=100%25&pageSize=100", admin)).rows.filter(row => row.registration), [], "LIKE wildcards are matched literally");
+      // The registrations search is the same plain LIKE as the players' (`likePattern`): the accented name as typed finds it, "álvaro" does not.
+      await registration(database, "r-alvaro", "pending_review", "2026-01-01T00:00:00.000Z", { firstName: "Álvaro", lastName: "Núñez" });
+      for (const q of ["Álvaro", "ÁLVARO", "Álvaro Núñez"]) assert.deepEqual((await onboarding(`q=${encodeURIComponent(q)}&pageSize=100`, admin)).rows.map(row => row.id), ["r-alvaro"], q);
+      assert.deepEqual((await onboarding(`q=${encodeURIComponent("álvaro")}&pageSize=100`, admin)).rows, [], "álvaro");
 
       const filtered = await onboarding("positions=ST&pageSize=100", admin);
       assert.deepEqual(filtered.rows.map(row => row.id), ["g1", "g2", "g3", "g4", "g5"], "advanced filters match the players' list columns only, so registrations are left out");
@@ -233,6 +237,8 @@ test("GET /api/players Onboarding: a failing registration lookup is logged with 
 });
 
 type Listing = { seeded: boolean; rows: { id: string; name: string; age: number | null; registration?: unknown }[]; total: number };
+/** A date of birth (YYYY-MM-DD) that makes a player `years` old today, half a year past the birthday so the clock and leap days never change the age. */
+const born = (years: number) => { const today = new Date(); return new Date(Date.UTC(today.getUTCFullYear() - years, today.getUTCMonth(), today.getUTCDate()) - 182 * 86_400_000).toISOString().slice(0, 10); };
 const listing = async (query: string, cookie: string) => { const response = await ask(query, cookie); assert.equal(response.status, 200, query); return await response.json() as Listing; };
 
 test("GET /api/players before the seed: 200 with seeded false and no rows on every tab, registrations included; facets are empty", async () => {
@@ -244,12 +250,12 @@ test("GET /api/players before the seed: 200 with seeded false and no rows on eve
       await seedPlayers(database, [contact("c1"), { ...contact("c2"), status: "onboarding" }], false);
       await registration(database, "r1", "awaiting_payment", NEW, { firstName: "A" });
       for (const tab of ["active", "completed", "paused", "onboarding"]) assert.deepEqual(await listing(`tab=${tab}`, admin), { seeded: false, rows: [], total: 0, page: 1, pageSize: 25 } as unknown as Listing, tab);
-      await database.prepare("DELETE FROM player_contacts").run();
-      const cookie = admin;
-      assert.deepEqual(await (await facetsRoute(new Request(`${ORIGIN}/api/players/facets`, { headers: { host: "portal.test", cookie } }))).json(), { countries: [], partners: [], preferred: [] });
-      await seedPlayers(database, [contact("c1")]);
+      // The stored rows carry countries and partners, but before the seed the suggestions are empty too.
+      await seedPlayers(database, [{ ...contact("c3"), countries: ["Brazilian"], partners: ["Club A"] }], false);
+      assert.deepEqual(await (await facetsRoute(new Request(`${ORIGIN}/api/players/facets`, { headers: { host: "portal.test", cookie: admin } }))).json(), { countries: [], partners: [], preferred: [] });
+      await database.prepare("INSERT INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'apply-1','admin','t')").run();
       const after = await listing("tab=active", admin);
-      assert.deepEqual([after.seeded, after.rows.map(row => row.id)], [true, ["c1"]], "after the seed: seeded true and the rows");
+      assert.deepEqual([after.seeded, after.rows.map(row => row.id)], [true, ["c1", "c3"]], "after the seed: seeded true and the rows");
     });
   } finally { await proxy.dispose(); }
 });
@@ -260,8 +266,8 @@ test("GET /api/players after the seed: each tab lists its D1 status only; full-n
     await withBindings(bindings(database, files), async () => {
       const admin = await signedIn(database, "admin-h", "admin");
       await seedPlayers(database, [
-        { id: "a1", first: "Ana", last: "Silva", status: "active", countries: ["Brazilian"], partners: ["Club A"], dateOfBirth: "2006-01-01" },
-        { id: "a2", first: "bo", last: "Kim", email: "Bo.Kim@Example.test", status: "active", countries: ["Brazilian", "Korean"], positions: ["GK"], dateOfBirth: "1990-01-01" },
+        { id: "a1", first: "Ana", last: "Silva", status: "active", countries: ["Brazilian"], partners: ["Club A"], dateOfBirth: born(20) },
+        { id: "a2", first: "bo", last: "Kim", email: "Bo.Kim@Example.test", status: "active", countries: ["Brazilian", "Korean"], positions: ["GK"], dateOfBirth: born(36) },
         { id: "a3", first: "Ana", last: "Abreu", status: "active", partners: ["Club A", "Club B"] },
         { id: "p1", first: "Cy", last: "Paused", status: "paused" },
         { id: "c1", first: "Di", last: "Done", status: "completed" },
@@ -272,9 +278,11 @@ test("GET /api/players after the seed: each tab lists its D1 status only; full-n
       assert.deepEqual(await ids("tab=active"), ["a3", "a1", "a2", "x_1"], "ordered by first name, then last name, then contact id");
       assert.deepEqual([await ids("tab=paused"), await ids("tab=completed"), await ids("tab=onboarding")], [["p1"], ["c1"], ["o1"]], "tab membership is the D1 status");
       assert.deepEqual(await ids("tab=active&q=ana%20silva"), ["a1"], "a full name finds the player");
-      // SQLite's lower() folds ASCII only: a name typed as shown, accented capital included, still finds the player (the pattern lowercases A-Z only).
+      // Plain LIKE: case-insensitive for A-Z only, no accent folding (the plan's search). "ÁLVARO" matches because Á is typed as stored and LVARO folds;
+      // "álvaro" does not, as SQLite does not fold á to Á: the accepted limit.
       await seedPlayers(database, [{ id: "c2", first: "Álvaro", last: "Núñez", status: "completed" }]);
-      for (const q of ["Álvaro", "álvaro núñez".replace("á", "Á"), "ÁLVARO".replace("LVARO", "lvaro")]) assert.deepEqual(await ids(`tab=completed&q=${encodeURIComponent(q)}`), ["c2"], q);
+      for (const q of ["Álvaro", "ÁLVARO", "Álvaro Núñez"]) assert.deepEqual(await ids(`tab=completed&q=${encodeURIComponent(q)}`), ["c2"], q);
+      for (const q of ["álvaro", "alvaro"]) assert.deepEqual(await ids(`tab=completed&q=${encodeURIComponent(q)}`), [], q);
       assert.deepEqual(await ids("tab=active&q=SILVA"), ["a1"], "the last name, any case");
       assert.deepEqual(await ids("tab=active&q=bo.kim%40example"), ["a2"], "the email");
       assert.deepEqual(await ids("tab=active&q=100%25"), ["x_1"], "LIKE wildcards match literally");

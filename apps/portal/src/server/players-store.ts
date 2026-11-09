@@ -34,17 +34,17 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
 }
 
 /**
- * The search as a LIKE pattern, wildcards escaped. Only A-Z is lowercased, to match SQLite's lower(), which folds ASCII only: lowercasing "Álvaro" in JS would give
- * "álvaro", which never matches the stored "Álvaro". Accents are not folded (the plan's LIKE search), and search uses first and last name, not the shown name.
+ * The search as a LIKE pattern, the term as typed with its wildcards escaped (use with `ESCAPE '\\'`). SQLite's LIKE ignores case for A-Z only and folds no accents
+ * (the plan's LIKE search): "Álvaro" and "ÁLVARO" find "Álvaro", "álvaro" does not. Shared with the Onboarding registrations search.
  */
-const pattern = (q: string) => `%${q.trim().replace(/[A-Z]/g, letter => letter.toLowerCase()).replace(/[\\%_]/g, match => `\\${match}`)}%`;
-/** First and last name together (so a full-name search works), the last name alone and the email. There is no phone column, so phone search is gone. */
-const SEARCH = "(lower(first_name || ' ' || last_name) LIKE ?2 ESCAPE '\\' OR lower(last_name) LIKE ?2 ESCAPE '\\' OR lower(email) LIKE ?2 ESCAPE '\\')";
+export const likePattern = (q: string) => `%${q.trim().replace(/[\\%_]/g, match => `\\${match}`)}%`;
+/** First and last name together (so a full-name search works), the last name alone and the email. Search uses these, not the shown name. There is no phone column. */
+const SEARCH = "((first_name || ' ' || last_name) LIKE ?2 ESCAPE '\\' OR last_name LIKE ?2 ESCAPE '\\' OR email LIKE ?2 ESCAPE '\\')";
 const ORDER = "ORDER BY first_name COLLATE NOCASE, last_name COLLATE NOCASE, contact_id";
 
 /** The players of one tab, ordered by first then last name, then contact id: `limit` rows from `offset`, and the tab's total for this search. */
 export async function listTab(database: D1Database, tab: PlayerTab, options: { q?: string; offset: number; limit: number }): Promise<{ rows: Player[]; total: number }> {
-  const q = options.q?.trim(), where = `status = ?1${q ? ` AND ${SEARCH}` : ""}`, binds = q ? [tab, pattern(q)] : [tab];
+  const q = options.q?.trim(), where = `status = ?1${q ? ` AND ${SEARCH}` : ""}`, binds = q ? [tab, likePattern(q)] : [tab];
   const [count, page] = await Promise.all([
     database.prepare(`SELECT count(*) AS n FROM player_contacts WHERE ${where}`).bind(...binds).first<{ n: number }>(),
     options.limit > 0
@@ -63,7 +63,7 @@ export async function listPlayers(database: D1Database, options: { tab: PlayerTa
   }
   const q = options.q?.trim();
   const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, list_json FROM player_contacts WHERE status = ?1${q ? ` AND ${SEARCH}` : ""} ${ORDER}`)
-    .bind(...(q ? [options.tab, pattern(q)] : [options.tab])).all<Row>();
+    .bind(...(q ? [options.tab, likePattern(q)] : [options.tab])).all<Row>();
   const matches = results.map(row => rowToPlayer(row)).filter(player => matchesAdvanced(player, options.advanced!));
   return { rows: matches.slice((page - 1) * pageSize, page * pageSize), total: matches.length, page, pageSize };
 }
