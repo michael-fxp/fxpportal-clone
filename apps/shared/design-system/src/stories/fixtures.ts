@@ -26,15 +26,16 @@ export const mapMarkers: MapMarker[] = [
 ];
 
 export const kanbanColumns: KanbanColumnData[] = [
-  { id: "todo", title: "To do", tone: 4, cards: [
-    { id: "t1", title: "Collect club references", tag: "Admin", tagTone: 2, people: [people[1]] },
-    { id: "t2", title: "Check CV upload", tag: "Review", tagTone: 3 },
+  { id: "building", title: "Building", eyebrow: "In flight", tone: 4, cards: [
+    { id: "t1", code: "DS-31", estimate: "8 pts", priority: "high", title: "Refresh component tokens", description: "Reconcile radius, shadow and neutral colour tokens across the portal.", labels: ["Design system"], people: [people[1]], due: "Aug 25" },
+    { id: "t2", code: "UI-19", estimate: "5 pts", priority: "medium", title: "Dark mode polish", description: "Audit contrast, chart colours and empty states for the dark theme.", labels: ["Theme", "A11y"], people: [people[0]], due: "Aug 28" },
   ] },
-  { id: "doing", title: "In progress", tone: 1, cards: [
-    { id: "t3", title: "Verify payment receipt", tag: "Finance", tagTone: 1, people: [people[0], people[2]] },
+  { id: "review", title: "QA Review", eyebrow: "Validate", tone: 2, cards: [
+    { id: "t3", code: "QA-04", estimate: "3 pts", priority: "medium", title: "Invite flow regression", description: "Verify invites, role changes and expired links.", labels: ["QA"], people: [people[2]], due: "Sep 06" },
   ] },
-  { id: "done", title: "Done", tone: 3, cards: [
-    { id: "t4", title: "Approve player profile", tag: "Approved", tagTone: 3, people: [people[3]] },
+  { id: "shipped", title: "Shipped", eyebrow: "Released", tone: 3, cards: [
+    { id: "t4", code: "OPS-01", estimate: "5 pts", priority: "high", title: "Preview pipeline", description: "Isolated preview builds for every change.", labels: ["CI"], people: [people[3]], due: "Sep 25" },
+    { id: "t5", code: "GIT-02", estimate: "1 pt", priority: "low", title: "Initial registry import", labels: ["Registry"], people: [people[1], people[2]], due: "Sep 20", comments: 2, attachments: 1 },
   ] },
 ];
 

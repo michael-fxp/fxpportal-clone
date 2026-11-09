@@ -1,14 +1,17 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, Button, Dropdown, FormField, Icon, Input, KanbanBoard, TextareaField } from "@fxp/design-system";
+import { Alert, Button, Dropdown, FormField, Icon, Input, KanbanBoard, moveCard, TextareaField, useBoardArrangement } from "@fxp/design-system";
 import type { KanbanColumnData, TaskCardData } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { ADMIN_COLUMNS, CAPCUT_STATUSES, EDITOR_COLUMNS, EMPTY_COLUMN, NOTE_MAX, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline } from "@/lib/video";
 import type { AdminVideo, BoardColumn, EditorVideo, VideoEditor } from "@/lib/video";
 
 /**
- * The Video Highlights boards (plan 0076), built on `KanbanBoard` without `onMove`: no dragging, because each move has a form or a server check. Every notice sits under the button that triggered it.
+ * The Video Highlights boards (plan 0076) on `KanbanBoard`. Every notice sits under the button that triggered it.
+ * Dragging: each viewer may reorder columns and cards within a column for themselves (kept in this browser, nothing on the server).
+ * A card may change column by drag only where its card has a one-press button for that move (`ADMIN_DROPS`, `EDITOR_DROPS`): the drop sends the same request.
+ * Every other move needs a form or a server check, so the board refuses it while the card is over that column.
  * The `...View` parts have no fetching, so the markup tests render them directly.
  */
 
@@ -121,6 +124,61 @@ function CapcutForm({ video, onDone }: { video: EditorVideo; onDone: () => void 
   );
 }
 
+/** A column change a drop may make: from, to, and the request the card's own button sends for it. */
+export type BoardDrop = { from: string; to: string; path: (videoId: string) => string; body: unknown; failure: string };
+export const ADMIN_DROPS: readonly BoardDrop[] = [
+  { from: "final", to: "player", path: id => `/api/videos/${encodeURIComponent(id)}/check`, body: { decision: "pass" }, failure: "The video could not be passed to the player. Try again." },
+];
+export const EDITOR_DROPS: readonly BoardDrop[] = [
+  { from: "ready", to: "editing", path: id => `/api/videos/${encodeURIComponent(id)}/start`, body: {}, failure: "Editing could not be started. Try again." },
+];
+export const dropFor = (drops: readonly BoardDrop[], from: string, to: string) => drops.find(drop => drop.from === from && drop.to === to);
+
+/**
+ * A board the viewer can arrange, with the drops above. While a drop's request runs, the card shows in its new column; if it fails, it goes back and the notice says why.
+ * The notice sits under the board's toolbar, the nearest place to a drag, which has no button.
+ */
+function VideoBoard({ storageKey, label, columns, videos, drops, onChanged }: {
+  storageKey: string; label: string; columns: KanbanColumnData[];
+  /** The fetched list the columns come from; a new one means the server has answered. */
+  videos: readonly EditorVideo[];
+  drops: readonly BoardDrop[]; onChanged: () => void;
+}) {
+  const arrangement = useBoardArrangement(storageKey);
+  const [pending, setPending] = useState<{ cardId: string; columnId: string; index: number } | null>(null);
+  const [problem, setProblem] = useState("");
+  // New data from the server settles the move: the card is in its new column now, or the server kept it where it was.
+  useEffect(() => setPending(null), [videos]);
+  const arranged = arrangement.arrange(columns);
+  const shown = pending ? moveCard(arranged, pending.cardId, pending.columnId, pending.index) : arranged;
+  const columnOf = (cardId: string) => shown.find(column => column.cards.some(card => card.id === cardId))?.id;
+  async function send(drop: BoardDrop, cardId: string, columnId: string, index: number) {
+    setPending({ cardId, columnId, index }); setProblem("");
+    try {
+      const response = await fetch(drop.path(cardId), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(drop.body) });
+      if (!response.ok) { setPending(null); setProblem(await failureMessage(response, drop.failure)); return; }
+      onChanged();
+    } catch { setPending(null); setProblem(drop.failure); }
+  }
+  return (
+    <KanbanBoard label={label} columns={shown} emptyText={EMPTY_COLUMN}
+      canMove={(_cardId, from, to) => !pending && !!dropFor(drops, from, to)}
+      onMove={(cardId, columnId, index) => {
+        const from = columnOf(cardId);
+        arrangement.placeCard(shown, cardId, columnId, index);
+        const drop = from && from !== columnId ? dropFor(drops, from, columnId) : undefined;
+        if (drop) void send(drop, cardId, columnId, index);
+      }}
+      onColumnsReorder={arrangement.placeColumns}
+      toolbar={(arrangement.arranged || problem) ? (
+        <div className="video-card__form">
+          {arrangement.arranged && <Button type="button" size="small" variant="secondary" onClick={arrangement.reset}>Reset order</Button>}
+          <Notice text={problem} />
+        </div>
+      ) : undefined} />
+  );
+}
+
 function toColumns<V extends EditorVideo>(columns: readonly BoardColumn[], videos: readonly V[], card: (video: V) => TaskCardData): KanbanColumnData[] {
   return columns.map(({ id, title, tone, statuses }) => ({ id, title, tone, cards: videos.filter(video => statuses.includes(video.status)).map(card) }));
 }
@@ -146,7 +204,7 @@ export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: re
       </>
     ),
   }));
-  return <KanbanBoard label="Videos" columns={columns} emptyText={EMPTY_COLUMN} />;
+  return <VideoBoard storageKey="fxp.board.videos" label="Videos" columns={columns} videos={videos} drops={ADMIN_DROPS} onChanged={onChanged} />;
 }
 
 /** Editor board: start, final link, CapCut link. An editor never gets another editor's video from the server. */
@@ -163,7 +221,7 @@ export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly E
       </>
     ),
   }));
-  return <KanbanBoard label="Editing" columns={columns} emptyText={EMPTY_COLUMN} />;
+  return <VideoBoard storageKey="fxp.board.editing" label="Editing" columns={columns} videos={videos} drops={EDITOR_DROPS} onChanged={onChanged} />;
 }
 
 export function useBoard<T>(path: string, failure = "The board could not be loaded.") {

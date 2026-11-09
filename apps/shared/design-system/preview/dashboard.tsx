@@ -217,7 +217,7 @@ function BoardScreen({ rail }: { rail: ReactNode }) {
         </div>
         <div id="board-panel" role="tabpanel" aria-labelledby={`board-tabs-tab-${tab}`}>
           {tab === "targets"
-            ? <KanbanBoard label="Targets board" columns={columns} onMove={(cardId, columnId) => setColumns(current => moveCard(current, cardId, columnId))} />
+            ? <KanbanBoard label="Targets board" columns={columns} onMove={(cardId, columnId, index) => setColumns(current => moveCard(current, cardId, columnId, index))} />
             : <EmptyState>{tabsForBoard.find(item => item.value === tab)?.label} is a placeholder in this gallery. Targets is the working board.</EmptyState>}
         </div>
       </section>

@@ -3,7 +3,7 @@
 [data-theme=dark]{--chart-1:#a87d22;--chart-2:#4f8fe0;--chart-3:#249b5e;--chart-4:#8a72d8;--chart-muted:#858585;--chart-grid:#2a2a2a;--chart-track:#262626;--chart-crosshair:#525252}
 
 /* Shared card surface for widgets. */
-.ds-project,.ds-profile,.ds-promo,.ds-accounts,.ds-delivery,.ds-files,.ds-upload-card,.ds-dated,.ds-chart,.ds-kanban__column,.ds-kpi,.ds-rail__section{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;min-width:0}
+.ds-project,.ds-profile,.ds-promo,.ds-accounts,.ds-delivery,.ds-files,.ds-upload-card,.ds-dated,.ds-chart,.ds-kpi,.ds-rail__section{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;min-width:0}
 .ds-meta{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
 .ds-meter{position:relative;height:8px;border-radius:999px;background:var(--chart-track);overflow:hidden}
 .ds-meter>span{display:block;height:100%;border-radius:999px;background:var(--chart-1)}
@@ -36,7 +36,7 @@
 .ds-chart__swatch[data-tone="2"]{background:var(--chart-2)}.ds-chart__swatch[data-tone="3"]{background:var(--chart-3)}.ds-chart__swatch[data-tone="4"]{background:var(--chart-4)}.ds-chart__swatch[data-tone="muted"]{background:var(--chart-muted)}
 .ds-chart__swatch.is-dashed{background:none;border-top:2px dashed var(--chart-muted);height:0;border-radius:0;width:18px}
 .ds-chart__plot{position:relative;min-width:0;border-radius:10px}
-.ds-chart__plot:focus-visible,.ds-chart__toggle:focus-visible,.ds-donut__legend button:focus-visible,.ds-task__move:focus-visible,.ds-dated__day:focus-visible,.ds-rail__contact:focus-visible,.ds-kanban__board:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.ds-chart__plot:focus-visible,.ds-chart__toggle:focus-visible,.ds-donut__legend button:focus-visible,.ds-kanban__handle:focus-visible,.ds-dated__day:focus-visible,.ds-rail__contact:focus-visible,.ds-kanban__board:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 .ds-chart__plot svg{display:block;max-width:100%;height:auto;overflow:visible}
 .ds-chart__grid{stroke:var(--chart-grid);stroke-width:1}
 .ds-chart__axis{fill:var(--muted);font-size:12px;font-family:inherit}
@@ -96,28 +96,57 @@ button.ds-rail__contact:hover .ds-rail__name{text-decoration:underline}
 .ds-presence>span{width:7px;height:7px;border-radius:50%;background:var(--line)}
 .ds-presence.is-online{color:var(--text-secondary)}.ds-presence.is-online>span{background:var(--chart-3)}
 
-/* Kanban. */
+/* Kanban, after the shadcn registry Kanban: tinted column heads, cards on a quiet column, a handle for the keyboard and for columns. */
 .ds-kanban{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
-.ds-kanban__board{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(240px,1fr);gap:14px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity}
-.ds-kanban__column{padding:0 12px 12px;border-top:3px solid var(--chart-1);border-radius:0 0 16px 16px;scroll-snap-align:start;align-self:start}
-.ds-kanban__column[data-tone="2"]{border-top-color:var(--chart-2)}.ds-kanban__column[data-tone="3"]{border-top-color:var(--chart-3)}.ds-kanban__column[data-tone="4"]{border-top-color:var(--chart-4)}
-.ds-kanban__column>header{display:flex;align-items:center;justify-content:space-between;padding:12px 4px 10px}
+.ds-kanban__board{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(272px,1fr);gap:12px;align-items:stretch;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+.ds-kanban__column{--col:var(--chart-1);display:grid;grid-template-rows:auto 1fr auto;align-content:start;gap:8px;padding:8px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--surface-subtle) 70%,var(--surface));color:var(--ink);min-width:0;scroll-snap-align:start;transition:border-color .15s,background-color .15s,box-shadow .15s}
+.ds-kanban__column[data-tone="2"]{--col:var(--chart-2)}.ds-kanban__column[data-tone="3"]{--col:var(--chart-3)}.ds-kanban__column[data-tone="4"]{--col:var(--chart-4)}.ds-kanban__column[data-tone="muted"]{--col:var(--chart-muted)}
+.ds-kanban__head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px 10px 12px 12px;border-radius:10px;background:linear-gradient(90deg,color-mix(in srgb,var(--col) 24%,transparent),color-mix(in srgb,var(--col) 7%,transparent) 55%,transparent)}
+.ds-kanban__eyebrow{display:flex;align-items:center;gap:7px;margin:0 0 4px;color:var(--text-secondary);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.ds-kanban__dot{width:7px;height:7px;border-radius:50%;background:var(--col);flex:none}
+.ds-kanban__title{display:flex;align-items:center;gap:8px}
 .ds-kanban__column h2{margin:0;font-size:14px;font-weight:700}
-.ds-kanban__count{min-width:24px;padding:2px 8px;border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-size:12px;font-weight:700;text-align:center}
-.ds-kanban__column ul{display:grid;gap:10px;margin:0;padding:0;list-style:none}
-.ds-kanban__empty{margin:0;padding:18px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:13px;text-align:center}
-.ds-task{display:grid;gap:8px;padding:14px;border-radius:12px;background:var(--surface-subtle)}
-.ds-task__tag{justify-self:start;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--chart-1) 18%,var(--surface));color:var(--ink)}
-.ds-task__tag[data-tone="2"]{background:color-mix(in srgb,var(--chart-2) 18%,var(--surface))}.ds-task__tag[data-tone="3"]{background:color-mix(in srgb,var(--chart-3) 18%,var(--surface))}.ds-task__tag[data-tone="4"]{background:color-mix(in srgb,var(--chart-4) 18%,var(--surface))}.ds-task__tag[data-tone="muted"]{background:var(--surface)}
-.ds-task h3{margin:0;font-size:14px;font-weight:700;line-height:1.35}
-.ds-task p{margin:0;color:var(--text-secondary);font-size:13px;line-height:1.45}
-.ds-task footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ds-task__counts{display:inline-flex;gap:10px;color:var(--text-secondary);font-size:12px}
-.ds-task .ds-meta{color:var(--text-secondary)}.ds-task__counts span{display:inline-flex;align-items:center;gap:4px}
-.ds-task__moves{display:flex;gap:6px;justify-content:flex-end}
+.ds-kanban__count{min-width:22px;padding:1px 7px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text-secondary);font-size:12px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
+.ds-kanban__handle{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;margin:-4px -4px 0 0;padding:0;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:grab;touch-action:none}
+.ds-kanban__handle:hover{background:var(--menu-hover,var(--surface-subtle));color:var(--ink)}
+.ds-kanban__handle[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--focus)}
+.ds-kanban__cards{display:grid;gap:8px;margin:0;padding:0;list-style:none;min-height:72px;align-content:start}
+.ds-kanban__item{min-width:0}
+.ds-kanban__empty{display:grid;place-items:center;min-height:72px;padding:14px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:13px;text-align:center}
+.ds-kanban__blocked{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:6px;color:var(--error);font-size:12px;font-weight:600}
+.ds-kanban__column.is-receiving{border-color:color-mix(in srgb,var(--col) 55%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--col) 35%,transparent)}
+.ds-kanban__column.is-blocked{border-color:var(--error);border-style:dashed;cursor:not-allowed}
+.ds-kanban__column.is-lifted:not(.is-overlay){opacity:.45}
+.ds-kanban__column.is-held{opacity:1;box-shadow:0 0 0 2px var(--focus)}
+.ds-kanban__column.is-overlay{box-shadow:0 18px 40px #0f172a33;cursor:grabbing;max-height:70vh;overflow:hidden}
+.ds-task{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);box-shadow:0 1px 2px #0f172a0d;transition:box-shadow .15s,border-color .15s}
+.ds-task[data-movable]{cursor:grab;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.ds-task[data-movable]:hover{box-shadow:0 2px 8px #0f172a14}
+.ds-task[data-movable] .ds-task__actions{cursor:auto;-webkit-user-select:text;user-select:text}
+.ds-task.is-lifted{opacity:.4;border-style:dashed;box-shadow:none}
+.ds-task.is-held{opacity:1;border-style:solid;box-shadow:0 0 0 2px var(--focus),0 10px 24px #0f172a24}
+.ds-task.is-overlay{cursor:grabbing;box-shadow:0 18px 40px #0f172a40;transform:rotate(1.5deg)}
+.ds-task__head{display:flex;align-items:flex-start;gap:8px}
+.ds-task__heading{flex:1;min-width:0;display:grid;gap:3px}
+.ds-task__eyebrow{display:flex;align-items:center;gap:6px;margin:0;color:var(--text-secondary);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+.ds-task__dot{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.5}
+.ds-task h3{margin:0;font-size:14px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
 .ds-task h3 a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.ds-task__head .fxp-status{flex:none;padding:1px 8px;font-size:12px}
+.ds-task__handle{margin:-4px -6px 0 -2px}
+.ds-task__description{margin:0;color:var(--text-secondary);font-size:13px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ds-task p:not([class]){margin:0;color:var(--text-secondary);font-size:13px;line-height:1.45}
+.ds-task__labels{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.ds-task__label,.ds-task__tag{padding:2px 7px;border-radius:5px;background:var(--surface-subtle);color:var(--text-secondary);font-size:12px;font-weight:500}
+.ds-task__tag{background:color-mix(in srgb,var(--chart-1) 18%,var(--surface));color:var(--ink);font-weight:600}
+.ds-task__tag[data-tone="2"]{background:color-mix(in srgb,var(--chart-2) 18%,var(--surface))}.ds-task__tag[data-tone="3"]{background:color-mix(in srgb,var(--chart-3) 18%,var(--surface))}.ds-task__tag[data-tone="4"]{background:color-mix(in srgb,var(--chart-4) 18%,var(--surface))}.ds-task__tag[data-tone="muted"]{background:var(--surface-subtle);color:var(--text-secondary)}
+.ds-task footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid var(--line)}
+.ds-task__person{display:inline-flex;align-items:center;gap:8px;min-width:0;color:var(--text-secondary);font-size:12px}
+.ds-task__person>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-task__counts{display:inline-flex;gap:10px;flex:none;color:var(--text-secondary);font-size:12px;font-variant-numeric:tabular-nums}
+.ds-task .ds-meta{color:var(--text-secondary);font-size:12px}.ds-task__counts>span{display:inline-flex;align-items:center;gap:4px}
 .ds-task__actions{display:grid;gap:10px;min-width:0}
-.ds-task__move.btn{width:30px;height:30px;border-radius:8px;background:var(--surface);border:1px solid var(--line);color:var(--text-secondary)}
+@media(prefers-reduced-motion:reduce){.ds-kanban__column,.ds-task{transition:none}.ds-task.is-overlay{transform:none}}
 
 /* Cards: KPIs, projects, promo. */
 .ds-kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
@@ -187,15 +216,10 @@ a.ds-kpi:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .ds-layout__main{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
 .ds-layout .ds-rail{border-left:1px solid var(--line);padding-left:18px;position:sticky;top:12px}
 @media(max-width:1180px){.ds-layout.has-rail{grid-template-columns:minmax(0,1fr)}.ds-layout .ds-rail{position:static;border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}.ds-rail{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}}
-@media(max-width:700px){.ds-kanban__board{grid-auto-columns:minmax(80vw,1fr)}.ds-donut{grid-template-columns:1fr;justify-items:center}.ds-donut__legend{width:100%}.ds-profile__completion{grid-template-columns:1fr auto}.ds-profile__completion>span{grid-column:1/-1}}
+@media(max-width:700px){.ds-kanban__board{grid-auto-columns:minmax(84vw,1fr);scroll-snap-type:x mandatory}.ds-donut{grid-template-columns:1fr;justify-items:center}.ds-donut__legend{width:100%}.ds-profile__completion{grid-template-columns:1fr auto}.ds-profile__completion>span{grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.ds-donut__segment{transition:none}}
 
 /* Kanban drag: the card follows the pointer and the column under it lights up. */
-.ds-task[draggable="true"]{cursor:grab;user-select:none}
-.ds-task.is-dragging{position:relative;z-index:5;cursor:grabbing;opacity:.92;box-shadow:0 14px 34px #26375240;transition:none}
-.ds-kanban__column{transition:background-color .15s,outline-color .15s}
-.ds-kanban__column.is-drop-target{outline:2px dashed var(--chart-1);outline-offset:-2px;background:color-mix(in srgb,var(--chart-1) 8%,transparent)}
-@media(prefers-reduced-motion:reduce){.ds-kanban__column{transition:none}}
 
 /* Location map: land outline with value bubbles. */
 .ds-map{position:relative;aspect-ratio:2/1;min-width:0;border-radius:12px;background:var(--surface-subtle);overflow:visible}

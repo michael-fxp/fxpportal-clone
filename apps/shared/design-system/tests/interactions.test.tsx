@@ -5,7 +5,8 @@ import { test } from "node:test";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { niceTicks, nextActive, LineChart, DonutChart, BarChart } from "../src/components/charts";
-import { KanbanBoard, moveCard, type KanbanColumnData } from "../src/components/kanban";
+import { KanbanBoard, moveCard, orderColumns, type KanbanColumnData } from "../src/components/kanban";
+import { canStartDrag, stepLayout } from "../src/components/ui/kanban";
 import { WorldMap, markerPosition } from "../src/components/world-map";
 import { tabTarget } from "../src/components/navigation";
 import { WORLD_LAND_PATH, WORLD_MAP_VIEWBOX } from "../src/data/world-map";
@@ -33,7 +34,7 @@ test("the Kanban story's check names its note, because the board has a status li
   assert.doesNotMatch(story, /getByRole\("status"\)/);
 });
 
-test("a board without onMove has no dragging and no move buttons; a card takes a link and actions; the empty text can be replaced (plan 0076)", () => {
+test("a board without onMove has no handles and no grab; a card takes a link and actions; the empty text can be replaced (plan 0076)", () => {
   const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Videos", emptyText: "Nothing here.", columns: [
     { id: "a", title: "Review", tone: 1, cards: [{ id: "x", title: "Sam", href: "/players/1", actions: createElement("button", { type: "button" }, "Pass") }] },
     { id: "b", title: "Done", tone: 2, cards: [] },
@@ -41,23 +42,80 @@ test("a board without onMove has no dragging and no move buttons; a card takes a
   assert.ok(html.includes('<a href="/players/1">Sam</a>'), "the title links");
   assert.match(html, /class="ds-task__actions"><button type="button">Pass<\/button>/);
   assert.ok(html.includes("Nothing here."));
-  assert.ok(!html.includes("Move a task in"));
-  assert.ok(!html.includes("draggable"));
-  assert.ok(!html.includes("ds-task__moves"));
+  assert.ok(!html.includes("data-kanban-handle"));
+  assert.ok(!html.includes("data-movable"));
+  assert.ok(!html.includes('aria-label="Move'));
 });
 
-test("a board with onMove and no new props is as before: draggable, move buttons, the old empty text, no actions block", () => {
+test("a board with onMove: every card has a keyboard handle, the empty column invites a drop, columns have no handle without onColumnsReorder", () => {
   const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Tasks", columns, onMove: () => undefined }));
-  assert.ok(html.includes('draggable="true"'));
-  assert.ok(html.includes("ds-task__moves"));
-  assert.ok(html.includes("No tasks here. Move a task in to start."));
+  assert.match(html, /<button type="button" class="ds-kanban__handle ds-task__handle" aria-label="Move Alpha"[^>]*data-kanban-handle=""[^>]*aria-describedby="[^"]+-instructions"[^>]*aria-pressed="false"/);
+  assert.equal((html.match(/data-movable="true"/g) ?? []).length, 3);
+  assert.ok(html.includes("No tasks yet. Drop a card here."));
+  assert.ok(!html.includes("Move Yet to start column"));
+  assert.match(html, /Press Space or Enter to pick up/);
   assert.ok(!html.includes("ds-task__actions"));
 });
 
-test("only a draggable card gets the grab cursor (plan 0076)", () => {
+test("onColumnsReorder gives every column a handle", () => {
+  const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Tasks", columns, onColumnsReorder: () => undefined }));
+  for (const title of ["Yet to start", "In progress", "Completed"]) assert.ok(html.includes(`aria-label="Move ${title} column"`), title);
+  assert.ok(!html.includes('aria-label="Move Alpha"'), "cards stay put without onMove");
+});
+
+test("a card shows the reference's fields: code, estimate, priority, labels, assignee and due date", () => {
+  const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Tasks", columns: [{ id: "a", title: "Building", eyebrow: "In flight", tone: 1, cards: [
+    { id: "x", title: "Refresh tokens", code: "DS-31", estimate: "8 pts", priority: "high", labels: ["Design system"], people: [{ name: "Emma Wilson" }], due: "Aug 25" },
+  ] }] }));
+  for (const text of ["In flight", "DS-31", "8 pts", "Priority: </span>High", "Design system", "Assigned to Emma Wilson", "Due </span>Aug 25"]) assert.ok(html.includes(text), text);
+  assert.ok(html.includes("fxp-status--danger"));
+});
+
+test("only a movable card gets the grab cursor, and its fields stay selectable", () => {
   const css = readFileSync(new URL("../src/styles/widgets.css", import.meta.url), "utf8");
-  assert.ok(css.includes('.ds-task[draggable="true"]{cursor:grab;user-select:none}'));
+  assert.ok(css.includes(".ds-task[data-movable]{cursor:grab;"));
+  assert.ok(css.includes(".ds-task[data-movable] .ds-task__actions{cursor:auto;-webkit-user-select:text;user-select:text}"));
   assert.ok(!/\.ds-task\{cursor:grab/.test(css));
+});
+
+test("moveCard places a card at an index, in its own column or another", () => {
+  const within = moveCard(columns, "b", "todo", 0);
+  assert.deepEqual(within[0].cards.map(card => card.id), ["b", "a"]);
+  const across = moveCard(columns, "a", "doing", 0);
+  assert.deepEqual(across[1].cards.map(card => card.id), ["a", "c"]);
+  assert.deepEqual(moveCard(columns, "a", "doing", 99)[1].cards.map(card => card.id), ["c", "a"], "an index past the end is the end");
+  assert.equal(moveCard(columns, "a", "nowhere").flatMap(column => column.cards).length, 3, "an unknown column loses nothing");
+});
+
+test("orderColumns follows the ids and keeps unnamed columns after them in their own order", () => {
+  assert.deepEqual(orderColumns(columns, ["done", "todo"]).map(column => column.id), ["done", "todo", "doing"]);
+  assert.deepEqual(orderColumns(columns, ["gone"]).map(column => column.id), ["todo", "doing", "done"]);
+});
+
+test("stepLayout: arrows move a held card within and across columns, skip refused columns and stop at the edges", () => {
+  const layout = columns.map(column => ({ id: column.id, items: column.cards.map(card => card.id) }));
+  assert.deepEqual(stepLayout(layout, "item", "a", "ArrowDown")?.layout?.[0].items, ["b", "a"]);
+  assert.equal(stepLayout(layout, "item", "a", "ArrowUp")?.outcome, "edge");
+  assert.deepEqual(stepLayout(layout, "item", "b", "ArrowRight")?.layout?.map(column => column.items), [["a"], ["c", "b"], []]);
+  assert.deepEqual(stepLayout(layout, "item", "a", "ArrowRight", (_id, to) => to !== "doing")?.layout?.map(column => column.items), [["b"], ["c"], ["a"]], "skips a column it may not go to");
+  assert.deepEqual(stepLayout(layout, "item", "a", "ArrowRight", (_id, to) => to === "todo"), { outcome: "refused", refused: ["doing", "done"] });
+  assert.equal(stepLayout(layout, "item", "a", "ArrowLeft")?.outcome, "edge");
+  assert.deepEqual(stepLayout(layout, "column", "doing", "ArrowLeft")?.layout?.map(column => column.id), ["doing", "todo", "done"]);
+  assert.equal(stepLayout(layout, "column", "done", "ArrowRight")?.outcome, "edge");
+  assert.equal(stepLayout(layout, "item", "a", "Home"), null);
+  assert.deepEqual(layout[0].items, ["a", "b"], "input is not mutated");
+});
+
+test("a drag never starts from a field, link or button inside a card, but does from a handle", () => {
+  const element = (selector: string) => ({ closest: (query: string) => (query.split(",").some(part => part.trim() === selector) ? {} : null) });
+  const saved = (globalThis as { Element?: unknown }).Element;
+  Object.assign(globalThis, { Element: Object });
+  try {
+    assert.equal(canStartDrag(element("input") as unknown as Element), false);
+    assert.equal(canStartDrag(element("a[href]") as unknown as Element), false);
+    assert.equal(canStartDrag(element("button:not([data-kanban-handle])") as unknown as Element), false);
+    assert.equal(canStartDrag(element("nothing") as unknown as Element), true);
+  } finally { Object.assign(globalThis, { Element: saved }); }
 });
 
 test("moveCard with an unknown card leaves the board unchanged", () => {
@@ -102,17 +160,16 @@ test("markerPosition places New York and Sydney on the equirectangular map", () 
   assert.ok(sydney.left > 90 && sydney.top > 65, "Sydney is bottom right");
 });
 
-test("kanban cards are draggable, labelled, and keep move buttons", () => {
+test("kanban cards are labelled, name their column, and the board has a live region", () => {
   const html = renderToStaticMarkup(createElement(KanbanBoard, { columns, label: "Targets board", onMove: () => undefined }));
-  assert.match(html, /draggable="true"/);
   assert.match(html, /data-column-id="doing"/);
-  assert.match(html, /aria-label="Move Alpha to In progress"/);
+  assert.match(html, /aria-labelledby="task-a"/);
   assert.match(html, /aria-live="polite"/);
 });
 
 test("read-only kanban has no drag handles or move buttons", () => {
   const html = renderToStaticMarkup(createElement(KanbanBoard, { columns, label: "Read only" }));
-  assert.doesNotMatch(html, /draggable=/);
+  assert.doesNotMatch(html, /data-kanban-handle/);
   assert.doesNotMatch(html, /Move Alpha/);
 });
 

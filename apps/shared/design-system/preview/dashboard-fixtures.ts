@@ -101,17 +101,17 @@ export const projects = [
 ];
 
 export const kanbanColumns = [
-  { id: "todo", title: "Yet to start", tone: 1 as ChartTone, cards: [
-    { id: "k1", title: "Meeting with customer", tag: "Technical discussion", tagTone: 1 as ChartTone, description: "Discuss project scope, tasks and team roles with the client.", people: [people[0]], comments: 6, attachments: 13 },
+  { id: "todo", title: "Yet to start", eyebrow: "Backlog", tone: 1 as ChartTone, cards: [
+    { id: "k1", code: "CS-12", priority: "high" as const, due: "Jun 14", title: "Meeting with customer", tag: "Technical discussion", tagTone: 1 as ChartTone, description: "Discuss project scope, tasks and team roles with the client.", people: [people[0]], comments: 6, attachments: 13 },
     { id: "k2", title: "User Testing", tag: "User experience", tagTone: 2 as ChartTone, description: "Gather feedback from real users on the new checkout flow.", people: [people[1], people[2]], comments: 9, attachments: 19 },
     { id: "k3", title: "Sales report page", tag: "Collaboration", tagTone: 3 as ChartTone, description: "Show weekly and monthly sales with filters and export.", people: [people[3]], comments: 8, attachments: 27 },
   ] },
-  { id: "doing", title: "In progress", tone: 2 as ChartTone, cards: [
-    { id: "k4", title: "Sales report page", tag: "Code quality", tagTone: 4 as ChartTone, description: "Refactor the report query and add tests for edge cases.", people: [people[4], people[5]], comments: 1, attachments: 4 },
+  { id: "doing", title: "In progress", eyebrow: "In flight", tone: 2 as ChartTone, cards: [
+    { id: "k4", code: "RP-07", priority: "medium" as const, due: "Jun 18", title: "Sales report page", tag: "Code quality", tagTone: 4 as ChartTone, description: "Refactor the report query and add tests for edge cases.", people: [people[4], people[5]], comments: 1, attachments: 4 },
     { id: "k5", title: "Meeting with customer", tag: "Feature development", tagTone: 2 as ChartTone, description: "Confirm release dates and sign off the second milestone.", people: [people[6], people[7], people[8]], comments: 4, attachments: 4 },
   ] },
-  { id: "done", title: "Completed", tone: 3 as ChartTone, cards: [
-    { id: "k6", title: "Branding Logo", tag: "Performance optimization", tagTone: 3 as ChartTone, description: "Final logo files delivered in all sizes and colour variants.", people: [people[0]], comments: 3, attachments: 8 },
+  { id: "done", title: "Completed", eyebrow: "Released", tone: 3 as ChartTone, cards: [
+    { id: "k6", code: "BR-02", priority: "low" as const, title: "Branding Logo", tag: "Performance optimization", tagTone: 3 as ChartTone, description: "Final logo files delivered in all sizes and colour variants.", people: [people[0]], comments: 3, attachments: 8 },
     { id: "k7", title: "To check User Management", tag: "Bug fixing", tagTone: 1 as ChartTone, description: "Check the admin user list after the permissions update.", people: [people[1], people[2]], comments: 2, attachments: 6 },
   ] },
 ];
