@@ -1,10 +1,8 @@
 import { redirect } from "next/navigation";
-import { BarList, Button, DashboardColumns, DashboardHeader, DataTable, Metric, MetricGroup, Panel, PriorityDot, StatCard, StatGrid, StatusChip } from "@fxp/design-system";
+import { BarList, Button, DashboardColumns, DataTable, Metric, MetricGroup, Panel, PriorityDot, StatCard, StatGrid, StatusChip } from "@fxp/design-system";
 import { activity, needsAttention, pathway, stats } from "@/lib/dashboard-sample";
-import { firstName, formatLongDate, greeting, hourIn } from "@/lib/dashboard";
 import { session } from "@/server/auth";
 import { ghlConfig, playerCounts } from "@/server/ghl";
-import { envValue } from "@/server/runtime-env";
 import type { PlayerCounts } from "@/server/ghl";
 
 /** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on the Closer Dashboard instead (plans 0026, 0031). */
@@ -17,10 +15,9 @@ export default async function Dashboard() {
   if (user.role === "admin") {
     try { counts = await playerCounts(await ghlConfig()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
   }
-  const zone = (await envValue("BUSINESS_TIME_ZONE")) || "Asia/Manila", now = new Date();
   return (
     <>
-      <DashboardHeader title={`${greeting(hourIn(now, zone))}, ${firstName(user.name)}.`} subtitle="Here’s what needs attention today." aside={formatLongDate(now, zone)} />
+      <h1 className="sr-only">Dashboard</h1>
       <StatGrid>{stats.map(stat => counts && stat.title === "Players"
         ? <StatCard key={stat.title} title="Players" icon="players" href="/players" value={counts.active + counts.completed + counts.paused + counts.onboarding}
             rows={[{ value: counts.active, label: "Active", tone: "green" }, { value: counts.paused, label: "Paused", tone: "amber" }, { value: counts.completed, label: "Completed", tone: "blue" }, { value: counts.onboarding, label: "Onboarding", tone: "gray" }]} />

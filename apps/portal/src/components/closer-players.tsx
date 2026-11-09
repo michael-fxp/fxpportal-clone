@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { buttonClass, Card, DashboardHeader, FormField, RecordDataTable, Select, StatusBadge, Tabs } from "@fxp/design-system";
+import { buttonClass, Card, FormField, RecordDataTable, Select, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { CLOSER_TABS, REGISTRATION_LABEL, REGISTRATION_TONE, formatMoney, submittedDate } from "@/lib/closers";
@@ -69,7 +69,7 @@ export function CloserPlayers({ initialTab = "all", admin = false }: { initialTa
   const emptyMessage = q ? "No players match this search." : tab === "all" ? "No players yet. Add a new player after your next sale." : `No ${CLOSER_TABS.find(item => item.value === tab)?.label.toLowerCase()}.`;
   return (
     <div className="admin-grid">
-      <DashboardHeader title="My Players" subtitle={data.isAdmin ? "Every closer’s submissions, approvals and balances." : "All submissions assigned to your account."} />
+      <h1 className="sr-only">My Players</h1>
       <Card className="users-table-card">
         <RecordDataTable label="Closer players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as CloserTab); setPage(1); }} label="Player view" id="closer-tabs" />}
           columns={columns(data.isAdmin)} rows={data.rows} rowKey={row => row.id}

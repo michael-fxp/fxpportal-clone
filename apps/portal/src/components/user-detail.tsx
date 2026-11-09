@@ -66,7 +66,7 @@ export function UserDetail({ id }: { id: string }) {
     <div className="detail-grid">
       <Card>
         <div className="fxp-stack">
-          <h1>{u.name}</h1>
+          <h1 className="sr-only">{u.name}</h1>
           <FormField label="Display name"><Input defaultValue={u.name} onBlur={e => e.target.value !== u.name && void update({ name: e.target.value })} /></FormField>
           <FormField label="Login email" help="Changing this address does not send an email automatically."><Input type="email" defaultValue={u.email} onBlur={e => e.target.value !== u.email && void update({ email: e.target.value })} /></FormField>
           <FormField label="Role">
