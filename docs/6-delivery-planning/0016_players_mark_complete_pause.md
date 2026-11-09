@@ -5,6 +5,8 @@ Status: implemented, with the recommended decisions below. Verified with mocked 
 
 Update (plan 0038, 27 Oct 2026): the page is now **Approved Players** at `/approved-players` (the old `/players` redirects) and its API is `/api/approved-players`; the paths below are historical.
 
+Update (plan 0083 PR B, 9 Nov 2026): **superseded for the writes.** The actions now change the player's status in D1 (`player_contacts`) only, with no GHL tag or Program Status write; a new **activate** action (Onboarding to Active) replaces the `shortlist_completed` tag. Each action reads the status, checks the from-status, and runs one `db.batch` (status UPDATE guarded on the status it read, then the pause and the audit row, guarded on `last_write_id`); a stale status is 409. The GHL preconditions, `planWorkflow` over tags and the cache clearing below are historical. See plan 0083, decision 7.
+
 As built: `POST /api/players/[id]/workflow` (`src/app/api/players/[id]/workflow/route.ts`), logic in `src/server/player-workflow.ts` and `planWorkflow` in `src/lib/players.ts`, GHL writes in `src/server/ghl.ts`, migration `0006_player_pause.sql`, `ConfirmModal` and `ReasonModal` in the design system. Beyond the table below: pausing a completed player is refused (409, renew first); completing a paused player also clears Program Status and closes the pause record; unpause also accepts a player with Program Status Pause but no tag. Each action is repeatable, so retrying after a half-applied call finishes it.
 
 ## Goal
