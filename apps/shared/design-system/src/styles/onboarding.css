@@ -44,6 +44,9 @@
 .textarea-bare>textarea.textarea-bare__box[aria-invalid=true]{border-color:var(--error)}
 .textarea-bare>textarea.textarea-bare__box:disabled{background:var(--surface-subtle);opacity:.48;cursor:not-allowed;resize:none}
 .textarea-bare>.counter{margin-top:6px;font-size:11px;line-height:1.3}
+/* Default TextareaField inside a FormField: the .wizard-field rules already give the textarea its own bordered box, so the outer .field box goes (one border, counter below, as in bare mode). Outside a FormField the .field box stays the only box. */
+.wizard-field>.field.textarea-wrap,.wizard-field>.field.textarea-wrap:is(:hover,:focus-within,.is-hover,.is-focus,.is-error){padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.wizard-field>.field.textarea-wrap>.counter{margin-top:6px;font-size:11px;line-height:1.3}
 .compound{display:flex;background:var(--surface);border:1px solid #dfdfe5;border-radius:14px;overflow:hidden}
 .compound label{flex:1;min-width:0}
 .compound input{border:0;outline:0;background:transparent;width:100%;padding:10px 12px;font-size:12px}
