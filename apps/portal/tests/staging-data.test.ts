@@ -138,7 +138,7 @@ test("staging-check passes on seed data, and fails on each thing that should not
   await fails("INSERT INTO player_contacts(contact_id,status,added_by,created_at,updated_at) VALUES ('realContactId123','active','apply-1','t','t')", "DELETE FROM player_contacts", /player_contacts: 1 contact IDs/);
   await fails("INSERT INTO search_contact(id,first_name,run_id) VALUES ('copied','Name','run-by-hand')", "DELETE FROM search_contact WHERE id='copied'", /1 contacts from no seed run/, engine);
   const noGhl = await check("full", () => Promise.resolve({ searchStatus: 503, searchDone: true, searchContacts: 5 }));
-  assert.ok(noGhl.some(problem => /search\/status answered 503, so GHL is not answering/.test(problem)), "plan 0083 PR B: the GHL probe is the search engine's status");
+  assert.ok(noGhl.some(problem => /search\/status answered 503, so the search status route is not answering/.test(problem)), "plan 0083 PR B: the GHL probe is the search engine's status");
   // Allowed: a real contact ID in player_pause and audit_events, a skipped- ID on a submission.
   await database.prepare("INSERT INTO player_pause(id,contact_id,reason,actor_user_id) VALUES ('pause-1','realContactId123','QA','seed-admin')").run();
   await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id='skipped-1234' WHERE id='seed-sub-pending'").run();

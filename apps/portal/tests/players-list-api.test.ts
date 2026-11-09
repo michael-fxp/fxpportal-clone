@@ -312,6 +312,10 @@ test("GET /api/players: the search ignores accents and case, and accented names 
       const page = await listing("tab=active&q=r&pageSize=2&page=2", admin);
       assert.deepEqual([page.rows.map(row => row.id), page.total], [["e2", "e1"], 4], "counts and paging follow the in-memory search");
       assert.deepEqual(await ids("tab=active&q=al&positions=ST"), ["a2", "a1"], "with an advanced filter too");
+      assert.deepEqual(await ids(`tab=active&q=${encodeURIComponent("álvaro   núñez")}`), ["a1"], "extra spaces are collapsed");
+      // The row shows the snapshot's GHL name; a name seen in the list is always found, even when it differs from first + last name.
+      await database.prepare("UPDATE player_contacts SET list_json = json_set(list_json, '$.name', 'Zed Nickname') WHERE contact_id = 'z1'").run();
+      assert.deepEqual(await ids("tab=active&q=nickname"), ["z1"], "the shown name");
     });
   } finally { await proxy.dispose(); }
 });

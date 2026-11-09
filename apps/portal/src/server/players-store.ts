@@ -41,10 +41,11 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * Both run here on folded text, not in SQL: D1's lower(), LIKE and NOCASE fold ASCII only, so "alvaro" would miss "Álvaro" and accented names would sort after Z.
  */
 async function tabRows(database: D1Database, tab: PlayerTab, q = ""): Promise<Row[]> {
-  const { results } = await database.prepare("SELECT contact_id, first_name, last_name, email, list_json FROM player_contacts WHERE status = ?").bind(tab).all<Row & { email: string | null }>();
-  const needle = foldText(q.trim());
-  return results.map(row => ({ row, first: foldText(row.first_name), last: foldText(row.last_name) }))
-    .filter(({ row, first, last }) => !needle || `${first} ${last}`.includes(needle) || foldText(row.email ?? "").includes(needle))
+  // shown_name is the name the row displays (the snapshot's GHL contact name), so a name seen in the list can always be found.
+  const { results } = await database.prepare("SELECT contact_id, first_name, last_name, email, list_json, CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.name') END AS shown_name FROM player_contacts WHERE status = ?").bind(tab).all<Row & { email: string | null; shown_name: string | null }>();
+  const fold = (value: string) => foldText(value).replace(/\s+/g, " ").trim(), needle = fold(q);
+  return results.map(row => ({ row, first: fold(row.first_name), last: fold(row.last_name) }))
+    .filter(({ row, first, last }) => !needle || `${first} ${last}`.includes(needle) || fold(row.shown_name ?? "").includes(needle) || fold(row.email ?? "").includes(needle))
     .sort((a, b) => compare(a.first, b.first) || compare(a.last, b.last) || compare(a.row.contact_id, b.row.contact_id)).map(({ row }) => row);
 }
 
