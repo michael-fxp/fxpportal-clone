@@ -13,6 +13,7 @@ export * from "./channel-logo";
 export * from "./payment-channel-field";
 export * from "./wizard";
 export * from "./wizard-flow";
+export * from "./progress-steps";
 export * from "./form-section";
 export * from "./surfaces";
 export * from "./navigation";

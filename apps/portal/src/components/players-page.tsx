@@ -2,9 +2,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionMenu, Card, ConfirmModal, ReasonModal, RecordDataTable, Tabs, Tooltip, useToast } from "@fxp/design-system";
+import { ActionMenu, Card, ConfirmModal, ReasonModal, RecordDataTable, StatusBadge, Tabs, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
+import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
 import { countAdvanced, filtersToParams, PAUSE_REASON_MAX, PLAYER_TABS, profileText, tabLabels } from "@/lib/players";
 import type { AdvancedFilters, Player, PlayerTab, WorkflowAction } from "@/lib/players";
 import { PlayerFiltersModal } from "./player-filters-modal";
@@ -42,14 +43,16 @@ export type PlayerMenuHandlers = {
   workflow: (player: Player, action: WorkflowAction) => void;
 };
 
-/** The player's detail page (plan 0068), keyed by GHL contact ID. */
-export const playerHref = (player: Pick<Player, "id">) => `/players/${encodeURIComponent(player.id)}`;
+/** The player's detail page (plan 0068), keyed by GHL contact ID; a saved registration not approved yet opens its Approvals page instead. */
+export const playerHref = (player: Pick<Player, "id" | "registration">) => `${player.registration ? "/approvals" : "/players"}/${encodeURIComponent(player.id)}`;
 
 /**
  * The items of a row's Actions menu (plan 0044): View details (plan 0068), then Open and Copy for the CV, video and TM links (disabled without that link),
- * Copy profile (always), then a divider and the workflow actions of the tab. Onboarding has no workflow, so no divider either.
+ * Copy profile (always), then a divider and the workflow actions of the tab. Onboarding has no workflow, so no divider either. A saved registration (Onboarding) has View registration only.
  */
 export function playerMenuItems(player: Player, tab: PlayerTab, handlers: PlayerMenuHandlers): ActionMenuEntry[] {
+  // A saved registration is not a GHL contact yet: it has no links, profile or workflow, only its Approvals page.
+  if (player.registration) return [{ label: "View registration", onSelect: () => handlers.view(player) }];
   const links = LINKS.flatMap(({ kind, url, copied }): ActionMenuItem[] => [
     { label: `Open ${kind}`, onSelect: () => handlers.open(player[url]), disabled: !player[url] },
     { label: `Copy ${kind} link`, onSelect: () => handlers.copy(player[url], copied), disabled: !player[url] },
@@ -60,10 +63,11 @@ export function playerMenuItems(player: Player, tab: PlayerTab, handlers: Player
   return workflow.length ? [...links, { divider: true }, ...workflow] : links;
 }
 
-export type PlayerColumnKey = "name" | "window" | "region" | "country" | "position" | "partners" | "paymentPlan" | "actions";
+export type PlayerColumnKey = "name" | "status" | "window" | "region" | "country" | "position" | "partners" | "paymentPlan" | "actions";
 const ALL_COLUMNS: PlayerColumnKey[] = ["name", "window", "region", "country", "position", "partners", "paymentPlan", "actions"];
 /** The columns of each tab, in order (plan 0071). */
-export const TAB_COLUMNS: Record<PlayerTab, PlayerColumnKey[]> = { active: ALL_COLUMNS, completed: ALL_COLUMNS, paused: ALL_COLUMNS, onboarding: ALL_COLUMNS.filter(key => key !== "partners") };
+/** Onboarding adds Status after the name: where a saved registration is in the flow, or Approved for a GHL contact. */
+export const TAB_COLUMNS: Record<PlayerTab, PlayerColumnKey[]> = { active: ALL_COLUMNS, completed: ALL_COLUMNS, paused: ALL_COLUMNS, onboarding: ["name", "status", ...ALL_COLUMNS.filter(key => key !== "name" && key !== "partners")] };
 /** The owner's words for the plan. No value and `custom` show the dash; Approvals keeps its own labels. */
 const PLAN_LABELS: Partial<Record<Player["paymentPlan"], string>> = { full: "Full Payment", split: "Split" };
 
@@ -72,6 +76,9 @@ export const playerColumns = (tab: PlayerTab, handlers: PlayerMenuHandlers, visi
   const columns: Record<PlayerColumnKey, DataTableColumn<Player>> = {
     // The name opens the detail page in the same tab (plan 0068); on the Paused tab it still shows the pause reason on hover.
     name: { key: "name", header: "Player name", render: row => tab === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}><Link className="player-name-link" href={playerHref(row)}>{row.name}</Link></Tooltip> : <Link className="player-name-link" href={playerHref(row)}>{row.name}</Link> },
+    status: { key: "status", header: "Status", render: row => row.registration
+      ? <StatusBadge tone={APPROVAL_TONE[row.registration.status]}>{approvalStatusLabel(row.registration.status)}</StatusBadge>
+      : <StatusBadge tone="success" icon="check-circle">Approved</StatusBadge> },
     // Window and partner edits arrive in a later phase; until then they are shown read-only.
     window: { key: "window", header: "Window", render: row => row.window || dash },
     region: { key: "region", header: "Passport region", render: row => row.passportRegion || dash },

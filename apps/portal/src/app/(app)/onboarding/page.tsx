@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Icon } from "@fxp/design-system";
 import { OnboardingForm } from "@/components/onboarding-form";
+import { OnboardingSteps } from "@/components/onboarding-steps";
+import { FORM_PROGRESS, onboardingProgress } from "@/lib/onboarding-progress";
 import { canOnboard } from "@/lib/hubs";
 import { withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
@@ -33,8 +35,9 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
       <div className="page-title">
         <Link className="back-link" href={back.href}><Icon name="left" size={16} /> {back.label}</Link>
         <h1>Onboard player</h1>
-        <p className="muted">{correcting ? "The approver asked for changes. Correct the details and save them, then send the player a new payment link so they can upload their receipt again." : "Enter the player's details, then send them a payment link. The player pays and uploads their own receipt, and the registration goes to Approvals; the player is not added to Players until it is approved."}</p>
+        <p className="muted">{correcting ? "The approver asked for changes. Correct the details and save them, then send the player a new payment link so they can upload their receipt again." : "Enter the player's details, then send them a payment link. The player pays and uploads their own receipt, and the registration goes to Approvals. Until it is approved, the saved registration is listed on the Players Onboarding tab."}</p>
       </div>
+      <OnboardingSteps progress={correcting ? onboardingProgress("changes_requested", null) : FORM_PROGRESS} />
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
         <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} />
