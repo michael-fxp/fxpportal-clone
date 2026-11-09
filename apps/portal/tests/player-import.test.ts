@@ -65,6 +65,19 @@ test("the seed preview: tab precedence, pre-selection, warnings, the panel and t
   assert.deepEqual(confirmSummary(preview, new Map([["c-fay", { selected: false, status: "completed" as PlayerStatus }]])), { added: 5, refreshed: 0, excluded: 3, syncWillAdd: 2, unapplied: 3 }, "excluded: Fay, Dan and Hal; the sync adds Fay and Dan");
 });
 
+test("two Lark rows of one tab on the same contact: one applies, the other is listed as matching a contact another row took, never dropped", () => {
+  const contacts = [contact("c-ana", "Ána", "Dé la Cruz", { tags: ACTIVE }), contact("c-dan", "Dan Michael", "Long", { tags: ACTIVE })];
+  const lark: LarkInput = { sheet1, rows: [
+    { tab: "apc", name: "Dan Long", status: "paused" }, { tab: "apc", name: "Dan Michael Long", status: "completed" },
+    { tab: "onboarding", name: "Ana de la Cruz", status: "onboarding" }, { tab: "onboarding", name: "ANA DE LA CRUZ", status: "active" },
+  ] };
+  const preview = buildPreview(contacts, [], lark), row = (id: string) => preview.rows.find(entry => entry.contactId === id)!;
+  assert.deepEqual([row("c-dan").lark?.name, row("c-dan").lark?.match, row("c-dan").proposedStatus, row("c-dan").warnings.includes("both_tabs")], ["Dan Michael Long", "exact", "completed", false], "the exact match beats the possible one");
+  assert.deepEqual([row("c-ana").lark?.name, row("c-ana").proposedStatus], ["Ana de la Cruz", "onboarding"], "between equals the first row stays");
+  assert.deepEqual(preview.unapplied.map(entry => [entry.name, entry.reason, entry.candidates.map(candidate => candidate.contactId)]), [["ANA DE LA CRUZ", "duplicate", ["c-ana"]], ["Dan Long", "duplicate", ["c-dan"]]]);
+  assert.equal(confirmSummary(preview, new Map()).unapplied, 2);
+});
+
 test("a later import: an existing player keeps its status and only refreshes; a skipped contact is included with the admin's status", () => {
   const ann = contact("c-ann", "Ann", "Kept", { tags: COMPLETED }), bo = contact("c-bo", "Bo", "Same", { tags: ACTIVE }), hal = contact("c-hal", "Hal", "Nolist");
   const existing: ExistingPlayer[] = [
@@ -104,6 +117,7 @@ test("the Lark workbook: the needed columns only, header rows found, blank rows 
   assert.deepEqual(read.lark.sheet1, [{ contactId: "c-1", firstName: "Ann", lastName: "One" }], "no email or tags leave the browser");
   assert.deepEqual(read.lark.rows, [{ tab: "apc", name: "Ann One", status: "active", details: "Window: Single" }, { tab: "onboarding", name: "Bo Two", status: "onboarding", details: "Payment Status: FULL · CV Status: Pending" }]);
   assert.equal(read.ignored, 2, "a blank or unknown status gets no Lark status");
+  assert.deepEqual(read.unknownStatuses, ["Extended"], "the unrecognised values are named; a blank one is not");
   const broken = readLarkWorkbook({ Sheet1: [["Contact Id", "First Name"]], Onboarding: [["Name", "Payment"]] });
   assert.deepEqual("missing" in broken && broken.missing, [
     'The tab "Sheet1" needs the columns Contact Id, First Name and Last Name.', 'The tab "Active, Paused & Completed" is missing.', 'The tab "Onboarding" needs a Player Name (or Name) column and a Status column.',

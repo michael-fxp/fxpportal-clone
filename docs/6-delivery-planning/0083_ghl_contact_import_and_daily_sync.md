@@ -23,7 +23,7 @@ PRD: [`0083_prd.md`](0083_prd.md) states the product (problem, solution, user st
 
 The portal never writes a player's status back to GHL. After the seed, statuses are kept in the portal, not in Lark.
 
-Branch `feat/0083-players_in_d1_ghl_sync`. Size medium-large. Three PRs, in this order:
+Branches `feat/0083-a-player-import` (PR A), `feat/0083-b-players-d1` (PR B, stacked on A) and `feat/0083-c-contact-sync` (PR C, stacked on B). Size medium-large. Three PRs, in this order:
 - **A:** the table, the manual import and the import by email.
 - **B:** Players read and write D1.
 - **C:** the scheduled sync.

@@ -5,8 +5,8 @@ import { ActionStack, Alert, Button, Card, CardHeader, ConfirmModal, DataTable, 
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { readLarkWorkbook } from "@/lib/lark-sheet";
-import type { Grid } from "@/lib/lark-sheet";
-import { applyRequest, choiceOf, EMAIL_NO_CONTACT, EMAIL_OTHER_TYPE, confirmSummary, isWritable, larkTabLabels, LARK_TABS, PLAYER_STATUSES, statusLabels, syncWillAdd, warningLabels } from "@/lib/player-import";
+import type { Grid, LarkWorkbook } from "@/lib/lark-sheet";
+import { applyRequest, choiceOf, EMAIL_NO_CONTACT, EMAIL_OTHER_TYPE, confirmSummary, isWritable, larkTabLabels, LARK_TABS, PLAYER_STATUSES, statusLabels, syncWillAdd, unappliedLabels, warningLabels } from "@/lib/player-import";
 import type { ImportPreview, LarkInput, PlayerStatus, PreviewAction, PreviewRow, RowChoice } from "@/lib/player-import";
 
 /**
@@ -26,15 +26,17 @@ const dash = <span className="muted">—</span>;
 const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }); };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** A refused request, with its status (a 409 means the seed state changed since this page loaded). */
+class RequestError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 async function postJson<T>(path: string, body: unknown, fallback: string): Promise<T> {
   const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  if (!response.ok) throw new Error(await failureMessage(response, fallback));
+  if (!response.ok) throw new RequestError(await failureMessage(response, fallback), response.status);
   return response.json() as Promise<T>;
 }
 const messageOf = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback);
 
 /** The Lark .xlsx, parsed in the browser with SheetJS CE (decision 11); only the needed columns are kept. */
-async function readLarkFile(file: File): Promise<{ lark: LarkInput; ignored: number } | { missing: string[] }> {
+async function readLarkFile(file: File): Promise<LarkWorkbook> {
   const XLSX = await import("xlsx");
   const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", dense: true });
   const sheets: Record<string, Grid> = Object.fromEntries(workbook.SheetNames.map(name => [name, XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, defval: "", raw: false, blankrows: false })]));
@@ -45,7 +47,7 @@ export function PlayerImportPage() {
   const [state, setState] = useState<ImportState | null>(null), [stateError, setStateError] = useState(""), [reload, setReload] = useState(0);
   const [files, setFiles] = useState<File[]>([]), [problems, setProblems] = useState<string[]>([]);
   const [preview, setPreview] = useState<ImportPreview | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const [report, setReport] = useState<{ seed: boolean; report: Report } | null>(null);
+  const [report, setReport] = useState<{ seed: boolean; report: Report } | null>(null), [skipped, setSkipped] = useState<{ ignored: number; unknownStatuses: string[] } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -58,7 +60,7 @@ export function PlayerImportPage() {
   }, [reload]);
 
   async function runPreview() {
-    setBusy(true); setError(""); setProblems([]); setReport(null); setPreview(null);
+    setBusy(true); setError(""); setProblems([]); setReport(null); setPreview(null); setSkipped(null);
     try {
       let lark: LarkInput | undefined;
       if (!state?.seeded) {
@@ -66,10 +68,14 @@ export function PlayerImportPage() {
         const read = await readLarkFile(files[0]).catch(() => ({ missing: ["The file could not be read as an Excel workbook."] }));
         if ("missing" in read) { setProblems(read.missing); return; }
         lark = read.lark;
+        if (read.ignored) setSkipped({ ignored: read.ignored, unknownStatuses: read.unknownStatuses });
       }
       setPreview(await postJson<ImportPreview>("/api/players/import/preview", lark ? { lark } : {}, "The preview could not be built. Try again."));
-    } catch (failure) { setError(messageOf(failure, "The preview could not be built. Try again.")); }
-    finally { setBusy(false); }
+    } catch (failure) {
+      setError(messageOf(failure, "The preview could not be built. Try again."));
+      // The seed state changed since this page loaded (another admin seeded): reload it, so a stale upload goes away.
+      if (failure instanceof RequestError && failure.status === 409) { setFiles([]); setReload(value => value + 1); }
+    } finally { setBusy(false); }
   }
 
   if (stateError) return <div className="admin-grid"><h1 className="sr-only">Import players</h1><Alert tone="error">{stateError}</Alert></div>;
@@ -89,6 +95,7 @@ export function PlayerImportPage() {
             </>}
           <ActionStack notice={<>
             {problems.length > 0 && <Alert tone="error"><strong>The sheet can&apos;t be used yet:</strong><ul className="import-problems">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul></Alert>}
+            {skipped && <Alert>{plural(skipped.ignored, "row")} ignored (no name or unknown status).{skipped.unknownStatuses.length > 0 && ` Statuses not recognised: ${skipped.unknownStatuses.join(", ")}.`}</Alert>}
             {error && <Alert tone="error">{error}</Alert>}
             {report && <Alert tone="success">{reportText(report.seed, report.report)} Running the same import again is safe. <Link className="link" href="/players">Open Players</Link></Alert>}
           </>}>
@@ -159,7 +166,7 @@ function ImportPreviewPanel({ preview, onApplied }: { preview: ImportPreview; on
             {preview.seed && <SegmentedControl label="Filter by Lark match" value={match} onChange={value => { setMatch(value); setPage(1); }} options={MATCH_FILTERS} />}
           </div>}
           search={search} onSearchChange={value => { setSearch(value); setPage(1); }} searchPlaceholder="Name, email or contact ID"
-          selectable selectedKeys={selected} onSelectionChange={keys => setChoices(current => {
+          selectable isRowSelectable={isWritable} selectedKeys={selected} onSelectionChange={keys => setChoices(current => {
             const next = new Map(current);
             for (const row of shown) if (isWritable(row)) next.set(row.contactId, { ...choiceOf(row, current), selected: keys.has(row.contactId) });
             return next;
@@ -177,7 +184,7 @@ function ImportPreviewPanel({ preview, onApplied }: { preview: ImportPreview; on
           <thead><tr><th scope="col">Lark name</th><th scope="col">Tab</th><th scope="col">Lark status</th><th scope="col">Why</th><th scope="col">Candidates</th></tr></thead>
           <tbody>{preview.unapplied.map((row, index) => <tr key={`${row.tab}-${row.name}-${index}`}>
             <td>{row.name}{row.details && <div className="muted">{row.details}</div>}</td><td>{larkTabLabels[row.tab]}</td><td>{statusLabels[row.status]}</td>
-            <td>{row.reason === "ambiguous" ? "Same name on several contacts" : row.reason === "none" ? "No match in Sheet1" : "Sheet1 contact not returned by GHL"}</td>
+            <td>{unappliedLabels[row.reason]}</td>
             <td>{row.candidates.length ? row.candidates.map(candidate => <div key={candidate.contactId}><code className="import-id">{candidate.contactId}</code> {candidate.name}{candidate.email ? `, ${candidate.email}` : ""}</div>) : dash}</td>
           </tr>)}</tbody>
         </DataTable>
@@ -185,6 +192,7 @@ function ImportPreviewPanel({ preview, onApplied }: { preview: ImportPreview; on
       {confirming && <ConfirmModal open size="lg" icon={preview.seed ? "warning" : "check"} title={preview.seed ? "Apply the one-time seed" : "Confirm import"} confirmLabel={preview.seed ? "Apply seed" : "Import"} busy={busy} error={error}
         description={preview.seed ? "This is the one-time seed: it can't be run again, and no import can change these statuses later. Staff change them with the Players actions." : "New players are added with the status you chose. Existing players keep their status; only their name, email and list columns are refreshed."}
         onConfirm={() => void confirm()} onClose={() => setConfirming(false)}>
+        {preview.seed && summary.added === 0 && <Alert tone="error">No player will be added. Applying now still uses up the one-time seed: the Lark sheet can&apos;t be read again, and players will only come in through later imports and the nightly sync.</Alert>}
         <ItemGroup>
           <Item size="sm" icon="user-plus" title={`${plural(summary.added, "player")} added`} />
           <Item size="sm" icon="renew" title={`${summary.refreshed} refreshed`} />

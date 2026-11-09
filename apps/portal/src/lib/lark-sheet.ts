@@ -34,12 +34,14 @@ function headerRow(grid: Grid, wanted: Record<string, readonly string[]>): { ind
   return undefined;
 }
 
-export type LarkWorkbook = { lark: LarkInput; ignored: number } | { missing: string[] };
+/** `ignored`: status-tab rows with no name or a status that is not one of the four; `unknownStatuses`: the distinct status values not recognised (blank left out). */
+export type LarkWorkbook = { lark: LarkInput; ignored: number; unknownStatuses: string[] } | { missing: string[] };
 
 /** The seed input, or the list of what is missing (a tab, or a column in a tab), so the admin can fix the file before anything is sent. */
 export function readLarkWorkbook(sheets: Record<string, Grid>): LarkWorkbook {
   const missing: string[] = [], sheet1: SheetContact[] = [], rows: LarkRow[] = [];
   let ignored = 0;
+  const unknown = new Set<string>();
   const sheet = sheetNamed(sheets, SHEET1);
   if (!sheet) missing.push(`The tab "${SHEET1}" is missing.`);
   else {
@@ -59,11 +61,12 @@ export function readLarkWorkbook(sheets: Record<string, Grid>): LarkWorkbook {
     for (const line of grid.slice(found.index + 1)) {
       const name = cell(line[found.columns.name]), status = larkStatus(line[found.columns.status]);
       if (!name && !cell(line[found.columns.status])) continue;
+      if (!status && cell(line[found.columns.status])) unknown.add(cell(line[found.columns.status]).slice(0, 60));
       if (!name || !status) { ignored++; continue; }
       const text = details.map(entry => cell(line[entry.at]) && `${entry.title}: ${cell(line[entry.at])}`).filter(Boolean).join(" · ");
       rows.push({ tab, name: name.slice(0, 200), status, ...(text ? { details: text.slice(0, 300) } : {}) });
     }
   }
   if (!missing.length && (sheet1.length > MAX_ROWS || rows.length > MAX_ROWS)) missing.push(`The sheet has more than ${MAX_ROWS} rows in a tab.`);
-  return missing.length ? { missing } : { lark: { sheet1, rows }, ignored };
+  return missing.length ? { missing } : { lark: { sheet1, rows }, ignored, unknownStatuses: [...unknown].sort() };
 }

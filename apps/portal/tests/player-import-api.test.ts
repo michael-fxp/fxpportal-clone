@@ -4,7 +4,7 @@ import { GET as importState } from "../src/app/api/players/import/route";
 import { POST as applyRoute } from "../src/app/api/players/import/apply/route";
 import { POST as previewRoute } from "../src/app/api/players/import/preview/route";
 import type { ApplyRequest, ImportPreview, LarkInput } from "../src/lib/player-import";
-import { applyImport, ImportError, previewImport } from "../src/server/player-import";
+import { APPLY_JSON_LIMIT, applyImport, ImportError, previewImport, SEED_RACE } from "../src/server/player-import";
 import { ghlStubAnswer, stubRoster } from "../scripts/verify/ghl-read-stub-answer";
 import { ACTIVE, audits, configFor, cookieFor, COMPLETED, count, fakeGhl, ghlFetch, importWorld, ONBOARDING, openPauses, person, portalPause, routeRequest, statuses, withBindings } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
@@ -118,16 +118,38 @@ test("a failing statement rolls the whole apply back, the seed marker included, 
   } finally { await proxy.dispose(); }
 });
 
-test("two seed applies at once: one succeeds, the other gets 409 and writes nothing", async () => {
+test("two seed applies at once: both pass the seed check, one batch wins, the other hits the marker's primary key, gets 409 and writes nothing", async () => {
   const { proxy, database } = await importWorld();
   try {
     const state = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE }), person("c2", "Bo", "Two", { tags: ONBOARDING })]);
-    const outcomes = await Promise.allSettled([seedNow(database, state, [{ contactId: "c1", status: "active" }]), seedNow(database, state, [{ contactId: "c2", status: "onboarding" }])]);
+    // A latch: no batch runs until both applies have reached it, so both seed-state checks have passed and only the primary key can stop the second.
+    let arrived = 0, release!: () => void;
+    const bothThere = new Promise<void>(resolve => { release = resolve; });
+    const latched = new Proxy(database, { get: (target, key) => key === "batch"
+      ? async (statements: D1PreparedStatement[]) => { if (++arrived === 2) release(); await bothThere; return target.batch(statements); }
+      : (Reflect.get(target, key) as (...args: unknown[]) => unknown).bind(target) });
+    const seedWith = (newRows: ApplyRequest["newRows"]) => applyImport(configFor(state), latched, ADMIN, { seed: true, newRows, refreshIds: [] });
+    const outcomes = await Promise.allSettled([seedWith([{ contactId: "c1", status: "active" }]), seedWith([{ contactId: "c2", status: "onboarding" }])]);
+    assert.equal(arrived, 2, "both reached the batch");
     assert.deepEqual(outcomes.map(outcome => outcome.status).sort(), ["fulfilled", "rejected"]);
-    const refused = outcomes.find(outcome => outcome.status === "rejected") as PromiseRejectedResult;
-    assert.equal((refused.reason as ImportError).status, 409);
-    assert.equal(await count(database, "player_contacts"), 1);
+    const refused = (outcomes.find(outcome => outcome.status === "rejected") as PromiseRejectedResult).reason as ImportError;
+    assert.deepEqual([refused.status, refused.message], [409, SEED_RACE], "the primary-key path, not the seed-state check");
+    assert.equal(await count(database, "player_seed"), 1);
     assert.equal(await count(database, "audit_events WHERE action = 'players.seed'"), 1);
+    assert.equal(await count(database, "player_contacts"), 1, "the loser's row rolled back");
+  } finally { await proxy.dispose(); }
+});
+
+test("an apply whose rows are too large to bind refuses with 413 before the batch and writes nothing", async () => {
+  const { proxy, database } = await importWorld();
+  try {
+    const long = "x".repeat(20_000);
+    const state = fakeGhl(Array.from({ length: 50 }, (_, index) => person(`c${index}`, long, `N${index}`, { tags: ACTIVE })));
+    const error = await fail(seedNow(database, state, state.contacts.map(contact => ({ contactId: contact.id, status: "active" as const }))));
+    assert.deepEqual([error.status, /too large/.test(error.message)], [413, true]);
+    assert.ok(50 * 2 * long.length > APPLY_JSON_LIMIT, "each row carries the name twice (columns and list), so 50 rows pass the limit");
+    assert.equal(await count(database, "player_seed") + await count(database, "player_contacts") + await count(database, "audit_events"), 0);
+    assert.equal((await seedNow(database, state, state.contacts.slice(0, 10).map(contact => ({ contactId: contact.id, status: "active" as const })))).added, 10, "fewer rows go through");
   } finally { await proxy.dispose(); }
 });
 

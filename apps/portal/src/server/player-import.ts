@@ -17,6 +17,8 @@ export const IMPORTS_OFF_ON_STAGING = "Imports are off on staging: Players data 
 const DENIED = "The GHL token cannot read contacts, so nothing was imported. Check the token's contact permissions.";
 const NOT_SEEDED = "Run the seed first: upload the Lark sheet.";
 const SEEDED = "The seed was already applied, so the Lark sheet is not read again.";
+/** The seed marker's primary key refused this seed: another one was applied at the same moment, and this batch rolled back whole. */
+export const SEED_RACE = "Another admin applied the seed at the same moment, so this one wrote nothing. Reload the page.";
 
 export type SeedState = { appliedAt: string; appliedBy: string } | null;
 
@@ -59,6 +61,9 @@ export async function previewImport(config: GhlConfig, database: D1Database, lar
   return buildPreview(contacts, await existingPlayers(database), lark);
 }
 
+/** The most the rows of one apply may take as JSON (bytes): about 1.8 MB, under D1's 2 MB limit for one value. */
+export const APPLY_JSON_LIMIT = 1_800_000;
+
 export type ApplyReport = { applyId: string; added: number; refreshed: number; alreadyAdded: string[]; skipped: number };
 
 /** The pause reason of a paused player an import adds (decision 13). */
@@ -78,6 +83,8 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
   const applyId = crypto.randomUUID(), now = new Date().toISOString();
   const newJson = JSON.stringify(request.newRows.map(row => ({ ...contactRow(fresh.get(row.contactId)!), status: row.status })));
   const refreshJson = JSON.stringify(request.refreshIds.map(id => contactRow(fresh.get(id)!)));
+  // The rows go to D1 as bound JSON parameters; stay well under D1's 2 MB limit for a value, and say so plainly rather than fail inside the batch.
+  if (new TextEncoder().encode(newJson).length + new TextEncoder().encode(refreshJson).length > APPLY_JSON_LIMIT) throw new ImportError("This import is too large to write at once. Include fewer rows, confirm, then run the import again for the rest.", 413);
   const field = (name: string) => `json_extract(j.value, '$.${name}')`;
   const statements = [
     ...(request.seed ? [database.prepare("INSERT INTO player_seed (id, apply_id, applied_by, applied_at) VALUES (1, ?, ?, ?)").bind(applyId, actor.id, now)] : []),
@@ -100,7 +107,7 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
   let results: D1Result[];
   try { results = await database.batch(statements); }
   catch (error) {
-    if (request.seed && /player_seed/.test(String((error as Error)?.message ?? error))) throw new ImportError(SEEDED, 409);
+    if (request.seed && /player_seed/.test(String((error as Error)?.message ?? error))) throw new ImportError(SEED_RACE, 409);
     console.error(JSON.stringify({ event: "player_import_apply_failed", seed: request.seed }));
     throw new ImportError("The import could not be written, so nothing was changed. Try again.", 500);
   }

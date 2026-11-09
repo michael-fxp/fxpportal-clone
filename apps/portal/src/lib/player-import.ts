@@ -76,7 +76,8 @@ export type PreviewRow = {
   action: PreviewAction; selected: boolean; warnings: PreviewWarning[];
   lark?: { name: string; tab: LarkTab; status: PlayerStatus; match: "exact" | "possible"; details?: string };
 };
-export type UnappliedReason = "ambiguous" | "none" | "not_in_ghl";
+export type UnappliedReason = "ambiguous" | "none" | "not_in_ghl" | "duplicate";
+export const unappliedLabels: Record<UnappliedReason, string> = { ambiguous: "Same name on several contacts", none: "No match in Sheet1", not_in_ghl: "Sheet1 contact not returned by GHL", duplicate: "Another Lark row matched this contact" };
 export type UnappliedLarkRow = { name: string; tab: LarkTab; status: PlayerStatus; details?: string; reason: UnappliedReason; candidates: { contactId: string; name: string; email: string }[] };
 export type MatchCounts = Record<LarkTab, Record<MatchKind, number>>;
 export type ImportPreview = { seed: boolean; rows: PreviewRow[]; unapplied: UnappliedLarkRow[]; counts: { actions: Record<PreviewAction, number>; matches?: MatchCounts } };
@@ -102,6 +103,9 @@ export function buildPreview(contacts: readonly ImportContact[], existing: reado
       if (!inGhl.has(id)) { unapplied.push({ ...rowOf(row), reason: "not_in_ghl", candidates: candidatesOf(found.contactIds, inGhl, sheetNames) }); continue; }
       const current = chosen.get(id), tabs = new Set([...(current?.tabs ?? []), row.tab]);
       const better = !current || (current.row.tab !== "apc" && row.tab === "apc") || (current.row.tab === row.tab && current.match === "possible" && found.match === "exact");
+      // Two rows of the same tab on one contact: the loser is listed, never dropped silently. Across tabs the winner carries the "both tabs" flag instead.
+      const loser = current && current.row.tab === row.tab ? (better ? current : found) : undefined;
+      if (loser) unapplied.push({ ...rowOf(loser.row), reason: "duplicate", candidates: candidatesOf([id], inGhl, sheetNames) });
       chosen.set(id, { ...(better ? found : current!), tabs });
     } else unapplied.push({ ...rowOf(row), reason: found.match, candidates: candidatesOf(found.contactIds, inGhl, sheetNames) });
   }
