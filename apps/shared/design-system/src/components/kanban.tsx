@@ -8,7 +8,7 @@ import type { ChartTone } from "./charts";
 import { StatusBadge } from "./status-badge";
 import type { StatusTone } from "./status-badge";
 import { cx } from "./utils";
-import { Kanban, KanbanBoard as KanbanStrip, KanbanColumnContent, useKanbanColumn, useKanbanItem } from "./ui/kanban";
+import { Kanban, KanbanBoard as KanbanStrip, KanbanColumnContent, useKanbanColumn, useKanbanItem, useKanbanLayout } from "./ui/kanban";
 import type { KanbanActive } from "./ui/kanban";
 
 export type TaskPriority = "low" | "medium" | "high";
@@ -29,7 +29,10 @@ export type TaskCardData = {
   comments?: number; attachments?: number;
   /** Makes the title a link. */
   href?: string;
-  /** Anything the card's owner wants under the card: links, forms, buttons. Pressing or typing in them never starts a drag. */
+  /**
+   * Anything the card's owner wants under the card: links, forms, buttons. Pressing or typing in them never starts a drag.
+   * A card shown in another column during a drag is a new node, so a form's unsent input there starts empty again; keep such state outside the card if it must survive a drag.
+   */
   actions?: ReactNode;
 };
 export type KanbanColumnData = {
@@ -43,7 +46,7 @@ const PRIORITY_TONE: Record<TaskPriority, StatusTone> = { high: "danger", medium
 const PRIORITY_LABEL: Record<TaskPriority, string> = { high: "High", medium: "Medium", low: "Low" };
 
 /** The card's face. Used in the column and, while dragging, in the overlay that follows the pointer. */
-export function TaskCardFace({ card, handle }: { card: TaskCardData; handle?: ReactNode }) {
+export function TaskCardFace({ card, handle, headingId }: { card: TaskCardData; handle?: ReactNode; headingId?: string }) {
   const [first, ...others] = card.people ?? [];
   return (
     <>
@@ -52,7 +55,7 @@ export function TaskCardFace({ card, handle }: { card: TaskCardData; handle?: Re
           {(card.code || card.estimate) && (
             <p className="ds-task__eyebrow">{card.code && <span>{card.code}</span>}{card.code && card.estimate && <span className="ds-task__dot" aria-hidden="true" />}{card.estimate && <span>{card.estimate}</span>}</p>
           )}
-          <h3 id={`task-${card.id}`}>{card.href ? <a href={card.href}>{card.title}</a> : card.title}</h3>
+          <h3 id={headingId}>{card.href ? <a href={card.href}>{card.title}</a> : card.title}</h3>
         </div>
         {card.priority && <StatusBadge tone={PRIORITY_TONE[card.priority]}><span className="sr-only">Priority: </span>{PRIORITY_LABEL[card.priority]}</StatusBadge>}
         {handle}
@@ -90,7 +93,7 @@ export function TaskCard({ card, columnId }: { card: TaskCardData; columnId: str
     <li ref={item.setNodeRef} style={item.style} className="ds-kanban__item">
       <article className={cx("ds-task", item.lifted && "is-lifted", item.keyboardLifted && "is-held")} aria-labelledby={`task-${card.id}`} data-card-id={card.id}
         data-movable={item.movable || undefined} {...item.listeners}>
-        <TaskCardFace card={card} handle={handle} />
+        <TaskCardFace card={card} handle={handle} headingId={`task-${card.id}`} />
         {card.actions && <div className="ds-task__actions" data-kanban-no-drag="">{card.actions}</div>}
       </article>
     </li>
@@ -98,14 +101,14 @@ export function TaskCard({ card, columnId }: { card: TaskCardData; columnId: str
 }
 
 /** The column's head: dot, eyebrow, title, count and, when columns move, a handle. */
-function ColumnHead({ column, count, handle }: { column: KanbanColumnData; count: number; handle?: ReactNode }) {
+function ColumnHead({ column, count, handle, headingId }: { column: KanbanColumnData; count: number; handle?: ReactNode; headingId?: string }) {
   return (
     <header className="ds-kanban__head">
       <div>
         {column.eyebrow && <p className="ds-kanban__eyebrow"><span className="ds-kanban__dot" aria-hidden="true" />{column.eyebrow}</p>}
         <div className="ds-kanban__title">
           {!column.eyebrow && <span className="ds-kanban__dot" aria-hidden="true" />}
-          <h2 id={`kanban-${column.id}`}>{column.title}</h2>
+          <h2 id={headingId}>{column.title}</h2>
           <span className="ds-kanban__count" aria-label={`${count} ${count === 1 ? "item" : "items"}`}>{count}</span>
         </div>
       </div>
@@ -126,7 +129,7 @@ export function KanbanColumn({ column, cards, emptyText }: { column: KanbanColum
   return (
     <section ref={state.setNodeRef} style={state.style} className={cx("ds-kanban__column", state.lifted && "is-lifted", state.keyboardLifted && "is-held", state.blocked && "is-blocked", state.receiving && "is-receiving")}
       data-tone={column.tone} data-column-id={column.id} aria-labelledby={`kanban-${column.id}`}>
-      <ColumnHead column={column} count={items.length} handle={handle} />
+      <ColumnHead column={column} count={items.length} handle={handle} headingId={`kanban-${column.id}`} />
       {state.blocked && <p className="ds-kanban__blocked" aria-hidden="true"><Icon name="lock" size={14} />Cannot move here</p>}
       <KanbanColumnContent columnId={column.id}>
         <ul className="ds-kanban__cards">
@@ -136,6 +139,12 @@ export function KanbanColumn({ column, cards, emptyText }: { column: KanbanColum
       </KanbanColumnContent>
     </section>
   );
+}
+
+/** The columns in the live order, so a column moved from the keyboard shows in its new place before the drop. */
+function Columns({ byId, cards, emptyText }: { byId: ReadonlyMap<string, KanbanColumnData>; cards: ReadonlyMap<string, TaskCardData>; emptyText: string }) {
+  return useKanbanLayout().map(({ id }) => byId.get(id)).filter((column): column is KanbanColumnData => !!column)
+    .map(column => <KanbanColumn key={column.id} column={column} cards={cards} emptyText={emptyText} />);
 }
 
 /** A column as it follows the pointer. */
@@ -191,7 +200,7 @@ export function KanbanBoard({ columns, onMove, canMove, onColumnsReorder, label,
             onColumnsReorder(ids);
           } : undefined}>
           <KanbanStrip>
-            {columns.map(column => <KanbanColumn key={column.id} column={column} cards={cards} emptyText={empty} />)}
+            <Columns byId={byId} cards={cards} emptyText={empty} />
           </KanbanStrip>
         </Kanban>
       </div>

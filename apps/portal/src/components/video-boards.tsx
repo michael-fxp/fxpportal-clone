@@ -142,12 +142,12 @@ export const dropFor = (drops: readonly BoardDrop[], from: string, to: string) =
  */
 function VideoBoard({ storageKey, label, columns, drops, onChanged }: {
   storageKey: string; label: string; columns: KanbanColumnData[]; drops: readonly BoardDrop[];
-  /** Reloads the board; settles when the new data is in. */
-  onChanged: () => void | Promise<void>;
+  /** Reloads the board; settles when the new data is in, with false if the reload failed. */
+  onChanged: () => unknown;
 }) {
   const arrangement = useBoardArrangement(storageKey);
   const [asking, setAsking] = useState<{ drop: BoardDrop; cardId: string; player: string } | null>(null);
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [notice, setNotice] = useState("");
   const shown = arrangement.arrange(columns);
   const close = () => { if (!busy) { setAsking(null); setProblem(""); } };
   async function send() {
@@ -156,8 +156,10 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged }: {
     try {
       const response = await fetch(asking.drop.path(asking.cardId), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asking.drop.body) });
       if (!response.ok) { setProblem(await failureMessage(response, asking.drop.failure)); return; }
-      await onChanged();
+      // The move is done either way; only a failed reload leaves the board out of date, and then it says so.
+      const reloaded = await onChanged();
       setAsking(null);
+      setNotice(reloaded === false ? `${asking.drop.title}: done, but the board could not reload. Refresh the page.` : "");
     } catch { setProblem(asking.drop.failure); }
     finally { setBusy(false); }
   }
@@ -172,7 +174,12 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged }: {
           else if (from?.id === columnId) arrangement.placeCard(shown, cardId, columnId, index);
         }}
         onColumnsReorder={arrangement.placeColumns}
-        toolbar={arrangement.arranged ? <div className="video-card__form"><Button type="button" size="small" variant="secondary" onClick={arrangement.reset}>Reset order</Button></div> : undefined} />
+        toolbar={arrangement.arranged || notice ? (
+          <div className="video-card__form">
+            {arrangement.arranged && <Button type="button" size="small" variant="secondary" onClick={arrangement.reset}>Reset order</Button>}
+            {notice && <Alert tone="info">{notice}</Alert>}
+          </div>
+        ) : undefined} />
       {asking && <ConfirmModal open title={asking.drop.title} icon="check-circle" description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={busy} error={problem}
         onConfirm={() => void send()} onClose={close} />}
     </>
@@ -187,7 +194,7 @@ function toColumns<V extends EditorVideo>(columns: readonly BoardColumn[], video
 const missingNoteOf = (video: AdminVideo) => (video.status === "files_missing" ? video.missingFilesNote : null);
 
 /** Admin board. Actions only where the admin has one: Review (a video the player has sent) and Final Check. Every other column is read only. */
-export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => void | Promise<void> }) {
+export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => unknown }) {
   const columns = toColumns(ADMIN_COLUMNS, videos, video => ({
     id: video.id, title: video.playerName, href: `/players/${encodeURIComponent(video.contactId)}`, tag: VIDEO_STATUS_LABEL[video.status], tagTone: "muted",
     people: video.editorName ? [{ name: video.editorName }] : undefined,
@@ -208,7 +215,7 @@ export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: re
 }
 
 /** Editor board: start, final link, CapCut link. An editor never gets another editor's video from the server. */
-export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly EditorVideo[]; onChanged: () => void | Promise<void> }) {
+export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly EditorVideo[]; onChanged: () => unknown }) {
   const columns = toColumns(EDITOR_COLUMNS, videos, video => ({
     id: video.id, title: video.playerName, tag: VIDEO_STATUS_LABEL[video.status], tagTone: "muted",
     people: video.editorName ? [{ name: video.editorName }] : undefined,
@@ -226,12 +233,14 @@ export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly E
 
 export function useBoard<T>(path: string, failure = "The board could not be loaded.") {
   const [data, setData] = useState<T>(), [problem, setProblem] = useState("");
+  /** Resolves true once new data is in, false when the reload failed. */
   const load = useCallback(async () => {
     try {
       const response = await fetch(path, { cache: "no-store" });
-      if (!response.ok) { setProblem(await failureMessage(response, failure)); return; }
+      if (!response.ok) { setProblem(await failureMessage(response, failure)); return false; }
       setData(await response.json() as T); setProblem("");
-    } catch { setProblem(failure); }
+      return true;
+    } catch { setProblem(failure); return false; }
   }, [path, failure]);
   useEffect(() => { void load(); }, [load]);
   return { data, problem, load };
