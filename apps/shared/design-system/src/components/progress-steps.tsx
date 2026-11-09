@@ -32,7 +32,7 @@ export function ProgressSteps({ steps, current, error = false, label = "Progress
       {steps.map((step, index) => {
         const state = states[index];
         return (
-          <li key={step.title} className={cx("progress-step", `progress-step--${state}`, index > 0 && states[index - 1] === "complete" && "progress-step--after-complete")} aria-current={state === "current" || state === "error" ? "step" : undefined}>
+          <li key={index} className={cx("progress-step", `progress-step--${state}`, index > 0 && states[index - 1] === "complete" && "progress-step--after-complete")} aria-current={state === "current" || state === "error" ? "step" : undefined}>
             <span className="progress-step__marker" aria-hidden="true">
               {state === "complete" ? <Icon name="check" size={13} weight="bold" /> : state === "error" ? <Icon name="close" size={13} weight="bold" /> : index + 1}
             </span>

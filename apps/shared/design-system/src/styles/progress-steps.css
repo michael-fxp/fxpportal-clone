@@ -12,7 +12,6 @@
 .progress-step__title{color:var(--ink);font-size:14px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
 .progress-step__description{color:var(--muted);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
 .progress-step--upcoming .progress-step__title{color:var(--muted);font-weight:600}
-.progress-step--upcoming .progress-step__description{opacity:.8}
 /* Narrow screens (the design system's 760px reflow point): a vertical list, the line running down the left between markers. */
 @media(max-width:760px){
   .progress-steps{grid-auto-flow:row;grid-auto-columns:auto;gap:18px}
