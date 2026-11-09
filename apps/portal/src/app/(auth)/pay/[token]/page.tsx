@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Alert, buttonClass, DetailColumns, DetailHeader, DetailHeaderContact, Icon, PublicLayout, ReceiptSlip } from "@fxp/design-system";
 import { PayForm } from "@/components/pay-form";
-import { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_LINK_HOURS, validatePaymentUrl } from "@/lib/payment-link";
+import { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, validatePaymentUrl } from "@/lib/payment-link";
 import { clientAddress, readPayLink } from "@/server/payment-links";
 import { payDeps } from "@/server/payment-links-runtime";
 
@@ -30,10 +30,7 @@ export default async function Pay({ params }: { params: Promise<{ token: string 
   return (
     <PublicLayout brandLabel="Player Details" brandHref="/login">
       <div className="admin-grid">
-        <div className="page-title">
-          <h1>{view.firstName ? `Hi ${view.firstName}` : "Your payment page"}</h1>
-          <p className="muted">Check your details, pay, then upload your receipt. If anything is wrong, tell the Fut x Perform team before you pay. This page works for {PAYMENT_LINK_HOURS} hours and stops once your receipt is uploaded.</p>
-        </div>
+        <h1 className="sr-only">{view.firstName ? `Hi ${view.firstName}` : "Your payment page"}</h1>
         <DetailHeader titleAs="h2" title={profile.name || profile.email || "Player"} meta={profile.email || profile.whatsapp ? [<DetailHeaderContact key="contact" email={profile.email} phone={profile.whatsapp} />] : []} />
         {view.receipt.details.length > 0
           ? <DetailColumns aside={form}><ReceiptSlip title={view.receipt.title} details={view.receipt.details} total={view.receipt.total} />{payNow}</DetailColumns>

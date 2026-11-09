@@ -34,7 +34,7 @@ export function CloserPlayerView({ id }: { id: string }) {
   }, [id, focusRevision, reload]);
 
   if (loading && !detail) return <p className="muted" role="status">Loading player…</p>;
-  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This player could not be loaded."}</Alert><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/closers/players">Back to My Players</Link></div>;
+  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This player could not be loaded."}</Alert></div>;
   const name = detail.groups[0]?.rows.slice(0, 2).map(row => row.value).filter(Boolean).join(" ") || "Player";
   return (
     <div className="admin-grid">
