@@ -14,8 +14,8 @@ const STATE_TEXT: Record<ProgressStepState, string> = { complete: "Complete", cu
 /**
  * Read-only progress steps for a flow that spans several pages (Untitled UI "icon centered" style): a centred marker per stop joined by a dotted line,
  * the title and a short description under it. Complete stops show a check and a solid line to the next stop; the current stop is ringed; a stop in
- * `error` shows a cross. Below 640px the stops stack vertically with the line running down the left. Every stop states its state in text for
- * assistive technology, and the current one has `aria-current="step"`.
+ * `error` shows a cross. Below 760px the stops stack vertically with the line running down the left. Every stop states its state in text for
+ * assistive technology, and the current one has `aria-current="step"`. `role="list"` keeps list semantics in Safari, which drops them with `list-style:none`.
  */
 export function ProgressSteps({ steps, current, error = false, label = "Progress", className }: {
   steps: readonly ProgressStep[];
@@ -28,7 +28,7 @@ export function ProgressSteps({ steps, current, error = false, label = "Progress
 }) {
   const states = progressStepStates(steps.length, current, error);
   return (
-    <ol className={cx("progress-steps", className)} aria-label={label}>
+    <ol className={cx("progress-steps", className)} role="list" aria-label={label}>
       {steps.map((step, index) => {
         const state = states[index];
         return (

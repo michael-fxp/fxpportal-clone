@@ -20,7 +20,10 @@ export default async function Dashboard() {
     try { counts = await playerCounts(await ghlConfig()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
     // Onboarding also counts the saved registrations not approved yet, as the Players Onboarding tab lists them. A lookup failure leaves the GHL count.
     if (counts) {
-      const saved = await listRegistrations(await db(), { offset: 0, limit: 0 }).then(result => result.total).catch(() => 0);
+      const saved = await db().then(database => listRegistrations(database, { offset: 0, limit: 0 })).then(result => result.total).catch(() => {
+        console.error(JSON.stringify({ event: "dashboard_registration_count_failed" }));
+        return 0;
+      });
       counts = { ...counts, onboarding: counts.onboarding + saved };
     }
   }

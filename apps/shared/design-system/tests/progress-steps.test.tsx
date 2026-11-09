@@ -15,7 +15,7 @@ test("stops before current are complete, current is current, the rest upcoming; 
 
 test("renders an ordered list with aria-current on the current stop and the state in text", () => {
   const html = renderToStaticMarkup(createElement(ProgressSteps, { steps, current: 1, label: "Onboarding progress" }));
-  assert.match(html, /^<ol class="progress-steps" aria-label="Onboarding progress">/);
+  assert.match(html, /^<ol class="progress-steps" role="list" aria-label="Onboarding progress">/);
   assert.equal(html.match(/aria-current="step"/g)?.length, 1);
   // The stop after a complete one draws a solid connector.
   assert.match(html, /progress-step--current progress-step--after-complete" aria-current="step"><span class="progress-step__marker" aria-hidden="true">2<\/span>/);
