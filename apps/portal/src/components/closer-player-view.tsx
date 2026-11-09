@@ -6,13 +6,15 @@ import { failureMessage } from "@/lib/http";
 import { REGISTRATION_LABEL, REGISTRATION_TONE } from "@/lib/closers";
 import type { CloserPlayerDetail } from "@/lib/closers";
 import { PAYMENT_LINK_STATE_LABEL } from "@/lib/payment-link";
+import { OnboardingSteps } from "@/components/onboarding-steps";
+import { onboardingProgress } from "@/lib/onboarding-progress";
 import { PaymentLinkButton } from "@/components/payment-link-button";
 import { PaymentsCard } from "@/components/payments-card";
 import { usePageFocus } from "@/hooks/use-page-focus";
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-/** One player's summary for the closer who submitted it, or any admin, with the Payments card (plan 0037). Invoices and onboarding progress are not tracked yet. */
+/** One player's summary for the closer who submitted it, or any admin, with the Payments card (plan 0037). The onboarding progress steps sit under the title; invoices are not tracked yet. */
 export function CloserPlayerView({ id }: { id: string }) {
   const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<CloserPlayerDetail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0);
@@ -39,6 +41,7 @@ export function CloserPlayerView({ id }: { id: string }) {
   return (
     <div className="admin-grid">
       <h1 className="sr-only">{name}</h1>
+      <OnboardingSteps progress={onboardingProgress(detail.status, detail.paymentLink.latest?.state ?? null)} />
       <Card>
         <div className="approval-head"><StatusBadge tone={REGISTRATION_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
         {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "info"}>{detail.status === "rejected" ? "Rejected" : "Changes requested"}: {detail.decisionReason}</Alert>}
@@ -56,7 +59,7 @@ export function CloserPlayerView({ id }: { id: string }) {
         <ReviewSections sections={detail.groups.map(group => ({ title: group.title, rows: group.rows }))} />
       </Card>
       <PaymentsCard id={detail.id} />
-      <p className="muted">Invoice status and onboarding progress are not tracked yet.</p>
+      <p className="muted">Invoice status is not tracked yet.</p>
     </div>
   );
 }

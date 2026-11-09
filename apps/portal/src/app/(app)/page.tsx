@@ -2,7 +2,9 @@ import { redirect } from "next/navigation";
 import { BarList, Button, DashboardColumns, DataTable, Metric, MetricGroup, Panel, PriorityDot, StatCard, StatGrid, StatusChip } from "@fxp/design-system";
 import { activity, needsAttention, pathway, stats } from "@/lib/dashboard-sample";
 import { session } from "@/server/auth";
+import { db } from "@/server/db";
 import { ghlConfig, playerCounts } from "@/server/ghl";
+import { listRegistrations } from "@/server/onboarding-registrations";
 import type { PlayerCounts } from "@/server/ghl";
 
 /** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on the Closer Dashboard instead (plans 0026, 0031). */
@@ -14,6 +16,14 @@ export default async function Dashboard() {
   let counts: PlayerCounts | null = null;
   if (user.role === "admin") {
     try { counts = await playerCounts(await ghlConfig()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
+    // Onboarding also counts the saved registrations not approved yet, as the Players Onboarding tab lists them. A lookup failure leaves the GHL count.
+    if (counts) {
+      const saved = await db().then(database => listRegistrations(database, { offset: 0, limit: 0 })).then(result => result.total).catch(() => {
+        console.error(JSON.stringify({ event: "dashboard_registration_count_failed" }));
+        return 0;
+      });
+      counts = { ...counts, onboarding: counts.onboarding + saved };
+    }
   }
   return (
     <>

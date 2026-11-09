@@ -1,6 +1,6 @@
 # Plan: Activity tracking and Sentinel on staging (Better Auth)
 
-Status: built on the branch, not deployed. Stacked on plan 0081 (PR #34, `feat/0081-better_auth_migration`), which is open and unmerged; this PR's base is that branch, so it is unmerged too and goes nowhere 0081 doesn't.
+Status: built and merged into `main` with plan 0081 (#34 and #35, 8 Nov 2026), not deployed to production; the next production release carries it unless gated.
 
 Turn on the dashboard plugin's activity tracking and the Sentinel plugin from `@better-auth/infra` 0.4.27, on staging only. Production keeps neither, in its build or at runtime. The owner's task: "Enable tracking and Sentinel with Better Auth."
 

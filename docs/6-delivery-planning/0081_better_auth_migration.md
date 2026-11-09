@@ -1,6 +1,6 @@
 # Plan: Move the portal from custom auth to Better Auth
 
-Status: built on the branch, not deployed. Stages 1 to 4 done; Stage 5 onward waits on the owner. See **As built**.
+Status: built and merged into `main` (#34, 8 Nov 2026), not deployed to production; the next production release carries it unless gated. Stages 1 to 4 done; Stage 5 onward waits on the owner. See **As built**.
 
 Replace the custom session and sign-in code in `apps/portal` with open-source Better Auth at `/api/auth`, the owner's request. This reverses plan `0006`. Roles, under-16 guardian rules, last-admin checks, rate limits and sign-in history stay as they are.
 
