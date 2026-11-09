@@ -10,7 +10,7 @@
 .auth-brand>span{font-size:20px;font-weight:800;letter-spacing:.025em;line-height:1.25}
 .auth-brand small{display:block;margin-top:4px;color:#f7db68;font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:800}
 .auth-eyebrow{color:#f7db68;font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:800;margin:0 0 12px}
-.auth-intro h1{font-family:"Inter Tight","Inter",sans-serif;color:#fff;font-size:clamp(40px,4.6vw,76px);font-weight:800;line-height:.98;letter-spacing:-.055em;text-transform:uppercase;margin:0 0 20px}
+.auth-intro h1{font-family:"Geist",sans-serif;color:#fff;font-size:clamp(40px,4.6vw,76px);font-weight:800;line-height:.98;letter-spacing:-.055em;text-transform:uppercase;margin:0 0 20px}
 .auth-description{font-size:15px;line-height:1.75;color:#c5cdcd;max-width:600px;margin:0 0 26px;font-weight:500}
 .auth-features{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:640px}
 .auth-feature.form-card{border:1px solid #78621c80;border-radius:12px;padding:12px 14px;background:#000a;box-shadow:none}
@@ -22,7 +22,7 @@
 .auth-card.form-card{width:100%;max-width:400px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
 .auth-card>.brand-logo{display:block;margin-bottom:28px}
 .auth-card .auth-eyebrow{color:var(--accent);font-size:11px;margin-bottom:10px}
-.auth-card h2{font-family:"Inter Tight","Inter",sans-serif;font-size:30px;line-height:1.1;letter-spacing:-.035em;font-weight:800;margin:0 0 8px;color:var(--ink)}
+.auth-card h2{font-family:"Geist",sans-serif;font-size:30px;line-height:1.1;letter-spacing:-.035em;font-weight:800;margin:0 0 8px;color:var(--ink)}
 .auth-card-description{color:var(--muted);font-size:14px;line-height:1.6;margin:0 0 26px}
 .auth-form{display:grid;gap:16px}
 .auth-form>.btn{width:100%;margin-top:4px}
