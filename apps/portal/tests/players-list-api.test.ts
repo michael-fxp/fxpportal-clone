@@ -272,6 +272,9 @@ test("GET /api/players after the seed: each tab lists its D1 status only; full-n
       assert.deepEqual(await ids("tab=active"), ["a3", "a1", "a2", "x_1"], "ordered by first name, then last name, then contact id");
       assert.deepEqual([await ids("tab=paused"), await ids("tab=completed"), await ids("tab=onboarding")], [["p1"], ["c1"], ["o1"]], "tab membership is the D1 status");
       assert.deepEqual(await ids("tab=active&q=ana%20silva"), ["a1"], "a full name finds the player");
+      // SQLite's lower() folds ASCII only: a name typed as shown, accented capital included, still finds the player (the pattern lowercases A-Z only).
+      await seedPlayers(database, [{ id: "c2", first: "Álvaro", last: "Núñez", status: "completed" }]);
+      for (const q of ["Álvaro", "álvaro núñez".replace("á", "Á"), "ÁLVARO".replace("LVARO", "lvaro")]) assert.deepEqual(await ids(`tab=completed&q=${encodeURIComponent(q)}`), ["c2"], q);
       assert.deepEqual(await ids("tab=active&q=SILVA"), ["a1"], "the last name, any case");
       assert.deepEqual(await ids("tab=active&q=bo.kim%40example"), ["a2"], "the email");
       assert.deepEqual(await ids("tab=active&q=100%25"), ["x_1"], "LIKE wildcards match literally");

@@ -44,7 +44,7 @@ export const WORKFLOW_RACE = "Another change to this player was saved first, so 
 export async function runPlayerWorkflow(database: D1Database, actor: { id: string }, contactId: string, action: WorkflowAction, reason = "") {
   const text = reason.trim();
   if (action === "pause" && (!text || text.length > PAUSE_REASON_MAX)) throw new WorkflowError(text ? "The pause reason is too long." : "A pause reason is required.", 400);
-  const player = await database.prepare("SELECT status, coalesce(nullif(CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.name') END, ''), trim(first_name || ' ' || last_name)) AS name FROM player_contacts WHERE contact_id = ?")
+  const player = await database.prepare("SELECT status, coalesce(nullif(CASE WHEN json_valid(list_json) AND json_type(list_json, '$.name') = 'text' THEN json_extract(list_json, '$.name') END, ''), trim(first_name || ' ' || last_name)) AS name FROM player_contacts WHERE contact_id = ?")
     .bind(contactId).first<{ status: PlayerTab; name: string | null }>();
   if (!player) throw new WorkflowError("Player not found.", 404);
   const plan = planWorkflow(action, player.status);

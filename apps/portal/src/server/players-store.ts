@@ -33,8 +33,11 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
   };
 }
 
-/** The search as a LIKE pattern, lowercased, wildcards escaped. */
-const pattern = (q: string) => `%${q.trim().toLowerCase().replace(/[\\%_]/g, match => `\\${match}`)}%`;
+/**
+ * The search as a LIKE pattern, wildcards escaped. Only A-Z is lowercased, to match SQLite's lower(), which folds ASCII only: lowercasing "Álvaro" in JS would give
+ * "álvaro", which never matches the stored "Álvaro". Accents are not folded (the plan's LIKE search), and search uses first and last name, not the shown name.
+ */
+const pattern = (q: string) => `%${q.trim().replace(/[A-Z]/g, letter => letter.toLowerCase()).replace(/[\\%_]/g, match => `\\${match}`)}%`;
 /** First and last name together (so a full-name search works), the last name alone and the email. There is no phone column, so phone search is gone. */
 const SEARCH = "(lower(first_name || ' ' || last_name) LIKE ?2 ESCAPE '\\' OR lower(last_name) LIKE ?2 ESCAPE '\\' OR lower(email) LIKE ?2 ESCAPE '\\')";
 const ORDER = "ORDER BY first_name COLLATE NOCASE, last_name COLLATE NOCASE, contact_id";

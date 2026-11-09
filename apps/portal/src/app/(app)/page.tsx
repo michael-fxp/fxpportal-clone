@@ -4,7 +4,7 @@ import { activity, needsAttention, pathway, stats } from "@/lib/dashboard-sample
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { listRegistrations } from "@/server/onboarding-registrations";
-import { playerCounts } from "@/server/players-store";
+import { isSeeded, playerCounts } from "@/server/players-store";
 import type { PlayerCounts } from "@/server/players-store";
 
 /** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on the Closer Dashboard instead (plans 0026, 0031). */
@@ -16,8 +16,9 @@ export default async function Dashboard() {
   let counts: PlayerCounts | null = null;
   if (user.role === "admin") {
     try { counts = await playerCounts(await db()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
-    // Onboarding also counts the saved registrations not approved yet, as the Players Onboarding tab lists them. A lookup failure leaves the players' count.
-    if (counts) {
+    // After the seed, Onboarding also counts the saved registrations not approved yet, as the Players Onboarding tab lists them (before it, the tab lists nothing).
+    // A lookup failure leaves the players' count.
+    if (counts && await db().then(isSeeded).catch(() => false)) {
       const saved = await db().then(database => listRegistrations(database, { offset: 0, limit: 0 })).then(result => result.total).catch(() => {
         console.error(JSON.stringify({ event: "dashboard_registration_count_failed" }));
         return 0;
