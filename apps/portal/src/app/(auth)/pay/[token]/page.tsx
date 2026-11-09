@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Alert, buttonClass, DetailColumns, DetailHeader, DetailHeaderContact, Icon, PublicLayout, ReceiptSlip } from "@fxp/design-system";
+import { Alert, buttonClass, DetailColumns, Icon, PublicLayout, ReceiptSlip } from "@fxp/design-system";
 import { PayForm } from "@/components/pay-form";
 import { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, validatePaymentUrl } from "@/lib/payment-link";
 import { clientAddress, readPayLink } from "@/server/payment-links";
@@ -24,14 +24,13 @@ export default async function Pay({ params }: { params: Promise<{ token: string 
       </PublicLayout>
     );
   }
-  const { view } = read, { profile } = view, pay = validatePaymentUrl(view.paymentUrl);
+  const { view } = read, pay = validatePaymentUrl(view.paymentUrl);
   const payNow = pay.ok && pay.url ? <div><a className={buttonClass()} href={pay.url} target="_blank" rel="noopener noreferrer"><Icon name="arrow-up-right" size={16} /> Pay now<span className="sr-only"> (opens your payment page in a new tab)</span></a></div> : null;
   const form = <PayForm token={token} replacing={view.replacing} />;
   return (
     <PublicLayout brandLabel="Player Details" brandHref="/login">
       <div className="admin-grid">
         <h1 className="sr-only">{view.firstName ? `Hi ${view.firstName}` : "Your payment page"}</h1>
-        <DetailHeader titleAs="h2" title={profile.name || profile.email || "Player"} meta={profile.email || profile.whatsapp ? [<DetailHeaderContact key="contact" email={profile.email} phone={profile.whatsapp} />] : []} />
         {view.receipt.details.length > 0
           ? <DetailColumns aside={form}><ReceiptSlip title={view.receipt.title} details={view.receipt.details} total={view.receipt.total} />{payNow}</DetailColumns>
           : <DetailColumns>{payNow}{form}</DetailColumns>}

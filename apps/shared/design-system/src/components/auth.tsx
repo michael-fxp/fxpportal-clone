@@ -10,9 +10,10 @@ export type AuthFeature = { title: string; description: string };
  * Full-page framed sign-in screen: a photo panel with brand and pitch on the left, the sign-in form on a light panel on the right (footnote under the form).
  * `image` is a URL for the intro background; it stacks under the built-in dark overlay. The light/dark switch sits at the top right of the form panel
  * (the photo panel is dark in both themes); it needs a ThemeProvider above it, unless `themeToggle` is false. With no saved choice the screen follows the system theme.
+ * `hideTitle` keeps the title for screen readers only; the eyebrow and description are optional.
  */
-export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title, description, features = [], footnote, image, themeToggle = true, children }: {
-  brand: string; brandLabel: string; brandHref?: string; eyebrow: string; title: ReactNode; description: string;
+export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title, hideTitle = false, description, features = [], footnote, image, themeToggle = true, children }: {
+  brand: string; brandLabel: string; brandHref?: string; eyebrow?: string; title: ReactNode; /** Keep the title for screen readers only. */ hideTitle?: boolean; description?: string;
   features?: readonly AuthFeature[]; footnote?: ReactNode; image?: string; /** Show the light/dark switch in the form panel. */ themeToggle?: boolean; children: ReactNode;
 }) {
   return (
@@ -25,9 +26,9 @@ export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title,
             <span>{brand}{" "}<small>{brandLabel}</small></span>
           </a>
           <div className="auth-intro-copy">
-            <p className="auth-eyebrow">{eyebrow}</p>
-            <h1 id="auth-intro-title">{title}</h1>
-            <p className="auth-description">{description}</p>
+            {eyebrow && <p className="auth-eyebrow">{eyebrow}</p>}
+            <h1 id="auth-intro-title" className={hideTitle ? "sr-only" : undefined}>{title}</h1>
+            {description && <p className="auth-description">{description}</p>}
             {features.length > 0 && (
               <div className="auth-features">
                 {features.map(feature => <Card key={feature.title} className="auth-feature"><h2>{feature.title}</h2><p>{feature.description}</p></Card>)}

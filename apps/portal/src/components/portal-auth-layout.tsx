@@ -14,8 +14,7 @@ export function PortalAuthLayout({ children }: { children: ReactNode }) {
     <>
       <link rel="preload" as="image" href="/login-player.webp" fetchPriority="high" />
       <AuthLayout brand="FUTXPERFORM" brandLabel="Operations hub" brandHref="/login" image="/login-player.webp"
-        eyebrow="Built by players. For players." title={<>One team.<br />One secure hub.</>}
-        description="Access your Futxperform workspaces, update your availability and continue your daily operations from one central place."
+        title="FUTXPERFORM Operations hub" hideTitle
         features={features} footnote={<>Secure password access <span aria-hidden="true">•</span> Role-based permissions</>}>
         {children}
       </AuthLayout>
