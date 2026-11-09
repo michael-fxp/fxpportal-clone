@@ -2,6 +2,8 @@
 
 [Read the full PDF text and image transcriptions](fxp-portal-process-flows.md).
 
+Proposal flows (Mermaid): [GHL contact import and daily sync](ghl-contact-import-and-sync.md).
+
 All 20 embedded images from `../fxp-portal-process-flows.pdf`, extracted as PNGs at their original pixel dimensions. This includes workflow diagrams, supporting messages, a developer note and the program comparison. The source PDF is unchanged.
 
 Filenames follow the visible image titles, with subtitles added where needed to distinguish similar flows. The onboarding discussion uses a descriptive delayed-highlights note name. The index below preserves the source PDF page numbers. Images preserve the original wording, including historical rules that may differ from the current proposal; they are references, not proof of implemented features.

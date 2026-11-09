@@ -49,8 +49,9 @@ starts a new round. Opus rounds below 9/10 have no Sol entry; write `not run`.
 
 ## Report
 
-If the work ends in a pull request, put the results in the PR description,
-before the model and harness line at the end:
+If the work ends in a pull request, put the results at the end of the PR
+description. Do not add a "Generated with Claude Code" line or any other AI
+credit:
 
 ```markdown
 ## Council review
