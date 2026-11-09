@@ -133,7 +133,7 @@ export async function readPlayerContacts(config: GhlConfig): Promise<{ contacts:
   const defs = await getFieldDefs(config);
   const contacts = await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }]);
   // GHL's type filter is not trusted alone, as in searchPlayersByEmail: another type would become a player whose detail page refuses it.
-  return { contacts: contacts.filter(contact => !contact.type || contact.type.toLowerCase() === config.contactType), defs };
+  return { contacts: contacts.filter(contact => (contact.type ?? "").toLowerCase() === config.contactType), defs };
 }
 
 /**
@@ -143,7 +143,7 @@ export async function readPlayerContacts(config: GhlConfig): Promise<{ contacts:
 export async function searchPlayersByEmail(config: GhlConfig, email: string): Promise<GhlContact[]> {
   const wanted = email.trim().toLowerCase();
   const contacts = await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }], wanted);
-  return contacts.filter(contact => (contact.email ?? "").trim().toLowerCase() === wanted && (!contact.type || contact.type.toLowerCase() === config.contactType));
+  return contacts.filter(contact => (contact.email ?? "").trim().toLowerCase() === wanted && (contact.type ?? "").toLowerCase() === config.contactType);
 }
 
 /**

@@ -49,7 +49,7 @@ export function readLarkWorkbook(sheets: Record<string, Grid>): LarkWorkbook {
     if (!found) missing.push(`The tab "${SHEET1}" needs the columns Contact Id, First Name and Last Name.`);
     else for (const line of sheet.slice(found.index + 1)) {
       const contactId = cell(line[found.columns.id]);
-      if (contactId) sheet1.push({ contactId, firstName: cell(line[found.columns.first]), lastName: cell(line[found.columns.last]) });
+      if (contactId) sheet1.push({ contactId, firstName: cell(line[found.columns.first]).slice(0, 200), lastName: cell(line[found.columns.last]).slice(0, 200) });
     }
   }
   for (const tab of Object.keys(larkTabLabels) as LarkTab[]) {

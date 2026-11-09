@@ -103,7 +103,7 @@ export function PlayerImportPage() {
           </ActionStack>
         </div>
       </Card>
-      {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={() => { setPreview(null); setFiles([]); setReload(value => value + 1); }} />}
+      {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && state.importsAllowed && <EmailImportCard />}
     </div>
   );
@@ -113,7 +113,7 @@ const reportText = (seed: boolean, report: Report) =>
   `${seed ? "Seed applied" : "Import applied"}: ${plural(report.added, "player")} added, ${report.refreshed} refreshed, ${report.alreadyAdded.length} already added by someone else (status kept), ${report.skipped} not written.`;
 
 /** The preview table, its counts and filters, the Lark rows not applied (seed), and Confirm with its dialog and report. */
-function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPreview; onApplied: (report: Report) => void; onStale: () => void }) {
+function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPreview; onApplied: (report: Report) => void; onStale: (message: string) => void }) {
   const [choices, setChoices] = useState<Map<string, RowChoice>>(new Map());
   const [action, setAction] = useState<PreviewAction | "">(""), [match, setMatch] = useState<(typeof MATCH_FILTERS)[number]["value"] | "">(""), [search, setSearch] = useState("");
   const [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[1]);
@@ -146,7 +146,11 @@ function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPr
   async function confirm() {
     setBusy(true); setError("");
     try { onApplied(await postJson<Report>("/api/players/import/apply", applyRequest(preview, choices), "The import could not be written. Try again.")); }
-    catch (failure) { setError(messageOf(failure, "The import could not be written. Try again.")); if (failure instanceof RequestError && failure.status === 409) onStale(); }
+    catch (failure) {
+      const message = messageOf(failure, "The import could not be written. Try again.");
+      // A 409 means the preview is stale: it closes, and the reason moves under the Preview button.
+      if (failure instanceof RequestError && failure.status === 409) onStale(message); else setError(message);
+    }
     finally { setBusy(false); }
   }
 
