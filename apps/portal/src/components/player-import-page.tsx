@@ -103,7 +103,7 @@ export function PlayerImportPage() {
           </ActionStack>
         </div>
       </Card>
-      {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={() => setReload(value => value + 1)} />}
+      {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={() => { setPreview(null); setFiles([]); setReload(value => value + 1); }} />}
       {state.seeded && state.importsAllowed && <EmailImportCard />}
     </div>
   );

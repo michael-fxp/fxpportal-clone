@@ -165,7 +165,22 @@ test("an incomplete GHL read refuses the preview and the apply, even when the ra
     assert.equal((await fail(seedNow(database, state, [{ contactId: "c1", status: "active" }]))).status, 503);
     state.pages = undefined; state.total = 151;
     assert.equal((await fail(previewImport(config, database, lark))).status, 503, "fewer distinct ids than the total");
+    // GHL leaving the total out would stop the read after page 1 (100 of 150) and pass the distinct-id check: refused instead.
+    state.total = undefined; state.omitTotal = true;
+    assert.equal((await fail(previewImport(config, database, lark))).status, 503, "no total");
+    assert.equal((await fail(seedNow(database, state, [{ contactId: "c1", status: "active" }]))).status, 503, "no total on apply");
     assert.equal(await count(database, "player_seed") + await count(database, "player_contacts"), 0);
+  } finally { await proxy.dispose(); }
+});
+
+test("a contact of another type that GHL's filter lets through is not read as a player", async () => {
+  const { proxy, database } = await importWorld();
+  try {
+    const player = person("p1", "Real", "Player", { tags: ACTIVE }), parent = person("x1", "A", "Parent", { tags: ACTIVE, type: "lead" });
+    const state = fakeGhl([player]);
+    state.pages = (_page, rows) => [...rows, parent]; state.total = 2;
+    const preview = await previewImport(configFor(state), database, seedLark([], []));
+    assert.deepEqual(preview.rows.map(row => row.contactId), ["p1"]);
   } finally { await proxy.dispose(); }
 });
 

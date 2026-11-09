@@ -23,7 +23,7 @@ export type Call = { method: string; path: string; body?: Record<string, unknown
  * GHL as the import sees it. `contacts` is the location; `pages` may replace what a search page returns (to drop or repeat a contact) and `total` what GHL reports.
  * `fail` answers that status to every request; `failSearch` to the contact search only.
  */
-export type FakeGhl = { contacts: FakeContact[]; calls: Call[]; pages?: (page: number, rows: FakeContact[]) => FakeContact[]; total?: number; fail?: number; failSearch?: number };
+export type FakeGhl = { contacts: FakeContact[]; calls: Call[]; pages?: (page: number, rows: FakeContact[]) => FakeContact[]; total?: number; omitTotal?: boolean; fail?: number; failSearch?: number };
 export const fakeGhl = (contacts: FakeContact[] = []): FakeGhl => ({ contacts, calls: [] });
 
 export function ghlFetch(state: FakeGhl, base = STUB) {
@@ -45,7 +45,7 @@ export function ghlFetch(state: FakeGhl, base = STUB) {
       const type = filters.find(filter => filter.field === "type")?.value, q = query?.toLowerCase();
       const matches = state.contacts.filter(contact => contact.type === type && (!q || contact.email.toLowerCase().includes(q.split("@")[0]) || contact.email.toLowerCase().includes(q)));
       const rows = matches.slice((page - 1) * pageLimit, page * pageLimit);
-      return Response.json({ contacts: state.pages ? state.pages(page, rows) : rows, total: state.total ?? matches.length });
+      return Response.json(state.omitTotal ? { contacts: state.pages ? state.pages(page, rows) : rows } : { contacts: state.pages ? state.pages(page, rows) : rows, total: state.total ?? matches.length });
     }
     if (method === "GET" && path.startsWith("/contacts/")) {
       const found = state.contacts.find(contact => path === `/contacts/${encodeURIComponent(contact.id)}`);

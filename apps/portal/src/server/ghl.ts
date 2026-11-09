@@ -90,7 +90,7 @@ async function searchPage(config: GhlConfig, filters: GhlFilter[], page: number,
   if (q?.trim()) body.query = q.trim();
   if (sort) body.sort = sort;
   const data = await ghl(config, "/contacts/search", { method: "POST", body: JSON.stringify(body) }) as { contacts?: GhlContact[]; total?: number };
-  return { contacts: data.contacts ?? [], total: Number(data.total) || 0 };
+  return { contacts: data.contacts ?? [], total: Number(data.total) || 0, totalKnown: typeof data.total === "number" && Number.isInteger(data.total) && data.total >= 0 };
 }
 
 /** Every contact matching the filters, up to 1000 (the account has a few hundred players). */
@@ -115,6 +115,8 @@ async function searchComplete(config: GhlConfig, filters: GhlFilter[], q?: strin
   let read = 0, total = 0;
   for (let page = 1; page <= ALL_MAX_PAGES; page++) {
     const result = await searchPage(config, filters, page, ALL_PAGE_SIZE, q, STABLE_SORT);
+    // A page without a usable total can't prove the read is complete (it would stop after page 1), so the whole read is refused.
+    if (!result.totalKnown) { console.error(JSON.stringify({ event: "ghl_read_no_total", page })); throw new GhlError(INCOMPLETE, 503); }
     total = result.total; read += result.contacts.length;
     for (const contact of result.contacts) if (contact?.id && !found.has(contact.id)) found.set(contact.id, contact);
     if (result.contacts.length < ALL_PAGE_SIZE || read >= total) break;
@@ -129,7 +131,9 @@ async function searchComplete(config: GhlConfig, filters: GhlFilter[], q?: strin
 /** Every contact of the player type, whatever its tags, with the matched fields (the manual import, plan 0083). Read only. */
 export async function readPlayerContacts(config: GhlConfig): Promise<{ contacts: GhlContact[]; defs: FieldDefs }> {
   const defs = await getFieldDefs(config);
-  return { contacts: await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }]), defs };
+  const contacts = await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }]);
+  // GHL's type filter is not trusted alone, as in searchPlayersByEmail: another type would become a player whose detail page refuses it.
+  return { contacts: contacts.filter(contact => !contact.type || contact.type.toLowerCase() === config.contactType), defs };
 }
 
 /**
