@@ -103,7 +103,7 @@ export function PlayerImportPage() {
           </ActionStack>
         </div>
       </Card>
-      {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} />}
+      {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={() => setReload(value => value + 1)} />}
       {state.seeded && state.importsAllowed && <EmailImportCard />}
     </div>
   );
@@ -113,7 +113,7 @@ const reportText = (seed: boolean, report: Report) =>
   `${seed ? "Seed applied" : "Import applied"}: ${plural(report.added, "player")} added, ${report.refreshed} refreshed, ${report.alreadyAdded.length} already added by someone else (status kept), ${report.skipped} not written.`;
 
 /** The preview table, its counts and filters, the Lark rows not applied (seed), and Confirm with its dialog and report. */
-function ImportPreviewPanel({ preview, onApplied }: { preview: ImportPreview; onApplied: (report: Report) => void }) {
+function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPreview; onApplied: (report: Report) => void; onStale: () => void }) {
   const [choices, setChoices] = useState<Map<string, RowChoice>>(new Map());
   const [action, setAction] = useState<PreviewAction | "">(""), [match, setMatch] = useState<(typeof MATCH_FILTERS)[number]["value"] | "">(""), [search, setSearch] = useState("");
   const [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[1]);
@@ -146,7 +146,7 @@ function ImportPreviewPanel({ preview, onApplied }: { preview: ImportPreview; on
   async function confirm() {
     setBusy(true); setError("");
     try { onApplied(await postJson<Report>("/api/players/import/apply", applyRequest(preview, choices), "The import could not be written. Try again.")); }
-    catch (failure) { setError(messageOf(failure, "The import could not be written. Try again.")); }
+    catch (failure) { setError(messageOf(failure, "The import could not be written. Try again.")); if (failure instanceof RequestError && failure.status === 409) onStale(); }
     finally { setBusy(false); }
   }
 
