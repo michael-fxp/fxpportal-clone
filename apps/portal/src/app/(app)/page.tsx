@@ -4,7 +4,7 @@ import { activity, needsAttention, pathway, stats } from "@/lib/dashboard-sample
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { listRegistrations } from "@/server/onboarding-registrations";
-import { isSeeded, playerCounts } from "@/server/players-store";
+import { playerCounts } from "@/server/players-store";
 import type { PlayerCounts } from "@/server/players-store";
 
 /** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on the Closer Dashboard instead (plans 0026, 0031). */
@@ -12,10 +12,10 @@ export default async function Dashboard() {
   const current = await session(), user = current!.user;
   if (user.role === "closer") redirect("/closers");
   if (user.role === "player") redirect("/player");
-  // Players card is live from the players in D1 (plan 0083) for people who can open Players; before the seed, or if the read fails, it stays on "Coming soon".
+  // Players card is live from the players in D1 (plan 0083) for people who can open Players: zeros before the seed, as after it; only a failed read leaves it on "Coming soon".
   let counts: PlayerCounts | null = null;
   if (user.role === "admin") {
-    try { const database = await db(); if (await isSeeded(database)) counts = await playerCounts(database); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
+    try { counts = await playerCounts(await db()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
     // Onboarding also counts the saved registrations not approved yet, as the Players Onboarding tab lists them. A lookup failure leaves the players' count.
     if (counts) {
       const saved = await db().then(database => listRegistrations(database, { offset: 0, limit: 0 })).then(result => result.total).catch(() => {

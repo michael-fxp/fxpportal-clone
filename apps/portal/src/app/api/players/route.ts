@@ -23,8 +23,7 @@ const query = z.object({
 
 /**
  * One page of a Players tab from D1 (plan 0083 PR B), with no GHL call. Admins only (Players is not a hub).
- * Until the seed is applied it answers 200 with `seeded: false` and no D1 players, so the page shows "Not seeded yet" with the link to the import;
- * the Onboarding tab still lists the saved registrations then (staging is never seeded).
+ * Until the seed is applied it answers 200 with `seeded: false` and no rows, so the page shows "Not seeded yet" with the link to the import.
  */
 export async function GET(request: Request) {
   try {
@@ -39,10 +38,7 @@ export async function GET(request: Request) {
     const { tab, page, pageSize, q, tm, ...rest } = parsed.data;
     const advanced: AdvancedFilters = { ...rest, tm: tm === undefined ? undefined : tm === "1" };
     const database = await db();
-    if (!(await isSeeded(database))) {
-      const registrations = tab === "onboarding" && !hasAdvanced(advanced) ? await onboardingPage(database, { page, pageSize, q, players: false }) : { rows: [], total: 0, page, pageSize };
-      return Response.json({ seeded: false, ...registrations }, { headers: { "cache-control": "no-store" } });
-    }
+    if (!(await isSeeded(database))) return Response.json({ seeded: false, rows: [], total: 0, page, pageSize }, { headers: { "cache-control": "no-store" } });
     // The Onboarding tab also lists the registrations saved from the Onboard Player form and not approved yet; advanced filters match the players' list columns only.
     const result = tab === "onboarding" && !hasAdvanced(advanced)
       ? await onboardingPage(database, { page, pageSize, q })

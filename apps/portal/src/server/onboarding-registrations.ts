@@ -41,14 +41,13 @@ export async function listRegistrations(database: D1Database, options: { q?: str
  * The page's offset runs through the registrations, and what is left of the page comes from `player_contacts` at the matching offset.
  * A registration lookup failure is logged and leaves the players list as it was. Advanced filters match the players' list columns only, so with them the caller lists players alone.
  */
-export async function onboardingPage(database: D1Database, options: { page: number; pageSize: number; q?: string; players?: boolean }): Promise<PlayerPage> {
+export async function onboardingPage(database: D1Database, options: { page: number; pageSize: number; q?: string }): Promise<PlayerPage> {
   const { page, pageSize, q } = options, offset = (page - 1) * pageSize;
   const registrations = await listRegistrations(database, { q, offset, limit: pageSize }).catch(() => {
     console.error(JSON.stringify({ event: "players_registrations_lookup_failed" }));
     return { rows: [] as Player[], total: 0 };
   });
   const need = pageSize - registrations.rows.length;
-  // Before the seed (`players: false`) the registrations are listed alone.
-  const players = options.players === false ? { rows: [], total: 0 } : await listTab(database, "onboarding", { q, offset: Math.max(0, offset - registrations.total), limit: Math.max(0, need) });
+  const players = await listTab(database, "onboarding", { q, offset: Math.max(0, offset - registrations.total), limit: Math.max(0, need) });
   return { rows: [...registrations.rows, ...players.rows], total: registrations.total + players.total, page, pageSize };
 }

@@ -167,7 +167,7 @@ export function PlayersPage() {
           onFilterClick={() => setFiltersOpen(true)} activeFilters={countAdvanced(advanced)}
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["player", "players"]}
-          loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage="No players match this list or search." />
+          loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={data.seeded === false ? "Not seeded yet." : "No players match this list or search."} />
       </Card>
       {pending?.action === "pause" && <ReasonModal open title="Pause player" icon="pause" description={`Pause ${pending.player.name}? They move to the Paused Players list.`} label="Reason for pausing" placeholder="Why is this player being paused?" maxLength={PAUSE_REASON_MAX} confirmLabel="Pause player" busy={busy} error={actionError} onSubmit={reason => void runAction(reason)} onClose={closeAction} />}
       {pending && pending.action !== "pause" && <ConfirmModal open title={CONFIRM[pending.action].title} icon={CONFIRM[pending.action].icon} description={CONFIRM[pending.action].text(pending.player.name)} confirmLabel={CONFIRM[pending.action].confirm} busy={busy} error={actionError} onConfirm={() => void runAction()} onClose={closeAction} />}
