@@ -167,5 +167,9 @@ export function confirmSummary(preview: ImportPreview, choices: ReadonlyMap<stri
   return { added: request.newRows.length, refreshed: request.refreshIds.length, excluded: excluded.length, syncWillAdd: excluded.filter(syncWillAdd).length, unapplied: preview.unapplied.length };
 }
 
+/** Import by email (decision 14): what the admin reads when no player-type contact has the email. */
+export const EMAIL_OTHER_TYPE = "No player-type contact was found for this email. Another GHL contact uses it, often a parent. If that contact is the player, change its type in GHL, then try again.";
+export const EMAIL_NO_CONTACT = "No GHL contact has this email.";
+
 /** An excluded new contact that the GHL rule puts in a tab: the nightly sync adds it anyway (decision 8). */
 export const syncWillAdd = (row: PreviewRow) => row.currentStatus === null && row.ghlStatus !== null && !row.warnings.includes("not_in_ghl");

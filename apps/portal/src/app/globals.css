@@ -90,3 +90,4 @@
 .cv-review{display:grid;gap:16px;min-width:0}
 .cv-review__field{max-width:520px}
 @media(max-width:560px){.cv-card{padding:14px}.cv-card__actions .btn{flex:1 1 100%}}
+/* Players › Import from GHL (plan 0083). */.players-tools{display:flex;justify-content:flex-end;margin-bottom:12px}.import-problems{margin:6px 0 0;padding-left:18px}.import-id{font-size:12px;overflow-wrap:anywhere}.import-person{display:grid;gap:2px;min-width:0}.import-person>*{overflow-wrap:anywhere}.import-badges{display:inline-flex;flex-wrap:wrap;gap:4px}.import-card .ds-upload{max-width:560px}

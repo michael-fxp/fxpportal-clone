@@ -10,8 +10,6 @@ import { deniedAs503, ImportError, seedState } from "./player-import";
  */
 export type EmailMatch = { contactId: string; name: string; email: string; tags: string[]; ghlStatus: PlayerStatus | null; currentStatus: PlayerStatus | null };
 export type EmailPreview = { matches: EmailMatch[]; outcome?: "other_type" | "none" };
-export const OTHER_TYPE = "No player-type contact was found for this email. Another GHL contact uses it, often a parent. If that contact is the player, change its type in GHL, then try again.";
-export const NO_CONTACT = "No GHL contact has this email.";
 
 async function afterSeed(database: D1Database) {
   if (!(await seedState(database))) throw new ImportError("Run the seed first: import by email opens after it.", 409);

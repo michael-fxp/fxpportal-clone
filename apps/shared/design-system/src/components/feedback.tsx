@@ -6,6 +6,13 @@ import { cx } from "./utils";
 export function Alert({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "success" | "error" }) {
   return <div className={cx("fxp-alert", tone === "error" && "fxp-alert--error", tone === "success" && "fxp-alert--success")} role={tone === "error" ? "alert" : "status"}>{children}</div>;
 }
+/**
+ * A button (or a row of buttons) with its notice underneath, never beside it: the result, an error or a report of what the button did.
+ * Render `notice` only when there is something to say; without one the stack is just the button.
+ */
+export function ActionStack({ children, notice }: { children: ReactNode; notice?: ReactNode }) {
+  return <div className="fxp-action-stack">{children}{notice}</div>;
+}
 export function Badge({ children, muted = false }: { children: ReactNode; muted?: boolean }) { return <span className={cx("fxp-badge", muted && "fxp-badge--muted")}>{children}</span>; }
 export function DataTable({ children }: { children: ReactNode }) { return <div className="fxp-table-wrap"><table className="fxp-table">{children}</table></div>; }
 export function Pagination({ page, pages, onPageChange }: { page: number; pages: number; onPageChange?: (page: number) => void }) {
