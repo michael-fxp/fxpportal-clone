@@ -36,7 +36,7 @@ export function CvReviewPage({ rows, now }: { rows: readonly CvQueueRow[]; now: 
           columns={cvQueueColumns(now)} rows={shown.slice((current - 1) * pageSize, current * pageSize)} rowKey={row => row.contactId}
           search={search} onSearchChange={value => { setSearch(value); setPage(1); }} searchPlaceholder="Search player name"
           page={current} pages={pages} total={shown.length} onPageChange={setPage} pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["CV", "CVs"]}
-          emptyMessage={search ? "No players match this search." : view === "needs" ? "No CVs are waiting on an admin." : "No player has started a CV yet."} />
+          stackOnMobile emptyMessage={search ? "No players match this search." : view === "needs" ? "No CVs are waiting on an admin." : "No player has started a CV yet."} />
       </Card>
     </div>
   );

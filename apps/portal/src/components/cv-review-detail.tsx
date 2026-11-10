@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
+import { Alert, Button, buttonClass, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewUrl } from "@/lib/cv";
 import type { CvMailResult, CvReview } from "@/lib/cv";
@@ -24,8 +24,15 @@ export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
 /** The history as `Timeline` rows, newest first: admins only, so names and notes are shown. */
 export const cvHistoryItems = (history: CvReview["history"], now: number): TimelineItem[] => history.map(event => ({
   id: event.id, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now), tone: CV_STATUS_TONE[event.to],
-  title: `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}`,
+  title: event.uploaded ? `Uploaded ${event.uploaded}` : `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}`,
 }));
+
+/** Guidance and quick reasons for failing the check (plan 0087, decision 6). The chips fill the note, which stays editable. */
+export const CV_FAIL_HELP = "Say what should change. The player reads this note in the portal; the email only says a note is waiting.";
+export const CV_FAIL_REASONS = ["The file is not a CV. Upload your CV as a PDF.", "Some pages are blurry or cut off. Upload a clearer copy.", "Your contact details or current club are missing. Add them and upload again."] as const;
+
+/** Why Approve is disabled during the quick check, or "" when it can be pressed (plan 0087, decision 1). Client state only: the server rule is unchanged. */
+export const cvApproveBlock = (hasFile: boolean, opened: boolean) => !hasFile ? "There is no PDF to check yet, so it cannot be approved. Fail the check to ask the player to upload it." : !opened ? "Open the PDF first. Approve unlocks once you have looked at it." : "";
 
 /** One player's CV (plan 0075), admins only: name, status, CV review link, PDF, upload, actions and history. The buttons follow the status; the server allows or refuses each move. */
 export function CvReviewDetail({ review, now }: { review: CvReview; now: number }) {
@@ -33,7 +40,8 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
-  const [dialog, setDialog] = useState<"approve" | "fail" | null>(null), [dialogError, setDialogError] = useState("");
+  const [dialog, setDialog] = useState<"approve" | "fail" | null>(null), [dialogError, setDialogError] = useState(""), [opened, setOpened] = useState(false);
+  const fileHref = `/api/cv-review/${id}/file`, approveBlock = cvApproveBlock(review.hasFile, opened);
 
   /** Calls a review route. Reloads the page's data on success; the notice stays, because this component does not remount. */
   async function send(path: string, init: RequestInit, fallback: string, setFailure: (message: string) => void = setError) {
@@ -70,28 +78,21 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
   const canUpload = status === "for_review" || status === "revision_requested";
 
   return (
-    <div className="cv-review">
+    <div className="cv-review cv-review--action-first">
       <h1 className="sr-only">{review.playerName || "Unnamed player"}</h1>
       <CvSteps progress={cvProgress(status, review.source, "admin")} />
-      <Card>
-        <div className="cv-card__head"><h2 className="section-title">CV</h2><StatusBadge tone={CV_STATUS_TONE[status]}>{CV_STATUS_LABEL[status]}</StatusBadge></div>
-        <dl className="player-info">
-          <div><dt>Source</dt><dd>{review.source === "own" ? "Own CV, uploaded by the player" : "CV form"}</dd></div>
-          <div><dt>CV review link</dt><dd>{review.reviewUrl ? <a className="player-link" href={review.reviewUrl} target="_blank" rel="noopener noreferrer">Open link <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">Not recorded</span>}</dd></div>
-          <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={`/api/cv-review/${id}/file`} target="_blank" rel="noopener noreferrer">{review.fileName || "Open PDF"} <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
-          <div><dt>Player</dt><dd><Link className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></Link></dd></div>
-        </dl>
-      </Card>
       <Card>
         <h2 className="section-title">Next step</h2>
         <div className="fxp-stack">
           {status === "own_check" && (
             <>
-              <p className="cv-card__text">Open the PDF and do the quick check.</p>
+              <p className="cv-card__text">{review.hasFile ? "Open the PDF, check it is a real, readable CV, then approve it or fail the check." : "The player has no PDF on file. Fail the check to ask them to upload it."}</p>
               <div className="cv-card__actions">
-                <Button type="button" disabled={busy} onClick={() => setDialog("approve")} icon="check-circle">Approve</Button>
+                {review.hasFile && <a className={buttonClass({ variant: opened ? "secondary" : "primary" })} href={fileHref} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}><Icon name="file-pdf" size={16} /> Open PDF</a>}
+                <Button type="button" variant={opened ? "primary" : "secondary"} disabled={busy || Boolean(approveBlock)} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => setDialog("approve")} icon="check-circle">Approve</Button>
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</Button>
               </div>
+              {approveBlock && <p id="cv-approve-block" className="cv-review__hint"><Icon name="lock" size={14} /> {approveBlock}</p>}
             </>
           )}
           {status === "own_failed" && <p className="cv-card__text">Waiting on the player: they upload again or choose the CV form.</p>}
@@ -120,12 +121,21 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
         </div>
       </Card>
       <Card>
+        <div className="cv-card__head"><h2 className="section-title">CV</h2><StatusBadge tone={CV_STATUS_TONE[status]}>{CV_STATUS_LABEL[status]}</StatusBadge></div>
+        <dl className="player-info">
+          <div><dt>Source</dt><dd>{review.source === "own" ? "Own CV, uploaded by the player" : "CV form"}</dd></div>
+          <div><dt>CV review link</dt><dd>{review.reviewUrl ? <a className="player-link" href={review.reviewUrl} target="_blank" rel="noopener noreferrer">Open link <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">Not recorded</span>}</dd></div>
+          <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>{review.fileName || "Open PDF"} <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
+          <div><dt>Player</dt><dd>{review.hasContact ? <Link className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></Link> : <span className="player-info__empty">Not in the Players list</span>}</dd></div>
+        </dl>
+      </Card>
+      <Card>
         <h2 className="section-title">History</h2>
         <Timeline items={cvHistoryItems(review.history, now)} label="CV history" />
       </Card>
       {dialog === "approve" && <ConfirmModal open title="Approve this CV?" description="The player sees it as Approved and can open it. This cannot be reopened here." confirmLabel="Approve" busy={busy} error={dialogError}
         onClose={closeDialog} onConfirm={() => { void move({ to: "approved" }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
-      {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" placeholder="Say what should change. The player reads this in the portal; the email only says a note is waiting." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
+      {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" help={CV_FAIL_HELP} suggestions={CV_FAIL_REASONS} placeholder="Or write your own note." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
     </div>
   );

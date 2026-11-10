@@ -20,7 +20,7 @@ export const CV_STATUS_LABEL: Record<CvStatus, string> = {
 };
 /** The words a player reads. "Form sent" is an admin's word: the portal cannot tell whether the form was filled. */
 export const CV_PLAYER_LABEL: Record<CvStatus, string> = {
-  not_started: "Add your CV", own_check: "Own CV check", own_failed: "Your CV needs a change", form_sent: "Complete your CV form", for_review: "With the team", ready_for_player: "Review your CV", revision_requested: "With the team", approved: "Approved",
+  not_started: "Add your CV", own_check: "We're checking your CV", own_failed: "Your CV needs a change", form_sent: "Complete your CV form", for_review: "With the team", ready_for_player: "Review your CV", revision_requested: "With the team", approved: "Approved",
 };
 export const CV_STATUS_TONE: Record<CvStatus, StatusTone> = {
   not_started: "neutral", own_check: "warning", own_failed: "danger", form_sent: "neutral", for_review: "warning", ready_for_player: "info", revision_requested: "warning", approved: "success",
@@ -97,7 +97,8 @@ export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string 
 /** One row of the admin's queue. */
 export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string };
 /** The admin's review page. `history` is newest first. */
-export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string }[] };
+/** `uploaded` marks an entry derived from the record itself (plan 0087): the first upload of an older record has no event, so the history shows "Uploaded <file>" at `created_at`. `hasContact` is false when `player_contacts` has no row, so Player Detail would be a 404. */
+export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; hasContact: boolean; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; uploaded?: string }[] };
 
 /** What became of the email that follows a move. A failed email never undoes the move. */
 export type CvMailResult = "sent" | "failed" | "refused" | "not_configured";

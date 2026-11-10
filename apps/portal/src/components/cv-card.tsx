@@ -9,15 +9,13 @@ import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { cvProgress } from "@/lib/cv-progress";
 import { CvSteps } from "./cv-steps";
 
-/** The public placeholder (plan 0075, decision 6). It shows a made-up player; the owner supplies the real image. */
-export const CV_SAMPLE_IMAGE = "/cv-sample-placeholder.svg";
 const FILE_ROUTE = CV_OWN_FILE;
 
 type Step = "start" | "choose" | "own" | "upload";
 
 /** A button-styled link to a PDF or an outside page, in a new tab. */
-function OpenLink({ href, children, primary = false }: { href: string; children: React.ReactNode; primary?: boolean }) {
-  return <a className={buttonClass({ variant: primary ? "primary" : "secondary" })} href={href} target="_blank" rel="noopener noreferrer">{children} <Icon name="external-link" size={16} /></a>;
+function OpenLink({ href, children, variant = "secondary", className }: { href: string; children: React.ReactNode; variant?: "primary" | "secondary" | "clear"; className?: string }) {
+  return <a className={buttonClass({ variant, className })} href={href} target="_blank" rel="noopener noreferrer">{children} <Icon name="external-link" size={16} /></a>;
 }
 
 /** The PDF upload box of the player's card and of CV Review. A refused file goes to `onRefused`, so its reason shows with the form's other notices under the button. */
@@ -89,8 +87,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
 
       {needsChoice && step === "own" && (
         <>
-          <p className="cv-card__text">Partners will see the CV you upload, so it needs to be ready to send. Here is a sample of ours, to compare.</p>
-          <img className="cv-card__sample" src={CV_SAMPLE_IMAGE} alt="A sample FutXPerform CV for a made-up player" width={480} height={640} />
+          <p className="cv-card__text">Partners will see the CV you upload, so it needs to be ready to send: one PDF with your details, clubs and contact information.</p>
           <div className="cv-card__actions">
             <Button type="button" onClick={() => { setError(""); setStep("upload"); }}>Continue</Button>
             <Button type="button" variant="secondary" loading={busy} onClick={chooseForm}>Create one with us instead</Button>
@@ -117,7 +114,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
           <>
             <p className="cv-card__text">Fill in the CV form here. The team prepares your CV from it.</p>
             <EmbeddedFrame src={cv.formUrl} title="CV form" />
-            <a className="player-link" href={cv.formUrl} target="_blank" rel="noopener noreferrer">Open the form in a new tab <Icon name="external-link" size={16} /></a>
+            <OpenLink href={cv.formUrl} className="cv-card__open">Open the form in a new tab</OpenLink>
           </>
         )
         : <Alert tone="warning" title="CV form unavailable">Try again later, or contact the FutXPerform team.</Alert>)}
@@ -134,8 +131,8 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
       {status === "ready_for_player" && (
         <>
           <p className="cv-card__text">Your CV is ready. Have a look, then approve it or ask for a change.</p>
+          <OpenLink href={FILE_ROUTE} variant="clear" className="cv-card__open">Open my CV</OpenLink>
           <div className="cv-card__actions">
-            <OpenLink href={FILE_ROUTE}>Open my CV</OpenLink>
             <Button type="button" loading={busy} onClick={() => decision({ action: "approve" })} icon="check-circle">Approve</Button>
             <Button type="button" variant="secondary" disabled={busy} onClick={() => { setReviseError(""); setRevising(true); }} icon="edit">Ask for a change</Button>
           </div>
@@ -146,10 +143,12 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
       )}
 
       {status === "approved" && (
-        <div className="cv-card__actions"><OpenLink href={FILE_ROUTE} primary>Open CV</OpenLink></div>
+        <div className="cv-card__actions"><OpenLink href={FILE_ROUTE} variant="primary">Open CV</OpenLink></div>
       )}
 
-      {cv?.hasFile && (status === "own_check" || status === "own_failed" || status === "revision_requested") && <a className="player-link" href={FILE_ROUTE} target="_blank" rel="noopener noreferrer">Open the PDF you last had <Icon name="external-link" size={16} /></a>}
+      {cv?.hasFile && (status === "own_check" || status === "own_failed" || status === "revision_requested") && (
+        <dl className="cv-card__pdf"><dt>PDF</dt><dd><a className="player-link" href={FILE_ROUTE} target="_blank" rel="noopener noreferrer"><Icon name="file-pdf" size={16} /> {status === "own_check" ? "The CV you uploaded" : "Previous version"} <Icon name="external-link" size={16} /></a></dd></dl>
+      )}
     </section>
   );
 }

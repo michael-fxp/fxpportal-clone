@@ -31,7 +31,7 @@ export function cvProgress(status: CvStatus, source: CvSource, actor: CvActor): 
     case "not_started": return { steps, current: 0, error: false };
     case "own_failed": return { steps: withDescription(actor, 0, "Needs a change: upload again or use the form"), current: 0, error: true };
     case "form_sent": return { steps: withDescription(actor, 0, player ? "Fill in the CV form" : "Waiting on the form"), current: 0, error: false };
-    case "own_check": return { steps: withDescription(actor, 1, "Quick check of your CV"), current: 1, error: false };
+    case "own_check": return { steps: withDescription(actor, 1, player ? "Quick check of your CV" : "Check the player's PDF"), current: 1, error: false };
     case "for_review": return { steps, current: 1, error: false };
     case "revision_requested": return { steps: withDescription(actor, 1, player ? "Making your changes" : "Change requested"), current: 1, error: false };
     case "ready_for_player": return { steps, current: 2, error: false };

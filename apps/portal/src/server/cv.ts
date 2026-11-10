@@ -124,6 +124,9 @@ export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
   return results.map(row => ({ contactId: row.contact_id, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at }));
 }
 
+/** True when an own CV's first upload has no event (older records): the history then shows one derived "Uploaded <file>" entry at `created_at`. Read only, nothing is written (plan 0087, decision 5). */
+export const cvNeedsUploadEntry = (row: Pick<CvRow, "source" | "file_name">, history: readonly { from: CvStatus }[]) => row.source === "own" && Boolean(row.file_name) && !history.some(event => event.from === "not_started");
+
 /** The admin's review page for one contact, or undefined with no record. */
 export async function readCvReview(database: D1Database, contactId: string): Promise<CvReview | undefined> {
   const row = await readCv(database, contactId);
@@ -131,9 +134,12 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
   const { results } = await database.prepare(`SELECT e.rowid AS id, e.from_status, e.to_status, e.note, e.created_at, a.name AS actor_name
       FROM player_cv_events e LEFT JOIN account a ON a.id = e.actor_account_id WHERE e.contact_id = ? ORDER BY e.created_at DESC, e.rowid DESC`).bind(contactId)
     .all<{ id: number; from_status: CvStatus; to_status: CvStoredStatus; note: string | null; created_at: string; actor_name: string | null }>();
+  const contact = await database.prepare("SELECT 1 AS found FROM player_contacts WHERE contact_id = ?").bind(contactId).first<{ found: number }>();
+  const history: CvReview["history"] = results.map(event => ({ id: String(event.id), from: event.from_status, to: event.to_status, note: event.note, actorName: event.actor_name, at: event.created_at }));
+  if (cvNeedsUploadEntry(row, history)) history.push({ id: "uploaded", from: "not_started", to: "own_check", note: null, actorName: null, at: row.created_at, uploaded: row.file_name! });
   return {
     contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
-    history: results.map(event => ({ id: String(event.id), from: event.from_status, to: event.to_status, note: event.note, actorName: event.actor_name, at: event.created_at })),
+    hasContact: Boolean(contact), history,
   };
 }
 

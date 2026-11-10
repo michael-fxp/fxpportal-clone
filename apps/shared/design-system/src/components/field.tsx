@@ -1,5 +1,5 @@
 "use client";
-import type { InputHTMLAttributes, ReactElement, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { InputHTMLAttributes, ReactElement, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { cloneElement, isValidElement, useId, useState } from "react";
 import { cx } from "./internal";
 import { Label } from "./ui/label";
@@ -29,7 +29,7 @@ export function Field({ label, variant = "stacked", state = "default", invalid, 
   );
 }
 
-type TextareaFieldProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
+type TextareaFieldProps = TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement>;
   state?: FieldState; invalid?: boolean; counter?: boolean;
   /** One bordered textarea with the counter right-aligned below it, instead of the `.field` box around both. */
   bare?: boolean;
@@ -37,7 +37,9 @@ type TextareaFieldProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
 
 /** Boxed textarea with a live character counter when `maxLength` is set. */
 export function TextareaField({ state = "default", invalid, counter = true, bare = false, maxLength, className, onChange, defaultValue, ...props }: TextareaFieldProps) {
-  const [length, setLength] = useState(String(props.value ?? defaultValue ?? "").length);
+  const [typed, setLength] = useState(String(props.value ?? defaultValue ?? "").length);
+  // A controlled value can change without typing (a suggestion chip, say), so the counter follows it.
+  const length = props.value !== undefined ? String(props.value).length : typed;
   const count = counter && maxLength !== undefined && <span className="counter">{length}/{maxLength}</span>;
   const textarea = (boxClass?: string) => <textarea className={boxClass} rows={1} maxLength={maxLength} defaultValue={defaultValue} aria-invalid={invalid || undefined} {...props} onChange={event => { setLength(event.target.value.length); onChange?.(event); }} />;
   if (bare) {
