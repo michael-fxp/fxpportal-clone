@@ -5,7 +5,8 @@ export const PLAYER_TABS = ["active", "completed", "paused", "onboarding"] as co
 export type PlayerTab = typeof PLAYER_TABS[number];
 export const tabLabels: Record<PlayerTab, string> = { active: "Active Players", completed: "Completed Players", paused: "Paused Players", onboarding: "Onboarding" };
 
-export type GhlField = { id: string; name?: string; fieldKey?: string };
+/** A contact custom field of the location. `dataType` is GHL's type (TEXT, DATE, …), kept in `ghl_fields` (plan 0084). */
+export type GhlField = { id: string; name?: string; fieldKey?: string; dataType?: string };
 export type GhlContact = { id: string; type?: string; dateOfBirth?: string | number | null; tags?: string[]; firstName?: string; lastName?: string; email?: string; phone?: string; contactName?: string; customFields?: { id?: string; value?: unknown }[] };
 export type GhlFilter = { field: string; operator: string; value?: string };
 

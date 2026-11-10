@@ -9,6 +9,8 @@ import { needs, rowMenuTrigger } from "./support/page";
  * Plan 0071: the columns of each tab (Payment Plan on all four, Partners off Onboarding).
  * Plan 0083 PR B: Players reads D1; the Onboarding menu has Activate after a separator. Before the seed the list is empty ("Not seeded yet"), so every test is skipped then.
  * It never clicks a workflow item (Activate, Mark complete, Pause), because that changes a real player's status, and never clicks an Open item, which would leave the page.
+ * Plan 0084: Player Detail's "Copied from GHL" line and Refresh from GHL. Refresh rewrites the player's D1 copy (never the status, never a GHL write), so that test
+ * runs against a local portal only (loopback address, the GHL read stub); its failure case answers the request in the browser and writes nothing.
  */
 test.use({ storageState: statePath("admin"), permissions: ["clipboard-read", "clipboard-write"] });
 test.beforeEach(async ({ page }, testInfo) => {
@@ -126,4 +128,31 @@ test("Payment Plan is on all four tabs and Partners is on all but Onboarding, wi
     await expect(page.getByRole("columnheader", { name: "Partners", exact: true }), tab).toHaveCount(partners);
     expect(page.url()).toBe(url);
   }
+});
+
+test("Player Detail: Copied from GHL, then Refresh from GHL updates the time with a success alert below the button; a failed refresh shows an error and keeps the copy (plan 0084, local only)", async ({ page, baseURL }) => {
+  test.skip(!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(baseURL ?? ""), "Refresh rewrites the player's copy in D1: local portal with the GHL read stub only");
+  const row = await firstActiveRow(page);
+  await row.getByRole("cell").first().getByRole("link").click();
+  await expect(page).toHaveURL(/\/players\/[^/?]+$/);
+  const url = page.url();
+  const copied = page.getByText(/^Copied from GHL /), time = copied.locator("time");
+  await expect(copied, "the seed wrote the copy").toBeVisible({ timeout: 30_000 });
+  const before = await time.getAttribute("datetime");
+  const button = page.getByRole("button", { name: "Refresh from GHL" });
+  await button.click();
+  const success = page.getByRole("status").filter({ hasText: "Refreshed from GHL." });
+  await expect(success).toBeVisible({ timeout: 30_000 });
+  await expect(time).not.toHaveAttribute("datetime", before ?? "", { timeout: 30_000 });
+  const [buttonBox, alertBox] = [await button.boundingBox(), await success.boundingBox()];
+  expect(alertBox!.y, "the alert sits below the button").toBeGreaterThan(buttonBox!.y + buttonBox!.height - 1);
+  await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  expect(page.url()).toBe(url);
+
+  const kept = await time.getAttribute("datetime");
+  await page.route("**/api/players/*/refresh", route => route.fulfill({ status: 503, json: { error: "GHL could not be read, so nothing was changed. Try again." } }));
+  await button.click();
+  await expect(page.getByRole("alert").filter({ hasText: "GHL could not be read" })).toBeVisible();
+  await expect(time).toHaveAttribute("datetime", kept ?? "");
+  await expect(page.getByRole("heading", { level: 2, name: "Player Information" })).toBeVisible();
 });

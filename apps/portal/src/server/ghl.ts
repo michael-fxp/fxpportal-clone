@@ -58,12 +58,12 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
 let fieldCache: { at: number; fields: GhlField[] } | undefined, inflight: Promise<GhlField[]> | undefined;
 export function resetFieldCache() { fieldCache = undefined; inflight = undefined; }
 
-/** Every contact custom field of the location (id, name, key), cached for an hour. */
+/** Every contact custom field of the location (id, name, key and data type, plan 0084), cached for an hour. */
 export async function getContactFields(config: GhlConfig): Promise<GhlField[]> {
   if (fieldCache && Date.now() - fieldCache.at < FIELD_TTL_MS) return fieldCache.fields;
   inflight ??= (async () => {
     const data = await ghl(config, `/locations/${encodeURIComponent(config.locationId)}/customFields?model=contact`) as { customFields?: GhlField[] };
-    const fields = data.customFields ?? [];
+    const fields = (data.customFields ?? []).filter(field => field?.id).map(field => ({ id: field.id, name: field.name, fieldKey: field.fieldKey, dataType: field.dataType }));
     fieldCache = { at: Date.now(), fields };
     return fields;
   })().finally(() => { inflight = undefined; });
@@ -117,12 +117,12 @@ async function searchComplete(config: GhlConfig, filters: GhlFilter[], q?: strin
   return [...found.values()];
 }
 
-/** Every contact of the player type, whatever its tags, with the matched fields (the manual import, plan 0083). Read only. */
-export async function readPlayerContacts(config: GhlConfig): Promise<{ contacts: GhlContact[]; defs: FieldDefs }> {
-  const defs = await getFieldDefs(config);
+/** Every contact of the player type, whatever its tags, with the matched fields and the field list (the manual import, plan 0083; the copy, plan 0084). Read only. */
+export async function readPlayerContacts(config: GhlConfig): Promise<{ contacts: GhlContact[]; defs: FieldDefs; fields: GhlField[] }> {
+  const defs = await getFieldDefs(config), fields = await getContactFields(config);
   const contacts = await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }]);
   // GHL's type filter is not trusted alone, as in searchPlayersByEmail: another type would become a player whose detail page refuses it.
-  return { contacts: contacts.filter(contact => (contact.type ?? "").toLowerCase() === config.contactType), defs };
+  return { contacts: contacts.filter(contact => (contact.type ?? "").toLowerCase() === config.contactType), defs, fields };
 }
 
 /**
@@ -141,17 +141,17 @@ const WRITE_FAILED = "The player could not be updated. Try again.";
  * One contact with the matched fields, or undefined when GHL has no such contact or it is not of the required contact type. Read only.
  * `badRequestIsMissing`: GHL answers 400 (not 404) for a contact ID it does not know; the detail read treats that as not found too.
  */
-async function playerContact(config: GhlConfig, contactId: string, badRequestIsMissing = false): Promise<{ contact: GhlContact; defs: FieldDefs } | undefined> {
-  const defs = await getFieldDefs(config);
+async function playerContact(config: GhlConfig, contactId: string, badRequestIsMissing = false): Promise<{ contact: GhlContact; defs: FieldDefs; fields: GhlField[] } | undefined> {
+  const defs = await getFieldDefs(config), fields = await getContactFields(config);
   let data: { contact?: GhlContact };
   try { data = await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The player could not be loaded.") as { contact?: GhlContact }; }
   catch (error) { if (error instanceof GhlError && (error.status === 404 || (badRequestIsMissing && error.upstream === 400))) return undefined; throw error; }
   const contact = data.contact;
   if (!contact || (contact.type ?? "").toLowerCase() !== config.contactType) return undefined;
-  return { contact, defs };
+  return { contact, defs, fields };
 }
 
-/** One contact of the player type as GHL returns it, with the matched fields; undefined when missing or of another type (GHL's 400 counts as missing). Read only. */
+/** One contact of the player type as GHL returns it, with the matched fields and the field list; undefined when missing or of another type (GHL's 400 counts as missing). Read only. */
 export const getPlayerContact = (config: GhlConfig, contactId: string) => playerContact(config, contactId, true);
 
 /**

@@ -1,5 +1,7 @@
+import { parseCopy, sameCopy, toCopy } from "./ghl-contact";
+import type { ContactCopy } from "./ghl-contact";
 import { birthDate, customValue, mapPlayer, PLAYER_TABS, playerList } from "./players";
-import type { FieldDefs, GhlContact, Player, PlayerTab } from "./players";
+import type { FieldDefs, GhlContact, GhlField, Player, PlayerTab } from "./players";
 
 /**
  * Pure part of the manual import (plan 0083): name matching of the Lark sheet against Sheet1, the status and action rules (decisions 4 to 6), the list snapshot,
@@ -13,16 +15,19 @@ export const isPlayerStatus = (value: unknown): value is PlayerStatus => PLAYER_
 /** The list columns kept in `player_contacts.list_json` (decision 9): the Players row with the date of birth instead of the age, which changes by itself. */
 export type PlayerSnapshot = Omit<Player, "age" | "pauseReason" | "registration"> & { dateOfBirth: string | null };
 
-/** One GHL contact as the import uses it. `ghlStatus` is the tab the GHL rule gives it (null: not in a list); `listJson` is the snapshot as stored. */
-export type ImportContact = { contactId: string; firstName: string; lastName: string; email: string; name: string; tags: string[]; ghlStatus: PlayerStatus | null; listJson: string };
+/**
+ * One GHL contact as the import uses it. `ghlStatus` is the tab the GHL rule gives it (null: not in a list); `listJson` is the snapshot as stored; `copy` is the
+ * contact as `player_contacts.contact_json` stores it (plan 0084), keyed by the given field list.
+ */
+export type ImportContact = { contactId: string; firstName: string; lastName: string; email: string; name: string; tags: string[]; ghlStatus: PlayerStatus | null; listJson: string; copy: ContactCopy };
 
-export function importContact(contact: GhlContact, defs: FieldDefs): ImportContact {
+export function importContact(contact: GhlContact, defs: FieldDefs, fields: readonly GhlField[] = []): ImportContact {
   const row: Partial<Player> = mapPlayer(contact, defs);
   delete row.age;
   const tags = contact.tags ?? [], snapshot = { ...row, dateOfBirth: birthDate(contact.dateOfBirth) } as PlayerSnapshot;
   return {
     contactId: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim(), name: snapshot.name, tags,
-    ghlStatus: playerList(tags, String(customValue(contact, defs.programStatus) ?? "").trim()), listJson: JSON.stringify(snapshot),
+    ghlStatus: playerList(tags, String(customValue(contact, defs.programStatus) ?? "").trim()), listJson: JSON.stringify(snapshot), copy: toCopy(contact, fields),
   };
 }
 
@@ -63,8 +68,8 @@ export const PREVIEW_ACTIONS = ["new", "refresh", "no_change", "skip"] as const;
 export type PreviewAction = typeof PREVIEW_ACTIONS[number];
 export type PreviewWarning = "not_in_ghl" | "not_in_list" | "both_tabs" | "lark_disagrees";
 export const warningLabels: Record<PreviewWarning, string> = { not_in_ghl: "Not in GHL", not_in_list: "Not in a list", both_tabs: "In both Lark tabs", lark_disagrees: "Lark and GHL disagree" };
-/** A `player_contacts` row as the preview compares it. */
-export type ExistingPlayer = { contactId: string; firstName: string; lastName: string; email: string; status: PlayerStatus; listJson: string };
+/** A `player_contacts` row as the preview compares it. `contactJson` is the stored copy ('{}' when there is none, plan 0084). */
+export type ExistingPlayer = { contactId: string; firstName: string; lastName: string; email: string; status: PlayerStatus; listJson: string; contactJson: string };
 
 export type PreviewRow = {
   contactId: string; name: string; email: string;
@@ -87,7 +92,8 @@ const byName = (a: { name: string; contactId: string }, b: { name: string; conta
 
 /**
  * The preview (decisions 4 to 6, 8): one row per GHL contact and per D1 player GHL did not return, the Lark rows that did not resolve, and the counts.
- * - An existing player keeps its status; it is a refresh when its name, email or list columns changed, else no change.
+ * - An existing player keeps its status; it is a refresh when its name, email, list columns or GHL copy changed (the copy ignoring `dateUpdated`, `lastActivity`
+ *   and `followers`, plan 0084 decision 8; a player with no copy yet is a refresh), else no change.
  * - A new contact is proposed with its Lark status (seed), else the GHL rule's; with neither it is skipped (not in a list) until the admin picks a status.
  * - Only exact Lark matches are pre-selected; a possible match is proposed but not selected. Active, Paused & Completed wins over Onboarding.
  */
@@ -118,7 +124,8 @@ export function buildPreview(contacts: readonly ImportContact[], existing: reado
     if (larkPart && larkPart.status !== contact.ghlStatus) warnings.push("lark_disagrees");
     const base = { contactId: contact.contactId, name: contact.name, email: contact.email, ghlStatus: contact.ghlStatus, warnings, ...(larkPart ? { lark: larkPart } : {}) };
     if (player) {
-      const changed = player.firstName !== contact.firstName || player.lastName !== contact.lastName || player.email !== contact.email || player.listJson !== contact.listJson;
+      const changed = player.firstName !== contact.firstName || player.lastName !== contact.lastName || player.email !== contact.email || player.listJson !== contact.listJson
+        || !sameCopy(parseCopy(player.contactJson), contact.copy);
       return { ...base, currentStatus: player.status, proposedStatus: player.status, action: changed ? "refresh" : "no_change", selected: changed };
     }
     const action: PreviewAction = contact.ghlStatus || larkPart?.match === "exact" ? "new" : "skip";

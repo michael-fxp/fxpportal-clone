@@ -21,9 +21,9 @@ export const ACTIVE = ["pro_pathway", "shortlist_completed"], ONBOARDING = ["pro
 export type Call = { method: string; path: string; body?: Record<string, unknown> };
 /**
  * GHL as the import sees it. `contacts` is the location; `pages` may replace what a search page returns (to drop or repeat a contact) and `total` what GHL reports.
- * `fail` answers that status to every request; `failSearch` to the contact search only.
+ * `fail` answers that status to every request; `failSearch` to the contact search only. `fields` replaces the field list (FIELDS) the location answers (plan 0084).
  */
-export type FakeGhl = { contacts: FakeContact[]; calls: Call[]; pages?: (page: number, rows: FakeContact[]) => FakeContact[]; total?: number; omitTotal?: boolean; fail?: number; failSearch?: number };
+export type FakeGhl = { contacts: FakeContact[]; calls: Call[]; pages?: (page: number, rows: FakeContact[]) => FakeContact[]; total?: number; omitTotal?: boolean; fail?: number; failSearch?: number; fields?: { id: string; name: string; fieldKey?: string; dataType?: string }[] };
 export const fakeGhl = (contacts: FakeContact[] = []): FakeGhl => ({ contacts, calls: [] });
 
 export function ghlFetch(state: FakeGhl, base = STUB) {
@@ -33,7 +33,7 @@ export function ghlFetch(state: FakeGhl, base = STUB) {
     const path = url.slice(base.length), method = init?.method ?? "GET", body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
     state.calls.push({ method, path, body });
     if (state.fail) return new Response("upstream says no", { status: state.fail });
-    if (path.startsWith("/locations/")) return Response.json({ customFields: FIELDS });
+    if (path.startsWith("/locations/")) return Response.json({ customFields: state.fields ?? FIELDS });
     if (path.startsWith("/contacts/search/duplicate")) {
       const email = (new URL(url).searchParams.get("email") ?? "").toLowerCase();
       const found = state.contacts.find(contact => contact.email.toLowerCase() === email);

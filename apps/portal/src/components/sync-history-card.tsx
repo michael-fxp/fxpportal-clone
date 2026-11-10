@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Card, CardHeader, RecordDataTable, StatusBadge, Tooltip } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { SYNC_HISTORY_PAGE_SIZES, syncErrorLabels, syncErrorText, syncHistoryTriggerLabels, syncStatusLabels } from "@/lib/player-sync";
+import { manilaTime, SYNC_HISTORY_PAGE_SIZES, syncErrorLabels, syncErrorText, syncHistoryTriggerLabels, syncStatusLabels } from "@/lib/player-sync";
 import type { SyncRun, SyncRunPage, SyncStatus } from "@/lib/player-sync";
 
 /**
@@ -12,14 +12,7 @@ import type { SyncRun, SyncRunPage, SyncStatus } from "@/lib/player-sync";
  */
 const STATUS_TONES: Record<SyncStatus, StatusTone> = { done: "success", failed: "danger", skipped: "warning" };
 const dash = <span className="muted">—</span>;
-/** A run's start in Manila time, 12-hour with the zone: "10 Nov 2026, 2:30 AM PHT". */
-export const manilaTime = (iso: string) => {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const day = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Manila" });
-  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Manila" });
-  return `${day}, ${time} PHT`;
-};
+export { manilaTime };
 
 export const syncHistoryColumns: DataTableColumn<SyncRun>[] = [
   { key: "started", header: "Started", render: run => <time dateTime={run.startedAt}>{manilaTime(run.startedAt)}</time> },
@@ -27,6 +20,7 @@ export const syncHistoryColumns: DataTableColumn<SyncRun>[] = [
   { key: "status", header: "Status", render: run => <StatusBadge tone={STATUS_TONES[run.status]}>{syncStatusLabels[run.status]}</StatusBadge> },
   { key: "seen", header: "Seen", render: run => run.seen },
   { key: "added", header: "Added", render: run => run.added },
+  { key: "refreshed", header: "Refreshed", render: run => run.refreshed },
   { key: "skipped", header: "Not in a list", render: run => run.skipped },
   // A few words in the cell, the full sentence on hover or focus.
   { key: "error", header: "Error", render: run => run.error ? <Tooltip content={syncErrorText[run.error]}><span tabIndex={0}>{syncErrorLabels[run.error]}</span></Tooltip> : dash },
