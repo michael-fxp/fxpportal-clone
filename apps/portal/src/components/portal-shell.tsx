@@ -9,7 +9,7 @@ import { breadcrumbsFor, findDestination, searchPages } from "@/lib/nav";
 import { CrumbTitleContext } from "./crumb-title";
 
 /** Sidebar frame for every signed-in page. The server layout supplies the user and navigation. */
-export function PortalShell({ user, groups, defaultCollapsed, children }: { user: { name: string; role: string; /** The role key (admin, staff, closer); `role` is the label shown in the sidebar. */ key: string }; groups: SidebarGroupData[]; defaultCollapsed: boolean; children: ReactNode }) {
+export function PortalShell({ user, groups, defaultCollapsed, children }: { user: { name: string; email?: string; role: string; /** The role key (admin, staff, closer); `role` is the label shown in the sidebar. */ key: string }; groups: SidebarGroupData[]; defaultCollapsed: boolean; children: ReactNode }) {
   const pathname = usePathname(), router = useRouter(), [jump, setJump] = useState(""), [missed, setMissed] = useState(false), [crumbTitle, setCrumbTitle] = useState("");
   async function signOut() {
     await fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
@@ -28,7 +28,7 @@ export function PortalShell({ user, groups, defaultCollapsed, children }: { user
             results={searchPages(groups, jump)} onSelectResult={href => { setJump(""); router.push(href); }} emptyText="No page matches" />}
           actions={<button type="button" className="app-icon-button" disabled aria-label="Notifications (none yet)" title="No notifications yet"><Icon name="bell" /></button>} />}
         sidebar={<SidebarNav groups={groups} />}
-        sidebarFooter={<SidebarUser name={user.name} role={user.role} menu={[{ label: "Sign out", tone: "danger", onSelect: () => void signOut() }]} />}>
+        sidebarFooter={<SidebarUser name={user.name} email={user.email} role={user.role} menu={[{ label: "Sign out", tone: "danger", onSelect: () => void signOut() }]} />}>
         <CrumbTitleContext.Provider value={setCrumbTitle}>{children}</CrumbTitleContext.Provider>
       </AppShell>
     </ToastProvider>
