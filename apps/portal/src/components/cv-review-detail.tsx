@@ -9,7 +9,7 @@ import type { CvMailResult, CvReview } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { eventDate, relativeTime } from "@/lib/player-detail";
 import { cvProgress } from "@/lib/cv-progress";
-import { cvOpenedKey, markCvOpened, openPdfProps, wasCvOpened } from "@/lib/cv-opened";
+import { cvOpenedFor, cvOpenedKey, markCvOpened, openPdfProps, wasCvOpened } from "@/lib/cv-opened";
 import { CvDropzone } from "./cv-card";
 import { CvSteps } from "./cv-steps";
 import { useCrumbTitle } from "./crumb-title";
@@ -24,7 +24,7 @@ export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
 
 /** The history as `Timeline` rows, newest first: admins only, so names and notes are shown. */
 export const cvHistoryItems = (history: CvReview["history"], now: number): TimelineItem[] => history.map(event => ({
-  id: event.id, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now), tone: CV_STATUS_TONE[event.to],
+  id: event.id, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now), tone: event.firstUpload ? "neutral" : CV_STATUS_TONE[event.to],
   title: event.firstUpload ? "First upload" : `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}`,
 }));
 
@@ -45,11 +45,11 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
-  const [dialog, setDialog] = useState<"approve" | "fail" | null>(null), [dialogError, setDialogError] = useState(""), [opened, setOpenedState] = useState(false);
+  const [dialog, setDialog] = useState<"approve" | "fail" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
   const openedKey = cvOpenedKey(review.contactId, review.updatedAt);
   // Read after mount, not in a lazy initializer: the server renders "not opened", so reading storage during the first render would not match it (hydration mismatch).
-  useEffect(() => { if (wasCvOpened(openedKey)) setOpenedState(true); }, [openedKey]);
-  const setOpened = () => { setOpenedState(true); markCvOpened(openedKey); };
+  useEffect(() => { if (wasCvOpened(openedKey)) setOpenedFor(openedKey); }, [openedKey]);
+  const opened = cvOpenedFor(openedFor, openedKey), setOpened = () => { setOpenedFor(openedKey); markCvOpened(openedKey); };
   const pdfLink = openPdfProps(setOpened);
   const fileHref = `/api/cv-review/${id}/file`, approveBlock = cvApproveBlock(review.hasFile, opened);
 

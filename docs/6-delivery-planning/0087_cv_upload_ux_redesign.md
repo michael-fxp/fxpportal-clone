@@ -1,6 +1,6 @@
 # Plan: CV Upload UX redesign (admin and player)
 
-Status: built, not deployed (portal 0.3.54, 10 Nov 2026).
+Status: built, not deployed (portal 0.3.55, 11 Nov 2026).
 
 Fix the UX problems found in the 10 Nov 2026 audit of the whole CV Upload flow (plan 0075, steps from 0085): `/cv-review`, `/cv-review/[id]`, the admin `CvAdminSummary` and the player `CvCard`. Audit screenshots: session scratchpad `cv-audit/` (not committed).
 Branch `feat/0087-cv_upload_ux_redesign` from `origin/main`. Size medium. No API contract change, no D1 migration, no GHL write. Portal version: `apps/portal/package.json` on `origin/main` (0.3.51 today) +1 patch at build time; if 0084/0085/0086 merge first, take their number +1.
@@ -132,3 +132,13 @@ Visual: the not-found halfway line uses `--muted` in dark mode so it shows; the 
 8. Both not-found pages set `metadata.title` ("Page not found · FutXPerform Portal").
 9. Test: `TextareaField` counter shows 3/10 for `value="abc"`.
 10. Nits: `setTyped`; `OpenLink` has no unused `clear` variant; shared `openPdfProps` for both PDF links and the queue link.
+
+### Council round 4 (Opus 8.5, Sol 8.8) and staging QA, fixes applied (portal 0.3.55)
+
+1. Sol P2: Approve stayed unlocked when a new PDF arrived without a remount. The opened state is now the key it was opened under (`openedFor`); Approve is eligible only when it equals the current key (contact + `updatedAt`), via `cvOpenedFor`. Regression test with a changed `updatedAt`.
+2. QA bug (acceptance 3): `/players/<missing id>` kept the generic title, because Next 16 reads `metadata` only from the root `not-found.tsx`. The nested export is removed; `/players/[id]` and `/cv-review/[id]` set "Page not found · FutXPerform Portal" in `generateMetadata` when the record is missing (`src/lib/not-found.ts`). The record read is wrapped in React `cache`, so page and title share one read; a GHL failure keeps the normal title and the page's error.
+3. Fail modal order: help, then the chips, then the note (so the "Or write your own note" placeholder reads after the chips).
+4. The derived "First upload" history entry has a neutral tone.
+5. Portal 0.3.55.
+
+Staging e2e failures in the QA comment (20-dashboard x4, 40-submit, 50-admin x2): not caused by this PR. They cover the dashboard subtitle and table headers, the closer back link, `/closers/onboarding`, the registration Awaiting payment flow and the sidebar order; this PR touches none of those routes or components (its shared change to `RecordDataTable` only adds the opt-in card mode, hides a one-page pager and hides an empty tools box, and does not change header text). No fix made here.
