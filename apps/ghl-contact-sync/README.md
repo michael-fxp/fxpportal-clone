@@ -16,17 +16,19 @@ It has **no public address**: `workers_dev` and preview URLs are off, no route i
 
 `src/index.ts` awaits `tick()` from `src/tick.ts`, which sends `POST https://portal.internal/api/players/sync/cron` with the header `x-fxp-cron: <SYNC_CRON_SECRET>` through the binding and waits for the answer (the run row: status, counts and an error code, never contact data). A non-2xx answer (401 wrong or missing secret, 403 staging, 502 a failed run, 500), or a 2xx whose JSON `status` is not `done` or `skipped`, throws, so the failed run shows in this Worker's logs; `scheduled()` calls `controller.noRetry()` before rethrowing, so nothing retries until the next night. Without the secret the tick calls nothing and throws.
 
-## Secret: `SYNC_CRON_SECRET` (owner step, once per environment)
+## Secret: `SYNC_CRON_SECRET` (dotenvx, as in portal-search-engine)
 
-The same random value goes on **both** this Worker and the portal of the same environment, as a Worker secret. It is never written to a committed file.
+The same random value as the portal of the same environment, one per environment. It is committed **encrypted** in `.env.staging` and `.env.production` (dotenvx, this app's own keypair; ciphertext only, a test enforces it), and the portal holds it encrypted in its own `.env.staging` and `.env.production`. `pnpm run deploy --env <env>` (`scripts/wrangler.ts`) embeds the file as the define `process.env.ENCRYPTED_ENV`; at runtime `src/env.ts` opens it with the Worker secret `DOTENV_PRIVATE_KEY`. A plain `SYNC_CRON_SECRET` binding (for example a local `.dev.vars`) wins over the embedded value, as in the search engine.
+
+Owner step, once per environment (the private keys live in the gitignored `.env.keys` here):
 
 ```sh
-# one value per environment, e.g. openssl rand -hex 32
-cd apps/ghl-contact-sync && pnpm exec wrangler secret put SYNC_CRON_SECRET --env staging      # then --env production
-cd apps/portal           && pnpm exec wrangler secret put SYNC_CRON_SECRET --env staging      # the same value; then --env production
+pnpm --filter @fxp/ghl-contact-sync secrets:upload --env staging      # then --env production
 ```
 
-Until both are set, the portal refuses every cron call (401) and logs `player_sync_cron_unconfigured`; the Worker logs `ghl_contact_sync_failed`. "Sync now" on the import page does not use the secret.
+It uploads only that environment's key, and only after checking that it opens every value of `.env.<env>`. Changing the value: `dotenvx set SYNC_CRON_SECRET <value> -f .env.<env>` here **and** in `apps/portal`, then commit both files.
+
+Without the key (or the value), the Worker sends nothing and logs `ghl_contact_sync_unconfigured` or fails the run; the portal refuses any cron call without its secret (401) and logs `player_sync_cron_unconfigured`. "Sync now" on the import page does not use the secret.
 
 ## Deploy
 
@@ -67,6 +69,8 @@ Workers Logs (Cloudflare dashboard > Workers > ghl-contact-sync-production > Obs
 
 | Script | Does |
 |---|---|
-| `pnpm dev` | `wrangler dev --test-scheduled` on its own (the `PORTAL` binding only answers when the portal runs in the same `wrangler dev`, above). |
-| `pnpm run deploy --env staging` | `wrangler deploy` (CI does this). |
-| `pnpm test` | `tick.ts` with a fake portal (the path, the method, the secret header, a throw on any non-2xx and on a 2xx without a done or skipped status, nothing sent without the secret, the secret never logged), the entry point exports `scheduled()` only and calls `noRetry()` on a failure only, and the wrangler config per environment. No network. |
+| `pnpm dev` | `scripts/wrangler.ts dev`: `wrangler dev --test-scheduled` on its own with `.env.production` embedded and its key from `.env.keys` (`--env staging` for staging). The `PORTAL` binding only answers when the portal runs in the same `wrangler dev`, above. |
+| `pnpm run deploy --env staging` | `scripts/wrangler.ts deploy`: `wrangler deploy` with `.env.staging` embedded (CI does this). |
+| `pnpm env:encrypt` / `pnpm env:encrypt:staging` | `dotenvx encrypt` of `.env.production` / `.env.staging`. |
+| `pnpm secrets:upload --env staging\|production` | Puts `DOTENV_PRIVATE_KEY` from `.env.keys` on the Worker, on stdin, never printed. **Changes the live Worker; run it yourself.** |
+| `pnpm test` | `tick.ts` with a fake portal (the path, the method, the secret header, a throw on any non-2xx and on a 2xx without a done or skipped status, nothing sent without the secret, the secret never logged), the entry point exports `scheduled()` only and calls `noRetry()` on a failure only, the wrangler config per environment, and `src/env.ts` (a value encrypted with a test key opens, the embedded secret reaches `x-fxp-cron`, no secret or no key sends nothing, the committed files hold ciphertext only). No network. |

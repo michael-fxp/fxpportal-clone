@@ -8,6 +8,8 @@
 !apps/portal/.env.staging
 !apps/portal-search-engine/.env.production
 !apps/portal-search-engine/.env.staging
+!apps/ghl-contact-sync/.env.production
+!apps/ghl-contact-sync/.env.staging
 .env.keys
 .env.keys.*
 .dev.vars

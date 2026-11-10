@@ -22,7 +22,7 @@ for (const [env, name, portalName, crons] of ENVIRONMENTS) {
     assert.equal(c.workers_dev, false); assert.equal(c.preview_urls, false);
     assert.deepEqual(c.routes ?? [], []);
     assert.equal(c.observability?.enabled, true);
-    assert.deepEqual(Object.keys(c.vars ?? {}), [], "SYNC_CRON_SECRET is a Worker secret, never a variable");
+    assert.deepEqual(Object.keys(c.vars ?? {}), [], "SYNC_CRON_SECRET comes from the encrypted .env.<environment>, never a plain variable");
     assert.deepEqual(c.d1_databases ?? [], [], "no database: the sync writes through the portal");
     assert.equal(c.main && resolve(c.main), resolve("src/index.ts"));
   });

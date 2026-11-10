@@ -3,6 +3,8 @@
   "name": "ghl-contact-sync",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-20",
+  // Buffer and process.env, for opening the embedded encrypted .env.<environment> (src/env.ts), as in portal-search-engine.
+  "compatibility_flags": ["nodejs_compat"],
   // Private (plan 0083, decision 10): no workers.dev address, no preview URLs and no route. It has only a scheduled() handler, which calls the portal's
   // POST /api/players/sync/cron through the service binding PORTAL. It holds no GHL token and no database: the sync itself runs inside the portal.
   "workers_dev": false,
@@ -12,7 +14,8 @@
   // Local development: no schedule. Run it with `wrangler dev --test-scheduled` and curl /cdn-cgi/handler/scheduled (see the README).
   "triggers": { "crons": [] },
   "services": [{ "binding": "PORTAL", "service": "portal" }],
-  // SYNC_CRON_SECRET is a Worker secret (wrangler secret put SYNC_CRON_SECRET --env staging|production), the same value as the portal's. Never in a committed file.
+  // SYNC_CRON_SECRET (the same value as the portal's) is encrypted in the committed .env.staging and .env.production, embedded by scripts/wrangler.ts at deploy;
+  // the Worker secret DOTENV_PRIVATE_KEY opens it (pnpm secrets:upload --env staging|production).
   // Staging and production are ghl-contact-sync-staging and ghl-contact-sync-production (name + env). "services" is not inherited, so each block repeats it.
   // "triggers" IS inherited, so both blocks set it: staging has no schedule ("Sync now" on the import page still works there), production runs daily at
   // 18:30 UTC (02:30 Manila), off the hour so it does not overlap the search engine's hourly GHL paging (decision 12).

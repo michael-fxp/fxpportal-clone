@@ -7,21 +7,23 @@ import { parseEnvFile } from "../src/lib/env-file";
 import { ENV_TARGETS, envFile, envTarget, isPublicKeyName, plaintextSettings } from "../src/lib/env-target";
 
 /*
- * Plan 0055: each app commits one dotenvx file per environment, and only ciphertext may be committed (AGENTS.md). This reads all four files, so a plaintext value
+ * Plan 0055: each app commits one dotenvx file per environment, and only ciphertext may be committed (AGENTS.md). This reads all six files, so a plaintext value
  * in any of them fails the suite before it can be pushed. The public-key header (DOTENV_PUBLIC_KEY_<ENV>) is the one line that is not a setting.
  * Plan 0067: staging sends email now (it was off), under the fixed test-inbox guard (lib/mail-guard.ts). The mail settings are OPTIONAL in the lists below: the owner adds them to the encrypted files in
  * their own commit, so this suite is green both before and after that commit. When present they must be ciphertext like everything else, and no file may carry MAIL_TEST_RECIPIENTS (the test recipient is fixed in code).
+ * Plan 0083: SYNC_CRON_SECRET, the nightly contact sync's shared secret, is in the portal's files and, with the same value, in apps/ghl-contact-sync (its own key pairs).
  */
-const APPS = { portal: resolve("."), "portal-search-engine": resolve("../portal-search-engine") } as const;
+const APPS = { portal: resolve("."), "portal-search-engine": resolve("../portal-search-engine"), "ghl-contact-sync": resolve("../ghl-contact-sync") } as const;
 const SETTINGS = {
   portal: {
-    production: ["APP_URL", "BUSINESS_TIME_ZONE", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "RESEND_API_KEY", "SEARCH_ENGINE_TOKEN"],
-    staging: ["APP_URL", "BUSINESS_TIME_ZONE", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "GHL_READ_ONLY", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"],
+    production: ["APP_URL", "BUSINESS_TIME_ZONE", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "RESEND_API_KEY", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET"],
+    staging: ["APP_URL", "BUSINESS_TIME_ZONE", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "GHL_READ_ONLY", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET"],
   },
   "portal-search-engine": {
     production: ["GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"],
     staging: ["GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"],
   },
+  "ghl-contact-sync": { production: ["SYNC_CRON_SECRET"], staging: ["SYNC_CRON_SECRET"] },
 } as const;
 /** Settings that may be present or absent in a file (plan 0067). Anything not required and not listed here fails the exact-list check. */
 const OPTIONAL = {
@@ -31,6 +33,7 @@ const OPTIONAL = {
     staging: ["BETTER_AUTH_API_KEY", "BETTER_AUTH_SECRET", "BETTER_AUTH_SENTINEL", "CV_FORM_URL", "RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT"],
   },
   "portal-search-engine": { production: [], staging: [] },
+  "ghl-contact-sync": { production: [], staging: [] },
 } as const;
 const read = (app: keyof typeof APPS, target: (typeof ENV_TARGETS)[number]) => parseEnvFile(readFileSync(resolve(APPS[app], envFile(target)), "utf8"));
 const cases = (Object.keys(APPS) as (keyof typeof APPS)[]).flatMap(app => ENV_TARGETS.map(target => [app, target] as const));
@@ -57,6 +60,8 @@ test("staging has its own key pair in each app, and production's file does not c
     for (const target of ENV_TARGETS) assert.equal("MAIL_TEST_RECIPIENTS" in read(app, target), false, `${app}/${target}: the test recipient is fixed in code (lib/mail-guard.ts), never a setting`);
   }
   assert.notEqual(read("portal", "staging").DOTENV_PUBLIC_KEY_STAGING, read("portal-search-engine", "staging").DOTENV_PUBLIC_KEY_STAGING, "the apps do not share a key either");
+  assert.notEqual(read("portal", "staging").DOTENV_PUBLIC_KEY_STAGING, read("ghl-contact-sync", "staging").DOTENV_PUBLIC_KEY_STAGING, "nor does the contact sync");
+  assert.notEqual(read("portal", "production").DOTENV_PUBLIC_KEY_PRODUCTION, read("ghl-contact-sync", "production").DOTENV_PUBLIC_KEY_PRODUCTION, "nor in production");
 });
 
 test("the ciphertext of staging's settings is not production's", () => {
