@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ActionStack, Alert, Avatar, Button, buttonClass, Card, DetailColumns, EmptyState, Icon, Item, ReviewSections, Tabs, Timeline } from "@fxp/design-system";
+import { ActionStack, Alert, Avatar, Button, buttonClass, Card, DetailColumns, EmptyState, Icon, FieldSheet, Item, Tabs, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
@@ -158,18 +158,24 @@ function Assets({ detail, audience, onCvChanged }: { detail: Detail; audience: D
 const intakeValue = (value: IntakeValue): ReactNode =>
   value?.href ? <a className="player-link" href={value.href} target="_blank" rel="noopener noreferrer">{value.text} <Icon name="external-link" size={16} /></a> : value?.text;
 
-/** Plan 0086: the football intake field map, one card per collection the server built for this audience. Missing values read "Not recorded". */
+const SHARED_KEYS = ["First Name", "Last Name", "Phone", "Email", "Instagram Handle"];
+const WIDE_GROUPS = new Set(["Playing evaluation"]);
+
+/**
+ * Plan 0086: the football intake field map as a field sheet, one collection at a time (only those the server built for this audience).
+ * The shared contact keys show once above the groups; long free-text groups span the sheet. Missing values read "Not recorded".
+ */
 function Intake({ collections }: { collections: readonly IntakeCollection[] }) {
+  const rows = collections.flatMap(collection => collection.sections.flatMap(section => section.rows));
+  const shared = SHARED_KEYS.map(label => ({ label, value: intakeValue(rows.find(row => row.label === label && row.value)?.value ?? null) }));
+  const sheet = collections.map(collection => ({
+    key: collection.key, title: collection.title, description: collection.subtitle.replace(/^\d+ fields · /, ""),
+    groups: collection.sections.map(section => ({ title: section.title, wide: WIDE_GROUPS.has(section.title), rows: section.rows.filter(row => !SHARED_KEYS.includes(row.label)).map(row => ({ label: row.label, value: intakeValue(row.value) })) })).filter(group => group.rows.length),
+  }));
   return (
     <section aria-labelledby="player-intake-title" className="player-intake">
       <h2 id="player-intake-title" className="sr-only">Intake</h2>
-      {collections.map(collection => (
-        <Card key={collection.key} className="player-intake__card">
-          <h3 className="section-title">{collection.title}</h3>
-          <p className="muted player-intake__subtitle">{collection.subtitle}</p>
-          <ReviewSections emptyText={NOT_RECORDED} sections={collection.sections.map(section => ({ title: section.title, rows: section.rows.map(row => ({ label: row.label, value: intakeValue(row.value) })) }))} />
-        </Card>
-      ))}
+      <Card><FieldSheet collections={sheet} shared={shared} emptyText={NOT_RECORDED} label="Intake collections" /></Card>
     </section>
   );
 }

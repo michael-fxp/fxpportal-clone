@@ -96,3 +96,12 @@ Built 10 Nov 2026 on `feat/0086-player_360_intake_fields`, portal 0.3.52. No mig
 - Tests: `tests/intake-fields.test.ts` (counts, groups, id/name/field-key matching, lists, dates, links, file, merge, empty, unsafe link, player audience, markup for admin 3 cards/91 rows and player 2 cards/41 rows, server leak test on `getOwnPlayerDetail` payload, no GHL write); tab lists updated in `player-detail.test.ts`, `player-detail-ui.test.ts`, `player-detail-api.test.ts` keys, `e2e/80-players.spec.ts` (Intake cards).
 - **Deviation, owner to confirm:** the field map image ends after UTM Content (41 Application form fields visible). The remaining nine in "Attribution and technical context" are inferred from the location's field list: UTM Source, UTM Medium, UTM Campaign, UTM Term, UTM Date Added, Application Referral Name, Application Form Date Submitted, Application Gate ID, Contact Consent. Change the list in `INTAKE_MAP` if the full map differs.
 - Media Link has no GHL field on the location (0084 field list), so it is always "Not recorded" until one exists.
+
+## Revision: field sheet layout (portal 0.3.53)
+
+Owner asked to organize the Intake tab. The three side-by-side cards became one `FieldSheet` (new reusable component in `@fxp/design-system`, `field-sheet.tsx`):
+- a collection switcher (one tab per collection the audience may see) showing "N of M recorded" with a gold fill meter;
+- the shared contact keys (First Name, Last Name, Phone, Email, Instagram Handle) shown once above the groups; this replaces the "repeat in every collection" decision;
+- the chosen collection's groups packed into two columns, each with a recorded/total count; Playing evaluation spans the full width with questions above answers;
+- a "Show empty fields" switch (on by default); empty values still read "Not recorded".
+The player audience rule is unchanged: the Application form is still never built for a player.

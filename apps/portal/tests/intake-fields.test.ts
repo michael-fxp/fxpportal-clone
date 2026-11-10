@@ -100,22 +100,25 @@ const detail = (intake: IntakeCollection[]): PlayerDetail => ({
   submission: null, closer: null, payment: null, pause: null, guardian: null, cv: null, activity: [], nextAction: { kind: "none", title: "No pending action", description: "" }, intake,
 });
 const html = (d: PlayerDetail, audience: "admin" | "player") => renderToStaticMarkup(createElement(PlayerDetailView, { detail: d, now: NOW, tab: "intake", onTabChange: () => undefined, audience }));
-const cards = (markup: string) => [...markup.matchAll(/<h3 class="section-title">([^<]+)<\/h3>/g)].map(match => match[1]);
 
-test("Intake tab: three cards for an admin with 91 rows, links open in a new tab, empty is Not recorded", () => {
+const collections = (markup: string) => [...markup.matchAll(/class="ds-field-sheet__collection-title">([^<]+)</g)].map(match => match[1]);
+
+test("Intake tab: a field sheet for an admin, three collections, shared contact once, Application form shown first", () => {
   const markup = html(detail(intakeSections(CONTACT, FIELDS, "admin")), "admin");
-  assert.deepEqual(cards(markup), ["Application form", "CV + highlights", "Shortlist"]);
-  assert.equal(markup.match(/class="review-row"/g)?.length, 91);
-  assert.match(markup, /50 fields · qualification, routing and commercial context/);
-  assert.match(markup, /<a class="player-link" href="https:\/\/www\.transfermarkt\.com\/ann" target="_blank" rel="noopener noreferrer">/);
-  assert.match(markup, /<dt>Media Link<\/dt><dd class="is-empty">Not recorded<\/dd>/);
+  assert.deepEqual(collections(markup), ["Application form", "CV + highlights", "Shortlist"]);
+  assert.match(markup, /of 45 recorded/); assert.match(markup, /of 24 recorded/); assert.match(markup, /of 8 recorded/);
+  assert.equal(markup.match(/class="ds-field-row( is-empty)?"/g)?.length, 45, "Application form minus the 5 shared keys");
+  assert.equal(markup.match(/<dt>First Name<\/dt>/g)?.length, 1, "shared keys once");
+  assert.match(markup, /qualification, routing and commercial context/);
   assert.match(markup, /aria-labelledby="player-tabs-tab-intake"/);
 });
 
-test("Intake tab: two cards for the player (29 and 12 rows) and none of the Application form in the markup", () => {
+test("Intake tab: the player's sheet has CV + highlights and Shortlist only, none of the Application form; links open in a new tab, empty is Not recorded", () => {
   const markup = html(detail(intakeSections(CONTACT, FIELDS, "player")), "player");
-  assert.deepEqual(cards(markup), ["CV + highlights", "Shortlist"]);
-  assert.equal(markup.match(/class="review-row"/g)?.length, 41);
+  assert.deepEqual(collections(markup), ["CV + highlights", "Shortlist"]);
+  assert.equal(markup.match(/class="ds-field-row( is-empty)?"/g)?.length, 24);
+  assert.match(markup, /<a class="player-link" href="https:\/\/files\.example\.test\/ann-cv\.png" target="_blank" rel="noopener noreferrer">/);
+  assert.match(markup, /<dt>Media Link<\/dt><dd class="is-empty">Not recorded<\/dd>/);
   for (const leak of ["Application form", "Closer Brief", "Assigned Closer", "Career Investment Band", SECRET.brief, SECRET.closer, SECRET.band]) assert.ok(!markup.includes(leak), leak);
 });
 

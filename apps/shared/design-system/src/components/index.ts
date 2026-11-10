@@ -20,6 +20,7 @@ export * from "./navigation";
 export * from "./feedback";
 export * from "./status-badge";
 export * from "./review-sections";
+export * from "./field-sheet";
 export * from "./decision-history";
 export * from "./figure";
 export * from "./receipt-slip";
