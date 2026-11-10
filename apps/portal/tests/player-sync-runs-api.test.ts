@@ -32,7 +32,7 @@ test("sync runs route: 401 signed out, 403 for staff, 400 for bad paging, empty 
       const empty = await get("", admin);
       assert.equal(empty.status, 200);
       assert.equal(empty.headers.get("cache-control"), "no-store");
-      assert.deepEqual(await empty.json(), { rows: [], total: 0, page: 1, pageSize: 10 });
+      assert.deepEqual(await empty.json(), { rows: [], total: 0, page: 1, pageSize: 20 });
     });
   } finally { await proxy.dispose(); }
 });
@@ -53,7 +53,8 @@ test("sync runs route: newest first (started_at, then id), LIMIT/OFFSET paging w
       assert.deepEqual((await (await get("?page=3&pageSize=5", admin)).json() as SyncRunPage).rows.map(run => run.id), ["run-03", "run-02", "run-01", "run-00"]);
       const beyond = await (await get("?page=9&pageSize=5", admin)).json() as SyncRunPage;
       assert.deepEqual([beyond.rows, beyond.total], [[], 14]);
-      assert.equal(((await (await get("", admin)).json()) as SyncRunPage).rows.length, 10, "10 a page by default");
+      const byDefault = (await (await get("", admin)).json()) as SyncRunPage;
+      assert.deepEqual([byDefault.rows.length, byDefault.pageSize], [14, 20], "20 a page by default, as on Players");
     });
     await withBindings(database, files, async () => {
       const response = await get("?pageSize=2", await cookieFor(database, "admin-1"));
@@ -68,7 +69,7 @@ const html = (data: SyncRunPage, extra: { loading?: boolean; error?: string } = 
 const run = (over: Partial<SyncRun>): SyncRun => ({ id: "r1", trigger: "cron", startedAt: "2026-11-09T18:30:00.000Z", finishedAt: "2026-11-09T18:31:00.000Z", status: "done", seen: 214, added: 3, skipped: 9, error: null, ...over });
 
 test("sync history table: Manila start time, Nightly or Manual, a status badge, the counts, the error in words or a dash, paging", () => {
-  const markup = html({ rows: [run({}), run({ id: "r2", trigger: "manual", status: "failed", seen: 0, added: 0, skipped: 0, error: "ghl_error" })], total: 12, page: 1, pageSize: 10 });
+  const markup = html({ rows: [run({}), run({ id: "r2", trigger: "manual", status: "failed", seen: 0, added: 0, skipped: 0, error: "ghl_error" })], total: 25, page: 1, pageSize: 20 });
   for (const header of ["Started (Manila time)", "Trigger", "Status", "Seen", "Added", "Not in a list", "Error"]) assert.match(markup, new RegExp(`<th[^>]*>${header.replace(/[()]/g, "\\$&")}</th>`));
   // 18:30 UTC is 02:30 the next day in Manila.
   assert.match(markup, /<time dateTime="2026-11-09T18:30:00.000Z">10 Nov 2026, 02:30<\/time>/);
@@ -80,11 +81,11 @@ test("sync history table: Manila start time, Nightly or Manual, a status badge, 
   assert.match(markup, />GHL did not answer</);
   assert.doesNotMatch(markup, />ghl_error</, "the code is shown in words");
   assert.match(markup, /aria-label="Page 2"/);
-  assert.match(markup, /Showing 1–2 of 12 runs/);
+  assert.match(markup, /Showing 1–2 of 25 runs/);
 });
 
 test("sync history table: the empty, loading and error states", () => {
-  const empty = { rows: [], total: 0, page: 1, pageSize: 10 };
+  const empty = { rows: [], total: 0, page: 1, pageSize: 20 };
   assert.match(html(empty), /No sync has run yet\./);
   assert.match(html(empty, { loading: true }), /Loading records…/);
   const failed = html(empty, { error: "The sync history could not be loaded." });

@@ -45,5 +45,5 @@ export const syncRunOf = (row: SyncRunRow): SyncRun => ({
 
 /** The import page's "Sync history" table: the trigger in a word, the page sizes it offers and one page of runs as the route answers it. */
 export const syncHistoryTriggerLabels: Record<SyncTrigger, string> = { cron: "Nightly", manual: "Manual" };
-export const SYNC_HISTORY_PAGE_SIZES = [10, 25, 50] as const;
+export const SYNC_HISTORY_PAGE_SIZES = [20, 50, 100] as const;
 export type SyncRunPage = { rows: SyncRun[]; total: number; page: number; pageSize: number };
