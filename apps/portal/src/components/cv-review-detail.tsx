@@ -24,12 +24,16 @@ export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
 /** The history as `Timeline` rows, newest first: admins only, so names and notes are shown. */
 export const cvHistoryItems = (history: CvReview["history"], now: number): TimelineItem[] => history.map(event => ({
   id: event.id, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now), tone: CV_STATUS_TONE[event.to],
-  title: event.uploaded ? `Uploaded ${event.uploaded}` : `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}`,
+  title: event.firstUpload ? "First upload" : `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}`,
 }));
 
 /** Guidance and quick reasons for failing the check (plan 0087, decision 6). The chips fill the note, which stays editable. */
 export const CV_FAIL_HELP = "Say what should change. The player reads this note in the portal; the email only says a note is waiting.";
-export const CV_FAIL_REASONS = ["The file is not a CV. Upload your CV as a PDF.", "Some pages are blurry or cut off. Upload a clearer copy.", "Your contact details or current club are missing. Add them and upload again."] as const;
+export const CV_FAIL_REASONS = [
+  { label: "Not a CV", text: "The file is not a CV. Upload your CV as a PDF." },
+  { label: "Blurry or cut off", text: "Some pages are blurry or cut off. Upload a clearer copy." },
+  { label: "Details missing", text: "Your contact details or current club are missing. Add them and upload again." },
+] as const;
 
 /** Why Approve is disabled during the quick check, or "" when it can be pressed (plan 0087, decision 1). Client state only: the server rule is unchanged. */
 export const cvApproveBlock = (hasFile: boolean, opened: boolean) => !hasFile ? "There is no PDF to check yet, so it cannot be approved. Fail the check to ask the player to upload it." : !opened ? "Open the PDF first. Approve unlocks once you have looked at it." : "";
@@ -40,7 +44,10 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
-  const [dialog, setDialog] = useState<"approve" | "fail" | null>(null), [dialogError, setDialogError] = useState(""), [opened, setOpened] = useState(false);
+  const [dialog, setDialog] = useState<"approve" | "fail" | null>(null), [dialogError, setDialogError] = useState(""), [opened, setOpenedState] = useState(false);
+  const openedKey = `fxp:cv-opened:${review.contactId}:${review.fileName ?? ""}`;
+  useEffect(() => { try { if (sessionStorage.getItem(openedKey) === "1") setOpenedState(true); } catch { /* storage blocked: the click still unlocks */ } }, [openedKey]);
+  const setOpened = () => { setOpenedState(true); try { sessionStorage.setItem(openedKey, "1"); } catch { /* storage blocked */ } };
   const fileHref = `/api/cv-review/${id}/file`, approveBlock = cvApproveBlock(review.hasFile, opened);
 
   /** Calls a review route. Reloads the page's data on success; the notice stays, because this component does not remount. */
@@ -86,10 +93,10 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
         <div className="fxp-stack">
           {status === "own_check" && (
             <>
-              <p className="cv-card__text">{review.hasFile ? "Open the PDF, check it is a real, readable CV, then approve it or fail the check." : "The player has no PDF on file. Fail the check to ask them to upload it."}</p>
+              <p className="cv-card__text">{review.hasFile ? "Open the PDF, check it is a real, readable CV, then approve it or fail the check." : "The player has no PDF on file yet."}</p>
               <div className="cv-card__actions">
-                {review.hasFile && <a className={buttonClass({ variant: opened ? "secondary" : "primary" })} href={fileHref} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}><Icon name="file-pdf" size={16} /> Open PDF</a>}
-                <Button type="button" variant={opened ? "primary" : "secondary"} disabled={busy || Boolean(approveBlock)} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => setDialog("approve")} icon="check-circle">Approve</Button>
+                {review.hasFile && <a className={buttonClass({ variant: opened ? "secondary" : "primary" })} href={fileHref} target="_blank" rel="noopener noreferrer" onClick={setOpened} onAuxClick={setOpened}><Icon name="file-pdf" size={16} /> Open PDF</a>}
+                <Button type="button" variant={opened ? "primary" : "secondary"} disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</Button>
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</Button>
               </div>
               {approveBlock && <p id="cv-approve-block" className="cv-review__hint"><Icon name="lock" size={14} /> {approveBlock}</p>}
@@ -125,8 +132,8 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
         <dl className="player-info">
           <div><dt>Source</dt><dd>{review.source === "own" ? "Own CV, uploaded by the player" : "CV form"}</dd></div>
           <div><dt>CV review link</dt><dd>{review.reviewUrl ? <a className="player-link" href={review.reviewUrl} target="_blank" rel="noopener noreferrer">Open link <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">Not recorded</span>}</dd></div>
-          <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>{review.fileName || "Open PDF"} <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
-          <div><dt>Player</dt><dd>{review.hasContact ? <Link className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></Link> : <span className="player-info__empty">Not in the Players list</span>}</dd></div>
+          <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} target="_blank" rel="noopener noreferrer" onClick={setOpened} onAuxClick={setOpened}>{review.fileName || "Open PDF"} <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
+          <div><dt>Player</dt><dd><Link className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></Link></dd></div>
         </dl>
       </Card>
       <Card>

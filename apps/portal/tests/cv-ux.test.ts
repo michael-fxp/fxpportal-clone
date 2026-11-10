@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NotFoundPanel, RecordDataTable, SuggestionChips } from "@fxp/design-system";
+import { NotFoundPanel, RecordDataTable, SuggestionChips, applySuggestion } from "@fxp/design-system";
 import { CvAdminSummary, CvCard } from "../src/components/cv-card";
 import { CV_FAIL_HELP, CV_FAIL_REASONS, cvApproveBlock, cvHistoryItems } from "../src/components/cv-review-detail";
 import { cvQueueColumns } from "../src/components/cv-review-page";
@@ -26,7 +26,10 @@ test("1: Approve is blocked with no PDF and until the PDF is opened; the reason 
   assert.match(cvApproveBlock(true, false), /Open the PDF first/);
   assert.equal(cvApproveBlock(true, true), "");
   const source = await readFile("src/components/cv-review-detail.tsx", "utf8");
-  assert.match(source, /disabled=\{busy \|\| Boolean\(approveBlock\)\}[^>]*aria-describedby/, "Approve carries the block and points at the reason");
+  assert.match(source, /disabled=\{busy\} aria-disabled=\{approveBlock \? true : undefined\} aria-describedby=\{approveBlock \? "cv-approve-block" : undefined\} onClick=\{\(\) => \{ if \(!approveBlock\) setDialog\("approve"\); \}\}/, "Approve stays focusable, is aria-disabled and guarded, and points at the reason");
+  assert.match(source, /onClick=\{setOpened\} onAuxClick=\{setOpened\}/, "a middle click unlocks too");
+  assert.match(source, /sessionStorage\.setItem\(openedKey, "1"\)/); assert.match(source, /`fxp:cv-opened:\$\{review\.contactId\}:\$\{review\.fileName \?\? ""\}`/);
+  assert.equal(source.match(/Fail the check to ask/g)?.length, 1, "the no-PDF instruction is said once");
   assert.match(source, /variant="secondary" disabled=\{busy\} onClick=\{\(\) => setDialog\("fail"\)\}/, "Fail the check only waits on busy");
   const server = await readFile("src/server/cv.ts", "utf8");
   assert.doesNotMatch(server, /opened/i, "no server rule about opening the PDF");
@@ -39,11 +42,13 @@ test("2: own_check wording follows the reader; the admin summary shows the admin
   assert.match(summary, /Check the player&#x27;s PDF/); assert.doesNotMatch(summary, /your CV/);
 });
 
-test("3: branded not-found pages from the design system; Open Player Detail only with a Players row", async () => {
+test("3: branded not-found pages from the design system; Open Player Detail is always offered", async () => {
   const panel = renderToStaticMarkup(createElement(NotFoundPanel, { backHref: "/", backLabel: "Back to the portal" }));
   assert.match(panel, /class="ds-not-found"/); assert.match(panel, /Page not found/); assert.match(panel, /href="\/"[^>]*>.*Back to the portal/); assert.match(panel, /<svg/, "a Phosphor icon");
   for (const file of ["src/app/not-found.tsx", "src/app/(app)/not-found.tsx"]) assert.match(await readFile(file, "utf8"), /NotFoundPanel/, file);
-  assert.match(await readFile("src/components/cv-review-detail.tsx", "utf8"), /review\.hasContact \? <Link[^>]*href=\{`\/players\/\$\{id\}`\}/);
+  const detail = await readFile("src/components/cv-review-detail.tsx", "utf8");
+  assert.match(detail, /<dd><Link className="player-link" href=\{`\/players\/\$\{id\}`\}>Open Player Detail/); assert.doesNotMatch(detail, /hasContact/);
+  assert.doesNotMatch(await readFile("src/app/(app)/not-found.tsx", "utf8"), /player/i, "generic copy");
 });
 
 test("4: the queue stacks as cards on phones, search gets its own row, and one page has no pager", () => {
@@ -58,9 +63,10 @@ test("4: the queue stacks as cards on phones, search gets its own row, and one p
   assert.match(render(2), /ds-table-pagination/);
 });
 
-test("5: an own CV with no upload event gets one derived Uploaded entry at created_at; reading writes nothing", async () => {
+test("5: an own CV with no events at all gets one derived First upload entry at created_at; reading writes nothing", async () => {
   assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, []), true);
   assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, [{ from: "not_started" }]), false);
+  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, [{ from: "own_failed" }]), false, "only when history is empty");
   assert.equal(cvNeedsUploadEntry({ source: "generated", file_name: null }, []), false);
   const { proxy, database } = await openPortalDb();
   try {
@@ -71,9 +77,8 @@ test("5: an own CV with no upload event gets one derived Uploaded entry at creat
     const review = await readCvReview(database, "c-old");
     assert.equal(review?.history.length, 1);
     assert.equal(review?.history[0].at, at);
-    assert.equal(review?.hasContact, false, "no player_contacts row");
     const [item] = cvHistoryItems(review!.history, NOW);
-    assert.equal(item.title, "Uploaded my-cv.pdf");
+    assert.equal(item.title, "First upload");
     assert.equal(await count(), before, "no row written by viewing");
   } finally { await proxy.dispose(); }
 });
@@ -81,13 +86,18 @@ test("5: an own CV with no upload event gets one derived Uploaded entry at creat
 test("6: the Fail-the-check modal shows helper text and reason chips that fill the editable note; an empty note cannot be sent", async () => {
   assert.match(CV_FAIL_HELP, /Say what should change/);
   assert.ok(CV_FAIL_REASONS.length >= 2 && CV_FAIL_REASONS.length <= 3);
-  const chips = renderToStaticMarkup(createElement(SuggestionChips, { label: "Common reasons", suggestions: CV_FAIL_REASONS, active: CV_FAIL_REASONS[0], onPick: () => undefined }));
+  const chips = renderToStaticMarkup(createElement(SuggestionChips, { label: "Common reasons", suggestions: CV_FAIL_REASONS, onPick: () => undefined }));
   assert.equal(chips.match(/<button type="button" class="ds-chip"/g)?.length, CV_FAIL_REASONS.length);
-  assert.match(chips, /aria-pressed="true"[^>]*>The file is not a CV/);
+  assert.match(chips, /title="The file is not a CV\.[^"]*"[^>]*>Not a CV<\/button>/, "a short label for the full sentence");
+  assert.doesNotMatch(chips, /aria-pressed/);
+  const [notCv, blurry] = CV_FAIL_REASONS.map(item => item.text);
+  assert.equal(applySuggestion("", notCv, CV_FAIL_REASONS), notCv, "empty: filled");
+  assert.equal(applySuggestion(notCv, blurry, CV_FAIL_REASONS), blurry, "still a chip's text: replaced");
+  assert.equal(applySuggestion("Hi Ann.  ", blurry, CV_FAIL_REASONS), `Hi Ann.\n${blurry}`, "typed text kept, chip appended on a new line");
   // Radix renders the modal in a portal, which static markup leaves out, so the wiring is checked in the source.
   const modal = await readFile("../shared/design-system/src/components/modal.tsx", "utf8");
   assert.match(modal, /\{help && <p id=\{`\$\{id\}-help`\} className="field-help">/, "visible help, not only a placeholder");
-  assert.match(modal, /<SuggestionChips[^>]*onPick=\{text => \{ setReason\(text\.slice\(0, maxLength\)\); field\.current\?\.focus\(\); \}\}/, "a chip fills the field and focuses it for editing");
+  assert.match(modal, /<SuggestionChips[^>]*onPick=\{text => \{ setReason\(current => applySuggestion\(current, text, suggestions\)\.slice\(0, maxLength\)\); field\.current\?\.focus\(\); \}\}/, "a chip fills or appends, then focuses the field for editing");
   assert.match(modal, /disabled=\{!reason\.trim\(\)\}/, "an empty note cannot be sent");
   assert.match(await readFile("src/components/cv-review-detail.tsx", "utf8"), /help=\{CV_FAIL_HELP\} suggestions=\{CV_FAIL_REASONS\}/);
 });

@@ -8,7 +8,8 @@ import { Icon } from "./icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { cx } from "./utils";
 import { Label } from "./ui/label";
-import { SuggestionChips } from "./suggestion-chips";
+import { SuggestionChips, applySuggestion } from "./suggestion-chips";
+import type { Suggestion } from "./suggestion-chips";
 
 export type ModalTone = "brand" | "success" | "danger" | "info";
 
@@ -65,7 +66,7 @@ export function ConfirmModal({ open, title, description, tone = "brand", confirm
 export function ReasonModal({ open, title, description, tone = "brand", label, placeholder, help, suggestions = [], maxLength, confirmLabel, busy = false, error, onSubmit, onClose }: {
   open: boolean; title: string; description?: ReactNode; tone?: ModalTone; label: string; placeholder?: string; maxLength: number; confirmLabel: string;
   /** Guidance that stays visible under the label (a placeholder disappears once typing starts). */ help?: ReactNode;
-  /** Common reasons as chips under the field: a click fills the field, which stays editable. */ suggestions?: readonly string[];
+  /** Common reasons as chips under the field: a click fills the field, which stays editable. */ suggestions?: readonly Suggestion[];
   busy?: boolean; error?: string; onSubmit: (reason: string) => void; onClose: () => void;
 }) {
   const [reason, setReason] = useState(""), id = useId().replaceAll(":", "");
@@ -76,7 +77,7 @@ export function ReasonModal({ open, title, description, tone = "brand", label, p
         <Label htmlFor={`${id}-reason`} className="field-label">{label}</Label>
         {help && <p id={`${id}-help`} className="field-help">{help}</p>}
         <TextareaField ref={field} id={`${id}-reason`} rows={4} value={reason} maxLength={maxLength} placeholder={placeholder} required disabled={busy} aria-describedby={help ? `${id}-help` : undefined} onChange={event => setReason(event.target.value)} />
-        <SuggestionChips label="Common reasons" suggestions={suggestions} active={reason} disabled={busy} onPick={text => { setReason(text.slice(0, maxLength)); field.current?.focus(); }} />
+        <SuggestionChips label="Common reasons" suggestions={suggestions} disabled={busy} onPick={text => { setReason(current => applySuggestion(current, text, suggestions).slice(0, maxLength)); field.current?.focus(); }} />
         {error && <Alert tone="error">{error}</Alert>}
         <ModalFooter>
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>

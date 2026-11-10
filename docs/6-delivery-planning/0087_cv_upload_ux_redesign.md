@@ -30,7 +30,7 @@ Each question had four options; (R) marks the recommended one. All chosen by the
 |---|---|---|---|---|
 | 1 | Approve with no PDF / unopened PDF | A block: Approve disabled until a PDF exists and the admin has opened it in this session (R); B warn with confirm; C hide Next step until PDF; D no change, copy only | A | The bug is that an unchecked CV can be approved; a disabled button with a reason under it is clear and cheap. "Opened" is client state only (no write). Fail the check stays enabled (it is the right action for "no PDF") |
 | 2 | Audience-wrong own_check wording | A pass actor into the override: player "Quick check of your CV", admin "Check the player's PDF" (R); B neutral "Quick check"; C separate admin step list; D admin summary only | A | One-line fix in the existing actor-aware function; covers the admin summary too |
-| 3 | Open Player Detail for a missing contact | A branded `not-found.tsx` (app and `(app)` group) using DS components, and keep the link (R); B hide the link when no D1 row; C both; D link to GHL instead | C | Branded 404 fixes every missing page, not just this one; hiding the link when `player_contacts` has no row avoids sending the admin there at all. Both are read-only |
+| 3 | Open Player Detail for a missing contact | A branded `not-found.tsx` (app and `(app)` group) using DS components, and keep the link (R); B hide the link when no D1 row; C both; D link to GHL instead | A (was C; changed in council round 1) | Branded 404 fixes every missing page. The link always shows: Player Detail falls back to live GHL, so a contact with no `player_contacts` row can still open; a truly missing contact gets the branded 404 |
 | 4 | Mobile queue table | A card list under 640px, table above (R); B scroll hint/shadow; C fewer columns; D keep as is | A | A sideways table is the main mobile pain; the queue has few columns, so a card list is simple. Build the responsive list in the DS (`ResponsiveTable` or a `DataList` variant), not the app |
 | 4b | Search and pager at 375px | A search on its own row under the tabs, pager hidden when one page, compact pager on mobile (R); B search in a sheet; C drop search on mobile; D no change | A | Smallest change that removes the squeeze and the empty pager |
 | 5 | Empty history in own_check | A derive an "Uploaded <file>" entry from `player_cvs.created_at` / `file_name` when no event covers it (R); B insert an upload event from now on (data write, no schema change); C both (backfill needs a data write); D change empty copy only | A | No write, no migration, shows the truth for every existing row. B can follow later if real events are needed |
@@ -78,9 +78,9 @@ None. No env, secrets, security, paid service or hard-to-reverse change: no migr
 |---|---|
 | 1 | `cv-review-detail.tsx`: in `own_check` an **Open PDF** button (primary until clicked) and Approve gated by `cvApproveBlock(hasFile, opened)`. Approve is disabled with the reason under the buttons (`aria-describedby`); opening the PDF from the button or the PDF row unlocks it. Client state only, the API and `canMoveCv` are unchanged. Fail the check only waits on `busy`. With no PDF the copy says to fail the check |
 | 2 | `cvProgress` own_check: player "Quick check of your CV", admin "Check the player's PDF" (also on `CvAdminSummary`) |
-| 3 | DS `NotFoundPanel` (centre-circle mark, Phosphor `map` icon via `<Icon>`, one link back). `src/app/not-found.tsx` (in `PublicLayout`, for unmatched addresses) and `src/app/(app)/not-found.tsx` (inside the portal shell, for `notFound()` such as `/players/<unknown id>`). `readCvReview` adds `hasContact` (one read of `player_contacts`); without a row the Player row reads "Not in the Players list" instead of the link |
+| 3 | (Council round 1: link always shown, no `hasContact`.) DS `NotFoundPanel` (centre-circle mark, Phosphor `map` icon via `<Icon>`, one link back). `src/app/not-found.tsx` (in `PublicLayout`, for unmatched addresses) and `src/app/(app)/not-found.tsx` (inside the portal shell, for `notFound()` such as `/players/<unknown id>`). `readCvReview` adds `hasContact` (one read of `player_contacts`); without a row the Player row reads "Not in the Players list" instead of the link |
 | 4, 4b | DS `RecordDataTable` `stackOnMobile`: a card list (header/value pairs, first column as title) replaces the table under 640px, search gets its own full-width row; the pager is left out when there is one page (all tables), and is compact on phones. `/cv-review` passes `stackOnMobile` |
-| 5 | `cvNeedsUploadEntry` in `src/server/cv.ts`: an own CV with a file name and no event from `not_started` gets one derived entry, "Uploaded <file name>" at `player_cvs.created_at`. Read only. Note: today's first upload already writes a `not_started` event, so this shows for older rows only |
+| 5 | (Council round 1: only with no events, labelled "First upload".) `cvNeedsUploadEntry` in `src/server/cv.ts`: an own CV with a file name and no event from `not_started` gets one derived entry, "Uploaded <file name>" at `player_cvs.created_at`. Read only. Note: today's first upload already writes a `not_started` event, so this shows for older rows only |
 | 6 | DS `SuggestionChips`; `ReasonModal` takes `help` (visible under the label) and `suggestions` (chips fill the note, focus it, stay editable). Three reasons in `CV_FAIL_REASONS`. `TextareaField` takes a `ref` and its counter follows a controlled value |
 | 7 | Next step card first, then CV, then History; tighter card padding and gaps (`cv-review--action-first`). Result alerts stay under the action buttons |
 | 8 | `CV_PLAYER_LABEL.own_check` = "We're checking your CV" (admin label unchanged) |
@@ -93,4 +93,17 @@ Tests: `apps/portal/tests/cv-ux.test.ts` (one test per acceptance item; layout a
 
 ## Retro
 
-None yet.
+### Council round 1 (Opus 7/10), fixes applied
+
+1. Open Player Detail always shows; the `hasContact` read is gone (decision 3 now A).
+2. Chips replace the note only when it is empty or still a chip's text; otherwise they append on a new line (DS `applySuggestion`).
+3. `SuggestionChips` take `{ label, text }`: "Not a CV", "Blurry or cut off", "Details missing" fill the full sentence.
+4. `.cv-card__open` link-buttons use `justify-self:start` (full width under 560px stays).
+5. Approve also unlocks on a middle click (`onAuxClick`); the opened state is kept in `sessionStorage` per contact and file name (try/catch, works without storage).
+6. No-PDF case says "Fail the check to ask … upload" once (the hint only).
+7. Locked Approve uses `aria-disabled` and a guarded click, so it stays focusable and its reason is announced.
+8. The derived history entry shows only when there are no events at all, as "First upload" (no file name).
+9. Card mode: loading is `role="status"`, an error shows Try again with `onRetry`.
+10. `(app)/not-found.tsx` uses the generic copy.
+12. No `aria-pressed` on fill chips.
+

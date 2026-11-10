@@ -97,8 +97,8 @@ export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string 
 /** One row of the admin's queue. */
 export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string };
 /** The admin's review page. `history` is newest first. */
-/** `uploaded` marks an entry derived from the record itself (plan 0087): the first upload of an older record has no event, so the history shows "Uploaded <file>" at `created_at`. `hasContact` is false when `player_contacts` has no row, so Player Detail would be a 404. */
-export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; hasContact: boolean; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; uploaded?: string }[] };
+/** `uploaded` marks an entry derived from the record itself (plan 0087): the first upload of an older record has no event, so with no events at all the history shows one "First upload" entry at `created_at`. */
+export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; firstUpload?: boolean }[] };
 
 /** What became of the email that follows a move. A failed email never undoes the move. */
 export type CvMailResult = "sent" | "failed" | "refused" | "not_configured";

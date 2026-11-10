@@ -105,7 +105,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
       </div>
       {stackOnMobile && <ul className="ds-table-cards" aria-label={`${label} rows`}>
         {loading || error || !rows.length
-          ? <li className="ds-table-card ds-table-card--state">{loading ? "Loading records…" : error || emptyMessage}</li>
+          ? <li className="ds-table-card ds-table-card--state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="clear" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</li>
           : rows.map(row => <li className="ds-table-card" key={rowKey(row)}><dl>{columns.map(column => <div key={column.key}><dt>{column.header}</dt><dd>{column.render(row)}</dd></div>)}</dl>{rowActions && <div className="ds-table-card__actions">{rowActions(row)}</div>}</li>)}
       </ul>}
       {/* One page needs no pager: the footer already says "Page 1 of 1". */}
