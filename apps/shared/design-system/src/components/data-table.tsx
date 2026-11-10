@@ -27,6 +27,8 @@ export type DataTableProps<T> = {
   isRowSelectable?: (row: T) => boolean;
   rowActions?: (row: T) => ReactNode; loading?: boolean; error?: string; onRetry?: () => void;
   emptyMessage?: string;
+  /** Under 640px, show each row as a card of label and value pairs instead of the sideways-scrolling table, and give the search its own row. */
+  stackOnMobile?: boolean;
 };
 
 /** Includes endpoints and the current neighborhood without rendering thousands of buttons. */
@@ -50,7 +52,7 @@ const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", 
 function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
-export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
+export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found.", stackOnMobile = false }: DataTableProps<T>) {
   const id = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
@@ -68,7 +70,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
   const toolbar = !!(toolbarStart || onAdd || onFilterClick || filters || (onSortChange && sortable) || selectable || onSearchChange);
   return (
     <Collapsible asChild open={filtersOpen} onOpenChange={setFiltersOpen}>
-    <section className="ds-data-table" id={id} aria-label={label} aria-busy={loading}>
+    <section className={cx("ds-data-table", stackOnMobile && "ds-data-table--stack")} id={id} aria-label={label} aria-busy={loading}>
       {toolbar && <div className="ds-table-toolbar">
         {toolbarStart && <div className="ds-table-start">{toolbarStart}</div>}
         <div className="ds-table-tools">
@@ -101,25 +103,33 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
           })}</tbody>
         </table>
       </div>
-      {onPageChange && <nav className="ds-table-pagination" aria-label={`${label} pagination`}>
+      {stackOnMobile && <ul className="ds-table-cards" aria-label={`${label} rows`}>
+        {loading || error || !rows.length
+          ? <li className="ds-table-card ds-table-card--state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="clear" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</li>
+          : rows.map(row => <li className="ds-table-card" key={rowKey(row)}><dl>{columns.map(column => <div key={column.key}><dt>{column.header}</dt><dd>{column.render(row)}</dd></div>)}</dl>{rowActions && <div className="ds-table-card__actions">{rowActions(row)}</div>}</li>)}
+      </ul>}
+      {/* One page needs no pager: the footer already says "Page 1 of 1". */}
+      {onPageChange && pages > 1 && <nav className="ds-table-pagination" aria-label={`${label} pagination`}>
         {tablePageNumbers(page, pages).map((value, index) => value === "gap" ? <span className="ds-table-gap" key={`gap-${index}`}>…</span> : <button type="button" key={value} aria-label={`Page ${value}`} aria-current={value === page ? "page" : undefined} disabled={loading} onClick={() => onPageChange(value)}>{value}</button>)}
         <button type="button" aria-label="Previous page" disabled={loading || page <= 1} onClick={() => onPageChange(page - 1)}><Glyph type="left" /></button>
         <button type="button" aria-label="Next page" disabled={loading || page >= pages} onClick={() => onPageChange(page + 1)}><Glyph type="right" /></button>
       </nav>}
       {(() => {
         const noun = total === 1 ? recordNoun[0] : recordNoun[1];
-        const split = !!(pageSize && onPageChange);
+        // One page (plan 0087, 4b): no "Page 1 of 1", and no rows-per-page choice while every record already fits in the smallest page size.
+        const single = pages <= 1, sizeChoice = loading || !single || total > Math.min(...pageSizeOptions, pageSize);
+        const split = !!(pageSize && onPageChange) && !single;
         const shown = pageSize && total > 0 && rows.length > 0 ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + rows.length} of ${total} ${noun}` : `${total} ${noun}`;
         return (
           <div className={cx("ds-table-footer", split && "is-split")}>
-            <p className="ds-table-count" role="status">{shown}{onPageChange && !split ? ` · Page ${page} of ${pages}` : ""}</p>
+            <p className="ds-table-count" role="status">{shown}{onPageChange && !split && !single ? ` · Page ${page} of ${pages}` : ""}</p>
             {split && <p className="ds-table-page" aria-live="polite">Page {page} of {pages}</p>}
-            <div className="ds-table-size">
+            {sizeChoice && <div className="ds-table-size">
               <span>Rows per page</span>
               <Dropdown aria-label={`${label} rows per page`} value={String(pageSize)} disabled={loading}
                 options={[...new Set([...pageSizeOptions, pageSize])].sort((a, b) => a - b).map(size => ({ value: String(size), label: String(size) }))}
                 onChange={value => onPageSizeChange(Number(value))} />
-            </div>
+            </div>}
           </div>
         );
       })()}

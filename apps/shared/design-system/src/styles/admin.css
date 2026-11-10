@@ -60,3 +60,40 @@
 
 .tab:disabled{opacity:.5;cursor:not-allowed}
 /* ActionStack: the notice sits under its button and takes the full width. */.fxp-action-stack{display:flex;flex-direction:column;align-items:flex-start;gap:12px}.fxp-action-stack>:not(.btn,.fxp-row){align-self:stretch}
+/* Plan 0087: RecordDataTable stackOnMobile (cards under 640px, search on its own row), compact pager on phones. */
+.ds-table-cards{display:none;list-style:none;margin:0;padding:0;gap:10px}
+.ds-table-card{border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:var(--surface)}
+.ds-table-card dl{display:grid;gap:6px;margin:0}
+.ds-table-card dl>div{display:grid;grid-template-columns:minmax(96px,38%) 1fr;gap:10px;align-items:baseline;min-width:0}
+.ds-table-card dt{color:var(--muted);font-size:12px}
+.ds-table-card dd{margin:0;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.ds-table-card dl>div:first-child dt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.ds-table-card dl>div:first-child{grid-template-columns:1fr;font-weight:600;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.ds-table-card__actions{margin-top:8px;display:flex;justify-content:flex-end}
+.ds-table-card--state{text-align:center;color:var(--muted);padding:32px 14px}
+@media(max-width:639px){
+  .ds-data-table--stack .ds-table-scroll{display:none}
+  .ds-data-table--stack .ds-table-cards{display:grid}
+  .ds-data-table--stack .ds-table-toolbar{flex-wrap:wrap}
+  .ds-data-table--stack .ds-table-toolbar .ds-table-search{flex:1 0 100%;width:100%;max-width:none;margin-left:0}
+  .ds-data-table--stack .ds-table-start{flex:1 1 100%}
+}
+@media(max-width:540px){.ds-table-pagination{justify-content:flex-end}.ds-table-pagination button{flex:0 1 36px;min-width:30px}.ds-table-footer.is-split{flex-wrap:wrap;row-gap:6px}}
+/* ReasonModal help: guidance between the label and the field, readable size. */
+.ds-reason-help{margin:-2px 0 2px;color:var(--muted);font-size:13px;line-height:1.45}
+.ds-table-tools:empty{display:none}
+/* SuggestionChips */
+.ds-chips{display:flex;flex-wrap:wrap;gap:8px}
+.ds-chip{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;line-height:1.3;cursor:pointer;text-align:left}
+.ds-chip:hover:not(:disabled){background:var(--surface-subtle)}
+.ds-chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-chip:disabled{opacity:.5;cursor:not-allowed}
+/* NotFoundPanel: the signature is the centre circle, a pitch's halfway line through a ring around the icon. */
+.ds-not-found{isolation:isolate;display:grid;justify-items:center;text-align:center;gap:6px;max-width:440px;margin:clamp(32px,10vh,96px) auto;padding:0 16px}
+.ds-not-found__mark{position:relative;display:grid;place-items:center;width:96px;height:96px;margin-bottom:12px;border:2px solid var(--accent);border-radius:50%;color:var(--accent);background:var(--surface)}
+.ds-not-found__mark::before{content:"";position:absolute;left:-56px;right:-56px;top:50%;height:2px;background:linear-gradient(90deg,transparent,var(--line) 30%,var(--line) 70%,transparent);z-index:-1}
+[data-theme=dark] .ds-not-found__mark::before{background:linear-gradient(90deg,transparent,var(--muted) 30%,var(--muted) 70%,transparent)}
+.ds-not-found__code{margin:0;font-family:var(--font-mono);font-size:12px;letter-spacing:.2em;color:var(--muted)}
+.ds-not-found__title{margin:0;font-size:24px;line-height:1.25;color:var(--ink)}
+.ds-not-found__text{margin:0 0 14px}
+@media(prefers-reduced-motion:no-preference){.ds-not-found__mark{animation:ds-not-found-in .4s ease-out both}@keyframes ds-not-found-in{from{transform:scale(.85);opacity:0}}}

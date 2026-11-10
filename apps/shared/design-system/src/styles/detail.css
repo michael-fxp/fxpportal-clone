@@ -72,4 +72,4 @@
 }
 
 /* EmbeddedFrame (plan 0075): another site's page inside ours. Tall enough for a form; the page scrolls inside it. */
-.ds-embedded-frame{display:block;width:100%;height:min(85vh,960px);min-height:520px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.ds-embedded-frame{display:block;width:100%;height:min(80vh,960px);min-height:min(520px,70vh);border:1px solid var(--line);border-radius:12px;background:var(--surface)}

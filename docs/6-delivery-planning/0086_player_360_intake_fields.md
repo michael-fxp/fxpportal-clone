@@ -105,3 +105,5 @@ Owner asked to organize the Intake tab. The three side-by-side cards became one 
 - the chosen collection's groups packed into two columns, each with a recorded/total count; Playing evaluation spans the full width with questions above answers;
 - a "Show empty fields" switch (on by default); empty values still read "Not recorded".
 The player audience rule is unchanged: the Application form is still never built for a player.
+
+Merged main (plan 0087, portal 0.3.56) into this branch on 11 Nov 2026; the portal version is now 0.3.57 (staging tags up to 0.3.56 exist).

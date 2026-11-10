@@ -36,3 +36,7 @@ test("inside a FormField the default mode drops its outer box, so the textarea h
   assert.ok(css.includes(".wizard-field>.field.textarea-wrap,.wizard-field>.field.textarea-wrap:is(:hover,:focus-within,.is-hover,.is-focus,.is-error){padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}"));
   assert.ok(css.includes(".wizard-field>.field.textarea-wrap>.counter{margin-top:6px"));
 });
+
+test("the counter follows a controlled value set without typing (plan 0087 chips)", () => {
+  assert.match(renderToStaticMarkup(createElement(TextareaField, { value: "abc", maxLength: 10, onChange: () => undefined })), />3\/10</);
+});
