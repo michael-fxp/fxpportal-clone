@@ -66,6 +66,9 @@ test("GET /api/players/[id]: 401 signed out, 403 for closer, staff and player, 4
         const response = await ask(id, admin);
         assert.equal(response.status, 404, id); assert.equal(response.headers.get("cache-control"), "no-store");
       }
+      const before = await (await ask("c1", admin)).json() as { player: { list: unknown } };
+      assert.equal(before.player.list, null, "plan 0083: no player_contacts row is not in a list, whatever GHL's tags say");
+      await database.prepare("INSERT INTO player_contacts(contact_id,status,added_by,created_at,updated_at) VALUES ('c1','active','apply-1','t','t')").run();
       const ok = await ask("c1", admin);
       assert.equal(ok.status, 200); assert.equal(ok.headers.get("cache-control"), "no-store");
       const body = await ok.json() as Record<string, unknown> & { player: Record<string, unknown>; nextAction: { kind: string } };

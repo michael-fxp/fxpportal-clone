@@ -3,21 +3,22 @@ import { BarList, Button, DashboardColumns, DataTable, Metric, MetricGroup, Pane
 import { activity, needsAttention, pathway, stats } from "@/lib/dashboard-sample";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
-import { ghlConfig, playerCounts } from "@/server/ghl";
 import { listRegistrations } from "@/server/onboarding-registrations";
-import type { PlayerCounts } from "@/server/ghl";
+import { isSeeded, playerCounts } from "@/server/players-store";
+import type { PlayerCounts } from "@/server/players-store";
 
 /** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on the Closer Dashboard instead (plans 0026, 0031). */
 export default async function Dashboard() {
   const current = await session(), user = current!.user;
   if (user.role === "closer") redirect("/closers");
   if (user.role === "player") redirect("/player");
-  // Players card is live from GHL for people who can open Players; if that fails, it stays on "Coming soon".
+  // Players card is live from the players in D1 (plan 0083) for people who can open Players: zeros before the seed, as after it; only a failed read leaves it on "Coming soon".
   let counts: PlayerCounts | null = null;
   if (user.role === "admin") {
-    try { counts = await playerCounts(await ghlConfig()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
-    // Onboarding also counts the saved registrations not approved yet, as the Players Onboarding tab lists them. A lookup failure leaves the GHL count.
-    if (counts) {
+    try { counts = await playerCounts(await db()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
+    // After the seed, Onboarding also counts the saved registrations not approved yet, as the Players Onboarding tab lists them (before it, the tab lists nothing).
+    // A lookup failure leaves the players' count.
+    if (counts && await db().then(isSeeded).catch(() => false)) {
       const saved = await db().then(database => listRegistrations(database, { offset: 0, limit: 0 })).then(result => result.total).catch(() => {
         console.error(JSON.stringify({ event: "dashboard_registration_count_failed" }));
         return 0;
@@ -55,7 +56,7 @@ export default async function Dashboard() {
             ))}
           </tbody>
         </DataTable>
-        <p className="muted dash-note">The Players card is live from the CRM; other figures are sample data until their sources are connected.</p>
+        <p className="muted dash-note">The Players card is live from the portal's Players list; other figures are sample data until their sources are connected.</p>
       </Panel>
     </>
   );

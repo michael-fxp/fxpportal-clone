@@ -2,34 +2,36 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { GET } from "../src/app/api/players/route";
 import { createAccountAuth } from "../src/server/account-auth";
-import { resetFieldCache } from "../src/server/ghl";
+import { GET as facetsRoute } from "../src/app/api/players/facets/route";
+import type { PlayerTab } from "../src/lib/players";
 import { hashPassword } from "../src/server/password";
 import { openPortalDb, carryOverPasswords } from "./portal-db";
 
 /*
- * Plan 0071: the Payment Plan on GET /api/players, through the real route handler with real session cookies from a local D1. GHL is a stub on the loopback address
- * (`GHL_API_BASE`), answered by a fake global fetch, so nothing leaves the process; every request it gets is recorded to prove the route only reads.
+ * Plans 0071 and 0083 PR B: GET /api/players through the real route handler with real session cookies from a local D1. Players come from `player_contacts`
+ * (plan 0083); any fetch fails the test, which proves the route never calls GHL.
  */
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "players-list-password-1";
 const CONTEXT = Symbol.for("__cloudflare-context__");
-const fields = [{ id: "ps", name: "Program Status" }, { id: "pp", name: "Primary Position" }, { id: "plan", name: "Payment Plan", fieldKey: "contact.payment_plan" }];
-type Contact = { id: string; contactName: string; customFields: { id: string; value: unknown }[] };
-const contact = (id: string, plan?: unknown): Contact => ({ id, contactName: `Player ${id}`, customFields: [{ id: "pp", value: "ST" }, ...(plan === undefined ? [] : [{ id: "plan", value: plan }])] });
 
-const realFetch = globalThis.fetch, requests: { method: string; path: string; body?: Record<string, unknown> }[] = [];
-let contacts: Contact[] = [];
-test.before(() => {
-  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
-    const url = String(input);
-    if (!url.startsWith(STUB)) throw new Error("Network is off in tests.");
-    const path = url.slice(STUB.length), method = init?.method ?? "GET", body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
-    requests.push({ method, path, body });
-    if (path.startsWith("/locations/")) return Response.json({ customFields: fields });
-    const { page, pageLimit } = body as { page: number; pageLimit: number };
-    return Response.json({ total: contacts.length, contacts: contacts.slice((page - 1) * pageLimit, page * pageLimit) });
-  }) as typeof fetch;
-});
+const realFetch = globalThis.fetch;
+let fetches = 0;
+test.before(() => { globalThis.fetch = (async () => { fetches++; throw new Error("Network is off: Players reads D1 only."); }) as typeof fetch; });
 test.after(() => { globalThis.fetch = realFetch; });
+
+type Stored = { id: string; first?: string; last?: string; email?: string; status?: PlayerTab; plan?: unknown; positions?: string[]; countries?: string[]; partners?: string[]; dateOfBirth?: string | null };
+/** The seed marker and these players, as an import leaves them: `list_json` is the snapshot (date of birth, not age). */
+async function seedPlayers(database: D1Database, players: Stored[], marker = true) {
+  if (marker) await database.prepare("INSERT OR IGNORE INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'apply-1','admin','t')").run();
+  for (const row of players) {
+    const first = row.first ?? "Player", last = row.last ?? row.id;
+    const snapshot = { id: row.id, name: `${first} ${last}`, window: "Single", passportRegion: "", passportCountry: row.countries ?? [], positions: row.positions ?? ["ST"], partners: row.partners ?? [],
+      paymentPlan: row.plan ?? "", preferredCountries: [], club: "", cvUrl: "", videoUrl: "", tmUrl: "", dateOfBirth: row.dateOfBirth ?? null };
+    await database.prepare("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,list_json,added_by,created_at,updated_at) VALUES (?,?,?,?,?,?,'apply-1','t','t')")
+      .bind(row.id, first, last, row.email ?? `${row.id}@example.test`, row.status ?? "active", JSON.stringify(snapshot)).run();
+  }
+}
+const contact = (id: string, plan?: unknown): Stored => ({ id, plan: Array.isArray(plan) ? (plan.includes("Split") ? "split" : plan.includes("Full") ? "full" : "") : typeof plan === "string" ? plan.toLowerCase() : "" });
 
 async function withBindings<T>(env: Record<string, unknown>, run: () => Promise<T>) {
   const global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
@@ -63,17 +65,16 @@ async function plans(query: string, cookie: string) {
 }
 const OLD = "2026-01-01T00:00:00.000Z", NEW = "2026-02-01T00:00:00.000Z";
 
-test("GET /api/players: the portal's newest plan beats GHL, custom stops there, and only a player with no portal plan falls back; with search and filters too", async () => {
+test("GET /api/players: the portal's newest plan beats the snapshot's GHL plan, custom stops there, and only a player with no portal plan falls back; with search and filters too", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
-    resetFieldCache();
     await withBindings(bindings(database, files), async () => {
       const admin = await signedIn(database, "admin-a", "admin");
-      contacts = [
+      await seedPlayers(database, [
         contact("ghlFull", ["Full"]), contact("ghlSplit", "Split"), contact("ghlBoth", ["Full", "Split"]), contact("ghlOdd", ["Monthly"]), contact("none"),
         contact("d1Split", ["Full"]), contact("d1Empty", ["Full"]), contact("d1Custom", ["Full"]), contact("d1Newer", ["Full"]), contact("d1NewerCustom"), contact("d1OlderCustom"),
         contact("unlinked", ["Split"]), contact("unlinkedNone"), contact("junk", ["Split"]), contact("sameTime"),
-      ];
+      ]);
       await submission(database, "d1Split", "split", OLD);
       await submission(database, "d1Empty", "", OLD);
       await submission(database, "d1Custom", "custom", OLD);
@@ -90,25 +91,26 @@ test("GET /api/players: the portal's newest plan beats GHL, custom stops there, 
         d1Split: "split", d1Empty: "full", d1Custom: "custom", d1Newer: "split", d1NewerCustom: "custom", d1OlderCustom: "custom",
         unlinked: "split", unlinkedNone: "", junk: "split", sameTime: "split",
       };
-      for (const tab of ["active", "completed", "paused", "onboarding"]) assert.deepEqual((await plans(`tab=${tab}&pageSize=100`, admin)).byId, expected, tab);
+      assert.deepEqual((await plans("tab=active&pageSize=100", admin)).byId, expected, "active");
+      for (const tab of ["completed", "paused", "onboarding"]) assert.deepEqual((await plans(`tab=${tab}&pageSize=100`, admin)).byId, {}, `${tab}: these players are active`);
       assert.deepEqual((await plans("q=player&pageSize=100", admin)).byId, expected, "with a search");
       assert.deepEqual((await plans("positions=ST&pageSize=100", admin)).byId, expected, "with an advanced filter");
       const second = await plans("positions=ST&pageSize=5&page=2", admin);
-      assert.deepEqual(second.byId, { d1Split: "split", d1Empty: "full", d1Custom: "custom", d1Newer: "split", d1NewerCustom: "custom" }, "the second page of a filtered list");
+      // Ordered by first name, then last name (here the id), then contact id.
+      assert.deepEqual(second.body.rows.map(row => row.id), ["d1Split", "ghlBoth", "ghlFull", "ghlOdd", "ghlSplit"], "the second page of a filtered list");
       assert.deepEqual((await plans("page=2&pageSize=5", admin)).byId, second.byId, "the second page without a filter");
-      contacts = [];
+      await database.prepare("DELETE FROM player_contacts").run();
       assert.deepEqual((await plans("", admin)).body.rows, [], "an empty list");
     });
   } finally { await proxy.dispose(); }
 });
 
-test("GET /api/players: a failing plan lookup is logged with no personal data and still answers 200 with the GHL values", async t => {
+test("GET /api/players: a failing plan lookup is logged with no personal data and still answers 200 with the snapshot's values", async t => {
   const { proxy, database, files } = await openPortalDb();
   try {
-    resetFieldCache();
     const admin = await signedIn(database, "admin-b", "admin");
     await submission(database, "c1", "split", OLD);
-    contacts = [contact("c1", ["Full"]), contact("c2")];
+    await seedPlayers(database, [contact("c1", ["Full"]), contact("c2")]);
     // Sign-in reads the other tables; only the plan lookup fails.
     const failing = { prepare(sql: string) { if (sql.includes("onboarding_submissions")) throw new Error("D1 is down"); return database.prepare(sql); }, batch: database.batch.bind(database), exec: database.exec.bind(database) } as unknown as D1Database;
     const logged = t.mock.method(console, "error", () => undefined);
@@ -122,31 +124,35 @@ test("GET /api/players: a failing plan lookup is logged with no personal data an
 test("GET /api/players: a full page of 100 rows fits D1's limit of bound parameters", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
-    resetFieldCache();
     await withBindings(bindings(database, files), async () => {
       const admin = await signedIn(database, "admin-c", "admin");
-      contacts = Array.from({ length: 100 }, (_, index) => contact(`p${index}`, ["Full"]));
-      await submission(database, "p99", "split", OLD);
+      await seedPlayers(database, Array.from({ length: 130 }, (_, index) => contact(`p${String(index).padStart(3, "0")}`, ["Full"])));
+      await submission(database, "p099", "split", OLD);
       const { body, byId } = await plans("tab=active&pageSize=100", admin);
-      assert.equal(body.rows.length, 100);
-      assert.equal(byId.p99, "split"); assert.equal(byId.p0, "full");
+      assert.equal(body.rows.length, 100); assert.equal(body.total, 130);
+      assert.equal(byId.p099, "split"); assert.equal(byId.p000, "full");
+      const last = await plans("tab=active&pageSize=100&page=2", admin);
+      assert.deepEqual([last.body.rows.length, last.body.rows[0].id], [30, "p100"]);
     });
   } finally { await proxy.dispose(); }
 });
 
-test("GET /api/players: 401 signed out, 403 for closer and staff before any GHL request; an admin's load sends GHL only the field read and /contacts/search", async () => {
+test("GET /api/players and /facets: 401 signed out, 403 for closer and staff; an admin's load makes no GHL request at all", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
-    resetFieldCache();
     await withBindings(bindings(database, files), async () => {
-      contacts = [contact("c1", ["Full"])];
-      requests.length = 0;
+      await seedPlayers(database, [contact("c1", ["Full"])]);
+      fetches = 0;
       assert.equal((await ask("tab=active")).status, 401);
-      for (const role of ["closer", "staff"]) assert.equal((await ask("tab=active", await signedIn(database, `${role}-d`, role))).status, 403, role);
-      assert.equal(requests.length, 0, "nobody but an admin reaches GHL");
+      assert.equal((await facetsRoute(new Request(`${ORIGIN}/api/players/facets`, { headers: { host: "portal.test" } }))).status, 401);
+      for (const role of ["closer", "staff"]) {
+        const cookie = await signedIn(database, `${role}-d`, role);
+        assert.equal((await ask("tab=active", cookie)).status, 403, role);
+        assert.equal((await facetsRoute(new Request(`${ORIGIN}/api/players/facets`, { headers: { host: "portal.test", cookie } }))).status, 403, role);
+      }
       const admin = await signedIn(database, "admin-d", "admin");
-      await plans("tab=active", admin);
-      assert.deepEqual([...new Set(requests.map(request => `${request.method} ${request.path.replace(/^\/locations\/.*/, "/locations/*")}`))].sort(), ["GET /locations/*", "POST /contacts/search"]);
+      assert.deepEqual(Object.keys((await plans("tab=active", admin)).byId), ["c1"]);
+      assert.equal(fetches, 0, "plan 0083: Players reads D1 only");
     });
   } finally { await proxy.dispose(); }
 });
@@ -163,13 +169,12 @@ async function onboarding(query: string, cookie: string) {
   return await response.json() as { rows: Row[]; total: number };
 }
 
-test("GET /api/players Onboarding: saved registrations not approved yet come first (newest first), then the GHL contacts, paged as one list", async () => {
+test("GET /api/players Onboarding: saved registrations not approved yet come first (newest first), then the Onboarding players in D1, paged as one list", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
-    resetFieldCache();
     await withBindings(bindings(database, files), async () => {
       const admin = await signedIn(database, "admin-e", "admin");
-      contacts = ["g1", "g2", "g3", "g4", "g5"].map(id => contact(id, ["Full"]));
+      await seedPlayers(database, ["g1", "g2", "g3", "g4", "g5"].map(id => ({ ...contact(id, ["Full"]), status: "onboarding" as const })));
       await registration(database, "r-await", "awaiting_payment", "2026-03-03T00:00:00.000Z", { firstName: "mira", lastName: "stone", program: "Double Window", paymentPlan: "split" });
       await registration(database, "r-pending", "pending_review", "2026-03-02T00:00:00.000Z", { firstName: "Jon", lastName: "Reyes", program: "VSL", paymentPlan: "custom" });
       await registration(database, "r-old", "changes_requested", "2026-03-01T00:00:00.000Z", { firstName: "Ari", lastName: "Old" });
@@ -188,9 +193,9 @@ test("GET /api/players Onboarding: saved registrations not approved yet come fir
       } as unknown as Row, "the name, window and the portal's own plan come from the answers");
       assert.equal(all.rows[1].window, "", "VSL has no window");
       assert.equal(all.rows[1].paymentPlan, "custom");
-      assert.equal(all.rows[4].registration, undefined, "a GHL contact is not a registration");
+      assert.equal(all.rows[4].registration, undefined, "a player is not a registration");
 
-      // Pages cross from the registrations into GHL at the right offset.
+      // Pages cross from the registrations into the players at the right offset.
       const pages = await Promise.all([1, 2, 3, 4].map(page => onboarding(`pageSize=3&page=${page}`, admin)));
       assert.deepEqual(pages.map(page => page.rows.map(row => row.id)), [["r-await", "r-pending", "r-fixed"], ["r-new", "g1", "g2"], ["g3", "g4", "g5"], []]);
       assert.ok(pages.every(page => page.total === 9));
@@ -199,9 +204,13 @@ test("GET /api/players Onboarding: saved registrations not approved yet come fir
       assert.deepEqual(search.rows.filter(row => row.registration).map(row => row.id), ["r-pending"], "the search matches a registration's name");
       assert.deepEqual((await onboarding("q=r-new%40example&pageSize=100", admin)).rows.filter(row => row.registration).map(row => row.id), ["r-new"], "and its email");
       assert.deepEqual((await onboarding("q=100%25&pageSize=100", admin)).rows.filter(row => row.registration), [], "LIKE wildcards are matched literally");
+      // The registrations search is the same plain LIKE as the players' (`likePattern`): the accented name as typed finds it, "álvaro" does not.
+      await registration(database, "r-alvaro", "pending_review", "2026-01-01T00:00:00.000Z", { firstName: "Álvaro", lastName: "Núñez" });
+      for (const q of ["Álvaro", "ÁLVARO", "Álvaro Núñez"]) assert.deepEqual((await onboarding(`q=${encodeURIComponent(q)}&pageSize=100`, admin)).rows.map(row => row.id), ["r-alvaro"], q);
+      assert.deepEqual((await onboarding(`q=${encodeURIComponent("álvaro")}&pageSize=100`, admin)).rows, [], "álvaro");
 
       const filtered = await onboarding("positions=ST&pageSize=100", admin);
-      assert.deepEqual(filtered.rows.map(row => row.id), ["g1", "g2", "g3", "g4", "g5"], "advanced filters match GHL fields only, so registrations are left out");
+      assert.deepEqual(filtered.rows.map(row => row.id), ["g1", "g2", "g3", "g4", "g5"], "advanced filters match the players' list columns only, so registrations are left out");
       assert.equal(filtered.total, 5);
 
       // Other tabs never list registrations.
@@ -210,13 +219,12 @@ test("GET /api/players Onboarding: saved registrations not approved yet come fir
   } finally { await proxy.dispose(); }
 });
 
-test("GET /api/players Onboarding: a failing registration lookup is logged with no personal data and the GHL list still answers 200", async t => {
+test("GET /api/players Onboarding: a failing registration lookup is logged with no personal data and the players list still answers 200", async t => {
   const { proxy, database, files } = await openPortalDb();
   try {
-    resetFieldCache();
     const admin = await signedIn(database, "admin-f", "admin");
     await registration(database, "r1", "awaiting_payment", NEW, { firstName: "A" });
-    contacts = [contact("g1")];
+    await seedPlayers(database, [{ ...contact("g1"), status: "onboarding" }]);
     const failing = { prepare(sql: string) { if (sql.includes("resubmitted_from")) throw new Error("D1 is down"); return database.prepare(sql); }, batch: database.batch.bind(database), exec: database.exec.bind(database) } as unknown as D1Database;
     const logged = t.mock.method(console, "error", () => undefined);
     await withBindings(bindings(failing, files), async () => {
@@ -225,5 +233,72 @@ test("GET /api/players Onboarding: a failing registration lookup is logged with 
       assert.equal(body.total, 1);
     });
     assert.deepEqual(logged.mock.calls.map(call => call.arguments), [[JSON.stringify({ event: "players_registrations_lookup_failed" })]]);
+  } finally { await proxy.dispose(); }
+});
+
+type Listing = { seeded: boolean; rows: { id: string; name: string; age: number | null; registration?: unknown }[]; total: number };
+/** A date of birth (YYYY-MM-DD) that makes a player `years` old today, half a year past the birthday so the clock and leap days never change the age. */
+const born = (years: number) => { const today = new Date(); return new Date(Date.UTC(today.getUTCFullYear() - years, today.getUTCMonth(), today.getUTCDate()) - 182 * 86_400_000).toISOString().slice(0, 10); };
+const listing = async (query: string, cookie: string) => { const response = await ask(query, cookie); assert.equal(response.status, 200, query); return await response.json() as Listing; };
+
+test("GET /api/players before the seed: 200 with seeded false and no rows on every tab, registrations included; facets are empty", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings(bindings(database, files), async () => {
+      const admin = await signedIn(database, "admin-g", "admin");
+      // Rows without the marker (as an interrupted QA reset might leave) are still not listed: the seed marker decides.
+      await seedPlayers(database, [contact("c1"), { ...contact("c2"), status: "onboarding" }], false);
+      await registration(database, "r1", "awaiting_payment", NEW, { firstName: "A" });
+      for (const tab of ["active", "completed", "paused", "onboarding"]) assert.deepEqual(await listing(`tab=${tab}`, admin), { seeded: false, rows: [], total: 0, page: 1, pageSize: 25 } as unknown as Listing, tab);
+      // The stored rows carry countries and partners, but before the seed the suggestions are empty too.
+      await seedPlayers(database, [{ ...contact("c3"), countries: ["Brazilian"], partners: ["Club A"] }], false);
+      assert.deepEqual(await (await facetsRoute(new Request(`${ORIGIN}/api/players/facets`, { headers: { host: "portal.test", cookie: admin } }))).json(), { countries: [], partners: [], preferred: [] });
+      await database.prepare("INSERT INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'apply-1','admin','t')").run();
+      const after = await listing("tab=active", admin);
+      assert.deepEqual([after.seeded, after.rows.map(row => row.id)], [true, ["c1", "c3"]], "after the seed: seeded true and the rows");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("GET /api/players after the seed: each tab lists its D1 status only; full-name, last-name and email search; filters and facets over the snapshots", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings(bindings(database, files), async () => {
+      const admin = await signedIn(database, "admin-h", "admin");
+      await seedPlayers(database, [
+        { id: "a1", first: "Ana", last: "Silva", status: "active", countries: ["Brazilian"], partners: ["Club A"], dateOfBirth: born(20) },
+        { id: "a2", first: "bo", last: "Kim", email: "Bo.Kim@Example.test", status: "active", countries: ["Brazilian", "Korean"], positions: ["GK"], dateOfBirth: born(36) },
+        { id: "a3", first: "Ana", last: "Abreu", status: "active", partners: ["Club A", "Club B"] },
+        { id: "p1", first: "Cy", last: "Paused", status: "paused" },
+        { id: "c1", first: "Di", last: "Done", status: "completed" },
+        { id: "o1", first: "Ed", last: "New", status: "onboarding" },
+        { id: "x_1", first: "Wild", last: "100%", status: "active" },
+      ]);
+      const ids = async (query: string) => (await listing(query, admin)).rows.map(row => row.id);
+      assert.deepEqual(await ids("tab=active"), ["a3", "a1", "a2", "x_1"], "ordered by first name, then last name, then contact id");
+      assert.deepEqual([await ids("tab=paused"), await ids("tab=completed"), await ids("tab=onboarding")], [["p1"], ["c1"], ["o1"]], "tab membership is the D1 status");
+      assert.deepEqual(await ids("tab=active&q=ana%20silva"), ["a1"], "a full name finds the player");
+      // Plain LIKE: case-insensitive for A-Z only, no accent folding (the plan's search). "ÁLVARO" matches because Á is typed as stored and LVARO folds;
+      // "álvaro" does not, as SQLite does not fold á to Á: the accepted limit.
+      await seedPlayers(database, [{ id: "c2", first: "Álvaro", last: "Núñez", status: "completed" }]);
+      for (const q of ["Álvaro", "ÁLVARO", "Álvaro Núñez"]) assert.deepEqual(await ids(`tab=completed&q=${encodeURIComponent(q)}`), ["c2"], q);
+      for (const q of ["álvaro", "alvaro"]) assert.deepEqual(await ids(`tab=completed&q=${encodeURIComponent(q)}`), [], q);
+      assert.deepEqual(await ids("tab=active&q=SILVA"), ["a1"], "the last name, any case");
+      assert.deepEqual(await ids("tab=active&q=bo.kim%40example"), ["a2"], "the email");
+      assert.deepEqual(await ids("tab=active&q=100%25"), ["x_1"], "LIKE wildcards match literally");
+      assert.deepEqual(await ids("tab=active&q=_"), ["x_1"]);
+      assert.deepEqual(await ids("tab=paused&q=ana"), [], "a search stays in its tab");
+      assert.deepEqual(await ids("tab=active&countries=brazil"), ["a1", "a2"], "an advanced filter over list_json");
+      assert.deepEqual(await ids("tab=active&ageMin=18&ageMax=23"), ["a1"], "the age comes from the snapshot's date of birth");
+      assert.deepEqual(await ids("tab=active&positions=GK&q=kim"), ["a2"], "a search and a filter together");
+      const filteredPage = await listing("tab=active&partners=Club%20A&pageSize=1&page=2", admin);
+      assert.deepEqual([filteredPage.rows.map(row => row.id), filteredPage.total], [["a1"], 2], "filtered lists page in memory");
+      // Paused: the open pause reason recorded by the portal rides on the row; a player paused outside the portal has an empty one.
+      await database.prepare("INSERT INTO player_pause(id,contact_id,reason,started_at,actor_user_id) VALUES ('pp1','p1','Injured','t','admin-h')").run();
+      assert.deepEqual((await listing("tab=paused", admin)).rows.map(row => [row.id, (row as { pauseReason?: string }).pauseReason]), [["p1", "Injured"]], "the pause reason overlay");
+      const facets = await (await facetsRoute(new Request(`${ORIGIN}/api/players/facets`, { headers: { host: "portal.test", cookie: admin } }))).json() as { countries: string[]; partners: string[] };
+      assert.deepEqual([facets.countries, facets.partners], [["Brazilian", "Korean"], ["Club A", "Club B"]], "facets across every player in D1");
+    });
+    assert.equal(fetches, 0);
   } finally { await proxy.dispose(); }
 });

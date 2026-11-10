@@ -1,4 +1,4 @@
-import type { PlayerDetailFields } from "@/lib/players";
+import type { GhlPlayerDetail } from "@/lib/players";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
 
@@ -7,7 +7,7 @@ export const CONTACT_ID = /^[A-Za-z0-9_-]{1,120}$/;
 
 /** The signed-in account. It always comes from the session, never from a URL or a request body. */
 export type OwnAccount = { id: string; email: string; name: string };
-export type OwnContact = { status: "ready"; contactId: string; player: PlayerDetailFields } | { status: "not_linked" | "not_ready" | "mismatch" };
+export type OwnContact = { status: "ready"; contactId: string; player: GhlPlayerDetail } | { status: "not_linked" | "not_ready" | "mismatch" };
 
 /**
  * The player's own GHL contact (plan 0073): from the newest submission linked to the account, and only when the contact's email is the account's, ignoring case.
