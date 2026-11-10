@@ -1,4 +1,4 @@
-import { AuthCard } from "@fxp/design-system";
+import { AuthCard, AuthSwitch } from "@fxp/design-system";
 import { PortalAuthLayout } from "@/components/portal-auth-layout";
 import { ResetPasswordForm } from "@/components/reset-password-form";
 import { refusePasswordInUrl } from "@/server/password-url";
@@ -11,7 +11,7 @@ export default async function AcceptInvite({ searchParams }: { searchParams: Pro
     <PortalAuthLayout>
       <AuthCard title="Accept your invitation" description="Set a password from the administrator-issued, single-use link.">
         <ResetPasswordForm acceptInvite linkToken={typeof token === "string" ? token : null} />
-        <p className="auth-return"><a className="link" href="/login">Return to sign in</a></p>
+        <AuthSwitch>Already set up? <a href="/login">Return to sign in</a></AuthSwitch>
       </AuthCard>
     </PortalAuthLayout>
   );

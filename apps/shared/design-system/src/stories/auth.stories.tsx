@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { AuthCard, AuthForm, AuthLayout, Button, Checkbox, FormField, Input, PasswordField, PublicLayout } from "@fxp/design-system";
+import { AuthCard, AuthForm, AuthFormLinks, AuthLayout, AuthSwitch, Button, Checkbox, FormField, Input, PasswordField, PublicLayout } from "@fxp/design-system";
 
 const meta = {
   title: "Sign-in",
@@ -26,9 +26,10 @@ export const SignInPage: Story = {
         <AuthForm onSubmit={event => event.preventDefault()}>
           <FormField label="Email" required><Input name="email" type="email" autoComplete="email" /></FormField>
           <PasswordField label="Password" name="password" />
-          <Checkbox name="remember" label="Keep me signed in" />
+          <AuthFormLinks><Checkbox name="remember" label="Keep me signed in" /><a href="#forgot">Forgot password?</a></AuthFormLinks>
           <Button type="submit">Sign in</Button>
         </AuthForm>
+        <AuthSwitch>Need access? <a href="#request">Ask an administrator</a></AuthSwitch>
       </AuthCard>
     </AuthLayout>
   ),
