@@ -85,6 +85,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
   const message = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error || notice) message.current?.scrollIntoView({ block: "nearest" }); }, [error, notice]);
   const closeDialog = () => { setDialog(null); setDialogError(""); };
+  useEffect(() => { if (approveBlock) setDialog(current => (current === "approve" ? null : current)); }, [approveBlock]);
   const canUpload = status === "for_review" || status === "revision_requested";
 
   return (
@@ -143,8 +144,9 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
         <h2 className="section-title">History</h2>
         <Timeline items={cvHistoryItems(review.history, now)} label="CV history" />
       </Card>
-      {dialog === "approve" && <ConfirmModal open title="Approve this CV?" description="The player sees it as Approved and can open it. This cannot be reopened here." confirmLabel="Approve" busy={busy} error={dialogError}
-        onClose={closeDialog} onConfirm={() => { void move({ to: "approved" }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
+      {/* A new PDF (new key) while the dialog is open relocks Approve: the dialog closes and its confirm is guarded too (plan 0087, final QA). */}
+      {dialog === "approve" && !approveBlock && <ConfirmModal open title="Approve this CV?" description="The player sees it as Approved and can open it. This cannot be reopened here." confirmLabel="Approve" busy={busy} error={dialogError}
+        onClose={closeDialog} onConfirm={() => { if (approveBlock) { closeDialog(); return; } void move({ to: "approved" }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
       {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" help={CV_FAIL_HELP} suggestions={CV_FAIL_REASONS} placeholder="Or write your own note." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
     </div>

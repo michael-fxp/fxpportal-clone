@@ -180,3 +180,12 @@ test("Fail modal reads help, then chips, then the note; the derived First upload
   assert.equal(item.tone, "neutral");
 });
 
+
+test("a PDF key change while the Approve dialog is open closes it, and its confirm is guarded (Sol P2, final QA)", async () => {
+  const source = await readFile("src/components/cv-review-detail.tsx", "utf8");
+  assert.match(source, /\{dialog === "approve" && !approveBlock && <ConfirmModal/, "not rendered once Approve is blocked again");
+  assert.match(source, /onConfirm=\{\(\) => \{ if \(approveBlock\) \{ closeDialog\(\); return; \} void move\(\{ to: "approved" \}/, "confirm checks the lock first");
+  assert.match(source, /useEffect\(\(\) => \{ if \(approveBlock\) setDialog\(current => \(current === "approve" \? null : current\)\); \}, \[approveBlock\]\);/, "the dialog state closes");
+  const opened = cvOpenedKey("c1", "2026-11-10T10:00:00.000Z"), relocked = cvApproveBlock(true, cvOpenedFor(opened, cvOpenedKey("c1", "2026-11-11T08:00:00.000Z")));
+  assert.match(relocked, /Open the PDF first/, "a new upload while the dialog is open blocks the approve");
+});

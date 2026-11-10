@@ -116,18 +116,20 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
       </nav>}
       {(() => {
         const noun = total === 1 ? recordNoun[0] : recordNoun[1];
-        const split = !!(pageSize && onPageChange);
+        // One page (plan 0087, 4b): no "Page 1 of 1", and no rows-per-page choice while every record already fits in the smallest page size.
+        const single = pages <= 1, sizeChoice = loading || !single || total > Math.min(...pageSizeOptions, pageSize);
+        const split = !!(pageSize && onPageChange) && !single;
         const shown = pageSize && total > 0 && rows.length > 0 ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + rows.length} of ${total} ${noun}` : `${total} ${noun}`;
         return (
           <div className={cx("ds-table-footer", split && "is-split")}>
-            <p className="ds-table-count" role="status">{shown}{onPageChange && !split ? ` · Page ${page} of ${pages}` : ""}</p>
+            <p className="ds-table-count" role="status">{shown}{onPageChange && !split && !single ? ` · Page ${page} of ${pages}` : ""}</p>
             {split && <p className="ds-table-page" aria-live="polite">Page {page} of {pages}</p>}
-            <div className="ds-table-size">
+            {sizeChoice && <div className="ds-table-size">
               <span>Rows per page</span>
               <Dropdown aria-label={`${label} rows per page`} value={String(pageSize)} disabled={loading}
                 options={[...new Set([...pageSizeOptions, pageSize])].sort((a, b) => a - b).map(size => ({ value: String(size), label: String(size) }))}
                 onChange={value => onPageSizeChange(Number(value))} />
-            </div>
+            </div>}
           </div>
         );
       })()}

@@ -1,6 +1,6 @@
 # Plan: CV Upload UX redesign (admin and player)
 
-Status: built, not deployed (portal 0.3.55, 11 Nov 2026).
+Status: built, not deployed (portal 0.3.56, 11 Nov 2026).
 
 Fix the UX problems found in the 10 Nov 2026 audit of the whole CV Upload flow (plan 0075, steps from 0085): `/cv-review`, `/cv-review/[id]`, the admin `CvAdminSummary` and the player `CvCard`. Audit screenshots: session scratchpad `cv-audit/` (not committed).
 Branch `feat/0087-cv_upload_ux_redesign` from `origin/main`. Size medium. No API contract change, no D1 migration, no GHL write. Portal version: `apps/portal/package.json` on `origin/main` (0.3.51 today) +1 patch at build time; if 0084/0085/0086 merge first, take their number +1.
@@ -142,3 +142,9 @@ Visual: the not-found halfway line uses `--muted` in dark mode so it shows; the 
 5. Portal 0.3.55.
 
 Staging e2e failures in the QA comment (20-dashboard x4, 40-submit, 50-admin x2): not caused by this PR. They cover the dashboard subtitle and table headers, the closer back link, `/closers/onboarding`, the registration Awaiting payment flow and the sidebar order; this PR touches none of those routes or components (its shared change to `RecordDataTable` only adds the opt-in card mode, hides a one-page pager and hides an empty tools box, and does not change header text). No fix made here.
+
+### Final QA (local player-side QA on f94ad81), fixes applied (portal 0.3.56)
+
+1. Acceptance 4b failed locally: a one-row `/cv-review` still showed "Page 1 of 1" and "Rows per page". Cause: round 1 only hid the page-number buttons (`ds-table-pagination`); the footer's page label and size choice were always rendered, which QA reads as pagination controls (the staging re-check counted only the buttons). Fix in `RecordDataTable`: with one page, no "Page 1 of 1"; the rows-per-page choice is left out while every record fits the smallest page size (kept while loading, or when a larger chosen size could go back down). Regression test in the design system.
+2. Sol P2: if the PDF key changes while the Approve confirmation is open, the dialog closes (effect on `approveBlock`), is not rendered while blocked, and `onConfirm` checks `approveBlock` first. Regression test.
+3. Portal 0.3.56.
