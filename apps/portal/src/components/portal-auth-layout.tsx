@@ -2,20 +2,22 @@ import type { ReactNode } from "react";
 import { AuthLayout } from "@fxp/design-system";
 
 const features = [
-  { title: "One login", description: "Use the account created for you by Futxperform." },
-  { title: "Workspace access", description: "Open the tools assigned to your role." },
-  { title: "Team availability", description: "Keep your current working status visible." },
-  { title: "Secure access", description: "Your permissions remain role-based and protected." },
+  { title: "Role-based hubs", description: "Admin, Staff, Closer, Player: each sees own hubs." },
+  { title: "Player pipeline", description: "Onboarding to completion, GHL-backed." },
+  { title: "Approvals", description: "Review, approve, request changes." },
+  { title: "Payment links", description: "Send links, verify receipts." },
+  { title: "Closer dashboard", description: "Own registrations, balances, status." },
 ];
 
 /** The portal's signed-out screen (showcase panel and form). Used by sign-in, password reset, set-password and invitation pages. */
-export function PortalAuthLayout({ children }: { children: ReactNode }) {
+/** `page` is the small sub-text under the brand above the form (the page name). */
+export function PortalAuthLayout({ page, children }: { page: string; children: ReactNode }) {
   return (
     <>
       <link rel="preload" as="image" href="/login-player.webp" fetchPriority="high" />
-      <AuthLayout brand="FutXPerform Portal" brandHref="/login" image="/login-player.webp"
+      <AuthLayout brand="FutXPerform Portal" brandLabel={page} brandHref="/login" image="/login-player.webp"
         title="Welcome back"
-        description="One secure login for onboarding, players, payments and approvals."
+        description="One portal, every role: players, approvals, payments."
         features={features}>
         {children}
       </AuthLayout>
