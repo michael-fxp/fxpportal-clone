@@ -37,11 +37,11 @@ type TextareaFieldProps = TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: 
 
 /** Boxed textarea with a live character counter when `maxLength` is set. */
 export function TextareaField({ state = "default", invalid, counter = true, bare = false, maxLength, className, onChange, defaultValue, ...props }: TextareaFieldProps) {
-  const [typed, setLength] = useState(String(props.value ?? defaultValue ?? "").length);
+  const [typed, setTyped] = useState(String(props.value ?? defaultValue ?? "").length);
   // A controlled value can change without typing (a suggestion chip, say), so the counter follows it.
   const length = props.value !== undefined ? String(props.value).length : typed;
   const count = counter && maxLength !== undefined && <span className="counter">{length}/{maxLength}</span>;
-  const textarea = (boxClass?: string) => <textarea className={boxClass} rows={1} maxLength={maxLength} defaultValue={defaultValue} aria-invalid={invalid || undefined} {...props} onChange={event => { setLength(event.target.value.length); onChange?.(event); }} />;
+  const textarea = (boxClass?: string) => <textarea className={boxClass} rows={1} maxLength={maxLength} defaultValue={defaultValue} aria-invalid={invalid || undefined} {...props} onChange={event => { setTyped(event.target.value.length); onChange?.(event); }} />;
   if (bare) {
     return (
       <div className={cx("textarea-bare", className)}>

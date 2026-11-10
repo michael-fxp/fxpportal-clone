@@ -11,6 +11,7 @@ import { cvQueueColumns } from "../src/components/cv-review-page";
 import { CV_PLAYER_LABEL, CV_STATUS_LABEL } from "../src/lib/cv";
 import type { CvQueueRow, PlayerCv } from "../src/lib/cv";
 import { cvProgress } from "../src/lib/cv-progress";
+import { cvOpenedKey, markCvOpened, openPdfProps, wasCvOpened } from "../src/lib/cv-opened";
 import { cvNeedsUploadEntry, readCvReview } from "../src/server/cv";
 import { openPortalDb } from "./portal-db";
 
@@ -27,11 +28,11 @@ test("1: Approve is blocked with no PDF and until the PDF is opened; the reason 
   assert.equal(cvApproveBlock(true, true), "");
   const source = await readFile("src/components/cv-review-detail.tsx", "utf8");
   assert.match(source, /disabled=\{busy\} aria-disabled=\{approveBlock \? true : undefined\} aria-describedby=\{approveBlock \? "cv-approve-block" : undefined\} onClick=\{\(\) => \{ if \(!approveBlock\) setDialog\("approve"\); \}\}/, "Approve stays focusable, is aria-disabled and guarded, and points at the reason");
-  assert.match(source, /onClick=\{setOpened\} onAuxClick=\{event => \{ if \(event\.button === 1\) setOpened\(\); \}\}/, "a middle click unlocks too");
-  assert.equal(source.match(/onAuxClick=\{event => \{ if \(event\.button === 1\)/g)?.length, 2, "both PDF links");
-  assert.match(source, /sessionStorage\.setItem\(openedKey, "1"\)/); assert.match(source, /`fxp:cv-opened:\$\{review\.contactId\}:\$\{review\.updatedAt\}`/);
+  assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 2, "both PDF links unlock (click or middle click)");
+  assert.match(source, /variant=\{review\.hasFile \? "secondary" : "primary"\}[^\n]*>Fail the check/, "with no PDF, Fail the check is the primary action");
+  assert.match(source, /markCvOpened\(openedKey\)/); assert.match(await readFile("src/components/cv-review-page.tsx", "utf8"), /openPdfProps\(\(\) => markCvOpened\(cvOpenedKey\(row\.contactId, row\.updatedAt\)\)\)/, "the queue link unlocks too");
   assert.equal(source.match(/Fail the check to ask/g)?.length, 1, "the no-PDF instruction is said once");
-  assert.match(source, /variant="secondary" disabled=\{busy\} onClick=\{\(\) => setDialog\("fail"\)\}/, "Fail the check only waits on busy");
+  assert.match(source, / : "primary"\} disabled=\{busy\} onClick=\{\(\) => setDialog\("fail"\)\}/, "Fail the check only waits on busy");
   const server = await readFile("src/server/cv.ts", "utf8");
   assert.doesNotMatch(server, /opened/i, "no server rule about opening the PDF");
 });
@@ -65,10 +66,10 @@ test("4: the queue stacks as cards on phones, search gets its own row, and one p
 });
 
 test("5: an own CV with no events at all gets one derived First upload entry at created_at; reading writes nothing", async () => {
-  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, 0), true);
-  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, 1), false);
-  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, 2), false, "only with no events");
-  assert.equal(cvNeedsUploadEntry({ source: "generated", file_name: null }, 0), false);
+  assert.equal(cvNeedsUploadEntry({ source: "own", file_key: "cv/c1/a.pdf" }, 0), true);
+  assert.equal(cvNeedsUploadEntry({ source: "own", file_key: "cv/c1/a.pdf" }, 1), false);
+  assert.equal(cvNeedsUploadEntry({ source: "own", file_key: "cv/c1/a.pdf" }, 2), false, "only with no events");
+  assert.equal(cvNeedsUploadEntry({ source: "generated", file_key: null }, 0), false);
   const { proxy, database } = await openPortalDb();
   try {
     const at = "2026-11-01T09:00:00.000Z";
@@ -138,4 +139,19 @@ test("10: icons only through the design system; no inline SVG in the changed fil
     const source = await readFile(file, "utf8");
     assert.doesNotMatch(source, /<svg|lucide|heroicons|@phosphor-icons/, file);
   }
+});
+
+
+test("the opened-PDF helpers: one key per contact and upload; a middle click counts, a right click does not; blocked storage is not an error", () => {
+  assert.equal(cvOpenedKey("c1", "2026-11-10T10:00:00.000Z"), "fxp:cv-opened:c1:2026-11-10T10:00:00.000Z");
+  let opened = 0;
+  const props = openPdfProps(() => { opened += 1; });
+  props.onClick(); props.onAuxClick({ button: 1 }); props.onAuxClick({ button: 2 });
+  assert.equal(opened, 2); assert.equal(props.target, "_blank");
+  assert.equal(wasCvOpened("k"), false, "no sessionStorage here: reads false");
+  assert.doesNotThrow(() => markCvOpened("k"));
+});
+
+test("both not-found pages set a page title", async () => {
+  for (const file of ["src/app/not-found.tsx", "src/app/(app)/not-found.tsx"]) assert.match(await readFile(file, "utf8"), /export const metadata: Metadata = \{ title: "Page not found/, file);
 });

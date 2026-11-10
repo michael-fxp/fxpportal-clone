@@ -14,7 +14,7 @@ const FILE_ROUTE = CV_OWN_FILE;
 type Step = "start" | "choose" | "own" | "upload";
 
 /** A button-styled link to a PDF or an outside page, in a new tab. */
-function OpenLink({ href, children, variant = "secondary", className }: { href: string; children: React.ReactNode; variant?: "primary" | "secondary" | "clear"; className?: string }) {
+function OpenLink({ href, children, variant = "secondary", className }: { href: string; children: React.ReactNode; variant?: "primary" | "secondary"; className?: string }) {
   return <a className={buttonClass({ variant, className })} href={href} target="_blank" rel="noopener noreferrer">{children} <Icon name="external-link" size={16} /></a>;
 }
 
@@ -131,7 +131,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
       {status === "ready_for_player" && (
         <>
           <p className="cv-card__text">Your CV is ready. Have a look, then approve it or ask for a change.</p>
-          <OpenLink href={FILE_ROUTE} variant="secondary" className="cv-card__open">Open my CV</OpenLink>
+          <OpenLink href={FILE_ROUTE} className="cv-card__open">Open my CV</OpenLink>
           <div className="cv-card__actions">
             <Button type="button" loading={busy} onClick={() => decision({ action: "approve" })} icon="check-circle">Approve</Button>
             <Button type="button" variant="secondary" disabled={busy} onClick={() => { setReviseError(""); setRevising(true); }} icon="edit">Ask for a change</Button>

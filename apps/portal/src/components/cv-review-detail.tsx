@@ -9,6 +9,7 @@ import type { CvMailResult, CvReview } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { eventDate, relativeTime } from "@/lib/player-detail";
 import { cvProgress } from "@/lib/cv-progress";
+import { cvOpenedKey, markCvOpened, openPdfProps, wasCvOpened } from "@/lib/cv-opened";
 import { CvDropzone } from "./cv-card";
 import { CvSteps } from "./cv-steps";
 import { useCrumbTitle } from "./crumb-title";
@@ -45,9 +46,11 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
   const [dialog, setDialog] = useState<"approve" | "fail" | null>(null), [dialogError, setDialogError] = useState(""), [opened, setOpenedState] = useState(false);
-  const openedKey = `fxp:cv-opened:${review.contactId}:${review.updatedAt}`;
-  useEffect(() => { try { if (sessionStorage.getItem(openedKey) === "1") setOpenedState(true); } catch { /* storage blocked: the click still unlocks */ } }, [openedKey]);
-  const setOpened = () => { setOpenedState(true); try { sessionStorage.setItem(openedKey, "1"); } catch { /* storage blocked */ } };
+  const openedKey = cvOpenedKey(review.contactId, review.updatedAt);
+  // Read after mount, not in a lazy initializer: the server renders "not opened", so reading storage during the first render would not match it (hydration mismatch).
+  useEffect(() => { if (wasCvOpened(openedKey)) setOpenedState(true); }, [openedKey]);
+  const setOpened = () => { setOpenedState(true); markCvOpened(openedKey); };
+  const pdfLink = openPdfProps(setOpened);
   const fileHref = `/api/cv-review/${id}/file`, approveBlock = cvApproveBlock(review.hasFile, opened);
 
   /** Calls a review route. Reloads the page's data on success; the notice stays, because this component does not remount. */
@@ -95,9 +98,9 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
             <>
               <p className="cv-card__text">{review.hasFile ? "Open the PDF, check it is a real, readable CV, then approve it or fail the check." : "The player has no PDF on file yet."}</p>
               <div className="cv-card__actions">
-                {review.hasFile && <a className={buttonClass({ variant: opened ? "secondary" : "primary" })} href={fileHref} target="_blank" rel="noopener noreferrer" onClick={setOpened} onAuxClick={event => { if (event.button === 1) setOpened(); }}><Icon name="file-pdf" size={16} /> Open PDF</a>}
+                {review.hasFile && <a className={buttonClass({ variant: opened ? "secondary" : "primary" })} href={fileHref} {...pdfLink}><Icon name="file-pdf" size={16} /> Open PDF <Icon name="external-link" size={16} /></a>}
                 <Button type="button" variant={opened ? "primary" : "secondary"} disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</Button>
-                <Button type="button" variant="secondary" disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</Button>
+                <Button type="button" variant={review.hasFile ? "secondary" : "primary"} disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</Button>
               </div>
               {approveBlock && <p id="cv-approve-block" className="cv-review__hint"><Icon name="lock" size={14} /> {approveBlock}</p>}
             </>
@@ -132,7 +135,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
         <dl className="player-info">
           <div><dt>Source</dt><dd>{review.source === "own" ? "Own CV, uploaded by the player" : "CV form"}</dd></div>
           <div><dt>CV review link</dt><dd>{review.reviewUrl ? <a className="player-link" href={review.reviewUrl} target="_blank" rel="noopener noreferrer">Open link <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">Not recorded</span>}</dd></div>
-          <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} target="_blank" rel="noopener noreferrer" onClick={setOpened} onAuxClick={event => { if (event.button === 1) setOpened(); }}>{review.fileName || "Open PDF"} <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
+          <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} {...pdfLink}>{review.fileName || "Open PDF"} <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
           <div><dt>Player</dt><dd><Link className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></Link></dd></div>
         </dl>
       </Card>

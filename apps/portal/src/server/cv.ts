@@ -125,7 +125,7 @@ export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
 }
 
 /** True when an own CV with a file has no events at all (older records): the history then shows one derived "First upload" entry at `created_at`. Read only, nothing is written (plan 0087, decision 5). */
-export const cvNeedsUploadEntry = (row: Pick<CvRow, "source" | "file_name">, eventCount: number) => row.source === "own" && Boolean(row.file_name) && eventCount === 0;
+export const cvNeedsUploadEntry = (row: Pick<CvRow, "source" | "file_key">, eventCount: number) => row.source === "own" && Boolean(row.file_key) && eventCount === 0;
 
 /** The admin's review page for one contact, or undefined with no record. */
 export async function readCvReview(database: D1Database, contactId: string): Promise<CvReview | undefined> {

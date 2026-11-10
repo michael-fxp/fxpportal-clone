@@ -119,3 +119,16 @@ Tests: `apps/portal/tests/cv-ux.test.ts` (one test per acceptance item; layout a
 9. `cvNeedsUploadEntry` takes the event count.
 Visual: the not-found halfway line uses `--muted` in dark mode so it shows; the CV form frame is at most 70svh at 560px and below so the new-tab button stays reachable.
 
+
+### Council round 3 (Opus 8.5/10), fixes applied
+
+1. Phone pager buttons `flex:0 1 36px; min-width:30px`, so `1 … 4 5 6 … N` fits at 375px.
+2. With no PDF, Fail the check is the primary button.
+3. The Open PDF button carries the external-link icon.
+4. Under 560px `.cv-card__open` stretches to full width (one 560px block in `globals.css` now).
+5. An empty `.ds-table-tools` is hidden (`:empty`).
+6. `cvNeedsUploadEntry` checks `file_key`, like `hasFile`.
+7. The queue's Open PDF link marks the same opened key (`src/lib/cv-opened.ts`, contact + `updatedAt`), so Approve is unlocked on the detail page. The stored state is still read in `useEffect`, not a lazy initializer: the server renders "not opened", so reading storage in the first render would not match it on hydration. A brief locked frame on load is the cost.
+8. Both not-found pages set `metadata.title` ("Page not found · FutXPerform Portal").
+9. Test: `TextareaField` counter shows 3/10 for `value="abc"`.
+10. Nits: `setTyped`; `OpenLink` has no unused `clear` variant; shared `openPdfProps` for both PDF links and the queue link.

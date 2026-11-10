@@ -6,6 +6,7 @@ import type { DataTableColumn } from "@fxp/design-system";
 import { CV_STATUS_LABEL, CV_STATUS_TONE, cvNeedsAdmin } from "@/lib/cv";
 import type { CvQueueRow } from "@/lib/cv";
 import { eventDate, relativeTime } from "@/lib/player-detail";
+import { cvOpenedKey, markCvOpened, openPdfProps } from "@/lib/cv-opened";
 
 const PAGE_SIZES = [25, 50, 100] as const;
 const VIEWS = [{ value: "needs", label: "Needs an admin" }, { value: "all", label: "All" }] as const;
@@ -17,7 +18,7 @@ export const cvQueueColumns = (now: number): DataTableColumn<CvQueueRow>[] => [
   { key: "status", header: "Status", render: row => <StatusBadge tone={CV_STATUS_TONE[row.status]}>{CV_STATUS_LABEL[row.status]}</StatusBadge> },
   { key: "source", header: "Source", render: row => (row.source === "own" ? "Own CV" : "CV form") },
   { key: "link", header: "CV review link", render: row => (row.reviewUrl ? <a className="player-link" href={row.reviewUrl} target="_blank" rel="noopener noreferrer">Open</a> : <span className="muted">—</span>) },
-  { key: "ready", header: "Ready CV", render: row => (row.hasFile ? <a className="player-link" href={`/api/cv-review/${encodeURIComponent(row.contactId)}/file`} target="_blank" rel="noopener noreferrer">Open PDF</a> : <span className="muted">—</span>) },
+  { key: "ready", header: "Ready CV", render: row => (row.hasFile ? <a className="player-link" href={`/api/cv-review/${encodeURIComponent(row.contactId)}/file`} {...openPdfProps(() => markCvOpened(cvOpenedKey(row.contactId, row.updatedAt)))}>Open PDF</a> : <span className="muted">—</span>) },
   { key: "updated", header: "Last change", render: row => <span title={eventDate(row.updatedAt)}>{relativeTime(row.updatedAt, now)}</span> },
 ];
 
