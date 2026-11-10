@@ -1,6 +1,6 @@
 ---
 name: fxp-qa
-description: Check a change in the FutXPerform portal like a user would, in a real throwaway Helium window against the local dev server, through a subagent that captures screenshots (fewer than 7 steps) or a demo video without audio (7 steps or more). Reports what was seen plus failed requests and console errors. Use when asked to QA, verify, check or try a change in the browser. Posts the report and the evidence on the PR; it never fixes, commits, pushes or merges.
+description: Check a change in the FutXPerform portal like a user would, in a real throwaway Helium window against the local dev server, through a subagent that captures screenshots (fewer than 8 pages) or a demo video without audio (8 pages or more). Reports what was seen plus failed requests and console errors. Use when asked to QA, verify, check or try a change in the browser. Posts the report and the evidence on the PR; it never fixes, commits, pushes or merges.
 ---
 
 # fxp-qa
@@ -18,23 +18,23 @@ Run as `/fxp-qa <what to check>`, for example "closers onboarding: submit a play
 
 ## Choose the role
 
-Write down the expectations, one line each, then the walk as numbered steps. A step is one thing the user does or checks: open a page, click, fill a form, switch theme or width, read a result. Count them:
+Write down the expectations, one line each, then the walk as numbered steps. A step is one thing the user does or checks: open a page, click, fill a form, switch theme or width, read a result. Then count the **pages** the walk visits: each distinct page (path) counts once, however many steps happen on it. The same page in the other theme, at another width, with another tab or query, or with a modal open is still one page; a redirect to another path is a new one. Choose by the page count:
 
-| Steps in the walk | Role | Evidence |
+| Pages in the walk | Role | Evidence |
 |---|---|---|
-| Fewer than 7 | `roles/qa-screenshot.md` | One screenshot per expectation |
-| 7 or more | `roles/qa-video.md` | One demo video without audio |
+| Fewer than 8 | `roles/qa-screenshot.md` | One screenshot per expectation |
+| 8 or more | `roles/qa-video.md` | One demo video without audio |
 
-Do not choose by anything else. State the count and the role in the report.
+Do not choose by anything else. State the page count, the step count and the role in the report.
 
 ## Steps (orchestrator)
 
-1. Write the expectations and the walk, count the steps and choose the role.
+1. Write the expectations and the walk, count the pages and choose the role.
 2. Dev server: check `curl -s -o /dev/null -w '%{http_code}' localhost:3000/login`. If it is not 200, start `pnpm dev` in `apps/portal` in the background and wait until it is. Remember whether you started it. Make sure the local database is migrated (`pnpm --filter @fxp/portal db:migrate:local`) and the local throwaway admin exists (`pnpm --filter @fxp/portal bootstrap:admin`, local only; ask the user for the local credentials if you do not have them).
 3. Start one fresh subagent (Agent tool, `general-purpose`, not in the background). Its handoff: the path of this file, the path of the role file, the expectations, the numbered walk, the PR number if the user gave one, and the throwaway admin's credentials. Nothing else from the chat.
    - If the subagent reports that computer use and Playwright were both out of reach, run the role yourself from the same handoff.
    - If you are already a subagent (for example QA in `fxp-plan-build-qa`), you cannot start another: follow the role file yourself.
-   - If the role reports the walk grew to 7 steps or more in a screenshot run, start a fresh `qa-video` subagent with the longer walk.
+   - If the role reports the walk grew to 8 pages or more in a screenshot run, start a fresh `qa-video` subagent with the longer walk.
 4. Stop the dev server if you started it. Print the report and the evidence link.
 
 ## Run steps (the role follows these)
@@ -70,7 +70,7 @@ Print it, and post the same text on the PR (run step 6). Start the comment with 
 
 ```
 Verify: <what was checked>   Branch: <name>   Date: <date>
-Role: qa-screenshot | qa-video, <count> steps
+Role: qa-screenshot | qa-video, <pages> pages, <steps> steps
 Steps: numbered, what was done and seen
 Evidence: what the screenshots or the video show (uploaded in run step 7)
 Failed or 4xx/5xx requests: method, URL (redacted), status or failure; "none" if none

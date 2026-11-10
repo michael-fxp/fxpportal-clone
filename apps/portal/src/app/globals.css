@@ -36,7 +36,6 @@
 .approval-status-card>:first-child{margin-top:0}
 .approval-status-card>:last-child{margin-bottom:0}
 @media(max-width:760px){.approval-actions .btn{flex:1 1 100%}}
-.auth-return{margin:16px 0 8px;text-align:center}
 
 /* Player Detail (plan 0068): the dark header card, then the light card with the tabs. Overview: Player Information and Next Action side by side, Recent Activity below. */
 /* Gate 3: the back link above (as on Onboarding), then the header card and the tab card as two separate cards with the normal gap. */

@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Inter+Tight:wght@500;600;700;800;900&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@400;500;600;700&display=swap");
 /* Global defaults copied from the onboarding page stylesheet: resets, focus, element typography. */
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.5}
@@ -19,6 +19,6 @@ p{margin:8px 0;color:var(--muted)}
 body{background:var(--canvas)}
 h1{font-weight:600}
 [tabindex]:focus-visible{outline-color:var(--accent)}
-h1,h2{font-family:"Inter Tight","Inter",sans-serif}
+h1,h2{font-family:"Geist",sans-serif}
 body{background:var(--canvas);color:var(--ink)}
 [tabindex]:focus-visible{outline-color:var(--focus)}

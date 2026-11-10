@@ -1,6 +1,6 @@
 # Role: qa-video
 
-For a walk of **7 steps or more**. Input: the `fxp-qa` skill file, the expectations, the numbered walk, the PR number if given and the throwaway admin's credentials. You verify, you do not fix. Follow the skill's Rules and its Run steps; this file adds what is specific to the video.
+For a walk that visits **8 pages or more** (distinct pages, see the skill). Input: the `fxp-qa` skill file, the expectations, the numbered walk, the PR number if given and the throwaway admin's credentials. You verify, you do not fix. Follow the skill's Rules and its Run steps; this file adds what is specific to the video.
 
 ## Run step 1: flags
 

@@ -12,8 +12,8 @@ export function RoleHubFields({ role, onRoleChange, hubs, onHubsChange, hubError
   const admin = role === "admin", locked = admin || role === "closer";
   return <>
     <fieldset><legend className="fxp-label">Assigned role</legend><RadioGroup name="role" value={role} onChange={value => onRoleChange(value as Role)} options={roleOptions} /></fieldset>
-    <SelectionDropdown label="Hub access" multiple maxSelections={locked ? HUB_KEYS.length : STAFF_HUBS.length} options={locked ? allHubOptions : hubOptions} disabled={locked} error={hubError}
+    <SelectionDropdown label="Workspace access" multiple maxSelections={locked ? HUB_KEYS.length : STAFF_HUBS.length} options={locked ? allHubOptions : hubOptions} disabled={locked} error={hubError}
       value={admin ? [...HUB_KEYS] : role === "closer" ? ["closers"] : hubs} onChange={value => onHubsChange(value as HubKey[])}
-      help={admin ? "Admins have every hub." : role === "closer" ? "Closers always have the Closers workspace." : "Choose the hubs this person can open."} />
+      help={admin ? "Admins have every workspace." : role === "closer" ? "Closers always have the Closers workspace." : "Choose the workspaces this person can open."} />
   </>;
 }

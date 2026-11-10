@@ -8,6 +8,7 @@ import { Navbar } from "./navbar";
 import type { IconName } from "./icons";
 import { Logo } from "./logo";
 import { activeHref, cx, initials } from "./utils";
+import { avatarArt } from "./avatar-art";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 
 export type ShellLink = ComponentType<AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }> | "a";
@@ -89,12 +90,12 @@ export function SidebarToggle() {
   );
 }
 
-/** Avatar, name and role. The chip opens a menu (for example Workspaces and Sign out). */
-export function SidebarUser({ name, role, menu }: { name: string; role: string; menu: readonly ActionMenuItem[] }) {
+/** Avatar, name and role. The chip opens a menu (for example Workspaces and Sign out). With `email` the avatar is the Lorelei drawing seeded by it, else initials. */
+export function SidebarUser({ name, role, email, menu }: { name: string; role: string; email?: string; menu: readonly ActionMenuItem[] }) {
   return (
     <div className="app-user">
       <ActionMenu label={`${initials(name)} ${name} ${role}, account menu`} items={menu} placement="start" className="app-user__trigger">
-        <span className="app-avatar" aria-hidden="true">{initials(name)}</span>{" "}
+        <span className={cx("app-avatar", email?.trim() && "app-avatar--art")} aria-hidden="true">{email?.trim() ? <img src={avatarArt(email)} alt="" /> : initials(name)}</span>{" "}
         <span className="app-user__text app-sidebar__label"><strong>{name}</strong>{" "}<small>{role}</small></span>
       </ActionMenu>
     </div>
