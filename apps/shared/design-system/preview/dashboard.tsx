@@ -74,7 +74,7 @@ function FormModal({ open, title, description, submitLabel, onClose, onSubmit, c
 }) {
   const [error, setError] = useState("");
   return (
-    <Modal open={open} onClose={onClose} title={title} description={description} icon="user-plus">
+    <Modal open={open} onClose={onClose} title={title} description={description}>
       <form onSubmit={(event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const problem = onSubmit(new FormData(event.currentTarget));

@@ -17,13 +17,13 @@ export function ModalDemo() {
       {examples.map(example => (
         <div key={example.label}>
           <Button variant="secondary" onClick={() => setOpen(example.label)}>{example.label}</Button>
-          {open === example.label && <Modal open icon={example.icon} tone={example.tone} title={example.title} description={example.text} onClose={() => setOpen(null)}
+          {open === example.label && <Modal open tone={example.tone} title={example.title} description={example.text} onClose={() => setOpen(null)}
             footer={<><Button variant="secondary" onClick={() => setOpen(null)}>Cancel</Button><Button variant={example.tone === "danger" ? "destructive" : "primary"} onClick={() => setOpen(null)}>Confirm</Button></>} />}
         </div>
       ))}
       <Button onClick={() => setOpen("Form")}>With form</Button>
       {open === "Form" && (
-        <Modal open size="lg" icon="user-plus" title="Invite user" description="Forms sit in the body; put ModalFooter inside the form so submit works." onClose={() => setOpen(null)}>
+        <Modal open size="lg" title="Invite user" description="Forms sit in the body; put ModalFooter inside the form so submit works." onClose={() => setOpen(null)}>
           <form onSubmit={event => { event.preventDefault(); setOpen(null); }} style={{ display: "grid", gap: 16 }}>
             <FormField label="Name"><Input name="name" required /></FormField>
             <ModalFooter><Button type="button" variant="secondary" onClick={() => setOpen(null)}>Cancel</Button><Button type="submit">Invite</Button></ModalFooter>

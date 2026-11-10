@@ -3,7 +3,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, Figure, FileThumbnail, FileViewerModal, Item, ItemGroup, ReasonModal, ReviewSections } from "@fxp/design-system";
-import type { IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/receipt";
 import { formatMinor } from "@/lib/payments";
@@ -35,7 +34,6 @@ type Detail = {
   paymentLink: PaymentLinkInfo;
 };
 
-const ICON: Record<Decision, IconName> = { approve: "check-circle", request_changes: "edit", reject: "x-circle" };
 const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Players. The activation email goes out in the background; if it does not arrive, use Resend invite in Users.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Rejected." };
 const REASON: Record<Exclude<Decision, "approve">, { title: string; label: string; placeholder: string; confirm: string; tone: "brand" | "danger" }> = {
   request_changes: { title: "Request changes", label: "What should the applicant correct?", placeholder: "Say what is missing or unclear, so the applicant knows what to send again.", confirm: "Request changes", tone: "brand" },
@@ -148,7 +146,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       {receiptOpen && detail.receipt && <FileViewerModal src={receiptUrl} type={detail.receipt.type} label={`Payment receipt for ${detail.applicantName}`} title="Payment receipt"
         description={`${receiptTypeLabel(detail.receipt.type)} receipt, ${formatBytes(detail.receipt.size)}`} onClose={() => setReceiptOpen(false)} />}
       {dialog === "approve" && <ApproveDialog name={detail.applicantName} parentEmailMissing={detail.parentEmailMissing} payments={payments} busy={busy} error={actionError} onApprove={() => void decide("approve")} onClose={closeDialog} />}
-      {(dialog === "request_changes" || dialog === "reject") && <ReasonModal open title={REASON[dialog].title} icon={ICON[dialog]} tone={REASON[dialog].tone} label={REASON[dialog].label}
+      {(dialog === "request_changes" || dialog === "reject") && <ReasonModal open title={REASON[dialog].title} tone={REASON[dialog].tone} label={REASON[dialog].label}
         placeholder={REASON[dialog].placeholder} maxLength={REASON_MAX} confirmLabel={REASON[dialog].confirm} busy={busy} error={actionError}
         description={`${DECISION_LABEL[dialog]} for ${detail.applicantName}. The reason is kept in the activity history.`}
         onSubmit={reason => void decide(dialog, reason)} onClose={closeDialog} />}
@@ -186,7 +184,7 @@ export function ApproveDialog({ name, parentEmailMissing, payments, busy, error,
   const [ticked, setTicked] = useState(false);
   const money = (minor: number) => formatMinor(minor, payments?.currency ?? ""), summary = payments?.summary;
   return (
-    <ConfirmModal open title="Approve player" icon={ICON.approve} tone="success" confirmLabel="Approve" size="2xl" busy={busy} error={error} confirmDisabled={!ticked}
+    <ConfirmModal open title="Approve player" tone="success" confirmLabel="Approve" size="2xl" busy={busy} error={error} confirmDisabled={!ticked}
       description={`Approve ${name}? Approving confirms that you reviewed the sale and the payment information.`} onConfirm={onApprove} onClose={onClose}>
       <ItemGroup columns={2} aria-label="What approval does">
         <Item size="sm" variant="outline" icon="check-circle" title="Confirms the sale and payment information were reviewed" description="The player, the program, the payment agreement and the payments are the ones you checked on this page." />

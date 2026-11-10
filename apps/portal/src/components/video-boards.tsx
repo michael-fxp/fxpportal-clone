@@ -186,7 +186,7 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged }: {
             {notice && <Alert tone="info">{notice}</Alert>}
           </div>
         ) : undefined} />
-      {asking && <ConfirmModal open title={asking.drop.title} icon="check-circle" description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={busy} error={problem}
+      {asking && <ConfirmModal open title={asking.drop.title} description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={busy} error={problem}
         onConfirm={() => void send()} onClose={close} />}
     </>
   );

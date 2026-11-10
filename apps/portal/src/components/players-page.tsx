@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ActionMenu, Card, ConfirmModal, ReasonModal, RecordDataTable, StatusBadge, Tabs, Tooltip, useToast } from "@fxp/design-system";
-import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, IconName } from "@fxp/design-system";
+import type { ActionMenuEntry, ActionMenuItem, DataTableColumn } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
 import { countAdvanced, filtersToParams, PAUSE_REASON_MAX, PLAYER_TABS, profileText, tabLabels } from "@/lib/players";
@@ -12,10 +12,10 @@ import { PlayerFiltersModal } from "./player-filters-modal";
 
 const PAGE_SIZES = [20, 50, 100] as const;
 const DONE: Record<WorkflowAction, string> = { complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
-const CONFIRM: Record<Exclude<WorkflowAction, "pause">, { title: string; icon: IconName; confirm: string; text: (name: string) => string }> = {
-  complete: { title: "Mark player complete", icon: "check", confirm: "Mark complete", text: name => `Mark ${name} as completed? They move to the Completed Players list and any pause is lifted.` },
-  unpause: { title: "Unpause player", icon: "play", confirm: "Unpause", text: name => `Unpause ${name}? They return to the Active Players list.` },
-  renew: { title: "Renew player", icon: "renew", confirm: "Renew", text: name => `Renew ${name}? They leave the Completed Players list and return to Active Players.` },
+const CONFIRM: Record<Exclude<WorkflowAction, "pause">, { title: string; confirm: string; text: (name: string) => string }> = {
+  complete: { title: "Mark player complete", confirm: "Mark complete", text: name => `Mark ${name} as completed? They move to the Completed Players list and any pause is lifted.` },
+  unpause: { title: "Unpause player", confirm: "Unpause", text: name => `Unpause ${name}? They return to the Active Players list.` },
+  renew: { title: "Renew player", confirm: "Renew", text: name => `Renew ${name}? They leave the Completed Players list and return to Active Players.` },
 };
 const tabs = PLAYER_TABS.map(value => ({ value, label: tabLabels[value] }));
 
@@ -158,8 +158,8 @@ export function PlayersPage() {
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["player", "players"]}
           loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage="No players match this list or search." />
       </Card>
-      {pending?.action === "pause" && <ReasonModal open title="Pause player" icon="pause" description={`Pause ${pending.player.name}? They move to the Paused Players list.`} label="Reason for pausing" placeholder="Why is this player being paused?" maxLength={PAUSE_REASON_MAX} confirmLabel="Pause player" busy={busy} error={actionError} onSubmit={reason => void runAction(reason)} onClose={closeAction} />}
-      {pending && pending.action !== "pause" && <ConfirmModal open title={CONFIRM[pending.action].title} icon={CONFIRM[pending.action].icon} description={CONFIRM[pending.action].text(pending.player.name)} confirmLabel={CONFIRM[pending.action].confirm} busy={busy} error={actionError} onConfirm={() => void runAction()} onClose={closeAction} />}
+      {pending?.action === "pause" && <ReasonModal open title="Pause player" description={`Pause ${pending.player.name}? They move to the Paused Players list.`} label="Reason for pausing" placeholder="Why is this player being paused?" maxLength={PAUSE_REASON_MAX} confirmLabel="Pause player" busy={busy} error={actionError} onSubmit={reason => void runAction(reason)} onClose={closeAction} />}
+      {pending && pending.action !== "pause" && <ConfirmModal open title={CONFIRM[pending.action].title} description={CONFIRM[pending.action].text(pending.player.name)} confirmLabel={CONFIRM[pending.action].confirm} busy={busy} error={actionError} onConfirm={() => void runAction()} onClose={closeAction} />}
       {filtersOpen && <PlayerFiltersModal applied={advanced} onClose={() => setFiltersOpen(false)} onApply={filters => { setAdvanced(filters); setPage(1); setFiltersOpen(false); }} />}
     </div>
   );
