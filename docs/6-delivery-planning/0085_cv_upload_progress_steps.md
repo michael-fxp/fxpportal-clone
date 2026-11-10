@@ -1,6 +1,6 @@
 # Plan: CV Upload progress steps
 
-Status: built, not deployed (portal 0.3.49).
+Status: built, not deployed (portal 0.3.50).
 
 Show the design system's `ProgressSteps` on every CV Upload page (plan 0075), like onboarding does, so the player and the admin see where the CV is and what comes next.
 Branch `feat/0085-cv_upload_progress_steps`, from `main` (0075 was merged to `main` in #25 before the build, so no stacking was needed). Size small. No API, D1 or migration change.
@@ -128,7 +128,7 @@ None; all decided.
 
 ## As built
 
-Built 10 Nov 2026 on `feat/0085-cv_upload_progress_steps`, branched from `origin/main` (0075 already merged, #25), portal 0.3.49.
+Built 10 Nov 2026 on `feat/0085-cv_upload_progress_steps`, branched from `origin/main` (0075 already merged, #25), portal 0.3.49; renumbered 0.3.50 after merging main (#60 took 0.3.49).
 
 - `apps/portal/src/lib/cv-progress.ts`: `CV_STEPS` (player and admin wording) and `cvProgress(status, source, actor)`, a pure exhaustive switch matching the Approach tables. `not_started` with no row passes source `own`; source only matters once approved.
 - `apps/portal/src/components/cv-steps.tsx`: `CvSteps({ progress, bare })`; `bare` renders `ProgressSteps` without the `Card`.
