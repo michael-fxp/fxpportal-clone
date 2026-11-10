@@ -41,3 +41,4 @@
 .auth-footnote span{margin:0 2px}
 @media(max-width:1000px){.auth-screen{grid-template-columns:1fr;grid-template-rows:auto 1fr}.auth-intro{padding:20px 24px;gap:0}.auth-intro-copy,.auth-showcase,.auth-features{display:none}.auth-signin{justify-content:flex-start;padding:48px 24px 32px}.auth-signin__theme{top:-52px;right:20px}}
 @media(max-width:560px){.auth-signin{padding:36px 16px 24px}.auth-card h2{font-size:26px}}
+.auth-screen a:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
