@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
@@ -27,8 +27,9 @@ test("1: Approve is blocked with no PDF and until the PDF is opened; the reason 
   assert.equal(cvApproveBlock(true, true), "");
   const source = await readFile("src/components/cv-review-detail.tsx", "utf8");
   assert.match(source, /disabled=\{busy\} aria-disabled=\{approveBlock \? true : undefined\} aria-describedby=\{approveBlock \? "cv-approve-block" : undefined\} onClick=\{\(\) => \{ if \(!approveBlock\) setDialog\("approve"\); \}\}/, "Approve stays focusable, is aria-disabled and guarded, and points at the reason");
-  assert.match(source, /onClick=\{setOpened\} onAuxClick=\{setOpened\}/, "a middle click unlocks too");
-  assert.match(source, /sessionStorage\.setItem\(openedKey, "1"\)/); assert.match(source, /`fxp:cv-opened:\$\{review\.contactId\}:\$\{review\.fileName \?\? ""\}`/);
+  assert.match(source, /onClick=\{setOpened\} onAuxClick=\{event => \{ if \(event\.button === 1\) setOpened\(\); \}\}/, "a middle click unlocks too");
+  assert.equal(source.match(/onAuxClick=\{event => \{ if \(event\.button === 1\)/g)?.length, 2, "both PDF links");
+  assert.match(source, /sessionStorage\.setItem\(openedKey, "1"\)/); assert.match(source, /`fxp:cv-opened:\$\{review\.contactId\}:\$\{review\.updatedAt\}`/);
   assert.equal(source.match(/Fail the check to ask/g)?.length, 1, "the no-PDF instruction is said once");
   assert.match(source, /variant="secondary" disabled=\{busy\} onClick=\{\(\) => setDialog\("fail"\)\}/, "Fail the check only waits on busy");
   const server = await readFile("src/server/cv.ts", "utf8");
@@ -64,10 +65,10 @@ test("4: the queue stacks as cards on phones, search gets its own row, and one p
 });
 
 test("5: an own CV with no events at all gets one derived First upload entry at created_at; reading writes nothing", async () => {
-  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, []), true);
-  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, [{ from: "not_started" }]), false);
-  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, [{ from: "own_failed" }]), false, "only when history is empty");
-  assert.equal(cvNeedsUploadEntry({ source: "generated", file_name: null }, []), false);
+  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, 0), true);
+  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, 1), false);
+  assert.equal(cvNeedsUploadEntry({ source: "own", file_name: "cv.pdf" }, 2), false, "only with no events");
+  assert.equal(cvNeedsUploadEntry({ source: "generated", file_name: null }, 0), false);
   const { proxy, database } = await openPortalDb();
   try {
     const at = "2026-11-01T09:00:00.000Z";
@@ -96,7 +97,7 @@ test("6: the Fail-the-check modal shows helper text and reason chips that fill t
   assert.equal(applySuggestion("Hi Ann.  ", blurry, CV_FAIL_REASONS), `Hi Ann.\n${blurry}`, "typed text kept, chip appended on a new line");
   // Radix renders the modal in a portal, which static markup leaves out, so the wiring is checked in the source.
   const modal = await readFile("../shared/design-system/src/components/modal.tsx", "utf8");
-  assert.match(modal, /\{help && <p id=\{`\$\{id\}-help`\} className="field-help">/, "visible help, not only a placeholder");
+  assert.match(modal, /\{help && <p id=\{`\$\{id\}-help`\} className="ds-reason-help">/, "visible help, not only a placeholder");
   assert.match(modal, /<SuggestionChips[^>]*onPick=\{text => \{ setReason\(current => applySuggestion\(current, text, suggestions\)\.slice\(0, maxLength\)\); field\.current\?\.focus\(\); \}\}/, "a chip fills or appends, then focuses the field for editing");
   assert.match(modal, /disabled=\{!reason\.trim\(\)\}/, "an empty note cannot be sent");
   assert.match(await readFile("src/components/cv-review-detail.tsx", "utf8"), /help=\{CV_FAIL_HELP\} suggestions=\{CV_FAIL_REASONS\}/);
@@ -115,7 +116,10 @@ test("8: the player badge for own_check reads We're checking your CV; the admin 
   assert.equal(CV_STATUS_LABEL.own_check, "Own CV check");
 });
 
-test("9: one primary button when ready; Previous version in the PDF row; the form opens in a new tab; no sample image", () => {
+test("9: one primary button when ready; Previous version in the PDF row; the form opens in a new tab; no sample image", async () => {
+  const cardSource = await readFile("src/components/cv-card.tsx", "utf8");
+  assert.doesNotMatch(cardSource, /cv-sample|<img/);
+  await assert.rejects(access("public/cv-sample-placeholder.svg"), "the placeholder file is gone");
   const ready = card(own("ready_for_player"));
   assert.equal(ready.match(/btn-primary/g)?.length, 1, "only Approve is primary");
   assert.match(ready, /btn-primary[^>]*>[\s\S]*?Approve/);

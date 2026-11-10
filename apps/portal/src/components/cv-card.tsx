@@ -131,7 +131,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
       {status === "ready_for_player" && (
         <>
           <p className="cv-card__text">Your CV is ready. Have a look, then approve it or ask for a change.</p>
-          <OpenLink href={FILE_ROUTE} variant="clear" className="cv-card__open">Open my CV</OpenLink>
+          <OpenLink href={FILE_ROUTE} variant="secondary" className="cv-card__open">Open my CV</OpenLink>
           <div className="cv-card__actions">
             <Button type="button" loading={busy} onClick={() => decision({ action: "approve" })} icon="check-circle">Approve</Button>
             <Button type="button" variant="secondary" disabled={busy} onClick={() => { setReviseError(""); setRevising(true); }} icon="edit">Ask for a change</Button>

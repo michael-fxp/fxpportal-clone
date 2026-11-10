@@ -125,7 +125,7 @@ export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
 }
 
 /** True when an own CV with a file has no events at all (older records): the history then shows one derived "First upload" entry at `created_at`. Read only, nothing is written (plan 0087, decision 5). */
-export const cvNeedsUploadEntry = (row: Pick<CvRow, "source" | "file_name">, history: readonly { from: CvStatus }[]) => row.source === "own" && Boolean(row.file_name) && history.length === 0;
+export const cvNeedsUploadEntry = (row: Pick<CvRow, "source" | "file_name">, eventCount: number) => row.source === "own" && Boolean(row.file_name) && eventCount === 0;
 
 /** The admin's review page for one contact, or undefined with no record. */
 export async function readCvReview(database: D1Database, contactId: string): Promise<CvReview | undefined> {
@@ -135,7 +135,7 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
       FROM player_cv_events e LEFT JOIN account a ON a.id = e.actor_account_id WHERE e.contact_id = ? ORDER BY e.created_at DESC, e.rowid DESC`).bind(contactId)
     .all<{ id: number; from_status: CvStatus; to_status: CvStoredStatus; note: string | null; created_at: string; actor_name: string | null }>();
   const history: CvReview["history"] = results.map(event => ({ id: String(event.id), from: event.from_status, to: event.to_status, note: event.note, actorName: event.actor_name, at: event.created_at }));
-  if (cvNeedsUploadEntry(row, history)) history.push({ id: "first-upload", from: "not_started", to: "own_check", note: null, actorName: null, at: row.created_at, firstUpload: true });
+  if (cvNeedsUploadEntry(row, history.length)) history.push({ id: "first-upload", from: "not_started", to: "own_check", note: null, actorName: null, at: row.created_at, firstUpload: true });
   return {
     contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
     history,

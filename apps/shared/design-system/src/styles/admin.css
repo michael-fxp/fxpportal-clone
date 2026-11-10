@@ -79,6 +79,8 @@
   .ds-data-table--stack .ds-table-start{flex:1 1 100%}
 }
 @media(max-width:540px){.ds-table-pagination{justify-content:flex-end}.ds-table-pagination button{flex:none;width:36px}.ds-table-footer.is-split{flex-wrap:wrap;row-gap:6px}}
+/* ReasonModal help: guidance between the label and the field, readable size. */
+.ds-reason-help{margin:-2px 0 2px;color:var(--muted);font-size:13px;line-height:1.45}
 /* SuggestionChips */
 .ds-chips{display:flex;flex-wrap:wrap;gap:8px}
 .ds-chip{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;line-height:1.3;cursor:pointer;text-align:left}
@@ -89,6 +91,7 @@
 .ds-not-found{isolation:isolate;display:grid;justify-items:center;text-align:center;gap:6px;max-width:440px;margin:clamp(32px,10vh,96px) auto;padding:0 16px}
 .ds-not-found__mark{position:relative;display:grid;place-items:center;width:96px;height:96px;margin-bottom:12px;border:2px solid var(--accent);border-radius:50%;color:var(--accent);background:var(--surface)}
 .ds-not-found__mark::before{content:"";position:absolute;left:-56px;right:-56px;top:50%;height:2px;background:linear-gradient(90deg,transparent,var(--line) 30%,var(--line) 70%,transparent);z-index:-1}
+[data-theme=dark] .ds-not-found__mark::before{background:linear-gradient(90deg,transparent,var(--muted) 30%,var(--muted) 70%,transparent)}
 .ds-not-found__code{margin:0;font-family:var(--font-mono);font-size:12px;letter-spacing:.2em;color:var(--muted)}
 .ds-not-found__title{margin:0;font-size:24px;line-height:1.25;color:var(--ink)}
 .ds-not-found__text{margin:0 0 14px}
