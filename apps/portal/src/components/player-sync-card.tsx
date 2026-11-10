@@ -18,7 +18,7 @@ const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What a run did, in one sentence. */
 export const runSummary = (run: SyncRun) => run.status === "done"
-  ? `${plural(run.added, "player")} added from ${plural(run.seen, "player-type contact")} read (${run.skipped} not in a GHL list, current players included). Existing players were not changed.`
+  ? `${plural(run.added, "player")} added and ${plural(run.refreshed, "player")} refreshed from ${plural(run.seen, "player-type contact")} read (${run.skipped} not in a GHL list, current players included). No player's status was changed.`
   : (run.error ? syncErrorText[run.error] : "Nothing was written.");
 
 /** `onRun` is called after Sync now records a run, so the page can reload its Sync history. */
@@ -54,14 +54,14 @@ export function PlayerSyncCard({ seeded, onRun }: { seeded: boolean; onRun?: () 
     <Card>
       <CardHeader title="Last sync" />
       <div className="fxp-stack">
-        <p className="muted">The sync adds the GHL players that the GHL rule puts in a tab and that are not in the portal yet. It never changes an existing player or its status.</p>
+        <p className="muted">The sync adds the GHL players that the GHL rule puts in a tab and that are not in the portal yet, and refreshes every player's GHL details (names, list columns and the full GHL contact). It never changes a player's status.</p>
         {state && <p className="muted">{state.scheduled ? "Every night at 02:30 (Manila)." : "No schedule in this environment."}</p>}
         {loadError && <Alert tone="error">{loadError}</Alert>}
         {!state && !loadError && <p className="muted" role="status">Loading…</p>}
         {state && !run && <p>No sync has run yet.</p>}
         {run && <>
           <p><StatusBadge tone={STATUS_TONES[run.status]}>{syncStatusLabels[run.status]}</StatusBadge> {syncTriggerLabels[run.trigger]}, {when(run.finishedAt)}</p>
-          {run.status !== "skipped" && <StatBand items={[{ label: "Read", value: String(run.seen) }, { label: "Added", value: String(run.added) }, { label: "Not in a GHL list (current players included)", value: String(run.skipped) }]} />}
+          {run.status !== "skipped" && <StatBand items={[{ label: "Read", value: String(run.seen) }, { label: "Added", value: String(run.added) }, { label: "Refreshed", value: String(run.refreshed) }, { label: "Not in a GHL list (current players included)", value: String(run.skipped) }]} />}
         </>}
         {state && <ActionStack notice={<>
           {!seeded && <p className="muted">Available after the seed.</p>}

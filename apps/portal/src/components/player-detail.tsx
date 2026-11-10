@@ -1,12 +1,15 @@
 "use client";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Avatar, Button, buttonClass, Card, DetailColumns, EmptyState, Icon, Item, Tabs, Timeline } from "@fxp/design-system";
+import { ActionStack, Alert, Avatar, Button, buttonClass, Card, DetailColumns, EmptyState, Icon, Item, Tabs, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile } from "@/lib/cv";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, pathwayLabel, positionLabel, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
+import { failureMessage } from "@/lib/http";
+import { manilaTime } from "@/lib/player-sync";
 import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { useCrumbTitle } from "./crumb-title";
 import { CvAdminSummary, CvCard } from "./cv-card";
@@ -25,12 +28,14 @@ const timeline = (events: readonly ActivityEvent[], now: number): TimelineItem[]
  * Player Detail (plan 0068), admin only and read only: the header, six tabs and the Overview. `tab` and `onTabChange` come from `PlayerDetail`, which keeps the tab in `?tab=`;
  * this part has no router hooks, so the markup tests render it directly; `onCvChanged` is how the CV card asks for fresh data. `now` is the request time, so the relative times match between server and browser.
  * `audience="player"` is the player's own Home (plan 0073): no back link, no Send Message or Edit, three tabs, a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
+ * Plan 0084: admins also get "Copied from GHL <time>" and Refresh from GHL; `onRefreshed` is how it asks for fresh data.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void }) {
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void }) {
   const tab = detailTab(asked, audience);
   return (
     <div className="player-detail">
       <h1 className="sr-only">{detail.player.name}</h1>
+      {audience === "admin" && <GhlCopy contactId={detail.player.id} copiedAt={detail.copiedAt ?? null} onRefreshed={onRefreshed} />}
       <Card className="player-detail__body">
         <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value))} id="player-tabs" panelId="player-panel" label="Player sections" />
         <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
@@ -42,6 +47,32 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           {tab === "payments" && <Payments detail={detail} audience={audience} />}
         </div>
       </Card>
+    </div>
+  );
+}
+
+/**
+ * Admin only (plan 0084): when the profile was copied from GHL into the portal (nothing before the first sync: it is then read from GHL live), and Refresh from GHL,
+ * which re-reads this one player. The result shows below the button; on success the page reloads its data, so the time updates.
+ */
+function GhlCopy({ contactId, copiedAt, onRefreshed }: { contactId: string; copiedAt: string | null; onRefreshed?: () => void }) {
+  const [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  async function refresh() {
+    setBusy(true); setNotice(null);
+    try {
+      const response = await fetch(`/api/players/${encodeURIComponent(contactId)}/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      if (!response.ok) throw new Error(await failureMessage(response, "The player could not be refreshed. Try again."));
+      setNotice({ tone: "success", text: "Refreshed from GHL." });
+      onRefreshed?.();
+    } catch (failure) { setNotice({ tone: "error", text: failure instanceof Error ? failure.message : "The player could not be refreshed. Try again." }); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="player-detail__source">
+      {copiedAt && <p className="muted">Copied from GHL <time dateTime={copiedAt}>{manilaTime(copiedAt, true)}</time></p>}
+      <ActionStack notice={notice && <Alert tone={notice.tone}>{notice.text}</Alert>}>
+        <Button type="button" variant="secondary" icon="refresh" loading={busy} onClick={() => void refresh()}>Refresh from GHL</Button>
+      </ActionStack>
     </div>
   );
 }
@@ -151,5 +182,5 @@ export function PlayerDetail({ detail, now, audience = "admin" }: { detail: Deta
     query.set("tab", next);
     window.history.pushState(null, "", `?${query}`);
   }
-  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} onCvChanged={() => router.refresh()} />;
+  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
 }

@@ -8,7 +8,7 @@ import type { SyncRunPage, SyncRunRow } from "@/lib/player-sync";
 export async function syncRunPage(database: D1Database, page: number, pageSize: number): Promise<SyncRunPage> {
   const [counted, listed] = await database.batch([
     database.prepare("SELECT count(*) AS n FROM ghl_sync_runs"),
-    database.prepare(`SELECT id, "trigger", started_at, finished_at, status, seen, added, skipped, error FROM ghl_sync_runs ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`)
+    database.prepare(`SELECT id, "trigger", started_at, finished_at, status, seen, added, refreshed, skipped, error FROM ghl_sync_runs ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`)
       .bind(pageSize, (page - 1) * pageSize),
   ]);
   const total = Number((counted.results[0] as { n: number } | undefined)?.n ?? 0);

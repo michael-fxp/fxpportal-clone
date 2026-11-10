@@ -39,7 +39,8 @@ const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${la
 test("no header: no back link, no detail header band, no Send Message or Edit; the page keeps a screen-reader-only h1 with the name", () => {
   const markup = html(full);
   // The page header, the dark detail header band and the Back to Players link are gone; the breadcrumb is the way back.
-  assert.match(markup, /^<div class="player-detail"><h1 class="sr-only">James T\.<\/h1><section class="[^"]*player-detail__body/);
+  // Plan 0084: the admin's "Copied from GHL" line and Refresh from GHL sit between the h1 and the body.
+  assert.match(markup, /^<div class="player-detail"><h1 class="sr-only">James T\.<\/h1><div class="player-detail__source">.*?<\/button><\/div><\/div><section class="[^"]*player-detail__body/);
   assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header|Send Message|coming soon/);
   assert.equal(markup.match(/<h1/g)?.length, 1);
 });

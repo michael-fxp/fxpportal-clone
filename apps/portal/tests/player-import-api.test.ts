@@ -130,7 +130,8 @@ test("two seed applies at once: both pass the seed check, one batch wins, the ot
       : (Reflect.get(target, key) as (...args: unknown[]) => unknown).bind(target) });
     const seedWith = (newRows: ApplyRequest["newRows"]) => applyImport(configFor(state), latched, ADMIN, { seed: true, newRows, refreshIds: [] });
     const outcomes = await Promise.allSettled([seedWith([{ contactId: "c1", status: "active" }]), seedWith([{ contactId: "c2", status: "onboarding" }])]);
-    assert.equal(arrived, 2, "both reached the batch");
+    // At least 2: the winner then writes `ghl_fields` and the copies in batches of their own (plan 0084).
+    assert.ok(arrived >= 2, "both reached the batch");
     assert.deepEqual(outcomes.map(outcome => outcome.status).sort(), ["fulfilled", "rejected"]);
     const refused = (outcomes.find(outcome => outcome.status === "rejected") as PromiseRejectedResult).reason as ImportError;
     assert.deepEqual([refused.status, refused.message], [409, SEED_RACE], "the primary-key path, not the seed-state check");

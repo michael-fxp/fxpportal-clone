@@ -2,6 +2,7 @@ import { contactRow, importContact, statusLabels } from "@/lib/player-import";
 import type { PlayerStatus } from "@/lib/player-import";
 import { findContactByEmail, getFieldDefs, getPlayerContact, searchPlayersByEmail } from "./ghl";
 import type { GhlConfig } from "./ghl";
+import { COPY_JSON_LIMIT, fieldStatements } from "./ghl-copy";
 import { deniedAs503, ImportError, seedState } from "./player-import";
 
 /**
@@ -42,23 +43,27 @@ export async function previewEmailImport(config: GhlConfig, database: D1Database
 export type EmailApplyResult = { contactId: string; name: string; outcome: "added" | "refreshed" | "already_added"; status: PlayerStatus; message: string };
 
 /**
- * Adds or refreshes the picked contact in one batch. It reads the contact again (409 when it is gone or no longer of the player type), and D1 decides new or existing:
+ * Adds or refreshes the picked contact in one batch, with its GHL copy and `ghl_fields` (plan 0084; one contact, so no chunks; a copy over the size limit is left out). It reads the contact again (409 when it is gone or no longer of the player type), and D1 decides new or existing:
  * a new one needs `status` (400 without), an existing one keeps its status whatever was sent. The pause statements only touch a row this INSERT added.
  */
 export async function applyEmailImport(config: GhlConfig, database: D1Database, actor: { id: string }, input: { contactId: string; status?: PlayerStatus }): Promise<EmailApplyResult> {
   await afterSeed(database);
   const found = await ghlCall(() => getPlayerContact(config, input.contactId));
   if (!found) throw new ImportError("This contact is no longer a player-type contact in GHL, so nothing was written. Find the email again.", 409);
-  const contact = importContact(found.contact, found.defs), row = contactRow(contact);
+  const contact = importContact(found.contact, found.defs, found.fields), row = contactRow(contact);
+  let copy: string | null = JSON.stringify(contact.copy);
+  if (new TextEncoder().encode(copy).length > COPY_JSON_LIMIT) { console.error(JSON.stringify({ event: "player_copy_too_large", from: "player_import_email", count: 1 })); copy = null; }
   const existing = await database.prepare("SELECT status FROM player_contacts WHERE contact_id = ?").bind(contact.contactId).first<{ status: PlayerStatus }>();
   if (!existing && !input.status) throw new ImportError("Choose a status for the new player.", 400);
   const applyId = crypto.randomUUID(), now = new Date().toISOString(), id = contact.contactId;
   const ours = "SELECT contact_id FROM player_contacts WHERE contact_id = ? AND added_by = ?";
   const statements = [
+    ...fieldStatements(database, found.fields, now),
     existing
-      ? database.prepare("UPDATE player_contacts SET first_name = ?, last_name = ?, email = ?, list_json = ?, updated_at = ? WHERE contact_id = ?").bind(row.first, row.last, row.email, row.list, now, id)
-      : database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT (contact_id) DO NOTHING`).bind(id, row.first, row.last, row.email, input.status!, row.list, applyId, now, now),
+      ? database.prepare("UPDATE player_contacts SET first_name = ?, last_name = ?, email = ?, list_json = ?, contact_json = coalesce(?, contact_json), contact_copied_at = coalesce(?, contact_copied_at), updated_at = ? WHERE contact_id = ?")
+        .bind(row.first, row.last, row.email, row.list, copy, copy && now, now, id)
+      : database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, coalesce(?, '{}'), ?, ?, ?, ?) ON CONFLICT (contact_id) DO NOTHING`).bind(id, row.first, row.last, row.email, input.status!, row.list, copy, copy && now, applyId, now, now),
     database.prepare(`INSERT INTO player_pause (id, contact_id, reason, started_at, actor_user_id) SELECT lower(hex(randomblob(16))), contact_id, 'Imported (email)', ?, ? FROM player_contacts
       WHERE contact_id = ? AND added_by = ? AND status = 'paused' ON CONFLICT (contact_id) WHERE resumed_at IS NULL DO NOTHING`).bind(now, actor.id, id, applyId),
     database.prepare(`UPDATE player_pause SET resumed_at = ?, resumed_by_user_id = ? WHERE resumed_at IS NULL AND contact_id IN (${ours} AND status <> 'paused')`).bind(now, actor.id, id, applyId),

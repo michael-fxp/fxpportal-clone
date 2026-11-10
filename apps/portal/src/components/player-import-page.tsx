@@ -16,7 +16,7 @@ import { SyncHistoryCard } from "./sync-history-card";
  * by email; at the bottom, the sync history. The preview is stateless: the admin's choices stay in the browser until Confirm sends them. Built from the design system; notices sit under their button.
  */
 type ImportState = { seeded: boolean; seed: { appliedAt: string; appliedBy: string } | null };
-type Report = { added: number; refreshed: number; alreadyAdded: string[]; skipped: number };
+type Report = { added: number; refreshed: number; alreadyAdded: string[]; skipped: number; copied?: number; copyTotal?: number };
 
 const ACTION_LABELS: Record<PreviewAction, string> = { new: "New", refresh: "Refresh", no_change: "No change", skip: "Skip: not in a list" };
 const ACTION_TONES: Record<PreviewAction, StatusTone> = { new: "success", refresh: "info", no_change: "neutral", skip: "warning" };
@@ -114,7 +114,7 @@ export function PlayerImportPage() {
 }
 
 const reportText = (seed: boolean, report: Report) =>
-  `${seed ? "Seed applied" : "Import applied"}: ${plural(report.added, "player")} added, ${report.refreshed} refreshed, ${report.alreadyAdded.length} already added by someone else (status kept), ${report.skipped} not written.`;
+  `${seed ? "Seed applied" : "Import applied"}: ${plural(report.added, "player")} added, ${report.refreshed} refreshed, ${report.alreadyAdded.length} already added by someone else (status kept), ${report.skipped} not written.${report.copyTotal !== undefined && (report.copied ?? 0) < report.copyTotal ? ` Copied ${report.copied ?? 0} of ${report.copyTotal} GHL contacts; run Sync now to copy the rest.` : ""}`;
 
 /** The preview table, its counts and filters, the Lark rows not applied (seed), and Confirm with its dialog and report. */
 function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPreview; onApplied: (report: Report) => void; onStale: (message: string) => void }) {
