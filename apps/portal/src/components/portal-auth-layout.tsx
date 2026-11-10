@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AuthLayout } from "@fxp/design-system";
 
 const features = [
-  { title: "Role-based hubs", description: "Admin, Staff, Closer, Player: each sees own hubs." },
+  { title: "Role-based workspaces", description: "Admin, Staff, Closer, Player: each sees own workspaces." },
   { title: "Player pipeline", description: "Onboarding to completion, GHL-backed." },
   { title: "Approvals", description: "Review, approve, request changes." },
   { title: "Payment links", description: "Send links, verify receipts." },
