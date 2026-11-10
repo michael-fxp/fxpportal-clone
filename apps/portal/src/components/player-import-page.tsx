@@ -8,10 +8,11 @@ import { readLarkWorkbook } from "@/lib/lark-sheet";
 import type { Grid, LarkWorkbook } from "@/lib/lark-sheet";
 import { applyRequest, choiceOf, EMAIL_NO_CONTACT, EMAIL_OTHER_TYPE, confirmSummary, isWritable, larkTabLabels, LARK_TABS, PLAYER_STATUSES, statusLabels, syncWillAdd, unappliedLabels, warningLabels } from "@/lib/player-import";
 import type { ImportPreview, LarkInput, PlayerStatus, PreviewAction, PreviewRow, RowChoice } from "@/lib/player-import";
+import { SyncHistoryCard } from "./sync-history-card";
 
 /**
  * Players › Import from GHL (plan 0083, PR A). Before the seed: the Lark upload and the seed preview. After it: who seeded and when, the import without Lark, and import
- * by email. The preview is stateless: the admin's choices stay in the browser until Confirm sends them. Built from the design system; notices sit under their button.
+ * by email; at the bottom, the sync history. The preview is stateless: the admin's choices stay in the browser until Confirm sends them. Built from the design system; notices sit under their button.
  */
 type ImportState = { seeded: boolean; seed: { appliedAt: string; appliedBy: string } | null; importsAllowed: boolean };
 type Report = { added: number; refreshed: number; alreadyAdded: string[]; skipped: number };
@@ -105,6 +106,8 @@ export function PlayerImportPage() {
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && state.importsAllowed && <EmailImportCard />}
+      {/* Always last on the page: every sync run, newest first. Read only, so it shows on staging too. */}
+      <SyncHistoryCard />
     </div>
   );
 }

@@ -35,6 +35,10 @@ function larkWorkbook(): Buffer {
 test("seed: upload the Lark sheet, preview, resolve the flagged rows, confirm; then the import page has no Lark upload", async ({ page }) => {
   await page.goto("/players/import");
   await expect(page.getByRole("heading", { name: "Seed Players from the Lark sheet" }), "the local database is not seeded yet (reset it, see the README)").toBeVisible();
+  // The Sync history card is last on the page; a fresh local D1 has no run yet.
+  const history = page.getByRole("region", { name: "Sync history", exact: true });
+  await expect(page.getByRole("heading", { name: "Sync history" })).toBeVisible();
+  await expect(history.getByText("No sync has run yet.")).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles({ name: "From GHL players.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: larkWorkbook() });
   await page.getByRole("button", { name: "Preview seed" }).click();
 
