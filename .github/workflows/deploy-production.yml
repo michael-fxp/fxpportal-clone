@@ -2,10 +2,11 @@ name: Deploy production
 
 # CD only (plans 0041 and 0055): the checks (typecheck, lint, tests) run locally in the pre-push hook (`pnpm run check`). A push deploys nothing, on any branch.
 # This workflow runs when a GitHub RELEASE is published (target branch main, tag v{version}, where {version} is the version in apps/portal/package.json).
-# It deploys THREE Workers for production; the search engine and the Welcome PDF Worker first (they run side by side) because the portal calls them through the service bindings SEARCH_ENGINE and WELCOME_PDF (plan 0067):
+# It deploys FOUR Workers for production; the search engine and the Welcome PDF Worker first (they run side by side) because the portal calls them through the service bindings SEARCH_ENGINE and WELCOME_PDF (plan 0067):
 #   portal-search-engine-production   (portal-search-engine-db-production, its queues; hourly cron)
 #   welcome-pdf-generator-production   (writes the Welcome PDFs under welcome/ in the portal's private bucket portal-files-production, which the portal serves; no database, no secret)
 #   portal-production   (portal-db-production, receipts bucket portal-files-production)
+#   ghl-contact-sync-production   (plan 0083: the nightly contact sync's cron Worker, LAST, because it calls portal-production through its service binding PORTAL; daily at 18:30 UTC; secret SYNC_CRON_SECRET set by the owner)
 # The Cloudflare resources must already exist (created once by hand). The dotenvx private keys are NOT used here: each Worker has its own runtime secret DOTENV_PRIVATE_KEY
 # (pnpm secrets:upload --env production in each app). The builds only embed the encrypted .env.production files.
 # Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, D1: Edit, Queues: Edit) and CLOUDFLARE_ACCOUNT_ID.
@@ -187,3 +188,57 @@ jobs:
             echo "Attempt $attempt: not ready yet"; sleep 10
           done
           echo "::error::$PORTAL_URL/api/health did not report ready"; exit 1
+
+  deploy-contact-sync:
+    # After the portal: this Worker's only job is to call portal-production (service binding PORTAL), so the portal and its cron route must be live first.
+    needs: [deploy-portal]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    # One deploy at a time; a newer release waits instead of cancelling a deploy halfway.
+    concurrency:
+      group: deploy-production-contact-sync
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0 # the branch check below needs the history
+
+      # The tag has to be v + the version in apps/portal/package.json (), and its commit has to be on the main branch, so a release cut from the wrong branch or with a stale version deploys nothing.
+      - name: Check the release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          version=$(node -p "require('./apps/portal/package.json').version")
+          expected="v$version"
+          test "$TAG" = "$expected" || { echo "::error::The tag is $TAG but apps/portal/package.json says $expected. Bump the version or fix the tag."; exit 1; }
+          test "$PRERELEASE" = "false" || { echo "::error::A release is expected here (prerelease=false)."; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::The tagged commit is not on the main branch."; exit 1; }
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Check secrets
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."; exit 1; }
+
+      - run: pnpm install --frozen-lockfile
+
+      # Deploys the Worker only (no database, no queue, nothing from the encrypted .env files). Its one secret, SYNC_CRON_SECRET, is a Worker secret the owner sets once
+      # (wrangler secret put SYNC_CRON_SECRET --env production, the same value on portal-production); a deploy keeps it. Until both are set, every run is refused and logged.
+      - name: Deploy
+        working-directory: apps/ghl-contact-sync
+        run: pnpm exec wrangler deploy --env production
+
+      # The Worker is private (no public address), so there is no URL to health-check: show the deployment instead.
+      - name: Show deployment
+        working-directory: apps/ghl-contact-sync
+        run: pnpm exec wrangler deployments list --env production

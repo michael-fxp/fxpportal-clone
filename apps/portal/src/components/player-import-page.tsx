@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ActionStack, Alert, Button, Card, CardHeader, ConfirmModal, DataTable, Dropdown, FormField, Input, Item, ItemGroup, RecordDataTable, SegmentedControl, StatBand, StatusBadge, UploadDropzone } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
+import { PlayerSyncCard } from "./player-sync-card";
 import { readLarkWorkbook } from "@/lib/lark-sheet";
 import type { Grid, LarkWorkbook } from "@/lib/lark-sheet";
 import { applyRequest, choiceOf, EMAIL_NO_CONTACT, EMAIL_OTHER_TYPE, confirmSummary, isWritable, larkTabLabels, LARK_TABS, PLAYER_STATUSES, statusLabels, syncWillAdd, unappliedLabels, warningLabels } from "@/lib/player-import";
@@ -45,7 +46,7 @@ async function readLarkFile(file: File): Promise<LarkWorkbook> {
 }
 
 export function PlayerImportPage() {
-  const [state, setState] = useState<ImportState | null>(null), [stateError, setStateError] = useState(""), [reload, setReload] = useState(0);
+  const [state, setState] = useState<ImportState | null>(null), [stateError, setStateError] = useState(""), [reload, setReload] = useState(0), [runs, setRuns] = useState(0);
   const [files, setFiles] = useState<File[]>([]), [problems, setProblems] = useState<string[]>([]);
   const [preview, setPreview] = useState<ImportPreview | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [report, setReport] = useState<{ seed: boolean; report: Report } | null>(null), [skipped, setSkipped] = useState<{ ignored: number; unknownStatuses: string[] } | null>(null);
@@ -87,7 +88,7 @@ export function PlayerImportPage() {
       <Card className="import-card">
         <CardHeader title={state.seeded ? "Import from GHL" : "Seed Players from the Lark sheet"} />
         <div className="fxp-stack">
-          {!state.importsAllowed && <Alert tone="error">Imports are off on staging: Players data is not stored there (plan 0081, Staging data rules). Check imports locally against the GHL stub.</Alert>}
+          {!state.importsAllowed && <Alert tone="error">Imports and Sync now are off on staging: Players data is not stored there (plan 0081, Staging data rules). Check them locally against the GHL stub.</Alert>}
           {state.seeded
             ? <p>Seeded on {when(state.seed!.appliedAt)} by {state.seed!.appliedBy}. The Lark sheet is not read again. An import adds GHL players that are not in the portal yet and refreshes the list columns of existing ones; it never changes a status.</p>
             : <>
@@ -106,8 +107,9 @@ export function PlayerImportPage() {
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && state.importsAllowed && <EmailImportCard />}
-      {/* Always last on the page: every sync run, newest first. Read only, so it shows on staging too. */}
-      <SyncHistoryCard />
+      <PlayerSyncCard key={reload} seeded={state.seeded} onRun={() => setRuns(value => value + 1)} />
+      {/* Always last on the page, below Last sync: every sync run, newest first. Read only, so it shows on staging too. Sync now reloads it. */}
+      <SyncHistoryCard key={runs} />
     </div>
   );
 }

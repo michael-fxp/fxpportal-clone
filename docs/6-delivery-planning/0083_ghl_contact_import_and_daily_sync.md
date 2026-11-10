@@ -1,6 +1,6 @@
 # Plan: Players in D1, synced from GHL (manual import and daily sync)
 
-Status: in progress (step 0 passed 9 Nov 2026; PR A built 9 Nov 2026 on `feat/0083-a-player-import`, portal 0.3.45, with the "rules stay" branch of PR A step 5 until owner decision 3 is made; PR B built 9 Nov 2026 on `feat/0083-b-players-d1`, stacked on A, portal 0.3.46; PR C not started).
+Status: in progress (step 0 passed 9 Nov 2026; PR A built 9 Nov 2026 on `feat/0083-a-player-import`, portal 0.3.45, with the "rules stay" branch of PR A step 5 until owner decision 3 is made; PR B built 9 Nov 2026 on `feat/0083-b-players-d1`, stacked on A, portal 0.3.46; PR C built 9 Nov 2026 on `feat/0083-c-contact-sync`, stacked on B, portal 0.3.47, with Sync now and the cron route answering 403 on staging under the same rules).
 
 Was: proposed (9 Nov 2026; revised 9 Nov 2026: D1 is the source of truth; council rounds 1-21; the Lark sheet is seed data only; import by email added). Not built.
 
