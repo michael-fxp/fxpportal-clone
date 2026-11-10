@@ -9,7 +9,7 @@ export default async function AcceptInvite({ searchParams }: { searchParams: Pro
   const { token } = await searchParams;
   return (
     <PortalAuthLayout>
-      <AuthCard title="Accept your invitation">
+      <AuthCard hideTitle title="Accept your invitation">
         <ResetPasswordForm acceptInvite linkToken={typeof token === "string" ? token : null} />
       </AuthCard>
     </PortalAuthLayout>

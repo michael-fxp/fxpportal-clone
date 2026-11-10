@@ -1,15 +1,15 @@
 /* Sign-in screen: a split layout. A muted showcase panel (brand, headline, framed preview) on the left, the form centred on the right. */
 .auth-screen{min-height:100svh;display:grid;grid-template-columns:3fr 2fr;background:var(--surface,#fff);color:var(--ink)}
 .auth-intro{display:flex;text-align:center;align-items:center;max-height:100svh;box-sizing:border-box;flex-direction:column;gap:clamp(24px,3vw,40px);padding:clamp(32px,4vw,64px);background:var(--surface-subtle);overflow:hidden}
-.auth-brand{display:inline-flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);width:max-content}
+.auth-brand{display:flex;align-items:center;justify-content:center;gap:12px;text-decoration:none;color:var(--ink);margin:0 auto 32px;width:max-content}
 .auth-brand .brand-logo,.auth-card .brand-logo{object-fit:contain;border-radius:50%;background:#fff;flex:none}
-.auth-brand>span{font-size:15px;font-weight:700;letter-spacing:.02em;line-height:1.2}
+.auth-brand>span{font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
 .auth-brand small{display:block;margin-top:2px;color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
 .auth-eyebrow{color:var(--accent);font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;margin:0 0 10px}
 .auth-intro-copy{display:flex;flex-direction:column;align-items:center}
 .auth-intro-copy>*{text-align:justify;text-align-last:center;hyphens:auto}
 .auth-intro h1{font-family:"Geist",sans-serif;color:var(--ink);font-size:clamp(26px,2.4vw,34px);font-weight:700;line-height:1.2;letter-spacing:-.02em;margin:0 0 14px;max-width:none}
-.auth-description{font-size:16px;line-height:1.6;color:var(--text-secondary);max-width:620px;margin:0}
+.auth-description{white-space:nowrap;font-size:16px;line-height:1.6;color:var(--text-secondary);max-width:620px;margin:0}
 .auth-showcase{margin:0;align-self:stretch;width:auto;flex:1 1 0;min-height:200px;display:flex;padding:6px;border-radius:16px;background:var(--surface,#fff);border:1px solid var(--line);box-shadow:0 24px 48px -24px rgba(0,0,0,.35)}
 .auth-showcase img{display:block;width:100%;height:100%;object-fit:cover;object-position:top;border-radius:10px}
 .auth-features{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0;padding:0}
@@ -18,7 +18,7 @@
 .auth-feature span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .auth-signin{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:clamp(28px,4vw,56px) clamp(24px,5vw,72px);background:var(--surface,#fff)}
 .auth-signin__theme{position:absolute;top:clamp(16px,2vw,28px);right:clamp(16px,2vw,28px)}
-.auth-signin>:first-child{width:100%;max-width:440px}
+.auth-signin__body{width:100%;max-width:440px}
 .auth-card.form-card{width:100%;max-width:440px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;text-align:center}
 .auth-card>.brand-logo{display:block;margin:0 auto 24px}
 .auth-card .auth-eyebrow{font-size:11px;margin-bottom:8px}
@@ -41,7 +41,7 @@
 .auth-password-toggle.btn:hover,.auth-password-copy.btn:hover{background:var(--soft);color:var(--ink)}
 .auth-footnote{font-size:12px;color:var(--muted);margin:0;text-align:center;font-weight:500}
 .auth-footnote span{margin:0 2px}
-@media(max-width:1000px){.auth-screen{grid-template-columns:1fr;grid-template-rows:auto 1fr}.auth-intro{padding:20px 24px;gap:0}.auth-intro-copy,.auth-showcase,.auth-features{display:none}.auth-signin{justify-content:flex-start;padding:48px 24px 32px}.auth-signin__theme{top:-52px;right:20px}}
+@media(max-width:1000px){.auth-screen{grid-template-columns:1fr;grid-template-rows:auto 1fr}.auth-intro{display:none}.auth-signin{justify-content:flex-start;padding:48px 24px 32px}.auth-signin__theme{top:16px;right:16px}}
 @media(max-width:560px){.auth-signin{padding:36px 16px 24px}.auth-card h2{font-size:26px}}
 .auth-screen a:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
-.auth-card h2+form{margin-top:24px}
+.auth-card h2+form{margin-top:0}

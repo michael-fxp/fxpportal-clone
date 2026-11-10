@@ -7,7 +7,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
   await refusePasswordInUrl("/login", searchParams);
   return (
     <PortalAuthLayout>
-      <AuthCard title="Sign in">
+      <AuthCard hideTitle title="Sign in">
         <LoginForm />
       </AuthCard>
     </PortalAuthLayout>
