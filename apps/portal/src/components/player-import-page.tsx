@@ -15,7 +15,7 @@ import { SyncHistoryCard } from "./sync-history-card";
  * Players › Import from GHL (plan 0083, PR A). Before the seed: the Lark upload and the seed preview. After it: who seeded and when, the import without Lark, and import
  * by email; at the bottom, the sync history. The preview is stateless: the admin's choices stay in the browser until Confirm sends them. Built from the design system; notices sit under their button.
  */
-type ImportState = { seeded: boolean; seed: { appliedAt: string; appliedBy: string } | null; importsAllowed: boolean };
+type ImportState = { seeded: boolean; seed: { appliedAt: string; appliedBy: string } | null };
 type Report = { added: number; refreshed: number; alreadyAdded: string[]; skipped: number };
 
 const ACTION_LABELS: Record<PreviewAction, string> = { new: "New", refresh: "Refresh", no_change: "No change", skip: "Skip: not in a list" };
@@ -88,12 +88,11 @@ export function PlayerImportPage() {
       <Card className="import-card">
         <CardHeader title={state.seeded ? "Import from GHL" : "Seed Players from the Lark sheet"} />
         <div className="fxp-stack">
-          {!state.importsAllowed && <Alert tone="warning" title="Imports off on staging">Players data isn't stored on staging. Check locally against the GHL stub.</Alert>}
           {state.seeded
             ? <p>Seeded on {when(state.seed!.appliedAt)} by {state.seed!.appliedBy}. The Lark sheet is not read again. An import adds GHL players that are not in the portal yet and refreshes the list columns of existing ones; it never changes a status.</p>
             : <>
               <p>The seed runs once. It reads every player-type contact in GHL, takes the starting statuses from the Lark sheet (tabs Sheet1, Active, Paused &amp; Completed, and Onboarding) and shows a preview. Nothing is written until you confirm.</p>
-              <UploadDropzone label="Lark sheet" accept={XLSX_ACCEPT} typeLabel="Excel workbook (.xlsx)" maxBytes={10 * 1024 * 1024} help="The .xlsx export of From GHL players. It is read in this browser; only names, contact ids and statuses are sent." value={files} onChange={next => { setFiles(next); setProblems([]); }} singleFileName disabled={busy || !state.importsAllowed} />
+              <UploadDropzone label="Lark sheet" accept={XLSX_ACCEPT} typeLabel="Excel workbook (.xlsx)" maxBytes={10 * 1024 * 1024} help="The .xlsx export of From GHL players. It is read in this browser; only names, contact ids and statuses are sent." value={files} onChange={next => { setFiles(next); setProblems([]); }} singleFileName disabled={busy} />
             </>}
           <ActionStack notice={<>
             {problems.length > 0 && <Alert tone="error" title="The sheet can&apos;t be used yet"><ul className="import-problems">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul></Alert>}
@@ -101,14 +100,14 @@ export function PlayerImportPage() {
             {error && <Alert tone="error">{error}</Alert>}
             {report && <Alert tone="success" title="Import done">{reportText(report.seed, report.report)} Running the same import again is safe. <Link className="link" href="/players">Open Players</Link></Alert>}
           </>}>
-            <Button type="button" icon="eye" loading={busy} disabled={!state.importsAllowed || (!state.seeded && !files.length)} onClick={() => void runPreview()}>{state.seeded ? "Preview import" : "Preview seed"}</Button>
+            <Button type="button" icon="eye" loading={busy} disabled={!state.seeded && !files.length} onClick={() => void runPreview()}>{state.seeded ? "Preview import" : "Preview seed"}</Button>
           </ActionStack>
         </div>
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
-      {state.seeded && state.importsAllowed && <EmailImportCard />}
+      {state.seeded && <EmailImportCard />}
       <PlayerSyncCard key={reload} seeded={state.seeded} onRun={() => setRuns(value => value + 1)} />
-      {/* Always last on the page, below Last sync: every sync run, newest first. Read only, so it shows on staging too. Sync now reloads it. */}
+      {/* Always last on the page, below Last sync: every sync run, newest first. Read only. Sync now reloads it. */}
       <SyncHistoryCard key={runs} />
     </div>
   );

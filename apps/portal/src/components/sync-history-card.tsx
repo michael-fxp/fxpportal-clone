@@ -8,7 +8,7 @@ import type { SyncRun, SyncRunPage, SyncStatus } from "@/lib/player-sync";
 
 /**
  * The import page's "Sync history" card (plan 0083): every `ghl_sync_runs` row, newest first, paged on the server. The same `RecordDataTable` and pagination as
- * Players, with its loading, error and empty states. Read only; it shows on staging too (no personal data in the rows).
+ * Players, with its loading, error and empty states. Read only.
  */
 const STATUS_TONES: Record<SyncStatus, StatusTone> = { done: "success", failed: "danger", skipped: "warning" };
 const dash = <span className="muted">—</span>;
