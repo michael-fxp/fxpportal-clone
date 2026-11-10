@@ -20,6 +20,8 @@
 .ds-field-sheet__groups{columns:2 340px;column-gap:16px}
 .ds-field-group{break-inside:avoid;margin:0 0 16px;padding:14px 16px 6px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .ds-field-group--wide{column-span:all}
+/* A spanning group starts a new column row: the margin of the group above is cut at the column end, so the gap goes on the wide group itself (adjacent margins still collapse to 16px in one column). */
+.ds-field-group+.ds-field-group--wide{margin-top:16px}
 .ds-field-group header{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .ds-field-group h4{margin:0;font-size:13px;font-weight:700}
 .ds-field-group header span{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
