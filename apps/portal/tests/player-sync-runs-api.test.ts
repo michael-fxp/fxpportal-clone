@@ -70,9 +70,9 @@ const run = (over: Partial<SyncRun>): SyncRun => ({ id: "r1", trigger: "cron", s
 
 test("sync history table: Manila start time, Nightly or Manual, a status badge, the counts, the error in words or a dash, paging", () => {
   const markup = html({ rows: [run({}), run({ id: "r2", trigger: "manual", status: "failed", seen: 0, added: 0, skipped: 0, error: "ghl_error" })], total: 25, page: 1, pageSize: 20 });
-  for (const header of ["Started (Manila time)", "Trigger", "Status", "Seen", "Added", "Not in a list", "Error"]) assert.match(markup, new RegExp(`<th[^>]*>${header.replace(/[()]/g, "\\$&")}</th>`));
+  for (const header of ["Started", "Trigger", "Status", "Seen", "Added", "Not in a list", "Error"]) assert.match(markup, new RegExp(`<th[^>]*>${header.replace(/[()]/g, "\\$&")}</th>`));
   // 18:30 UTC is 02:30 the next day in Manila.
-  assert.match(markup, /<time dateTime="2026-11-09T18:30:00.000Z">10 Nov 2026, 02:30<\/time>/);
+  assert.match(markup, /<time dateTime="2026-11-09T18:30:00.000Z">10 Nov 2026, 2:30 AM PHT<\/time>/);
   assert.match(markup, /<td>Nightly<\/td>/);
   assert.match(markup, /<td>Manual<\/td>/);
   assert.match(markup, /class="[^"]*success[^"]*"[^>]*>.*?Done/);

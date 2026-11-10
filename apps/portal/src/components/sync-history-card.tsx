@@ -12,11 +12,17 @@ import type { SyncRun, SyncRunPage, SyncStatus } from "@/lib/player-sync";
  */
 const STATUS_TONES: Record<SyncStatus, StatusTone> = { done: "success", failed: "danger", skipped: "warning" };
 const dash = <span className="muted">—</span>;
-/** A run's start in Manila time; the column header says so. */
-export const manilaTime = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" }); };
+/** A run's start in Manila time, 12-hour with the zone: "10 Nov 2026, 2:30 AM PHT". */
+export const manilaTime = (iso: string) => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const day = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Manila" });
+  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Manila" });
+  return `${day}, ${time} PHT`;
+};
 
 export const syncHistoryColumns: DataTableColumn<SyncRun>[] = [
-  { key: "started", header: "Started (Manila time)", render: run => <time dateTime={run.startedAt}>{manilaTime(run.startedAt)}</time> },
+  { key: "started", header: "Started", render: run => <time dateTime={run.startedAt}>{manilaTime(run.startedAt)}</time> },
   { key: "trigger", header: "Trigger", render: run => syncHistoryTriggerLabels[run.trigger] },
   { key: "status", header: "Status", render: run => <StatusBadge tone={STATUS_TONES[run.status]}>{syncStatusLabels[run.status]}</StatusBadge> },
   { key: "seen", header: "Seen", render: run => run.seen },
