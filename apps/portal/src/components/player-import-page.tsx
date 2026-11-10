@@ -88,7 +88,7 @@ export function PlayerImportPage() {
       <Card className="import-card">
         <CardHeader title={state.seeded ? "Import from GHL" : "Seed Players from the Lark sheet"} />
         <div className="fxp-stack">
-          {!state.importsAllowed && <Alert tone="error">Imports and Sync now are off on staging: Players data is not stored there (plan 0081, Staging data rules). Check them locally against the GHL stub.</Alert>}
+          {!state.importsAllowed && <Alert tone="warning" title="Imports off on staging">Players data isn't stored on staging. Check locally against the GHL stub.</Alert>}
           {state.seeded
             ? <p>Seeded on {when(state.seed!.appliedAt)} by {state.seed!.appliedBy}. The Lark sheet is not read again. An import adds GHL players that are not in the portal yet and refreshes the list columns of existing ones; it never changes a status.</p>
             : <>
@@ -96,10 +96,10 @@ export function PlayerImportPage() {
               <UploadDropzone label="Lark sheet" accept={XLSX_ACCEPT} typeLabel="Excel workbook (.xlsx)" maxBytes={10 * 1024 * 1024} help="The .xlsx export of From GHL players. It is read in this browser; only names, contact ids and statuses are sent." value={files} onChange={next => { setFiles(next); setProblems([]); }} singleFileName disabled={busy || !state.importsAllowed} />
             </>}
           <ActionStack notice={<>
-            {problems.length > 0 && <Alert tone="error"><strong>The sheet can&apos;t be used yet:</strong><ul className="import-problems">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul></Alert>}
-            {skipped && <Alert>{plural(skipped.ignored, "row")} ignored (no name or unknown status).{skipped.unknownStatuses.length > 0 && ` Statuses not recognised: ${skipped.unknownStatuses.join(", ")}.`}</Alert>}
+            {problems.length > 0 && <Alert tone="error" title="The sheet can&apos;t be used yet"><ul className="import-problems">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul></Alert>}
+            {skipped && <Alert tone="warning" title="Rows ignored">{plural(skipped.ignored, "row")} ignored (no name or unknown status).{skipped.unknownStatuses.length > 0 && ` Statuses not recognised: ${skipped.unknownStatuses.join(", ")}.`}</Alert>}
             {error && <Alert tone="error">{error}</Alert>}
-            {report && <Alert tone="success">{reportText(report.seed, report.report)} Running the same import again is safe. <Link className="link" href="/players">Open Players</Link></Alert>}
+            {report && <Alert tone="success" title="Import done">{reportText(report.seed, report.report)} Running the same import again is safe. <Link className="link" href="/players">Open Players</Link></Alert>}
           </>}>
             <Button type="button" icon="eye" loading={busy} disabled={!state.importsAllowed || (!state.seeded && !files.length)} onClick={() => void runPreview()}>{state.seeded ? "Preview import" : "Preview seed"}</Button>
           </ActionStack>
@@ -182,7 +182,7 @@ function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPr
           })}
           page={page} pages={pages} total={rows.length} onPageChange={setPage} pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }}
           recordNoun={["contact", "contacts"]} emptyMessage="No contacts match these filters." />
-        <ActionStack notice={missingStatus > 0 && <Alert>{plural(missingStatus, "included row")} {missingStatus === 1 ? "has" : "have"} no status and will not be added. Choose a status, or leave {missingStatus === 1 ? "it" : "them"} out.</Alert>}>
+        <ActionStack notice={missingStatus > 0 && <Alert tone="warning" title="Rows without status">{plural(missingStatus, "included row")} {missingStatus === 1 ? "has" : "have"} no status and will not be added. Choose a status, or leave {missingStatus === 1 ? "it" : "them"} out.</Alert>}>
           <Button type="button" icon="check" onClick={() => { setError(""); setConfirming(true); }}>Confirm {preview.seed ? "seed" : "import"}</Button>
         </ActionStack>
       </Card>
@@ -201,7 +201,7 @@ function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPr
       {confirming && <ConfirmModal open size="lg" icon={preview.seed ? "warning" : "check"} title={preview.seed ? "Apply the one-time seed" : "Confirm import"} confirmLabel={preview.seed ? "Apply seed" : "Import"} busy={busy} error={error}
         description={preview.seed ? "This is the one-time seed: it can't be run again, and no import can change these statuses later. Staff change them with the Players actions." : "New players are added with the status you chose. Existing players keep their status; only their name, email and list columns are refreshed."}
         onConfirm={() => void confirm()} onClose={() => setConfirming(false)}>
-        {preview.seed && summary.added === 0 && <Alert tone="error">No player will be added. Applying now still uses up the one-time seed: the Lark sheet can&apos;t be read again, and players will only come in through later imports and the nightly sync.</Alert>}
+        {preview.seed && summary.added === 0 && <Alert tone="error" title="No player will be added">Applying still uses up the one-time seed. Later players come only from imports and the nightly sync.</Alert>}
         <ItemGroup>
           <Item size="sm" icon="user-plus" title={`${plural(summary.added, "player")} added`} />
           <Item size="sm" icon="renew" title={`${summary.refreshed} refreshed`} />

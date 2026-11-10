@@ -27,7 +27,7 @@ test("the player's form has the Payment receipt dropzone, the privacy tick and a
   assert.match(markup, /<button [^>]*type="submit"[^>]*>Send receipt<\/button>/);
   assert.doesNotMatch(markup, /a{64}/, "the token is never rendered into the form");
   assert.doesNotMatch(markup, /already on file/);
-  assert.match(html(createElement(PayForm, { token: "a".repeat(64), replacing: true })), /A receipt is already on file\. The file you send now replaces it for the review\./);
+  assert.match(html(createElement(PayForm, { token: "a".repeat(64), replacing: true })), /Receipt already on file<\/p><div class="fxp-alert__description">The file you send now replaces it\./);
 });
 
 test("the sender's button says Send payment link, or Resend payment link when one was already sent; both use Phosphor icons from the design system; it posts to Approvals or to the player page", () => {

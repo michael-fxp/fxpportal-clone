@@ -140,7 +140,7 @@ test("the review page: a closer sees the read-only note and no decision button; 
   const approver = controls({ canDecide: true });
   assert.match(approver, />Approve<\/button>[\s\S]*>Request changes<\/button>[\s\S]*>Reject<\/button>/);
   assert.doesNotMatch(approver, /Read only/);
-  assert.match(controls(), /Only a Player Approver can record a decision/);
+  assert.match(controls(), /Player Approver only/);
   assert.equal(controls({ pending: false }), "", "nothing to decide once decided");
 });
 

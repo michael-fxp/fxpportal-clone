@@ -30,7 +30,7 @@ export function InviteForm({ defaultPassword, onInvited, onCancel }: { defaultPa
   const passwordField = <PasswordField label="Default password" value={defaultPassword} readOnly defaultVisible copyable autoComplete="off" />;
   if (created) return (
     <div className="fxp-stack">
-      <Alert tone="info">Account created for {created}. They sign in with their email and this default password, and must choose their own at first sign-in.</Alert>
+      <Alert tone="success" title={`Account created for ${created}`}>They sign in with the default password and choose their own at first sign-in.</Alert>
       {passwordField}
       <ModalFooter>
         {onInvited ? <Button type="button" onClick={() => onInvited(created)}>Done</Button> : <Button type="button" onClick={() => { setCreated(null); setRole("staff"); setHubs([...DEFAULT_STAFF_HUB_KEYS]); }}>Invite another</Button>}
