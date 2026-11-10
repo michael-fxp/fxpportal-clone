@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
@@ -8,7 +8,9 @@ import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, ch
 import type { CvMailResult, CvReview } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { eventDate, relativeTime } from "@/lib/player-detail";
+import { cvProgress } from "@/lib/cv-progress";
 import { CvDropzone } from "./cv-card";
+import { CvSteps } from "./cv-steps";
 import { useCrumbTitle } from "./crumb-title";
 
 /** What the admin is told about the email after a move. A failed email does not undo the move. */
@@ -61,12 +63,16 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
     body.append("file", file);
     if (await send(`/api/cv-review/${id}/file`, { body }, "The PDF could not be uploaded.")) setFiles([]);
   }
+  /** The action's message sits under the buttons; bring it on screen when it appears (plan 0085, the Next step card is low on a short screen). */
+  const message = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error || notice) message.current?.scrollIntoView({ block: "nearest" }); }, [error, notice]);
   const closeDialog = () => { setDialog(null); setDialogError(""); };
   const canUpload = status === "for_review" || status === "revision_requested";
 
   return (
     <div className="cv-review">
       <h1 className="sr-only">{review.playerName || "Unnamed player"}</h1>
+      <CvSteps progress={cvProgress(status, review.source, "admin")} />
       <Card>
         <div className="cv-card__head"><h2 className="section-title">CV</h2><StatusBadge tone={CV_STATUS_TONE[status]}>{CV_STATUS_LABEL[status]}</StatusBadge></div>
         <dl className="player-info">
@@ -105,8 +111,12 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
           )}
           {status === "ready_for_player" && <p className="cv-card__text">Waiting on the player: they approve it or ask for a change.</p>}
           {status === "approved" && <p className="cv-card__text">Approved. Nothing more to do.</p>}
-          {error && <Alert tone="error">{error}</Alert>}
-          {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+          {(error || notice) && (
+            <div ref={message} className="fxp-stack">
+              {error && <Alert tone="error">{error}</Alert>}
+              {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+            </div>
+          )}
         </div>
       </Card>
       <Card>
