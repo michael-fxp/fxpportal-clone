@@ -1,5 +1,5 @@
 /* Sign-in screen: a split layout. A muted showcase panel (brand, headline, framed preview) on the left, the form centred on the right. */
-.auth-screen{min-height:100svh;display:grid;grid-template-columns:1fr 1fr;background:var(--surface,#fff);color:var(--ink)}
+.auth-screen{min-height:100svh;display:grid;grid-template-columns:3fr 2fr;background:var(--surface,#fff);color:var(--ink)}
 .auth-intro{display:flex;max-height:100svh;box-sizing:border-box;flex-direction:column;gap:clamp(24px,3vw,40px);padding:clamp(32px,4vw,64px);background:var(--surface-subtle);overflow:hidden}
 .auth-brand{display:inline-flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);width:max-content}
 .auth-brand .brand-logo,.auth-card .brand-logo{object-fit:contain;border-radius:50%;background:#fff;flex:none}
