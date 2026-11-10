@@ -78,6 +78,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/player") return [{ label: role === "player" ? "Home" : "Player Portal" }];
   if (path === "/players") return [home, { label: "Players" }];
+  if (path === "/players/import") return [home, { label: "Players", href: "/players" }, { label: "Import from GHL" }];
   if (path.startsWith("/players/")) return [home, { label: "Players", href: "/players" }, { label: title?.trim() || "Player" }];
   if (path === "/closers") return [home, { label: "Closers" }];
   if (path === "/closers/players") return [home, { label: "Closers", href: "/closers" }, { label: "My Players" }];

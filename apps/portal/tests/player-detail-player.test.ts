@@ -49,6 +49,8 @@ async function seed(database: D1Database) {
   await submit("s-sib1", "2026-09-01T10:00:00.000Z", "shared", "sib1");
   await submit("s-sib2", "2026-09-05T10:00:00.000Z", "shared", "sib2");
   await database.prepare("INSERT INTO player_pause(id,contact_id,reason,started_at,actor_user_id) VALUES ('x1','paused','Private medical reason','2026-09-05T10:00:00.000Z','closer-1')").run();
+  // Plan 0083: the Home badge is the D1 status; ca has no row, so it is not in a list.
+  await database.prepare("INSERT INTO player_contacts(contact_id,status,added_by,created_at,updated_at) VALUES ('paused','paused','apply-1','t','t')").run();
   const common = { submissionId: "s-a", currency: "USD", actorUserId: "closer-1", ghlContactId: "ca" };
   await postEntries(database, [{ ...common, entryId: "price", type: "price", amountMinor: 120000, at: "2026-09-01T10:00:00.000Z" }]);
 }
@@ -109,6 +111,7 @@ test("the serialized record has no pause reason, partner name, raw Program Statu
     const named = await getOwnPlayerDetail(ghl().config, database, account("a", "ann@example.test"));
     assert.ok(named.status === "ready");
     assert.deepEqual(named.detail.closer, { name: "Jaden L." }, "a real name stays");
+    assert.equal(named.detail.player.list, null, "plan 0083: no player_contacts row, so no badge on Home");
     assert.ok(!JSON.stringify(named.detail).includes("/approvals"));
     assert.equal((await getPlayerDetail(ghl().config, database, "paused"))?.pause?.reason, "Private medical reason", "the admin page keeps it");
   } finally { await proxy.dispose(); }

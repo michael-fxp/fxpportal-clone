@@ -1,15 +1,18 @@
 import { getAuth } from "@/server/auth";
-import { GhlError, ghlConfig, playerFacets } from "@/server/ghl";
+import { db } from "@/server/db";
+import { isSeeded, playerFacets } from "@/server/players-store";
 
-/** Suggestions for the Advanced filters inputs. Same access as the players list. */
+/** Suggestions for the Advanced filters inputs, from the players in D1 (plan 0083; empty before the seed). Same access as the players list. */
 export async function GET(request: Request) {
   try {
     const current = await (await getAuth()).api.getSession({ headers: request.headers });
     if (!current?.user || current.user.status !== "active") return Response.json({ error: "Sign in required." }, { status: 401 });
     if (current.user.role !== "admin") return Response.json({ error: "Not allowed." }, { status: 403 });
-    return Response.json(await playerFacets(await ghlConfig()), { headers: { "cache-control": "no-store" } });
-  } catch (error) {
-    if (error instanceof GhlError) return Response.json({ error: error.message }, { status: error.status });
+    const database = await db();
+    // Before the seed every tab is empty (plan 0083 decision 2), so the suggestions are too, whatever rows `player_contacts` holds.
+    const facets = (await isSeeded(database)) ? await playerFacets(database) : { countries: [], partners: [], preferred: [] };
+    return Response.json(facets, { headers: { "cache-control": "no-store" } });
+  } catch {
     console.error(JSON.stringify({ event: "players_facets_failed" }));
     return Response.json({ error: "Suggestions could not be loaded." }, { status: 500 });
   }

@@ -7,16 +7,23 @@ import { needs, rowMenuTrigger } from "./support/page";
  * The Actions menu of Players (plan 0044, renamed in plan 0064). Read only: it opens the menu of the first Active row, looks at the items, copies the profile and closes the menu.
  * Plan 0068: the name and View details open the Player Detail page; the tabs switch with ?tab= and Back to Players returns. Only reads.
  * Plan 0071: the columns of each tab (Payment Plan on all four, Partners off Onboarding).
- * It never clicks a workflow item (Mark complete, Pause), because that writes to GHL, and never clicks an Open item, which would leave the page.
+ * Plan 0083 PR B: Players reads D1; the Onboarding menu has Activate after a separator. Before the seed the list is empty ("Not seeded yet"), so every test is skipped then.
+ * It never clicks a workflow item (Activate, Mark complete, Pause), because that changes a real player's status, and never clicks an Open item, which would leave the page.
  */
 test.use({ storageState: statePath("admin"), permissions: ["clipboard-read", "clipboard-write"] });
-test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
+test.beforeEach(async ({ page }, testInfo) => {
+  needs("admin", testInfo);
+  // GET /api/players answers seeded: false until the one-time seed (plan 0083); there are no players to look at then.
+  const answer = await page.request.get("/api/players?tab=active&pageSize=1");
+  const body = answer.ok() ? await answer.json() as { seeded?: boolean } : {};
+  testInfo.skip(body.seeded === false, "Players is not seeded yet in this environment (plan 0083): run the seed on Players › Import from GHL first");
+});
 
 const LINKS = ["View details", "Open CV", "Copy CV link", "Open video", "Copy video link", "Open TM", "Copy TM link", "Copy profile"];
 const WORKFLOW = ["Mark complete", "Pause"];
 
-/** The table rows that hold an Actions menu (the header row does not). */
-const rowsWithMenu = (page: Page): Locator => page.getByRole("row").filter({ has: page.getByRole("button", { name: /^Actions for / }) });
+/** The table rows that hold an Actions menu (the header row does not), players only: a saved registration's name links to /approvals instead. */
+const rowsWithMenu = (page: Page): Locator => page.getByRole("row").filter({ has: page.getByRole("button", { name: /^Actions for / }) }).filter({ has: page.locator('a[href^="/players/"]') });
 
 /** Loads the Active list and returns the first row that has an Actions menu. */
 async function firstActiveRow(page: Page): Promise<Locator> {
@@ -68,20 +75,21 @@ test("Escape closes the menu and returns focus to its button", async ({ page }) 
   await expect(trigger).toBeFocused();
 });
 
-test("the Onboarding tab's menu has the links only, with no separator", async ({ page }) => {
+test("the Onboarding tab's menu has the links, a separator and Activate (plan 0083)", async ({ page }) => {
   await firstActiveRow(page);
   await page.getByRole("tab", { name: "Onboarding" }).click();
   const row = rowsWithMenu(page).first();
   // An empty Onboarding list has nothing to open; the check is skipped then.
-  test.skip(!(await row.isVisible({ timeout: 30_000 }).catch(() => false)), "no onboarding players to look at");
+  // isVisible does not wait, so wait for the list to load before deciding it is empty.
+  test.skip(!(await row.waitFor({ timeout: 30_000 }).then(() => true, () => false)), "no onboarding players to look at");
   await rowMenuTrigger(row).click();
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(LINKS);
-  await expect(menu.getByRole("separator")).toHaveCount(0);
+  await expect(menu.getByRole("menuitem")).toHaveText([...LINKS, "Activate"]);
+  await expect(menu.getByRole("separator")).toHaveCount(1);
   await page.keyboard.press("Escape");
 });
 
-test("the player name opens the detail page: header, six tabs that change ?tab=, a reload keeps the tab, Back to Players returns (plan 0068)", async ({ page }) => {
+test("the player name opens the detail page: six tabs that change ?tab=, a reload keeps the tab, the breadcrumb returns to Players (plan 0068; header buttons and Back link removed by #43)", async ({ page }) => {
   const row = await firstActiveRow(page);
   const link = row.getByRole("cell").first().getByRole("link");
   const name = (await link.innerText()).trim();
@@ -89,7 +97,6 @@ test("the player name opens the detail page: header, six tabs that change ?tab=,
   await expect(page).toHaveURL(/\/players\/[^/?]+$/);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("navigation", { name: /breadcrumb/i }).getByText(name)).toBeVisible();
-  for (const button of [/^Send Message$/, /^Edit/]) await expect(page.getByRole("button", { name: button })).toBeDisabled();
   const tabs = page.getByRole("tablist", { name: "Player sections" }).getByRole("tab");
   await expect(tabs).toHaveText(["Overview", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
   await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
@@ -98,7 +105,7 @@ test("the player name opens the detail page: header, six tabs that change ?tab=,
   await expect(page).toHaveURL(/\?tab=assets$/);
   await page.reload();
   await expect(page.getByRole("tab", { name: "Assets" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("link", { name: "Back to Players" }).click();
+  await page.getByRole("navigation", { name: /breadcrumb/i }).getByRole("link", { name: "Players" }).click();
   await expect(page).toHaveURL(/\/players$/);
 });
 

@@ -46,7 +46,7 @@ export function GuardianCard({ state }: { state: GuardianCardState }) {
         <FormField label="Relationship" required><Dropdown name="guardianRelationship" options={GUARDIAN_RELATIONSHIPS} placeholder="Select a relationship" disabled={disabled} value={relationship} onChange={value => { setRelationship(value); touch(); }} /></FormField>
         {editable && <div><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>}
         {(error || state.error) && <Alert tone="error">{error || state.error}</Alert>}
-        {success && <Alert>Guardian details saved.</Alert>}
+        {success && <Alert tone="success" title="Guardian details saved" />}
       </form>
     </Card>
   );

@@ -1,7 +1,7 @@
 import { appEnvironment } from "./environment";
 import { envValue } from "./runtime-env";
-import { customValue, hasAdvanced, matchFieldDefs, mapPlayer, mapPlayerDetail, matchesAdvanced, tabFilters } from "@/lib/players";
-import type { AdvancedFilters, FieldDefs, GhlContact, GhlField, GhlFilter, Player, PlayerDetailFields, PlayerTab } from "@/lib/players";
+import { matchFieldDefs, mapPlayerDetail } from "@/lib/players";
+import type { FieldDefs, GhlContact, GhlField, GhlFilter, GhlPlayerDetail } from "@/lib/players";
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
 
@@ -78,79 +78,62 @@ export async function getFieldDefs(config: GhlConfig): Promise<FieldDefs> {
   return defsCache.defs;
 }
 
-export type PlayerPage = { rows: Player[]; total: number; page: number; pageSize: number };
-
 const ALL_PAGE_SIZE = 100, ALL_MAX_PAGES = 10;
 
-async function searchPage(config: GhlConfig, filters: GhlFilter[], page: number, pageLimit: number, q?: string) {
+/** A stable page order for full reads (plan 0083, step 0: GHL accepts it), so a contact does not slip between pages while they are read. */
+const STABLE_SORT = [{ field: "dateAdded", direction: "asc" }];
+
+async function searchPage(config: GhlConfig, filters: GhlFilter[], page: number, pageLimit: number, q?: string, sort?: typeof STABLE_SORT) {
   const body: Record<string, unknown> = { locationId: config.locationId, page, pageLimit, filters };
   if (q?.trim()) body.query = q.trim();
+  if (sort) body.sort = sort;
   const data = await ghl(config, "/contacts/search", { method: "POST", body: JSON.stringify(body) }) as { contacts?: GhlContact[]; total?: number };
-  return { contacts: data.contacts ?? [], total: Number(data.total) || 0 };
+  return { contacts: data.contacts ?? [], total: Number(data.total) || 0, totalKnown: typeof data.total === "number" && Number.isInteger(data.total) && data.total >= 0 };
 }
 
-/** Every contact matching the filters, up to 1000 (the account has a few hundred players). */
-async function searchAll(config: GhlConfig, filters: GhlFilter[], q?: string) {
-  const all: GhlContact[] = [];
+const INCOMPLETE = "GHL returned an incomplete list of players, so nothing was used. Reload the page and try again.";
+/** An incomplete read (see searchComplete): a 503 with the INCOMPLETE message, its own class so the nightly sync can tell it apart from other GHL errors. */
+export class GhlIncompleteError extends GhlError { constructor() { super(INCOMPLETE, 503); } }
+
+/**
+ * Every contact the search returns, read in pages of 100 with a stable sort and deduplicated by id (plan 0083, decision 10). Refuses the whole read (503)
+ * when the distinct ids are fewer than GHL's total: a page that slipped, or more than 10 pages. Never a partial answer.
+ */
+async function searchComplete(config: GhlConfig, filters: GhlFilter[], q?: string): Promise<GhlContact[]> {
+  const found = new Map<string, GhlContact>();
+  let read = 0, total = 0;
   for (let page = 1; page <= ALL_MAX_PAGES; page++) {
-    const result = await searchPage(config, filters, page, ALL_PAGE_SIZE, q);
-    all.push(...result.contacts);
-    if (result.contacts.length < ALL_PAGE_SIZE || all.length >= result.total) break;
+    const result = await searchPage(config, filters, page, ALL_PAGE_SIZE, q, STABLE_SORT);
+    // A page without a usable total can't prove the read is complete (it would stop after page 1), so the whole read is refused.
+    if (!result.totalKnown) { console.error(JSON.stringify({ event: "ghl_read_no_total", page })); throw new GhlIncompleteError(); }
+    total = result.total; read += result.contacts.length;
+    for (const contact of result.contacts) if (contact?.id && !found.has(contact.id)) found.set(contact.id, contact);
+    if (result.contacts.length < ALL_PAGE_SIZE || read >= total) break;
   }
-  return all;
+  if (found.size < total) {
+    console.error(JSON.stringify({ event: "ghl_read_incomplete", distinct: found.size, total }));
+    throw new GhlIncompleteError();
+  }
+  return [...found.values()];
+}
+
+/** Every contact of the player type, whatever its tags, with the matched fields (the manual import, plan 0083). Read only. */
+export async function readPlayerContacts(config: GhlConfig): Promise<{ contacts: GhlContact[]; defs: FieldDefs }> {
+  const defs = await getFieldDefs(config);
+  const contacts = await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }]);
+  // GHL's type filter is not trusted alone, as in searchPlayersByEmail: another type would become a player whose detail page refuses it.
+  return { contacts: contacts.filter(contact => (contact.type ?? "").toLowerCase() === config.contactType), defs };
 }
 
 /**
- * One page of players for a tab. Without advanced filters, filtering, search and paging all run in GHL.
- * With them, the tab's players are loaded, filtered here and paged in memory.
+ * Player-type contacts whose email is exactly this one (import by email, plan 0083 decision 14). GHL's query is fuzzy, so every page is read and the rows are kept
+ * only when the lowercased email matches and the type, when present, is the player type. Read only.
  */
-export async function listPlayers(config: GhlConfig, options: { tab: PlayerTab; page: number; pageSize: number; q?: string; advanced?: AdvancedFilters }): Promise<PlayerPage> {
-  const defs = await getFieldDefs(config);
-  const pageSize = Math.min(100, Math.max(1, options.pageSize)), page = Math.max(1, options.page);
-  const filters: GhlFilter[] = [{ field: "type", operator: "eq", value: config.contactType }, ...tabFilters(options.tab, defs)];
-  if (!options.advanced || !hasAdvanced(options.advanced)) {
-    const result = await searchPage(config, filters, page, pageSize, options.q);
-    return { rows: result.contacts.map(contact => mapPlayer(contact, defs)), total: result.total, page, pageSize };
-  }
-  const matches = (await searchAll(config, filters, options.q)).map(contact => mapPlayer(contact, defs)).filter(player => matchesAdvanced(player, options.advanced!));
-  return { rows: matches.slice((page - 1) * pageSize, page * pageSize), total: matches.length, page, pageSize };
+export async function searchPlayersByEmail(config: GhlConfig, email: string): Promise<GhlContact[]> {
+  const wanted = email.trim().toLowerCase();
+  const contacts = await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }], wanted);
+  return contacts.filter(contact => (contact.email ?? "").trim().toLowerCase() === wanted && (contact.type ?? "").toLowerCase() === config.contactType);
 }
-
-export type PlayerFacets = { countries: string[]; partners: string[]; preferred: string[] };
-let facetCache: { at: number; facets: PlayerFacets } | undefined;
-export function resetFacetCache() { facetCache = undefined; }
-
-/** Suggestions for the filter inputs: the distinct values across all players, most common first. Cached for 10 minutes. */
-export async function playerFacets(config: GhlConfig): Promise<PlayerFacets> {
-  if (facetCache && Date.now() - facetCache.at < 10 * 60 * 1000) return facetCache.facets;
-  const defs = await getFieldDefs(config);
-  const players = (await searchAll(config, [{ field: "type", operator: "eq", value: config.contactType }])).map(contact => mapPlayer(contact, defs));
-  const top = (lists: string[][]) => {
-    const counts = new Map<string, number>();
-    for (const value of lists.flat()) counts.set(value, (counts.get(value) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([value]) => value).slice(0, 200);
-  };
-  const facets = { countries: top(players.map(p => p.passportCountry)), partners: top(players.map(p => p.partners)), preferred: top(players.map(p => p.preferredCountries)) };
-  facetCache = { at: Date.now(), facets };
-  return facets;
-}
-
-export type PlayerCounts = Record<PlayerTab, number>;
-let countCache: { at: number; counts: PlayerCounts } | undefined;
-export function resetCountCache() { countCache = undefined; }
-
-/** Player totals per tab (the tabs do not overlap), for the dashboard. One tiny GHL query per tab, cached for a minute. */
-export async function playerCounts(config: GhlConfig): Promise<PlayerCounts> {
-  if (countCache && Date.now() - countCache.at < 60_000) return countCache.counts;
-  const tabs: PlayerTab[] = ["active", "completed", "paused", "onboarding"];
-  const totals = await Promise.all(tabs.map(async tab => (await listPlayers(config, { tab, page: 1, pageSize: 1 })).total));
-  const counts = Object.fromEntries(tabs.map((tab, index) => [tab, totals[index]])) as PlayerCounts;
-  countCache = { at: Date.now(), counts };
-  return counts;
-}
-
-/** Drop the cached facets and tab counts so the next read reflects a change just written to GHL. */
-export function clearPlayerCaches() { resetFacetCache(); resetCountCache(); }
 
 const WRITE_FAILED = "The player could not be updated. Try again.";
 
@@ -168,16 +151,14 @@ async function playerContact(config: GhlConfig, contactId: string, badRequestIsM
   return { contact, defs };
 }
 
-/** The player's tags and Program Status, or undefined when GHL has no such player of the required contact type. */
-export async function getPlayerState(config: GhlConfig, contactId: string): Promise<{ tags: string[]; programStatus: string; name: string } | undefined> {
-  const found = await playerContact(config, contactId);
-  if (!found) return undefined;
-  const { contact, defs } = found;
-  return { tags: contact.tags ?? [], programStatus: String(customValue(contact, defs.programStatus) ?? "").trim(), name: mapPlayer(contact, defs).name };
-}
+/** One contact of the player type as GHL returns it, with the matched fields; undefined when missing or of another type (GHL's 400 counts as missing). Read only. */
+export const getPlayerContact = (config: GhlConfig, contactId: string) => playerContact(config, contactId, true);
 
-/** One player for the Player Detail page (plan 0068), or undefined when GHL has no such player of the required contact type. Two reads (the cached field list and the contact); never a write. */
-export async function getPlayer(config: GhlConfig, contactId: string): Promise<PlayerDetailFields | undefined> {
+/**
+ * One player's GHL profile for the Player Detail page (plan 0068), or undefined when GHL has no such player of the required contact type. Two reads (the cached field
+ * list and the contact); never a write. It has no `list`: the player's status comes from D1 only (plan 0083).
+ */
+export async function getPlayer(config: GhlConfig, contactId: string): Promise<GhlPlayerDetail | undefined> {
   const found = await playerContact(config, contactId, true);
   return found && mapPlayerDetail(found.contact, found.defs);
 }
@@ -186,13 +167,6 @@ export async function getPlayer(config: GhlConfig, contactId: string): Promise<P
 export async function updateTags(config: GhlConfig, contactId: string, method: "add" | "remove", tags: string[]) {
   if (!tags.length) return;
   await ghl(config, `/contacts/${encodeURIComponent(contactId)}/tags`, { method: method === "add" ? "POST" : "DELETE", body: JSON.stringify({ tags }) }, WRITE_FAILED);
-}
-
-/** Set the Program Status custom field, or clear it with an empty value. */
-export async function setProgramStatus(config: GhlConfig, contactId: string, value: string) {
-  const field = (await getFieldDefs(config)).programStatus[0];
-  if (!field) throw new GhlError(WRITE_FAILED, 502);
-  await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify({ customFields: [{ id: field.id, value }] }) }, WRITE_FAILED);
 }
 
 const APPROVAL_FAILED = "The approval could not be recorded. Try again.";

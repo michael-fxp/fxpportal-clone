@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createContact, deleteContact, findContactByEmail, getContactFields, ghlConfig, isGhlRead, isReadOnly, listPlayers, resetFieldCache, searchContactsByEmail, setProgramStatus, updateContact, updateTags } from "../src/server/ghl";
+import { createContact, deleteContact, findContactByEmail, getContactFields, ghlConfig, isGhlRead, isReadOnly, readPlayerContacts, resetFieldCache, searchContactsByEmail, updateContact, updateTags } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
 
 /*
@@ -9,7 +9,7 @@ import type { GhlConfig } from "../src/server/ghl";
  */
 type Call = { url: string; method: string; body?: string };
 
-/** A GHL fake that records what was sent. The field list answers with a Program Status field, so setProgramStatus gets as far as the write. */
+/** A GHL fake that records what was sent. The field list answers with a Program Status field. */
 function fake(config: Partial<GhlConfig> = {}) {
   const calls: Call[] = [];
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -17,7 +17,7 @@ function fake(config: Partial<GhlConfig> = {}) {
     calls.push({ url: url.replace("https://services.leadconnectorhq.com", ""), method: init?.method ?? "GET", body: typeof init?.body === "string" ? init.body : undefined });
     if (url.includes("/customFields")) return Response.json({ customFields: [{ id: "ps", name: "Program Status", fieldKey: "contact.program_status" }] });
     if (url.includes("/contacts/search/duplicate")) return Response.json({ contact: { id: "found-1" } });
-    if (url.includes("/contacts/search")) return Response.json({ contacts: [{ id: "c1", email: "a@example.test", firstName: "A", lastName: "B" }], total: 1 });
+    if (url.includes("/contacts/search")) return Response.json({ contacts: [{ id: "c1", email: "a@example.test", firstName: "A", lastName: "B", type: "customer" }], total: 1 });
     if (init?.method === "POST" && url.endsWith("/contacts/")) return Response.json({ contact: { id: "real-new-id" } });
     return Response.json({});
   }) as typeof fetch;
@@ -52,14 +52,11 @@ test("read-only: every write is skipped, logged without contact data, and answer
     await updateTags(config, "c1", "remove", ["program_paused"]);
     await updateContact(config, "c1", PERSONAL);
     await deleteContact(config, "c1");
-    resetFieldCache();
-    await setProgramStatus(config, "c1", "Pause");
   });
-  assert.deepEqual(calls.filter(call => call.method !== "GET"), [], "no POST, PUT or DELETE reached GHL");
-  assert.deepEqual(calls.map(call => call.url), ["/locations/loc-1/customFields?model=contact"], "only the field list (a read) was fetched");
+  assert.deepEqual(calls, [], "no POST, PUT or DELETE reached GHL");
   const events = lines.map(line => JSON.parse(line) as { event: string; method: string; path: string });
   assert.deepEqual(events.map(event => `${event.event} ${event.method} ${event.path}`), [
-    "ghl_write_skipped POST /contacts/c1/tags", "ghl_write_skipped DELETE /contacts/c1/tags", "ghl_write_skipped PUT /contacts/c1", "ghl_write_skipped DELETE /contacts/c1", "ghl_write_skipped PUT /contacts/c1",
+    "ghl_write_skipped POST /contacts/c1/tags", "ghl_write_skipped DELETE /contacts/c1/tags", "ghl_write_skipped PUT /contacts/c1", "ghl_write_skipped DELETE /contacts/c1",
   ]);
   for (const line of lines) assert.doesNotMatch(line, /Zed|Personal|zed\.personal|\+1000|pro_pathway|Pause|token-xyz/, "the log line holds the method and the path only");
 });
@@ -82,7 +79,7 @@ test("read-only: reads and /contacts/search still go to GHL", async () => {
     assert.deepEqual(await findContactByEmail(config, "a@example.test"), { id: "found-1" });
     assert.equal((await getContactFields(config)).length, 1);
     assert.equal((await searchContactsByEmail(config, "a@example.test")).length, 1);
-    assert.equal((await listPlayers(config, { tab: "onboarding", page: 1, pageSize: 10 })).total, 1);
+    assert.equal((await readPlayerContacts(config)).contacts.length, 1);
   });
   assert.deepEqual(lines, [], "nothing was skipped");
   assert.ok(calls.some(call => call.method === "POST" && call.url === "/contacts/search"), "the search POST was sent");

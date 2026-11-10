@@ -50,25 +50,6 @@ export function matchFieldDefs(fields: readonly GhlField[]): FieldDefs {
   return matchLabels(fields, FIELD_LABELS) as FieldDefs;
 }
 
-/**
- * Tab membership as server-side GHL filters, verified against the live API (the four tabs do not overlap):
- * Active = pro_pathway + shortlist_completed, not completed, not paused;
- * Completed = tag program_completed; Paused = Program Status "Pause";
- * Onboarding = pro_pathway, no shortlist_completed yet, no Program Status yet.
- */
-export function tabFilters(tab: PlayerTab, defs: FieldDefs): GhlFilter[] {
-  const status = defs.programStatus[0];
-  if (!status) throw new Error("GHL custom field “Program Status” was not found.");
-  const statusField = `customFields.${status.id}`;
-  const tag = (operator: "contains" | "not_contains", value: string): GhlFilter => ({ field: "tags", operator, value });
-  switch (tab) {
-    case "active": return [tag("contains", "pro_pathway"), tag("contains", "shortlist_completed"), tag("not_contains", "program_completed"), { field: statusField, operator: "not_eq", value: "Pause" }];
-    case "completed": return [tag("contains", "program_completed")];
-    case "paused": return [{ field: statusField, operator: "eq", value: "Pause" }];
-    case "onboarding": return [tag("contains", "pro_pathway"), tag("not_contains", "shortlist_completed"), { field: statusField, operator: "not_exists" }];
-  }
-}
-
 export const POSITIONS = ["GK", "RB", "CB", "LB", "CDM", "CM", "CAM", "RW", "LW", "ST"] as const;
 
 export function customValue(contact: GhlContact, defs: readonly GhlField[]): unknown {
@@ -182,7 +163,10 @@ export function birthDate(dob: string | number | null | undefined): string | nul
   return Number.isNaN(born.getTime()) ? null : born.toISOString().slice(0, 10);
 }
 
-/** Which Players list the contact is in, by the same rules as `tabFilters`; null when it is in none (no pro_pathway tag yet). */
+/**
+ * "The GHL rule" (plan 0083): which Players list GHL's tags and Program Status would put the contact in, null when none (no pro_pathway tag yet).
+ * Since plan 0083 D1 holds each player's status; this rule only proposes the status of a contact an import or the sync adds. Never shown as a player's status.
+ */
 export function playerList(tags: readonly string[], programStatus: string): PlayerTab | null {
   if (tags.includes("program_completed")) return "completed";
   if (programStatus === PAUSED_STATUS) return "paused";
@@ -191,18 +175,22 @@ export function playerList(tags: readonly string[], programStatus: string): Play
   return programStatus ? null : "onboarding";
 }
 
-/** One player for the Player Detail page (plan 0068): the table row plus date of birth, email, phone, Program Status and the list the player is in. */
+/**
+ * One player for the Player Detail page (plan 0068): the table row plus date of birth, email, phone, Program Status and the list the player is in.
+ * `list` is the player's status in D1 (plan 0083), null without a `player_contacts` row (not in a list); it never comes from GHL.
+ */
 export type PlayerDetailFields = Player & { dateOfBirth: string | null; email: string; phone: string; programStatus: string; list: PlayerTab | null };
+/** What GHL gives for Player Detail: everything but `list`, which only D1 sets (plan 0083 PR B step 4). */
+export type GhlPlayerDetail = Omit<PlayerDetailFields, "list">;
 
-export function mapPlayerDetail(contact: GhlContact, defs: FieldDefs): PlayerDetailFields {
-  const programStatus = String(customValue(contact, defs.programStatus) ?? "").trim();
+export function mapPlayerDetail(contact: GhlContact, defs: FieldDefs): GhlPlayerDetail {
   return {
     ...mapPlayer(contact, defs), dateOfBirth: birthDate(contact.dateOfBirth), email: (contact.email ?? "").trim(), phone: (contact.phone ?? "").trim(),
-    programStatus, list: playerList(contact.tags ?? [], programStatus),
+    programStatus: String(customValue(contact, defs.programStatus) ?? "").trim(),
   };
 }
 
-/** Advanced filters, applied after the tab's players are loaded (most cannot run inside GHL). Lists match any entry. */
+/** Advanced filters, applied in memory over the tab's players (their `list_json` snapshots, plan 0083). Lists match any entry. */
 export type AdvancedFilters = {
   countries?: string[]; partners?: string[]; preferred?: string[]; positions?: string[];
   ageMin?: number; ageMax?: number;
@@ -234,6 +222,18 @@ export function matchesAdvanced(player: Player, filters: AdvancedFilters): boole
   if (filters.club === "free_agent" && !isFreeAgent(player.club)) return false;
   if (filters.status && player.passportRegion !== filters.status) return false;
   return true;
+}
+
+export type PlayerFacets = { countries: string[]; partners: string[]; preferred: string[] };
+
+/** Suggestions for the filter inputs: the distinct values across the given players, most common first, at most 200 each. */
+export function facetsOf(players: readonly Pick<Player, "passportCountry" | "partners" | "preferredCountries">[]): PlayerFacets {
+  const top = (lists: string[][]) => {
+    const counts = new Map<string, number>();
+    for (const value of lists.flat()) counts.set(value, (counts.get(value) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([value]) => value).slice(0, 200);
+  };
+  return { countries: top(players.map(p => p.passportCountry)), partners: top(players.map(p => p.partners)), preferred: top(players.map(p => p.preferredCountries)) };
 }
 
 /** Query string for the players API; empty filters add nothing. */
@@ -291,34 +291,27 @@ export function profileText(player: Pick<Player, "name" | "cvUrl" | "videoUrl" |
   return [player.name, `- CV - ${player.cvUrl || "n/a"}`, `- Video - ${player.videoUrl || "n/a"}`, `- TM - ${player.tmUrl || "n/a"}`].join("\n");
 }
 
-export const WORKFLOW_ACTIONS = ["complete", "pause", "unpause", "renew"] as const;
+export const WORKFLOW_ACTIONS = ["activate", "complete", "pause", "unpause", "renew"] as const;
 export type WorkflowAction = typeof WORKFLOW_ACTIONS[number];
 export const PAUSE_REASON_MAX = 1000;
 export const PAUSED_STATUS = "Pause";
 
-export type WorkflowPlan = { error: string } | { error?: undefined; addTags: string[]; removeTags: string[]; programStatus?: typeof PAUSED_STATUS | "" };
-
 /**
- * What an action changes in GHL, or why it cannot run (HTTP 409). Tags are applied first, then Program Status.
- * Each plan is safe to repeat: a retry after a half-applied action finishes the job instead of failing.
+ * The status actions on D1 (plan 0083 decision 7): the statuses each one starts from, the one it ends in, and what a player in another status is told (409).
+ * Activate replaces GHL's shortlist_completed tag as the way from Onboarding into Active. No action leads back to Onboarding.
  */
-export function planWorkflow(action: WorkflowAction, tags: readonly string[], programStatus: string): WorkflowPlan {
-  const has = (...names: string[]) => names.some(name => tags.includes(name));
-  const paused = has("program_paused") || programStatus === PAUSED_STATUS;
-  if (action === "renew") {
-    const done = ["program_complete", "program_completed"].filter(tag => tags.includes(tag));
-    return done.length ? { addTags: [], removeTags: done } : { error: "This player is not completed." };
-  }
-  if (action === "unpause") {
-    return paused ? { addTags: [], removeTags: has("program_paused") ? ["program_paused"] : [], programStatus: "" } : { error: "This player is not paused." };
-  }
-  if (!has("shortlist_completed", "shortlist_complete")) return { error: "This player must have the shortlist_completed tag first." };
-  if (action === "complete") {
-    const done = has("program_completed");
-    if (done && !paused) return { error: "This player is already completed." };
-    return { addTags: done ? [] : ["program_completed"], removeTags: has("program_paused") ? ["program_paused"] : [], programStatus: programStatus === PAUSED_STATUS ? "" : undefined };
-  }
-  if (has("program_completed", "program_complete")) return { error: "Completed players must be renewed before they can be paused." };
-  if (has("program_paused") && programStatus === PAUSED_STATUS) return { error: "This player is already paused." };
-  return { addTags: has("program_paused") ? [] : ["program_paused"], removeTags: [], programStatus: PAUSED_STATUS };
+export const WORKFLOW_RULES: Record<WorkflowAction, { from: readonly PlayerTab[]; to: PlayerTab; refused: string }> = {
+  activate: { from: ["onboarding"], to: "active", refused: "Only a player in Onboarding can be activated." },
+  complete: { from: ["active", "paused"], to: "completed", refused: "Only an active or paused player can be marked complete." },
+  pause: { from: ["active"], to: "paused", refused: "Only an active player can be paused." },
+  unpause: { from: ["paused"], to: "active", refused: "This player is not paused." },
+  renew: { from: ["completed"], to: "active", refused: "This player is not completed." },
+};
+
+export type WorkflowPlan = { error: string; to?: undefined } | { error?: undefined; to: PlayerTab };
+
+/** The status the action moves a player in `status` to, or why it cannot run (HTTP 409). Pure: the server re-checks it in SQL with the from-status guard. */
+export function planWorkflow(action: WorkflowAction, status: PlayerTab): WorkflowPlan {
+  const rule = WORKFLOW_RULES[action];
+  return rule.from.includes(status) ? { to: rule.to } : { error: rule.refused };
 }

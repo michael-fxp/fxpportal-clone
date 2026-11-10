@@ -72,7 +72,7 @@ function VideoStatusCard({ video, support, onDone }: { video: PlayerVideo; suppo
         {video.status !== "done" && used > 0 && <div><dt>Revision requests</dt><dd>{used} of {MAX_REVISIONS} used</dd></div>}
       </dl>
       {text && <p>{text}</p>}
-      {video.missingFilesNote && <Alert tone="info"><strong>What is missing:</strong> {video.missingFilesNote}</Alert>}
+      {video.missingFilesNote && <Alert tone="warning" title="What is missing">{video.missingFilesNote}</Alert>}
       {editable ? <SubmissionForm video={video} onDone={onDone} /> : <div className="video-card">{video.onScreenLabel && <p><strong>On-screen label:</strong> {video.onScreenLabel}</p>}{video.clipNote && <p><strong>Clip note:</strong> {video.clipNote}</p>}<LinkList video={video} /></div>}
       {video.status === "player_review" && (
         <div className="video-card__form">

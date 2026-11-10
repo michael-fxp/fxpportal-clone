@@ -274,6 +274,4 @@ a.ds-kpi:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.ds-chart__skeleton{animation:none}}
 .ds-rail__empty{margin:0;color:var(--text-secondary);font-size:13px}
 /* Success alert: green tint with the same text contrast rules as the error alert. */
-.fxp-alert--success{background:#e8f6ee;border-color:#a8dfc0;color:#0b5b36}
-[data-theme=dark] .fxp-alert--success{background:#17382a;border-color:#2d6b4d;color:#91e7b5}
 .ds-avatar--art{overflow:hidden;padding:0}

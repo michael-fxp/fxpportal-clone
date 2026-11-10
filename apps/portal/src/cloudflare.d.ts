@@ -19,4 +19,6 @@ interface CloudflareEnv {
   SEARCH_ENGINE?: Fetcher;
   /** Bearer token for the engine; also in the engine's encrypted .env. Read through envValue, which decrypts it. */
   SEARCH_ENGINE_TOKEN?: string;
+  /** Shared secret of the nightly contact sync (plan 0083, PR C): the ghl-contact-sync Worker sends it in `x-fxp-cron`. A Worker secret, never committed. Unset: the cron route refuses everything. */
+  SYNC_CRON_SECRET?: string;
 }

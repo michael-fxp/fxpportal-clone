@@ -93,7 +93,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   }
 
   if (loading && !detail) return <p className="muted" role="status">Loading submission…</p>;
-  if (!detail) return <div className="admin-grid"><Alert tone="error">{error || "This submission could not be loaded."}</Alert></div>;
+  if (!detail) return <div className="admin-grid"><Alert tone="error" title="Submission not loaded">{error || "Try again in a moment."}</Alert></div>;
 
   const pending = detail.status === "pending_review", awaiting = detail.status === "awaiting_payment", receiptUrl = `/api/approvals/${encodeURIComponent(id)}/receipt`;
   const activity = approvalActivity({ decisions: detail.decisions, payments, readOnly: detail.readOnly });
@@ -107,11 +107,11 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       {error && <Alert tone="error">{error}</Alert>}
       {showsStatusCard({ status: detail.status, repeats: detail.repeats.length, readOnly: detail.readOnly, hasLink, canSend: detail.paymentLink.canSend, linkNotice: linkNotice !== null, notice: notice !== "" || stale !== "" }) && <Card className="approval-status-card">
         {detail.repeats.length > 0 && (
-          <Alert tone="info">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map((item, index) => <span key={item.id}>{index > 0 && ", "}<Figure>{item.reference}</Figure> ({approvalStatusLabel(item.status)})</span>)}. Each one is kept separately.</Alert>
+          <Alert tone="info" title="Repeat submissions">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map((item, index) => <span key={item.id}>{index > 0 && ", "}<Figure>{item.reference}</Figure> ({approvalStatusLabel(item.status)})</span>)}. Each one is kept separately.</Alert>
         )}
-        {pending && detail.parentEmailMissing && <Alert tone="info">The GHL contact has no Parent Email field, so the parent's email is not sent to GHL on approval. It stays in the portal only.</Alert>}
-        {awaiting && !detail.readOnly && <Alert tone="info">Waiting for the player's payment receipt. Send the payment link; the decision buttons appear once the player has uploaded the receipt.</Alert>}
-        {awaiting && detail.readOnly && <Alert tone="info">Waiting for the player's payment receipt. To send the payment link, open the player in <Link className="link" href={`/closers/${encodeURIComponent(detail.id)}`}>My Players</Link>.</Alert>}
+        {pending && detail.parentEmailMissing && <Alert tone="warning" title="No Parent Email field in GHL">The parent's email stays in the portal only.</Alert>}
+        {awaiting && !detail.readOnly && <Alert tone="info" title="Waiting for payment receipt">Send the payment link. Decisions open once the receipt is in.</Alert>}
+        {awaiting && detail.readOnly && <Alert tone="info" title="Waiting for payment receipt">To send the payment link, open the player in <Link className="link" href={`/closers/${encodeURIComponent(detail.id)}`}>My Players</Link>.</Alert>}
         {detail.paymentLink.latest && hasLink && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? <> · sent <Figure>{submittedText(detail.paymentLink.latest.sentAt)}</Figure></> : ""}{detail.paymentLink.latest.state === "sent" ? <> · expires <Figure>{submittedText(detail.paymentLink.latest.expiresAt)}</Figure></> : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
         <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog}
           before={detail.paymentLink.canSend ? (
@@ -160,9 +160,9 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
  */
 export function DecisionControls({ pending, canDecide, readOnly, onDecide, before }: { pending: boolean; canDecide: boolean; readOnly: boolean; onDecide: (decision: Decision) => void; /** A button that goes first in the same ActionGroup (the payment link). */ before?: ReactNode }) {
   const lead = before ? <ActionGroup label="Actions">{before}</ActionGroup> : null;
-  if (readOnly) return <>{lead}<Alert tone="info">{READ_ONLY_NOTE}</Alert></>;
+  if (readOnly) return <>{lead}<Alert tone="neutral" title="Read only">{READ_ONLY_NOTE}</Alert></>;
   if (!pending) return lead;
-  if (!canDecide) return <>{lead}<Alert tone="info">Only a Player Approver can record a decision. You can review the details and verify payments below.</Alert></>;
+  if (!canDecide) return <>{lead}<Alert tone="neutral" title="Player Approver only">You can still review details and verify payments.</Alert></>;
   return (
     <ActionGroup label="Actions">
       {before}

@@ -1,8 +1,12 @@
 # Plan: Players in D1, synced from GHL (manual import and daily sync)
 
-Status: proposed (9 Nov 2026; revised 9 Nov 2026: D1 is the source of truth; council rounds 1-21; the Lark sheet is seed data only; import by email added). Not built.
+Status: in progress (step 0 passed 9 Nov 2026; PR A built 9 Nov 2026 on `feat/0083-a-player-import`, portal 0.3.45, with the "rules stay" branch of PR A step 5 until owner decision 3 is made; PR B built 9 Nov 2026 on `feat/0083-b-players-d1`, stacked on A, portal 0.3.46; PR C built 9 Nov 2026 on `feat/0083-c-contact-sync`, stacked on B, portal 0.3.47, with Sync now and the cron route answering 403 on staging under the same rules).
+
+Was: proposed (9 Nov 2026; revised 9 Nov 2026: D1 is the source of truth; council rounds 1-21; the Lark sheet is seed data only; import by email added). Not built.
 
 Source: Lark wiki *Portal › Current Workflow › From GHL players* (tabs `Sheet1`, `Active, Paused & Completed`, `Onboarding`, `NOTES`), read 9 Nov 2026. The sheet is **seed data only**: it gives the starting statuses once, and is not read after that. Flowcharts and the full cross-check: `docs/2-portal-process-flows/ghl-contact-import-and-sync.md` (it does not cover import by email; decision 14 is the reference).
+
+PRD: [`0083_prd.md`](0083_prd.md) states the product (problem, solution, user stories, testing, scope). This plan holds the build detail; where they differ, this plan wins.
 
 ## Goal
 
@@ -19,7 +23,7 @@ Source: Lark wiki *Portal › Current Workflow › From GHL players* (tabs `Shee
 
 The portal never writes a player's status back to GHL. After the seed, statuses are kept in the portal, not in Lark.
 
-Branch `feat/0083-players_in_d1_ghl_sync`. Size medium-large. Three PRs, in this order:
+Branches `feat/0083-a-player-import` (PR A), `feat/0083-b-players-d1` (PR B, stacked on A) and `feat/0083-c-contact-sync` (PR C, stacked on B). Size medium-large. Three PRs, in this order:
 - **A:** the table, the manual import and the import by email.
 - **B:** Players read and write D1.
 - **C:** the scheduled sync.
@@ -44,7 +48,7 @@ Read from `main` at `4d27b3d` (9 Nov 2026).
 - **The Workers plan is Free today**: plan `0078` (Proposed) says the 10 ms CPU limit already causes error 1102 on staging, and Workers Paid is an owner to-do (`PLAN_STATUS.md`, rows 0078 and 0081).
 - **`main` already carries Better Auth** (plans `0081` and `0082`, PRs #34 and #35, merged 8 Nov 2026). A release applies migrations and deploys whatever is on `main` (`0081`, Context), and plan `0081` makes the production cutover a separate owner decision.
 - **Staging data rules** (plan `0081`, "Staging data rules"): no bulk copy of GHL in the staging portal database, and the Players list, program status and date of birth are never stored there. `scripts/staging-check.ts` enforces part of this.
-- **The portal Worker has no `scheduled` handler**: `wrangler.jsonc` `main` is `.open-next/worker.js`. Last migration `0024`; portal `0.3.39`. No spreadsheet parser in `package.json`.
+- **No Worker has a `scheduled` handler today**: the portal's `wrangler.jsonc` `main` is `.open-next/worker.js`. Last migration `0024`; portal `0.3.39`. No spreadsheet parser in `package.json`.
 
 ## What the Lark sheet holds
 
@@ -84,15 +88,15 @@ Name match against `Sheet1` (rows with a status only; the 3 blank-status rows ge
 9. **List columns are a snapshot** (`list_json`, the `Player` shape from `mapPlayer`, with date of birth instead of age). They are written when a player is added and refreshed by a manual import or import by email, never by the scheduled sync. Player Detail reads the full profile from GHL live.
    - *Owner question 1 (does not block the build):* may the nightly sync also refresh the snapshot of existing players, never their status? Default: no, following "new contacts only". The cost of the default: CV, video and Transfermarkt links, club and positions added in GHL after a player came in stay out of the list and the Profile copy text until an admin runs an import.
    - *Owner question 2 (does not block the build):* import by email takes player-type contacts only (decision 14), not "any GHL contact"; a contact of another type must have its type changed in GHL first. Default: player type only.
-10. **Scheduled sync runs in the portal Worker, through the Next app.**
-    - A custom worker entry, `apps/portal/worker.ts` (outside `src`; it imports `./.open-next/worker.js` under `// @ts-expect-error`, as OpenNext's own template does, because that file only exists after a build; `worker.ts` and `cron-tick.ts` are added to the `tsconfig.json` `include`, which covers only `src/**` today, and to the lint paths), re-exports OpenNext's `fetch` and adds `scheduled()`.
-    - `scheduled()` does not import `src/server` code. Outside a request, `getCloudflareContext` has no context, and the dotenvx settings are only inlined into Next-compiled code. Instead it does `await handler.fetch(new Request("https://portal.internal/api/players/sync/cron", { method: "POST", headers: { "x-fxp-cron": nonce } }), env, ctx)` (awaited, not `waitUntil`, since the runtime waits for the promise `scheduled()` returns), so the sync runs inside the normal request context and settings.
-    - The tick logic (set the nonce, await `handler.fetch`, clear it in `finally`) lives in a small module, `apps/portal/cron-tick.ts`, that takes the handler as a parameter, so it can be tested with a fake handler; `worker.ts` only wires it up.
-    - **Auth without a new secret:** the nonce is random for each tick and stored on `globalThis[Symbol.for("fxp.cron")]` in the same isolate. The route refuses every request at once when no nonce is stored (no tick running), otherwise compares it in constant time and clears it only on a match. It is exempt from `requireSameOrigin`; `scheduled()` clears it in a `finally` after the awaited fetch.
+10. **Scheduled sync runs in its own cron Worker, which calls the portal.**
+    - A new Worker, `apps/ghl-contact-sync` (base name `ghl-contact-sync`, like `portal-search-engine`), deployed as **`ghl-contact-sync-staging`** on staging and **`ghl-contact-sync-production`** on production. It has only a `scheduled()` handler and no public route (`workers_dev: false`).
+    - It holds no GHL or D1 access. Its `scheduled()` does `await env.PORTAL.fetch(new Request("https://portal.internal/api/players/sync/cron", { method: "POST", headers: { "x-fxp-cron": env.SYNC_CRON_SECRET } }))` through a service binding (`PORTAL` → `portal-staging` / `portal-production`), awaited so the runtime waits for it. The sync then runs inside the portal's normal request context and settings, since `getCloudflareContext` and the dotenvx settings only exist there.
+    - The tick logic (build the request, await the fetch, throw on a non-2xx so the failed run shows in the Worker's logs) lives in `apps/ghl-contact-sync/src/tick.ts`, which takes the fetcher as a parameter, so it can be tested with a fake one; `src/index.ts` only wires it up. The portal's `wrangler.jsonc` `main` stays `.open-next/worker.js`.
+    - **Auth:** a shared secret, `SYNC_CRON_SECRET`, set with `wrangler secret put` on both the cron Worker and the portal, per environment (an owner step; it never goes in a committed file). The route refuses a missing or wrong header at once, compares in constant time, and is exempt from `requireSameOrigin`.
     - There is no queue: each night it reads all player-type contacts (about 3 pages of 100, the same search as today) and adds the missing ones. A failed night is recorded and the next night retries. `searchAll` stops at 10 pages (`ghl.ts:83,95`), so the sync and the import fail, rather than run on a partial list, when the distinct contact ids read are fewer than GHL's `total`. The search body adds a stable sort (`sort: [{ field: "dateAdded", direction: "asc" }]`, if the live API accepts it in Steps step 0), so page order holds while paging. Page order may still slip, so a repeated row can hide a missed one; counting distinct ids catches that. The preview and the apply ask the admin to reload; the sync records a failed run and retries the next night.
     - The custom entry is checked first, in Steps step 0, before any PR. If it fails, stop and ask the owner; there is no planned fallback host.
 11. **Upload (seed only):** the Lark `.xlsx`, parsed in the browser with SheetJS CE from its pinned CDN tarball (`https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`, not the stale npm `xlsx`). Only the needed columns go to the server as JSON.
-12. **Schedule:** `30 18 * * *` UTC (02:30 Manila), off the hour so it doesn't overlap the search engine's hourly GHL paging. Staging gets an empty cron list. GHL errors use the existing `ghl()` retry (2 retries); there is no long back-off, and the next night retries.
+12. **Schedule:** `30 18 * * *` UTC (02:30 Manila), off the hour so it doesn't overlap the search engine's hourly GHL paging. `ghl-contact-sync-staging` gets an empty cron list ("Sync now" still works there); `ghl-contact-sync-production` gets the schedule. GHL errors use the existing `ghl()` retry (2 retries); there is no long back-off, and the next night retries.
 13. **Pauses when a player is added** (import or sync). `player_pause` allows one open row per contact (migration `0006`), and portal pauses made before the release are open today.
     - A player added as paused by an import opens a pause with `INSERT … ON CONFLICT(contact_id) WHERE resumed_at IS NULL DO NOTHING`, so an existing portal pause and its reason are kept. The new reason is "Imported (Lark)", "Imported (GHL)" or "Imported (email)", with the admin as the actor (`reason` and `actor_user_id` are NOT NULL).
     - A player added with any other status closes an open pause (`resumed_by_user_id` may be NULL, so the sync can do this too).
@@ -226,7 +230,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant Cron as Cron (daily 18:30 UTC)
-    participant W as Portal Worker (scheduled to /api/players/sync/cron)
+    participant W as ghl-contact-sync Worker (scheduled to /api/players/sync/cron)
     participant D1
     participant GHL
 
@@ -254,8 +258,10 @@ A run that adds nothing is a normal, successful run. Because every night reads t
 
 ### Step 0: check the risky parts first (before PR A)
 
-1. A throwaway branch with `apps/portal/worker.ts` and `cron-tick.ts` (decision 10) and a stub cron route: OpenNext build, then `wrangler dev --test-scheduled`, then `curl http://localhost:8787/cdn-cgi/handler/scheduled`. The route must receive the nonce inside the normal request context.
+1. A throwaway branch with `apps/ghl-contact-sync` (decision 10) and a stub cron route in the portal: run both with `wrangler dev` (the cron Worker with `--test-scheduled`), then `curl http://localhost:8787/cdn-cgi/handler/scheduled`. The route must receive the secret through the service binding, inside the portal's normal request context.
 2. One read-only `POST /contacts/search` against GHL with the `dateAdded` sort, checking that GHL accepts it. If it doesn't, leave the sort out; the distinct-id check still guards completeness.
+**Result (9 Nov 2026): passed.** (1) `wrangler dev` with both configs and `--test-scheduled`: the cron Worker's request reached a stub portal route through the service binding, the secret matched and D1 answered inside the portal's request context (200). (2) GHL accepted `sort: [{ field: "dateAdded", direction: "asc" }]` (200, rows ascending; without it they were not), so the search body keeps it.
+
 3. If the custom entry fails, stop and ask the owner before PR A. The A+B release and the seed can't be undone, and without C, players only arrive through manual imports.
 
 ### PR A: table and manual import
@@ -273,6 +279,7 @@ A run that adds nothing is a normal, successful run. Because every night reads t
 6. The GHL stub (`scripts/verify/ghl-read-stub-answer.ts`, whatever owner decision 3 says): answer `POST /contacts/search` as a read (following `isGhlRead`; other POSTs still refused) applying the `type` filter and the query, and `/contacts/search/duplicate` (200 `{ contact: null }` when nothing matches), with a second contact of another type sharing a player's email that `GET /contacts/{id}` also returns with its real `type`, for local QA of the imports.
 7. Import by email (decision 14): in `src/server/ghl.ts`, `searchPlayersByEmail` and the exported `getPlayerContact`; `src/server/player-import-email.ts`; and the routes `POST /api/players/import/email/preview` and `/apply` (admin only, same-origin, zod, generic errors).
 8. UI `src/app/(app)/players/import/page.tsx`: the Lark upload while no seed is applied (afterwards "Seeded on … by …" and an "Import by email" field with its preview card and confirm, the result linking to Player Detail), preview table, choices held in the browser, confirm modal, report. Reusable pieces go into the design system.
+   - Added on review (10 Nov 2026): a read-only "Sync history" card at the bottom of the page, every `ghl_sync_runs` row newest first in the Players `RecordDataTable` and pagination, from `GET /api/players/import/sync-runs?page=&pageSize=` (admin only; it answers on staging, since the rows hold no personal data). PR A writes no run; PR C's "Last sync" card sits above it.
 9. Tests:
    - import by email: unknown email; a parent's contact of another type sharing the email is not picked, and the player-type match is; two player-type matches list both, and apply uses the picked `contactId`; a player-type contact the search missed but the duplicate search finds is used as the match; an exact player match past the first 100 results is found even when the duplicate search returns a parent; a contact with no player tags is added with the admin's status; only another contact type gives the type message, nothing written; an existing player is only refreshed, its status unchanged; a new contact without `status` gives 400; added before the apply's D1 read is refreshed, the chosen status ignored and kept, no pause change; an INSERT that changes nothing (a fake D1 adds the row between the read and the batch) gives "already added", no refresh, no pause change; a type change between preview and apply gives 409; 409 before the seed; a paused add opens a pause with "Imported (email)" (keeping an open portal pause), and a non-paused add closes an open pause; an email in mixed case in GHL matches the lowercased input; GHL token denied gives 503 on preview and apply; not signed in 401, not admin 403;
    - matching cases (exact, possible, ambiguous, none, in both tabs);
@@ -313,8 +320,8 @@ A run that adds nothing is a normal, successful run. Because every night reads t
 
 ### PR C: scheduled sync
 
-1. `apps/portal/worker.ts` and `cron-tick.ts` (decision 10, already proven in step 0). Point `wrangler.jsonc` `main` at it, with the cron in production and an empty list on staging. Check locally again: OpenNext build, then `wrangler dev --test-scheduled`, then `curl http://localhost:8787/cdn-cgi/handler/scheduled`.
-2. `POST /api/players/sync/cron` (nonce auth, exempt from same-origin) and `src/server/player-sync.ts`: the run row, reading the pages (`ghl.ts`), the GHL rule filter and `ON CONFLICT DO NOTHING`.
+1. `apps/ghl-contact-sync` (decision 10, already proven in step 0): `wrangler.jsonc` with `name` `ghl-contact-sync`, env blocks that deploy `ghl-contact-sync-staging` (empty cron list, `PORTAL` → `portal-staging`) and `ghl-contact-sync-production` (`30 18 * * *`, `PORTAL` → `portal-production`), and the deploy workflow step after the portal deploy. Check locally again with `wrangler dev --test-scheduled` and `curl http://localhost:8787/cdn-cgi/handler/scheduled`.
+2. `POST /api/players/sync/cron` (`SYNC_CRON_SECRET` auth, exempt from same-origin) and `src/server/player-sync.ts`: the run row, reading the pages (`ghl.ts`), the GHL rule filter and `ON CONFLICT DO NOTHING`.
 3. Admin "Sync now" (`POST /api/players/sync`) and a "Last sync" card on the import page, read from `ghl_sync_runs`.
 4. Tests:
    - skip-existing;
@@ -324,8 +331,8 @@ A run that adds nothing is a normal, successful run. Because every night reads t
    - a GHL failure, or distinct ids fewer than `total`, gives a failed run and writes no rows;
    - before the seed, a run is recorded as skipped and adds nothing;
    - an added non-paused player closes an open pause; an existing one is untouched;
-   - the cron route refuses every request while no tick is running, refuses a missing or wrong nonce, and a wrong nonce doesn't clear the right one;
-   - `cron-tick.ts` with a fake handler: the handler sees the nonce, and it is cleared afterwards, also when the handler throws.
+   - the cron route refuses a missing or wrong secret, and refuses every request when `SYNC_CRON_SECRET` is unset;
+   - `tick.ts` with a fake fetcher: it sends the secret to the cron path and throws on a non-2xx response.
 5. README (including the staging re-seed statements, decision 2), `PLAN_STATUS.md`, portal version bump.
 
 ## Owner decisions before the release
@@ -373,7 +380,7 @@ QA with `/fxp-qa` (video, 7+ steps).
 - Reading the Lark sheet after the seed, and re-seeding.
 - The `January Sweden Shortlist` tab.
 - CV, video and payment statuses from the Onboarding tab (shown in the preview only).
-- A queue or a separate Worker; needed only past 1,000 player contacts, where the import and the sync fail loudly (decision 10).
+- A queue, or moving the sync itself out of the portal; needed only past 1,000 player contacts, where the import and the sync fail loudly (decision 10).
 
 ## Risks
 

@@ -36,6 +36,8 @@ export async function snapshot(target: Target, bucket: Bucket, http?: () => Prom
   await column("payments", "ghl_contact_id", contactIds);
   await column("player_cvs", "contact_id", contactIds);
   await column("player_videos", "ghl_contact_id", contactIds);
+  // Plan 0083 PR A step 5: the staging data rules stay (owner decision 3 not made), so Players rows on staging may only carry made-up ids.
+  await column("player_contacts", "contact_id", contactIds);
   const rowKeys = [...new Set([...(exists(tables, "onboarding_submissions") ? (await target.query("portal", "SELECT files_json v FROM onboarding_submissions")).flatMap(row => { try { return (JSON.parse(String(row.v)) as { key?: string }[]).map(item => String(item.key)); } catch { return []; } }) : []), ...(exists(tables, "player_cvs") ? values(await target.query("portal", "SELECT file_key v FROM player_cvs WHERE file_key IS NOT NULL")).map(String) : [])])];
   const engineOne = async (sql: string) => Number((await target.query("engine", sql))[0]?.n ?? 0);
   const latest = (await target.query("engine", "SELECT status FROM search_index_runs ORDER BY started_at DESC LIMIT 1"))[0] as { status?: string } | undefined;
@@ -57,15 +59,16 @@ export async function snapshot(target: Target, bucket: Bucket, http?: () => Prom
   };
 }
 
-/** Signs in as seed-admin and asks the two questions the database cannot answer. Prints nothing of what it reads. */
+/** Signs in as seed-admin and asks what the database cannot answer: whether the search engine (and so GHL) answers, and its latest run. Prints nothing of what it reads. */
 export function portalAnswers(baseUrl: string, password: string, fetchImpl: typeof fetch = fetch) {
   return async (): Promise<PortalAnswers> => {
     const login = await fetchImpl(`${baseUrl}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: baseUrl }, body: JSON.stringify({ email: "seed-admin@example.test", password }) });
-    if (login.status !== 200) return { players: login.status, searchDone: false, searchContacts: 0 };
+    if (login.status !== 200) return { searchStatus: login.status, searchDone: false, searchContacts: 0 };
     const cookie = login.headers.getSetCookie().find(line => line.includes("session_token="))!.split(";")[0], headers = { cookie };
-    const players = (await fetchImpl(`${baseUrl}/api/players`, { headers })).status;
-    const status = await (await fetchImpl(`${baseUrl}/api/search/status`, { headers })).json().catch(() => null) as { run?: { status?: string }; contacts?: number } | null;
-    return { players, searchDone: status?.run?.status === "done", searchContacts: status?.contacts ?? 0 };
+    // Plan 0083 PR B: GET /api/players reads D1 and no longer proves that GHL answers; the search engine's status does, since its run reads GHL.
+    const answer = await fetchImpl(`${baseUrl}/api/search/status`, { headers });
+    const status = await answer.json().catch(() => null) as { run?: { status?: string }; contacts?: number } | null;
+    return { searchStatus: answer.status, searchDone: status?.run?.status === "done", searchContacts: status?.contacts ?? 0 };
   };
 }
 

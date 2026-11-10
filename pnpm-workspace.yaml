@@ -2,4 +2,5 @@ packages:
   - apps/portal
   - apps/portal-search-engine
   - apps/welcome-pdf
+  - apps/ghl-contact-sync
   - apps/shared/design-system

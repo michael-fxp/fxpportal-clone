@@ -23,6 +23,8 @@ export type DataTableProps<T> = {
   sort?: TableSort; onSortChange?: (value: TableSort) => void;
   page?: number; pages?: number; total?: number; onPageChange?: (page: number) => void;
   selectable?: boolean; selectedKeys?: ReadonlySet<string>; onSelectionChange?: (keys: Set<string>) => void;
+  /** With `selectable`: rows this returns false for get no checkbox and are left out of select all. All rows are selectable by default. */
+  isRowSelectable?: (row: T) => boolean;
   rowActions?: (row: T) => ReactNode; loading?: boolean; error?: string; onRetry?: () => void;
   emptyMessage?: string;
 };
@@ -48,23 +50,26 @@ const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", 
 function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
-export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
+export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found." }: DataTableProps<T>) {
   const id = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
   const selected = selectedKeys ?? localSelection;
-  const visibleKeys = rows.map(rowKey), selectedCount = visibleKeys.filter(key => selected.has(key)).length;
-  const allSelected = rows.length > 0 && selectedCount === rows.length;
+  const canSelect = (row: T) => !isRowSelectable || isRowSelectable(row);
+  const visibleKeys = rows.filter(canSelect).map(rowKey), selectedCount = visibleKeys.filter(key => selected.has(key)).length;
+  const allSelected = visibleKeys.length > 0 && selectedCount === visibleKeys.length;
   useEffect(() => { if (selectAllRef.current) selectAllRef.current.indeterminate = selectedCount > 0 && !allSelected; }, [selectedCount, allSelected]);
   function changeSelection(keys: Set<string>) { setLocalSelection(keys); onSelectionChange?.(keys); }
   function toggle(key: string) { const next = new Set(selected); if (next.has(key)) next.delete(key); else next.add(key); changeSelection(next); }
   function changeSort(key: string) { onSortChange?.({ key, direction: sort?.key === key && sort.direction === "asc" ? "desc" : "asc" }); }
   const sortable = columns.find(column => column.sortable);
   const span = columns.length + (selectable ? 1 : 0) + (rowActions ? 1 : 0);
+  // A table with no tools, search or start content (a read-only history, say) has no empty toolbar band above it.
+  const toolbar = !!(toolbarStart || onAdd || onFilterClick || filters || (onSortChange && sortable) || selectable || onSearchChange);
   return (
     <Collapsible asChild open={filtersOpen} onOpenChange={setFiltersOpen}>
     <section className="ds-data-table" id={id} aria-label={label} aria-busy={loading}>
-      <div className="ds-table-toolbar">
+      {toolbar && <div className="ds-table-toolbar">
         {toolbarStart && <div className="ds-table-start">{toolbarStart}</div>}
         <div className="ds-table-tools">
           {onAdd && <IconButton className="ds-table-tool" aria-label={addLabel} onClick={onAdd}><Glyph type="add" /></IconButton>}
@@ -75,21 +80,21 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
           {selectedCount > 0 && <span className="ds-table-selected" role="status">{selectedCount} selected</span>}
         </div>
         {onSearchChange && <SearchField className="ds-table-search" variant="outline" label={`Search ${label}`} value={search} onChange={onSearchChange} placeholder={searchPlaceholder} shortcut="mod+k" />}
-      </div>
+      </div>}
       {/* Kept mounted while closed (as before), so filter inputs keep what was typed; the hidden attribute hides the closed panel. */}
       {filters && <CollapsibleContent forceMount className="ds-table-filters" id={`${id}-filters`} hidden={!filtersOpen}>{filters}</CollapsibleContent>}
       <div className="ds-table-scroll" role="region" aria-label={`${label} rows`} tabIndex={0}>
         <table className="ds-record-table">
           <caption className="sr-only">{label}</caption>
           <thead><tr>
-            {selectable && <th className="ds-table-check"><input ref={selectAllRef} type="checkbox" aria-label="Select all rows on this page" checked={allSelected} disabled={loading || !rows.length} onChange={() => { const next = new Set(selected); visibleKeys.forEach(key => allSelected ? next.delete(key) : next.add(key)); changeSelection(next); }} /></th>}
+            {selectable && <th className="ds-table-check"><input ref={selectAllRef} type="checkbox" aria-label="Select all rows on this page" checked={allSelected} disabled={loading || !visibleKeys.length} onChange={() => { const next = new Set(selected); visibleKeys.forEach(key => allSelected ? next.delete(key) : next.add(key)); changeSelection(next); }} /></th>}
             {columns.map(column => <th key={column.key} className={column.className} scope="col" aria-sort={column.sortable && sort?.key === column.key ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}>{column.sortable && onSortChange ? <button type="button" onClick={() => changeSort(column.key)}>{column.header}<span aria-hidden="true">{sort?.key === column.key ? (sort.direction === "asc" ? " ↑" : " ↓") : ""}</span></button> : column.header}</th>)}
             {rowActions && <th scope="col" className="ds-table-actions"><span className="sr-only">Actions</span></th>}
           </tr></thead>
           <tbody>{loading || error || !rows.length ? <tr><td colSpan={span} className="ds-table-state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="clear" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</td></tr> : rows.map(row => {
             const key = rowKey(row);
             return <tr key={key} data-selected={selectable && selected.has(key) || undefined}>
-              {selectable && <td className="ds-table-check"><input type="checkbox" aria-label={`Select row ${key}`} checked={selected.has(key)} onChange={() => toggle(key)} /></td>}
+              {selectable && <td className="ds-table-check">{canSelect(row) && <input type="checkbox" aria-label={`Select row ${key}`} checked={selected.has(key)} onChange={() => toggle(key)} />}</td>}
               {columns.map(column => <td key={column.key} className={column.className}>{column.render(row)}</td>)}
               {rowActions && <td className="ds-table-actions">{rowActions(row)}</td>}
             </tr>;

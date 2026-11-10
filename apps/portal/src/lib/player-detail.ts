@@ -87,11 +87,11 @@ export function flagEmoji(country: string): string {
   return code ? String.fromCodePoint(...[...code.toUpperCase()].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65)) : "";
 }
 
-/** The Players list the player is in, as a badge. A contact in no list (no pro_pathway tag) shows its Program Status, or "No list". */
-export function programBadge(player: Pick<PlayerDetailFields, "list" | "programStatus">): { label: string; tone: StatusTone } {
+/** The Players list the player is in (the D1 status, plan 0083), as a badge. A contact with no `player_contacts` row is "Not in a list", whatever its GHL Program Status. */
+export function programBadge(player: Pick<PlayerDetailFields, "list">): { label: string; tone: StatusTone } {
   const TONES: Record<PlayerTab, StatusTone> = { active: "success", completed: "info", paused: "warning", onboarding: "neutral" };
   if (player.list) return { label: tabLabels[player.list].replace(/ Players$/, ""), tone: TONES[player.list] };
-  return { label: player.programStatus || "Not in a list", tone: "neutral" };
+  return { label: "Not in a list", tone: "neutral" };
 }
 
 export type PaymentLabel = "Paid in full" | "Deposit paid" | "Awaiting payment" | "No payment record";
