@@ -22,5 +22,5 @@
 ## Skills
 
 - `/fxp-plan-build-qa <task>` takes a task from plan to a reviewed PR with a Senior Developer, a Technical Spec Writer, an Options Advisor, a Full-Stack Developer and QA, with a retro and up to 3 fix rounds after QA. The Senior Developer makes routine decisions; it asks the human about env, secrets, security, paid or hard-to-reverse changes and deviations from the workflow, and stops at the staging deploy and merge gates. It never merges or releases to production (plan 0066).
-- `/fxp-qa <what to check>` checks a change in a real browser against the local server through a `qa-screenshot` subagent (fewer than 7 steps) or a `qa-video` subagent (7 or more, demo video without audio), and posts the report and the evidence on the PR.
+- `/fxp-qa <what to check>` checks a change in a real browser against the local server through a `qa-screenshot` subagent (walk visits fewer than 8 pages) or a `qa-video` subagent (8 pages or more, demo video without audio), and posts the report and the evidence on the PR.
 - `council` (say "council") reviews work with Opus 5.5 High until it scores 9/10 or higher, then GPT Sol High as a final check, until both score 9/10 or higher on the same commit.
