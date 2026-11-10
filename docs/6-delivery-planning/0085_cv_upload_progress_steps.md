@@ -137,3 +137,12 @@ Built 10 Nov 2026 on `feat/0085-cv_upload_progress_steps`, branched from `origin
 - `apps/portal/tests/cv-progress.test.ts`: every status x source x actor, the description overrides, own approved "Not needed", only `own_failed` errors, no "link", "public" or "partner" in any step.
 - Wording note: `own_check` uses the plan's single override "Quick check of your CV" for both actors, as the table gives no admin variant.
 - No change to `ProgressSteps`, `canMoveCv`, routes, D1, emails, Next Action, the `/cv-review` queue or onboarding.
+
+## Retro
+
+### Round 1 (QA 10 Nov 2026, PR #59: 15/15 pass)
+
+- **Minor: admin pages show player wording "Quick check of your CV" at the own-CV check step.** Root cause: the Approach table gives a single description override for `own_check`, with no admin variant; `cvProgress` applied it to both actors. Why missed: plan gap, not code or tests; the builder followed the table and recorded it in As built, and the tests assert the table as written. Fix (optional, human call): add an admin wording such as "Quick check of the player's CV" in `CV_STEPS` and a test for it.
+- **Not a bug: local main DB fails to migrate with "duplicate column sent_at".** Local D1 state on the QA machine (migration already partly applied), unrelated to this plan, which has no D1 change. Reset the local DB if it recurs.
+
+Fix list: no fixes needed (no critical or major bugs).
