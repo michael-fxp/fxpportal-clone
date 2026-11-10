@@ -2,20 +2,23 @@ import type { ReactNode } from "react";
 import { AuthLayout } from "@fxp/design-system";
 
 const features = [
-  { title: "One login", description: "Use the account created for you by Futxperform." },
-  { title: "Workspace access", description: "Open the tools assigned to your role." },
-  { title: "Team availability", description: "Keep your current working status visible." },
-  { title: "Secure access", description: "Your permissions remain role-based and protected." },
+  { title: "Role-based workspaces", description: "Admin, Staff, Closer, Player: each sees own workspaces." },
+  { title: "Player pipeline", description: "Onboarding to completion, GHL-backed." },
+  { title: "Approvals", description: "Review, approve, request changes." },
+  { title: "Payment links", description: "Send links, verify receipts." },
+  { title: "Closer dashboard", description: "Own registrations, balances, status." },
 ];
 
-/** The portal's signed-out screen (photo panel and pitch). Used by sign-in and set-password. */
-export function PortalAuthLayout({ children }: { children: ReactNode }) {
+/** The portal's signed-out screen (showcase panel and form). Used by sign-in, password reset, set-password and invitation pages. */
+/** `page` is the small sub-text under the brand above the form (the page name). */
+export function PortalAuthLayout({ page, children }: { page: string; children: ReactNode }) {
   return (
     <>
       <link rel="preload" as="image" href="/login-player.webp" fetchPriority="high" />
-      <AuthLayout brand="FUTXPERFORM" brandLabel="Operations hub" brandHref="/login" image="/login-player.webp"
-        title="FUTXPERFORM Operations hub" hideTitle
-        features={features} footnote={<>Secure password access <span aria-hidden="true">•</span> Role-based permissions</>}>
+      <AuthLayout brand="FutXPerform Portal" brandLabel={page} brandHref="/login" image="/login-player.webp"
+        title="Welcome back"
+        description="One portal, every role: players, approvals, payments."
+        features={features}>
         {children}
       </AuthLayout>
     </>

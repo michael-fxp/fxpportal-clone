@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Alert, AuthForm, Button, FormField, Input, PasswordField } from "@fxp/design-system";
+import { Alert, AuthForm, AuthFormLinks, Button, FormField, Input, PasswordField } from "@fxp/design-system";
 
 export function LoginForm() {
   const [error, setError] = useState("");
@@ -35,6 +35,7 @@ export function LoginForm() {
       <PasswordField name="password" required disabled={loading} />
       {error && <Alert tone="error">{error}</Alert>}
       <Button disabled={loading}>{loading ? "Signing in…" : "Sign in"}</Button>
+      <AuthFormLinks><a href="/reset-password">Forgot password?</a></AuthFormLinks>
     </AuthForm>
   );
 }

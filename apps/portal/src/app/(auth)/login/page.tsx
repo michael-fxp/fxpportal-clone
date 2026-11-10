@@ -6,8 +6,8 @@ import { refusePasswordInUrl } from "@/server/password-url";
 export default async function Login({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await refusePasswordInUrl("/login", searchParams);
   return (
-    <PortalAuthLayout>
-      <AuthCard title="Sign in" description="Use your Futxperform Hub email and password.">
+    <PortalAuthLayout page="Sign in">
+      <AuthCard hideTitle title="Sign in">
         <LoginForm />
       </AuthCard>
     </PortalAuthLayout>
