@@ -168,7 +168,7 @@ test("a failing write rolls the batch back and records a write_failed run; the n
   } finally { await proxy.dispose(); }
 });
 
-test("the cron route: refuses a missing or wrong secret, refuses everything when SYNC_CRON_SECRET is unset, needs no Origin, answers the run (502 when failed), 403 on staging", async () => {
+test("the cron route: refuses a missing or wrong secret, refuses everything when SYNC_CRON_SECRET is unset, needs no Origin, answers the run (502 when failed), runs on staging (owner decision 3)", async () => {
   const { proxy, database, files } = await importWorld();
   try {
     ghl = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE })]);
@@ -203,14 +203,17 @@ test("the cron route: refuses a missing or wrong secret, refuses everything when
       ghl.failSearch = undefined;
     }, { SYNC_CRON_SECRET: SECRET });
     await withBindings(database, files, async () => {
-      assert.equal((await cronRoute(cronRequest(SECRET))).status, 403);
-      assert.equal((await cronRoute(cronRequest("wrong"))).status, 401, "the secret is checked first");
+      assert.equal((await cronRoute(cronRequest("wrong"))).status, 401, "the secret is still checked on staging");
+      const staged = await cronRoute(cronRequest(SECRET));
+      assert.equal(staged.status, 200, "the cron route runs on staging (owner decision 3)");
+      const stagedRun = await staged.json() as SyncRun;
+      assert.deepEqual([stagedRun.status, stagedRun.trigger], ["done", "cron"]);
     }, { SYNC_CRON_SECRET: SECRET, APP_ENV: "staging" });
     assert.deepEqual(writes(ghl), []);
   } finally { await proxy.dispose(); }
 });
 
-test("Sync now: 401 signed out, 403 for staff, cross-origin and staging; an admin runs it (trigger manual) and the Last sync state shows it; the cron secret is not accepted", async () => {
+test("Sync now: 401 signed out, 403 for staff and cross-origin; staging allowed (owner decision 3); an admin runs it (trigger manual) and the Last sync state shows it; the cron secret is not accepted", async () => {
   const { proxy, database, files } = await importWorld();
   try {
     ghl = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE })]);
@@ -221,7 +224,7 @@ test("Sync now: 401 signed out, 403 for staff, cross-origin and staging; an admi
       assert.equal((await syncNowRoute(routeRequest("/api/players/sync", {}, staff))).status, 403);
       assert.equal((await syncState(routeRequest("/api/players/sync", undefined, staff, "GET"))).status, 403);
       assert.equal((await syncNowRoute(routeRequest("/api/players/sync", {}, admin, "POST", "https://evil.test"))).status, 403);
-      assert.deepEqual(await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json(), { lastRun: null, syncAllowed: true, scheduled: false }, "no schedule outside production");
+      assert.deepEqual(await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json(), { lastRun: null, scheduled: false }, "no schedule outside production");
       const skipped = await syncNowRoute(routeRequest("/api/players/sync", {}, admin));
       assert.equal(skipped.status, 200);
       assert.deepEqual(((await skipped.json()) as SyncRun).status, "skipped");
@@ -237,17 +240,20 @@ test("Sync now: 401 signed out, 403 for staff, cross-origin and staging; an admi
       assert.deepEqual([state.lastRun.status, state.lastRun.trigger], ["failed", "manual"]);
     }, { SYNC_CRON_SECRET: SECRET });
     await withBindings(database, files, async () => {
-      const admin = await cookieFor(database, "admin-1");
+      const admin = await cookieFor(database, "admin-1"), staff = await cookieFor(database, "staff-1");
+      assert.equal((await syncNowRoute(routeRequest("/api/players/sync", {}, staff))).status, 403, "staff are refused on staging too");
+      assert.equal((await syncNowRoute(routeRequest("/api/players/sync", {}, admin, "POST", "https://evil.test"))).status, 403, "cross-origin is refused on staging too");
       const response = await syncNowRoute(routeRequest("/api/players/sync", {}, admin));
-      assert.equal(response.status, 403);
-      assert.match(await response.text(), /staging/);
-      const staged = await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json() as { syncAllowed: boolean; scheduled: boolean };
-      assert.deepEqual([staged.syncAllowed, staged.scheduled], [false, false]);
+      assert.equal(response.status, 200, "Sync now runs on staging (owner decision 3)");
+      const run = await response.json() as SyncRun;
+      assert.deepEqual([run.status, run.trigger], ["done", "manual"]);
+      const staged = await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json() as { scheduled: boolean };
+      assert.deepEqual(staged, { lastRun: run, scheduled: false }, "staging has no schedule (decision 12)");
     }, { APP_ENV: "staging", BETTER_AUTH_SECRET: TEST_SECRET });
     await withBindings(database, files, async () => {
       const admin = await cookieFor(database, "admin-1");
-      const live = await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json() as { syncAllowed: boolean; scheduled: boolean };
-      assert.deepEqual([live.syncAllowed, live.scheduled], [true, true], "the nightly run is scheduled in production only");
+      const live = await (await syncState(routeRequest("/api/players/sync", undefined, admin, "GET"))).json() as { scheduled: boolean };
+      assert.equal(live.scheduled, true, "the nightly run is scheduled in production only");
     }, { APP_ENV: "production", BETTER_AUTH_SECRET: TEST_SECRET });
     assert.deepEqual(writes(ghl), []);
   } finally { await proxy.dispose(); }

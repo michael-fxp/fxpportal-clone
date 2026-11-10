@@ -9,8 +9,7 @@ const query = z.object({
 }).strict();
 
 /**
- * The import page's "Sync history" (plan 0083): `{ rows, total, page, pageSize }`, newest first. Admins only, read only. It answers on staging too: the rows
- * hold run counts and error codes, no personal data, so plan 0081's staging data rules do not apply (the import writes still 403 there).
+ * The import page's "Sync history" (plan 0083): `{ rows, total, page, pageSize }`, newest first. Admins only, read only.
  */
 export async function GET(request: Request) {
   try {

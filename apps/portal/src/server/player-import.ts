@@ -1,7 +1,6 @@
 import { buildPreview, contactRow, importContact } from "@/lib/player-import";
 import type { ApplyRequest, ExistingPlayer, ImportContact, ImportPreview, LarkInput } from "@/lib/player-import";
 import { getAuth } from "./auth";
-import { appEnvironment } from "./environment";
 import { GhlError, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { workflowDenied } from "./player-workflow";
@@ -13,7 +12,6 @@ import { requireSameOrigin } from "./security";
  */
 export class ImportError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 
-export const IMPORTS_OFF_ON_STAGING = "Imports are off on staging: Players data is not stored there (plan 0081, Staging data rules).";
 const DENIED = "The GHL token cannot read contacts, so nothing was imported. Check the token's contact permissions.";
 const NOT_SEEDED = "Run the seed first: upload the Lark sheet.";
 const SEEDED = "The seed was already applied, so the Lark sheet is not read again.";
@@ -119,15 +117,14 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
 }
 
 /**
- * The admin behind an import request: same origin on writes (403), a session (401), an active admin (403), and never a write on staging (403, plan 0083 PR A step 5:
- * the staging data rules stay until owner decision 3). Throws the Response to send.
+ * The admin behind an import request: same origin on writes (403), a session (401) and an active admin (403). Staging runs imports too (plan 0083 owner decision 3:
+ * the Players tables may hold real data there). Throws the Response to send.
  */
 export async function importAdmin(request: Request, write = true): Promise<{ id: string }> {
   if (write) requireSameOrigin(request);
   const current = await (await getAuth()).api.getSession({ headers: request.headers });
   const denied = workflowDenied(current?.user);
   if (denied) throw denied;
-  if (write && (await appEnvironment()) === "staging") throw Response.json({ error: IMPORTS_OFF_ON_STAGING }, { status: 403 });
   return current!.user;
 }
 

@@ -113,11 +113,11 @@ test("refusals: 409 before the seed, 400 for a new contact without a status, 409
   } finally { await proxy.dispose(); }
 });
 
-test("routes: 401 signed out, 403 for staff and on staging, 400 for a bad email, 503 when GHL refuses the token on preview and apply", async () => {
+test("routes: 401 signed out, 403 for staff, staging allowed (owner decision 3), 400 for a bad email, 503 when GHL refuses the token on preview and apply", async () => {
   const { proxy, database, files } = await importWorld();
   try {
     await seeded(database);
-    ghl = fakeGhl([person("c-kid", "Kid", "Player")]);
+    ghl = fakeGhl([person("c-kid", "Kid", "Player"), person("c-two", "Two", "Player")]);
     await withBindings(database, files, async () => {
       const admin = await cookieFor(database, "admin-1"), staff = await cookieFor(database, "staff-1");
       assert.equal((await previewRoute(routeRequest("/api/players/import/email/preview", { email: "c-kid@example.test" }))).status, 401);
@@ -135,9 +135,13 @@ test("routes: 401 signed out, 403 for staff and on staging, 400 for a bad email,
       assert.equal(added.status, 200);
     });
     await withBindings(database, files, async () => {
-      const admin = await cookieFor(database, "admin-1");
-      assert.equal((await previewRoute(routeRequest("/api/players/import/email/preview", { email: "c-kid@example.test" }, admin))).status, 403);
-      assert.equal((await applyRoute(routeRequest("/api/players/import/email/apply", { contactId: "c-kid", status: "active" }, admin))).status, 403);
+      const admin = await cookieFor(database, "admin-1"), staff = await cookieFor(database, "staff-1");
+      assert.equal((await applyRoute(routeRequest("/api/players/import/email/apply", { contactId: "c-two", status: "active" }, staff))).status, 403, "staff are refused on staging too");
+      const found = await previewRoute(routeRequest("/api/players/import/email/preview", { email: "c-two@example.test" }, admin));
+      assert.equal(found.status, 200, "import by email runs on staging (owner decision 3)");
+      assert.deepEqual(((await found.json()) as { matches: { contactId: string }[] }).matches.map(match => match.contactId), ["c-two"]);
+      assert.equal((await applyRoute(routeRequest("/api/players/import/email/apply", { contactId: "c-two", status: "active" }, admin))).status, 200);
+      assert.equal(await count(database, "player_contacts"), 2);
     }, { APP_ENV: "staging", BETTER_AUTH_SECRET: TEST_SECRET });
     assert.deepEqual(writes(ghl), []);
   } finally { await proxy.dispose(); }
