@@ -76,8 +76,8 @@ export function ReasonModal({ open, title, description, tone = "brand", label, p
       <form className="fxp-stack" onSubmit={event => { event.preventDefault(); if (reason.trim() && !busy) onSubmit(reason.trim()); }}>
         <Label htmlFor={`${id}-reason`} className="field-label">{label}</Label>
         {help && <p id={`${id}-help`} className="ds-reason-help">{help}</p>}
-        <TextareaField ref={field} id={`${id}-reason`} rows={4} value={reason} maxLength={maxLength} placeholder={placeholder} required disabled={busy} aria-describedby={help ? `${id}-help` : undefined} onChange={event => setReason(event.target.value)} />
         <SuggestionChips label="Common reasons" suggestions={suggestions} disabled={busy} onPick={text => { setReason(current => applySuggestion(current, text, suggestions).slice(0, maxLength)); field.current?.focus(); }} />
+        <TextareaField ref={field} id={`${id}-reason`} rows={4} value={reason} maxLength={maxLength} placeholder={placeholder} required disabled={busy} aria-describedby={help ? `${id}-help` : undefined} onChange={event => setReason(event.target.value)} />
         {error && <Alert tone="error">{error}</Alert>}
         <ModalFooter>
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>

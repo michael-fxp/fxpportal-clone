@@ -1,4 +1,7 @@
+import { cache } from "react";
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { notFoundMetadata } from "@/lib/not-found";
 import { Alert } from "@fxp/design-system";
 import { PlayerDetail } from "@/components/player-detail";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
@@ -9,6 +12,22 @@ import { getPlayerDetail } from "@/server/player-detail";
 
 export const dynamic = "force-dynamic";
 
+/** One read per request, shared by the page and its title. A GHL failure is passed back, not thrown, so the page shows its error. */
+const loadDetail = cache(async (id: string): Promise<{ detail?: Detail; failure: string }> => {
+  try { return { detail: await getPlayerDetail(await ghlConfig(), await db(), id), failure: "" }; }
+  catch (error) {
+    if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_detail_page_failed" }));
+    return { failure: error instanceof GhlError ? error.message : "The player could not be loaded. Try again." };
+  }
+});
+
+/** A missing player gets the not-found title (Next ignores `metadata` in a nested not-found.tsx). Admins only, as the page. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  if ((await session())?.user.role !== "admin") return {};
+  const { detail, failure } = await loadDetail((await params).id);
+  return !detail && !failure ? notFoundMetadata : {};
+}
+
 /**
  * Player Detail (plan 0068): one player by GHL contact ID, for admins only (same rule as /players). Rendered on the server once; the tabs switch in the browser.
  * An unknown ID, or a contact of another type, is the not-found page. Read only: nothing is written to GHL or D1 and no email is sent.
@@ -16,12 +35,7 @@ export const dynamic = "force-dynamic";
 export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
   const current = await session();
   if (current?.user.role !== "admin") redirect("/forbidden");
-  let detail: Detail | undefined, failure = "";
-  try { detail = await getPlayerDetail(await ghlConfig(), await db(), (await params).id); }
-  catch (error) {
-    failure = error instanceof GhlError ? error.message : "The player could not be loaded. Try again.";
-    if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_detail_page_failed" }));
-  }
+  const { detail, failure } = await loadDetail((await params).id);
   if (failure) return <div className="admin-grid"><h1 className="sr-only">Player</h1><Alert tone="error">{failure}</Alert></div>;
   if (!detail) notFound();
   return <PlayerDetail detail={detail} now={Date.now()} />;

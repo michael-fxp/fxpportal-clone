@@ -148,9 +148,10 @@ test("the Welcome PDF route is public like /pay and /accept-invite: a signed-in 
 
 test("CV Review (plan 0075) is admins only: anyone else is redirected to /forbidden before anything is read, and the sidebar item is an admin's", () => {
   const rule = 'if (current?.user.role !== "admin") redirect("/forbidden");';
-  for (const [file, read] of [["src/app/(app)/cv-review/page.tsx", "listCvQueue("], ["src/app/(app)/cv-review/[id]/page.tsx", "readCvReview("]] as const) {
+  for (const [file, read] of [["src/app/(app)/cv-review/page.tsx", "listCvQueue("], ["src/app/(app)/cv-review/[id]/page.tsx", "loadReview("]] as const) {
     const page = readFileSync(resolve(file), "utf8");
-    assert.ok(page.includes(rule), file); assert.ok(page.indexOf(rule) < page.indexOf(read, page.indexOf("export default")), `${file}: the check runs first`);
+    assert.ok(page.includes(rule), file); assert.ok(page.indexOf(rule, page.indexOf("export default")) < page.indexOf(read, page.indexOf("export default")), `${file}: the check runs first`);
+    if (page.includes("generateMetadata")) assert.match(page, /generateMetadata[^\n]*\n  if \(\(await session\(\)\)\?\.user\.role !== "admin"\) return \{\};/, `${file}: the title reads nothing for non-admins`);
   }
   const labels = (role: string) => buildNav({ role, hubs: ["recruitment", "creatives"] }).flatMap(group => group.items.map(item => item.label));
   assert.ok(labels("admin").includes("CV Review"));
@@ -162,6 +163,8 @@ test("Player Detail (plan 0068) has the Players page's own access rule: anyone b
   const list = readFileSync(resolve("src/app/(app)/players/page.tsx"), "utf8"), detail = readFileSync(resolve("src/app/(app)/players/[id]/page.tsx"), "utf8");
   assert.ok(list.includes(rule), "the list page still uses the rule");
   assert.ok(detail.includes(rule), "the detail page uses the same rule");
-  assert.ok(detail.indexOf(rule) < detail.indexOf("getPlayerDetail("), "the check runs before GHL or D1 is read");
+  const page = detail.indexOf("export default");
+  assert.ok(detail.indexOf(rule, page) < detail.indexOf("loadDetail(", page), "the check runs before GHL or D1 is read");
+  assert.match(detail, /generateMetadata[^\n]*\n  if \(\(await session\(\)\)\?\.user\.role !== "admin"\) return \{\};/, "the title reads nothing for non-admins");
   assert.match(detail, /if \(!detail\) notFound\(\);/, "an unknown ID is the not-found page");
 });

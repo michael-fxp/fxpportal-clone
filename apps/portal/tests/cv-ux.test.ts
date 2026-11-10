@@ -11,7 +11,8 @@ import { cvQueueColumns } from "../src/components/cv-review-page";
 import { CV_PLAYER_LABEL, CV_STATUS_LABEL } from "../src/lib/cv";
 import type { CvQueueRow, PlayerCv } from "../src/lib/cv";
 import { cvProgress } from "../src/lib/cv-progress";
-import { cvOpenedKey, markCvOpened, openPdfProps, wasCvOpened } from "../src/lib/cv-opened";
+import { cvOpenedFor, cvOpenedKey, markCvOpened, openPdfProps, wasCvOpened } from "../src/lib/cv-opened";
+import { NOT_FOUND_TITLE } from "../src/lib/not-found";
 import { cvNeedsUploadEntry, readCvReview } from "../src/server/cv";
 import { openPortalDb } from "./portal-db";
 
@@ -152,6 +153,30 @@ test("the opened-PDF helpers: one key per contact and upload; a middle click cou
   assert.doesNotThrow(() => markCvOpened("k"));
 });
 
-test("both not-found pages set a page title", async () => {
-  for (const file of ["src/app/not-found.tsx", "src/app/(app)/not-found.tsx"]) assert.match(await readFile(file, "utf8"), /export const metadata: Metadata = \{ title: "Page not found/, file);
+test("the not-found title: root not-found exports it; /players/[id] and /cv-review/[id] set it through generateMetadata when the record is missing", async () => {
+  assert.equal(NOT_FOUND_TITLE, "Page not found · FutXPerform Portal");
+  assert.match(await readFile("src/app/not-found.tsx", "utf8"), /export const metadata: Metadata = notFoundMetadata;/);
+  assert.doesNotMatch(await readFile("src/app/(app)/not-found.tsx", "utf8"), /metadata/, "Next ignores metadata in a nested not-found");
+  const players = await readFile("src/app/(app)/players/[id]/page.tsx", "utf8"), cvReview = await readFile("src/app/(app)/cv-review/[id]/page.tsx", "utf8");
+  assert.match(players, /export async function generateMetadata[\s\S]*return !detail && !failure \? notFoundMetadata : \{\};/, "missing player, not a GHL failure");
+  assert.match(players, /const loadDetail = cache\(/, "one read shared with the page");
+  assert.match(cvReview, /export async function generateMetadata[\s\S]*return \(await loadReview\(\(await params\)\.id\)\) \? \{\} : notFoundMetadata;/);
+  assert.match(cvReview, /const loadReview = cache\(/);
 });
+
+test("Approve relocks when a new PDF arrives without a remount: opened only for the key it was opened under", () => {
+  const before = cvOpenedKey("c1", "2026-11-10T10:00:00.000Z"), after = cvOpenedKey("c1", "2026-11-11T09:00:00.000Z");
+  const openedFor = before; // the admin opened the first PDF
+  assert.equal(cvOpenedFor(openedFor, before), true);
+  assert.equal(cvOpenedFor(openedFor, after), false, "new props (updatedAt) lock it again");
+  assert.equal(cvOpenedFor(null, before), false);
+});
+
+test("Fail modal reads help, then chips, then the note; the derived First upload is neutral", async () => {
+  const modal = await readFile("../shared/design-system/src/components/modal.tsx", "utf8");
+  const help = modal.indexOf("ds-reason-help"), chips = modal.indexOf("<SuggestionChips"), field = modal.indexOf("<TextareaField ref={field}");
+  assert.ok(help < chips && chips < field);
+  const [item] = cvHistoryItems([{ id: "first-upload", from: "not_started", to: "own_check", note: null, actorName: null, at: "2026-11-01T09:00:00.000Z", firstUpload: true }], NOW);
+  assert.equal(item.tone, "neutral");
+});
+
