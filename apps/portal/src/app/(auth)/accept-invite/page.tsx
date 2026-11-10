@@ -8,10 +8,9 @@ export default async function AcceptInvite({ searchParams }: { searchParams: Pro
   await refusePasswordInUrl("/accept-invite", searchParams);
   const { token } = await searchParams;
   return (
-    <PortalAuthLayout>
-      <AuthCard title="Accept your invitation" description="Set a password from the administrator-issued, single-use link.">
+    <PortalAuthLayout page="Accept invitation">
+      <AuthCard hideTitle title="Accept your invitation">
         <ResetPasswordForm acceptInvite linkToken={typeof token === "string" ? token : null} />
-        <p className="auth-return"><a className="link" href="/login">Return to sign in</a></p>
       </AuthCard>
     </PortalAuthLayout>
   );

@@ -16,7 +16,7 @@ export function InviteForm({ defaultPassword, onInvited, onCancel }: { defaultPa
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (role === "staff" && !hubs.length) { setMessage("Select at least one hub for staff."); return; }
+    if (role === "staff" && !hubs.length) { setMessage("Select at least one workspace for staff."); return; }
     const f = new FormData(event.currentTarget);
     setBusy(true); setMessage("");
     try {

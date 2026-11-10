@@ -24,7 +24,7 @@ export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], 
     <header className={cx("ds-detail-header", className)} aria-labelledby={titleId}>
       {back && <div className="ds-detail-header__back">{back}</div>}
       <div className="ds-detail-header__body">
-        <Avatar name={avatar?.name ?? title} tone={avatar?.tone ?? 1} src={avatar?.src} size="lg" className="ds-detail-header__avatar" />
+        <Avatar name={avatar?.name ?? title} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed} size="lg" className="ds-detail-header__avatar" />
         <div className="ds-detail-header__identity">
           <Title id={titleId} className="ds-detail-header__title">{title}</Title>
           {meta.map((line, index) => <p key={index} className="ds-detail-header__meta">{line}</p>)}

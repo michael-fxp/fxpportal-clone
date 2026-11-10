@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ActionMenu, Alert, Card, FormField, Icon, Modal, RecordDataTable, Select } from "@fxp/design-system";
+import { ActionMenu, Alert, Avatar, Card, FormField, Icon, Modal, RecordDataTable, Select } from "@fxp/design-system";
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
 import { canUseCloserDashboard, hubLabel, roleLabels, STAFF_HUB_KEYS } from "@/lib/hubs";
 import { InviteForm } from "./invite-form";
@@ -12,15 +12,15 @@ type Row = UserRow;
 const roleNames: Record<string, string> = roleLabels;
 /** A closer's only hub, Closers, comes from the role and is not listed here (plan 0032). */
 function hubSummary(row: Row) {
-  if (row.role === "closer") return <span className="muted">No hubs</span>;
-  if (row.role === "admin" || row.hubs.length === STAFF_HUB_KEYS.length) return <span className="ds-hub-chip">All hubs</span>;
-  if (!row.hubs.length) return <span className="muted">No hubs</span>;
+  if (row.role === "closer") return <span className="muted">No workspaces</span>;
+  if (row.role === "admin" || row.hubs.length === STAFF_HUB_KEYS.length) return <span className="ds-hub-chip">All workspaces</span>;
+  if (!row.hubs.length) return <span className="muted">No workspaces</span>;
   return <span className="ds-hub-chips">{row.hubs.slice(0, 2).map(key => <span className="ds-hub-chip" key={key}>{hubLabel(key)}</span>)}{row.hubs.length > 2 && <span className="ds-hub-chip" title={row.hubs.slice(2).map(hubLabel).join(", ")}>+{row.hubs.length - 2}</span>}</span>;
 }
 const columns: DataTableColumn<Row>[] = [
-  { key: "name", header: "User", sortable: true, render: row => <Link className="ds-table-person" href={`/users/${row.id}`}><span className="ds-table-avatar" aria-hidden="true">{row.name.split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</span><span>{row.name}<small>{row.email}</small></span></Link> },
+  { key: "name", header: "User", sortable: true, render: row => <Link className="ds-table-person" href={`/users/${row.id}`}><Avatar name={row.name} seed={row.email} size="sm" className="ds-table-avatar" decorative /><span>{row.name}<small>{row.email}</small></span></Link> },
   { key: "role", header: "Role", sortable: true, render: row => roleNames[row.role] ?? row.role },
-  { key: "hubs", header: "Hub access", render: hubSummary },
+  { key: "hubs", header: "Workspace access", render: hubSummary },
   { key: "closerDashboard", header: "Closer Dashboard", render: row => canUseCloserDashboard(row.role) ? "Yes" : <span className="muted">No</span> },
   { key: "email", header: "Email address", render: row => row.email },
   { key: "createdAt", header: "Date added", sortable: true, render: row => <span className="ds-table-date"><Icon name="calendar" size={16} />{new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" }).format(new Date(row.createdAt.endsWith("Z") ? row.createdAt : row.createdAt.replace(" ", "T") + "Z"))}</span> },
@@ -76,7 +76,7 @@ export function UsersPage({ defaultPassword }: { defaultPassword: string }) {
       {inviting && <Modal open size="lg" icon="user-plus" title="Invite user" description="Create an account. It starts with the default password shown below, and they must change it at first sign-in." onClose={() => setInviting(false)}>
         <InviteForm defaultPassword={defaultPassword} onInvited={name => finish(`Account created for ${name}. They sign in with the default password and must change it at first sign-in.`)} onCancel={() => setInviting(false)} />
       </Modal>}
-      {editing && <Modal open size="lg" icon="edit" title="Edit user" description="Update name, email, role and hub access." onClose={() => setEditing(null)}>
+      {editing && <Modal open size="lg" icon="edit" title="Edit user" description="Update name, email, role and workspace access." onClose={() => setEditing(null)}>
         <EditUserForm user={editing} onSaved={name => finish(`Changes saved for ${name}.`)} onCancel={() => setEditing(null)} />
       </Modal>}
       {confirming && <Modal open icon={confirming.action === "resend-invite" ? "info" : "warning"} tone={confirming.action === "resend-invite" ? "brand" : "danger"} title={actionCopy(confirming.row, confirming.action).title} description={actionCopy(confirming.row, confirming.action).body} onClose={() => setConfirming(null)}>

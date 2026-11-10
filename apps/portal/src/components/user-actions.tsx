@@ -24,7 +24,7 @@ export function EditUserForm({ user, onSaved, onCancel }: { user: UserRow; onSav
     if (email !== user.email) body.email = email;
     if (role !== user.role) body.role = role;
     if (role === "staff" && (user.role !== "staff" || hubs.join() !== user.hubs.join())) {
-      if (!hubs.length) { setError("Select at least one hub for staff."); return; }
+      if (!hubs.length) { setError("Select at least one workspace for staff."); return; }
       body.hubs = hubs;
     }
     if (!Object.keys(body).length) { onCancel(); return; }
@@ -38,7 +38,7 @@ export function EditUserForm({ user, onSaved, onCancel }: { user: UserRow; onSav
       <FormField label="Display name"><Input value={name} onChange={e => setName(e.target.value)} required /></FormField>
       <FormField label="Login email" help="Changing this address does not send an email automatically."><Input type="email" value={email} onChange={e => setEmail(e.target.value)} required /></FormField>
       <RoleHubFields role={role} onRoleChange={setRole} hubs={hubs} onHubsChange={setHubs} />
-      {(role !== user.role || (role === "staff" && hubs.join() !== user.hubs.join())) && <p className="muted">Changing the role or hub access signs the user out of all sessions.</p>}
+      {(role !== user.role || (role === "staff" && hubs.join() !== user.hubs.join())) && <p className="muted">Changing the role or workspace access signs the user out of all sessions.</p>}
       {error && <Alert tone="error">{error}</Alert>}
       <ModalFooter>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
