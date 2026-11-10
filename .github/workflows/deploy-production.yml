@@ -232,11 +232,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Deploys the Worker only (no database, no queue, nothing from the encrypted .env files). Its one secret, SYNC_CRON_SECRET, is a Worker secret the owner sets once
-      # (wrangler secret put SYNC_CRON_SECRET --env production, the same value on portal-production); a deploy keeps it. Until both are set, every run is refused and logged.
+      # Embeds the encrypted .env.production (SYNC_CRON_SECRET, ciphertext only), then wrangler deploy. The Worker secret DOTENV_PRIVATE_KEY opens it; the owner uploads it once
+      # (pnpm --filter @fxp/ghl-contact-sync secrets:upload --env production) and a deploy keeps it. Until then every run fails and is logged.
       - name: Deploy
         working-directory: apps/ghl-contact-sync
-        run: pnpm exec wrangler deploy --env production
+        run: pnpm run deploy --env production
 
       # The Worker is private (no public address), so there is no URL to health-check: show the deployment instead.
       - name: Show deployment

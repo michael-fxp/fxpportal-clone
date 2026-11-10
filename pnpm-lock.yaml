@@ -9,10 +9,17 @@ importers:
   .: {}
 
   apps/ghl-contact-sync:
+    dependencies:
+      eciesjs:
+        specifier: 0.5.0
+        version: 0.5.0
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 5.20261019.1
         version: 5.20261019.1
+      '@dotenvx/dotenvx':
+        specifier: 2.38.1
+        version: 2.38.1
       '@types/node':
         specifier: 24.10.1
         version: 24.10.1

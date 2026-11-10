@@ -98,7 +98,7 @@ async function sameSecret(given: string, expected: string): Promise<boolean> {
 }
 
 /**
- * The cron caller's check: the `x-fxp-cron` header equals the portal's SYNC_CRON_SECRET (a Worker secret). Without that secret every request is refused.
+ * The cron caller's check: the `x-fxp-cron` header equals the portal's SYNC_CRON_SECRET (dotenvx-encrypted in .env.<environment>). Without that secret every request is refused.
  * The route is called through a service binding, with no browser Origin, so it is exempt from requireSameOrigin; this secret is its only gate.
  * A request without the header is refused before the secret is read, so anonymous calls log nothing.
  */

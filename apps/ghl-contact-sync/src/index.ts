@@ -1,10 +1,13 @@
+import { setting } from "./env";
 import { tick } from "./tick";
 
 /** The Worker's bindings (wrangler.jsonc). */
 interface Env {
   /** Service binding to the portal: portal (local), portal-staging, portal-production. */
   PORTAL: Fetcher;
-  /** Shared with the portal; a Worker secret, set by the owner per environment. */
+  /** Opens the embedded, encrypted .env.<environment> (SYNC_CRON_SECRET, shared with the portal). A Worker secret uploaded by `pnpm secrets:upload`. */
+  DOTENV_PRIVATE_KEY?: string;
+  /** Optional plain binding; it wins over the embedded value, as in the search engine (src/env.ts). */
   SYNC_CRON_SECRET?: string;
 }
 
@@ -16,7 +19,8 @@ interface Env {
 export default {
   async scheduled(controller, env) {
     try {
-      await tick(env.PORTAL, env.SYNC_CRON_SECRET);
+      // Inside the try: a missing or wrong DOTENV_PRIVATE_KEY throws here and the run fails without a retry, like any other failed run.
+      await tick(env.PORTAL, setting(env, "SYNC_CRON_SECRET"));
     } catch (error) {
       // No retry by the runtime: a failed run shows in the logs and the next night's run is the retry.
       controller.noRetry();
