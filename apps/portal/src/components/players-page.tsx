@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionMenu, Card, ConfirmModal, ReasonModal, RecordDataTable, StatusBadge, Tabs, Tooltip, useToast } from "@fxp/design-system";
+import { ActionMenu, buttonClass, Card, Icon, ConfirmModal, ReasonModal, RecordDataTable, StatusBadge, Tabs, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, IconName } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
@@ -150,6 +150,8 @@ export function PlayersPage() {
   return (
     <div className="admin-grid">
       <Card className="users-table-card">
+        {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the link is too. */}
+        <div className="players-tools"><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link></div>
         {notice && <p className="muted" role="status">{notice}</p>}
         <RecordDataTable label="Players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as PlayerTab); setPage(1); }} label="Player lists" id="players-tabs" />} columns={playerColumns(tab, handlers)} rows={data.rows} rowKey={row => row.id}
           search={search} onSearchChange={setSearch} searchPlaceholder="Search players"

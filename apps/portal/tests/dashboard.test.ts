@@ -64,6 +64,7 @@ test("closers see only the Closers group and Settings, in the navigation, the pa
   assert.equal(findDestination(buildNav({ role: "staff", hubs: ["recruitment"] }), "onboarding"), undefined, "staff are not onboarding users");
   assert.ok(buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items).some(item => item.href === "/onboarding"), "admins have Onboard Player in their own section (plan 0065)");
   assert.deepEqual(breadcrumbsFor("/onboarding"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "Onboarding" }], "the way back from the form without a tab strip");
+  assert.deepEqual(breadcrumbsFor("/players/import"), [{ label: "Dashboard", href: "/" }, { label: "Players", href: "/players" }, { label: "Import from GHL" }], "plan 0083: the import page is not a player");
   assert.deepEqual(breadcrumbsFor("/closers/players"), [{ label: "Dashboard", href: "/" }, { label: "Closers", href: "/closers" }, { label: "My Players" }]);
   assert.deepEqual(breadcrumbsFor("/closers/players/"), breadcrumbsFor("/closers/players"), "a trailing slash does not matter");
   assert.equal(findDestination(closer, "my players")?.href, "/closers/players");

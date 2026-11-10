@@ -1,7 +1,7 @@
 /* Admin-only components that have no onboarding equivalent. They reuse the onboarding palette. */
 .fxp-stack{display:grid;gap:16px}.fxp-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 
-.fxp-alert{margin-block:12px;border-radius:12px;padding:12px 14px;background:#fff8e8;border:1px solid #ecd49d;color:#785314;font-size:13px}/* Uniform space above and below an alert. Where the parent already spaces its children with a gap, the alert adds none. */:is(.fxp-stack,.fxp-row,.admin-grid,.approval-actions,.payment-link-action,.fxp-item-group>li,.modal__body)>.fxp-alert{margin-block:0}.fxp-alert--error{background:#fff5f5;border-color:#f1c0c7;color:#9c1e31}
+.fxp-alert{margin-block:12px;border-radius:12px;padding:12px 14px;background:#fff8e8;border:1px solid #ecd49d;color:#785314;font-size:13px}/* Uniform space above and below an alert. Where the parent already spaces its children with a gap, the alert adds none. */:is(.fxp-stack,.fxp-row,.fxp-action-stack,.admin-grid,.approval-actions,.payment-link-action,.fxp-item-group>li,.modal__body)>.fxp-alert{margin-block:0}.fxp-alert--error{background:#fff5f5;border-color:#f1c0c7;color:#9c1e31}
 .fxp-badge{display:inline-flex;align-items:center;border-radius:999px;padding:4px 9px;background:#fff4d9;color:#765313;font-size:12px;font-weight:700}.fxp-badge--muted{background:#eef1f5;color:#475467}
 .fxp-table-wrap{overflow:auto}.fxp-table{width:100%;border-collapse:collapse}.fxp-table th,.fxp-table td{padding:13px 10px;text-align:left;border-bottom:1px solid var(--line);font-size:14px}.fxp-table th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .fxp-empty{padding:40px 20px;text-align:center;color:var(--muted);border:1px dashed #bfcbdc;border-radius:16px}
@@ -59,3 +59,4 @@
 .ds-icon-action--view.btn.is-disabled{background:transparent;color:#85878d}
 
 .tab:disabled{opacity:.5;cursor:not-allowed}
+/* ActionStack: the notice sits under its button and takes the full width. */.fxp-action-stack{display:flex;flex-direction:column;align-items:flex-start;gap:12px}.fxp-action-stack>:not(.btn,.fxp-row){align-self:stretch}

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Alert, Badge, Button, EmptyState, ErrorState, LoadingState, Pagination, Progress, StatusBadge, Toast, ToastProvider, useToast } from "@fxp/design-system";
+import { ActionStack, Alert, Badge, Button, EmptyState, ErrorState, LoadingState, Pagination, Progress, StatusBadge, Toast, ToastProvider, useToast } from "@fxp/design-system";
 
 const meta = {
   title: "Feedback",
@@ -16,6 +16,15 @@ export const Alerts: Story = {
       <Alert tone="success">Payment receipt received. Staff will review it shortly.</Alert>
       <Alert tone="error">We could not upload the file. Try a smaller image.</Alert>
     </div>
+  ),
+};
+
+export const ActionNotice: Story = {
+  name: "Action stack (notice under its button)",
+  render: () => (
+    <ActionStack notice={<Alert tone="success">3 players added, 2 refreshed.</Alert>}>
+      <Button type="button" icon="check">Confirm import</Button>
+    </ActionStack>
   ),
 };
 

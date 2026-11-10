@@ -1,14 +1,63 @@
-export type GhlStubOptions = { contactId: string; email: string; name: string; cvUrl: string; videoUrl: string };
+import { isGhlRead } from "../../src/server/ghl";
 
-/** What the local GHL stub answers: the field list and one contact, for GET only. Anything else is 405, so no write can pass for a success. Tested in tests/player-video-api.test.ts against the real `getPlayer`. */
-export function ghlStubAnswer(method: string, url: string, options: GhlStubOptions): { status: number; body: unknown } {
-  if (method !== "GET") return { status: 405, body: { error: "This stub refuses writes." } };
-  const path = url.split("?")[0];
-  if (path.startsWith("/locations/")) return { status: 200, body: { customFields: [{ id: "stub-cv", name: "Approved CV Link" }, { id: "stub-video", name: "Video Highlight" }] } };
-  if (path !== `/contacts/${encodeURIComponent(options.contactId)}`) return { status: 400, body: { error: "Unknown contact." } };
+/** A made-up contact the stub serves besides the main one. `programStatus` fills the Program Status field. */
+export type StubContact = { id: string; type: string; firstName: string; lastName: string; email: string; tags: string[]; programStatus?: string };
+export type GhlStubOptions = { contactId: string; email: string; name: string; cvUrl: string; videoUrl: string; contacts?: StubContact[] };
+
+/** The second contact every stub has: a parent of another type sharing the main contact's email, so import by email can be checked against it (plan 0083 step 6). */
+export const parentOf = (options: Pick<GhlStubOptions, "email">): StubContact => ({ id: "local-parent", type: "lead", firstName: "Stub", lastName: "Parent", email: options.email, tags: [] });
+
+/**
+ * `count` made-up player-type contacts for the import (plan 0083), all on @example.test: they cycle through the four Players tabs by the GHL rule, and every fifth is in no
+ * tab (no tags), so the preview shows new, skip and the "not in a list" warning.
+ */
+export function stubRoster(count: number): StubContact[] {
+  const kinds: { tags: string[]; programStatus?: string }[] = [
+    { tags: ["pro_pathway", "shortlist_completed"] }, { tags: ["pro_pathway"] }, { tags: ["program_completed"] }, { tags: ["pro_pathway", "shortlist_completed"], programStatus: "Pause" }, { tags: [] },
+  ];
+  return Array.from({ length: count }, (_, index) => {
+    const number = String(index + 1).padStart(3, "0");
+    return { id: `local-player-${number}`, type: "customer", firstName: "Stub", lastName: `Player ${number}`, email: `stub-player-${number}@example.test`, ...kinds[index % kinds.length] };
+  });
+}
+
+type Served = Record<string, unknown> & { id: string; type: string; email: string; contactName: string; firstName: string; lastName: string };
+const FIELDS = [{ id: "stub-cv", name: "Approved CV Link" }, { id: "stub-video", name: "Video Highlight" }, { id: "stub-ps", name: "Program Status" }];
+
+function served(options: GhlStubOptions): Served[] {
   const [firstName, ...rest] = options.name.split(" ");
-  return { status: 200, body: { contact: {
+  const main: Served = {
     id: options.contactId, type: "customer", contactName: options.name, firstName, lastName: rest.join(" "), email: options.email, dateOfBirth: null, tags: [],
     customFields: [{ id: "stub-cv", value: options.cvUrl }, { id: "stub-video", value: options.videoUrl }],
-  } } };
+  };
+  const other = [parentOf(options), ...(options.contacts ?? [])].map((contact): Served => ({
+    id: contact.id, type: contact.type, contactName: `${contact.firstName} ${contact.lastName}`, firstName: contact.firstName, lastName: contact.lastName, email: contact.email,
+    dateOfBirth: null, tags: contact.tags, customFields: contact.programStatus ? [{ id: "stub-ps", value: contact.programStatus }] : [],
+  }));
+  return [main, ...other];
+}
+
+/**
+ * What the local GHL stub answers. Reads only, by `isGhlRead`: the field list, one contact by id (with its real type), the duplicate search by email, and the contact
+ * search (the `type` filter and the query applied, paged). Any other request is 405, so no write can pass for a success. Tested in tests/player-video-api.test.ts
+ * against the real `getPlayer` and in tests/player-import-api.test.ts against the import.
+ */
+export function ghlStubAnswer(method: string, url: string, options: GhlStubOptions, body?: string): { status: number; body: unknown } {
+  const path = url.split("?")[0];
+  if (!isGhlRead(method, path)) return { status: 405, body: { error: "This stub refuses writes." } };
+  const contacts = served(options);
+  if (path.startsWith("/locations/")) return { status: 200, body: { customFields: FIELDS } };
+  if (path === "/contacts/search/duplicate") {
+    const email = (new URLSearchParams(url.split("?")[1] ?? "").get("email") ?? "").trim().toLowerCase();
+    return { status: 200, body: { contact: contacts.find(contact => email && contact.email.toLowerCase() === email) ?? null } };
+  }
+  if (path === "/contacts/search") {
+    const search = JSON.parse(body || "{}") as { page?: number; pageLimit?: number; query?: string; filters?: { field: string; operator: string; value?: string }[] };
+    const type = search.filters?.find(filter => filter.field === "type" && filter.operator === "eq")?.value?.toLowerCase(), query = search.query?.trim().toLowerCase();
+    const matches = contacts.filter(contact => (!type || contact.type === type) && (!query || [contact.email, contact.contactName].some(value => value.toLowerCase().includes(query))));
+    const page = Math.max(1, search.page ?? 1), size = Math.max(1, search.pageLimit ?? 20);
+    return { status: 200, body: { contacts: matches.slice((page - 1) * size, page * size), total: matches.length } };
+  }
+  const contact = contacts.find(entry => path === `/contacts/${encodeURIComponent(entry.id)}`);
+  return contact ? { status: 200, body: { contact } } : { status: 400, body: { error: "Unknown contact." } };
 }

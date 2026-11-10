@@ -82,11 +82,15 @@ export type PlayerPage = { rows: Player[]; total: number; page: number; pageSize
 
 const ALL_PAGE_SIZE = 100, ALL_MAX_PAGES = 10;
 
-async function searchPage(config: GhlConfig, filters: GhlFilter[], page: number, pageLimit: number, q?: string) {
+/** A stable page order for full reads (plan 0083, step 0: GHL accepts it), so a contact does not slip between pages while they are read. */
+const STABLE_SORT = [{ field: "dateAdded", direction: "asc" }];
+
+async function searchPage(config: GhlConfig, filters: GhlFilter[], page: number, pageLimit: number, q?: string, sort?: typeof STABLE_SORT) {
   const body: Record<string, unknown> = { locationId: config.locationId, page, pageLimit, filters };
   if (q?.trim()) body.query = q.trim();
+  if (sort) body.sort = sort;
   const data = await ghl(config, "/contacts/search", { method: "POST", body: JSON.stringify(body) }) as { contacts?: GhlContact[]; total?: number };
-  return { contacts: data.contacts ?? [], total: Number(data.total) || 0 };
+  return { contacts: data.contacts ?? [], total: Number(data.total) || 0, totalKnown: typeof data.total === "number" && Number.isInteger(data.total) && data.total >= 0 };
 }
 
 /** Every contact matching the filters, up to 1000 (the account has a few hundred players). */
@@ -98,6 +102,48 @@ async function searchAll(config: GhlConfig, filters: GhlFilter[], q?: string) {
     if (result.contacts.length < ALL_PAGE_SIZE || all.length >= result.total) break;
   }
   return all;
+}
+
+const INCOMPLETE = "GHL returned an incomplete list of players, so nothing was used. Reload the page and try again.";
+
+/**
+ * Every contact the search returns, read in pages of 100 with a stable sort and deduplicated by id (plan 0083, decision 10). Refuses the whole read (503)
+ * when the distinct ids are fewer than GHL's total: a page that slipped, or more than 10 pages. Never a partial answer.
+ */
+async function searchComplete(config: GhlConfig, filters: GhlFilter[], q?: string): Promise<GhlContact[]> {
+  const found = new Map<string, GhlContact>();
+  let read = 0, total = 0;
+  for (let page = 1; page <= ALL_MAX_PAGES; page++) {
+    const result = await searchPage(config, filters, page, ALL_PAGE_SIZE, q, STABLE_SORT);
+    // A page without a usable total can't prove the read is complete (it would stop after page 1), so the whole read is refused.
+    if (!result.totalKnown) { console.error(JSON.stringify({ event: "ghl_read_no_total", page })); throw new GhlError(INCOMPLETE, 503); }
+    total = result.total; read += result.contacts.length;
+    for (const contact of result.contacts) if (contact?.id && !found.has(contact.id)) found.set(contact.id, contact);
+    if (result.contacts.length < ALL_PAGE_SIZE || read >= total) break;
+  }
+  if (found.size < total) {
+    console.error(JSON.stringify({ event: "ghl_read_incomplete", distinct: found.size, total }));
+    throw new GhlError(INCOMPLETE, 503);
+  }
+  return [...found.values()];
+}
+
+/** Every contact of the player type, whatever its tags, with the matched fields (the manual import, plan 0083). Read only. */
+export async function readPlayerContacts(config: GhlConfig): Promise<{ contacts: GhlContact[]; defs: FieldDefs }> {
+  const defs = await getFieldDefs(config);
+  const contacts = await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }]);
+  // GHL's type filter is not trusted alone, as in searchPlayersByEmail: another type would become a player whose detail page refuses it.
+  return { contacts: contacts.filter(contact => (contact.type ?? "").toLowerCase() === config.contactType), defs };
+}
+
+/**
+ * Player-type contacts whose email is exactly this one (import by email, plan 0083 decision 14). GHL's query is fuzzy, so every page is read and the rows are kept
+ * only when the lowercased email matches and the type, when present, is the player type. Read only.
+ */
+export async function searchPlayersByEmail(config: GhlConfig, email: string): Promise<GhlContact[]> {
+  const wanted = email.trim().toLowerCase();
+  const contacts = await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }], wanted);
+  return contacts.filter(contact => (contact.email ?? "").trim().toLowerCase() === wanted && (contact.type ?? "").toLowerCase() === config.contactType);
 }
 
 /**
@@ -167,6 +213,9 @@ async function playerContact(config: GhlConfig, contactId: string, badRequestIsM
   if (!contact || (contact.type ?? "").toLowerCase() !== config.contactType) return undefined;
   return { contact, defs };
 }
+
+/** One contact of the player type as GHL returns it, with the matched fields; undefined when missing or of another type (GHL's 400 counts as missing). Read only. */
+export const getPlayerContact = (config: GhlConfig, contactId: string) => playerContact(config, contactId, true);
 
 /** The player's tags and Program Status, or undefined when GHL has no such player of the required contact type. */
 export async function getPlayerState(config: GhlConfig, contactId: string): Promise<{ tags: string[]; programStatus: string; name: string } | undefined> {

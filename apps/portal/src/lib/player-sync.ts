@@ -1,0 +1,49 @@
+/**
+ * The GHL contact sync's run record (plan 0083): one `ghl_sync_runs` row per finished run (migration 0025, written by PR C's nightly sync and Sync now).
+ * Shared by the server, the import page's "Sync history" table and PR C's "Last sync" card. `error` holds a short code, never contact data.
+ */
+export const SYNC_TRIGGERS = ["cron", "manual"] as const;
+export type SyncTrigger = typeof SYNC_TRIGGERS[number];
+export const SYNC_STATUSES = ["done", "failed", "skipped"] as const;
+export type SyncStatus = typeof SYNC_STATUSES[number];
+export const SYNC_ERRORS = ["not_seeded", "ghl_unconfigured", "ghl_denied", "ghl_incomplete", "ghl_error", "too_large", "write_failed"] as const;
+export type SyncError = typeof SYNC_ERRORS[number];
+
+/** One finished run. `seen`: player-type contacts read; `added`: rows this run inserted (counted in SQL); `skipped`: contacts the GHL rule puts in no tab. */
+export type SyncRun = { id: string; trigger: SyncTrigger; startedAt: string; finishedAt: string; status: SyncStatus; seen: number; added: number; skipped: number; error: SyncError | null };
+
+export const syncTriggerLabels: Record<SyncTrigger, string> = { cron: "Nightly sync", manual: "Sync now" };
+export const syncStatusLabels: Record<SyncStatus, string> = { done: "Done", failed: "Failed", skipped: "Skipped" };
+export const syncErrorText: Record<SyncError, string> = {
+  not_seeded: "The seed has not been applied yet, so nothing was synced.",
+  ghl_unconfigured: "GHL is not configured for this portal, so nothing was synced.",
+  ghl_denied: "The GHL token cannot read contacts, so nothing was synced. Check the token's contact permissions.",
+  ghl_incomplete: "GHL returned an incomplete list of players, so nothing was written. The next run tries again.",
+  ghl_error: "GHL did not answer, so nothing was written. The next run tries again.",
+  too_large: "The list of new players was too large to write at once, so nothing was written. Run an import instead.",
+  write_failed: "The new players could not be written, so nothing was changed. The next run tries again.",
+};
+
+/** The error in a few words, for the Sync history table; `syncErrorText` is the full sentence. */
+export const syncErrorLabels: Record<SyncError, string> = {
+  not_seeded: "Seed not applied yet",
+  ghl_unconfigured: "GHL not configured",
+  ghl_denied: "GHL token refused",
+  ghl_incomplete: "Incomplete GHL list",
+  ghl_error: "GHL did not answer",
+  too_large: "Too many new players",
+  write_failed: "Write failed",
+};
+
+/** A `ghl_sync_runs` row as D1 returns it. */
+export type SyncRunRow = { id: string; trigger: SyncTrigger; started_at: string; finished_at: string; status: SyncStatus; seen: number; added: number; skipped: number; error: string | null };
+export const syncRunOf = (row: SyncRunRow): SyncRun => ({
+  id: row.id, trigger: row.trigger, startedAt: row.started_at, finishedAt: row.finished_at, status: row.status,
+  seen: Number(row.seen) || 0, added: Number(row.added) || 0, skipped: Number(row.skipped) || 0,
+  error: (SYNC_ERRORS as readonly string[]).includes(row.error ?? "") ? row.error as SyncError : null,
+});
+
+/** The import page's "Sync history" table: the trigger in a word, the page sizes it offers and one page of runs as the route answers it. */
+export const syncHistoryTriggerLabels: Record<SyncTrigger, string> = { cron: "Nightly", manual: "Manual" };
+export const SYNC_HISTORY_PAGE_SIZES = [20, 50, 100] as const;
+export type SyncRunPage = { rows: SyncRun[]; total: number; page: number; pageSize: number };
