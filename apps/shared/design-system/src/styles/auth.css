@@ -27,7 +27,7 @@
 .auth-form{display:grid;gap:16px}
 .auth-form>.btn,.auth-card form>.btn{width:100%;margin-top:4px}
 .auth-form .fxp-alert{font-size:12px}
-.auth-form-links{display:flex;justify-content:flex-end;gap:12px;margin-top:-6px;font-size:13px}
+.auth-form-links{display:flex;justify-content:center;gap:12px;margin:0;padding:8px 0;font-size:13px}
 .auth-form-links:has(>:nth-child(2)){justify-content:space-between;align-items:center}
 .auth-form-links a,.auth-switch a{color:var(--ink);font-weight:600;text-decoration:none}
 .auth-form-links a:hover,.auth-switch a:hover{text-decoration:underline}

@@ -71,7 +71,7 @@ export function AuthForm({ className, ...props }: Omit<FormHTMLAttributes<HTMLFo
   return <PasswordForm className={cx("auth-form", className)} {...props} />;
 }
 
-/** A row of small links inside an `AuthForm`, e.g. "Forgot password?" under the password field. Aligned to the end unless it holds more than one child. */
+/** A row of small links inside an `AuthForm`, e.g. "Forgot password?" under the password field. Centred; spread out when it holds more than one child. */
 export function AuthFormLinks({ children }: { children: ReactNode }) {
   return <div className="auth-form-links">{children}</div>;
 }

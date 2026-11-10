@@ -33,9 +33,9 @@ export function LoginForm() {
         <Input name="email" type="email" required autoComplete="username" disabled={loading} />
       </FormField>
       <PasswordField name="password" required disabled={loading} />
-      <AuthFormLinks><a href="/reset-password">Forgot password?</a></AuthFormLinks>
       {error && <Alert tone="error">{error}</Alert>}
       <Button disabled={loading}>{loading ? "Signing in…" : "Sign in"}</Button>
+      <AuthFormLinks><a href="/reset-password">Forgot password?</a></AuthFormLinks>
     </AuthForm>
   );
 }
