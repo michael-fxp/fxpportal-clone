@@ -82,9 +82,9 @@ export function UserDetail({ id }: { id: string }) {
               <Switch label="Player Approver" checked={u.isPlayerApprover} disabled={busy || u.status !== "active"} onChange={value => void setApprover(value)} />
             </div>
           )}
-          <SelectionDropdown label="Hub access" multiple maxSelections={locked ? HUB_KEYS.length : STAFF_HUBS.length} options={locked ? allHubOptions : hubOptions} disabled={locked || busy}
-            value={u.hubs} help={admin ? "Admins have every hub." : u.role === "closer" ? "Closers always have the Closers workspace." : "Changing hub access signs the user out."}
-            onChange={value => void update({ hubs: value as HubKey[] }, "Change this user’s hub access? Their sessions will be revoked.")} />
+          <SelectionDropdown label="Workspace access" multiple maxSelections={locked ? HUB_KEYS.length : STAFF_HUBS.length} options={locked ? allHubOptions : hubOptions} disabled={locked || busy}
+            value={u.hubs} help={admin ? "Admins have every workspace." : u.role === "closer" ? "Closers always have the Closers workspace." : "Changing workspace access signs the user out."}
+            onChange={value => void update({ hubs: value as HubKey[] }, "Change this user’s workspace access? Their sessions will be revoked.")} />
           <FormField label="Status">
             <Select value={u.status} disabled={busy} onChange={e => void update({ status: e.target.value }, e.target.value === "disabled" ? `Disable this account and revoke its sessions?${approverNote}` : "Change this account status?")}>{["invited", "active", "disabled"].map(x => <option key={x}>{x}</option>)}</Select>
           </FormField>
