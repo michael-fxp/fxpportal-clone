@@ -65,10 +65,11 @@
 [data-theme=dark] .wizard-field input:not([type=checkbox]),[data-theme=dark] .wizard-field select,[data-theme=dark] .wizard-field textarea{background:var(--surface);color:var(--ink);border-color:var(--line);color-scheme:dark}
 [data-theme=dark] .wizard-field input:disabled{background:var(--surface-subtle);color:var(--muted)}
 /* Auth panels must follow the theme without turning the unboxed form into a card. */
-[data-theme=dark] :is(.auth-screen,.auth-signin){background:var(--surface)}
-[data-theme=dark] .auth-intro{background:#0c0c0c}
+[data-theme=dark] .auth-screen{background:#0a0a0a}
+[data-theme=dark] .auth-intro{background:#1f1f1f;border-right:1px solid var(--line)}
+[data-theme=dark] .auth-signin{background:#0a0a0a}
 [data-theme=dark] .auth-card.form-card{background:transparent;border:0;box-shadow:none}
-[data-theme=dark] .auth-feature{background:var(--surface-subtle);border-color:var(--line)}
+[data-theme=dark] .auth-feature{background:#131313;border-color:var(--line)}
 
 /* Table controls share the same surface and text tokens as their rows. */
 [data-theme=dark] .ds-record-table th[aria-sort]{color:var(--text-secondary)}
