@@ -1,4 +1,4 @@
-import { AuthCard, AuthSwitch } from "@fxp/design-system";
+import { AuthCard } from "@fxp/design-system";
 import { PortalAuthLayout } from "@/components/portal-auth-layout";
 import { ResetPasswordForm } from "@/components/reset-password-form";
 import { refusePasswordInUrl } from "@/server/password-url";
@@ -12,7 +12,6 @@ export default async function Reset({ searchParams }: { searchParams: Promise<Re
     <PortalAuthLayout>
       <AuthCard title={linkToken ? "Set a new password" : "Forgot password?"}>
         <ResetPasswordForm linkToken={linkToken} />
-        <AuthSwitch>Remembered it? <a href="/login">Back to sign in</a></AuthSwitch>
       </AuthCard>
     </PortalAuthLayout>
   );

@@ -16,7 +16,7 @@ export function PortalAuthLayout({ children }: { children: ReactNode }) {
       <AuthLayout brand="FutXPerform" brandLabel="Portal" brandHref="/login" image="/login-player.webp"
         title="Welcome back to the FutXPerform Portal"
         description="One secure login for the tools assigned to your role: onboarding, players, payments and approvals."
-        features={features} footnote={<>Secure password access <span aria-hidden="true">•</span> Role-based permissions</>}>
+        features={features}>
         {children}
       </AuthLayout>
     </>
