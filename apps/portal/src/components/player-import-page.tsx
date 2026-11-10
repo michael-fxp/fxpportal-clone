@@ -106,9 +106,10 @@ export function PlayerImportPage() {
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && <EmailImportCard />}
-      <PlayerSyncCard key={reload} seeded={state.seeded} onRun={() => setRuns(value => value + 1)} />
+      {/* Sibling keys are prefixed: two bare counters both start at 0 and collide (plan 0084 retro, bug 1). */}
+      <PlayerSyncCard key={`sync-${reload}`} seeded={state.seeded} onRun={() => setRuns(value => value + 1)} />
       {/* Always last on the page, below Last sync: every sync run, newest first. Read only. Sync now reloads it. */}
-      <SyncHistoryCard key={runs} />
+      <SyncHistoryCard key={`history-${runs}`} />
     </div>
   );
 }

@@ -158,7 +158,23 @@ Built on `feat/0084-ghl_contact_fields_in_d1` as planned. Migration `0026_ghl_co
 - **Stub:** fields with keys and data types (`STUB_FIELDS`), a position and both date-of-birth forms per roster player, `--notes` closer notes (180,000 characters each by default, so 12 players pass one chunk), `--rename` and `--program-status` for QA of Acceptance 6 and 7.
 - **Tests:** `tests/ghl-contact.test.ts`, `tests/player-copy-api.test.ts` (new); `player-sync-api.test.ts` rewritten on purpose (refresh, status kept); small updates to the import, detail, sync-runs tests. E2E: the Refresh test in `e2e/80-players.spec.ts` (local portal only; success, time change, alert below the button, and a 503 answered in the browser).
 - **Not done:** the first Todo, comparing `GET /contacts/{id}` with `POST /contacts/search` on staging GHL. The builder had no read access to staging GHL in this run (local fakes and the stub only). `toCopy` stores either shape as GHL sends it and `ageFrom`/`birthDate` accept both date-of-birth forms, so Detail is unaffected; the only known effect of a shape difference is that a player refreshed with the button may show as **refresh** in the next import preview. QA should check it on staging (read-only).
+- **Retro fix (round 1, bug 1, owner approved):** `player-import-page.tsx` keys the Last sync and Sync history cards `` `sync-${reload}` `` and `` `history-${runs}` `` (two bare counters both started at 0 and collided, leaving a stale Last sync card and losing the run sentence). E2E: two Sync now checks in `e2e/85-player-import.spec.ts`.
 - **Release:** migration `0026` first, then the release, then **Sync now** once per environment (backfill). Measure the sync's CPU time on staging with the real contacts (Risks).
+
+## Retro
+
+### Round 1 (10 Nov 2026, QA on PR #60: 16 of 19 pass, none fail, 1 minor bug)
+
+**Bug 1 (minor, Acceptance 3): duplicate, stale Last sync card on the import page; the run sentence is missing after Sync now.**
+
+- **Root cause:** in `apps/portal/src/components/player-import-page.tsx` (lines 109, 111) the sibling cards `<PlayerSyncCard key={reload}>` and `<SyncHistoryCard key={runs}>` both use a bare counter as their key, and both counters start at 0. Two siblings with key `0` make React's reconciliation undefined: it keeps an orphan Last sync card (stuck on "Loading…" or on an old run), and the run sentence renders in a card that is not the one on screen. React warns "Encountered two children with the same key `0`" (12 times in QA). Each counter also collides whenever `reload` equals `runs`.
+- **Origin:** not from this PR. Added on main by `740cce7` (plan 0083 PR C, "Sync history stays below Last sync, and Sync now reloads it", merged in PR #47), which put `key={runs}` beside the existing `key={reload}`. Plan 0084 changes only the `Report` type and `reportText` in this file. The bug is on main as well.
+- **Why missed:**
+  - **Plan:** plan 0083 PR C used remount by `key` to reload the cards and did not check for collisions with sibling keys. Plan 0084 checks Acceptance 3 by counts only. It does not check that the page has exactly one Last sync card.
+  - **Code:** a bare number as the key of two siblings. A prefixed key (`sync-…`, `history-…`) or a `reload` prop instead of a remount would have prevented it.
+  - **Tests:** no e2e test on `/players/import` fails on React console errors, or counts the Last sync cards after Sync now. Unit tests do not render the page.
+- **Fix (if taken):** give the two sibling cards distinct keys, for example `` key={`sync-${reload}`} `` and `` key={`history-${runs}`} ``. In `e2e/`: after Sync now, exactly one Last sync card and the run sentence are visible, and no "same key" console error appears. This is outside plan 0084's scope, so the human decides (see the round 1 retro output).
+- **Outcome:** fixed in this PR (owner approved the deviation, 10 Nov 2026). The cards are keyed `` `sync-${reload}` `` and `` `history-${runs}` ``. Regression check in `e2e/85-player-import.spec.ts` (local portal with the stub, after the seed): Sync now right after the seed (both counters at 1) and again on a freshly loaded page; each time exactly one Last sync card, the run sentence visible, no "Loading…" left and no "same key" console error. No unit test: the unit tests render markup on the server, where the page shows only its loading state before its first fetch, so they cannot reach the two cards.
 
 ## Acceptance
 
