@@ -22,7 +22,8 @@ export const runSummary = (run: SyncRun) => run.status === "done"
   ? `${plural(run.added, "player")} added from ${plural(run.seen, "player-type contact")} read (${run.skipped} not in a GHL list, current players included). Existing players were not changed.`
   : (run.error ? syncErrorText[run.error] : "Nothing was written.");
 
-export function PlayerSyncCard({ seeded }: { seeded: boolean }) {
+/** `onRun` is called after Sync now records a run, so the page can reload its Sync history. */
+export function PlayerSyncCard({ seeded, onRun }: { seeded: boolean; onRun?: () => void }) {
   const [state, setState] = useState<SyncState | null>(null), [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [result, setResult] = useState<SyncRun | null>(null);
 
@@ -44,6 +45,7 @@ export function PlayerSyncCard({ seeded }: { seeded: boolean }) {
       const run = await response.json() as SyncRun;
       setResult(run);
       setState(current => current && { ...current, lastRun: run });
+      onRun?.();
     } catch (failure) { setError(failure instanceof Error ? failure.message : "The sync could not be run. Try again."); }
     finally { setBusy(false); }
   }

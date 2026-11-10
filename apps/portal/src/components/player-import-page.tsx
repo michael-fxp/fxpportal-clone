@@ -46,7 +46,7 @@ async function readLarkFile(file: File): Promise<LarkWorkbook> {
 }
 
 export function PlayerImportPage() {
-  const [state, setState] = useState<ImportState | null>(null), [stateError, setStateError] = useState(""), [reload, setReload] = useState(0);
+  const [state, setState] = useState<ImportState | null>(null), [stateError, setStateError] = useState(""), [reload, setReload] = useState(0), [runs, setRuns] = useState(0);
   const [files, setFiles] = useState<File[]>([]), [problems, setProblems] = useState<string[]>([]);
   const [preview, setPreview] = useState<ImportPreview | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [report, setReport] = useState<{ seed: boolean; report: Report } | null>(null), [skipped, setSkipped] = useState<{ ignored: number; unknownStatuses: string[] } | null>(null);
@@ -107,9 +107,9 @@ export function PlayerImportPage() {
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && state.importsAllowed && <EmailImportCard />}
-      <PlayerSyncCard key={reload} seeded={state.seeded} />
-      {/* Always last on the page: every sync run, newest first. Read only, so it shows on staging too. */}
-      <SyncHistoryCard />
+      <PlayerSyncCard key={reload} seeded={state.seeded} onRun={() => setRuns(value => value + 1)} />
+      {/* Always last on the page, below Last sync: every sync run, newest first. Read only, so it shows on staging too. Sync now reloads it. */}
+      <SyncHistoryCard key={runs} />
     </div>
   );
 }
