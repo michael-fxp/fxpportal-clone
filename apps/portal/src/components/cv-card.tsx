@@ -6,6 +6,8 @@ import { CV_ACCEPT, CV_MESSAGES, CV_NOTE_MAX, CV_OWN_FILE, CV_PLAYER_LABEL, CV_P
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
+import { cvProgress } from "@/lib/cv-progress";
+import { CvSteps } from "./cv-steps";
 
 /** The public placeholder (plan 0075, decision 6). It shows a made-up player; the owner supplies the real image. */
 export const CV_SAMPLE_IMAGE = "/cv-sample-placeholder.svg";
@@ -62,6 +64,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
         <h3 id="cv-card-title">Your CV</h3>
         {cv && <StatusBadge tone={CV_STATUS_TONE[status]}>{CV_PLAYER_LABEL[status]}</StatusBadge>}
       </div>
+      <CvSteps bare progress={cvProgress(status, cv?.source ?? "own", "player")} />
 
       {oldLink && status !== "approved" && (
         <div className="cv-card__actions">
@@ -159,6 +162,7 @@ export function CvAdminSummary({ cv }: { cv: PlayerCv | null }) {
         <h3 id="cv-admin-title">CV workflow</h3>
         <StatusBadge tone={CV_STATUS_TONE[cv?.status ?? "not_started"]}>{CV_STATUS_LABEL[cv?.status ?? "not_started"]}</StatusBadge>
       </div>
+      <CvSteps bare progress={cvProgress(cv?.status ?? "not_started", cv?.source ?? "own", "admin")} />
       {cv?.contactId ? <Link className="player-link" href={`/cv-review/${encodeURIComponent(cv.contactId)}`}>Open in CV Review <Icon name="arrow-right" size={16} /></Link> : <p className="cv-card__text">The player has not chosen how to add a CV.</p>}
     </section>
   );
