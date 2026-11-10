@@ -7,7 +7,7 @@ import { cx } from "./utils";
 export type AuthFeature = { title: string; description: string };
 
 /**
- * Full-page split sign-in screen: a muted showcase panel on the left (brand, headline, description and a framed preview image) and the form panel on the right,
+ * Full-page split sign-in screen: a muted showcase panel on the left (brand, framed preview image at the top, then headline and description) and the form panel on the right,
  * with the card centred (footnote under it). `image` is a URL for the framed preview; `features` show as small labelled chips under it. The light/dark switch
  * sits at the top right of the form panel; it needs a ThemeProvider above it, unless `themeToggle` is false. With no saved choice the screen follows the system theme.
  * `hideTitle` keeps the title for screen readers only; the eyebrow and description are optional. Below 1000px the showcase collapses to the brand row.
@@ -23,12 +23,12 @@ export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title,
           <Logo width={40} alt="" />
           <span>{brand}{" "}<small>{brandLabel}</small></span>
         </a>
+        {image && <figure className="auth-showcase"><img src={image} alt={imageAlt} /></figure>}
         <div className="auth-intro-copy">
           {eyebrow && <p className="auth-eyebrow">{eyebrow}</p>}
           <h1 id="auth-intro-title" className={hideTitle ? "sr-only" : undefined}>{title}</h1>
           {description && <p className="auth-description">{description}</p>}
         </div>
-        {image && <figure className="auth-showcase"><img src={image} alt={imageAlt} /></figure>}
         {features.length > 0 && (
           <ul className="auth-features">
             {features.map(feature => <li key={feature.title} className="auth-feature" title={feature.description}><strong>{feature.title}</strong><span>{feature.description}</span></li>)}
