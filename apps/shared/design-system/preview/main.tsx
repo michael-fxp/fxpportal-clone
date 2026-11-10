@@ -345,7 +345,7 @@ function App() {
 
           <div className="token-row">
             <span>Light surfaces · slate text · gold accents</span><span>Field radius 16 px</span><span>Button radius 999 px</span>
-            <span>Inter body · Inter Tight headings</span><span>Gold focus ring · visible keyboard focus</span>
+            <span>Geist body · Geist Mono figures</span><span>Gold focus ring · visible keyboard focus</span>
           </div>
         </section>
       </main>

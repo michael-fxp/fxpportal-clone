@@ -449,7 +449,7 @@ test("sign-in layout shows the theme switch in the form panel by default and hid
   const { ThemeProvider } = await import("../src/components/theme");
   const props = { brand: "FUTXPERFORM", brandLabel: "Hub", eyebrow: "Access", title: "Title", description: "Text" };
   const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "system" }, createElement(AuthLayout, props, createElement("p", null, "Card"))));
-  assert.match(html, /<section class="auth-signin"[^>]*><p>Card<\/p><div class="auth-signin__theme"><button type="button" aria-pressed="false" data-state="off" class="theme-toggle" aria-label="Dark mode"/, "the card stays the first child; the switch follows it in the markup");
+  assert.match(html, /<section class="auth-signin"[^>]*><div class="auth-signin__body"><a class="auth-brand"[^]*?<\/a><p>Card<\/p><\/div><div class="auth-signin__theme"><button type="button" aria-pressed="false" data-state="off" class="theme-toggle" aria-label="Dark mode"/, "the brand and the card come first; the switch follows them in the markup");
   const bare = renderToStaticMarkup(createElement(AuthLayout, { ...props, themeToggle: false }, null));
   assert.doesNotMatch(bare, /theme-toggle/);
 });
