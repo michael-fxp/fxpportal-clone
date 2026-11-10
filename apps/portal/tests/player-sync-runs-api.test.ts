@@ -49,7 +49,7 @@ test("sync runs route: newest first (started_at, then id), LIMIT/OFFSET paging w
       const first = await (await get("?page=1&pageSize=5", admin)).json() as SyncRunPage;
       assert.deepEqual([first.total, first.page, first.pageSize], [14, 1, 5]);
       assert.deepEqual(first.rows.map(run => run.id), ["tie-b", "tie-a", "run-11", "run-10", "run-09"]);
-      assert.deepEqual(first.rows[1], { id: "tie-a", trigger: "cron", startedAt: "2026-11-20T18:30:00.000Z", finishedAt: "2026-11-20T18:30:00.000Z", status: "failed", seen: 0, added: 0, skipped: 0, error: "ghl_denied" });
+      assert.deepEqual(first.rows[1], { id: "tie-a", trigger: "cron", startedAt: "2026-11-20T18:30:00.000Z", finishedAt: "2026-11-20T18:30:00.000Z", status: "failed", seen: 0, added: 0, refreshed: 0, skipped: 0, error: "ghl_denied" });
       assert.deepEqual((await (await get("?page=3&pageSize=5", admin)).json() as SyncRunPage).rows.map(run => run.id), ["run-03", "run-02", "run-01", "run-00"]);
       const beyond = await (await get("?page=9&pageSize=5", admin)).json() as SyncRunPage;
       assert.deepEqual([beyond.rows, beyond.total], [[], 14]);
@@ -66,18 +66,18 @@ test("sync runs route: newest first (started_at, then id), LIMIT/OFFSET paging w
 
 const html = (data: SyncRunPage, extra: { loading?: boolean; error?: string } = {}) =>
   renderToStaticMarkup(createElement(SyncHistoryTable, { data, loading: false, error: "", onRetry: () => undefined, onPageChange: () => undefined, onPageSizeChange: () => undefined, ...extra }));
-const run = (over: Partial<SyncRun>): SyncRun => ({ id: "r1", trigger: "cron", startedAt: "2026-11-09T18:30:00.000Z", finishedAt: "2026-11-09T18:31:00.000Z", status: "done", seen: 214, added: 3, skipped: 9, error: null, ...over });
+const run = (over: Partial<SyncRun>): SyncRun => ({ id: "r1", trigger: "cron", startedAt: "2026-11-09T18:30:00.000Z", finishedAt: "2026-11-09T18:31:00.000Z", status: "done", seen: 214, added: 3, refreshed: 211, skipped: 9, error: null, ...over });
 
 test("sync history table: Manila start time, Nightly or Manual, a status badge, the counts, the error in words or a dash, paging", () => {
-  const markup = html({ rows: [run({}), run({ id: "r2", trigger: "manual", status: "failed", seen: 0, added: 0, skipped: 0, error: "ghl_error" })], total: 25, page: 1, pageSize: 20 });
-  for (const header of ["Started", "Trigger", "Status", "Seen", "Added", "Not in a list", "Error"]) assert.match(markup, new RegExp(`<th[^>]*>${header.replace(/[()]/g, "\\$&")}</th>`));
+  const markup = html({ rows: [run({}), run({ id: "r2", trigger: "manual", status: "failed", seen: 0, added: 0, refreshed: 0, skipped: 0, error: "ghl_error" })], total: 25, page: 1, pageSize: 20 });
+  for (const header of ["Started", "Trigger", "Status", "Seen", "Added", "Refreshed", "Not in a list", "Error"]) assert.match(markup, new RegExp(`<th[^>]*>${header.replace(/[()]/g, "\\$&")}</th>`));
   // 18:30 UTC is 02:30 the next day in Manila.
   assert.match(markup, /<time dateTime="2026-11-09T18:30:00.000Z">10 Nov 2026, 2:30 AM PHT<\/time>/);
   assert.match(markup, /<td>Nightly<\/td>/);
   assert.match(markup, /<td>Manual<\/td>/);
   assert.match(markup, /class="[^"]*success[^"]*"[^>]*>.*?Done/);
   assert.match(markup, /class="[^"]*danger[^"]*"[^>]*>.*?Failed/);
-  assert.match(markup, /<td>214<\/td><td>3<\/td><td>9<\/td><td><span class="muted">—<\/span><\/td>/);
+  assert.match(markup, /<td>214<\/td><td>3<\/td><td>211<\/td><td>9<\/td><td><span class="muted">—<\/span><\/td>/);
   assert.match(markup, />GHL did not answer</);
   assert.doesNotMatch(markup, />ghl_error</, "the code is shown in words");
   assert.match(markup, /aria-label="Page 2"/);

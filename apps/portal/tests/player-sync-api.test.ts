@@ -41,20 +41,28 @@ test("before the seed a run is recorded as skipped, adds nothing and does not re
   } finally { await proxy.dispose(); }
 });
 
-test("after the seed: adds only contacts the GHL rule puts in a tab, with that status; existing players and contacts in no list are untouched; a second run adds 0", async () => {
+// Plan 0084 decision 1 rewrote this test on purpose: an existing player's names, list columns and GHL copy ARE refreshed now; its status, last_write_id, added_by and pause are not.
+test("after the seed: adds only contacts the GHL rule puts in a tab, with that status; refreshes every D1 player GHL returns but never its status; contacts in no list stay out; a second run adds 0", async () => {
   const { proxy, database } = await importWorld();
   try {
     const state = fakeGhl([person("c-old", "Old", "Player", { tags: ACTIVE })]);
     await seed(database, state, [{ contactId: "c-old", status: "paused" }]);
-    const before = await database.prepare("SELECT * FROM player_contacts WHERE contact_id = 'c-old'").first();
+    await database.prepare("UPDATE player_contacts SET last_write_id = 'write-1' WHERE contact_id = 'c-old'").run();
+    const before = await database.prepare("SELECT * FROM player_contacts WHERE contact_id = 'c-old'").first<Record<string, unknown>>();
     // GHL changes after the seed: the old player is now completed there and renamed; three new contacts arrive, one in no list.
     state.contacts = [person("c-old", "Old", "Renamed", { tags: COMPLETED }), person("c-act", "Act", "New", { tags: ACTIVE }), person("c-onb", "Onb", "New", { tags: ONBOARDING }),
       person("c-pau", "Pau", "New", { tags: ACTIVE, ps: "Pause" }), person("c-none", "No", "List"), person("c-lead", "Lead", "Other", { tags: ACTIVE, type: "lead" })];
     state.calls = [];
     const run = await sync(database, state);
-    assert.deepEqual([run.status, run.seen, run.added, run.skipped, run.error], ["done", 5, 3, 1, null]);
-    assert.deepEqual(await statuses(database), { "c-act": "active", "c-old": "paused", "c-onb": "onboarding", "c-pau": "paused" });
-    assert.deepEqual(await database.prepare("SELECT * FROM player_contacts WHERE contact_id = 'c-old'").first(), before, "an existing player is never changed");
+    assert.deepEqual([run.status, run.seen, run.added, run.refreshed, run.skipped, run.error], ["done", 5, 3, 4, 1, null], "refreshed: the old player and the three added");
+    assert.deepEqual(await statuses(database), { "c-act": "active", "c-old": "paused", "c-onb": "onboarding", "c-pau": "paused" }, "GHL says completed; the status stays paused");
+    const after = await database.prepare("SELECT * FROM player_contacts WHERE contact_id = 'c-old'").first<Record<string, unknown>>();
+    for (const column of ["status", "last_write_id", "added_by", "created_at"]) assert.equal(after?.[column], before?.[column], `${column} never changes`);
+    assert.deepEqual([after?.first_name, after?.last_name, (JSON.parse(String(after?.list_json)) as { name: string }).name], ["Old", "Renamed", "Old Renamed"], "names and list columns refreshed");
+    const copy = JSON.parse(String(after?.contact_json)) as { lastName: string; tags: string[] };
+    assert.deepEqual([copy.lastName, copy.tags], ["Renamed", COMPLETED], "the copy is GHL's contact now");
+    assert.ok(String(after?.contact_copied_at) > String(before?.contact_copied_at), "copied again by this run");
+    assert.equal(await count(database, "player_contacts WHERE contact_copied_at IS NULL"), 0, "the rows this run added have a copy at once");
     assert.deepEqual(await addedBy(database, run.id), ["c-act", "c-onb", "c-pau"]);
     const row = await database.prepare("SELECT first_name, last_name, email, list_json FROM player_contacts WHERE contact_id = 'c-act'").first<{ first_name: string; last_name: string; email: string; list_json: string }>();
     assert.deepEqual([row?.first_name, row?.last_name, row?.email, (JSON.parse(String(row?.list_json)) as { name: string }).name], ["Act", "New", "c-act@example.test", "Act New"]);
@@ -63,7 +71,7 @@ test("after the seed: adds only contacts the GHL rule puts in a tab, with that s
     assert.deepEqual(writes(state), [], "only reads reach GHL");
 
     const again = await sync(database, state, "manual");
-    assert.deepEqual([again.status, again.added, again.seen, again.trigger], ["done", 0, 5, "manual"], "an empty run is a normal, done run");
+    assert.deepEqual([again.status, again.added, again.refreshed, again.seen, again.trigger], ["done", 0, 4, 5, "manual"], "a run that adds nothing is a normal, done run, and refreshes again");
     assert.equal(await count(database, "player_contacts"), 4);
     assert.deepEqual((await lastSyncRun(database))?.id, again.id);
   } finally { await proxy.dispose(); }

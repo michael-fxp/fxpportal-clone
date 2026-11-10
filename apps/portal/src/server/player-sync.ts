@@ -3,25 +3,30 @@ import { syncRunOf } from "@/lib/player-sync";
 import type { SyncError, SyncRun, SyncRunRow, SyncTrigger } from "@/lib/player-sync";
 import { GhlError, GhlIncompleteError, ghlConfig, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
+import { refreshStatement, saveFields, writeChunks } from "./ghl-copy";
 import { APPLY_JSON_LIMIT } from "./player-import";
 import { envValue } from "./runtime-env";
 
 /**
- * The GHL contact sync (plan 0083, PR C): run nightly by the ghl-contact-sync cron Worker through POST /api/players/sync/cron, or by an admin's "Sync now".
- * It only ADDS players: contacts the GHL rule puts in a tab that are not in D1 yet. It never changes an existing player and never opens a pause (a cron has no user).
+ * The GHL contact sync (plan 0083, PR C; plan 0084): run nightly by the ghl-contact-sync cron Worker through POST /api/players/sync/cron, or by an admin's "Sync now".
+ * It ADDS players (contacts the GHL rule puts in a tab that are not in D1 yet) and REFRESHES every D1 player GHL returns: names, email, list columns and the GHL
+ * copy (plan 0084 decision 1). It never changes a player's status, `last_write_id` or `added_by`, and never opens a pause (a cron has no user).
  * Every run ends with one `ghl_sync_runs` row; a run that crashes leaves none, and the next one retries.
  */
 export const CRON_HEADER = "x-fxp-cron";
 
-const RUN_COLUMNS = `id, "trigger", started_at, finished_at, status, seen, added, skipped, error`;
+const RUN_COLUMNS = `id, "trigger", started_at, finished_at, status, seen, added, refreshed, skipped, error`;
 
-const log = (run: SyncRun) => console.log(JSON.stringify({ event: "player_sync_run", trigger: run.trigger, status: run.status, seen: run.seen, added: run.added, skipped: run.skipped, error: run.error }));
+const log = (run: SyncRun) => console.log(JSON.stringify({ event: "player_sync_run", trigger: run.trigger, status: run.status, seen: run.seen, added: run.added, refreshed: run.refreshed, skipped: run.skipped, error: run.error }));
 
-/** A run that wrote no player: skipped (no seed) or failed. */
-async function finishEmpty(database: D1Database, run: Omit<SyncRun, "finishedAt" | "added">): Promise<SyncRun> {
-  const done: SyncRun = { ...run, added: 0, finishedAt: new Date().toISOString() };
-  await database.prepare(`INSERT INTO ghl_sync_runs (${RUN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`)
-    .bind(done.id, done.trigger, done.startedAt, done.finishedAt, done.status, done.seen, done.skipped, done.error).run();
+/**
+ * The run row, written when the run ends. `added` is counted in SQL over `added_by`, so overlapping runs each count only their own rows (0 when nothing was written);
+ * `refreshed` is the rows the refresh chunks updated.
+ */
+async function finish(database: D1Database, run: Omit<SyncRun, "finishedAt" | "added" | "refreshed">, refreshed = 0): Promise<SyncRun> {
+  const row = await database.prepare(`INSERT INTO ghl_sync_runs (${RUN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, (SELECT count(*) FROM player_contacts WHERE added_by = ?), ?, ?, ?) RETURNING ${RUN_COLUMNS}`)
+    .bind(run.id, run.trigger, run.startedAt, new Date().toISOString(), run.status, run.seen, run.id, refreshed, run.skipped, run.error).first<SyncRunRow>();
+  const done = syncRunOf(row!);
   log(done);
   return done;
 }
@@ -35,51 +40,58 @@ function readError(error: unknown): SyncError {
 
 /**
  * One run. Order: the seed check (a skipped run until the seed exists), the full GHL read with the dateAdded sort and the distinct-id check (a failed run on
- * any GHL error or an incomplete read), a read of which of those contacts D1 already has, then one `db.batch`, which D1 runs as one transaction:
- * 1. INSERT the contacts the GHL rule puts in a tab and D1 lacks, ON CONFLICT DO NOTHING (a run in between), `added_by` = this run, so an existing player is never touched;
- * 2. close an open pause of each row this run added that is not paused (decision 13; `resumed_by_user_id` stays NULL);
- * 3. the done run row, its `added` counted in SQL over `added_by`, so overlapping runs each count only their own rows.
+ * any GHL error or an incomplete read), a read of which of those contacts D1 already has, then:
+ * 1. the add batch, which D1 runs as one transaction: INSERT the contacts the GHL rule puts in a tab and D1 lacks, ON CONFLICT DO NOTHING (a run in between),
+ *    `added_by` = this run; and close an open pause of each row this run added that is not paused (decision 13; `resumed_by_user_id` stays NULL);
+ * 2. `ghl_fields` (plan 0084);
+ * 3. the refresh, in byte-bounded chunks of one batch each (plan 0084 decision 7): names, email, list columns and the copy of every D1 player GHL returned, the
+ *    rows just added included. A failed chunk ends the run as `failed` (`write_failed`); earlier chunks stay, and the next run redoes them (they are idempotent);
+ * 4. the run row.
  */
 export async function runSync(database: D1Database, trigger: SyncTrigger, config: () => Promise<GhlConfig> = ghlConfig): Promise<SyncRun> {
   const base = { id: crypto.randomUUID(), trigger, startedAt: new Date().toISOString(), seen: 0, skipped: 0 };
-  if (!(await database.prepare("SELECT 1 AS seeded FROM player_seed WHERE id = 1").first())) return finishEmpty(database, { ...base, status: "skipped", error: "not_seeded" });
+  if (!(await database.prepare("SELECT 1 AS seeded FROM player_seed WHERE id = 1").first())) return finish(database, { ...base, status: "skipped", error: "not_seeded" });
 
   let settings: GhlConfig;
-  try { settings = await config(); } catch { return finishEmpty(database, { ...base, status: "failed", error: "ghl_unconfigured" }); }
+  try { settings = await config(); } catch { return finish(database, { ...base, status: "failed", error: "ghl_unconfigured" }); }
   let read;
-  try { read = await readPlayerContacts(settings); } catch (error) { return finishEmpty(database, { ...base, status: "failed", error: readError(error) }); }
-  const contacts = read.contacts.map(contact => importContact(contact, read.defs)), listed = contacts.filter(contact => contact.ghlStatus !== null);
+  try { read = await readPlayerContacts(settings); } catch (error) { return finish(database, { ...base, status: "failed", error: readError(error) }); }
+  const contacts = read.contacts.map(contact => importContact(contact, read.defs, read.fields)), listed = contacts.filter(contact => contact.ghlStatus !== null);
   const counts = { seen: contacts.length, skipped: contacts.length - listed.length };
-  const writeFailed = () => {
+  const writeFailed = (refreshed = 0) => {
     console.error(JSON.stringify({ event: "player_sync_write_failed", trigger }));
-    return finishEmpty(database, { ...base, ...counts, status: "failed", error: "write_failed" });
+    return finish(database, { ...base, ...counts, status: "failed", error: "write_failed" }, refreshed);
   };
+  const inD1 = async (ids: string[]) => new Set((await database.prepare("SELECT contact_id FROM player_contacts WHERE contact_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all<{ contact_id: string }>()).results.map(row => row.contact_id));
 
   // Only the contacts D1 lacks go into the INSERT's JSON, so the size limit counts new players, not the whole list.
   let known: Set<string>;
-  try {
-    const ids = JSON.stringify(listed.map(contact => contact.contactId));
-    known = new Set((await database.prepare("SELECT contact_id FROM player_contacts WHERE contact_id IN (SELECT value FROM json_each(?))").bind(ids).all<{ contact_id: string }>()).results.map(row => row.contact_id));
-  } catch { return writeFailed(); }
+  try { known = await inD1(listed.map(contact => contact.contactId)); } catch { return writeFailed(); }
   const rowsJson = JSON.stringify(listed.filter(contact => !known.has(contact.contactId)).map(contact => ({ ...contactRow(contact), status: contact.ghlStatus })));
-  if (new TextEncoder().encode(rowsJson).length > APPLY_JSON_LIMIT) return finishEmpty(database, { ...base, ...counts, status: "failed", error: "too_large" });
+  if (new TextEncoder().encode(rowsJson).length > APPLY_JSON_LIMIT) return finish(database, { ...base, ...counts, status: "failed", error: "too_large" });
 
   const now = new Date().toISOString(), field = (name: string) => `json_extract(j.value, '$.${name}')`;
   try {
-    const results = await database.batch([
+    await database.batch([
       // SQLite needs the WHERE before an upsert on a SELECT.
       database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at)
         SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${field("status")}, ${field("list")}, ?, ?, ? FROM json_each(?) AS j WHERE true
         ON CONFLICT (contact_id) DO NOTHING`).bind(base.id, now, now, rowsJson),
       database.prepare(`UPDATE player_pause SET resumed_at = ? WHERE resumed_at IS NULL
         AND contact_id IN (SELECT contact_id FROM player_contacts WHERE added_by = ? AND status <> 'paused')`).bind(now, base.id),
-      database.prepare(`INSERT INTO ghl_sync_runs (${RUN_COLUMNS}) VALUES (?, ?, ?, ?, 'done', ?, (SELECT count(*) FROM player_contacts WHERE added_by = ?), ?, NULL) RETURNING ${RUN_COLUMNS}`)
-        .bind(base.id, trigger, base.startedAt, now, counts.seen, base.id, counts.skipped),
     ]);
-    const run = syncRunOf((results[2].results as SyncRunRow[])[0]);
-    log(run);
-    return run;
   } catch { return writeFailed(); }
+
+  // The refresh: every D1 player GHL returned, read after the add batch so the rows just added (by this run or another) are covered.
+  let players: Set<string>;
+  try {
+    await saveFields(database, read.fields, now);
+    players = await inD1(contacts.map(contact => contact.contactId));
+  } catch { return writeFailed(); }
+  const items = contacts.filter(contact => players.has(contact.contactId)).map(contact => ({ ...contactRow(contact), contact: contact.copy }));
+  const refresh = await writeChunks(database, items, json => refreshStatement(database, json, now), "player_sync_refresh");
+  if (refresh.failed) return writeFailed(refresh.written);
+  return finish(database, { ...base, ...counts, status: "done", error: null }, refresh.written);
 }
 
 /** The newest finished run, or null before the first one. */

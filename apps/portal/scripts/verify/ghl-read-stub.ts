@@ -7,6 +7,10 @@
  *   pnpm --filter @fxp/portal video:stub --cv https://example.com/cv.pdf       the contact has a CV link
  *   pnpm --filter @fxp/portal video:stub --video https://example.com/old.mp4   the contact has a video link (decision 5)
  *   pnpm --filter @fxp/portal video:stub --players 120                         120 made-up players for /players/import (more than one search page)
+ *   pnpm --filter @fxp/portal video:stub --players 12 --notes 0                the players without the large closer notes (plan 0084; default 180000 characters each,
+ *                                                                              so 12 players pass one 1.8 MB copy chunk)
+ *   pnpm --filter @fxp/portal video:stub --players 12 --rename "local-player-001=Stub Renamed"           a roster player's GHL name changed (plan 0084 QA)
+ *   pnpm --filter @fxp/portal video:stub --players 12 --program-status "local-player-001=Pause"           a roster player's Program Status changed
  *
  * Restart it to change a link. Point the portal at it with GHL_API_BASE=http://127.0.0.1:4976.
  */
@@ -14,8 +18,14 @@ import { createServer } from "node:http";
 import { parseArgs } from "node:util";
 import { ghlStubAnswer, stubRoster } from "./ghl-read-stub-answer";
 
-const { values } = parseArgs({ options: { email: { type: "string", default: "player@example.test" }, contact: { type: "string", default: "local-video-player" }, name: { type: "string", default: "Local Player" }, cv: { type: "string", default: "" }, video: { type: "string", default: "" }, port: { type: "string", default: "4976" }, players: { type: "string", default: "0" } } });
-const options = { email: values.email, contactId: values.contact, name: values.name, cvUrl: values.cv, videoUrl: values.video, contacts: stubRoster(Number(values.players) || 0) };
+const { values } = parseArgs({ options: { email: { type: "string", default: "player@example.test" }, contact: { type: "string", default: "local-video-player" }, name: { type: "string", default: "Local Player" }, cv: { type: "string", default: "" }, video: { type: "string", default: "" }, port: { type: "string", default: "4976" }, players: { type: "string", default: "0" }, notes: { type: "string", default: "180000" }, rename: { type: "string", multiple: true, default: [] }, "program-status": { type: "string", multiple: true, default: [] } } });
+const pairs = (list: string[]) => new Map(list.map(entry => [entry.slice(0, entry.indexOf("=")), entry.slice(entry.indexOf("=") + 1)] as const).filter(([id]) => id));
+const renamed = pairs(values.rename), statuses = pairs(values["program-status"]);
+const contacts = stubRoster(Number(values.players) || 0, Number(values.notes) || 0).map(contact => {
+  const name = renamed.get(contact.id), [firstName, ...rest] = (name ?? "").split(" ");
+  return { ...contact, ...(name ? { firstName, lastName: rest.join(" ") } : {}), ...(statuses.has(contact.id) ? { programStatus: statuses.get(contact.id) } : {}) };
+});
+const options = { email: values.email, contactId: values.contact, name: values.name, cvUrl: values.cv, videoUrl: values.video, contacts };
 
 createServer((request, response) => {
   let body = "";
