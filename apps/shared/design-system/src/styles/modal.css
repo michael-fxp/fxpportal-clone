@@ -6,19 +6,25 @@
 .modal--xl{width:min(760px,calc(100vw - 32px))}
 .modal--2xl{width:min(920px,calc(100vw - 32px))}
 .modal__panel{position:relative;padding:24px}
-.modal__icon{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;margin:-4px 0 12px -4px;border-radius:50%;background:var(--tone-soft)}
-.modal__icon>span{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:var(--tone-mid);color:var(--tone-ink)}
-.modal__icon[data-tone=brand]{--tone-soft:#fbf3d6;--tone-mid:#f5e4a3;--tone-ink:#7a5a10}
-.modal__icon[data-tone=success]{--tone-soft:#e4f7ec;--tone-mid:#c1ebd4;--tone-ink:#17693e}
-.modal__icon[data-tone=danger]{--tone-soft:#fde8ec;--tone-mid:#fbc7d1;--tone-ink:#b42336}
-.modal__icon[data-tone=info]{--tone-soft:#e3edfd;--tone-mid:#c3d7fa;--tone-ink:#1d4fa3}
-.modal__title{margin:0;padding-right:40px;font-size:18px;font-weight:700;letter-spacing:-.01em;line-height:1.35}
-.modal__description{margin:6px 0 0;color:#667085;font-size:14px;line-height:1.55}
+.modal__header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-6px -8px 0 0}
+.modal__title{margin:0;min-width:0;font-size:18px;font-weight:700;letter-spacing:-.01em;line-height:1.35}
+.modal__description{margin:6px 0 0;font-size:14px;line-height:1.55}
 .modal__body{margin-top:20px}
 .modal__footer{display:flex;gap:12px;margin-top:24px}.modal__footer>*{flex:1}
-.modal__close{position:absolute;top:16px;right:16px;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:#667085;cursor:pointer}
+.modal__close{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:10px;background:transparent;cursor:pointer}
 .modal__close:hover{background:#f2f2f4;color:var(--ink)}
 .modal__close:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media(max-width:480px){.modal__footer{flex-direction:column-reverse}}
 .modal__footer--split>*{flex:none}.modal__footer--split>.modal__spacer{flex:1}
 @media(max-width:480px){.modal__footer--split{flex-direction:row;flex-wrap:wrap}}
+/* Type scale and contrast inside a modal (WCAG 2.2: text 4.5:1 by 1.4.3, control boundaries 3:1 by 1.4.11). Title 18/700, description and labels 14, help 12; one label style for every field. */
+.modal{--line:#8a8a93;--muted:#52525b;--text-secondary:#3f3f46}
+[data-theme=dark] .modal{--line:#6e6e6e;--muted:#b4b4b4;--text-secondary:#d4d4d4}
+.modal__title{font-size:18px;font-weight:700;line-height:1.3}
+.modal__description{color:var(--muted);font-size:14px;line-height:1.5}
+.modal__close{color:var(--muted)}
+.modal :is(.wizard-field>label,.wizard-field>span,.field-label,.fxp-label,.fxp-selection__label){margin-bottom:6px;color:var(--ink);font-size:14px;font-weight:500;line-height:1.4}
+.modal :is(.field-help,.fxp-selection__help){padding-inline:0;color:var(--muted);font-size:12px;line-height:1.5}
+.modal :is(.wizard-field input,.wizard-field textarea,.wizard-field select,.fxp-selection__trigger,.fxp-dropdown__trigger,.fxp-joined-group,.btn-secondary){border-color:var(--line)}
+.modal .fxp-joined-group>button+button{border-left-color:var(--line)}
+[data-theme=dark] .modal :is(.wizard-field>label,.wizard-field>span){color:var(--ink)}

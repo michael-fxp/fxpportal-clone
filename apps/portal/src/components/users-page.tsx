@@ -73,13 +73,13 @@ export function UsersPage({ defaultPassword }: { defaultPassword: string }) {
           ]} />}
           loading={loading} error={error} onRetry={reload} emptyMessage="No users match your search or filters." />
       </Card>
-      {inviting && <Modal open size="lg" icon="user-plus" title="Invite user" description="Create an account. It starts with the default password shown below, and they must change it at first sign-in." onClose={() => setInviting(false)}>
+      {inviting && <Modal open size="lg" title="Invite user" description="Create an account. It starts with the default password shown below, and they must change it at first sign-in." onClose={() => setInviting(false)}>
         <InviteForm defaultPassword={defaultPassword} onInvited={name => finish(`Account created for ${name}. They sign in with the default password and must change it at first sign-in.`)} onCancel={() => setInviting(false)} />
       </Modal>}
-      {editing && <Modal open size="lg" icon="edit" title="Edit user" description="Update name, email, role and workspace access." onClose={() => setEditing(null)}>
+      {editing && <Modal open size="lg" title="Edit user" description="Update name, email, role and workspace access." onClose={() => setEditing(null)}>
         <EditUserForm user={editing} onSaved={name => finish(`Changes saved for ${name}.`)} onCancel={() => setEditing(null)} />
       </Modal>}
-      {confirming && <Modal open icon={confirming.action === "resend-invite" ? "info" : "warning"} tone={confirming.action === "resend-invite" ? "brand" : "danger"} title={actionCopy(confirming.row, confirming.action).title} description={actionCopy(confirming.row, confirming.action).body} onClose={() => setConfirming(null)}>
+      {confirming && <Modal open tone={confirming.action === "resend-invite" ? "brand" : "danger"} title={actionCopy(confirming.row, confirming.action).title} description={actionCopy(confirming.row, confirming.action).body} onClose={() => setConfirming(null)}>
         <ConfirmUserAction user={confirming.row} action={confirming.action} onDone={finish} onCancel={() => setConfirming(null)} />
       </Modal>}
     </div>

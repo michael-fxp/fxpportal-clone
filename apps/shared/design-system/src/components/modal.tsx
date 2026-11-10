@@ -5,7 +5,6 @@ import { Alert } from "./feedback";
 import { FormField, Input, TextareaField } from "./field";
 import { Button } from "./button";
 import { Icon } from "./icons";
-import type { IconName } from "./icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { cx } from "./utils";
 import { Label } from "./ui/label";
@@ -13,13 +12,13 @@ import { Label } from "./ui/label";
 export type ModalTone = "brand" | "success" | "danger" | "info";
 
 /**
- * Modal dialog on the shadcn/Radix Dialog: featured icon, title, description, body and a footer.
+ * Modal dialog on the shadcn/Radix Dialog: a header row with the title and the close button, then the description, body and footer.
  * Esc, the close button and a click on the backdrop call `onClose`. Mount it only while needed so its form state resets.
  */
-export function Modal({ open, onClose, title, description, icon, tone = "brand", size = "md", footer, children }: {
+export function Modal({ open, onClose, title, description,  size = "md", footer, children }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode;
-  /** Featured icon in a tinted circle above the title. */
-  icon?: IconName; tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl";
+  /** No longer drawn (the header has no featured icon); kept so `ConfirmModal` can pick its confirm button from it. */
+  tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl";
   /** Buttons row. Inside a form, render `ModalFooter` in the body instead so submit works. */
   footer?: ReactNode; children?: ReactNode;
 }) {
@@ -27,12 +26,13 @@ export function Modal({ open, onClose, title, description, icon, tone = "brand",
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
       <DialogContent className={cx("modal", `modal--${size}`)} overlayClassName="modal__backdrop" {...(description ? {} : { "aria-describedby": undefined })}>
         <div className="modal__panel">
-          {icon && <span className="modal__icon" data-tone={tone}><span><Icon name={icon} size={22} /></span></span>}
-          <DialogTitle className="modal__title">{title}</DialogTitle>
+          <div className="modal__header">
+            <DialogTitle className="modal__title">{title}</DialogTitle>
+            <button type="button" className="modal__close" aria-label="Close" onClick={onClose}><Icon name="close" size={20} /></button>
+          </div>
           {description && <DialogDescription className="modal__description">{description}</DialogDescription>}
           {children && <div className="modal__body">{children}</div>}
           {footer && <ModalFooter>{footer}</ModalFooter>}
-          <button type="button" className="modal__close" aria-label="Close" onClick={onClose}><Icon name="close" size={20} /></button>
         </div>
       </DialogContent>
     </Dialog>
@@ -46,14 +46,14 @@ export function ModalFooter({ children, className }: { children: ReactNode; clas
  * Yes/no confirmation on `Modal`. While `busy` the buttons are disabled and Esc, backdrop and close do nothing; a failure shows inline in `error`.
  * `confirmDisabled` keeps the confirm button off until something in the children is done (for example a required tick); Cancel still works.
  */
-export function ConfirmModal({ open, title, description, icon, tone = "brand", confirmLabel, size, busy = false, confirmDisabled = false, error, children, onConfirm, onClose }: {
-  open: boolean; size?: "md" | "lg" | "xl" | "2xl"; title: string; description?: ReactNode; icon?: IconName; tone?: ModalTone; confirmLabel: string;
+export function ConfirmModal({ open, title, description, tone = "brand", confirmLabel, size, busy = false, confirmDisabled = false, error, children, onConfirm, onClose }: {
+  open: boolean; size?: "md" | "lg" | "xl" | "2xl"; title: string; description?: ReactNode; tone?: ModalTone; confirmLabel: string;
   busy?: boolean; confirmDisabled?: boolean; error?: string; onConfirm: () => void; onClose: () => void;
   /** Structured content under the description (for example an `ItemGroup`), above the error. */
   children?: ReactNode;
 }) {
   return (
-    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} icon={icon} tone={tone} size={size}
+    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} tone={tone} size={size}
       footer={<><Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant={tone === "danger" ? "destructive" : "primary"} loading={busy} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button></>}>
       {children ? <div className="fxp-stack">{children}{error && <Alert tone="error">{error}</Alert>}</div> : error && <Alert tone="error">{error}</Alert>}
     </Modal>
@@ -61,13 +61,13 @@ export function ConfirmModal({ open, title, description, icon, tone = "brand", c
 }
 
 /** Modal asking for a required free-text reason (trimmed, with a character counter). Mount it only while needed. */
-export function ReasonModal({ open, title, description, icon, tone = "brand", label, placeholder, maxLength, confirmLabel, busy = false, error, onSubmit, onClose }: {
-  open: boolean; title: string; description?: ReactNode; icon?: IconName; tone?: ModalTone; label: string; placeholder?: string; maxLength: number; confirmLabel: string;
+export function ReasonModal({ open, title, description, tone = "brand", label, placeholder, maxLength, confirmLabel, busy = false, error, onSubmit, onClose }: {
+  open: boolean; title: string; description?: ReactNode; tone?: ModalTone; label: string; placeholder?: string; maxLength: number; confirmLabel: string;
   busy?: boolean; error?: string; onSubmit: (reason: string) => void; onClose: () => void;
 }) {
   const [reason, setReason] = useState(""), id = useId().replaceAll(":", "");
   return (
-    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} icon={icon} tone={tone}>
+    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} tone={tone}>
       <form className="fxp-stack" onSubmit={event => { event.preventDefault(); if (reason.trim() && !busy) onSubmit(reason.trim()); }}>
         <Label htmlFor={`${id}-reason`} className="field-label">{label}</Label>
         <TextareaField id={`${id}-reason`} rows={4} value={reason} maxLength={maxLength} placeholder={placeholder} required disabled={busy} onChange={event => setReason(event.target.value)} />
@@ -92,7 +92,7 @@ export function PaymentLinkDialog({ open, resend = false, playerName, initialUrl
   const [url, setUrl] = useState(initialUrl), [touched, setTouched] = useState(false);
   const problem = touched && validate ? validate(url.trim()) : "";
   return (
-    <Modal open={open} onClose={() => { if (!busy) onClose(); }} icon="paper-plane" title={resend ? "Resend payment link" : "Send payment link"}
+    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={resend ? "Resend payment link" : "Send payment link"}
       description={resend
         ? `${playerName} gets a new link by email. The link sent before stops working, and the new upload replaces the receipt for the review.`
         : `${playerName} gets a one-time link by email to check their details, pay and upload their payment receipt. It works for 24 hours.`}>

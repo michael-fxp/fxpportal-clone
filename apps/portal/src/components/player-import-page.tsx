@@ -198,7 +198,7 @@ function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPr
           </tr>)}</tbody>
         </DataTable>
       </Card>}
-      {confirming && <ConfirmModal open size="lg" icon={preview.seed ? "warning" : "check"} title={preview.seed ? "Apply the one-time seed" : "Confirm import"} confirmLabel={preview.seed ? "Apply seed" : "Import"} busy={busy} error={error}
+      {confirming && <ConfirmModal open size="lg" title={preview.seed ? "Apply the one-time seed" : "Confirm import"} confirmLabel={preview.seed ? "Apply seed" : "Import"} busy={busy} error={error}
         description={preview.seed ? "This is the one-time seed: it can't be run again, and no import can change these statuses later. Staff change them with the Players actions." : "New players are added with the status you chose. Existing players keep their status; only their name, email and list columns are refreshed."}
         onConfirm={() => void confirm()} onClose={() => setConfirming(false)}>
         {preview.seed && summary.added === 0 && <Alert tone="error" title="No player will be added">Applying still uses up the one-time seed. Later players come only from imports and the nightly sync.</Alert>}

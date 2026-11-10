@@ -179,7 +179,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
 
       {dialog?.type === "add" && <AddPaymentDialog detail={detail} busy={busy} error={actionError} onClose={close}
         onSave={payload => act("/payments", payload, "The payment could not be saved. Try again.", "Payment saved. It is unverified until an admin verifies it.")} />}
-      {dialog?.type === "verify" && <ConfirmModal open title="Verify payment" icon="check-circle" tone="success" confirmLabel="Verify" busy={busy} error={actionError} onClose={close}
+      {dialog?.type === "verify" && <ConfirmModal open title="Verify payment" tone="success" confirmLabel="Verify" busy={busy} error={actionError} onClose={close}
         description="Confirm that this money has arrived. Verified payments reduce the remaining balance."
         onConfirm={() => act(`/payments/${encodeURIComponent(dialog.row.entryId)}/verify`, {}, "The payment could not be verified. Try again.", "Payment verified.")}>
         <ItemGroup aria-label="What verifying does">
@@ -187,11 +187,11 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
           <Item size="sm" variant="muted" icon="info" title="Only an admin can undo it" description="A verified payment can be reversed by an admin, with a reason. It cannot be edited." />
         </ItemGroup>
       </ConfirmModal>}
-      {dialog?.type === "reverse" && <ReasonModal open title={`${reverseLabel} payment`} icon="warning" tone="danger" label="Reason" placeholder="Why is this payment being removed?" maxLength={NOTE_MAX} confirmLabel={reverseLabel}
+      {dialog?.type === "reverse" && <ReasonModal open title={`${reverseLabel} payment`} tone="danger" label="Reason" placeholder="Why is this payment being removed?" maxLength={NOTE_MAX} confirmLabel={reverseLabel}
         busy={busy} error={actionError} onClose={close}
         description={`${money(dialog.row.amountMinor)}${dialog.row.state === "verified" ? " is verified. Its verification is reversed with it." : " has not been verified."} The history keeps both lines.`}
         onSubmit={reason => act(`/payments/${encodeURIComponent(dialog.row.entryId)}/reverse`, { reason }, "The payment could not be removed. Try again.", "Payment reversed.")} />}
-      {dialog?.type === "approve" && detail.schedule.pending && <ConfirmModal open title="Approve schedule" icon="calendar" tone="success" confirmLabel="Approve" busy={busy} error={actionError} onClose={close}
+      {dialog?.type === "approve" && detail.schedule.pending && <ConfirmModal open title="Approve schedule" tone="success" confirmLabel="Approve" busy={busy} error={actionError} onClose={close}
         description="Once approved, this schedule decides the due dates and whether the payment is overdue."
         onConfirm={() => act("/schedule/approve", { revision: detail.schedule.pending!.revision }, "The schedule could not be approved. Try again.", "Schedule approved.")}>
         <ItemGroup aria-label="Proposed installments">
@@ -219,7 +219,7 @@ function AddPaymentDialog({ detail, busy, error, onClose, onSave }: { detail: Pa
     onSave({ amount: minorToDecimal(minor), paidOn, note: note.trim(), currency: detail.currency });
   }
   return (
-    <Modal open onClose={() => { if (!busy) onClose(); }} title="Add payment" icon="receipt" description="This entry is unverified until an admin verifies it. It does not reduce the remaining balance yet.">
+    <Modal open onClose={() => { if (!busy) onClose(); }} title="Add payment" description="This entry is unverified until an admin verifies it. It does not reduce the remaining balance yet.">
       <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (!busy) submit(); }}>
         <FormField label="Amount" help={`In ${detail.currency}, up to ${limit}.`}><Input inputMode="decimal" autoComplete="off" value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></FormField>
         <FormField label="Date paid"><Input type="date" max={detail.today} value={paidOn} disabled={busy} onChange={event => setPaidOn(event.target.value)} /></FormField>
@@ -248,7 +248,7 @@ export function EditPriceDialog({ detail, figure = content => content, busy, err
     onSave({ amount: minorToDecimal(minor), reason: reason.trim() });
   }
   return (
-    <Modal open onClose={() => { if (!busy) onClose(); }} title="Edit price" icon="edit" description="The old price stays in the payment history with your reason. What the closer entered is not changed.">
+    <Modal open onClose={() => { if (!busy) onClose(); }} title="Edit price" description="The old price stays in the payment history with your reason. What the closer entered is not changed.">
       <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (!busy) submit(); }}>
         <ItemGroup aria-label="Current price">
           <Item size="sm" variant="outline" icon="tag" title={figure(money(priceMinor))} description={reportedMinor > 0 ? <>Current total program price. {figure(money(reportedMinor))} is reported as paid.</> : "Current total program price"} />
@@ -280,7 +280,7 @@ function ProposeDialog({ detail, busy, error, onClose, onSave }: { detail: Payme
     onSave({ installments: rows.map((row, index) => ({ dueDate: row.dueDate, amount: minorToDecimal(minors[index]!) })) });
   }
   return (
-    <Modal open size="lg" onClose={() => { if (!busy) onClose(); }} title="Propose schedule" icon="calendar" description={`The payments after the up-front one, in ${detail.currency}. An admin has to approve the schedule before it counts.`}>
+    <Modal open size="lg" onClose={() => { if (!busy) onClose(); }} title="Propose schedule" description={`The payments after the up-front one, in ${detail.currency}. An admin has to approve the schedule before it counts.`}>
       <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (!busy) submit(); }}>
         {rows.map((row, index) => (
           <div className="fxp-row" key={index}>

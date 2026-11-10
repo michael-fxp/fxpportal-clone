@@ -38,7 +38,7 @@ export function PlayerFiltersModal({ applied, onApply, onClose }: { applied: Adv
   const clamp = (value: number) => Math.min(AGE_BOUNDS.max, Math.max(AGE_BOUNDS.min, Math.round(value) || AGE_BOUNDS.min));
 
   return (
-    <Modal open size="xl" icon="filter" title="Advanced filters" description="Switch a filter on to use it. Lists match any entry." onClose={onClose}>
+    <Modal open size="xl" title="Advanced filters" description="Switch a filter on to use it. Lists match any entry." onClose={onClose}>
       <form onSubmit={event => { event.preventDefault(); onApply(filtersFromDraft(draft)); }}>
         <div className="pf-grid">
           <div className="pf-col">

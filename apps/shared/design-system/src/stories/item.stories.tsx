@@ -47,7 +47,7 @@ export const WithActions: Story = {
 function ApproveDialog() {
   const [ticked, setTicked] = useState(false);
   return (
-    <ConfirmModal open title="Approve player" icon="check-circle" tone="success" confirmLabel="Approve" description="Approve Ada Lovelace?" confirmDisabled={!ticked} onConfirm={() => {}} onClose={() => {}}>
+    <ConfirmModal open title="Approve player" tone="success" confirmLabel="Approve" description="Approve Ada Lovelace?" confirmDisabled={!ticked} onConfirm={() => {}} onClose={() => {}}>
       <ItemGroup aria-label="What approval does">
         <Item size="sm" variant="outline" icon="check-circle" title="Confirms the sale and payment information were reviewed" description="You have checked the player, the program, the agreement and the payments." />
         <Item size="sm" variant="outline" icon="receipt" title="Reported USD 600, verified USD 0" description="Verified payments come from the Payments section of this page." />
