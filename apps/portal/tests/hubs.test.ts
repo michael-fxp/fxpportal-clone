@@ -23,14 +23,14 @@ test("staff default to every hub except Highlight Editors, which is opt-in (plan
   assert.deepEqual(effectiveHubs("staff", ["recruitment", "creatives"]), ["creatives", "recruitment"]);
 });
 test("staff must pick known hubs and at least one", () => {
-  assert.throws(() => validateHubs("staff", []), /at least one hub/);
-  assert.throws(() => validateHubs("staff", ["creatives", "payroll"]), /Unknown hub: payroll/);
-  assert.throws(() => validateHubs("staff", ["closers"]), /Unknown hub: closers/, "the Closers hub cannot be given to staff (plan 0031)");
+  assert.throws(() => validateHubs("staff", []), /at least one workspace/);
+  assert.throws(() => validateHubs("staff", ["creatives", "payroll"]), /Unknown workspace: payroll/);
+  assert.throws(() => validateHubs("staff", ["closers"]), /Unknown workspace: closers/, "the Closers hub cannot be given to staff (plan 0031)");
   assert.deepEqual(effectiveHubs("staff", ["payroll"]), []);
 });
 test("the Closer Dashboard is for admins and closers only; staff cannot hold the Closers hub (plan 0031)", () => {
   assert.deepEqual(["admin", "closer", "staff", ""].map(canUseCloserDashboard), [true, true, false, false]);
-  assert.ok(!hubOptions.some(option => option.value === "closers"), "Closers is not offered in Hub access");
+  assert.ok(!hubOptions.some(option => option.value === "closers"), "Closers is not offered in Workspace access");
   assert.deepEqual(effectiveHubs("staff", ["closers"]), [], "a leftover Closers row gives staff nothing");
   assert.ok(effectiveHubs("admin", []).includes("closers"), "admins keep the Closers workspace");
 });

@@ -46,9 +46,9 @@ export function validateHubs(role: string, requested?: readonly string[]): HubKe
   if (role === "admin") return [...HUB_KEYS];
   if (requested === undefined) return [...DEFAULT_STAFF_HUB_KEYS];
   const unknown = requested.find(key => !isStaffHub(key));
-  if (unknown !== undefined) throw new Error(`Unknown hub: ${unknown}.`);
+  if (unknown !== undefined) throw new Error(`Unknown workspace: ${unknown}.`);
   const chosen = effectiveHubs("staff", requested);
-  if (!chosen.length) throw new Error("Select at least one hub for staff.");
+  if (!chosen.length) throw new Error("Select at least one workspace for staff.");
   return chosen;
 }
 
