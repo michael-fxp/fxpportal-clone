@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Card, CardHeader, RecordDataTable, StatusBadge } from "@fxp/design-system";
+import { Card, CardHeader, RecordDataTable, StatusBadge, Tooltip } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
-import { SYNC_HISTORY_PAGE_SIZES, syncErrorText, syncHistoryTriggerLabels, syncStatusLabels } from "@/lib/player-sync";
+import { SYNC_HISTORY_PAGE_SIZES, syncErrorLabels, syncErrorText, syncHistoryTriggerLabels, syncStatusLabels } from "@/lib/player-sync";
 import type { SyncRun, SyncRunPage, SyncStatus } from "@/lib/player-sync";
 
 /**
@@ -22,7 +22,8 @@ export const syncHistoryColumns: DataTableColumn<SyncRun>[] = [
   { key: "seen", header: "Seen", render: run => run.seen },
   { key: "added", header: "Added", render: run => run.added },
   { key: "skipped", header: "Not in a list", render: run => run.skipped },
-  { key: "error", header: "Error", render: run => run.error ? syncErrorText[run.error] : dash },
+  // A few words in the cell, the full sentence on hover or focus.
+  { key: "error", header: "Error", render: run => run.error ? <Tooltip content={syncErrorText[run.error]}><span tabIndex={0}>{syncErrorLabels[run.error]}</span></Tooltip> : dash },
 ];
 
 type TableProps = { data: SyncRunPage; loading: boolean; error: string; onRetry: () => void; onPageChange: (page: number) => void; onPageSizeChange: (size: number) => void };

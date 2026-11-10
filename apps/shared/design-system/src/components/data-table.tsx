@@ -64,10 +64,12 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
   function changeSort(key: string) { onSortChange?.({ key, direction: sort?.key === key && sort.direction === "asc" ? "desc" : "asc" }); }
   const sortable = columns.find(column => column.sortable);
   const span = columns.length + (selectable ? 1 : 0) + (rowActions ? 1 : 0);
+  // A table with no tools, search or start content (a read-only history, say) has no empty toolbar band above it.
+  const toolbar = !!(toolbarStart || onAdd || onFilterClick || filters || (onSortChange && sortable) || selectable || onSearchChange);
   return (
     <Collapsible asChild open={filtersOpen} onOpenChange={setFiltersOpen}>
     <section className="ds-data-table" id={id} aria-label={label} aria-busy={loading}>
-      <div className="ds-table-toolbar">
+      {toolbar && <div className="ds-table-toolbar">
         {toolbarStart && <div className="ds-table-start">{toolbarStart}</div>}
         <div className="ds-table-tools">
           {onAdd && <IconButton className="ds-table-tool" aria-label={addLabel} onClick={onAdd}><Glyph type="add" /></IconButton>}
@@ -78,7 +80,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
           {selectedCount > 0 && <span className="ds-table-selected" role="status">{selectedCount} selected</span>}
         </div>
         {onSearchChange && <SearchField className="ds-table-search" variant="outline" label={`Search ${label}`} value={search} onChange={onSearchChange} placeholder={searchPlaceholder} shortcut="mod+k" />}
-      </div>
+      </div>}
       {/* Kept mounted while closed (as before), so filter inputs keep what was typed; the hidden attribute hides the closed panel. */}
       {filters && <CollapsibleContent forceMount className="ds-table-filters" id={`${id}-filters`} hidden={!filtersOpen}>{filters}</CollapsibleContent>}
       <div className="ds-table-scroll" role="region" aria-label={`${label} rows`} tabIndex={0}>

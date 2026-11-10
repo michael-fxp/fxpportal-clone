@@ -77,7 +77,7 @@ test("sync history table: Manila start time, Nightly or Manual, a status badge, 
   assert.match(markup, /class="[^"]*success[^"]*"[^>]*>.*?Done/);
   assert.match(markup, /class="[^"]*danger[^"]*"[^>]*>.*?Failed/);
   assert.match(markup, /<td>214<\/td><td>3<\/td><td>9<\/td><td><span class="muted">—<\/span><\/td>/);
-  assert.match(markup, /GHL did not answer, so nothing was written/);
+  assert.match(markup, />GHL did not answer</);
   assert.doesNotMatch(markup, />ghl_error</, "the code is shown in words");
   assert.match(markup, /aria-label="Page 2"/);
   assert.match(markup, /Showing 1–2 of 12 runs/);

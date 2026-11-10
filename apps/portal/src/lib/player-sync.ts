@@ -24,6 +24,17 @@ export const syncErrorText: Record<SyncError, string> = {
   write_failed: "The new players could not be written, so nothing was changed. The next run tries again.",
 };
 
+/** The error in a few words, for the Sync history table; `syncErrorText` is the full sentence. */
+export const syncErrorLabels: Record<SyncError, string> = {
+  not_seeded: "Seed not applied yet",
+  ghl_unconfigured: "GHL not configured",
+  ghl_denied: "GHL token refused",
+  ghl_incomplete: "Incomplete GHL list",
+  ghl_error: "GHL did not answer",
+  too_large: "Too many new players",
+  write_failed: "Write failed",
+};
+
 /** A `ghl_sync_runs` row as D1 returns it. */
 export type SyncRunRow = { id: string; trigger: SyncTrigger; started_at: string; finished_at: string; status: SyncStatus; seen: number; added: number; skipped: number; error: string | null };
 export const syncRunOf = (row: SyncRunRow): SyncRun => ({
