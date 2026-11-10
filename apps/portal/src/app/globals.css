@@ -81,6 +81,7 @@
 .video-player-card p{margin:0}
 
 /* CV workflow (plan 0075): the player's card on the Assets tab and the admin's review page. Notices sit under the button that triggers them. */
+.player-intake{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;align-items:start;min-width:0}.player-intake__card{min-width:0}.player-intake__card>.section-title{margin:0}.player-intake__subtitle{margin:4px 0 14px}.player-intake .review-row dd{overflow-wrap:anywhere}
 .player-assets{display:grid;gap:16px;min-width:0}.player-assets>.section-title{margin:0}
 .cv-card{display:grid;gap:14px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .cv-card__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}.cv-card__head h3{margin:0;font-size:16px}

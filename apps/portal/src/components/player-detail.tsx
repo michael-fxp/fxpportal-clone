@@ -3,9 +3,10 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ActionStack, Alert, Avatar, Button, buttonClass, Card, DetailColumns, EmptyState, Icon, Item, Tabs, Timeline } from "@fxp/design-system";
+import { ActionStack, Alert, Avatar, Button, buttonClass, Card, DetailColumns, EmptyState, Icon, Item, ReviewSections, Tabs, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile } from "@/lib/cv";
+import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, pathwayLabel, positionLabel, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
@@ -40,6 +41,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value))} id="player-tabs" panelId="player-panel" label="Player sections" />
         <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
           {tab === "overview" && <Overview detail={detail} now={now} onTabChange={onTabChange} audience={audience} />}
+          {tab === "intake" && <Intake collections={detail.intake ?? []} />}
           {tab === "assets" && <Assets detail={detail} audience={audience} onCvChanged={onCvChanged} />}
           {tab === "opportunities" && <Opportunities detail={detail} />}
           {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now)} label="All activity" /></section>}
@@ -149,6 +151,25 @@ function Assets({ detail, audience, onCvChanged }: { detail: Detail; audience: D
           </dl>
         </>
       )}
+    </section>
+  );
+}
+
+const intakeValue = (value: IntakeValue): ReactNode =>
+  value?.href ? <a className="player-link" href={value.href} target="_blank" rel="noopener noreferrer">{value.text} <Icon name="external-link" size={16} /></a> : value?.text;
+
+/** Plan 0086: the football intake field map, one card per collection the server built for this audience. Missing values read "Not recorded". */
+function Intake({ collections }: { collections: readonly IntakeCollection[] }) {
+  return (
+    <section aria-labelledby="player-intake-title" className="player-intake">
+      <h2 id="player-intake-title" className="sr-only">Intake</h2>
+      {collections.map(collection => (
+        <Card key={collection.key} className="player-intake__card">
+          <h3 className="section-title">{collection.title}</h3>
+          <p className="muted player-intake__subtitle">{collection.subtitle}</p>
+          <ReviewSections emptyText={NOT_RECORDED} sections={collection.sections.map(section => ({ title: section.title, rows: section.rows.map(row => ({ label: row.label, value: intakeValue(row.value) })) }))} />
+        </Card>
+      ))}
     </section>
   );
 }

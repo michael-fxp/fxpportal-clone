@@ -2,6 +2,7 @@ import { activityFrom, nextActionFor, paymentStatusLabel, toPlayerView } from "@
 import type { ActivityInput, PlayerDetail } from "@/lib/player-detail";
 import { summarize } from "@/lib/payments";
 import type { ApprovalStatus } from "@/lib/player-approvals";
+import { intakeSections } from "@/lib/intake-fields";
 import type { GhlPlayerDetail } from "@/lib/players";
 import { cvFormUrl, cvSummary } from "./cv";
 import type { GhlConfig } from "./ghl";
@@ -30,7 +31,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   if (!CONTACT_ID.test(contactId)) return undefined;
   const profile = await playerProfile(config, database, contactId);
   if (!profile) return undefined;
-  const { player, copiedAt } = profile;
+  const { player, copiedAt, contact, fields } = profile;
   const email = player.email.toLowerCase();
   const { results: submissions } = await database.prepare(`SELECT ${SUBMISSION_COLUMNS}
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
@@ -39,7 +40,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const { detail } = await compose(database, player, contactId, submissions);
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id;
-  return { ...detail, copiedAt, guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
+  return { ...detail, copiedAt, intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
 }
 
 /**
@@ -57,6 +58,8 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
   const { detail, activityInput } = await compose(database, own.player, own.contactId, submissions);
   const view = toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!(await videoSummary(database, own.contactId)) });
   if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
+  // Plan 0086 decision 2: the player's own intake is CV + highlights and Shortlist only; the Application form is never built for this audience, so it is not in the page or its payload.
+  view.intake = intakeSections(own.contact, own.fields, "player");
   return { status: "ready", detail: view };
 }
 
