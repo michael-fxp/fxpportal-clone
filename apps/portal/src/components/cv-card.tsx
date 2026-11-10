@@ -117,7 +117,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
             <a className="player-link" href={cv.formUrl} target="_blank" rel="noopener noreferrer">Open the form in a new tab <Icon name="external-link" size={16} /></a>
           </>
         )
-        : <Alert>The CV form is not available right now. Try again later, or contact the FutXPerform team.</Alert>)}
+        : <Alert tone="warning" title="CV form unavailable">Try again later, or contact the FutXPerform team.</Alert>)}
 
       {status === "for_review" && <p className="cv-card__text">The team is preparing your CV. We will email you when it is ready to review.</p>}
 

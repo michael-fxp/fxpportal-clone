@@ -96,7 +96,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
   }
 
   if (loading && !detail) return <Card><h2 className="section-title">Payments</h2><p className="muted" role="status">Loading payments…</p></Card>;
-  if (!detail) return <Card><h2 className="section-title">Payments</h2><Alert tone="error">{error || "Payments could not be loaded."}</Alert><p><Button variant="secondary" size="small" onClick={() => setReload(value => value + 1)}>Try again</Button></p></Card>;
+  if (!detail) return <Card><h2 className="section-title">Payments</h2><Alert tone="error" title="Payments not loaded">{error || "Try again in a moment."}</Alert><p><Button variant="secondary" size="small" onClick={() => setReload(value => value + 1)}>Try again</Button></p></Card>;
 
   const { summary, can } = detail, money = (minor: number) => formatMinor(minor, detail.currency);
   const nextDue = detail.nextDue, next = nextDue ? (receipt ? <><Figure>{money(nextDue.amountMinor)}</Figure> on <Figure>{day(nextDue.dueDate)}</Figure></> : `${money(nextDue.amountMinor)} on ${day(nextDue.dueDate)}`) : detail.schedule.pending ? "Schedule awaiting approval" : "None scheduled";
@@ -116,7 +116,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         {!review && !view && can.add === "covered" && <p className="muted">Reported payments cover the price and wait for verification</p>}
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert tone="error">{error}</Alert>}
-        {summary.priceMinor === 0 && <Alert tone="info">This registration has no price or currency, so no payments can be recorded.</Alert>}
+        {summary.priceMinor === 0 && <Alert tone="warning" title="No price set">Payments can't be recorded without a price and currency.</Alert>}
       </CardNotices>}
       {receipt && <ReceiptSlip title="Payment history" emptyText="No payments recorded yet."
         lines={receiptLines(detail, id, view ? undefined : row => { setNotice(""); setDialog({ type: "verify", row }); })}

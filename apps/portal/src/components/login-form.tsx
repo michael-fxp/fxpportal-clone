@@ -17,7 +17,7 @@ export function LoginForm() {
         body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
       });
       if (!res.ok) {
-        setError("We couldn’t sign you in. Check your email and password and try again.");
+        setError("Check your email and password and try again.");
         setLoading(false);
         return;
       }
@@ -33,7 +33,7 @@ export function LoginForm() {
         <Input name="email" type="email" required autoComplete="username" disabled={loading} />
       </FormField>
       <PasswordField name="password" required disabled={loading} />
-      {error && <Alert tone="error">{error}</Alert>}
+      {error && <Alert tone="error" title="Couldn’t sign you in">{error}</Alert>}
       <Button disabled={loading}>{loading ? "Signing in…" : "Sign in"}</Button>
       <AuthFormLinks><a href="/reset-password">Forgot password?</a></AuthFormLinks>
     </AuthForm>

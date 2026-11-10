@@ -47,7 +47,7 @@ export function PayForm({ token, replacing }: { token: string; replacing: boolea
     } finally { setBusy(false); }
   }
 
-  if (dead) return <Alert tone="error">{PAYMENT_LINK_INVALID}</Alert>;
+  if (dead) return <Alert tone="error" title="Link no longer valid">{PAYMENT_LINK_INVALID}</Alert>;
   if (done) {
     return (
       <ConfirmationPanel status="Pending Approval" title="Receipt received" description="Thank you. The Fut x Perform team will check your payment and be in touch.">
@@ -58,7 +58,7 @@ export function PayForm({ token, replacing }: { token: string; replacing: boolea
   return (
     <form className="form-card" noValidate onSubmit={submit} aria-label="Payment receipt">
       <h2 className="section-title">Upload your payment receipt</h2>
-      {replacing && <Alert>A receipt is already on file. The file you send now replaces it for the review.</Alert>}
+      {replacing && <Alert tone="info" title="Receipt already on file">The file you send now replaces it.</Alert>}
       <UploadDropzone id="receipt" label="Payment receipt *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
         prompt="Drag your receipt here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={receipt ? [receipt] : []} onChange={files => void choose(files)} error={errors.receipt} />
       <p className="field-help">{RECEIPT_HELP}</p>

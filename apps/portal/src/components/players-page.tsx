@@ -160,7 +160,7 @@ export function PlayersPage() {
         {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the link is too. */}
         <div className="players-tools"><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link></div>
         {/* Plan 0083: Players are read from D1, so nothing is listed until the one-time seed has been applied. */}
-        {data.seeded === false && <Alert>Not seeded yet. Players are listed here once the one-time seed from the Lark sheet has been applied. <Link href="/players/import">Run the seed on the import page</Link>.</Alert>}
+        {data.seeded === false && <Alert tone="warning" title="Not seeded yet">Players show here after the one-time Lark seed. <Link href="/players/import">Run the seed</Link>.</Alert>}
         {notice && <p className="muted" role="status">{notice}</p>}
         <RecordDataTable label="Players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as PlayerTab); setPage(1); }} label="Player lists" id="players-tabs" />} columns={playerColumns(tab, handlers)} rows={data.rows} rowKey={row => row.id}
           search={search} onSearchChange={setSearch} searchPlaceholder="Search players"
