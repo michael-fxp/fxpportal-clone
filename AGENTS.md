@@ -3,6 +3,7 @@
 ## Git commits
 
 - Always create commits without co-author credits. Do not add `Co-authored-by` trailers or AI co-author credits to any commit in this repository.
+- Pull request descriptions and PR comments carry no AI credit either: no "Generated with Claude Code" line or similar footer.
 - Use the configured Git user identity; do not invent or replace author details.
 - Keep secrets, local environment files, dependencies and generated caches out of commits. Exception: `.env.production` and `.env.staging` in `apps/portal` and in `apps/portal-search-engine` may be committed, but only when their values are encrypted with dotenvx (`dotenvx encrypt -f .env.<environment>`); never commit `.env.keys`, a plain `.env` or plaintext secrets such as `.env.local`.
 
