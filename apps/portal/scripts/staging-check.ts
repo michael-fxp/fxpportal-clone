@@ -36,8 +36,7 @@ export async function snapshot(target: Target, bucket: Bucket, http?: () => Prom
   await column("payments", "ghl_contact_id", contactIds);
   await column("player_cvs", "contact_id", contactIds);
   await column("player_videos", "ghl_contact_id", contactIds);
-  // Plan 0083 PR A step 5: the staging data rules stay (owner decision 3 not made), so Players rows on staging may only carry made-up ids.
-  await column("player_contacts", "contact_id", contactIds);
+  // Not scanned, like player_pause and audit_events: player_contacts may hold real contacts on staging (plan 0083 owner decision 3); player_seed holds no contact id.
   const rowKeys = [...new Set([...(exists(tables, "onboarding_submissions") ? (await target.query("portal", "SELECT files_json v FROM onboarding_submissions")).flatMap(row => { try { return (JSON.parse(String(row.v)) as { key?: string }[]).map(item => String(item.key)); } catch { return []; } }) : []), ...(exists(tables, "player_cvs") ? values(await target.query("portal", "SELECT file_key v FROM player_cvs WHERE file_key IS NOT NULL")).map(String) : [])])];
   const engineOne = async (sql: string) => Number((await target.query("engine", sql))[0]?.n ?? 0);
   const latest = (await target.query("engine", "SELECT status FROM search_index_runs ORDER BY started_at DESC LIMIT 1"))[0] as { status?: string } | undefined;

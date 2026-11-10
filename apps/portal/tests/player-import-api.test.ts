@@ -203,7 +203,7 @@ test("more than 100 contacts (the D1 parameter limit) preview and apply in one b
   } finally { await proxy.dispose(); }
 });
 
-test("routes: 401 signed out, 403 for staff, cross-origin and staging, 400 for an id both new and refreshed, 503 when GHL refuses the token", async () => {
+test("routes: 401 signed out, 403 for staff and cross-origin, staging allowed (owner decision 3), 400 for an id both new and refreshed, 503 when GHL refuses the token", async () => {
   const { proxy, database, files } = await importWorld();
   try {
     ghl = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE })]);
@@ -216,8 +216,8 @@ test("routes: 401 signed out, 403 for staff, cross-origin and staging, 400 for a
       assert.equal((await previewRoute(routeRequest("/api/players/import/preview", { lark }, admin, "POST", "https://evil.test"))).status, 403);
       assert.equal((await applyRoute(routeRequest("/api/players/import/apply", { seed: true, newRows: [{ contactId: "c1", status: "active" }], refreshIds: ["c1"] }, admin))).status, 400);
       assert.equal((await applyRoute(routeRequest("/api/players/import/apply", { seed: true, newRows: [], refreshIds: [], extra: 1 }, admin))).status, 400);
-      const state = await (await importState(routeRequest("/api/players/import", undefined, admin, "GET"))).json() as { seeded: boolean; importsAllowed: boolean };
-      assert.deepEqual(state, { seeded: false, seed: null, importsAllowed: true });
+      const state = await (await importState(routeRequest("/api/players/import", undefined, admin, "GET"))).json() as { seeded: boolean };
+      assert.deepEqual(state, { seeded: false, seed: null });
       ghl.failSearch = 401;
       const denied = await previewRoute(routeRequest("/api/players/import/preview", { lark }, admin));
       assert.equal(denied.status, 503);
@@ -231,14 +231,18 @@ test("routes: 401 signed out, 403 for staff, cross-origin and staging, 400 for a
       const after = await (await importState(routeRequest("/api/players/import", undefined, admin, "GET"))).json() as { seeded: boolean; seed: { appliedBy: string } };
       assert.deepEqual([after.seeded, after.seed.appliedBy], [true, "admin-1 name"]);
     });
+    ghl.contacts.push(person("c2", "Ben", "Two", { tags: ACTIVE }));
     await withBindings(database, files, async () => {
-      const admin = await cookieFor(database, "admin-1");
-      for (const [route, path, body] of [[previewRoute, "/api/players/import/preview", {}], [applyRoute, "/api/players/import/apply", { seed: false, newRows: [], refreshIds: [] }]] as const) {
-        const response = await route(routeRequest(path, body, admin));
-        assert.equal(response.status, 403, `${path} is off on staging`);
-        assert.match(await response.text(), /staging/);
-      }
-      assert.equal(((await (await importState(routeRequest("/api/players/import", undefined, admin, "GET"))).json()) as { importsAllowed: boolean }).importsAllowed, false);
+      const admin = await cookieFor(database, "admin-1"), staff = await cookieFor(database, "staff-1");
+      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", {}, staff))).status, 403, "staff are refused on staging too");
+      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", {}, admin, "POST", "https://evil.test"))).status, 403, "cross-origin is refused on staging too");
+      const preview = await previewRoute(routeRequest("/api/players/import/preview", {}, admin));
+      assert.equal(preview.status, 200, "imports run on staging (owner decision 3)");
+      assert.deepEqual(((await preview.json()) as ImportPreview).rows.filter(row => row.action === "new").map(row => row.contactId), ["c2"]);
+      const applied = await applyRoute(routeRequest("/api/players/import/apply", { seed: false, newRows: [{ contactId: "c2", status: "active" }], refreshIds: [] }, admin));
+      assert.equal(applied.status, 200);
+      assert.equal(await count(database, "player_contacts"), 2);
+      assert.deepEqual(Object.keys(await (await importState(routeRequest("/api/players/import", undefined, admin, "GET"))).json() as object), ["seeded", "seed"], "no staging flag in the page state");
     }, { APP_ENV: "staging", BETTER_AUTH_SECRET: TEST_SECRET });
     assert.deepEqual(writes(ghl), []);
   } finally { await proxy.dispose(); }

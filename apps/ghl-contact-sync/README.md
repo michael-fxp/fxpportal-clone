@@ -7,14 +7,14 @@ One Cloudflare Worker per environment:
 | Environment | Worker | Calls (service binding `PORTAL`) | Schedule |
 |---|---|---|---|
 | local | `ghl-contact-sync` | `portal` | none (trigger it by hand, below) |
-| staging | `ghl-contact-sync-staging` | `portal-staging` | none (empty cron list; the portal's cron route answers 403 on staging while plan 0081's staging data rules stay) |
+| staging | `ghl-contact-sync-staging` | `portal-staging` | none (empty cron list; the portal's cron route also runs on staging, plan 0083 owner decision 3, but nothing calls it on a schedule) |
 | production | `ghl-contact-sync-production` | `portal-production` | `30 18 * * *` UTC (02:30 Manila), off the hour so it does not overlap the search engine's hourly GHL paging |
 
 It has **no public address**: `workers_dev` and preview URLs are off, no route is attached, and the entry point exports `scheduled()` only. A test (`tests/wrangler-config.test.ts`) checks the names, bindings and schedule per environment against the portal's own config.
 
 ## What a run does
 
-`src/index.ts` awaits `tick()` from `src/tick.ts`, which sends `POST https://portal.internal/api/players/sync/cron` with the header `x-fxp-cron: <SYNC_CRON_SECRET>` through the binding and waits for the answer (the run row: status, counts and an error code, never contact data). A non-2xx answer (401 wrong or missing secret, 403 staging, 502 a failed run, 500), or a 2xx whose JSON `status` is not `done` or `skipped`, throws, so the failed run shows in this Worker's logs; `scheduled()` calls `controller.noRetry()` before rethrowing, so nothing retries until the next night. Without the secret the tick calls nothing and throws.
+`src/index.ts` awaits `tick()` from `src/tick.ts`, which sends `POST https://portal.internal/api/players/sync/cron` with the header `x-fxp-cron: <SYNC_CRON_SECRET>` through the binding and waits for the answer (the run row: status, counts and an error code, never contact data). A non-2xx answer (401 wrong or missing secret, 502 a failed run, 500), or a 2xx whose JSON `status` is not `done` or `skipped`, throws, so the failed run shows in this Worker's logs; `scheduled()` calls `controller.noRetry()` before rethrowing, so nothing retries until the next night. Without the secret the tick calls nothing and throws.
 
 ## Secret: `SYNC_CRON_SECRET` (owner step, once per environment)
 

@@ -1,6 +1,6 @@
 # Plan: Players in D1, synced from GHL (manual import and daily sync)
 
-Status: in progress (step 0 passed 9 Nov 2026; PR A built 9 Nov 2026 on `feat/0083-a-player-import`, portal 0.3.45, with the "rules stay" branch of PR A step 5 until owner decision 3 is made; PR B built 9 Nov 2026 on `feat/0083-b-players-d1`, stacked on A, portal 0.3.46; PR C built 9 Nov 2026 on `feat/0083-c-contact-sync`, stacked on B, portal 0.3.47, with Sync now and the cron route answering 403 on staging under the same rules).
+Status: in progress (step 0 passed 9 Nov 2026; PR A built 9 Nov 2026 on `feat/0083-a-player-import`, portal 0.3.45, with the "rules stay" branch of PR A step 5 until owner decision 3 is made; PR B built 9 Nov 2026 on `feat/0083-b-players-d1`, stacked on A, portal 0.3.46; PR C built 9 Nov 2026 on `feat/0083-c-contact-sync`, stacked on B, portal 0.3.47, with Sync now and the cron route answering 403 on staging under the same rules; PRs #44, #46 and #47 merged to `main`. Owner decision 3 decided 10 Nov 2026 (allowed): the build moved to the "tables are allowed" branch of PR A step 5 on `feat/0083-staging-players-data`, portal 0.3.48, so the imports, Sync now and the cron route run on staging).
 
 Was: proposed (9 Nov 2026; revised 9 Nov 2026: D1 is the source of truth; council rounds 1-21; the Lark sheet is seed data only; import by email added). Not built.
 
@@ -47,7 +47,7 @@ Read from `main` at `4d27b3d` (9 Nov 2026).
 - **`audit_events` needs users**: `actor_user_id` and `affected_user_id` are `NOT NULL REFERENCES user(id)` (`migrations/0001_identity.sql`), so a cron can't write it.
 - **The Workers plan is Free today**: plan `0078` (Proposed) says the 10 ms CPU limit already causes error 1102 on staging, and Workers Paid is an owner to-do (`PLAN_STATUS.md`, rows 0078 and 0081).
 - **`main` already carries Better Auth** (plans `0081` and `0082`, PRs #34 and #35, merged 8 Nov 2026). A release applies migrations and deploys whatever is on `main` (`0081`, Context), and plan `0081` makes the production cutover a separate owner decision.
-- **Staging data rules** (plan `0081`, "Staging data rules"): no bulk copy of GHL in the staging portal database, and the Players list, program status and date of birth are never stored there. `scripts/staging-check.ts` enforces part of this.
+- **Staging data rules** (plan `0081`, "Staging data rules"): no bulk copy of GHL in the staging portal database, and the Players list, program status and date of birth are never stored there. `scripts/staging-check.ts` enforces part of this. *Amended 10 Nov 2026 by owner decision 3:* `player_contacts`, `player_seed` and `ghl_sync_runs` may hold real data on staging.
 - **No Worker has a `scheduled` handler today**: the portal's `wrangler.jsonc` `main` is `.open-next/worker.js`. Last migration `0024`; portal `0.3.39`. No spreadsheet parser in `package.json`.
 
 ## What the Lark sheet holds
@@ -273,9 +273,9 @@ A run that adds nothing is a normal, successful run. Because every night reads t
    - the `list_json` shape.
 3. `src/server/player-import.ts`: the seed check (decision 2), read GHL pages, build the preview, and apply as one `db.batch` with set-based statements over `json_each` (the statement count doesn't grow with the rows, which keeps CPU and D1 query counts low).
 4. Routes `GET /api/players/import` (seed state), `POST /api/players/import/preview` and `POST /api/players/import/apply`. Admin only, same-origin, zod validation, generic errors to the client.
-5. Staging, per owner decision 3:
+5. Staging, per owner decision 3 (**decided 10 Nov 2026: the tables are allowed**; PR A first shipped the "rules stay" branch, replaced on `feat/0083-staging-players-data`, portal 0.3.48: the import, import by email, Sync now and the cron route no longer answer 403 on staging, the page's staging notice and disabled state are gone, and `staging-check` no longer scans `player_contacts`):
    - **If the tables are allowed:** amend plan `0081`'s Staging data rules and its Acceptance 40 (a real contact in Players on staging now needs the seed). `scripts/staging-check.ts` leaves `player_contacts` unscanned, as it does `player_pause` and `audit_events` today; `player_seed` holds no contact id.
-   - **If the rules stay:** the import preview and apply, import by email and Sync now answer 403 when the environment is staging, and `staging-check` scans `player_contacts.contact_id` for made-up ids like the columns it already checks. Amend Acceptance 40 too: Players on staging stays "Not seeded yet", and PR B is checked locally against the GHL stub (`scripts/verify/ghl-read-stub-answer.ts`, extended in step 6).
+   - **If the rules stay** (not taken; built first, then removed): the import preview and apply, import by email and Sync now answer 403 when the environment is staging, and `staging-check` scans `player_contacts.contact_id` for made-up ids like the columns it already checks. Amend Acceptance 40 too: Players on staging stays "Not seeded yet", and PR B is checked locally against the GHL stub (`scripts/verify/ghl-read-stub-answer.ts`, extended in step 6).
 6. The GHL stub (`scripts/verify/ghl-read-stub-answer.ts`, whatever owner decision 3 says): answer `POST /contacts/search` as a read (following `isGhlRead`; other POSTs still refused) applying the `type` filter and the query, and `/contacts/search/duplicate` (200 `{ contact: null }` when nothing matches), with a second contact of another type sharing a player's email that `GET /contacts/{id}` also returns with its real `type`, for local QA of the imports.
 7. Import by email (decision 14): in `src/server/ghl.ts`, `searchPlayersByEmail` and the exported `getPlayerContact`; `src/server/player-import-email.ts`; and the routes `POST /api/players/import/email/preview` and `/apply` (admin only, same-origin, zod, generic errors).
 8. UI `src/app/(app)/players/import/page.tsx`: the Lark upload while no seed is applied (afterwards "Seeded on … by …" and an "Import by email" field with its preview card and confirm, the result linking to Player Detail), preview table, choices held in the browser, confirm modal, report. Reusable pieces go into the design system.
@@ -342,6 +342,7 @@ The build can start without them; the A+B release can't.
 1. **Workers Paid** (plan `0078`, a paid change). On Free, the 10 ms CPU limit would likely stop the seed preview and the sync.
 2. **Better Auth on `main`.** An A+B release from `main` also ships plans `0081` and `0082` to production. Either the owner has run the `0081` production cutover first (secret set, runbook done), or those changes are reverted or gated on `main` before the release. Recommended: decide `0081` first; 0083 doesn't depend on it.
 3. **Players data on staging.** Rehearsing the one-shot seed on staging stores names, emails, statuses and dates of birth from GHL there, which plan `0081`'s Staging data rules forbid. Recommended: allow `player_contacts`, `player_seed` and `ghl_sync_runs` on staging (PR A step 5), because the production seed can't be redone. Otherwise, staging QA runs against the local GHL stub only, and the real match (205/1/1/15) is first seen in production.
+   **Decided: allowed (owner, 10 Nov 2026).** `player_contacts`, `player_seed` and `ghl_sync_runs` may hold real data on staging; plan `0081`'s Staging data rules and Acceptance 36 and 40 are amended. Built on `feat/0083-staging-players-data` (portal 0.3.48), the "tables are allowed" branch of PR A step 5.
 4. **GHL automations.** If any automation that fires on `program_completed` or `program_paused` (an email, a pipeline move) must keep working, stop: one-way ends it, and the plan has no GHL-write fallback.
 
 ## Cutover
@@ -359,7 +360,7 @@ Rolling back the A+B release is lossy: status changes made on D1 after it are no
 
 `pnpm run check`.
 
-On staging (or, if owner decision 3 keeps the staging data rules, locally against the GHL stub, extended in PR A step 6):
+On staging (owner decision 3 allows the Players tables there; the local GHL stub, extended in PR A step 6, stays for checks that should not touch staging):
 1. Before the seed: the Players page shows "Not seeded yet", an import without Lark and import by email get 409, and Sync now (with C) records a skipped run.
 2. Seed with the Lark sheet. The match counts should be 205/1/1/15 and 30/0/0/23. The preview and the apply finish without error 1102 (on the plan tier production will use).
 3. Resolve the flagged rows and apply.
