@@ -174,6 +174,8 @@ export type PlayerDetail = {
   cv: PlayerCv | null;
   activity: ActivityEvent[];
   nextAction: NextAction;
+  /** When the profile was copied from GHL into D1 (plan 0084), for the admin's "Copied from GHL" line; null or absent when it was read from GHL live. Never in the player's own view. */
+  copiedAt?: string | null;
 };
 
 /** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */

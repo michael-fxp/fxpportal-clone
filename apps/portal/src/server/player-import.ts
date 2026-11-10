@@ -1,8 +1,10 @@
 import { buildPreview, contactRow, importContact } from "@/lib/player-import";
 import type { ApplyRequest, ExistingPlayer, ImportContact, ImportPreview, LarkInput } from "@/lib/player-import";
+import type { GhlField } from "@/lib/players";
 import { getAuth } from "./auth";
 import { GhlError, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
+import { copyStatement, fieldStatements, writeChunks } from "./ghl-copy";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
 
@@ -39,30 +41,31 @@ export function deniedAs503(error: unknown): unknown {
   return error instanceof GhlError && (error.upstream === 401 || error.upstream === 403) ? new GhlError(DENIED, 503, error.upstream) : error;
 }
 
-/** Every player-type contact in GHL, mapped for the import. A read with fewer distinct ids than GHL's total is refused (503). */
-async function readContacts(config: GhlConfig): Promise<ImportContact[]> {
-  try { const { contacts, defs } = await readPlayerContacts(config); return contacts.map(contact => importContact(contact, defs)); }
+/** Every player-type contact in GHL, mapped for the import, and the field list. A read with fewer distinct ids than GHL's total is refused (503). */
+async function readContacts(config: GhlConfig): Promise<{ contacts: ImportContact[]; fields: GhlField[] }> {
+  try { const { contacts, defs, fields } = await readPlayerContacts(config); return { contacts: contacts.map(contact => importContact(contact, defs, fields)), fields }; }
   catch (error) { throw deniedAs503(error); }
 }
 
 /** Every player row: a few hundred, read whole and joined in memory (no IN list over the parameter limit). */
 async function existingPlayers(database: D1Database): Promise<ExistingPlayer[]> {
-  const { results } = await database.prepare("SELECT contact_id, first_name, last_name, email, status, list_json FROM player_contacts")
-    .all<{ contact_id: string; first_name: string; last_name: string; email: string; status: ExistingPlayer["status"]; list_json: string }>();
-  return results.map(row => ({ contactId: row.contact_id, firstName: row.first_name, lastName: row.last_name, email: row.email, status: row.status, listJson: row.list_json }));
+  const { results } = await database.prepare("SELECT contact_id, first_name, last_name, email, status, list_json, contact_json FROM player_contacts")
+    .all<{ contact_id: string; first_name: string; last_name: string; email: string; status: ExistingPlayer["status"]; list_json: string; contact_json: string }>();
+  return results.map(row => ({ contactId: row.contact_id, firstName: row.first_name, lastName: row.last_name, email: row.email, status: row.status, listJson: row.list_json, contactJson: row.contact_json }));
 }
 
 /** The preview: nothing is written. `lark` is given for the seed only. */
 export async function previewImport(config: GhlConfig, database: D1Database, lark?: LarkInput): Promise<ImportPreview> {
   await checkSeedGate(database, !!lark);
-  const contacts = await readContacts(config);
+  const { contacts } = await readContacts(config);
   return buildPreview(contacts, await existingPlayers(database), lark);
 }
 
 /** The most the rows of one apply may take as JSON (bytes): about 1.8 MB, under D1's 2 MB limit for one value. */
 export const APPLY_JSON_LIMIT = 1_800_000;
 
-export type ApplyReport = { applyId: string; added: number; refreshed: number; alreadyAdded: string[]; skipped: number };
+/** `copied` of `copyTotal` rows got their GHL copy (plan 0084); fewer when a copy chunk failed, and Sync now fills the rest. */
+export type ApplyReport = { applyId: string; added: number; refreshed: number; alreadyAdded: string[]; skipped: number; copied: number; copyTotal: number };
 
 /** The pause reason of a paused player an import adds (decision 13). */
 export const importReason = (seed: boolean) => (seed ? "Imported (Lark)" : "Imported (GHL)");
@@ -71,12 +74,14 @@ export const importReason = (seed: boolean) => (seed ? "Imported (Lark)" : "Impo
  * Writes what the admin confirmed, as one transaction: (1) the seed marker, seed only, with no ON CONFLICT, so a second seed rolls back whole; (2) the new rows,
  * ON CONFLICT DO NOTHING, so a row someone else added since the preview keeps its status; (3) the refresh of names, email and list columns, never the status;
  * (4) and (5) the pause opened or closed for the rows this apply added; (6) one audit row whose counts and ids are computed in SQL.
+ * Then (plan 0084, decision 6) `ghl_fields`, and the GHL copy of every added or refreshed row in byte-bounded, idempotent chunks after that transaction: a failed chunk
+ * leaves the rows without a copy (Player Detail reads GHL live for them) and the report says how many were copied.
  */
 export async function applyImport(config: GhlConfig, database: D1Database, actor: { id: string }, request: ApplyRequest): Promise<ApplyReport> {
   const newIds = request.newRows.map(row => row.contactId);
   if (new Set([...newIds, ...request.refreshIds]).size !== newIds.length + request.refreshIds.length) throw new ImportError("A contact can be added or refreshed, not both.", 400);
   await checkSeedGate(database, request.seed);
-  const fresh = new Map((await readContacts(config)).map(contact => [contact.contactId, contact]));
+  const read = await readContacts(config), fresh = new Map(read.contacts.map(contact => [contact.contactId, contact]));
   if ([...newIds, ...request.refreshIds].some(id => !fresh.has(id))) throw new ImportError("A selected contact is no longer in GHL. Preview again.", 409);
   const applyId = crypto.randomUUID(), now = new Date().toISOString();
   const newJson = JSON.stringify(request.newRows.map(row => ({ ...contactRow(fresh.get(row.contactId)!), status: row.status })));
@@ -110,10 +115,21 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
     throw new ImportError("The import could not be written, so nothing was changed. Try again.", 500);
   }
   const offset = request.seed ? 1 : 0, added = new Set((results[offset].results as { contact_id: string }[]).map(row => row.contact_id));
+  const copies = await writeCopies(database, read.fields, [...newIds, ...request.refreshIds].map(id => fresh.get(id)!), now);
   return {
     applyId, added: added.size, refreshed: results[offset + 1].meta.changes ?? 0, alreadyAdded: newIds.filter(id => !added.has(id)),
-    skipped: [...fresh.keys()].filter(id => !newIds.includes(id) && !request.refreshIds.includes(id)).length,
+    skipped: [...fresh.keys()].filter(id => !newIds.includes(id) && !request.refreshIds.includes(id)).length, copied: copies.written, copyTotal: copies.total,
   };
+}
+
+/** `ghl_fields`, then the copies in chunks. A failure here never undoes the committed rows; it is counted (`copied` below `copyTotal`). */
+async function writeCopies(database: D1Database, fields: readonly GhlField[], contacts: readonly ImportContact[], now: string) {
+  if (!contacts.length) return { written: 0, total: 0 };
+  try { const statements = fieldStatements(database, fields, now); if (statements.length) await database.batch(statements); }
+  catch { console.error(JSON.stringify({ event: "player_import_fields_failed" })); }
+  const items = contacts.map(contact => ({ id: contact.contactId, contact: contact.copy }));
+  const result = await writeChunks(database, items, json => copyStatement(database, json, now), "player_import_copy");
+  return { written: result.written, total: result.total };
 }
 
 /**

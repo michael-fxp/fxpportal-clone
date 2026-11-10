@@ -81,9 +81,9 @@ test("two Lark rows of one tab on the same contact: one applies, the other is li
 test("a later import: an existing player keeps its status and only refreshes; a skipped contact is included with the admin's status", () => {
   const ann = contact("c-ann", "Ann", "Kept", { tags: COMPLETED }), bo = contact("c-bo", "Bo", "Same", { tags: ACTIVE }), hal = contact("c-hal", "Hal", "Nolist");
   const existing: ExistingPlayer[] = [
-    { contactId: "c-ann", firstName: "Ann", lastName: "Old", email: ann.email, status: "paused", listJson: ann.listJson },
-    { contactId: "c-bo", firstName: "Bo", lastName: "Same", email: bo.email, status: "active", listJson: bo.listJson },
-    { contactId: "c-left", firstName: "Lee", lastName: "Left", email: "lee@example.test", status: "onboarding", listJson: "{}" },
+    { contactId: "c-ann", firstName: "Ann", lastName: "Old", email: ann.email, status: "paused", listJson: ann.listJson, contactJson: JSON.stringify(ann.copy) },
+    { contactId: "c-bo", firstName: "Bo", lastName: "Same", email: bo.email, status: "active", listJson: bo.listJson, contactJson: JSON.stringify(bo.copy) },
+    { contactId: "c-left", firstName: "Lee", lastName: "Left", email: "lee@example.test", status: "onboarding", listJson: "{}", contactJson: "{}" },
   ];
   const preview = buildPreview([ann, bo, hal], existing), row = (id: string) => preview.rows.find(entry => entry.contactId === id)!;
   assert.equal(preview.seed, false);

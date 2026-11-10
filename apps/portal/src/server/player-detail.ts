@@ -4,8 +4,8 @@ import { summarize } from "@/lib/payments";
 import type { ApprovalStatus } from "@/lib/player-approvals";
 import type { GhlPlayerDetail } from "@/lib/players";
 import { cvFormUrl, cvSummary } from "./cv";
-import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
+import { playerProfile } from "./ghl-copy";
 import { readGuardian } from "./guardian";
 import { CONTACT_ID, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
@@ -20,15 +20,17 @@ const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, 
 
 /**
  * One player for the Player Detail page (plan 0068), keyed by GHL contact ID, or undefined when GHL has no such player of the required type.
- * GHL gives the profile (two reads: the cached field list and the contact). D1 gives the player's status (`player.list`; no `player_contacts` row is "not in a list", plan 0083) and the registrations made in the portal for this contact: the ones linked to it
+ * The profile comes from the D1 copy of the GHL contact (plan 0084), with no GHL call; a player with no `player_contacts` row or no copy yet is read from GHL live
+ * (two reads: the cached field list and the contact) and nothing is stored (decision 5). `copiedAt` says when the copy was taken (null: read live). D1 gives the player's status (`player.list`; no `player_contacts` row is "not in a list", plan 0083) and the registrations made in the portal for this contact: the ones linked to it
  * (`ghl_contact_id`, set on approval) and the ones not linked yet whose player email is the contact's email, so a registration still waiting for payment or approval shows too.
  * The newest registration is the one the page describes; the activity covers all of them, plus pauses recorded by the portal. Nothing is written anywhere.
  * A player onboarded before the portal has no D1 rows: every D1 part is then empty.
  */
 export async function getPlayerDetail(config: GhlConfig, database: D1Database, contactId: string): Promise<PlayerDetail | undefined> {
   if (!CONTACT_ID.test(contactId)) return undefined;
-  const player = await getPlayer(config, contactId);
-  if (!player) return undefined;
+  const profile = await playerProfile(config, database, contactId);
+  if (!profile) return undefined;
+  const { player, copiedAt } = profile;
   const email = player.email.toLowerCase();
   const { results: submissions } = await database.prepare(`SELECT ${SUBMISSION_COLUMNS}
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
@@ -37,7 +39,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const { detail } = await compose(database, player, contactId, submissions);
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id;
-  return { ...detail, guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
+  return { ...detail, copiedAt, guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
 }
 
 /**

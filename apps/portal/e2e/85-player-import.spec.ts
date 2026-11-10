@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import * as XLSX from "xlsx";
 import { statePath } from "./support/accounts";
 import { needs } from "./support/page";
@@ -32,7 +33,26 @@ function larkWorkbook(): Buffer {
   return XLSX.write(book, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }
 
+/** React's duplicate-key warnings on the page (plan 0084 retro, bug 1: the Last sync and Sync history cards both had key 0). */
+function keyWarnings(page: Page): string[] {
+  const warnings: string[] = [];
+  page.on("console", message => { if (message.type() === "error" && /same key/i.test(message.text())) warnings.push(message.text()); });
+  return warnings;
+}
+
+/** Sync now, then exactly one Last sync card with the run's sentence under the button, and no duplicate-key warning. */
+async function syncNowShowsOneCard(page: Page, warnings: string[]) {
+  const lastSync = page.getByRole("heading", { name: "Last sync", exact: true });
+  await expect(lastSync).toHaveCount(1);
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByText(/players? added and \d+ players? refreshed from \d+ player-type contacts? read/)).toBeVisible({ timeout: 60_000 });
+  await expect(lastSync).toHaveCount(1);
+  await expect(page.getByText("Loading…")).toHaveCount(0);
+  expect(warnings, "React warned about two children with the same key").toEqual([]);
+}
+
 test("seed: upload the Lark sheet, preview, resolve the flagged rows, confirm; then the import page has no Lark upload", async ({ page }) => {
+  const warnings = keyWarnings(page);
   await page.goto("/players/import");
   await expect(page.getByRole("heading", { name: "Seed Players from the Lark sheet" }), "the local database is not seeded yet (reset it, see the README)").toBeVisible();
   // The Sync history card is last on the page; a fresh local D1 has no run yet.
@@ -73,4 +93,14 @@ test("seed: upload the Lark sheet, preview, resolve the flagged rows, confirm; t
   await page.getByRole("button", { name: "Preview import" }).click();
   await expect(page.getByRole("radio", { name: "New (0)" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("radio", { name: "No change (11)" })).toBeVisible();
+
+  // Bug 1 (plan 0084 retro): after the seed (reload counter 1), Sync now set the runs counter to 1 too, and the two cards shared a key.
+  await syncNowShowsOneCard(page, warnings);
+});
+
+test("after the seed, Sync now on a fresh import page shows one Last sync card with the run sentence and no duplicate-key warning (plan 0084 retro, bug 1)", async ({ page }) => {
+  const warnings = keyWarnings(page);
+  await page.goto("/players/import");
+  await expect(page.getByRole("heading", { name: "Import from GHL" }), "run after the seed test").toBeVisible();
+  await syncNowShowsOneCard(page, warnings);
 });
