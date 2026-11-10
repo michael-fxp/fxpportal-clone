@@ -6,7 +6,7 @@ Read the plan's **Acceptance** list first. Every criterion gets one result.
 
 ## Part A: each criterion in the browser (local)
 
-Use the `fxp-qa` skill for the walk: local dev server and local database only, throwaway local admin, throwaway Helium window, no GHL writes, no real mail (so never submit the onboarding form; check what the PR changes, not the approver emails). Follow its rules and its run steps 1 to 5 (they cover the helper at `apps/portal/scripts/verify/`, the network and console log, and clean-up). Count the walk's steps and take the role that count gives (`.claude/skills/fxp-qa/roles/qa-screenshot.md` for fewer than 7, `qa-video.md` for 7 or more). You are already a subagent, so follow that role file yourself.
+Use the `fxp-qa` skill for the walk: local dev server and local database only, throwaway local admin, throwaway Helium window, no GHL writes, no real mail (so never submit the onboarding form; check what the PR changes, not the approver emails). Follow its rules and its run steps 1 to 5 (they cover the helper at `apps/portal/scripts/verify/`, the network and console log, and clean-up). Count the distinct pages the walk visits and take the role that count gives (`.claude/skills/fxp-qa/roles/qa-screenshot.md` for fewer than 8, `qa-video.md` for 8 or more). You are already a subagent, so follow that role file yourself.
 
 - Write the expectations first: one line per acceptance criterion, in the plan's order.
 - Walk them, capturing each criterion in order as the role says: its screenshot name or its video time goes in the report. Real player names, emails and figures in the local database are blurred (the helper's `--blur`); never capture a password, token, cookie or header.
