@@ -3,6 +3,7 @@ import type { StatusTone } from "@fxp/design-system";
 import { cvNeedsAdmin } from "./cv";
 import type { PlayerCv } from "./cv";
 import type { GuardianDetails } from "./guardian";
+import type { IntakeCollection } from "./intake-fields";
 import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor } from "./payments";
 import type { ApprovalStatus } from "./player-approvals";
 import { tabLabels } from "./players";
@@ -16,13 +17,13 @@ import type { VideoSummary } from "./video";
 export const NOT_RECORDED = "Not recorded";
 
 export const DETAIL_TABS = [
-  { value: "overview", label: "Overview" }, { value: "assets", label: "Assets" }, { value: "opportunities", label: "Opportunities" }, { value: "activity", label: "Activity" },
+  { value: "overview", label: "Overview" }, { value: "intake", label: "Intake" }, { value: "assets", label: "Assets" }, { value: "opportunities", label: "Opportunities" }, { value: "activity", label: "Activity" },
   { value: "social", label: "Social Media" }, { value: "payments", label: "Payments" },
 ] as const;
 export type DetailTab = typeof DETAIL_TABS[number]["value"];
 /** Who is reading the page: `admin` on /players/<id>, `player` on their own Home (plan 0073). */
 export type DetailAudience = "admin" | "player";
-const PLAYER_DETAIL_TABS: readonly DetailTab[] = ["overview", "assets", "activity"];
+const PLAYER_DETAIL_TABS: readonly DetailTab[] = ["overview", "intake", "assets", "activity"];
 /** The tabs this audience has. */
 export const detailTabs = (audience: DetailAudience = "admin") => DETAIL_TABS.filter(tab => audience === "admin" || PLAYER_DETAIL_TABS.includes(tab.value));
 /** The tab named in `?tab=`, or Overview for anything else, including a tab this audience does not have. */
@@ -176,6 +177,8 @@ export type PlayerDetail = {
   nextAction: NextAction;
   /** When the profile was copied from GHL into D1 (plan 0084), for the admin's "Copied from GHL" line; null or absent when it was read from GHL live. Never in the player's own view. */
   copiedAt?: string | null;
+  /** The football intake field map (plan 0086), built on the server for the audience: three collections for staff, CV + highlights and Shortlist for the player. */
+  intake?: IntakeCollection[];
 };
 
 /** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */

@@ -45,10 +45,10 @@ test("no header: no back link, no detail header band, no Send Message or Edit; t
   assert.equal(markup.match(/<h1/g)?.length, 1);
 });
 
-test("six tabs in order, underline style, Overview selected and the panel labelled by it", () => {
+test("seven tabs in order (Intake after Overview, plan 0086), underline style, Overview selected and the panel labelled by it", () => {
   const markup = html(full);
   const tabs = [...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]);
-  assert.deepEqual(tabs, ["Overview", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
+  assert.deepEqual(tabs, ["Overview", "Intake", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
   assert.match(markup, /class="tabs tabs--underline" role="tablist" aria-label="Player sections"/);
   assert.match(markup, /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/);
   assert.match(markup, /id="player-panel" role="tabpanel" aria-labelledby="player-tabs-tab-overview"/);
@@ -118,7 +118,7 @@ test("the player's own Home (plan 0073): no back link, no header band, no button
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
   assert.match(markup, /^<div class="player-detail"><h1 class="sr-only">James T\.<\/h1>/);
   assert.doesNotMatch(markup, /ds-detail-header/);
-  assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Assets", "Activity"]);
+  assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Intake", "Assets", "Activity"]);
   assert.doesNotMatch(markup, /player-next__button/, "no action button");
   assert.match(markup, /Payment outstanding/);
   const labels = [...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);

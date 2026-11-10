@@ -100,9 +100,15 @@ test("the player name opens the detail page: six tabs that change ?tab=, a reloa
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("navigation", { name: /breadcrumb/i }).getByText(name)).toBeVisible();
   const tabs = page.getByRole("tablist", { name: "Player sections" }).getByRole("tab");
-  await expect(tabs).toHaveText(["Overview", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
+  await expect(tabs).toHaveText(["Overview", "Intake", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
   await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   for (const heading of ["Player Information", "Next Action", "Recent Activity"]) await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+  // Plan 0086: the Intake tab, a field sheet with one switcher tab per collection of the field map.
+  await page.getByRole("tab", { name: "Intake" }).click();
+  const collections = page.getByRole("tablist", { name: "Intake collections" });
+  for (const name of ["Application form", "CV + highlights", "Shortlist"]) await expect(collections.getByRole("tab", { name: new RegExp(`^${name.replace("+", "\\+")}`) })).toBeVisible();
+  await collections.getByRole("tab", { name: /^Shortlist/ }).click();
+  await expect(page.getByRole("heading", { level: 3, name: "Shortlist", exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Assets" }).click();
   await expect(page).toHaveURL(/\?tab=assets$/);
   await page.reload();

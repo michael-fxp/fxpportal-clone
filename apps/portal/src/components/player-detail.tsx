@@ -3,9 +3,10 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ActionStack, Alert, Avatar, Button, buttonClass, Card, DetailColumns, EmptyState, Icon, Item, Tabs, Timeline } from "@fxp/design-system";
+import { ActionStack, Alert, Avatar, Button, buttonClass, Card, DetailColumns, EmptyState, Icon, FieldSheet, Item, Tabs, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile } from "@/lib/cv";
+import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, pathwayLabel, positionLabel, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
@@ -40,6 +41,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value))} id="player-tabs" panelId="player-panel" label="Player sections" />
         <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
           {tab === "overview" && <Overview detail={detail} now={now} onTabChange={onTabChange} audience={audience} />}
+          {tab === "intake" && <Intake collections={detail.intake ?? []} />}
           {tab === "assets" && <Assets detail={detail} audience={audience} onCvChanged={onCvChanged} />}
           {tab === "opportunities" && <Opportunities detail={detail} />}
           {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now)} label="All activity" /></section>}
@@ -149,6 +151,31 @@ function Assets({ detail, audience, onCvChanged }: { detail: Detail; audience: D
           </dl>
         </>
       )}
+    </section>
+  );
+}
+
+const intakeValue = (value: IntakeValue): ReactNode =>
+  value?.href ? <a className="player-link" href={value.href} target="_blank" rel="noopener noreferrer">{value.text} <Icon name="external-link" size={16} /></a> : value?.text;
+
+const SHARED_KEYS = ["First Name", "Last Name", "Phone", "Email", "Instagram Handle"];
+const WIDE_GROUPS = new Set(["Playing evaluation"]);
+
+/**
+ * Plan 0086: the football intake field map as a field sheet, one collection at a time (only those the server built for this audience).
+ * The shared contact keys show once above the groups; long free-text groups span the sheet. Missing values read "Not recorded".
+ */
+function Intake({ collections }: { collections: readonly IntakeCollection[] }) {
+  const rows = collections.flatMap(collection => collection.sections.flatMap(section => section.rows));
+  const shared = SHARED_KEYS.map(label => ({ label, value: intakeValue(rows.find(row => row.label === label && row.value)?.value ?? null) }));
+  const sheet = collections.map(collection => ({
+    key: collection.key, title: collection.title, description: collection.subtitle.replace(/^\d+ fields · /, ""),
+    groups: collection.sections.map(section => ({ title: section.title, wide: WIDE_GROUPS.has(section.title), rows: section.rows.filter(row => !SHARED_KEYS.includes(row.label)).map(row => ({ label: row.label, value: intakeValue(row.value) })) })).filter(group => group.rows.length),
+  }));
+  return (
+    <section aria-labelledby="player-intake-title" className="player-intake">
+      <h2 id="player-intake-title" className="sr-only">Intake</h2>
+      <Card><FieldSheet collections={sheet} shared={shared} emptyText={NOT_RECORDED} label="Intake collections" /></Card>
     </section>
   );
 }

@@ -2,8 +2,8 @@ import { chunkByBytes, fieldOfRow, fromCopy, parseCopy } from "@/lib/ghl-contact
 import type { GhlFieldRow } from "@/lib/ghl-contact";
 import { contactRow, importContact } from "@/lib/player-import";
 import { mapPlayerDetail, matchFieldDefs } from "@/lib/players";
-import type { FieldDefs, GhlField, GhlPlayerDetail } from "@/lib/players";
-import { getContactFields, getFieldDefs, getPlayer, getPlayerContact, GhlError } from "./ghl";
+import type { FieldDefs, GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
+import { getContactFields, getFieldDefs, getPlayerContact, GhlError } from "./ghl";
 import type { GhlConfig } from "./ghl";
 
 /**
@@ -73,7 +73,7 @@ function storedDefs(fields: readonly GhlField[]): FieldDefs {
  * The player's profile from the D1 copy, rehydrated to GHL's shape and mapped as before (decision 9), with when it was copied; undefined when there is no row or no copy.
  * With an empty `ghl_fields` the field list is read live (only before the first import or sync).
  */
-export async function storedProfile(config: GhlConfig, database: D1Database, contactId: string): Promise<{ player: GhlPlayerDetail; copiedAt: string } | undefined> {
+export async function storedProfile(config: GhlConfig, database: D1Database, contactId: string): Promise<{ player: GhlPlayerDetail; copiedAt: string; contact: GhlContact; fields: GhlField[] } | undefined> {
   const [row, rows] = await Promise.all([
     database.prepare("SELECT contact_json, contact_copied_at FROM player_contacts WHERE contact_id = ?").bind(contactId).first<{ contact_json: string; contact_copied_at: string | null }>(),
     database.prepare("SELECT id, field_key, name, data_type FROM ghl_fields ORDER BY id").all<GhlFieldRow>().then(result => result.results),
@@ -81,18 +81,20 @@ export async function storedProfile(config: GhlConfig, database: D1Database, con
   const copy = row?.contact_copied_at ? parseCopy(row.contact_json) : null;
   if (!copy || !row?.contact_copied_at) return undefined;
   const [fields, defs] = rows.length ? [rows.map(fieldOfRow), undefined] : [await getContactFields(config), await getFieldDefs(config)];
-  return { player: mapPlayerDetail(fromCopy(copy, fields), defs ?? storedDefs(fields)), copiedAt: row.contact_copied_at };
+  const contact = fromCopy(copy, fields);
+  return { player: mapPlayerDetail(contact, defs ?? storedDefs(fields)), copiedAt: row.contact_copied_at, contact, fields };
 }
 
 /**
  * The profile Player Detail and Home show (decisions 2, 4 and 5): the D1 copy when there is one, with no GHL call; else GHL live, as before plan 0084, and nothing
  * is stored. Undefined when neither has the player.
  */
-export async function playerProfile(config: GhlConfig, database: D1Database, contactId: string): Promise<{ player: GhlPlayerDetail; copiedAt: string | null } | undefined> {
+export type PlayerProfile = { player: GhlPlayerDetail; copiedAt: string | null; contact: GhlContact; fields: GhlField[] };
+export async function playerProfile(config: GhlConfig, database: D1Database, contactId: string): Promise<PlayerProfile | undefined> {
   const stored = await storedProfile(config, database, contactId);
   if (stored) return stored;
-  const player = await getPlayer(config, contactId);
-  return player && { player, copiedAt: null };
+  const found = await getPlayerContact(config, contactId);
+  return found && { player: mapPlayerDetail(found.contact, found.defs), copiedAt: null, contact: found.contact, fields: found.fields };
 }
 
 /**

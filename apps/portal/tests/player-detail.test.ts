@@ -212,8 +212,8 @@ test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by th
 });
 
 test("the tabs a player has (plan 0073): Overview, Assets, Activity; anything else in ?tab= is Overview", () => {
-  assert.deepEqual(detailTabs("player").map(tab => tab.value), ["overview", "assets", "activity"]);
-  assert.equal(detailTabs().length, 6, "admins keep all six");
+  assert.deepEqual(detailTabs("player").map(tab => tab.value), ["overview", "intake", "assets", "activity"]);
+  assert.equal(detailTabs().length, 7, "admins keep all seven (plan 0086 adds Intake)");
   assert.equal(detailTab("documents"), "overview", "Documents is gone (plan 0075)");
   for (const value of ["payments", "opportunities", "documents", "social", "x", null]) assert.equal(detailTab(value, "player"), "overview");
   assert.equal(detailTab("assets", "player"), "assets"); assert.equal(detailTab("activity", "player"), "activity");
