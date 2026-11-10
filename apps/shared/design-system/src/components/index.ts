@@ -51,6 +51,7 @@ export * from "./theme";
 export * from "./theme-preference";
 export * from "./charts";
 export * from "./people";
+export { avatarArt } from "./avatar-art";
 export * from "./kanban";
 export * from "./widgets";
 export * from "./world-map";
