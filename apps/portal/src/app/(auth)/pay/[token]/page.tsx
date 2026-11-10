@@ -20,7 +20,7 @@ export default async function Pay({ params }: { params: Promise<{ token: string 
   if (read.state !== "ready") {
     return (
       <PublicLayout brandLabel="Player Details" brandHref="/login">
-        <div className="form-card"><h1 className="sr-only">Your payment page</h1><Alert tone="error">{read.state === "limited" ? PAYMENT_LINK_TOO_MANY : PAYMENT_LINK_INVALID}</Alert></div>
+        <div className="form-card"><h1 className="sr-only">Your payment page</h1><Alert tone="error" title={read.state === "limited" ? "Too many attempts" : "Link no longer valid"}>{read.state === "limited" ? PAYMENT_LINK_TOO_MANY : PAYMENT_LINK_INVALID}</Alert></div>
       </PublicLayout>
     );
   }

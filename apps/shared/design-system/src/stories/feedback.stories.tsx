@@ -12,9 +12,11 @@ export const Alerts: Story = {
   name: "Alert",
   render: () => (
     <div className="story-stack">
-      <Alert>Your details are saved as a draft.</Alert>
-      <Alert tone="success">Payment receipt received. Staff will review it shortly.</Alert>
-      <Alert tone="error">We could not upload the file. Try a smaller image.</Alert>
+      <Alert tone="neutral" title="Editing your profile">Changes are saved when you click Update.</Alert>
+      <Alert tone="info" title="Only certain file types are allowed">PDF, PNG, JPG or WebP up to 10 MB.</Alert>
+      <Alert tone="success" title="Receipt received">Staff will review it shortly.</Alert>
+      <Alert tone="warning" title="This file might be too large">Large files can take longer or fail.</Alert>
+      <Alert tone="error" title="Upload failed">Try again, or use a smaller image.</Alert>
     </div>
   ),
 };

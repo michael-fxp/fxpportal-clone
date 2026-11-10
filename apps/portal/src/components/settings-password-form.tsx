@@ -24,7 +24,7 @@ export function SettingsPasswordForm() {
       <PasswordField label="New password" name="newPassword" autoComplete="new-password" required minLength={8} maxLength={256} disabled={busy} />
       <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" required minLength={8} maxLength={256} disabled={busy} />
       {error && <Alert tone="error">{error}</Alert>}
-      {success && <Alert>Password changed. Your other sessions have been signed out.</Alert>}
+      {success && <Alert tone="success" title="Password changed">Your other sessions were signed out.</Alert>}
       <div><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Change password"}</Button></div>
     </PasswordForm>
   );
