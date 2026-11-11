@@ -8,7 +8,6 @@ import { parseEnvFile } from "../src/lib/env-file";
 import { createAccountAuth } from "../src/server/account-auth";
 import { createLibrary } from "../src/server/better-auth";
 import { ACTIVITY_INTERVAL_MS, loadDash, loadSentinel, observeOnly, SENTINEL_SECURITY, SENTINEL_SETTING, sentinelEnabled } from "../src/server/better-auth-dash";
-import { sentinel as stub } from "../src/server/better-auth-infra-stub";
 import { hashPassword, verifyPassword } from "../src/server/password";
 import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 
@@ -76,23 +75,24 @@ const quietly = async <T>(run: (warnings: string[]) => Promise<T>) => {
 test("sentinelEnabled: staging, a key and exactly \"on\"; everything else is off, so the default is off", () => {
   assert.equal(sentinelEnabled({ appEnv: "staging", key: "k", setting: "on" }), true);
   assert.equal(sentinelEnabled({ appEnv: "staging", key: "k", setting: " ON " }), true);
-  for (const [appEnv, key, setting] of [["staging", "k", undefined], ["staging", "k", ""], ["staging", "k", "off"], ["staging", "k", "true"], ["staging", "k", "1"], ["staging", "", "on"], ["production", "k", "on"], ["local", "k", "on"], ["unknown", "k", "on"], [undefined, "k", "on"]] as const)
+  assert.equal(sentinelEnabled({ appEnv: "production", key: "k", setting: "on" }), true, "plan 0090");
+  for (const [appEnv, key, setting] of [["staging", "k", undefined], ["staging", "k", ""], ["staging", "k", "off"], ["staging", "k", "true"], ["staging", "k", "1"], ["staging", "", "on"], ["production", "", "on"], ["production", "k", "off"], ["local", "k", "on"], ["unknown", "k", "on"], [undefined, "k", "on"]] as const)
     assert.equal(sentinelEnabled({ appEnv, key, setting }), false, `${appEnv} ${key} ${setting}`);
   assert.equal(SENTINEL_SETTING, "BETTER_AUTH_SENTINEL");
 });
 
-test("acceptance 34 still holds for both plugins: neither is built off staging, and the stub throws for each", async () => {
-  for (const appEnv of ["production", "local", "unknown", undefined]) {
+test("plan 0090: neither plugin loads on a local run or an unknown environment; production loads them like staging", async () => {
+  assert.equal((await loadSentinel({ appEnv: "production", key: KEY, setting: "on" }))?.id, "sentinel");
+  assert.equal(await loadSentinel({ appEnv: "production", key: "", setting: "on" }), undefined);
+  for (const appEnv of ["local", "unknown", undefined]) {
     assert.equal(await loadDash({ appEnv, key: KEY }), undefined);
     assert.equal(await loadSentinel({ appEnv, key: KEY, setting: "on" }), undefined);
   }
   assert.equal(await loadSentinel({ appEnv: "staging", key: KEY, setting: "off" }), undefined);
   assert.equal((await loadSentinel({ appEnv: "staging", key: KEY, setting: "on" }))?.id, "sentinel");
-  assert.throws(() => stub(), /not part of this build/);
   const names = (file: string) => Object.keys(parseEnvFile(readFileSync(resolve(file), "utf8")));
-  assert.equal(names(".env.production").includes(SENTINEL_SETTING), false, "production's file has no switch");
   assert.equal(names(".env.staging").includes(SENTINEL_SETTING), true, "staging's has it (encrypted; env-files.test.ts checks ciphertext)");
-  assert.match(readFileSync(resolve("src/server/auth.ts"), "utf8"), /BETTER_AUTH_SENTINEL: environment === "staging" \? await envValue\(SENTINEL_SETTING\) : undefined/, "read on staging only");
+  assert.match(readFileSync(resolve("src/server/auth.ts"), "utf8"), /BETTER_AUTH_SENTINEL: dashEnvironment \? await envValue\(SENTINEL_SETTING\) : undefined/, "read on staging and production only");
 });
 
 test("every Sentinel check is log only, email normalization and validation are off, and the plugin order ends with the portal's answer", async () => inPortal(async database => {
@@ -301,9 +301,9 @@ test("activity tracking: lastActiveAt is written at sign-in through the backgrou
   for (let read = 0; read < 3; read++) await auth.api.getSession({ headers: new Headers({ cookie }) });
   for (let seen = 0; seen < held.length;) { const batch = held.slice(seen); seen = held.length; await Promise.allSettled(batch); }
   assert.equal(writes.length - atSignIn, 1, "exactly one more write");
-  // Production and local: no plugin, so nothing is written.
+  // Local: no plugin, so nothing is written.
   await database.prepare("UPDATE account SET lastActiveAt=NULL").run();
-  for (const environment of ["production", "local"] as const) {
+  for (const environment of ["local"] as const) {
     const other = createAccountAuth(database, { APP_URL: ORIGIN, environment, BETTER_AUTH_SECRET: TEST_SECRET, BETTER_AUTH_API_KEY: KEY, BETTER_AUTH_SENTINEL: "on" });
     await database.prepare("DELETE FROM auth_rate_limits").run();
     assert.equal((await other.handler(signIn("seed-closer@example.test", PASSWORD))).status, 200);

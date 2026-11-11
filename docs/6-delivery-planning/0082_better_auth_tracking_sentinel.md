@@ -56,7 +56,7 @@ Not in scope: production; the Sentinel browser client and proof of work; Sentine
 ## Acceptance
 
 1. With `APP_ENV` other than staging, or no key, or `BETTER_AUTH_SENTINEL` missing, empty, `off` or anything but `on`, Sentinel isn't built and nothing calls `/api/v1/security/*`.
-2. Production, local and unknown environments refuse both plugins at runtime; a non-staging build resolves the package to the stub, whose `dash` and `sentinel` both throw. `.env.production` has no switch.
+2. (Superseded by plan 0090: production runs both with its key.) Production, local and unknown environments refuse both plugins at runtime; a non-staging build resolves the package to the stub, whose `dash` and `sentinel` both throw. `.env.production` has no switch.
 3. With the switch on, for each vendor answer (allow, block, `credential_stuffing_cooldown`, 402, 400, 429, 500, timeout): the right password gets 200 `{"success":true}` with a session cookie, a wrong one gets 401 `{"error":"Invalid email or password"}`, each writes one history row, and the throttle counts are as with Sentinel off.
 4. What Sentinel is sent holds no password, no API key, only `@example.test` addresses, and an HMAC on failure.
 5. A throttled sign-in (429) makes no Sentinel call; made-up identification headers cause no KV call.

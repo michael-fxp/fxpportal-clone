@@ -1,13 +1,15 @@
 import type { AppEnvironment } from "@/lib/version";
 
 /**
- * The Better Auth dashboard plugin (plan 0081) and Sentinel (plan 0082): staging only. Two layers keep them out of production: next.config.ts aliases `@better-auth/infra` to a stub for any
- * build whose target is not staging, and these checks refuse at runtime whatever the build holds. The package is imported only after the check, so it is not on the start-up path.
+ * The Better Auth dashboard plugin (plan 0081) and Sentinel (plan 0082): staging and, since plan 0090, production, each only when its own BETTER_AUTH_API_KEY is set. A local run never: these checks
+ * refuse at runtime for any other environment, whatever key is there. The package is imported only after the check, so it is not on the start-up path.
  * Outbound while on: events to dash.better-auth.com and identification calls to kv.better-auth.com; with Sentinel also on, security checks to dash.better-auth.com at sign-in.
- * The owner accepted what a vendor-signed token can reach on staging (plan 0081, Decisions 12 and 16) and what Sentinel sends (plan 0082, Decision 4).
+ * The owner accepted what a vendor-signed token can reach (plan 0081, Decisions 12 and 16; for production, plan 0090) and what Sentinel sends (plan 0082, Decision 4).
  */
+export const DASH_ENVIRONMENTS: readonly string[] = ["staging", "production"];
+
 export function dashEnabled({ appEnv, key }: { appEnv: AppEnvironment | string | undefined; key: string | undefined }) {
-  return appEnv === "staging" && !!key?.trim();
+  return !!appEnv && DASH_ENVIRONMENTS.includes(appEnv) && !!key?.trim();
 }
 
 /** The setting that turns Sentinel on (plan 0082). Off unless it says exactly "on": missing, empty, "off" or anything else is off. A Worker variable of the same name overrides the file, with no redeploy. */
