@@ -203,3 +203,40 @@ Decided 11 Nov 2026. The Options Advisor agreed with the first option on all eig
 - **No jsdom tests.** The plan asks for DS interaction tests (click, Enter, Space, drag, Esc, focus return) "with jsdom"; the repo has no DOM test library and adding one is a dependency change outside this plan. The rule is the pure `opensCard`, tested for each case; markup is tested as rendered; the real clicks, keys, Esc and focus return are in the Storybook play functions and the e2e step, and are for `/fxp-qa` to confirm in a browser (acceptance 3, 4, 5, 9, 15, 16).
 - **`scripts/verify/video.ts` not changed.** That file is the demo-video encoder of `/fxp-qa` (ffmpeg arguments), not a check of the video workflow, so a route check does not belong there. `tests/video-api.test.ts` covers what the plan asked of it: the route answers an admin and refuses an unassigned editor.
 - **Not checked in a browser against the portal:** only the DS preview was. Acceptance 17 (QA screenshots) is QA's.
+
+## Retro
+
+**Round 1 (11 Nov 2026, portal 0.3.61; `/fxp-qa` local, screenshots, PR #67, head `17ef8877`).** 18 pass, 0 fail, 1 bug. QA rated it minor; the Senior Developer rates it **major**, so there is a fix round.
+
+| # | Bug | Severity | Root cause | Why it was missed |
+|---|---|---|---|---|
+| 1 | After a card was dragged, the first Enter or Space on its name does not open the modal; the second does (acceptance 4). 5 of 5 after a mouse drag (refused drop or reorder). | Major (QA: minor). A keyboard defect in a new design-system affordance that every later board inherits. By reading the code it is not only mouse-then-keyboard: a move with the keyboard handle sets the same flag (`lifted` is true for a keyboard hold too), so a keyboard-only user who reorders a card in its column, or picks it up and cancels with Escape, loses the next Enter on the name. That path was not walked by QA and is to be confirmed in the fix round. No data loss; a second press works. | `TaskCard` in `components/kanban.tsx` keeps `dragged` in a ref: set during render while `item.lifted`, cleared only in the card's `onPointerDown` and `onClick`. It assumes a click always follows a drag. It does not: dnd-kit's sensor stops the trailing click at the document in the capture phase once the drag is active (`core.esm.js`, `stopPropagation` on `click`, removed 50ms after detach), so the card's `onClick` never runs and the flag stays true. A keyboard move sends no pointer event and no click at all (`onHandleKeyDown` prevents default, `noSpaceClick`). The next activation with no `pointerdown` before it (Enter, Space, a screen reader's click, `detail` 0) reads the old flag, `opensCard(..., dragged = true)` says no, and only then is the flag cleared. A mouse click is fine because its `pointerdown` clears the flag first. | Code: the flag's life was tied to a click that the drag engine already swallows; nothing clears it when the drag ends. Tests: `opensCard` is pure and tested per case, but the ref's life in `TaskCard` (set, cleared, in which order of events) has no test; the repo has no DOM test library (see **Not done**), and the Storybook play check and the e2e step open a card that was never dragged. Plan: section 1 and the risk "a drag end opens the modal" named the swallow, not its end; acceptance 4 and 5 never join a drag with a later key press. |
+
+Fix (in scope, design system only, for fix round 1): the "was dragged" mark must end with the drag, not with the next click. Expected behaviour:
+
+- After any drag of a card (mouse, touch or keyboard handle; dropped, refused, cancelled, reordered), the first Enter or Space on its name opens the modal, and so does a screen reader's click.
+- A drag still never opens the modal: not on release over the same card, not when the drag started on the name, not after the 12px-out-and-back press QA tried.
+- A click with the mouse after a drag still opens at once; a card without `onOpen` does not change.
+- A test pins the order of events (lift, drop with no click, then a `detail` 0 click opens), as a pure function if the repo still has no DOM library; the kanban story's play check or the e2e step gains "drag, then Enter opens".
+
+Suggested shape, the builder decides: clear the mark when `item.lifted` goes back to false, after the 50ms in which dnd-kit may still let a trailing click through (or compare a drag-end time with the click's time), and drop the reliance on `onClick` to clear it.
+
+Observations, judged:
+
+- **Modal open once on the first cold load of `/video`, without a click from QA: not explained by the code, most likely the driver.** `VideoBoard` starts with `openId` null (`useState(null)`); the only writer of an ID is a card's `onOpen`, which only `TaskCard`'s `onClick` calls. Nothing reads the address, storage or a query to open a card, and the bug 1 flag can only block an open, never cause one. So a click event did reach a card. Likely source: a click from the Playwright script or the sign-in helper landing on the first card while the cold server was still compiling (the report notes another misclick, on `/onboarding`); React also replays a click made on server-rendered markup before hydration, which would make such a click look delayed. Not reproduced in 5 loads; no change asked. If it is seen by a person, reopen.
+- No success message after an action: as before this PR; not in this plan.
+- Focus on the board region after a confirmed mouse drag: code not changed here (`video-boards.tsx` focuses the handle only after a keyboard move); not in this plan.
+- Seed names carry the old status in brackets: seed artefact.
+
+What QA did not test, and what covers it:
+
+| Gap | Automated tests | Still to see in a browser |
+|---|---|---|
+| Activity loading and failure states | `video-boards-ui`: `VideoActivityPane` markup for loading and failed, the notice under Try again | The fetch itself failing and Try again loading the rows (`useVideoActivity` has no test) |
+| 100-row cap | `video-api`: newest 100 at most, order and tie-break, the editor's cap counts only their rows | Nothing needed |
+| Modal closes when its video leaves the list | None (an effect in `VideoBoard`; the tests render static markup) | Yes, for example the video moved in a second tab, then an action or reload in the first |
+| Moving a card with the keyboard handle | `interactions`: `stepLayout`, `dropLayout` (pure). Nothing on the real handle with `onOpen` cards | Yes, and with bug 1 in mind: reorder or cancel with the handle, then Enter on the name |
+| Touch (tap opens, press-and-hold drags) | `canStartDrag` only; the touch sensor (220ms, 8px) and the tap have no test | Yes, on a touch device or emulation; the bug 1 fix must hold after a touch drag too |
+| A real player action in the history | `video-api`: a player account reads "Player"; `video.test`: `activityText` rows | Part B on staging, if a player flow is walked |
+| Editor sees no missing-files note | `video-api`: the note is nulled for an editor | Nothing needed |
+| Staging end-to-end | `e2e/76-video-boards.spec.ts` step, still fixme | Part B, after gate 2 |
