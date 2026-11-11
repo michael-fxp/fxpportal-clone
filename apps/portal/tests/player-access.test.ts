@@ -25,8 +25,8 @@ const realFetch = globalThis.fetch, outbound: string[] = [];
 test.before(() => { globalThis.fetch = (async (input: unknown) => { outbound.push(String(input)); throw new Error("Network is off in tests."); }) as typeof fetch; });
 test.after(() => { globalThis.fetch = realFetch; });
 
-/** Routes that are open on purpose: sign-in itself, the health check and the player's own payment page (its one-time token is the credential). Everything else needs a session and a role. */
-const PUBLIC = [/^auth\//, /^health\//, /^pay\//];
+/** Routes that are open on purpose: sign-in itself, the health check, the GHL webhook and the player's own payment page (its one-time token is the credential). Everything else needs a session and a role. */
+const PUBLIC = [/^auth\//, /^health\//, /^pay\//, /^webhooks\/ghl\/contact-sync\//];
 /** The nightly sync's cron entry (plan 0083 PR C): no session at all, its only credential is the shared secret in x-fxp-cron, so anyone without it (a player included) gets 401. Tested in player-sync-api. */
 const MACHINE = [/^players\/sync\/cron\//];
 /** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api), their own video (plan 0076, tested in player-video-api) and their own CV (plan 0075, tested in player-cv-api). */
