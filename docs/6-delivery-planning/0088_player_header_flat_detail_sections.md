@@ -170,3 +170,38 @@ Differences from the plan:
 - `approval-activity.test.ts` needed no change: it tests `approvalActivity` (data), not markup.
 - Playwright was not run: `apps/portal/playwright.config.ts` targets the production portal by default, is marked run by hand only and writes PWTest submissions; there is no local e2e target. `pnpm run check` passed (portal 727, search engine 71, welcome PDF 32, GHL contact sync 24, design system 170 tests; typecheck and lint clean). The browser check is `/fxp-qa`.
 - e2e `60`, `70` and `75` needed no change: `60` has no pay page selector, and `70`/`75` find cards by `section.form-card` and heading and items by `.decision-item`, all kept.
+
+## Retro
+
+**Round 1 (11 Nov 2026, portal 0.3.59; `/fxp-qa` local, GPT Sol low effort, PR #65).** 6 pass, 1 fail, 11 partial or not tested. No critical or major bug; no fix round.
+
+| # | Bug | Severity | Root cause | Why it was missed |
+|---|---|---|---|---|
+| 1 | Player Detail and `/player` header shows `ST / RW \| Age 22` (thin vertical divider), acceptance 1 says "position • Age n" | Minor (look only) | `player-detail.tsx` renders position and age as two `DetailHeaderMeta` parts; the design system separates parts on a line with a 1px divider (`detail.css`, `.ds-detail-header__part + …::before`). The call was restored from `65e89ac6` as it stood, which is how 0068 shipped. | Plan: it said both "reuse the band from 0068/0080; restore each page's call" and "one position • age line", and did not say the separator must change. Tests: `player-detail-ui` pins the two parts' markup, not the separator. The mock-up was not compared before QA. |
+
+Fix when the owner asks for it at the staging gate (in scope, portal only): one part with the text `ST / RW • Age 22`; update the `player-detail-ui` assertion. The flag \| pathway line keeps the divider, as in the mock-up.
+
+Not bugs of this change:
+
+- First `GET /players/<id>` 500, SQLite `SQLITE_BUSY_RECOVERY`, the Workers runtime page error: the local D1 file was locked while the dev server started; later loads passed. This change has no table, query, route or migration.
+- React "script tag" console error: the theme script in `app/layout.tsx` (`THEME_INIT_SCRIPT`), not touched here; dev mode only.
+- Five aborted fetches (`/api/approvals/<id>`, `/api/closers/players/…`): the pages abort their own requests on navigation (`AbortController`, in place before this plan). No fetch was added or changed.
+- Light theme not seen: the portal takes its theme from its cookie (`data-theme` in `layout.tsx`), not from the browser's colour-scheme preference that QA switched. QA method, not a product bug.
+
+Plan defect: acceptance 18 names a footer; the portal has none. The version shows on Settings > About and in `/api/health` (plan 0048). Read it as "Settings > About shows 0.3.59".
+
+Criteria QA did not finish, and what covers them:
+
+| # | Gap | Automated tests | Still to see in a browser |
+|---|---|---|---|
+| 2 | Tooltip on hover or focus | `player-detail-ui`: both buttons disabled inside the tooltip wrap, `aria-label` on Edit; absent for the player. DS `detail`: actions CSS | The tooltip appearing |
+| 3 | Missing-field player | `player-detail-ui`: both "not recorded" lines | Nothing needed |
+| 5 | 2-Window and VSL | `approval-ui`: all three lines and no line without a program | Nothing needed |
+| 7 | Source exposure | `payment-link-ui`: nothing from the answers outside the receipt, token never rendered; `payProfile` pinned to three keys | Nothing needed |
+| 8 | Used and expired links | `payment-links` (states); `page.tsx` renders one alert for every state but ready, not changed in behaviour | Nothing needed (unknown token passed) |
+| 11 | Line between several items | DS `review`: flat class, tone kept, the CSS rule between items | Two or more items on screen |
+| 13 | Pay now; upload | `payment-link-ui`: order, both lines, the no Pay now case, bare form | Pay now on screen; a real upload ending on "Receipt received" (staging) |
+| 14 | Decisions and payment actions | `approval-ui`, `payments-card-ui`: buttons, notices under the buttons. Handlers not changed by this plan | The actions on staging |
+| 15 | Boxed views unchanged | DS `review`: default markup and boxed CSS unchanged; `payments-card-ui`: `view` and `full` keep the boxed Summary | A look at `/closers/[id]`, Player Detail > Payments, onboarding review |
+| 17 | Light theme | DS `detail`: band tokens; lines use `var(--line)` | Light theme, desktop and 375px, with the nav closed |
+| 18 | Version | `version`: `APP_VERSION` is `package.json` (0.3.59) | Settings > About |
