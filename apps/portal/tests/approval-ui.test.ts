@@ -5,10 +5,10 @@ import * as React from "react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ApproveDialog, DecisionControls, READ_ONLY_NOTE } from "../src/components/player-approval-detail";
+import { ApprovalHeader, ApproveDialog, DecisionControls, READ_ONLY_NOTE } from "../src/components/player-approval-detail";
 import { approvalColumns, rowMenuItems } from "../src/components/player-approvals-page";
 import { OnboardingForm } from "../src/components/onboarding-form";
-import { APPROVAL_VIEWS, PAYMENT_CHECK_LABEL, applicationGroups, approvalStatusLabel, canDecide, canView, canViewApprovals, canViewReceipt, playerContact, reviewGroups, showsStatusCard } from "../src/lib/player-approvals";
+import { APPROVAL_VIEWS, PAYMENT_CHECK_LABEL, applicationGroups, approvalStatusLabel, canDecide, canView, canViewApprovals, canViewReceipt, playerContact, programPathway, reviewGroups, showsStatusCard } from "../src/lib/player-approvals";
 import type { ApprovalRow, ApprovalViewer } from "../src/lib/player-approvals";
 import type { PaymentsDetail } from "../src/lib/payments";
 
@@ -214,4 +214,51 @@ test("every action notice is the status card's last part, after the buttons, and
   assert.match(source, /setLinkNotice\(null\); setNotice\(DONE\[decision\]\)/);
   assert.equal(source.split("setLinkNotice(null)").length - 1, 2, "no other path clears the link notice");
   assert.match(source, /onNotice=\{next => \{ setLinkNotice\(next\); setNotice\(""\); setStale\(""\); \}\}/);
+});
+
+/* Plan 0088: the header band is back on the review page, and the boxes inside its cards are gone. */
+const answers = { firstName: "Ana", lastName: "Player", playerEmail: "ana@example.test", whatsappNational: "2025550143", respondentRole: "player", paymentNotes: "internal note" } as const;
+const header = (program: string | undefined, patch: Partial<Parameters<typeof ApprovalHeader>[0]["detail"]> = {}) => html(createElement(ApprovalHeader, { detail: {
+  applicantName: "Ana Player", groups: reviewGroups({ ...answers, ...(program ? { program } : {}) } as never), reference: "FXP-0001", submittedAt: "2026-11-10T04:08:00.000Z", submittedBy: { name: "Cleo Closer", email: "cleo@example.test" },
+  linked: true, status: "pending_review", statusLabel: "Pending Approval", ...patch,
+} }));
+
+test("the review page's header: initials, the name as the only h1, the reference and submitted line, the GHL note, email and WhatsApp, the status badge, and no buttons (plan 0088)", () => {
+  const markup = header("Single Window");
+  assert.match(markup, /^<header class="ds-detail-header"/);
+  assert.match(markup, /role="img" aria-label="Ana Player">AP<\/span>/, "initials avatar");
+  assert.match(markup, /<h1 [^>]*class="ds-detail-header__title">Ana Player<\/h1>/);
+  assert.equal(markup.match(/<h1/g)?.length, 1);
+  assert.match(markup, /<span class="fxp-figure">FXP-0001<\/span>/); assert.match(markup, /Submitted /); assert.match(markup, / by Cleo Closer/); assert.match(markup, /Linked to a GHL contact/);
+  assert.match(markup, /Email: <\/span><span class="ds-detail-header__value">ana@example\.test/); assert.match(markup, /WhatsApp: /); assert.match(markup, /2025550143/);
+  assert.match(markup, /fxp-status--warning">Pending Approval</);
+  assert.doesNotMatch(markup, /<button|ds-detail-header__actions|Send Message|Edit/, "no actions");
+  assert.doesNotMatch(markup, /internal note|Age \d|Passport|Position|Non-EU|player-flag/, "no position, age or passport, and nothing else from the answers");
+  assert.match(header("Single Window", { applicantName: "", submittedBy: null, linked: false }), /class="ds-detail-header__title">ana@example\.test<\/h1>.*via the public form/s);
+  assert.doesNotMatch(header("Single Window", { linked: false }), /Linked to a GHL contact/);
+});
+
+test("the header's pathway line comes from the submission's program: 1-Window, 2-Window, VSL by its name, and no line without a program (plan 0088, decision 2)", () => {
+  const line = (text: string) => new RegExp(`<p class="ds-detail-header__meta"><span class="ds-detail-header__part">${text}</span></p>`);
+  assert.match(header("Single Window"), line("1-Window Pathway"));
+  assert.match(header("Double Window"), line("2-Window Pathway"));
+  assert.match(header("VSL"), line("VSL"));
+  assert.doesNotMatch(header("VSL"), /Pathway/);
+  const none = header(undefined);
+  assert.doesNotMatch(none, /Pathway|VSL/);
+  assert.equal(none.split('class="ds-detail-header__meta"').length - 1, 2, "no empty line: the reference line and the contact line only");
+  assert.equal(programPathway([]), "");
+  assert.equal(programPathway(reviewGroups({ program: "Double Window" } as never)), "2-Window Pathway");
+});
+
+test("the review page uses the header in place of the screen-reader-only h1, first in the grid, and the flat Application and Activity history; its outer cards and headings stay (plan 0088)", () => {
+  const source = readFileSync("src/components/player-approval-detail.tsx", "utf8");
+  const page = source.slice(source.indexOf("export function PlayerApprovalDetail"), source.indexOf("export function DecisionControls"));
+  assert.match(page, /<div className="admin-grid">\s*<ApprovalHeader detail=\{detail\} \/>/);
+  assert.doesNotMatch(page, /<h1/, "the header's title is the page's one h1");
+  assert.ok(page.indexOf("<ApprovalHeader") < page.indexOf("<OnboardingSteps"), "above the steps card");
+  assert.match(page, /<h2 className="section-title">Application<\/h2>\s*<ReviewSections variant="flat"/);
+  assert.match(page, /<DecisionHistory variant="flat" items=\{activity\}/);
+  for (const heading of ["Application", "Payment receipt", "Activity history"]) assert.match(page, new RegExp(`<Card>\\s*<h2 className="section-title">${heading}</h2>`), heading);
+  assert.match(page, /<PaymentsCard id=\{detail\.id\} variant="review"/);
 });

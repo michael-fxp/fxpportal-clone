@@ -8,8 +8,9 @@ import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECE
 /**
  * The player's receipt form on /pay/<token> (plan 0067). The file is checked here with the same helper the server uses (type, size, first bytes), then sent with the consent tick.
  * A 410 means the link stopped working (used, replaced or expired): the form is replaced by the one generic message. The token is only in the request address, never shown or stored.
+ * `bare` (plan 0088) drops the form's own card frame, for a page that puts the receipt, Pay now and this form in one card.
  */
-export function PayForm({ token, replacing }: { token: string; replacing: boolean }) {
+export function PayForm({ token, replacing, bare = false }: { token: string; replacing: boolean; bare?: boolean }) {
   const [receipt, setReceipt] = useState<File | undefined>(), [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState<{ receipt?: string; consent?: string }>({}), [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false), [done, setDone] = useState(false), [dead, setDead] = useState(false);
@@ -56,7 +57,7 @@ export function PayForm({ token, replacing }: { token: string; replacing: boolea
     );
   }
   return (
-    <form className="form-card" noValidate onSubmit={submit} aria-label="Payment receipt">
+    <form className={bare ? "pay-form" : "form-card"} noValidate onSubmit={submit} aria-label="Payment receipt">
       <h2 className="section-title">Upload your payment receipt</h2>
       {replacing && <Alert tone="info" title="Receipt already on file">The file you send now replaces it.</Alert>}
       <UploadDropzone id="receipt" label="Payment receipt *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}

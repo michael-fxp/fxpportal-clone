@@ -4,10 +4,13 @@ import { useId, type ReactNode } from "react";
 export type ReviewRow = { label: string; value?: ReactNode; figure?: boolean };
 export type ReviewSection = { title: string; rows: ReviewRow[] };
 
-/** Stacked summary sections of label and value rows. Empty values (undefined, null or blank text) show `emptyText`. */
-export function ReviewSections({ sections, emptyText = "Not given" }: { sections: ReviewSection[]; emptyText?: string }) {
+/**
+ * Stacked summary sections of label and value rows. Empty values (undefined, null or blank text) show `emptyText`.
+ * `variant="flat"` (plan 0088) is for sections inside a `Card`: no box around each section, a dotted line between them. The default keeps the boxes.
+ */
+export function ReviewSections({ sections, emptyText = "Not given", variant = "boxed" }: { sections: ReviewSection[]; emptyText?: string; variant?: "boxed" | "flat" }) {
   return (
-    <div className="review-sections">
+    <div className={variant === "flat" ? "review-sections review-sections--flat" : "review-sections"}>
       {sections.map(section => <ReviewSectionCard key={section.title} section={section} emptyText={emptyText} />)}
     </div>
   );

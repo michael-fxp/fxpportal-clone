@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Button, buttonClass, ChecklistRow, ConfirmationPanel, ProgressSteps, ContextCard, DecisionHistory, DraftStatus, FormActions, FormSection, ReviewCard, ReviewSections, StatusPill, StepHeading, Wizard, WizardActions, WizardProgress, Field } from "@fxp/design-system";
+import { Button, buttonClass, Card, ChecklistRow, ConfirmationPanel, ProgressSteps, ContextCard, DecisionHistory, Divider, DraftStatus, FormActions, FormSection, ReviewCard, ReviewSections, StatusPill, StepHeading, Wizard, WizardActions, WizardProgress, Field } from "@fxp/design-system";
 
 const steps = [
   { title: "Account", description: "Create your login" },
@@ -66,6 +66,22 @@ export const ReviewAndHistory: Story = {
       <ReviewSections sections={[{ title: "Contact", rows: [{ label: "Email", value: "jordan@example.com" }, { label: "Phone", value: undefined }] }]} />
       <DecisionHistory items={[{ id: "h1", title: "Approved", meta: "Staff · 12 Oct", tone: "success" }, { id: "h2", title: "Changes requested", meta: "Staff · 10 Oct", reason: "Upload a clearer photo.", tone: "warning" }]} />
     </div>
+  ),
+};
+
+/** Plan 0088: inside a card the sections and the history items have no box of their own; dotted lines separate them, and a `Divider` separates two different blocks. */
+export const FlatReviewAndHistory: Story = {
+  name: "ReviewSections and DecisionHistory, flat",
+  render: () => (
+    <Card>
+      <h2 className="section-title">Application</h2>
+      <ReviewSections variant="flat" sections={[
+        { title: "Program and payment", rows: [{ label: "Program", value: "Single Window" }, { label: "Form completed by", value: "Player" }] },
+        { title: "Payment details", rows: [{ label: "Payment plan", value: "Full" }, { label: "Total program price", value: "USD 1,200.00", figure: true }, { label: "Additional notes", value: undefined }] },
+      ]} />
+      <Divider />
+      <DecisionHistory variant="flat" items={[{ id: "h1", title: "Approved", meta: "Staff · 12 Oct", tone: "success" }, { id: "h2", title: "Changes requested", meta: "Staff · 10 Oct", reason: "Upload a clearer photo.", tone: "warning" }, { id: "h3", title: "Rejected", meta: "Staff · 9 Oct", tone: "danger" }]} />
+    </Card>
   ),
 };
 

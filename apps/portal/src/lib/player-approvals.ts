@@ -148,6 +148,14 @@ export function playerContact(groups: readonly GroupRows[]) {
   const rows = groups.find(group => group.title === "Player")?.rows ?? [], value = (label: string) => rows.find(row => row.label === label)?.value ?? "";
   return { email: value("Player email"), whatsapp: value("WhatsApp") };
 }
+/**
+ * The pathway line of the review page's header (plan 0088), from the submission's program answer: a window program shows its pathway, VSL has no window and shows its own name.
+ * No program answer: no line. Nothing here reads the player's GHL or D1 profile.
+ */
+export function programPathway(groups: readonly GroupRows[]): string {
+  const program = groups.find(group => group.title === "Program and payment")?.rows.find(row => row.label === "Program")?.value ?? "";
+  return program === "Single Window" ? "1-Window Pathway" : program === "Double Window" ? "2-Window Pathway" : program;
+}
 /** What the review page's Application card lists: the Player group moves to the profile band (plan 0080). The API and the closer's page keep it. */
 export const applicationGroups = <Group extends { title: string }>(groups: readonly Group[]) => groups.filter(group => group.title !== "Player");
 /**
