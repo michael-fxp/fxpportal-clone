@@ -113,6 +113,19 @@ button.ds-rail__contact:hover .ds-rail__name{text-decoration:underline}
 .ds-kanban__cards{display:grid;gap:8px;margin:0;padding:0;list-style:none;min-height:72px;align-content:start}
 .ds-kanban__item{min-width:0}
 .ds-kanban__board:has(.is-lifted){scroll-snap-type:none}
+/* `fill`: the board takes its parent's height (the app shell hands it the space under the top bar, see app.css); every column is that tall and its card list scrolls on its own. With no height to take, it grows with its cards as before. */
+.ds-kanban--fill{display:flex;flex-direction:column;flex:1 1 0;height:100%;min-height:260px}
+.ds-kanban--fill>.ds-kanban__board{flex:1 1 0;min-height:0;grid-template-rows:minmax(0,1fr);overflow-y:hidden}
+.ds-kanban--fill .ds-kanban__column{grid-template-rows:auto minmax(0,1fr);min-height:0}
+/* The list is 4px wider than its cards on every side, so a card's focus ring and held shadow are not cut off by the scroll box. */
+.ds-kanban--fill .ds-kanban__cards{margin:-4px;padding:4px;overflow-y:auto;overscroll-behavior-y:contain;scroll-padding-block:8px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+/* `pannable`: empty board space drags the board sideways. Cards keep their own cursor; while panning, snap and text selection are off. */
+.ds-kanban--pannable .ds-kanban__board{cursor:grab}
+.ds-kanban--pannable :where(.ds-task,.ds-kanban__blocked){cursor:auto}
+/* With a mouse the board stays where the pan left it, so it does not snap there; touch keeps the snap. */
+@media(hover:hover) and (pointer:fine){.ds-kanban--pannable .ds-kanban__board{scroll-snap-type:none}}
+.ds-kanban--pannable .ds-kanban__board[data-panning]{scroll-snap-type:none;-webkit-user-select:none;user-select:none}
+.ds-kanban--pannable .ds-kanban__board[data-panning],.ds-kanban--pannable .ds-kanban__board[data-panning] *{cursor:grabbing}
 .ds-kanban__empty{display:grid;place-items:center;min-height:72px;padding:14px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:13px;text-align:center}
 .ds-kanban__blocked{position:absolute;top:8px;left:8px;right:8px;z-index:2;display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:10px;border-radius:10px;background:var(--error-surface);box-shadow:0 0 0 1px var(--error);color:var(--error);font-size:12px;font-weight:600}
 .ds-kanban__column.is-receiving{border-color:color-mix(in srgb,var(--col) 55%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--col) 35%,transparent)}

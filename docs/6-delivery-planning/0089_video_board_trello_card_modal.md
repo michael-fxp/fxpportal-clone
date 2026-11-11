@@ -1,6 +1,6 @@
 # Plan: Video boards, Trello-style cards and card modal
 
-Status: built, not deployed (11 Nov 2026, portal 0.3.62 after fix round 1; first built as 0.3.61, branch `feat/0089-video_board_trello_card_modal`). Waiting on `/fxp-qa`.
+Status: built, not deployed (11 Nov 2026, portal 0.3.63 after the follow-up "fixed height, column scroll, board pan"; 0.3.62 after fix round 1; first built as 0.3.61, branch `feat/0089-video_board_trello_card_modal`). Waiting on `/fxp-qa`.
 
 Make the Video Highlights boards work like Trello: a card shows only the key facts, a click opens a modal with every fact, link, form control and button, plus an activity history in two columns (timestamp, activity).
 Why: the owner's request and the reference image of today's card, which carries facts, links and forms on the board itself.
@@ -194,6 +194,28 @@ Decided 11 Nov 2026. The Options Advisor agreed with the first option on all eig
 Retro bug 1 fixed, design system only. `TaskCard` no longer keeps a flag that waits for a click. Its mark is a `CardDrag` (`lifted`, `dropped`): `NOT_DRAGGED` on `pointerdown`, `liftCard()` while the card is lifted, and `dropCard(mark, now)` in an effect when `lifted` goes back to false. The click asks the new pure `endsDrag(mark, detail, at)` in `ui/kanban.tsx`: only a pointer click (`detail` above 0) can be a drag's own, and only while the card is held or within `DRAG_CLICK_WINDOW` (300ms) of the drop, measured with `event.timeStamp`. So a click with no pointer (Enter, Space, a screen reader) is never refused because of an earlier drag, whether the drag was with the mouse, touch or the keyboard handle; the click a drag ends with is still refused if the drag engine lets it through; a mouse click after a drag opens at once as before (its `pointerdown` starts a new mark). `opensCard` and cards without `onOpen` are unchanged.
 
 Tests: DS 184 (was 181). Three tests in `interactions.test.tsx` walk the events in order through the pure functions: lift, drop with no click, then a `detail` 0 click opens; the keyboard handle (lifted with no `pointerdown`, twice in a row); the trailing pointer click inside and after the window. The story `KanbanBoard (cards open a modal)` and the fixme step in `e2e/76-video-boards.spec.ts` now pick the card up with its handle, cancel with Escape, and open with the first Enter (no write). Not run: the story play check and the e2e step (neither is part of `pnpm run check`), and no browser walk of a real mouse or touch drag followed by Enter; that is for `/fxp-qa`.
+
+### Follow-up: fixed height, column scroll, board pan (11 Nov 2026, portal 0.3.63)
+
+The owner asked for three more things on both Video boards, "like Trello". Built in the design system as two opt-in props on `KanbanBoard`, `fill` and `pannable` (both off by default, so other boards do not change), and turned on in `VideoBoard` (`video-boards.tsx`). The two pages did not change: their `.admin-grid` wrapper is already a direct child of the shell's page area.
+
+- **Fixed height (`fill`).** No header height is written down. While the page holds a filled board, `app.css` makes the shell exactly as tall as the viewport (`.app-shell:has(.ds-kanban--fill)`: `height:100dvh`, with `100svh` first as the fallback), so the flex column `app-main` gives the page area what is left under the top bar; the page area and the board's wrapper (`.app-content>:has(>.ds-kanban--fill)`) become flex columns that hand that height on, and `.ds-kanban--fill` takes it (`flex:1 1 0; height:100%`). The board's one grid row is `minmax(0,1fr)`, so every column is as tall as the board. The board is never shorter than 260px: on a very short viewport the page area scrolls. Outside the shell the parent needs a height of its own; with none, the board grows with its cards as before.
+- **Columns scroll on their own.** In a filled board a column is `auto minmax(0,1fr)`: the head stays, and the card list (`ul.ds-kanban__cards`, marked `data-kanban-scroll`) has `overflow-y:auto`, `overscroll-behavior-y:contain` and a thin scrollbar in the line colour. The list is 4px wider than its cards so a focus ring is not cut. The "Cannot move here" notice sits on the column, not in the list, and the empty state is in the list, so both show as before. dnd-kit scrolls the list while a card is held near its top or bottom edge.
+- **Board pan (`pannable`).** `useKanbanPan` in `ui/kanban.tsx` puts pointer handlers on the board. The pure `startsPan({ pointerType, button, target, onScrollbar })` decides: only the main button of a mouse or pen (touch keeps the browser's own scroll), never on a card (`[data-card-id]`), a handle, a button, a link, a form control or a scrollbar (`pressOnScrollbar`). Card and column drags listen only on cards and handles, so the two never meet. Nothing moves until the press has travelled 6px sideways (`DRAG_DISTANCE`), so a click stays a click; then the board captures the pointer, gets `data-panning` (grabbing cursor, no text selection, no snap) and follows the pointer one to one (`panScroll`), with no momentum and no animation. The click the release sends is stopped in the capture phase. The card modal is not inside the board, so selecting text there is untouched. Wheel, trackpad and keyboard scrolling did not change.
+- **Decided while building:** with a mouse (`hover:hover` and `pointer:fine`) a pannable board has no scroll snap at all, not only while panning. With snap on, the board jumped up to a column's width when the button came up (seen in the browser: a 100px pan snapped back to 0). Touch keeps the snap.
+
+Acceptance:
+
+1. `/video` and `/video/editing` at 1280x800 and 375x700: the page does not scroll, the board ends at the page area's bottom padding, every column has the same height.
+2. A column with more cards than fit scrolls inside itself; its head does not move; Tab or focus on a card below the fold scrolls only that list.
+3. A mouse press on a column's background, on the gap between columns or on a column title, moved sideways, scrolls the board by the same distance; no click follows and no modal opens.
+4. A press on a card still lifts the card (no pan); a click on a card still opens its modal; text in the modal can be selected.
+5. Dragging a card to the bottom edge of a long column scrolls the list, and the drop lands there.
+6. A touch press never pans; boards without the props render the same markup as before.
+
+Tests: DS 190 (was 184): `startsPan` (pointer types, buttons, every refused target), `pressOnScrollbar`, `panScroll`, the markup of `fill` and `pannable` and of a board without them, and the style rules. Portal: one new test in `video-boards-ui.test.ts` (both boards carry the two classes and every column's list is a scroller). Story `KanbanBoard (fixed height, columns scroll, board pans)` with a 24-card column and a play check (not run: it is not part of `pnpm run check`).
+
+Checked in a browser (headless Chromium through Playwright, local dev server and local D1, admin, dark theme): acceptance 1 to 5 on `/video` (1, 2 also on `/video/editing`), with a "Ready for Editing" column of 8 seeded cards; point 6's touch case with a made-up `pointerType: "touch"` event only. Not checked: a real touch device, a real pen, Safari and Firefox, light theme, the editor's own sign-in, and the Storybook story. That is for `/fxp-qa`.
 
 ### Decided while building
 
