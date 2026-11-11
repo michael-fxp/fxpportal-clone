@@ -41,7 +41,8 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
   const badge = admin || player.list ? programBadge(player) : null;
   const country = player.passportCountry[0] ?? "", flag = country ? flagEmoji(country) : "";
-  const headline = [player.positions.join(" / "), player.age === null ? "" : `Age ${player.age}`].filter(Boolean);
+  // One part, joined with a bullet (plan 0088, acceptance 1); a missing position or age leaves the other alone, with no bullet.
+  const headline = [player.positions.join(" / "), player.age === null ? "" : `Age ${player.age}`].filter(Boolean).join(" • ");
   return (
     <div className="player-detail">
       <DetailHeader
@@ -49,7 +50,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         meta={[
           // The status badge sits at the end of the position and age line, so the header keeps the reference's height.
           <>
-            {headline.length ? headline.map(part => <DetailHeaderMeta key={part}>{part}</DetailHeaderMeta>) : <DetailHeaderMeta>Position and age not recorded</DetailHeaderMeta>}
+            <DetailHeaderMeta>{headline || "Position and age not recorded"}</DetailHeaderMeta>
             {badge && <span className="player-detail__badge"><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>}
           </>,
           <>

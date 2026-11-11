@@ -1,6 +1,6 @@
 # Plan: Player info header and flat detail sections
 
-Status: built on `feat/0088-player_header_flat_detail_sections`, not deployed (portal 0.3.59). Waiting on `/fxp-qa`.
+Status: built on `feat/0088-player_header_flat_detail_sections`, not deployed (portal 0.3.60 after fix round 1). Waiting on `/fxp-qa`.
 
 Put the player info header (avatar, name, position • age, flag + passport region | pathway, Send Message, edit) back on top of Player Detail, Approval Detail and the payment link page, and remove the boxes inside cards on Approval Detail and the payment link page: content is split by dotted horizontal lines instead.
 Why: the owner's mock-up (image 1) and the nested look of the current Approval Review page (image 2).
@@ -170,6 +170,7 @@ Differences from the plan:
 - `approval-activity.test.ts` needed no change: it tests `approvalActivity` (data), not markup.
 - Playwright was not run: `apps/portal/playwright.config.ts` targets the production portal by default, is marked run by hand only and writes PWTest submissions; there is no local e2e target. `pnpm run check` passed (portal 727, search engine 71, welcome PDF 32, GHL contact sync 24, design system 170 tests; typecheck and lint clean). The browser check is `/fxp-qa`.
 - e2e `60`, `70` and `75` needed no change: `60` has no pay page selector, and `70`/`75` find cards by `section.form-card` and heading and items by `.decision-item`, all kept.
+- Fix round 1 (11 Nov 2026, portal **0.3.60**): the Player Detail and `/player` header renders position and age as one `DetailHeaderMeta` part, `ST / RW • Age 22`. With only one of the two it shows that one alone (no bullet); with neither, "Position and age not recorded". The design-system divider is unchanged and still separates the flag and region from the pathway. `player-detail-ui` pins the bullet, the single part and the missing-field cases. Acceptance 18 now reads 0.3.60.
 
 ## Retro
 
@@ -179,7 +180,7 @@ Differences from the plan:
 |---|---|---|---|---|
 | 1 | Player Detail and `/player` header shows `ST / RW \| Age 22` (thin vertical divider), acceptance 1 says "position • Age n" | Minor (look only) | `player-detail.tsx` renders position and age as two `DetailHeaderMeta` parts; the design system separates parts on a line with a 1px divider (`detail.css`, `.ds-detail-header__part + …::before`). The call was restored from `65e89ac6` as it stood, which is how 0068 shipped. | Plan: it said both "reuse the band from 0068/0080; restore each page's call" and "one position • age line", and did not say the separator must change. Tests: `player-detail-ui` pins the two parts' markup, not the separator. The mock-up was not compared before QA. |
 
-Fix when the owner asks for it at the staging gate (in scope, portal only): one part with the text `ST / RW • Age 22`; update the `player-detail-ui` assertion. The flag \| pathway line keeps the divider, as in the mock-up.
+**Fix round 1 (11 Nov 2026, portal 0.3.60): bug 1 fixed** as described below, on the owner's approval; see **As built**. Original note: Fix when the owner asks for it at the staging gate (in scope, portal only): one part with the text `ST / RW • Age 22`; update the `player-detail-ui` assertion. The flag \| pathway line keeps the divider, as in the mock-up.
 
 Not bugs of this change:
 

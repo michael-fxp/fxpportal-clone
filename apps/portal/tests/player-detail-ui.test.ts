@@ -44,8 +44,21 @@ test("header (plan 0088): no back link, initials, the name as the only h1, one p
   assert.equal(markup.match(/<h1/g)?.length, 1);
   assert.match(markup, /aria-label="James T\.">JT<\/span>/);
   assert.match(markup, /<h1 [^>]*class="ds-detail-header__title">James T\.<\/h1>/);
-  assert.match(markup, /<span class="ds-detail-header__part">ST<\/span><span class="ds-detail-header__part">Age 24<\/span>/);
-  assert.equal(markup.match(/>Age 24</g)?.length, 1, "the position and age line shows once");
+  // Position and age are one part joined with a bullet, not two parts with the design system's divider between them (plan 0088 retro, bug 1).
+  assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/);
+  assert.equal(markup.match(/Age 24</g)?.length, 1, "the position and age line shows once");
+  assert.doesNotMatch(markup, /<span class="ds-detail-header__part">(ST|Age 24)<\/span>/, "position and age are never separate parts");
+  const twoPositions = html({ ...full, player: { ...full.player, positions: ["ST", "RW"], age: 22 } });
+  assert.match(twoPositions, /<span class="ds-detail-header__part">ST \/ RW • Age 22<\/span>/);
+  // A missing position or age leaves the other alone: no dangling bullet.
+  const noAge = html({ ...full, player: { ...full.player, age: null, dateOfBirth: null } });
+  assert.match(noAge, /<span class="ds-detail-header__part">ST<\/span>/);
+  const noPosition = html({ ...full, player: { ...full.player, positions: [] } });
+  assert.match(noPosition, /<span class="ds-detail-header__part">Age 24<\/span>/);
+  for (const [name, page] of [["no age", noAge], ["no position", noPosition], ["neither", html(prePortal)]] as const) assert.doesNotMatch(page.match(/<header class="ds-detail-header".*?<\/header>/)?.[0] ?? "•", /•/, name);
+  assert.match(html(prePortal), /<span class="ds-detail-header__part">Position and age not recorded<\/span>/);
+  // The flag and pathway line keeps its two parts (and so the divider).
+  assert.match(markup, /Non-EU<\/span><span class="ds-detail-header__part">1-Window Pathway<\/span>/);
   assert.match(markup, /role="img" aria-label="United States">🇺🇸<\/span>Non-EU/);
   assert.match(markup, />1-Window Pathway</);
   assert.match(html({ ...full, player: { ...full.player, window: "Double" } }), />2-Window Pathway</);
@@ -126,7 +139,7 @@ test("the player's own Home (plans 0073 and 0088): no back link, the same header
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
   assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header".*?<\/header><section class="[^"]*player-detail__body/);
-  assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /Age 24/); assert.match(markup, />1-Window Pathway</);
+  assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/); assert.match(markup, />1-Window Pathway</);
   assert.doesNotMatch(markup, /ds-detail-header__actions|ds-tooltip-wrap/, "no Send Message or Edit for the player");
   assert.equal(markup.match(/<h1/g)?.length, 1);
   assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Intake", "Assets", "Activity"]);
