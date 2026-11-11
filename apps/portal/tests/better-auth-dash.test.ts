@@ -7,12 +7,11 @@ import { parseEnvFile } from "../src/lib/env-file";
 import { createAccountAuth } from "../src/server/account-auth";
 import { createLibrary } from "../src/server/better-auth";
 import { dashEnabled, DASH_BLOCKED_PATHS, loadDash } from "../src/server/better-auth-dash";
-import { dash as stub } from "../src/server/better-auth-infra-stub";
 import { hashPassword, verifyPassword } from "../src/server/password";
 import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 
 /*
- * Plan 0081: the dashboard plugin runs on staging only. Off everywhere else, whatever key is present, and sign-in makes no call to any Better Auth host. With it on, its hooks must not undo the portal's
+ * Plan 0081: the dashboard plugin runs on staging; plan 0090 adds production. Each needs its key. Off on a local run or an unknown environment, whatever key is present, and sign-in makes no call to any Better Auth host. With it on, its hooks must not undo the portal's
  * token removal or refusal, /dash/* needs a vendor-signed JWT, and the open invitation routes stay 404. fetch is always a fake: nothing here reaches the vendor, and the "vendor" signing key is made here.
  */
 const ORIGIN = "https://portal.test", KEY = "made-up-dash-key", PASSWORD = "made-up-password-123";
@@ -55,39 +54,39 @@ const inPortal = async (run: (database: D1Database) => Promise<void>) => {
 /** The plugin sends its events in the background: give them a moment. */
 const settle = () => new Promise(done => setTimeout(done, 80));
 
-test("dashEnabled: only staging with a non-empty key; anything else is off", () => {
+test("dashEnabled: staging or production with a non-empty key (plan 0090); local never; anything else is off", () => {
   assert.equal(dashEnabled({ appEnv: "staging", key: "k" }), true);
-  for (const [appEnv, key] of [["staging", ""], ["staging", "  "], ["staging", undefined], ["production", "k"], ["local", "k"], ["unknown", "k"], ["STAGING", "k"], [undefined, "k"]] as const) assert.equal(dashEnabled({ appEnv, key }), false, `${appEnv} ${key}`);
+  assert.equal(dashEnabled({ appEnv: "production", key: "k" }), true);
+  for (const [appEnv, key] of [["staging", ""], ["staging", "  "], ["staging", undefined], ["production", ""], ["production", "  "], ["production", undefined], ["local", "k"], ["PRODUCTION", "k"], ["unknown", "k"], ["STAGING", "k"], [undefined, "k"]] as const) assert.equal(dashEnabled({ appEnv, key }), false, `${appEnv} ${key}`);
 });
 
-test("the plugin is not built off staging, and what a non-staging build resolves it to throws", async () => {
-  assert.equal(await loadDash({ appEnv: "production", key: KEY }), undefined);
+test("the plugin loads on staging and production with a key (plan 0090), never on a local run or without a key", async () => {
+  assert.equal((await loadDash({ appEnv: "production", key: KEY }))?.id, "dash");
+  assert.equal(await loadDash({ appEnv: "production", key: "" }), undefined);
+  assert.equal(await loadDash({ appEnv: "production", key: undefined }), undefined);
   assert.equal(await loadDash({ appEnv: "local", key: KEY }), undefined);
+  assert.equal(await loadDash({ appEnv: undefined, key: KEY }), undefined);
   assert.equal(await loadDash({ appEnv: "staging", key: "" }), undefined);
   assert.equal((await loadDash({ appEnv: "staging", key: KEY }))?.id, "dash");
-  assert.throws(() => stub(), /not part of this build/);
 });
 
-test("next.config aliases the package to the stub for production and an unset target, not for staging", async () => {
+test("next.config no longer swaps the package for a stub in production builds (plan 0090); the packages stay pinned", async () => {
   const text = readFileSync(resolve("next.config.ts"), "utf8");
-  assert.match(text, /target === "staging" \? \{\} : \{/);
-  assert.match(text, /turbopack: \{ resolveAlias: \{ "@better-auth\/infra": infraStub \} \}/);
-  assert.match(text, /webpack: /);
-  assert.match(readFileSync(resolve("src/lib/env-target.ts"), "utf8"), /value\?\.trim\(\) \|\| "production"/, "unset means production");
+  assert.doesNotMatch(text, /resolveAlias|infraStub/);
+  assert.match(readFileSync(resolve("src/server/auth.ts"), "utf8"), /BETTER_AUTH_API_KEY: dashEnvironment \? await envValue\("BETTER_AUTH_API_KEY"\) : undefined/, "a local run does not read the key");
   assert.match(readFileSync(resolve("package.json"), "utf8"), /"@better-auth\/infra": "0\.4\.27"/, "pinned");
   assert.match(readFileSync(resolve("package.json"), "utf8"), /"better-auth": "1\.7\.18"/, "pinned");
 });
 
-test("production's settings file has neither the key nor the secret in this PR (names only); staging's has the key", () => {
+test("production's settings file has its own secret (plan 0090, names only); staging's has the key", () => {
   const names = (file: string) => Object.keys(parseEnvFile(readFileSync(resolve(file), "utf8")));
-  assert.equal(names(".env.production").includes("BETTER_AUTH_API_KEY"), false);
-  assert.equal(names(".env.production").includes("BETTER_AUTH_SECRET"), false);
+  assert.equal(names(".env.production").includes("BETTER_AUTH_SECRET"), true);
   assert.equal(names(".env.staging").includes("BETTER_AUTH_API_KEY"), true);
 });
 
-test("production, local and an unknown environment with the key set: /dash is 404 and no Better Auth host is called through sign-in, sign-out and password change", async () => inPortal(async database => {
+test("a local run with the key set: /dash is 404 and no Better Auth host is called through sign-in, sign-out and password change", async () => inPortal(async database => {
   await seed(database, "someone");
-  for (const environment of ["production", "local"] as const) {
+  for (const environment of ["local"] as const) {
     const auth = createAccountAuth(database, { APP_URL: ORIGIN, environment, BETTER_AUTH_SECRET: TEST_SECRET, BETTER_AUTH_API_KEY: KEY });
     assert.equal((await auth.handler(request("dash/config"))).status, 404);
     assert.equal((await auth.handler(request("dash/list-users", { headers: { authorization: `Bearer ${vendorJwt()}` } }))).status, 404);
@@ -102,12 +101,25 @@ test("production, local and an unknown environment with the key set: /dash is 40
   }
   await settle();
   assert.deepEqual(outbound.map(call => call.url).filter(url => HOSTS.test(url)), []);
-  // And staging without a key is off too.
-  const noKey = staging(database, { BETTER_AUTH_API_KEY: "" });
-  assert.equal((await noKey.handler(request("dash/config"))).status, 404);
-  assert.equal((await noKey.handler(signInRequest("someone@example.test", PASSWORD))).status, 200);
+  // And staging or production without a key is off too.
+  for (const environment of ["staging", "production"] as const) {
+    const noKey = createAccountAuth(database, { APP_URL: ORIGIN, environment, BETTER_AUTH_SECRET: TEST_SECRET, BETTER_AUTH_API_KEY: "" });
+    assert.equal((await noKey.handler(request("dash/config"))).status, 404);
+    assert.equal((await noKey.handler(signInRequest("someone@example.test", PASSWORD))).status, 200);
+    await database.prepare("DELETE FROM auth_rate_limits").run();
+  }
   await settle();
   assert.deepEqual(outbound.map(call => call.url).filter(url => HOSTS.test(url)), []);
+}));
+
+test("production with the key (plan 0090): /dash/config needs a vendor-signed token, the invitation routes stay 404, sign-in still answers without a token", async () => inPortal(async database => {
+  await seed(database, "someone");
+  const auth = createAccountAuth(database, { APP_URL: ORIGIN, environment: "production", BETTER_AUTH_SECRET: TEST_SECRET, BETTER_AUTH_API_KEY: KEY });
+  assert.notEqual((await auth.handler(request("dash/config"))).status, 200, "no token, no config");
+  assert.equal((await auth.handler(request("dash/config", { headers: { authorization: `Bearer ${vendorJwt()}` } }))).status, 200);
+  for (const path of DASH_BLOCKED_PATHS) assert.equal((await auth.handler(request(path.slice(1)))).status, 404, path);
+  const login = await auth.handler(signInRequest("someone@example.test", PASSWORD));
+  assert.deepEqual([login.status, await login.json()], [200, { success: true }]);
 }));
 
 test("plugin on: the body still holds no token, the refusal still refuses, sign-out works, get-session makes no vendor call", async () => inPortal(async database => {
