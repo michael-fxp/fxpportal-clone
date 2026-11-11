@@ -36,13 +36,34 @@ const prePortal: PlayerDetail = {
 const html = (detail: PlayerDetail, tab: DetailTab = "overview", audience: "admin" | "player" = "admin") => renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: NOW, tab, onTabChange: () => undefined, audience }));
 const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`))?.[1] ?? "";
 
-test("no header: no back link, no detail header band, no Send Message or Edit; the page keeps a screen-reader-only h1 with the name", () => {
+test("header (plan 0088): no back link, initials, the name as the only h1, one position and age line, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
   const markup = html(full);
-  // The page header, the dark detail header band and the Back to Players link are gone; the breadcrumb is the way back.
-  // Plan 0084: the admin's "Copied from GHL" line and Refresh from GHL sit between the h1 and the body.
-  assert.match(markup, /^<div class="player-detail"><h1 class="sr-only">James T\.<\/h1><div class="player-detail__source">.*?<\/button><\/div><\/div><section class="[^"]*player-detail__body/);
-  assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header|Send Message|coming soon/);
+  // The header band comes first; the breadcrumb is the way back. Plan 0084: the admin's "Copied from GHL" line and Refresh from GHL sit between the header and the body.
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header".*?<\/header><div class="player-detail__source">.*?<\/button><\/div><\/div><section class="[^"]*player-detail__body/);
+  assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header__back|<h1 class="sr-only"/);
   assert.equal(markup.match(/<h1/g)?.length, 1);
+  assert.match(markup, /aria-label="James T\.">JT<\/span>/);
+  assert.match(markup, /<h1 [^>]*class="ds-detail-header__title">James T\.<\/h1>/);
+  // Position and age are one part joined with a bullet, not two parts with the design system's divider between them (plan 0088 retro, bug 1).
+  assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/);
+  assert.equal(markup.match(/Age 24</g)?.length, 1, "the position and age line shows once");
+  assert.doesNotMatch(markup, /<span class="ds-detail-header__part">(ST|Age 24)<\/span>/, "position and age are never separate parts");
+  const twoPositions = html({ ...full, player: { ...full.player, positions: ["ST", "RW"], age: 22 } });
+  assert.match(twoPositions, /<span class="ds-detail-header__part">ST \/ RW • Age 22<\/span>/);
+  // A missing position or age leaves the other alone: no dangling bullet.
+  const noAge = html({ ...full, player: { ...full.player, age: null, dateOfBirth: null } });
+  assert.match(noAge, /<span class="ds-detail-header__part">ST<\/span>/);
+  const noPosition = html({ ...full, player: { ...full.player, positions: [] } });
+  assert.match(noPosition, /<span class="ds-detail-header__part">Age 24<\/span>/);
+  for (const [name, page] of [["no age", noAge], ["no position", noPosition], ["neither", html(prePortal)]] as const) assert.doesNotMatch(page.match(/<header class="ds-detail-header".*?<\/header>/)?.[0] ?? "•", /•/, name);
+  assert.match(html(prePortal), /<span class="ds-detail-header__part">Position and age not recorded<\/span>/);
+  // The flag and pathway line keeps its two parts (and so the divider).
+  assert.match(markup, /Non-EU<\/span><span class="ds-detail-header__part">1-Window Pathway<\/span>/);
+  assert.match(markup, /role="img" aria-label="United States">🇺🇸<\/span>Non-EU/);
+  assert.match(markup, />1-Window Pathway</);
+  assert.match(html({ ...full, player: { ...full.player, window: "Double" } }), />2-Window Pathway</);
+  assert.match(markup, /fxp-status--success">Active</);
+  assert.match(markup, /<div class="ds-detail-header__actions"><span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button"><svg[^>]*>.*?<\/svg>Send Message<\/button><\/span><span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button" aria-label="Edit \(coming soon\)">/);
 });
 
 test("seven tabs in order (Intake after Overview, plan 0086), underline style, Overview selected and the panel labelled by it", () => {
@@ -85,6 +106,7 @@ test("a pre-portal player: every missing value says Not recorded (never blank or
   assert.match(row(markup, "Payment Status"), /No payment record/);
   assert.match(markup, /No recent activity\./);
   assert.match(markup, /No pending action/);
+  assert.match(markup, /Position and age not recorded/); assert.match(markup, /Passport not recorded/); assert.match(markup, />Not in a list</);
   assert.doesNotMatch(markup, /undefined|null|NaN/);
   assert.doesNotMatch(markup, /player-next__button/, "nothing to do, no button");
 });
@@ -112,12 +134,14 @@ test("the Highlight video row: GHL's link wins, else a finished portal video's l
   }
 });
 
-test("the player's own Home (plan 0073): no back link, no header band, no buttons, three tabs, no hidden tab's content, no staff links", () => {
+test("the player's own Home (plans 0073 and 0088): no back link, the same header with no buttons, the player's tabs, no hidden tab's content, no staff links", () => {
   const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." } };
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
-  assert.match(markup, /^<div class="player-detail"><h1 class="sr-only">James T\.<\/h1>/);
-  assert.doesNotMatch(markup, /ds-detail-header/);
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header".*?<\/header><section class="[^"]*player-detail__body/);
+  assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/); assert.match(markup, />1-Window Pathway</);
+  assert.doesNotMatch(markup, /ds-detail-header__actions|ds-tooltip-wrap/, "no Send Message or Edit for the player");
+  assert.equal(markup.match(/<h1/g)?.length, 1);
   assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Intake", "Assets", "Activity"]);
   assert.doesNotMatch(markup, /player-next__button/, "no action button");
   assert.match(markup, /Payment outstanding/);
@@ -132,8 +156,11 @@ test("the player's own Home (plan 0073): no back link, no header band, no button
   assert.match(html(view, "assets", "player"), /Open CV/);
 });
 
-test("no status badge on Player Detail: the header band that held it is gone for admins and players", () => {
-  for (const audience of ["admin", "player"] as const) assert.doesNotMatch(html({ ...full, player: { ...full.player, list: "paused" } }, "overview", audience), /player-detail__badge|ds-detail-header/, audience);
+test("the player's badge shows only for a Players list: never the raw Program Status or Not in a list", () => {
+  assert.match(html({ ...full, player: { ...full.player, list: "paused" } }, "overview", "player"), /fxp-status--warning">Paused</);
+  const markup = html({ ...full, player: { ...full.player, list: null, programStatus: "Onboarding Call" } }, "overview", "player");
+  assert.doesNotMatch(markup, /player-detail__badge|Not in a list|Onboarding Call/);
+  assert.match(html({ ...full, player: { ...full.player, list: null, programStatus: "" } }), />Not in a list</, "the admin page keeps it");
 });
 
 test("the player's CV card (plan 0075): the choice, the old link with Replace my CV, the frame with its new-tab link, Approved with Open CV; no staff link", () => {

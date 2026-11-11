@@ -84,6 +84,15 @@ test("detail.css is in the bundle, the header band uses tokens with a dark value
   assert.match(css, /\.tabs\.tabs--underline\{[^}]*overflow-x:auto/);
 });
 
+test("the header's actions sit next to the name, vertically centred, not pushed to the far right; under the narrow breakpoint they stack full width (plan 0088)", () => {
+  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/detail.css"), "utf8");
+  const actions = /\.ds-detail-header__actions\{([^}]*)\}/.exec(css)?.[1] ?? "", identity = /\.ds-detail-header__identity\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(actions, /align-self:center/);
+  assert.doesNotMatch(actions, /margin-left:auto|align-self:flex-start/);
+  assert.match(identity, /flex:0 1 auto/, "the identity does not grow, so the actions follow it");
+  assert.match(css, /@media\(max-width:640px\)\{[\s\S]*\.ds-detail-header__actions\{width:100%;margin-left:0/);
+});
+
 test("a wrapped band line starts with no divider and no indent: the space is a column gap, the divider sits in it and the meta line clips what falls left of it (plan 0080)", () => {
   const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/detail.css"), "utf8");
   const meta = /\.ds-detail-header__meta\{([^}]*)\}/.exec(css)?.[1] ?? "", divider = /\.ds-detail-header__part\+\.ds-detail-header__part::before\{([^}]*)\}/.exec(css)?.[1] ?? "";

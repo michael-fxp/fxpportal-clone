@@ -89,8 +89,8 @@ test("a closer opening their own submission in Approvals sees the figures and hi
 
 /* Plan 0079: the review variant shows Payment history as a receipt. */
 const UPLOAD = "Player paid by payment link, receipt uploaded";
-// The receipt comes before the Summary, so it ends where the Summary starts.
-const slipOf = (markup: string) => markup.slice(markup.indexOf('class="form-card receipt-slip"'), markup.indexOf('class="review-sections"'));
+// The receipt comes before the Summary and ends with its table (plan 0088: the review variant has a dotted line after it, the view variant does not).
+const slipOf = (markup: string) => markup.slice(markup.indexOf('class="form-card receipt-slip"'), markup.indexOf("</table>"));
 const reportedLines = pair("v1", "payment_verified", "bank", "unverified_receipts", 50000, { relatedEntryId: "r1", paidOn: "2026-10-19", createdAt: "2026-10-20T11:00:00.000Z" });
 const reversalsOfVerified = [
   ...pair("x1", "reversal", "unverified_receipts", "bank", 50000, { relatedEntryId: "v1", note: "Bank returned it", createdAt: "2026-10-21T09:00:00.000Z" }),
@@ -235,4 +235,16 @@ test("the view variant shows the same receipt as the review variant, read only",
   assert.doesNotMatch(view, /Verify each Provisional|Entered by|<th scope="row" colSpan/, "no review note, no table and no footer rows");
   assert.doesNotMatch(card(detail({ lines: blank, uploads: upload }), "view"), /No amount reported|Add it on the player/, "no hint to add an amount");
   assert.match(slipOf(card(detail({ lines: blank }), "view")), /No payments recorded yet\./);
+});
+
+test("plan 0088: on the review page the Summary has no box and a dotted line separates it from the receipt; Player Detail > Payments and the closer's page keep the boxed Summary", () => {
+  const review = card(detail(), "review");
+  assert.match(review, /<hr class="ds-divider ds-divider--dotted"\/><div class="review-sections review-sections--flat"><section class="review-section"[^>]*><h3[^>]*>Summary<\/h3>/);
+  assert.ok(review.indexOf("Payment history") < review.indexOf("ds-divider") && review.indexOf("ds-divider") < review.indexOf(">Summary<"), "receipt, line, Summary");
+  assert.match(card(detail({ admin: false, own: true }), "review"), /review-sections--flat/, "a closer's read-only review too");
+  for (const variant of ["view", "full"] as const) {
+    const markup = card(detail(), variant);
+    assert.match(markup, /<div class="review-sections"><section class="review-section"/, variant);
+    assert.doesNotMatch(markup, /review-sections--flat|ds-divider/, variant);
+  }
 });

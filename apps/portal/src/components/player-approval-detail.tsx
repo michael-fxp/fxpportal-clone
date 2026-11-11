@@ -2,14 +2,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, Figure, FileThumbnail, FileViewerModal, Item, ItemGroup, ReasonModal, ReviewSections } from "@fxp/design-system";
+import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, Figure, FileThumbnail, FileViewerModal, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/receipt";
 import { formatMinor } from "@/lib/payments";
 import type { PaymentsDetail } from "@/lib/payments";
 import { PAYMENT_LINK_STATE_LABEL } from "@/lib/payment-link";
 import type { PaymentLinkInfo } from "@/lib/payment-link";
-import { DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, applicationGroups, approvalActivity, approvalStatusLabel, isFigureLine, playerContact, receiptTypeLabel, showsStatusCard, submittedText } from "@/lib/player-approvals";
+import { APPROVAL_TONE, DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, applicationGroups, approvalActivity, approvalStatusLabel, isFigureLine, playerContact, programPathway, receiptTypeLabel, showsStatusCard, submittedText } from "@/lib/player-approvals";
 import type { ApprovalDecisionRecord, ApprovalFile, ApprovalStatus, Decision, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
 import { onboardingProgress } from "@/lib/onboarding-progress";
@@ -42,6 +42,23 @@ const REASON: Record<Exclude<Decision, "approve">, { title: string; label: strin
 
 /** What a closer sees where the decision buttons are (plan 0053). */
 export const READ_ONLY_NOTE = "Read only. The approver decides; the reason appears here.";
+
+/**
+ * The review page's header band (plans 0080 and 0088): initials, the applicant's name as the h1 (the email when there is no name), the pathway line from the submission's program,
+ * the reference with when and by whom it was submitted, the email and WhatsApp number, and the status badge. Only what the page already has: no position, age or passport, and no buttons.
+ */
+export function ApprovalHeader({ detail }: { detail: Pick<Detail, "applicantName" | "groups" | "reference" | "submittedAt" | "submittedBy" | "linked" | "status" | "statusLabel"> }) {
+  const contact = playerContact(detail.groups), pathway = programPathway(detail.groups);
+  return (
+    <DetailHeader title={detail.applicantName || contact.email || "Player"}
+      meta={[
+        ...(pathway ? [<DetailHeaderMeta key="pathway">{pathway}</DetailHeaderMeta>] : []),
+        <><DetailHeaderMeta><Figure>{detail.reference}</Figure></DetailHeaderMeta><DetailHeaderMeta><span>Submitted <Figure>{submittedText(detail.submittedAt)}</Figure>{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</span></DetailHeaderMeta>{detail.linked && <DetailHeaderMeta>Linked to a GHL contact</DetailHeaderMeta>}</>,
+        ...(contact.email || contact.whatsapp ? [<DetailHeaderContact key="contact" email={contact.email} phone={contact.whatsapp} />] : []),
+      ]}
+      badges={<StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>} />
+  );
+}
 
 /** One submission: the profile band (plan 0080), review sections, the receipt, the Payments section with Verify, the decision buttons (approver only) and the activity history. */
 export function PlayerApprovalDetail({ id }: { id: string }) {
@@ -97,10 +114,10 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
 
   const pending = detail.status === "pending_review", awaiting = detail.status === "awaiting_payment", receiptUrl = `/api/approvals/${encodeURIComponent(id)}/receipt`;
   const activity = approvalActivity({ decisions: detail.decisions, payments, readOnly: detail.readOnly });
-  const contact = playerContact(detail.groups), hasLink = detail.paymentLink.latest !== null && !detail.readOnly;
+  const hasLink = detail.paymentLink.latest !== null && !detail.readOnly;
   return (
     <div className="admin-grid">
-      <h1 className="sr-only">{detail.applicantName || contact.email || "Player"}</h1>
+      <ApprovalHeader detail={detail} />
       {/* A closer's read-only view has no payment-link state, so the steps would stall on Payment link; closers see them on their own player page. */}
       {!detail.readOnly && <OnboardingSteps progress={onboardingProgress(detail.status, detail.paymentLink.latest?.state ?? null)} />}
       {!loading && !error && !detail.readOnly && detail.approvers && <PlayerApproverStatus approvers={detail.approvers} />}
@@ -125,7 +142,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       <DetailColumns aside={<PaymentsCard id={detail.id} variant="review" onLoaded={setPayments} />}>
         <Card>
           <h2 className="section-title">Application</h2>
-          <ReviewSections sections={applicationGroups(detail.groups).map(group => ({ title: group.title, rows: group.rows.map(row => ({ ...row, figure: isFigureLine(row.label) })) }))} />
+          <ReviewSections variant="flat" sections={applicationGroups(detail.groups).map(group => ({ title: group.title, rows: group.rows.map(row => ({ ...row, figure: isFigureLine(row.label) })) }))} />
         </Card>
         <Card>
           <h2 className="section-title">Payment receipt</h2>
@@ -141,7 +158,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       <Card>
         <h2 className="section-title">Activity history</h2>
         {!payments && <p className="muted">Payment activity appears once the Payments section has loaded.</p>}
-        {(payments || activity.length > 0) && <DecisionHistory items={activity} emptyText="No activity yet." />}
+        {(payments || activity.length > 0) && <DecisionHistory variant="flat" items={activity} emptyText="No activity yet." />}
       </Card>
       {receiptOpen && detail.receipt && <FileViewerModal src={receiptUrl} type={detail.receipt.type} label={`Payment receipt for ${detail.applicantName}`} title="Payment receipt"
         description={`${receiptTypeLabel(detail.receipt.type)} receipt, ${formatBytes(detail.receipt.size)}`} onClose={() => setReceiptOpen(false)} />}

@@ -45,6 +45,9 @@
 .player-detail__badge{display:inline-flex}
 .ds-detail-header__part:has(+.player-detail__badge){margin-right:-13px}
 .player-detail__panel{min-width:0}
+/* The pay page (plan 0088): one card; the receipt opens it with no space of its own above. */
+.pay-card>.receipt-slip{margin-top:0}.pay-card>.receipt-slip:last-child{margin-bottom:0}
+.pay-form>.section-title:first-child{margin-top:0}
 .player-detail__source{display:grid;gap:8px;justify-items:start}
 .player-detail__source>p{margin:0}
 .player-detail__panel .section-title{margin:0 0 14px;font-size:18px}
