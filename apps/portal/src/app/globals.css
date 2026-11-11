@@ -80,6 +80,15 @@
 .video-card__form{display:grid;gap:8px;min-width:0}
 .video-card__form .btn{justify-self:start}
 .video-card__note{margin:0;font-size:13px;overflow-wrap:anywhere}
+/* The back of a video card (plan 0089): facts as label and value rows, links in a wrapping row, the column name in the modal's eyebrow. */
+.video-detail__facts{display:grid;gap:8px;margin:0;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.video-detail__facts>div{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr);gap:12px}
+.video-detail__facts dt{color:var(--muted);font-size:13px}
+.video-detail__facts dd{margin:0;min-width:0}
+.video-detail__note{margin-top:4px;padding:10px 12px;border-radius:8px;background:var(--surface-subtle)}
+.video-detail__links{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0;padding:0;list-style:none;font-size:14px}
+.video-modal__list{display:inline-flex;align-items:center;gap:6px}
+.modal .video-card__form{gap:10px}.modal .video-card__form+.video-card__form{padding-top:14px;border-top:1px solid var(--surface-subtle)}
 .video-player-card{display:grid;gap:12px;margin-top:24px;min-width:0;overflow-wrap:anywhere}
 .video-player-card p{margin:0}
 

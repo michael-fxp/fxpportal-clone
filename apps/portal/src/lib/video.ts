@@ -130,6 +130,39 @@ export function assignmentTimeline(assignedAt: string): string {
   return `${EDITING_HOURS}, due ${eventDate(after(24))} to ${eventDate(after(48))}`;
 }
 
+/** The statuses with the editing clock running: a card shows its due date only in these. */
+export const ON_EDITING_CLOCK: readonly VideoStatus[] = ["ready_for_editing", "editing", "revision"];
+/** The end of the 24-48 hour window as a card shows it, "8 Nov", in the business time zone; "" when the video is not on the editing clock. */
+export function videoDue(video: { status: VideoStatus; assignedAt: string | null }): string {
+  const assigned = video.assignedAt ? Date.parse(video.assignedAt) : NaN;
+  if (!ON_EDITING_CLOCK.includes(video.status) || Number.isNaN(assigned)) return "";
+  return new Date(assigned + 48 * 3_600_000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Manila" });
+}
+/** "Revision 2 of 3" for a card and its modal; "" before the first revision. */
+export const revisionLabel = (revisionCount: number) => (revisionCount > 0 ? `Revision ${revisionCount} of ${MAX_REVISIONS}` : "");
+
+/**
+ * One row of a video's activity history (plan 0089), as the route answers it. `actor` is a name or a role, already chosen for the viewer on the server
+ * (`listVideoActivity`): there is no account ID in here. `note` is the note that came with the move, if the viewer may read it.
+ */
+export type VideoActivity = { id: string; at: string; actor: string; text: string; note: string | null };
+
+/** What an event of `player_video_events` says, from its two statuses. A CapCut save keeps the status, so same from and to is that. */
+export function activityText(from: VideoStatus | null, to: VideoStatus): string {
+  if (from === to) return "CapCut link saved";
+  switch (to) {
+    case "uploaded": return from === "files_missing" ? "Links corrected" : "Links submitted";
+    case "admin_review": return "Moved to In review";
+    case "files_missing": return "Marked files missing";
+    case "ready_for_editing": return "Editor assigned";
+    case "editing": return from === "final_review" ? "Returned to editor" : "Editing started";
+    case "final_review": return "Final video sent for check";
+    case "player_review": return "Passed to player";
+    case "revision": return from === "final_review" ? "Returned to editor" : "Player asked for changes";
+    case "done": return "Player approved";
+  }
+}
+
 const LINK_PROBLEM = "must be a full link starting with http:// or https://";
 const link = (name: string) => z.string().max(2000, `${name} is too long.`).refine(value => !!safeUrl(value), `${name} ${LINK_PROBLEM}.`).transform(value => safeUrl(value));
 const note = (name: string) => z.string().trim().min(1, `Write ${name}.`).max(NOTE_MAX, `The note can be at most ${NOTE_MAX} characters.`);

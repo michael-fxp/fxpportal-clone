@@ -45,6 +45,7 @@ export * from "./navbar";
 export * from "./search-field";
 export * from "./email-lookup-field";
 export * from "./modal";
+export * from "./activity-table";
 export * from "./controls";
 export * from "./tooltip";
 export * from "./toast";

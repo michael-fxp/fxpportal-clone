@@ -41,6 +41,12 @@
 .app-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .app-content{flex:1;min-width:0;padding:clamp(20px,3vw,36px);overflow:auto}
 .app-shell--contained .app-main{overflow:auto}
+/* A page that fills the viewport (a board with `fill`): the shell is exactly as tall as the viewport, so the page area is what is left under the top bar, whatever the bar's height.
+   The board's wrapper, a direct child of the page area, takes that height and hands it to the board; the page area still scrolls if the viewport is too short for the board. */
+.app-shell:not(.app-shell--contained):has(.ds-kanban--fill){height:100svh;height:100dvh;min-height:0}
+.app-shell:has(.ds-kanban--fill) .app-main{min-height:0}
+.app-shell:has(.ds-kanban--fill) .app-content{display:flex;flex-direction:column;min-height:0}
+.app-shell:has(.ds-kanban--fill) .app-content>:has(>.ds-kanban--fill){display:flex;flex-direction:column;flex:1 1 0;min-height:0}
 @media(min-width:901px){
  .app-sidebar-toggle{display:none}
  .app-shell[data-collapsed] .app-sidebar{width:68px}

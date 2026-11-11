@@ -5,6 +5,7 @@ import { Alert } from "./feedback";
 import { FormField, Input, TextareaField } from "./field";
 import { Button } from "./button";
 import { Icon } from "./icons";
+import type { IconName } from "./icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { cx } from "./utils";
 import { Label } from "./ui/label";
@@ -16,28 +17,57 @@ export type ModalTone = "brand" | "success" | "danger" | "info";
 /**
  * Modal dialog on the shadcn/Radix Dialog: a header row with the title and the close button, then the description, body and footer.
  * Esc, the close button and a click on the backdrop call `onClose`. Mount it only while needed so its form state resets.
+ *
+ * With `aside` the body is two panes, after the back of a Trello card (plan 0089): the children on the left, the aside on the right on a tinted surface, under a header that stays put.
+ * Each pane scrolls on its own on desktop; under 760px they stack, aside below, and the modal scrolls as one. Use `size="2xl"` and `ModalSection` for the parts of each pane.
  */
-export function Modal({ open, onClose, title, description,  size = "md", footer, children }: {
+export function Modal({ open, onClose, title, description,  size = "md", footer, eyebrow, aside, asideLabel, children }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode;
   /** No longer drawn (the header has no featured icon); kept so `ConfirmModal` can pick its confirm button from it. */
   tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl";
   /** Buttons row. Inside a form, render `ModalFooter` in the body instead so submit works. */
   footer?: ReactNode; children?: ReactNode;
+  /** A line above the title that says where this record sits, such as its column and status. */
+  eyebrow?: ReactNode;
+  /** The right pane. Giving it makes the modal two panes. */
+  aside?: ReactNode;
+  /** Names the right pane for screen readers when its content has no heading of its own. */
+  asideLabel?: string;
 }) {
+  const split = aside !== undefined && aside !== null && aside !== false;
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent className={cx("modal", `modal--${size}`)} overlayClassName="modal__backdrop" {...(description ? {} : { "aria-describedby": undefined })}>
+      <DialogContent className={cx("modal", `modal--${size}`, split && "modal--split")} overlayClassName="modal__backdrop" {...(description ? {} : { "aria-describedby": undefined })}>
         <div className="modal__panel">
           <div className="modal__header">
-            <DialogTitle className="modal__title">{title}</DialogTitle>
+            <div className="modal__heading">
+              {eyebrow && <div className="modal__eyebrow">{eyebrow}</div>}
+              <DialogTitle className="modal__title">{title}</DialogTitle>
+            </div>
             <button type="button" className="modal__close" aria-label="Close" onClick={onClose}><Icon name="close" size={20} /></button>
           </div>
           {description && <DialogDescription className="modal__description">{description}</DialogDescription>}
-          {children && <div className="modal__body">{children}</div>}
+          {split
+            ? <div className="modal__panes"><div className="modal__main">{children}</div><aside className="modal__aside" aria-label={asideLabel}>{aside}</aside></div>
+            : children && <div className="modal__body">{children}</div>}
           {footer && <ModalFooter>{footer}</ModalFooter>}
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * One titled part of a modal pane, laid out like a section of a Trello card back: the icon in a narrow gutter, the heading beside it and the content under the heading, in line with it.
+ * The icon is decorative; the heading names the part.
+ */
+export function ModalSection({ icon, title, children, className }: { icon: IconName; title: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={cx("modal-section", className)}>
+      <span className="modal-section__icon" aria-hidden="true"><Icon name={icon} size={18} /></span>
+      <h3 className="modal-section__title">{title}</h3>
+      <div className="modal-section__body">{children}</div>
+    </section>
   );
 }
 

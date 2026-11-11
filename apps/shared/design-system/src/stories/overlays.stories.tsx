@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Button, ConfirmModal, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, PaymentLinkDialog, ReasonModal } from "@fxp/design-system";
+import { ActivityTable, Button, ConfirmModal, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, ModalSection, PaymentLinkDialog, ReasonModal } from "@fxp/design-system";
 
 const meta = {
   title: "Overlays",
@@ -147,4 +147,39 @@ function FileViewerDemo() {
 export const FileViewer: Story = {
   name: "FileViewerModal",
   render: () => <FileViewerDemo />,
+};
+
+/** Two panes, after the back of a Trello card: the record's parts on the left, its history on the right. Under 760px the panes stack. */
+function TwoPaneDemo() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Open two-pane dialog</Button>
+      {open && (
+        <Modal open size="2xl" title="Ada Lovelace" eyebrow={<span>Final Check</span>} onClose={() => setOpen(false)}
+          aside={<ModalSection icon="clock" title="Activity"><ActivityTable rows={[
+            { id: "3", time: "10 Nov 2026, 2:30 AM PHT", dateTime: "2026-11-09T18:30:00.000Z", activity: "Carla: Final video sent for check" },
+            { id: "2", time: "9 Nov 2026, 4:10 PM PHT", dateTime: "2026-11-09T08:10:00.000Z", activity: "Grace: Returned to editor", detail: "Trim the intro." },
+            { id: "1", time: "8 Nov 2026, 9:00 AM PHT", dateTime: "2026-11-08T01:00:00.000Z", activity: "Grace: Editor assigned" },
+          ]} /></ModalSection>}>
+          <ModalSection icon="requests" title="Details"><p>Header goal, jersey 9.</p></ModalSection>
+          <ModalSection icon="bolt" title="Actions"><Button size="small" onClick={() => setOpen(false)}>Pass to player</Button></ModalSection>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+export const TwoPane: Story = {
+  name: "Modal (two panes)",
+  render: () => <TwoPaneDemo />,
+  play: async ({ canvasElement }) => {
+    const opener = within(canvasElement).getByRole("button", { name: "Open two-pane dialog" });
+    await userEvent.click(opener);
+    const dialog = within(document.body).getByRole("dialog", { name: "Ada Lovelace" });
+    await expect(within(dialog).getByRole("heading", { name: "Activity" })).toBeInTheDocument();
+    await expect(within(dialog).getByRole("table", { name: "Activity" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect(opener).toHaveFocus();
+  },
 };
