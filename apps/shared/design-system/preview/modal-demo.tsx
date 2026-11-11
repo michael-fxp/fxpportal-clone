@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, FormField, Input, Modal, ModalFooter } from "@fxp/design-system";
+import { ActivityTable, Button, FormField, Input, Modal, ModalFooter, ModalSection } from "@fxp/design-system";
 import type { ModalTone } from "@fxp/design-system";
 
 const examples: { label: string; tone: ModalTone; icon: "check" | "warning" | "info" | "edit"; title: string; text: string }[] = [
@@ -28,6 +28,17 @@ export function ModalDemo() {
             <FormField label="Name"><Input name="name" required /></FormField>
             <ModalFooter><Button type="button" variant="secondary" onClick={() => setOpen(null)}>Cancel</Button><Button type="submit">Invite</Button></ModalFooter>
           </form>
+        </Modal>
+      )}
+      <Button variant="secondary" onClick={() => setOpen("Panes")}>Two panes</Button>
+      {open === "Panes" && (
+        <Modal open size="2xl" title="Ada Lovelace" eyebrow={<span>Final Check</span>} onClose={() => setOpen(null)}
+          aside={<ModalSection icon="clock" title="Activity"><ActivityTable rows={[
+            { id: "2", time: "10 Nov 2026, 2:30 AM PHT", dateTime: "2026-11-09T18:30:00.000Z", activity: "Grace: Returned to editor", detail: "Trim the intro." },
+            { id: "1", time: "9 Nov 2026, 9:05 AM PHT", dateTime: "2026-11-09T01:05:00.000Z", activity: "Grace: Editor assigned" },
+          ]} /></ModalSection>}>
+          <ModalSection icon="requests" title="Details"><p>Header goal, jersey 9.</p></ModalSection>
+          <ModalSection icon="bolt" title="Actions"><p>Nothing to do at this step.</p></ModalSection>
         </Modal>
       )}
     </div>

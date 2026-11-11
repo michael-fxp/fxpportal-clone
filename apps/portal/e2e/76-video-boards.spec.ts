@@ -4,7 +4,7 @@ import { needs } from "./support/page";
 
 /**
  * Video Highlights boards and the player's routes (plan 0076, PR A and PR B). Written ahead of the deploy: skipped (reported as fixme) until it is deployed, then run with E2E_VIDEO_BOARDS=1.
- * Read only, as in the production rules of plan 0035: it opens pages and calls GET routes, and never presses a card's button.
+ * Read only, as in the production rules of plan 0035: it opens pages and calls GET routes, opens a card's modal (a GET for its history), and never presses a button that writes.
  */
 test.fixme(process.env.E2E_VIDEO_BOARDS !== "1", "plan 0076 is built but not deployed yet; set E2E_VIDEO_BOARDS=1 once it is deployed");
 
@@ -35,5 +35,18 @@ test.describe("an admin", () => {
     const board = page.getByRole("region", { name: "Videos" });
     for (const title of ["Missing Files", "Review", "Final Check", "Records"]) await expect(board.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await expect(page.getByText("Move a task in")).toHaveCount(0);
+  });
+  test("opens a card: the modal has the Time and Activity headers, and Esc gives focus back to the card's name (plan 0089)", async ({ page }) => {
+    await page.goto("/video");
+    const name = page.getByRole("region", { name: "Videos" }).locator("[data-kanban-open]").first();
+    test.skip(await name.count() === 0, "no video on the board to open");
+    await name.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("columnheader")).toHaveText(["Time", "Activity"]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(name).toBeFocused();
   });
 });

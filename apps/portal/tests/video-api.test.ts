@@ -5,7 +5,7 @@ import test from "node:test";
 import { InviteForm } from "../src/components/invite-form";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword } from "../src/server/password";
-import { CLEAR_SEED_SQL, listAdminVideos, listEditingVideos, seedVideoSql, videoSummary } from "../src/server/videos";
+import { ACTIVITY_LIMIT, CLEAR_SEED_SQL, listAdminVideos, listEditingVideos, listVideoActivity, seedVideoSql, videoSummary } from "../src/server/videos";
 import { VIDEO_STATUSES } from "../src/lib/video";
 import { GET as adminBoard } from "../src/app/api/videos/route";
 import { GET as editingBoard } from "../src/app/api/videos/editing/route";
@@ -14,6 +14,8 @@ import { POST as assign } from "../src/app/api/videos/[id]/assign/route";
 import { POST as check } from "../src/app/api/videos/[id]/check/route";
 import { POST as start } from "../src/app/api/videos/[id]/start/route";
 import { POST as final } from "../src/app/api/videos/[id]/final/route";
+import { GET as activityRoute } from "../src/app/api/videos/[id]/activity/route";
+import type { VideoActivity } from "../src/lib/video";
 import { POST as inviteUser } from "../src/app/api/users/route";
 import { applyMigrationFile, carryOverPasswords, openPortalDb } from "./portal-db";
 
@@ -224,6 +226,135 @@ test("a CapCut link alone is saved with no move while the video is in work, and 
   } finally { await proxy.dispose(); }
 });
 
+/* Plan 0089: the activity history of a card's modal. The editor's view is filtered on the server (decision 5, by the owner). */
+const activity = (id: string, cookie: string) => activityRoute(request(`/api/videos/${id}/activity`, { cookie }), params(id));
+const event = (database: D1Database, id: string, video: string, actor: string, from: string | null, to: string, at: string, note: string | null = null) =>
+  database.prepare("INSERT INTO player_video_events(id,video_id,actor_id,from_status,to_status,note,created_at) VALUES (?,?,?,?,?,?,?)").bind(id, video, actor, from, to, note, at).run();
+/** A video that went: submitted, review, files missing (note), corrected, review, assigned to carla, started, final, returned (note), final + CapCut save, passed, player asked for changes (note). */
+async function history(database: D1Database, video = "v") {
+  await seedVideo(database, video, "revision", "carla");
+  await database.prepare("UPDATE player_videos SET assigned_at='2026-11-02T00:00:00.000Z', revision_count=1, missing_files_note=NULL WHERE id=?").bind(video).run();
+  const rows: [string, string | null, string, string, string | null][] = [
+    ["pia", null, "uploaded", "2026-11-01T00:00:00.000Z", null], ["pia", "uploaded", "admin_review", "2026-11-01T00:00:00.000Z", null],
+    ["boss", "admin_review", "files_missing", "2026-11-01T01:00:00.000Z", "SECRET second photo is blurred"],
+    ["pia", "files_missing", "uploaded", "2026-11-01T02:00:00.000Z", null], ["pia", "uploaded", "admin_review", "2026-11-01T02:00:00.000Z", null],
+    ["boss", "admin_review", "ready_for_editing", "2026-11-02T00:00:00.000Z", null],
+    ["carla", "ready_for_editing", "editing", "2026-11-02T01:00:00.000Z", null], ["carla", "editing", "final_review", "2026-11-02T02:00:00.000Z", null],
+    ["boss", "final_review", "editing", "2026-11-02T03:00:00.000Z", "Trim the intro"],
+    ["carla", "editing", "final_review", "2026-11-02T04:00:00.000Z", null], ["carla", "final_review", "final_review", "2026-11-02T04:30:00.000Z", "CapCut link saved"],
+    ["second", "final_review", "player_review", "2026-11-02T05:00:00.000Z", null],
+    ["pia", "player_review", "revision", "2026-11-02T06:00:00.000Z", "Make the header goal longer"],
+  ];
+  for (const [index, [actor, from, to, at, note]] of rows.entries()) await event(database, `${video}-event-${index}`, video, actor, from, to, at, note);
+}
+
+test("activity route: an admin gets the whole log, newest first, with names; a player account reads Player, a missing account System; notes sit on their rows (plan 0089, acceptance 11)", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const admin = await signedIn(database, "boss", "admin");
+      await signedIn(database, "second", "admin"); await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "pia", "player");
+      await history(database);
+      await event(database, "seeded", "v", "seed", null, "uploaded", "2026-10-31T00:00:00.000Z");
+      const response = await activity("v", admin);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      const { activity: rows } = await response.json() as { activity: VideoActivity[] };
+      assert.deepEqual(rows.map(row => `${row.actor}: ${row.text}`), [
+        "Player: Player asked for changes", "Name second: Passed to player", "Name carla: CapCut link saved", "Name carla: Final video sent for check", "Name boss: Returned to editor",
+        "Name carla: Final video sent for check", "Name carla: Editing started", "Name boss: Editor assigned", "Player: Moved to In review", "Player: Links corrected",
+        "Name boss: Marked files missing", "Player: Moved to In review", "Player: Links submitted", "System: Links submitted",
+      ]);
+      assert.deepEqual(rows.filter(row => row.note).map(row => row.note), ["Make the header goal longer", "Trim the intro", "SECRET second photo is blurred"], "a CapCut save has no note of its own");
+      assert.deepEqual(Object.keys(rows[0]).sort(), ["actor", "at", "id", "note", "text"]);
+      assert.equal(rows[0].at, "2026-11-02T06:00:00.000Z");
+      assert.equal((await activity("nope", admin)).status, 404);
+      assert.deepEqual(outbound, [], "reading the history calls nothing outside: no GHL request");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("activity route: an editor gets only the rows from their assignment on, no missing-files note, and other people only as Admin or Player (decision 5, acceptance 12 and 13)", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      await signedIn(database, "boss", "admin"); await signedIn(database, "second", "admin"); await signedIn(database, "pia", "player");
+      const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]);
+      await history(database);
+      const response = await activity("v", carla);
+      assert.equal(response.status, 200);
+      const text = await response.text(), rows = (JSON.parse(text) as { activity: VideoActivity[] }).activity;
+      assert.deepEqual(rows.map(row => `${row.actor}: ${row.text}`), [
+        "Player: Player asked for changes", "Admin: Passed to player", "Name carla: CapCut link saved", "Name carla: Final video sent for check", "Admin: Returned to editor",
+        "Name carla: Final video sent for check", "Name carla: Editing started", "Admin: Editor assigned",
+      ]);
+      assert.equal(rows.at(-1)?.text, "Editor assigned", "the history starts at the assignment");
+      assert.deepEqual(rows.filter(row => row.note).map(row => row.note), ["Make the header goal longer", "Trim the intro"], "the notes meant for the editor");
+      for (const hidden of ["SECRET", "blurred", "Marked files missing", "Links submitted", "Links corrected", "In review", "Name boss", "Name second", "Name pia", "System"]) assert.ok(!text.includes(hidden), `not sent to an editor: ${hidden}`);
+      for (const id of ["boss", "second", "pia", "contact-v"]) assert.ok(!text.includes(`"${id}"`), `no ID of ${id}`);
+      assert.ok(!/"contactId"|"actorId"|"actor_id"|"cvUrl"|"missingFilesNote"|"email"|"phone"/.test(text) && !text.includes("@") && !text.includes("contact-"), "no contact, CV, account or missing-files field");
+      assert.deepEqual([...new Set(rows.map(row => row.actor))].sort(), ["Admin", "Name carla", "Player"]);
+
+      // A files_missing move after the assignment cannot happen in the workflow, but if such a row exists its note still stays with the admins.
+      await event(database, "late-missing", "v", "boss", "revision", "files_missing", "2026-11-03T00:00:00.000Z", "SECRET late note");
+      const late = await (await activity("v", carla)).text();
+      assert.ok(late.includes("Marked files missing") && !late.includes("SECRET"), "the row shows, its note does not");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("activity route: signed out 401; a closer, a player and staff without the hub 403; another editor's video and a missing one 404 in the same words; an unassigned video shows an editor nothing (acceptance 13)", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const closer = await signedIn(database, "closer", "closer"), player = await signedIn(database, "pia", "player"), noHub = await signedIn(database, "nohub", "staff", ["creatives"]);
+      const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]), dan = await signedIn(database, "dan", "staff", ["highlight_editors"]);
+      await signedIn(database, "boss", "admin");
+      await history(database);
+      await seedVideo(database, "open", "admin_review");
+      await event(database, "open-1", "open", "pia", null, "uploaded", "2026-11-01T00:00:00.000Z");
+      assert.equal((await activity("v", "")).status, 401);
+      for (const [name, cookie] of [["closer", closer], ["player", player], ["staff without the hub", noHub]] as const) assert.equal((await activity("v", cookie)).status, 403, name);
+      const others = await activity("v", dan), missing = await activity("nope", dan), unassigned = await activity("open", dan);
+      assert.deepEqual([others.status, missing.status, unassigned.status], [404, 404, 404]);
+      const [otherBody, missingBody] = [await others.text(), await missing.text()];
+      assert.equal(otherBody, missingBody, "another editor's video cannot be told from a missing one");
+      assert.deepEqual(JSON.parse(otherBody), { error: "Video not found." });
+      assert.equal((await activity("v", carla)).status, 200, "and it is open to its own editor");
+
+      // A video given to an editor with no assignment event in the log (old or seeded data): rows from `assigned_at` on; with no `assigned_at` either, nothing.
+      await seedVideo(database, "bare", "editing", "dan");
+      await event(database, "bare-1", "bare", "pia", null, "uploaded", "2026-11-01T00:00:00.000Z");
+      await event(database, "bare-2", "bare", "dan", "ready_for_editing", "editing", "2026-11-05T00:00:00.000Z");
+      assert.deepEqual(await listVideoActivity(database, "bare", { kind: "editor", id: "dan" }), [], "no assignment event and no assigned_at: nothing, rather than everything");
+      await database.prepare("UPDATE player_videos SET assigned_at='2026-11-04T00:00:00.000Z' WHERE id='bare'").run();
+      assert.deepEqual((await listVideoActivity(database, "bare", { kind: "editor", id: "dan" })).map(row => row.text), ["Editing started"]);
+      assert.equal((await listVideoActivity(database, "bare", { kind: "admin", id: "boss" })).length, 2);
+      await assert.rejects(listVideoActivity(database, "bare", { kind: "player", id: "pia" }), /Video not found/, "the query itself refuses anyone who is not an admin or the assigned editor");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("activity route: the newest 100 rows at most, in time order with the insert order as the tie-break; the editor's cap counts only the rows they may see", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      await signedIn(database, "boss", "admin"); await signedIn(database, "carla", "staff", ["highlight_editors"]);
+      await seedVideo(database, "v", "editing", "carla");
+      await event(database, "first", "v", "boss", "admin_review", "ready_for_editing", "2026-11-02T00:00:00.000Z");
+      await event(database, "same-moment", "v", "carla", "ready_for_editing", "editing", "2026-11-02T00:00:00.000Z");
+      for (let index = 0; index < ACTIVITY_LIMIT + 5; index++) await event(database, `save-${index}`, "v", "carla", "editing", "editing", `2026-11-03T00:${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}.000Z`, "CapCut link saved");
+      const rows = await listVideoActivity(database, "v", { kind: "admin", id: "boss" });
+      assert.equal(rows.length, ACTIVITY_LIMIT);
+      assert.equal(rows[0].id, `save-${ACTIVITY_LIMIT + 4}`, "newest first");
+      assert.ok(rows.every((row, index) => index === 0 || rows[index - 1].at >= row.at));
+      assert.equal((await listVideoActivity(database, "v", { kind: "editor", id: "carla" })).length, ACTIVITY_LIMIT);
+      await database.prepare("DELETE FROM player_video_events WHERE id LIKE 'save-%'").run();
+      assert.deepEqual((await listVideoActivity(database, "v", { kind: "editor", id: "carla" })).map(row => row.id), ["same-moment", "first"], "two events of one moment keep their insert order, and the assignment itself is included");
+    });
+  } finally { await proxy.dispose(); }
+});
+
 test("the page rules run before anything loads, with the same helpers as the routes (acceptance 5, 7)", () => {
   for (const [file, rule] of [["src/app/(app)/video/page.tsx", 'if (!current?.user || !canManageVideos(current.user)) redirect("/forbidden");'], ["src/app/(app)/video/editing/page.tsx", 'if (!current?.user || !canUseEditingBoard(current.user)) redirect("/forbidden");']] as const) {
     assert.ok(readFileSync(resolve(file), "utf8").includes(rule), file);
@@ -278,6 +409,17 @@ test("the local seed puts one video in every status on the boards, and --clear r
       assert.equal(byStatus("revision").revisionCount, 1);
       assert.equal((await listEditingVideos(database, { kind: "editor", id: "carla" })).length, 6, "the editing statuses are assigned");
       assert.ok(!readFileSync("scripts/video-seed.ts", "utf8").includes("--remote"), "the seed has no way to a remote database");
+      // Plan 0089: the seeded log holds the whole path to each status, so the activity history has rows.
+      const texts = async (status: string, actor: { kind: "admin" | "editor"; id: string }) => (await listVideoActivity(database, byStatus(status).id, actor)).map(row => `${row.actor}: ${row.text}${row.note ? ` (${row.note})` : ""}`);
+      assert.deepEqual(await texts("uploaded", { kind: "admin", id: "boss" }), ["System: Links submitted"]);
+      assert.deepEqual(await texts("files_missing", { kind: "admin", id: "boss" }), ["System: Marked files missing (Second photo is blurred.)", "System: Moved to In review", "System: Links submitted"]);
+      assert.deepEqual(await texts("revision", { kind: "admin", id: "boss" }), ["System: Player asked for changes (Seed: please trim the intro.)", "System: Passed to player", "System: Final video sent for check", "System: Editing started", "System: Editor assigned", "System: Moved to In review", "System: Links submitted"]);
+      assert.equal((await texts("done", { kind: "admin", id: "boss" }))[0], "System: Player approved");
+      assert.deepEqual(await texts("final_review", { kind: "editor", id: "carla" }), ["You: Final video sent for check", "You: Editing started", "Admin: Editor assigned"], "the editor is the actor of the editor's moves, and sees them from the assignment on");
+      assert.equal(byStatus("revision").latestNote, "Seed: please trim the intro.", "the card's note is still the note of the last move");
+      const times = (await database.prepare("SELECT created_at FROM player_video_events WHERE video_id = ? ORDER BY rowid").bind(byStatus("done").id).all<{ created_at: string }>()).results.map(row => row.created_at);
+      assert.deepEqual(times, [...times].sort(), "minutes apart, in order");
+      assert.equal(new Set(times).size, times.length);
       await run(CLEAR_SEED_SQL);
       assert.deepEqual((await listAdminVideos(database)).map(row => row.id), ["real"]);
       assert.equal((await database.prepare("SELECT count(*) n FROM player_video_files WHERE video_id LIKE 'seed-%'").first<{ n: number }>())?.n, 0, "their files go too");

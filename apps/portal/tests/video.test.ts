@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ADMIN_COLUMNS, EDITOR_COLUMNS, MAX_REVISIONS, VIDEO_STATUSES, VIDEO_STATUS_LABEL, assignmentTimeline, canManageVideos, canUseEditingBoard, checkSchema, finalSchema, nextStatus, reviewSchema } from "../src/lib/video";
+import { activityText, revisionLabel, ADMIN_COLUMNS, EDITOR_COLUMNS, MAX_REVISIONS, VIDEO_STATUSES, VIDEO_STATUS_LABEL, assignmentTimeline, canManageVideos, canUseEditingBoard, checkSchema, finalSchema, nextStatus, reviewSchema } from "../src/lib/video";
 import type { VideoAction, VideoActorKind, VideoStatus } from "../src/lib/video";
 
 /* The rules of plan 0076: every allowed move, and every other combination of status, action and actor refused. */
@@ -116,4 +116,29 @@ test("forms: a link must be http or https, a missing-files note and a return not
 
 test("the timeline counts 24 to 48 hours from the assignment", () => {
   assert.equal(assignmentTimeline("2026-11-06T02:00:00.000Z"), "24-48 hours, due Nov 07, 2026 to Nov 08, 2026");
+});
+
+test("activityText says what each event of the log was, for every row of plan 0089's table", () => {
+  const TABLE: [VideoStatus | null, VideoStatus, string][] = [
+    [null, "uploaded", "Links submitted"],
+    ["files_missing", "uploaded", "Links corrected"],
+    ["uploaded", "admin_review", "Moved to In review"],
+    ["admin_review", "files_missing", "Marked files missing"],
+    ["admin_review", "ready_for_editing", "Editor assigned"],
+    ["ready_for_editing", "editing", "Editing started"],
+    ["editing", "final_review", "Final video sent for check"],
+    ["revision", "final_review", "Final video sent for check"],
+    ["final_review", "editing", "Returned to editor"],
+    ["final_review", "revision", "Returned to editor"],
+    ["final_review", "player_review", "Passed to player"],
+    ["player_review", "revision", "Player asked for changes"],
+    ["player_review", "done", "Player approved"],
+  ];
+  for (const [from, to, text] of TABLE) assert.equal(activityText(from, to), text, `${from} to ${to}`);
+  for (const status of ["editing", "revision", "final_review", "player_review"] as const) assert.equal(activityText(status, status), "CapCut link saved", `a save in ${status} keeps the status`);
+  for (const status of VIDEO_STATUSES) assert.ok(activityText(null, status), `an event with no from status still reads: ${status}`);
+});
+
+test("revisionLabel: nothing before the first revision, then the count of 3", () => {
+  assert.deepEqual([revisionLabel(0), revisionLabel(1), revisionLabel(3)], ["", "Revision 1 of 3", "Revision 3 of 3"]);
 });

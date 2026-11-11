@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { Button, KanbanBoard, moveCard, orderColumns } from "@fxp/design-system";
+import { ActivityTable, Button, KanbanBoard, Modal, ModalSection, moveCard, orderColumns } from "@fxp/design-system";
 import type { KanbanColumnData } from "@fxp/design-system";
 import { kanbanColumns } from "./fixtures";
 
@@ -85,5 +85,42 @@ export const Slots: Story = {
     await expect(canvas.getByRole("button", { name: "Pass" })).toBeInTheDocument();
     await expect(canvas.queryByRole("button", { name: /^Move / })).toBeNull();
     await expect(canvas.getByText("Nothing here.")).toBeInTheDocument();
+  },
+};
+
+/** Trello style: the card shows the key facts, and a click on it (or Enter on its title) opens a two-pane modal with the rest. Dragging a card does not open it. */
+function OpenDemo() {
+  const [columns, setColumns] = useState<KanbanColumnData[]>(kanbanColumns);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const shown = columns.map(column => ({ ...column, cards: column.cards.map(card => ({ ...card, onOpen: () => setOpenId(card.id) })) }));
+  const column = shown.find(item => item.cards.some(card => card.id === openId)), card = column?.cards.find(item => item.id === openId);
+  return (
+    <>
+      <KanbanBoard label="Board with cards that open" columns={shown} onMove={(cardId, columnId, index) => setColumns(current => moveCard(current, cardId, columnId, index))} />
+      {card && column && (
+        <Modal open size="2xl" title={card.title} eyebrow={<span>{column.title}</span>} onClose={() => setOpenId(null)}
+          aside={<ModalSection icon="clock" title="Activity"><ActivityTable rows={[{ id: "1", time: "10 Nov 2026, 2:30 AM PHT", dateTime: "2026-11-09T18:30:00.000Z", activity: "Ada: Moved to QA Review", detail: "Check the invite links first." }, { id: "2", time: "9 Nov 2026, 9:05 AM PHT", dateTime: "2026-11-09T01:05:00.000Z", activity: "Ada: Created" }]} /></ModalSection>}>
+          <ModalSection icon="requests" title="Details"><p>{card.description ?? "No description."}</p></ModalSection>
+          <ModalSection icon="bolt" title="Actions"><p>Nothing to do at this step.</p></ModalSection>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+export const Opens: Story = {
+  name: "KanbanBoard (cards open a modal)",
+  render: () => <OpenDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), title = canvas.getByRole("button", { name: "Refresh component tokens" });
+    await userEvent.click(canvas.getByRole("button", { name: "Move Refresh component tokens" }));
+    await expect(within(document.body).queryByRole("dialog", { name: "Refresh component tokens" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    title.focus();
+    await userEvent.keyboard("{Enter}");
+    const dialog = within(document.body).getByRole("dialog", { name: "Refresh component tokens" });
+    await expect(within(dialog).getAllByRole("columnheader").map(cell => cell.textContent)).toEqual(["Time", "Activity"]);
+    await userEvent.keyboard("{Escape}");
+    await expect(title).toHaveFocus();
   },
 };

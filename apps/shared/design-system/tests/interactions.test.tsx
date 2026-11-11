@@ -6,7 +6,7 @@ import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { niceTicks, nextActive, LineChart, DonutChart, BarChart } from "../src/components/charts";
 import { arrangeCards, KanbanBoard, moveCard, orderColumns, parseSavedOrder, type KanbanColumnData } from "../src/components/kanban";
-import { canStartDrag, dropLayout, stepLayout } from "../src/components/ui/kanban";
+import { canStartDrag, DRAG_DISTANCE, dropLayout, opensCard, stepLayout } from "../src/components/ui/kanban";
 import { WorldMap, markerPosition } from "../src/components/world-map";
 import { tabTarget } from "../src/components/navigation";
 import { WORLD_LAND_PATH, WORLD_MAP_VIEWBOX } from "../src/data/world-map";
@@ -134,7 +134,7 @@ test("a drag never starts from a field, link or button inside a card, but does f
   try {
     assert.equal(canStartDrag(element("input") as unknown as Element), false);
     assert.equal(canStartDrag(element("a[href]") as unknown as Element), false);
-    assert.equal(canStartDrag(element("button:not([data-kanban-handle])") as unknown as Element), false);
+    assert.equal(canStartDrag(element("button:not([data-kanban-handle]):not([data-kanban-open])") as unknown as Element), false);
     assert.equal(canStartDrag(element("nothing") as unknown as Element), true);
   } finally { Object.assign(globalThis, { Element: saved }); }
 });
@@ -587,4 +587,49 @@ test("dropdown options: only the selected one shows the check mark, and it follo
   assert.match(rows(first)[0], /aria-selected="true"[^>]*>.*<span class="fxp-dropdown__label">Alpha<\/span><svg[^>]*aria-hidden="true"/, "the check is after the label and hidden from assistive technology");
   assert.deepEqual(checked(list("c")), [false, false, true], "a changed value moves the check");
   assert.deepEqual(checked(list("")), [false, false, false], "no value, no check");
+});
+
+/* Plan 0089: a card with `onOpen` opens its own view. There is no DOM in these tests, so the rule that tells a click from a drag is the pure `opensCard`, and the markup is checked as rendered. */
+const fakeTarget = (...matches: string[]) => ({ closest: (query: string) => (query.split(",").some(part => matches.includes(part.trim())) ? {} : null) }) as unknown as Element;
+function withFakeElement(run: () => void) {
+  const saved = (globalThis as { Element?: unknown }).Element;
+  Object.assign(globalThis, { Element: Object });
+  try { run(); } finally { Object.assign(globalThis, { Element: saved }); }
+}
+
+test("a click opens the card: on its empty area, on its title button, and from the keyboard (Enter and Space arrive as a click with no travel)", () => withFakeElement(() => {
+  assert.equal(opensCard(fakeTarget("nothing"), 0, false), true, "the card's empty area");
+  assert.equal(opensCard(fakeTarget("[data-kanban-open]"), 0, false), true, "the title button is not in the list of other controls");
+  assert.equal(opensCard(fakeTarget("nothing"), DRAG_DISTANCE - 1, false), true, "a small wobble is still a click");
+  assert.equal(opensCard(null, 0, false), true);
+}));
+
+test("a drag does not open the card: a press that travels as far as a drag, or a card that was lifted since the press", () => withFakeElement(() => {
+  assert.equal(DRAG_DISTANCE, 6, "one rule for both: the sensor starts a drag at the same distance");
+  assert.equal(opensCard(fakeTarget("nothing"), DRAG_DISTANCE, false), false);
+  assert.equal(opensCard(fakeTarget("nothing"), 40, false), false);
+  assert.equal(opensCard(fakeTarget("nothing"), 0, true), false, "the click that ends a drag is swallowed");
+  assert.equal(opensCard(fakeTarget("[data-kanban-open]"), 0, true), false, "also when the drag started on the title");
+}));
+
+test("pressing the handle, a link or a field does not open the card; a drag may start on the title button", () => withFakeElement(() => {
+  for (const control of ["button:not([data-kanban-open])", "a[href]", "input", "textarea", "[role='combobox']", "[data-kanban-no-drag]"]) assert.equal(opensCard(fakeTarget(control), 0, false), false, control);
+  assert.equal(canStartDrag(fakeTarget("[data-kanban-open]")), true, "the title drags like the rest of the card");
+  assert.equal(canStartDrag(fakeTarget("button:not([data-kanban-handle]):not([data-kanban-open])")), false, "any other button does not");
+}));
+
+test("a card with onOpen: its title is a button that says it opens a dialog, the handle stays, and onOpen wins over href", () => {
+  const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Videos", onMove: () => undefined, columns: [{ id: "a", title: "Review", tone: 1, cards: [{ id: "x", title: "Sam", href: "/players/1", onOpen: () => undefined }] }] }));
+  assert.match(html, /<h3 id="task-x"><button type="button" class="ds-task__open" data-kanban-open="" aria-haspopup="dialog">Sam<\/button><\/h3>/);
+  assert.match(html, /<article class="ds-task"[^>]*data-opens=""/);
+  assert.ok(!html.includes("<a href"), "the link moves into the view that opens");
+  assert.equal(html.split("<button").length - 1, 2, "the handle and the title, nothing else");
+  assert.ok(html.includes('aria-label="Move Sam"'));
+});
+
+test("a card without onOpen is unchanged: no button besides the handle, no open mark", () => {
+  const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Tasks", columns, onMove: () => undefined }));
+  assert.ok(!html.includes("data-kanban-open") && !html.includes("data-opens") && !html.includes("ds-task__open"));
+  assert.equal(html.split("<button").length - 1, 3, "one handle per card");
+  assert.ok(html.includes('<h3 id="task-a">Alpha</h3>'));
 });

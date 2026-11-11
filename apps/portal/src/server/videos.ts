@@ -1,6 +1,6 @@
 import { cvReviewFile } from "@/lib/cv";
-import { CAPCUT_STATUSES, MAX_REVISIONS, PLAYER_EDITABLE, VIDEO_STATUSES, finalLinkVisible, nextStatus } from "@/lib/video";
-import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoSubmission, VideoSummary } from "@/lib/video";
+import { CAPCUT_STATUSES, MAX_REVISIONS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
+import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoSubmission, VideoSummary } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
 
 /**
@@ -89,6 +89,48 @@ export async function doneVideoLink(database: D1Database, contactId: string) {
   const row = await database.prepare(`SELECT f.url FROM player_video_files f JOIN player_videos v ON v.id = f.video_id
     WHERE v.ghl_contact_id = ? AND v.status = 'done' AND f.kind = 'final' ORDER BY v.created_at DESC, v.rowid DESC, f.created_at DESC, f.rowid DESC LIMIT 1`).bind(contactId).first<{ url: string }>();
   return row?.url ?? "";
+}
+
+export const ACTIVITY_LIMIT = 100;
+type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | null; to_status: VideoStatus; note: string | null; created_at: string; actor_name: string | null; actor_role: string | null };
+
+/**
+ * A video's activity history, newest first, at most 100 rows (plan 0089). Read only; no GHL call.
+ *
+ * An admin gets the whole log with account names (a player account reads "Player"; the seed or an account that no longer exists reads "System").
+ * An editor gets less, and all of it is decided here, on the server (decision 5, by the owner; do not move it to the browser):
+ * - a video that is not assigned to them answers 404 in the words of a missing one, as every other editor route does;
+ * - only rows from their assignment on (the last move to `ready_for_editing`; without that event, from `assigned_at`; without either, nothing), so what the admin and the player did before is not sent;
+ * - never the note of a `files_missing` move, which is the admin's note to the player;
+ * - other people only as "Admin" or "Player"; the editor's own rows carry their own name.
+ * The answer has no account ID and no contact data for anyone: `actor_id` is used only to tell the editor's own rows.
+ */
+export async function listVideoActivity(database: D1Database, id: string, actor: VideoActor): Promise<VideoActivity[]> {
+  const video = await database.prepare("SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ?").bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
+  const admin = actor.kind === "admin";
+  if (!video || (!admin && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError(...REFUSALS.not_assigned);
+  const select = `SELECT e.id, e.actor_id, e.from_status, e.to_status, e.note, e.created_at, a.name AS actor_name, a.role AS actor_role
+    FROM player_video_events e LEFT JOIN account a ON a.id = e.actor_id WHERE e.video_id = ?1`;
+  const newestFirst = `ORDER BY e.created_at DESC, e.rowid DESC LIMIT ${ACTIVITY_LIMIT}`;
+  let rows: ActivityRow[];
+  if (admin) rows = (await database.prepare(`${select} ${newestFirst}`).bind(id).all<ActivityRow>()).results;
+  else {
+    const assignment = await database.prepare("SELECT rowid AS row, created_at FROM player_video_events WHERE video_id = ? AND to_status = 'ready_for_editing' AND from_status IS NOT to_status ORDER BY created_at DESC, rowid DESC LIMIT 1")
+      .bind(id).first<{ row: number; created_at: string }>();
+    if (assignment) rows = (await database.prepare(`${select} AND (e.created_at > ?2 OR (e.created_at = ?2 AND e.rowid >= ?3)) ${newestFirst}`).bind(id, assignment.created_at, assignment.row).all<ActivityRow>()).results;
+    else if (video.assigned_at) rows = (await database.prepare(`${select} AND e.created_at >= ?2 ${newestFirst}`).bind(id, video.assigned_at).all<ActivityRow>()).results;
+    else rows = [];
+  }
+  const name = (row: ActivityRow) => {
+    if (row.actor_role === "player") return "Player";
+    if (admin) return row.actor_name || "System";
+    return row.actor_id === actor.id ? row.actor_name || "You" : "Admin";
+  };
+  return rows.map(row => ({
+    id: row.id, at: row.created_at, actor: name(row), text: activityText(row.from_status, row.to_status),
+    // A CapCut save's note only repeats its text. An editor never reads why files were missing.
+    note: row.from_status === row.to_status || (!admin && row.to_status === "files_missing") ? null : row.note,
+  }));
 }
 
 type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null };
@@ -246,22 +288,46 @@ export async function decidePlayerVideo(database: D1Database, contactId: string,
   ]);
 }
 
-/** SQL for the local seed command (`scripts/video-seed.ts`): one video in each given status, with the files and editor that status implies. Links point nowhere real. */
+/** The moves a video made to reach a status, in order, for the seed: [from, to, by the editor?, note]. A seeded revision is the first one. */
+type SeedStep = [VideoStatus | null, VideoStatus, boolean, string | null];
+function seedPath(status: VideoStatus): SeedStep[] {
+  const submitted: SeedStep[] = [[null, "uploaded", false, null]];
+  if (status === "uploaded") return submitted;
+  const review: SeedStep[] = [...submitted, ["uploaded", "admin_review", false, null]];
+  if (status === "admin_review") return review;
+  if (status === "files_missing") return [...review, ["admin_review", "files_missing", false, "Second photo is blurred."]];
+  const assigned: SeedStep[] = [...review, ["admin_review", "ready_for_editing", false, null]];
+  if (status === "ready_for_editing") return assigned;
+  const editing: SeedStep[] = [...assigned, ["ready_for_editing", "editing", true, null]];
+  if (status === "editing") return editing;
+  const sent: SeedStep[] = [...editing, ["editing", "final_review", true, null]];
+  if (status === "final_review") return sent;
+  const passed: SeedStep[] = [...sent, ["final_review", "player_review", false, null]];
+  if (status === "player_review") return passed;
+  return [...passed, status === "revision" ? ["player_review", "revision", false, "Seed: please trim the intro."] : ["player_review", "done", false, null]];
+}
+
+/**
+ * SQL for the local seed command (`scripts/video-seed.ts`): one video in each given status, with the files and editor that status implies. Links point nowhere real.
+ * The event log holds every move that status implies, two minutes apart and ending now, so the activity history of plan 0089 has rows to show; the editor is the actor of the editor's moves, the seed of the rest.
+ */
 export function seedVideoSql(options: { statuses: readonly VideoStatus[]; editorId?: string; playerName?: string; suffix: string; contactId?: string; revisions?: number }): string {
   const quote = (value: string | number | null) => (value === null ? "NULL" : typeof value === "number" ? String(value) : `'${value.replaceAll("'", "''")}'`);
-  const now = new Date().toISOString(), { editorId = null, playerName = "Seed Player" } = options;
+  const nowMs = Date.now(), now = new Date(nowMs).toISOString(), { editorId = null, playerName = "Seed Player" } = options;
   const statements = options.statuses.map(status => {
     const stage = VIDEO_STATUSES.indexOf(status), id = `seed-${options.suffix}-${status}`, assigned = stage >= VIDEO_STATUSES.indexOf("ready_for_editing");
     const reviewed = status === "player_review" || status === "revision" || status === "done";
     const hasFinal = status === "final_review" || reviewed;
     const files: [string, string][] = [["photo", "photo-1.jpg"], ["photo", "photo-2.jpg"], ["clip", "clip-1.mp4"], ...(hasFinal ? [["final", "final.mp4"] as [string, string]] : [])];
+    const path = seedPath(status), at = (index: number) => new Date(nowMs - (path.length - 1 - index) * 120_000).toISOString();
+    const assignedAt = at(path.findIndex(step => step[1] === "ready_for_editing"));
     return [
       `INSERT INTO player_videos (id, ghl_contact_id, player_name, status, assigned_editor_id, assigned_at, on_screen_label, clip_note, missing_files_note, revision_count, review_sent_at, approved_at, created_at, updated_at) VALUES (${[
-        id, options.contactId ?? `seed-${options.suffix}-${status}`, `${playerName} (${status})`, status, assigned ? editorId : null, assigned && editorId ? now : null, "Header goal", "Jersey 9, blue", status === "files_missing" ? "Second photo is blurred." : null,
+        id, options.contactId ?? `seed-${options.suffix}-${status}`, `${playerName} (${status})`, status, assigned ? editorId : null, assigned && editorId ? assignedAt : null, "Header goal", "Jersey 9, blue", status === "files_missing" ? "Second photo is blurred." : null,
         options.revisions ?? (status === "revision" ? 1 : 0), reviewed ? now : null, status === "done" ? now : null, now, now,
       ].map(quote).join(", ")})`,
       ...files.map(([kind, name], index) => `INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (${[`${id}-${index}`, id, kind, `https://example.com/seed/${name}`, now].map(quote).join(", ")})`),
-      `INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at) VALUES (${[`${id}-seed`, id, "seed", null, status, status === "revision" ? "Seed: please trim the intro." : null, now].map(quote).join(", ")})`,
+      ...path.map(([from, to, byEditor, note], index) => `INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at) VALUES (${[`${id}-e${index}`, id, byEditor && editorId ? editorId : "seed", from, to, note, at(index)].map(quote).join(", ")})`),
     ].join(";\n");
   });
   return statements.join(";\n");
