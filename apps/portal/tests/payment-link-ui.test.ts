@@ -5,6 +5,7 @@ import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PayForm } from "../src/components/pay-form";
+import { PayView } from "../src/components/pay-view";
 import { PaymentLinkButton } from "../src/components/payment-link-button";
 import { ReceiptSlip } from "@fxp/design-system";
 import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, payProfile, payReceipt, canSendPaymentLink, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
@@ -134,4 +135,52 @@ test("the pay page's profile holds the player's name, email and WhatsApp number 
   assert.match(profile.whatsapp, /2025550143/);
   assert.doesNotMatch(JSON.stringify(profile), /internal|Bank|1200|VSL|Pat|pat@/);
   assert.deepEqual(payProfile({}), { name: "", email: "", whatsapp: "" }, "nothing stored: empty values, so the band leaves them out");
+});
+
+/* Plan 0088: the header band is back on the pay page, and the page is one card. */
+const payAnswers = { firstName: "Ana", lastName: "Player 2", playerEmail: "ana2@example.test", whatsappNational: "2025550143", program: "Single Window", paymentPlan: "full", currency: "USD", totalPrice: "1200", amountPaid: "500",
+  paymentNotes: "internal note", paymentChannel: "Bank", parentName: "Pat Guardian", guardianEmail: "pat@example.test", respondentRole: "guardian" };
+const payView = (patch: Partial<Parameters<typeof PayView>[0]["view"]> = {}) => html(createElement(PayView, { token: "a".repeat(64), view: {
+  profile: payProfile(payAnswers as never), receipt: payReceipt(payAnswers as never, { currency: "USD", priceMinor: 120000, paidMinor: 50000, remainingMinor: 70000 }), firstName: "Ana", paymentUrl: "https://pay.example.test/x", expiresAt: "2026-11-12T00:00:00.000Z", replacing: false, ...patch,
+} }));
+
+test("the pay page's header: initials, the name as an h2 under the page's one h1, the email and WhatsApp number, and no badge or button (plan 0088)", () => {
+  const markup = payView();
+  assert.match(markup, /^<div class="admin-grid"><h1 class="sr-only">Hi Ana<\/h1><header class="ds-detail-header"/);
+  assert.equal(markup.match(/<h1/g)?.length, 1);
+  const band = markup.slice(markup.indexOf("<header"), markup.indexOf("</header>"));
+  assert.match(band, /role="img" aria-label="Ana Player 2">AP<\/span>/, "initials from the name the page already shows");
+  assert.match(band, /<h2 [^>]*class="ds-detail-header__title">Ana Player 2<\/h2>/);
+  assert.match(band, /Email: <\/span><span class="ds-detail-header__value">ana2@example\.test/); assert.match(band, /WhatsApp: /); assert.match(band, /2025550143/);
+  assert.doesNotMatch(band, /<button|ds-detail-header__actions|ds-detail-header__badges|fxp-status|Pathway|Single Window/);
+  assert.equal(band.split('class="ds-detail-header__meta"').length - 1, 1, "one line: the contact");
+  const bare = payView({ profile: { name: "", email: "", whatsapp: "" }, firstName: "" });
+  assert.match(bare, /<h1 class="sr-only">Your payment page<\/h1>/); assert.match(bare, /class="ds-detail-header__title">Player<\/h2>/);
+  assert.doesNotMatch(bare, /ds-detail-header__meta/, "no empty line");
+});
+
+test("the pay page shows nothing from the answers but the name, email and WhatsApp number outside the receipt: no program, pathway, note, method, guardian or closer (plan 0088, decision 3)", () => {
+  const markup = payView(), slip = markup.slice(markup.indexOf('class="form-card receipt-slip"'), markup.indexOf("</table>"));
+  assert.match(slip, /scope="row">Program<\/th><td role="cell">Single Window/, "the program is a receipt line");
+  const outside = markup.replace(slip, "");
+  assert.doesNotMatch(outside, /Single Window|Pathway|VSL|internal note|Bank|Pat Guardian|pat@example\.test|Closer|USD|FXP-/);
+  assert.doesNotMatch(markup, /internal note|Bank|Pat Guardian|pat@example\.test/, "nor inside the receipt");
+  assert.doesNotMatch(markup, /a{64}/, "the token is never rendered");
+});
+
+test("the pay page is one card: the receipt, a dotted line, Pay now, a dotted line, the upload form with no card of its own (plan 0088, decision 9)", () => {
+  const markup = payView(), body = markup.slice(markup.indexOf("</header>"));
+  assert.equal(body.match(/class="form-card pay-card"/g)?.length, 1);
+  assert.equal(body.match(/form-card/g)?.length, 2, "the one card and the receipt, which is flat inside a card");
+  assert.doesNotMatch(body, /detail-columns/);
+  const order = ['class="form-card receipt-slip"', "ds-divider ds-divider--dotted", "Pay now", "ds-divider ds-divider--dotted", '<form class="pay-form"'];
+  let at = 0;
+  for (const part of order) { const next = body.indexOf(part, at); assert.ok(next >= 0, part); at = next + part.length; }
+  assert.equal(body.match(/<hr class="ds-divider ds-divider--dotted"\/>/g)?.length, 2);
+  assert.match(body, /<form class="pay-form"[^>]*aria-label="Payment receipt"><h2 class="section-title">Upload your payment receipt<\/h2>/);
+  const noPay = payView({ paymentUrl: null });
+  assert.doesNotMatch(noPay, /Pay now/); assert.equal(noPay.match(/<hr /g)?.length, 1, "no Pay now, one line");
+  const formOnly = payView({ paymentUrl: null, receipt: { title: "Program and payment", details: [] } });
+  assert.doesNotMatch(formOnly, /<hr |receipt-slip/, "no receipt lines, no line: the form alone");
+  assert.match(html(createElement(PayForm, { token: "a".repeat(64), replacing: false })), /<form class="form-card"/, "without bare the form keeps its card");
 });

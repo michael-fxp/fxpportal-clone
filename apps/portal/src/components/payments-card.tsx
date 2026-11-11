@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
+import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Divider, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { MAX_INSTALLMENTS, NOTE_MAX, dayText as day, formatMinor, minorToDecimal, parseMinor } from "@/lib/payments";
@@ -121,7 +121,9 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
       {receipt && <ReceiptSlip title="Payment history" emptyText="No payments recorded yet."
         lines={receiptLines(detail, id, view ? undefined : row => { setNotice(""); setDialog({ type: "verify", row }); })}
         total={{ label: "Remaining balance", value: money(summary.remainingMinor), note: summary.provisionalMinor > 0 && summary.remainingMinor > 0 ? <><Figure>{money(summary.unreportedMinor)}</Figure> once reported payments are verified</> : undefined }} />}
-      <ReviewSections sections={[{ title: "Summary", rows: [
+      {/* Plan 0088: on the review page the Summary has no box of its own; a dotted line separates it from the receipt. */}
+      {review && <Divider />}
+      <ReviewSections variant={review ? "flat" : "boxed"} sections={[{ title: "Summary", rows: [
         { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "", figure: receipt },
         { label: "Verified", value: money(summary.verifiedMinor), figure: receipt },
         { label: "Provisional", value: <>{figure(money(summary.provisionalMinor))}{summary.provisionalMinor > 0 && <> <StatusBadge tone="warning">Provisional</StatusBadge></>}</> },

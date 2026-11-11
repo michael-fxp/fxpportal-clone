@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Alert, buttonClass, DetailColumns, Icon, PublicLayout, ReceiptSlip } from "@fxp/design-system";
-import { PayForm } from "@/components/pay-form";
-import { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, validatePaymentUrl } from "@/lib/payment-link";
+import { Alert, PublicLayout } from "@fxp/design-system";
+import { PayView } from "@/components/pay-view";
+import { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY } from "@/lib/payment-link";
 import { clientAddress, readPayLink } from "@/server/payment-links";
 import { payDeps } from "@/server/payment-links-runtime";
 
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your payment · FutXPerform", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 /**
- * The player's page (plan 0067, no sign-in): their name and contact read-only in the profile band (plan 0080), the receipt, a Pay now button when the sender gave a payment link, and the receipt upload. A used, replaced, expired or
+ * The player's page (plan 0067, no sign-in): their name and contact read-only in the profile band (plan 0080), then one card with the receipt, a Pay now button when the sender gave a payment link, and the receipt upload (`PayView`, plan 0088). A used, replaced, expired or
  * unknown token all show the same words, so the page says nothing about whether a token ever existed. In the (auth) group, like /accept-invite: no sign-in is asked for.
  */
 export default async function Pay({ params }: { params: Promise<{ token: string }> }) {
@@ -24,17 +24,5 @@ export default async function Pay({ params }: { params: Promise<{ token: string 
       </PublicLayout>
     );
   }
-  const { view } = read, pay = validatePaymentUrl(view.paymentUrl);
-  const payNow = pay.ok && pay.url ? <div><a className={buttonClass()} href={pay.url} target="_blank" rel="noopener noreferrer"><Icon name="arrow-up-right" size={16} /> Pay now<span className="sr-only"> (opens your payment page in a new tab)</span></a></div> : null;
-  const form = <PayForm token={token} replacing={view.replacing} />;
-  return (
-    <PublicLayout brandLabel="Player Details" brandHref="/login">
-      <div className="admin-grid">
-        <h1 className="sr-only">{view.firstName ? `Hi ${view.firstName}` : "Your payment page"}</h1>
-        {view.receipt.details.length > 0
-          ? <DetailColumns aside={form}><ReceiptSlip title={view.receipt.title} details={view.receipt.details} total={view.receipt.total} />{payNow}</DetailColumns>
-          : <DetailColumns>{payNow}{form}</DetailColumns>}
-      </div>
-    </PublicLayout>
-  );
+  return <PublicLayout brandLabel="Player Details" brandHref="/login"><PayView token={token} view={read.view} /></PublicLayout>;
 }
