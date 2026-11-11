@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   closestCenter, DndContext, DragOverlay, getFirstCollision, MeasuringStrategy, MouseSensor, pointerWithin, rectIntersection, TouchSensor, useSensor, useSensors,
@@ -16,6 +16,7 @@ import { CSS } from "@dnd-kit/utilities";
  * - Pointer: drag a card (anywhere on it except its links, fields and buttons; its open button drags too) or a column by its handle. Touch starts after a short press, so a swipe still scrolls the board.
  * - Keyboard: on a handle, Space or Enter picks up; arrows move (up and down within a column, left and right across columns); Space or Enter drops; Escape puts it back.
  * - While a card is held, a column it may not go to is marked blocked and does not take it.
+ * - Pan (opt-in, `useKanbanPan`): a mouse or pen press on empty board space drags the board sideways. `startsPan` decides what may start one.
  */
 
 export type KanbanLayout = readonly { readonly id: string; readonly items: readonly string[] }[];
@@ -57,6 +58,85 @@ export const DRAG_CLICK_WINDOW = 300;
 export function endsDrag(mark: CardDrag, detail: number, at: number) {
   if (detail === 0 || !mark.lifted) return false;
   return mark.dropped === null || at - mark.dropped < DRAG_CLICK_WINDOW;
+}
+
+/** A pan never starts from a card (`data-card-id`), a handle or anything else the user can press or type in. */
+const NO_PAN = "input,textarea,select,option,label,summary,a[href],button,[contenteditable=''],[contenteditable='true'],[role='button'],[role='combobox'],[role='listbox'],[role='option'],[data-kanban-no-drag],[data-kanban-handle],[data-card-id]";
+export type PanPress = {
+  /** `PointerEvent.pointerType`. */
+  pointerType: string;
+  /** `PointerEvent.button`. */
+  button: number; target: EventTarget | null;
+  /** The press is on a scrollbar of the board or of a column (`pressOnScrollbar`). */
+  onScrollbar?: boolean;
+};
+/**
+ * May this press start a pan of the board? Only the main button of a mouse or a pen: touch keeps the browser's own sideways scroll.
+ * Only on empty space: the board, the gaps, a column's background and head text. Never on a card, a handle, a button, a link or a form control, which keep their own job, and never on a scrollbar.
+ */
+export function startsPan({ pointerType, button, target, onScrollbar = false }: PanPress) {
+  if ((pointerType !== "mouse" && pointerType !== "pen") || button !== 0 || onScrollbar) return false;
+  const element = target as { closest?: (selector: string) => unknown } | null;
+  return typeof element?.closest !== "function" || !element.closest(NO_PAN);
+}
+/** Is the point outside the scroller's client box (its content and padding, in viewport coordinates)? What is left of the element there is its border and its scrollbars. */
+export function pressOnScrollbar(point: { x: number; y: number }, box: { left: number; top: number; width: number; height: number }) {
+  return point.x < box.left || point.y < box.top || point.x >= box.left + box.width || point.y >= box.top + box.height;
+}
+/** Where the board's scroll is while panning: it follows the pointer one to one, with no momentum. The browser clamps it to the ends. */
+export const panScroll = (startScroll: number, startX: number, x: number) => startScroll - (x - startX);
+
+/**
+ * Pan the board by dragging its empty space (Trello style). Spread the result on the element that scrolls sideways.
+ * Nothing moves until the press has travelled `DRAG_DISTANCE` sideways, so a plain click stays a click; from then on the board holds the pointer, is marked `data-panning`
+ * (the styles turn scroll snap and text selection off and show the grabbing cursor), and the click that the release sends is stopped.
+ * Cards and handles never start a pan (`startsPan`), so it cannot meet a card or column drag. Wheel, trackpad, touch and keyboard scrolling are untouched.
+ */
+export function useKanbanPan(enabled: boolean) {
+  const pan = useRef<{ id: number; x: number; left: number; moving: boolean } | null>(null);
+  /** True from the release of a pan until the click it sends (or the next task, when it sends none). */
+  const released = useRef(false);
+  if (!enabled) return {};
+  const end = (board: HTMLElement) => {
+    const state = pan.current;
+    pan.current = null;
+    if (!state?.moving) return;
+    delete board.dataset.panning;
+    try { if (board.hasPointerCapture(state.id)) board.releasePointerCapture(state.id); } catch { /* The pointer is already gone. */ }
+    released.current = true;
+    setTimeout(() => { released.current = false; }, 0);
+  };
+  return {
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      const board = event.currentTarget, target = event.target;
+      // Events from a portal inside the board (the drag overlay) bubble here in React; they are not presses on the board.
+      if (!(target instanceof Element) || !board.contains(target) || board.scrollWidth <= board.clientWidth) return;
+      const scrolls = target === board || target.hasAttribute("data-kanban-scroll"), rect = target.getBoundingClientRect();
+      const onScrollbar = scrolls && pressOnScrollbar({ x: event.clientX, y: event.clientY }, { left: rect.left + target.clientLeft, top: rect.top + target.clientTop, width: target.clientWidth, height: target.clientHeight });
+      if (startsPan({ pointerType: event.pointerType, button: event.button, target, onScrollbar })) pan.current = { id: event.pointerId, x: event.clientX, left: board.scrollLeft, moving: false };
+    },
+    onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+      const board = event.currentTarget, state = pan.current;
+      if (!state || state.id !== event.pointerId) return;
+      // The button came up somewhere we did not see.
+      if (!(event.buttons & 1)) { end(board); return; }
+      if (!state.moving) {
+        if (Math.abs(event.clientX - state.x) < DRAG_DISTANCE) return;
+        state.moving = true;
+        board.dataset.panning = "";
+        try { board.setPointerCapture(state.id); } catch { /* Without capture the pan still works while the pointer is over the board. */ }
+        window.getSelection()?.removeAllRanges();
+      }
+      board.scrollLeft = panScroll(state.left, state.x, event.clientX);
+    },
+    onPointerUp: (event: ReactPointerEvent<HTMLElement>) => { if (pan.current?.id === event.pointerId) end(event.currentTarget); },
+    onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => { if (pan.current?.id === event.pointerId) end(event.currentTarget); },
+    onClickCapture: (event: MouseEvent<HTMLElement>) => {
+      if (!released.current) return;
+      released.current = false;
+      event.preventDefault(); event.stopPropagation();
+    },
+  };
 }
 
 class KanbanMouseSensor extends MouseSensor {

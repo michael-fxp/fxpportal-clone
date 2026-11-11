@@ -42,6 +42,15 @@ test("admin board: the columns in order, a drag handle on every card and column,
   assert.ok(!html.includes('role="dialog"'), "no card is open to start with");
 });
 
+test("both boards have a fixed height with columns that scroll on their own, and can be dragged sideways (plan 0089 follow-up)", () => {
+  for (const [name, html, columns] of [["admin", admin([video("admin_review")]), 8], ["editor", editor([video("ready_for_editing")]), 0]] as const) {
+    assert.ok(html.startsWith('<div class="ds-kanban ds-kanban--fill ds-kanban--pannable"><div class="ds-kanban__board" role="region"'), name);
+    const lists = html.split('<ul class="ds-kanban__cards" data-kanban-scroll="">').length - 1;
+    assert.equal(lists, html.split('<section ').length - 1, `${name}: every column's card list scrolls`);
+    if (columns) assert.equal(lists, columns);
+  }
+});
+
 test("a drop may change column only where the modal has a one-press button for that move, and sends that button's request", () => {
   assert.deepEqual(ADMIN_DROPS.map(drop => `${drop.from}>${drop.to}`), ["final>player"]);
   assert.deepEqual(EDITOR_DROPS.map(drop => `${drop.from}>${drop.to}`), ["ready>editing"]);

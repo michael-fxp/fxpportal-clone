@@ -16,6 +16,7 @@ export { Notice, OpenLink, useVideoAction } from "./video-card-modal";
  * Dragging: each viewer may reorder columns and cards within a column for themselves (kept in this browser, nothing on the server).
  * A card may change column by drag only where the modal has a one-press button for that move (`ADMIN_DROPS`, `EDITOR_DROPS`): the drop asks first, then sends the same request.
  * Every other move needs a form or a server check, so the board refuses it while the card is over that column.
+ * Both boards have a fixed height (`fill`: the space under the top bar, each column scrolls its own cards) and can be dragged sideways by their empty space (`pannable`).
  * The `...View` parts have no fetching, so the markup tests render them directly.
  */
 
@@ -82,7 +83,7 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard }
   }
   return (
     <>
-      <KanbanBoard label={label} columns={shown} emptyText={EMPTY_COLUMN}
+      <KanbanBoard label={label} columns={shown} emptyText={EMPTY_COLUMN} fill pannable
         canMove={(_cardId, from, to) => !!dropFor(drops, from, to)}
         onMove={(cardId, columnId, index) => {
           const from = shown.find(column => column.cards.some(card => card.id === cardId));

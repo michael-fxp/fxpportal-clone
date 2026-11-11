@@ -6,7 +6,7 @@ import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { niceTicks, nextActive, LineChart, DonutChart, BarChart } from "../src/components/charts";
 import { arrangeCards, KanbanBoard, moveCard, orderColumns, parseSavedOrder, type KanbanColumnData } from "../src/components/kanban";
-import { canStartDrag, DRAG_CLICK_WINDOW, DRAG_DISTANCE, dropCard, dropLayout, endsDrag, liftCard, NOT_DRAGGED, opensCard, stepLayout } from "../src/components/ui/kanban";
+import { canStartDrag, DRAG_CLICK_WINDOW, DRAG_DISTANCE, dropCard, dropLayout, endsDrag, liftCard, NOT_DRAGGED, opensCard, panScroll, pressOnScrollbar, startsPan, stepLayout } from "../src/components/ui/kanban";
 import { WorldMap, markerPosition } from "../src/components/world-map";
 import { tabTarget } from "../src/components/navigation";
 import { WORLD_LAND_PATH, WORLD_MAP_VIEWBOX } from "../src/data/world-map";
@@ -663,4 +663,69 @@ test("a card without onOpen is unchanged: no button besides the handle, no open 
   assert.ok(!html.includes("data-kanban-open") && !html.includes("data-opens") && !html.includes("ds-task__open"));
   assert.equal(html.split("<button").length - 1, 3, "one handle per card");
   assert.ok(html.includes('<h3 id="task-a">Alpha</h3>'));
+});
+
+// Plan 0089 follow-up: fixed height, column scroll, board pan.
+/** A press target that sits inside the first of `inside` its `closest` is asked about, as the DOM would answer. */
+const pressOn = (...inside: string[]) => ({ closest: (query: string) => (query.split(",").some(part => inside.includes(part.trim())) ? {} : null) });
+
+test("a pan starts from empty board space with the main button of a mouse or a pen, and never from touch", () => {
+  const space = pressOn();
+  assert.equal(startsPan({ pointerType: "mouse", button: 0, target: space as unknown as EventTarget }), true);
+  assert.equal(startsPan({ pointerType: "pen", button: 0, target: space as unknown as EventTarget }), true);
+  assert.equal(startsPan({ pointerType: "touch", button: 0, target: space as unknown as EventTarget }), false, "touch keeps the browser's own scroll");
+  assert.equal(startsPan({ pointerType: "", button: 0, target: space as unknown as EventTarget }), false);
+  for (const button of [1, 2, 3]) assert.equal(startsPan({ pointerType: "mouse", button, target: space as unknown as EventTarget }), false, `button ${button}`);
+  assert.equal(startsPan({ pointerType: "mouse", button: 0, target: null }), true, "a press with no element is on the board itself");
+});
+
+test("a pan never starts from a card, a handle, a button, a link, a form control or a scrollbar", () => {
+  for (const selector of ["[data-card-id]", "[data-kanban-handle]", "button", "a[href]", "input", "textarea", "select", "label", "[role='button']", "[role='combobox']", "[contenteditable='true']", "[data-kanban-no-drag]"])
+    assert.equal(startsPan({ pointerType: "mouse", button: 0, target: pressOn(selector) as unknown as EventTarget }), false, selector);
+  // The card's own open button is a button inside a card: the card drags or opens, the board does not pan.
+  assert.equal(startsPan({ pointerType: "mouse", button: 0, target: pressOn("button", "[data-card-id]") as unknown as EventTarget }), false);
+  assert.equal(startsPan({ pointerType: "mouse", button: 0, target: pressOn() as unknown as EventTarget, onScrollbar: true }), false);
+  assert.equal(startsPan({ pointerType: "mouse", button: 0, target: pressOn("section", "h2") as unknown as EventTarget }), true, "a column's background and head text pan");
+});
+
+test("pressOnScrollbar: a press outside the scroller's client box is on its scrollbar or border", () => {
+  const box = { left: 10, top: 20, width: 300, height: 200 };
+  assert.equal(pressOnScrollbar({ x: 10, y: 20 }, box), false);
+  assert.equal(pressOnScrollbar({ x: 309, y: 219 }, box), false);
+  assert.equal(pressOnScrollbar({ x: 150, y: 220 }, box), true, "the sideways scrollbar under the board");
+  assert.equal(pressOnScrollbar({ x: 310, y: 100 }, box), true, "a column's own scrollbar");
+  assert.equal(pressOnScrollbar({ x: 9, y: 100 }, box), true);
+  assert.equal(pressOnScrollbar({ x: 150, y: 19 }, box), true);
+});
+
+test("panScroll follows the pointer one to one: dragging left scrolls right", () => {
+  assert.equal(panScroll(100, 400, 400), 100);
+  assert.equal(panScroll(100, 400, 340), 160);
+  assert.equal(panScroll(100, 400, 450), 50);
+});
+
+test("KanbanBoard: fill and pannable are opt-in classes, and only a filled board marks its card lists as scrollers", () => {
+  const plain = renderToStaticMarkup(createElement(KanbanBoard, { label: "Board", columns }));
+  assert.ok(plain.startsWith('<div class="ds-kanban"><div class="ds-kanban__board" role="region" aria-label="Board" tabindex="0">'), "a board without the props is unchanged");
+  assert.ok(!plain.includes("data-kanban-scroll") && !plain.includes("ds-kanban--"));
+  const fill = renderToStaticMarkup(createElement(KanbanBoard, { label: "Board", columns, fill: true }));
+  assert.ok(fill.startsWith('<div class="ds-kanban ds-kanban--fill"><div class="ds-kanban__board" role="region" aria-label="Board" tabindex="0">'));
+  assert.equal(fill.split('<ul class="ds-kanban__cards" data-kanban-scroll="">').length - 1, columns.length, "every column's list scrolls");
+  assert.match(fill, /<header class="ds-kanban__head">.*?<\/header><ul class="ds-kanban__cards" data-kanban-scroll="">/, "the head is outside the list that scrolls");
+  const pannable = renderToStaticMarkup(createElement(KanbanBoard, { label: "Board", columns, pannable: true }));
+  assert.ok(pannable.startsWith('<div class="ds-kanban ds-kanban--pannable">') && !pannable.includes("data-kanban-scroll"));
+  const both = renderToStaticMarkup(createElement(KanbanBoard, { label: "Board", columns, fill: true, pannable: true, toolbar: createElement("p", null, "Tools") }));
+  assert.ok(both.startsWith('<div class="ds-kanban ds-kanban--fill ds-kanban--pannable"><p>Tools</p><div class="ds-kanban__board"'));
+});
+
+test("styles: a filled board has a fixed height with columns that scroll, the shell hands it the height, and panning turns snap off", () => {
+  const widgets = readFileSync(new URL("../src/styles/widgets.css", import.meta.url), "utf8"), app = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+  assert.ok(widgets.includes(".ds-kanban--fill>.ds-kanban__board{flex:1 1 0;min-height:0;grid-template-rows:minmax(0,1fr);overflow-y:hidden}"));
+  assert.ok(widgets.includes(".ds-kanban--fill .ds-kanban__column{grid-template-rows:auto minmax(0,1fr);min-height:0}"));
+  assert.match(widgets, /\.ds-kanban--fill \.ds-kanban__cards\{[^}]*overflow-y:auto;overscroll-behavior-y:contain;[^}]*scrollbar-width:thin/);
+  assert.ok(widgets.includes(".ds-kanban--pannable .ds-kanban__board{cursor:grab}"));
+  assert.ok(widgets.includes(".ds-kanban--pannable .ds-kanban__board[data-panning]{scroll-snap-type:none;-webkit-user-select:none;user-select:none}"));
+  assert.ok(widgets.includes("@media(hover:hover) and (pointer:fine){.ds-kanban--pannable .ds-kanban__board{scroll-snap-type:none}}"), "with a mouse the board stays where the pan left it");
+  assert.ok(app.includes(".app-shell:not(.app-shell--contained):has(.ds-kanban--fill){height:100svh;height:100dvh;min-height:0}"), "the viewport height, with no header height written down");
+  assert.ok(app.includes(".app-shell:has(.ds-kanban--fill) .app-content>:has(>.ds-kanban--fill){display:flex;flex-direction:column;flex:1 1 0;min-height:0}"));
 });

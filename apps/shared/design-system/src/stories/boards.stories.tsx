@@ -132,3 +132,32 @@ export const Opens: Story = {
     await expect(title).toHaveFocus();
   },
 };
+
+/** Plan 0089 follow-up. The parent has the height; the board fills it, the long column scrolls under its head, and empty space drags the board sideways. */
+function FillDemo() {
+  const long = Array.from({ length: 24 }, (_, index) => ({ id: `long-${index + 1}`, title: `Long column card ${index + 1}`, tag: "Queued", tagTone: "muted" as const }));
+  const [columns, setColumns] = useState<KanbanColumnData[]>([{ id: "queue", title: "Queue", tone: "muted", cards: long }, ...kanbanColumns, { id: "later", title: "Later", tone: 4, cards: [] }, { id: "archive", title: "Archive", tone: "muted", cards: [] }]);
+  return (
+    <div style={{ height: 520 }}>
+      <KanbanBoard label="Fixed height board" columns={columns} fill pannable
+        onMove={(cardId, columnId, index) => setColumns(current => moveCard(current, cardId, columnId, index))}
+        onColumnsReorder={ids => setColumns(current => orderColumns(current, ids))} />
+    </div>
+  );
+}
+
+export const Fill: Story = {
+  name: "KanbanBoard (fixed height, columns scroll, board pans)",
+  render: () => <FillDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), board = canvas.getByRole("region", { name: "Fixed height board" });
+    const queue = board.querySelector<HTMLElement>('[data-column-id="queue"]'), list = queue?.querySelector<HTMLElement>("[data-kanban-scroll]");
+    // Every column is as tall as the board, and only the long column's list has more than fits.
+    await expect(board.getBoundingClientRect().height).toBeLessThanOrEqual(520);
+    await expect(queue && list && list.scrollHeight > list.clientHeight && queue.getBoundingClientRect().height <= board.clientHeight).toBe(true);
+    // Keyboard focus on a card far down the list scrolls that list, not the page.
+    canvas.getByRole("button", { name: "Move Long column card 24" }).focus();
+    await expect(list?.scrollTop).toBeGreaterThan(0);
+    await expect(queue?.querySelector("header")?.getBoundingClientRect().top).toBeGreaterThanOrEqual(board.getBoundingClientRect().top);
+  },
+};
