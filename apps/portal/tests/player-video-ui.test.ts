@@ -5,7 +5,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PlayerVideoCardView } from "../src/components/player-video-card";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
-import type { AdminVideo, PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
+import { VideoDetail } from "../src/components/video-card-modal";
+import type { AdminVideo, EditorVideo, PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
 
 // The design-system sources compiled by tsx use the classic JSX runtime and look up a global React.
 Object.assign(globalThis, { React });
@@ -70,11 +71,16 @@ const adminVideo: AdminVideo = {
   id: "v", contactId: "c", playerName: "Pia", status: "admin_review", editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionCount: 0, latestNote: null, photos: [], clips: [], finalUrl: "", capcutUrl: "",
 };
 
-test("the admin card says No CV, or links the CV; the editor card shows neither (acceptance 23)", () => {
-  const board = (cvUrl: string) => renderToStaticMarkup(createElement(VideoAdminBoardView, { videos: [{ ...adminVideo, cvUrl }], editors: [], onChanged: () => undefined }));
-  assert.ok(board("").includes("No CV"));
-  const linked = board("https://example.com/cv.pdf");
+test("the admin's card modal says No CV, or links the CV; the editor's shows neither, and no card on a board carries it (acceptance 23; in the modal since plan 0089)", () => {
+  const detail = (cvUrl: string) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: { ...adminVideo, cvUrl }, editors: [] }, onDone: () => undefined }));
+  assert.ok(detail("").includes("No CV"));
+  const linked = detail("https://example.com/cv.pdf");
   assert.ok(linked.includes("https://example.com/cv.pdf") && !linked.includes("No CV"));
-  const editor = renderToStaticMarkup(createElement(VideoEditorBoardView, { videos: [{ ...adminVideo, status: "editing" }], onChanged: () => undefined }));
-  assert.ok(!editor.includes("CV:") && !editor.includes("No CV"));
+  const item = { ...adminVideo, status: "editing" as const };
+  const editorVideo: EditorVideo = ({ id: item.id, playerName: item.playerName, status: item.status, editorName: item.editorName, assignedAt: item.assignedAt, onScreenLabel: item.onScreenLabel, clipNote: item.clipNote, revisionCount: item.revisionCount, latestNote: item.latestNote, photos: item.photos, clips: item.clips, finalUrl: item.finalUrl, capcutUrl: item.capcutUrl });
+  const editor = renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "editor", video: editorVideo }, onDone: () => undefined }));
+  assert.ok(!editor.includes("CV<") && !editor.includes("No CV"));
+  const board = renderToStaticMarkup(createElement(VideoAdminBoardView, { videos: [{ ...adminVideo, cvUrl: "https://example.com/cv.pdf" }], editors: [], onChanged: () => undefined }));
+  const editing = renderToStaticMarkup(createElement(VideoEditorBoardView, { videos: [{ ...adminVideo, status: "editing" }], onChanged: () => undefined }));
+  for (const html of [board, editing]) assert.ok(!html.includes("cv.pdf") && !html.includes("CV"));
 });

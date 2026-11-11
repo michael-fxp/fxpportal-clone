@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { DataTable, Icon, IconButton, RecordDataTable, StatusBadge } from "@fxp/design-system";
+import { ActivityTable, DataTable, Icon, IconButton, RecordDataTable, StatusBadge } from "@fxp/design-system";
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
 
 type Row = { id: string; name: string; position: string; status: "Active" | "Paused" | "Pending"; joined: number };
@@ -106,3 +106,17 @@ export const PlainTable: Story = {
     </DataTable>
   ),
 };
+
+export const Activity: Story = {
+  name: "ActivityTable",
+  render: () => (
+    <div style={{ maxWidth: 420 }}>
+      <ActivityTable label="Video activity" rows={[
+        { id: "2", time: "10 Nov 2026, 2:30 AM PHT", dateTime: "2026-11-09T18:30:00.000Z", activity: "Grace: Returned to editor", detail: "Trim the intro." },
+        { id: "1", time: "9 Nov 2026, 9:05 AM PHT", dateTime: "2026-11-09T01:05:00.000Z", activity: "Grace: Editor assigned" },
+      ]} />
+    </div>
+  ),
+};
+
+export const ActivityEmpty: Story = { name: "ActivityTable (empty)", render: () => <ActivityTable rows={[]} emptyText="Nothing has happened yet." /> };

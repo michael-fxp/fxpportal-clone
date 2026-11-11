@@ -134,6 +134,12 @@ button.ds-rail__contact:hover .ds-rail__name{text-decoration:underline}
 .ds-task__dot{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.5}
 .ds-task h3{margin:0;font-size:14px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
 .ds-task h3 a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.ds-task[data-opens]{cursor:pointer}
+.ds-task[data-opens]:hover{border-color:color-mix(in srgb,var(--focus) 55%,var(--line))}
+.ds-task__open{display:inline;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+button.ds-task__open:hover{text-decoration:underline;text-underline-offset:2px}
+button.ds-task__open:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
+.ds-task.is-overlay[data-opens]{cursor:grabbing}
 .ds-task__head .fxp-status{flex:none;padding:1px 8px;font-size:12px}
 .ds-task__handle{margin:-4px -6px 0 -2px}
 .ds-task__description{margin:0;color:var(--text-secondary);font-size:13px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}

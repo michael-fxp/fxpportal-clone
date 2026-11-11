@@ -13,7 +13,7 @@ import { CSS } from "@dnd-kit/utilities";
  * shadcn-style Kanban primitives (the pattern of the shadcn registry Kanban: root, board, column, column handle, item, item handle, overlay) on dnd-kit.
  * They hold no look: `components/kanban.tsx` composes them into the design system's board.
  *
- * - Pointer: drag a card (anywhere on it except its links, fields and buttons) or a column by its handle. Touch starts after a short press, so a swipe still scrolls the board.
+ * - Pointer: drag a card (anywhere on it except its links, fields and buttons; its open button drags too) or a column by its handle. Touch starts after a short press, so a swipe still scrolls the board.
  * - Keyboard: on a handle, Space or Enter picks up; arrows move (up and down within a column, left and right across columns); Space or Enter drops; Escape puts it back.
  * - While a card is held, a column it may not go to is marked blocked and does not take it.
  */
@@ -24,9 +24,40 @@ export type KanbanDragKind = "item" | "column";
 export type KanbanActive = { kind: KanbanDragKind; id: string };
 type Data = { kind: KanbanDragKind; id: string; columnId: string };
 
-/** A drag never starts from something the user meant to type in or press. Handles opt back in with `data-kanban-handle`. */
-const NO_DRAG = "input,textarea,select,option,label,a[href],button:not([data-kanban-handle]),[contenteditable=''],[contenteditable='true'],[role='combobox'],[role='listbox'],[role='option'],[data-kanban-no-drag]";
+/** A drag never starts from something the user meant to type in or press. Handles opt back in with `data-kanban-handle`, and a card's open button with `data-kanban-open`. */
+const NO_DRAG = "input,textarea,select,option,label,a[href],button:not([data-kanban-handle]):not([data-kanban-open]),[contenteditable=''],[contenteditable='true'],[role='combobox'],[role='listbox'],[role='option'],[data-kanban-no-drag]";
 export const canStartDrag = (target: EventTarget | null) => !(target instanceof Element) || !target.closest(NO_DRAG);
+
+/** The mouse travel that turns a press into a drag; a press that moves less is a click. */
+export const DRAG_DISTANCE = 6;
+/** A click on these never opens the card: they have a job of their own. The open button itself is not in the list. */
+const NO_OPEN = "input,textarea,select,option,label,a[href],button:not([data-kanban-open]),[contenteditable=''],[contenteditable='true'],[role='combobox'],[role='listbox'],[role='option'],[data-kanban-no-drag]";
+/**
+ * Does this click open the card? Not when it landed on another control (the handle, a link, a field), not when the press travelled as far as a drag does,
+ * and not when it is the click that ends a drag (`endsDrag`). A click from the keyboard or a screen reader has no travel.
+ */
+export function opensCard(target: EventTarget | null, travel: number, dragged: boolean) {
+  if (dragged || travel >= DRAG_DISTANCE) return false;
+  return !(target instanceof Element) || !target.closest(NO_OPEN);
+}
+
+/** Whether a card was lifted since its last press, and when that drag ended (`null` while it is held, or when there was none). */
+export type CardDrag = { readonly lifted: boolean; readonly dropped: number | null };
+/** The mark a press starts with. */
+export const NOT_DRAGGED: CardDrag = { lifted: false, dropped: null };
+export const liftCard = (): CardDrag => ({ lifted: true, dropped: null });
+export const dropCard = (mark: CardDrag, at: number): CardDrag => (mark.lifted && mark.dropped === null ? { lifted: true, dropped: at } : mark);
+/** How long after a drop a pointer click can still be the drag's own. The drag engine stops that click itself for 50ms; this covers one that gets through. */
+export const DRAG_CLICK_WINDOW = 300;
+/**
+ * Is this click the one a drag ends with? Only a pointer click (`detail` above 0) can be, and only while the card is held or just after it was dropped.
+ * The engine usually stops that click before the card sees it, so the mark must not wait for a click to end: a click with no pointer (Enter, Space, a screen reader)
+ * is never a drag's, and a late pointer click is a new one. `at` and `dropped` are on the same clock (`event.timeStamp`, `performance.now()`).
+ */
+export function endsDrag(mark: CardDrag, detail: number, at: number) {
+  if (detail === 0 || !mark.lifted) return false;
+  return mark.dropped === null || at - mark.dropped < DRAG_CLICK_WINDOW;
+}
 
 class KanbanMouseSensor extends MouseSensor {
   static activators = [{ eventName: "onMouseDown" as const, handler: ({ nativeEvent }: { nativeEvent: MouseEvent }) => nativeEvent.button === 0 && canStartDrag(nativeEvent.target) }] as unknown as typeof MouseSensor.activators;
@@ -161,7 +192,7 @@ export function Kanban({ layout, onItemMove, onColumnMove, canMove, itemLabel, c
   }, [signature]);
 
   const sensors = useSensors(
-    useSensor(KanbanMouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KanbanMouseSensor, { activationConstraint: { distance: DRAG_DISTANCE } }),
     useSensor(KanbanTouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
   );
   const allowed = useCallback((itemId: string, toColumnId: string) => {

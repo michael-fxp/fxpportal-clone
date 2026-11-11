@@ -188,6 +188,10 @@ The Confluence page says to keep the video for 1 month for the editor's payout, 
 
 PR A, 6 Nov 2026, portal 0.3.19. PR B, 6 Nov 2026, portal 0.3.20, stacked on PR A. Merged with main 7 Nov 2026: PR A portal 0.3.29, PR B portal 0.3.30. PR C and phase 2 are not built.
 
+### Changed by plan 0089, 11 Nov 2026 (portal 0.3.61)
+
+The board cards no longer hold facts, links or forms. A card shows the player, status, editor, due date and revision count, and opens a two-pane modal (`src/components/video-card-modal.tsx`) that holds everything the card held, with the same forms, words and requests, plus an activity history from `player_video_events` (`GET /api/videos/<id>/activity`). Statuses, moves, `ADMIN_DROPS`, `EDITOR_DROPS` and the existing routes are unchanged. Where this plan says "card" for the staff boards, read "card modal". See `0089_video_board_trello_card_modal.md`.
+
 ### Merged with main, 7 Nov 2026
 
 Main brought plans 0075, 0079 and 0080. The tag `v0.3.29-staging` already exists (`ad77abc`, main plus this plan), so a staging release of PR A alone at 0.3.29 would need another number. PR B's 0.3.30 is free.
