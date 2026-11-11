@@ -34,11 +34,29 @@ export const DRAG_DISTANCE = 6;
 const NO_OPEN = "input,textarea,select,option,label,a[href],button:not([data-kanban-open]),[contenteditable=''],[contenteditable='true'],[role='combobox'],[role='listbox'],[role='option'],[data-kanban-no-drag]";
 /**
  * Does this click open the card? Not when it landed on another control (the handle, a link, a field), not when the press travelled as far as a drag does,
- * and not when the card was dragged since the press. A click from the keyboard or a screen reader has no travel.
+ * and not when it is the click that ends a drag (`endsDrag`). A click from the keyboard or a screen reader has no travel.
  */
 export function opensCard(target: EventTarget | null, travel: number, dragged: boolean) {
   if (dragged || travel >= DRAG_DISTANCE) return false;
   return !(target instanceof Element) || !target.closest(NO_OPEN);
+}
+
+/** Whether a card was lifted since its last press, and when that drag ended (`null` while it is held, or when there was none). */
+export type CardDrag = { readonly lifted: boolean; readonly dropped: number | null };
+/** The mark a press starts with. */
+export const NOT_DRAGGED: CardDrag = { lifted: false, dropped: null };
+export const liftCard = (): CardDrag => ({ lifted: true, dropped: null });
+export const dropCard = (mark: CardDrag, at: number): CardDrag => (mark.lifted && mark.dropped === null ? { lifted: true, dropped: at } : mark);
+/** How long after a drop a pointer click can still be the drag's own. The drag engine stops that click itself for 50ms; this covers one that gets through. */
+export const DRAG_CLICK_WINDOW = 300;
+/**
+ * Is this click the one a drag ends with? Only a pointer click (`detail` above 0) can be, and only while the card is held or just after it was dropped.
+ * The engine usually stops that click before the card sees it, so the mark must not wait for a click to end: a click with no pointer (Enter, Space, a screen reader)
+ * is never a drag's, and a late pointer click is a new one. `at` and `dropped` are on the same clock (`event.timeStamp`, `performance.now()`).
+ */
+export function endsDrag(mark: CardDrag, detail: number, at: number) {
+  if (detail === 0 || !mark.lifted) return false;
+  return mark.dropped === null || at - mark.dropped < DRAG_CLICK_WINDOW;
 }
 
 class KanbanMouseSensor extends MouseSensor {

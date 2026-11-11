@@ -8,8 +8,8 @@ import type { ChartTone } from "./charts";
 import { StatusBadge } from "./status-badge";
 import type { StatusTone } from "./status-badge";
 import { cx } from "./utils";
-import { Kanban, KanbanBoard as KanbanStrip, KanbanColumnContent, opensCard, useKanbanColumn, useKanbanItem, useKanbanLayout } from "./ui/kanban";
-import type { KanbanActive } from "./ui/kanban";
+import { Kanban, KanbanBoard as KanbanStrip, KanbanColumnContent, dropCard, endsDrag, liftCard, NOT_DRAGGED, opensCard, useKanbanColumn, useKanbanItem, useKanbanLayout } from "./ui/kanban";
+import type { CardDrag, KanbanActive } from "./ui/kanban";
 
 export type TaskPriority = "low" | "medium" | "high";
 export type TaskCardData = {
@@ -95,26 +95,27 @@ export function TaskCardFace({ card, handle, headingId, interactive = false }: {
 
 /**
  * A card on the board. The whole card drags with a pointer; its handle is the keyboard route.
- * With `onOpen` the card also opens: one click handler on the card takes the title button (pointer and keyboard) and the empty areas, and `opensCard` keeps a drag from opening.
+ * With `onOpen` the card also opens: one click handler on the card takes the title button (pointer and keyboard) and the empty areas, and `opensCard` with `endsDrag` keeps a drag from opening.
  */
 export function TaskCard({ card, columnId }: { card: TaskCardData; columnId: string }) {
   const item = useKanbanItem(card.id, columnId);
-  /** Where the press started, and whether the card was lifted since. */
-  const press = useRef<{ x: number; y: number } | null>(null), dragged = useRef(false);
-  if (item.lifted) dragged.current = true;
+  /** Where the press started, and whether the card was lifted since (and when it was put down: the mark ends with the drag, not with a click, which the drag engine may swallow). */
+  const press = useRef<{ x: number; y: number } | null>(null), drag = useRef<CardDrag>(NOT_DRAGGED);
+  if (item.lifted) drag.current = liftCard();
+  useEffect(() => { if (!item.lifted) drag.current = dropCard(drag.current, performance.now()); }, [item.lifted]);
   const handle = item.handle && (
     <button type="button" className="ds-kanban__handle ds-task__handle" aria-label={`Move ${card.title}`} {...item.handle}>
       <Icon name="drag" size={16} />
     </button>
   );
   const open = card.onOpen && {
-    onPointerDown: (event: PointerEvent<HTMLElement>) => { press.current = { x: event.clientX, y: event.clientY }; dragged.current = false; },
+    onPointerDown: (event: PointerEvent<HTMLElement>) => { press.current = { x: event.clientX, y: event.clientY }; drag.current = NOT_DRAGGED; },
     onClick: (event: MouseEvent<HTMLElement>) => {
       // `detail` 0 is a click with no pointer (Enter, Space, a screen reader), which has no travel.
       const from = event.detail === 0 ? null : press.current;
       const travel = from ? Math.hypot(event.clientX - from.x, event.clientY - from.y) : 0;
-      const wasDragged = dragged.current;
-      press.current = null; dragged.current = false;
+      const wasDragged = endsDrag(drag.current, event.detail, event.timeStamp);
+      press.current = null; drag.current = NOT_DRAGGED;
       if (!opensCard(event.target, travel, wasDragged)) return;
       // Focus goes to the title first, so the view that opens can hand it back there when it closes.
       event.currentTarget.querySelector<HTMLElement>("[data-kanban-open]")?.focus({ preventScroll: true });

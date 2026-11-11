@@ -6,7 +6,7 @@ import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { niceTicks, nextActive, LineChart, DonutChart, BarChart } from "../src/components/charts";
 import { arrangeCards, KanbanBoard, moveCard, orderColumns, parseSavedOrder, type KanbanColumnData } from "../src/components/kanban";
-import { canStartDrag, DRAG_DISTANCE, dropLayout, opensCard, stepLayout } from "../src/components/ui/kanban";
+import { canStartDrag, DRAG_CLICK_WINDOW, DRAG_DISTANCE, dropCard, dropLayout, endsDrag, liftCard, NOT_DRAGGED, opensCard, stepLayout } from "../src/components/ui/kanban";
 import { WorldMap, markerPosition } from "../src/components/world-map";
 import { tabTarget } from "../src/components/navigation";
 import { WORLD_LAND_PATH, WORLD_MAP_VIEWBOX } from "../src/data/world-map";
@@ -610,6 +610,37 @@ test("a drag does not open the card: a press that travels as far as a drag, or a
   assert.equal(opensCard(fakeTarget("nothing"), 40, false), false);
   assert.equal(opensCard(fakeTarget("nothing"), 0, true), false, "the click that ends a drag is swallowed");
   assert.equal(opensCard(fakeTarget("[data-kanban-open]"), 0, true), false, "also when the drag started on the title");
+}));
+
+/* Plan 0089 fix round 1: the "was dragged" mark ends with the drag. These walk the card's events in order, as `TaskCard` does: pointerdown sets NOT_DRAGGED, a lift sets liftCard(), the drop stamps the time, a click asks endsDrag and then opensCard. */
+const clickOpens = (mark: Parameters<typeof endsDrag>[0], detail: number, at: number) => opensCard(fakeTarget("[data-kanban-open]"), 0, endsDrag(mark, detail, at));
+
+test("after a mouse drag whose click the drag engine swallowed, the first Enter, Space or screen-reader click on the name opens the card", () => withFakeElement(() => {
+  let mark = NOT_DRAGGED;           // pointerdown on the card
+  mark = liftCard();                // the drag starts
+  assert.equal(clickOpens(mark, 1, 900), false, "while the card is held, a pointer click never opens");
+  mark = dropCard(mark, 1000);      // dropped, refused or cancelled: the card is no longer lifted; no click reaches the card
+  assert.equal(clickOpens(mark, 0, 1001), true, "a click with no pointer (detail 0) is never the drag's own, even right after the drop");
+  assert.equal(clickOpens(mark, 0, 60_000), true, "and the mark is not left waiting for a click");
+}));
+
+test("after a move with the keyboard handle (no pointer event and no click at all), the first Enter on the name opens the card", () => withFakeElement(() => {
+  let mark = liftCard();            // picked up with Space on the handle: lifted with no pointerdown before it
+  mark = dropCard(mark, 2000);      // dropped with Space, or cancelled with Escape
+  assert.equal(clickOpens(mark, 0, 2400), true);
+  mark = dropCard(liftCard(), 3000);  // a second move in a row
+  assert.equal(clickOpens(mark, 0, 3001), true);
+}));
+
+test("the pointer click a drag ends with is still swallowed when it gets through, and a later pointer click is a new one", () => withFakeElement(() => {
+  const mark = dropCard(liftCard(), 1000);
+  assert.equal(clickOpens(mark, 1, 1000), false, "the release over the same card, also after a press that went out past the threshold and back");
+  assert.equal(clickOpens(mark, 1, 990), false, "the click's time is the release, which can be before the drop was noted");
+  assert.equal(clickOpens(mark, 1, 1000 + DRAG_CLICK_WINDOW - 1), false);
+  assert.equal(clickOpens(mark, 1, 1000 + DRAG_CLICK_WINDOW), true, "a pointer click with no press on the card (some assistive technology) is not held back for ever");
+  assert.equal(clickOpens(NOT_DRAGGED, 1, 1001), true, "a mouse click after a drag opens at once: its pointerdown starts a new mark");
+  assert.deepEqual(dropCard(NOT_DRAGGED, 5), NOT_DRAGGED, "no drag, nothing to stamp");
+  assert.deepEqual(dropCard(mark, 5000), mark, "the drop time is stamped once");
 }));
 
 test("pressing the handle, a link or a field does not open the card; a drag may start on the title button", () => withFakeElement(() => {

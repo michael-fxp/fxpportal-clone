@@ -40,6 +40,15 @@ test.describe("an admin", () => {
     await page.goto("/video");
     const name = page.getByRole("region", { name: "Videos" }).locator("[data-kanban-open]").first();
     test.skip(await name.count() === 0, "no video on the board to open");
+    // A drag first (picked up with the handle and cancelled, so nothing is written): the first Enter on the name must still open the card (plan 0089 fix round 1).
+    const handle = name.locator("xpath=ancestor::article[1]").locator("[data-kanban-handle]");
+    if (await handle.count()) {
+      await handle.focus();
+      await page.keyboard.press("Enter");
+      await expect(handle).toHaveAttribute("aria-pressed", "true");
+      await page.keyboard.press("Escape");
+      await expect(handle).toHaveAttribute("aria-pressed", "false");
+    }
     await name.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog");

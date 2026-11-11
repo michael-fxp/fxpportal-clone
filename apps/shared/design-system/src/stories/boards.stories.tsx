@@ -116,6 +116,14 @@ export const Opens: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Move Refresh component tokens" }));
     await expect(within(document.body).queryByRole("dialog", { name: "Refresh component tokens" })).toBeNull();
     await userEvent.keyboard("{Escape}");
+    // Plan 0089 fix round 1: pick the card up with its handle, cancel, and the first Enter on its name still opens it.
+    const handle = canvas.getByRole("button", { name: "Move Refresh component tokens" });
+    handle.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(handle).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{Escape}");
+    await expect(handle).toHaveAttribute("aria-pressed", "false");
+    await expect(within(document.body).queryByRole("dialog", { name: "Refresh component tokens" })).toBeNull();
     title.focus();
     await userEvent.keyboard("{Enter}");
     const dialog = within(document.body).getByRole("dialog", { name: "Refresh component tokens" });

@@ -1,6 +1,6 @@
 # Plan: Video boards, Trello-style cards and card modal
 
-Status: built, not deployed (11 Nov 2026, portal 0.3.61, branch `feat/0089-video_board_trello_card_modal`). Waiting on `/fxp-qa`.
+Status: built, not deployed (11 Nov 2026, portal 0.3.62 after fix round 1; first built as 0.3.61, branch `feat/0089-video_board_trello_card_modal`). Waiting on `/fxp-qa`.
 
 Make the Video Highlights boards work like Trello: a card shows only the key facts, a click opens a modal with every fact, link, form control and button, plus an activity history in two columns (timestamp, activity).
 Why: the owner's request and the reference image of today's card, which carries facts, links and forms on the board itself.
@@ -189,6 +189,12 @@ Decided 11 Nov 2026. The Options Advisor agreed with the first option on all eig
 | Seed | `seedVideoSql` writes the whole path of events each status implies (`seedPath`), two minutes apart and ending now, the editor as actor of the editor's moves, `seed` otherwise; `assigned_at` is the assignment event's time. `CLEAR_SEED_SQL` unchanged. |
 | Tests | DS 181 (was 170): `opensCard` click, keyboard, drag and other-control cases, the card's markup with and without `onOpen`, two-pane `Modal` markup and styles, `ActivityTable`. Portal: `video-boards-ui.test.ts` rewritten (cards carry only the handle and the name on both boards in every status; card facts; admin and editor `VideoDetail`; activity pane; forms and requests unchanged in source), `video-api.test.ts` (admin's full log, editor's filtered log, 401/403/404, cap and order, seed log), `video.test.ts` (`activityText`, `revisionLabel`), `player-video-ui.test.ts` (CV line now in the modal). Stories with play checks: `KanbanBoard (cards open a modal)`, `Modal (two panes)`, `ActivityTable`. `e2e/76-video-boards.spec.ts` has the open-a-card step (still fixme). |
 
+### Fix round 1 (11 Nov 2026, portal 0.3.62)
+
+Retro bug 1 fixed, design system only. `TaskCard` no longer keeps a flag that waits for a click. Its mark is a `CardDrag` (`lifted`, `dropped`): `NOT_DRAGGED` on `pointerdown`, `liftCard()` while the card is lifted, and `dropCard(mark, now)` in an effect when `lifted` goes back to false. The click asks the new pure `endsDrag(mark, detail, at)` in `ui/kanban.tsx`: only a pointer click (`detail` above 0) can be a drag's own, and only while the card is held or within `DRAG_CLICK_WINDOW` (300ms) of the drop, measured with `event.timeStamp`. So a click with no pointer (Enter, Space, a screen reader) is never refused because of an earlier drag, whether the drag was with the mouse, touch or the keyboard handle; the click a drag ends with is still refused if the drag engine lets it through; a mouse click after a drag opens at once as before (its `pointerdown` starts a new mark). `opensCard` and cards without `onOpen` are unchanged.
+
+Tests: DS 184 (was 181). Three tests in `interactions.test.tsx` walk the events in order through the pure functions: lift, drop with no click, then a `detail` 0 click opens; the keyboard handle (lifted with no `pointerdown`, twice in a row); the trailing pointer click inside and after the window. The story `KanbanBoard (cards open a modal)` and the fixme step in `e2e/76-video-boards.spec.ts` now pick the card up with its handle, cancel with Escape, and open with the first Enter (no write). Not run: the story play check and the e2e step (neither is part of `pnpm run check`), and no browser walk of a real mouse or touch drag followed by Enter; that is for `/fxp-qa`.
+
 ### Decided while building
 
 - **A data gap the plan did not name:** an editor's video with no assignment event in the log (old or hand-seeded rows). Built as: rows from `assigned_at` on; with no `assigned_at` either, no rows. Never the whole log.
@@ -240,3 +246,5 @@ What QA did not test, and what covers it:
 | A real player action in the history | `video-api`: a player account reads "Player"; `video.test`: `activityText` rows | Part B on staging, if a player flow is walked |
 | Editor sees no missing-files note | `video-api`: the note is nulled for an editor | Nothing needed |
 | Staging end-to-end | `e2e/76-video-boards.spec.ts` step, still fixme | Part B, after gate 2 |
+
+**Fix round 1 (11 Nov 2026, portal 0.3.62).** Bug 1 fixed as asked: the mark ends with the drag (`endsDrag`, see **As built, Fix round 1**), with tests that pin the order of events. The keyboard-handle trigger was not reproduced in a browser first; by the code it was real (lifted during render with no `pointerdown` or click to clear it) and the same fix covers it. To confirm in QA: mouse drag (dropped, refused, reordered), keyboard move and cancel, and a touch drag, each followed by one Enter on the name.
