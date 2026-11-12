@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ActionStack, Alert, Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Alert, Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
@@ -15,6 +15,7 @@ import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { useCrumbTitle } from "./crumb-title";
 import { CvAdminSummary, CvCard } from "./cv-card";
 import { PaymentsCard } from "./payments-card";
+import { PlayerEditModal } from "./player-edit-modal";
 import { PlayerVideoCard } from "./player-video-card";
 
 /** How many events the Overview shows; the Activity tab shows all of them. */
@@ -25,9 +26,9 @@ const missing = <span className="player-info__empty">{NOT_RECORDED}</span>;
 const orMissing = (value: ReactNode) => (value === "" || value === null || value === undefined ? missing : value);
 const timeline = (events: readonly ActivityEvent[], now: number): TimelineItem[] => events.map(event => ({ id: event.id, title: event.title, tone: event.tone, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now) }));
 
-/** A disabled header button with a "Coming soon" tooltip (plans 0068 and 0088: Send Message and Edit are not built yet). */
-function Soon({ label, icon, iconOnly = false }: { label: string; icon: "paper-plane" | "edit"; iconOnly?: boolean }) {
-  return <Tooltip content="Coming soon"><Button type="button" variant="secondary" disabled aria-label={iconOnly ? `${label} (coming soon)` : undefined} icon={icon}>{iconOnly ? null : `${label}`}</Button></Tooltip>;
+/** A disabled header button with a "Coming soon" tooltip (plans 0068 and 0088: Send Message is not built yet). */
+function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
+  return <Tooltip content="Coming soon"><Button type="button" variant="secondary" disabled icon={icon}>{label}</Button></Tooltip>;
 }
 
 /**
@@ -35,10 +36,22 @@ function Soon({ label, icon, iconOnly = false }: { label: string; icon: "paper-p
  * this part has no router hooks, so the markup tests render it directly; `onCvChanged` is how the CV card asks for fresh data. `now` is the request time, so the relative times match between server and browser.
  * `audience="player"` is the player's own Home (plan 0073): no back link, no Send Message or Edit, three tabs, a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
  * Plan 0084: admins also get "Copied from GHL <time>" and Refresh from GHL; `onRefreshed` is how it asks for fresh data.
- * Plan 0088: the header band is back on top (it was removed on 9 Nov 2026): initials, the name as the h1, one "position • age" line, the flag with the passport region and the pathway, the badge, and for an admin Send Message and Edit, disabled, next to the name.
+ * Plan 0088: the header band is back on top (it was removed on 9 Nov 2026): initials, the name as the h1, one "position • age" line, the flag with the passport region and the pathway, the badge.
+ * For an admin the band's right edge holds Send Message (coming soon), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void }) {
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, editing: editingAtStart = false }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; editing?: boolean }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
+  const [editing, setEditing] = useState(editingAtStart), [notice, setNotice] = useState<Notice>(null), [syncing, setSyncing] = useState(false);
+  async function sync() {
+    setSyncing(true); setNotice(null);
+    try {
+      const response = await fetch(`/api/players/${encodeURIComponent(player.id)}/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      if (!response.ok) throw new Error(await failureMessage(response, "The player could not be synced with GHL. Try again."));
+      setNotice({ tone: "success", text: "Synced with GHL." });
+      onRefreshed?.();
+    } catch (failure) { setNotice({ tone: "error", text: failure instanceof Error ? failure.message : "The player could not be synced with GHL. Try again." }); }
+    finally { setSyncing(false); }
+  }
   const badge = admin || player.list ? programBadge(player) : null;
   const country = player.passportCountry[0] ?? "", flag = country ? flagEmoji(country) : "";
   // One part, joined with a bullet (plan 0088, acceptance 1); a missing position or age leaves the other alone, with no bullet.
@@ -58,9 +71,20 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
             <DetailHeaderMeta>{pathwayLabel(player.window)} Pathway</DetailHeaderMeta>
           </>,
         ]}
-        actions={admin ? <><Soon label="Send Message" icon="paper-plane" /><Soon label="Edit" icon="edit" iconOnly /></> : undefined}
+        actionsEnd={admin}
+        actions={admin ? <>
+          <Soon label="Send Message" icon="paper-plane" />
+          <Button type="button" variant="secondary" icon="edit" aria-label="Edit player" title="Edit player" disabled={!detail.edit} onClick={() => setEditing(true)} />
+          <Button type="button" variant="secondary" icon="refresh" loading={syncing} onClick={() => void sync()}>Sync with GHL</Button>
+        </> : undefined}
+        actionsNote={admin ? <GhlCopied copiedAt={detail.copiedAt ?? null} /> : undefined}
       />
-      {audience === "admin" && <GhlCopy contactId={detail.player.id} copiedAt={detail.copiedAt ?? null} onRefreshed={onRefreshed} />}
+      {/* Alerts go below the button that caused them: the sync and save results sit right under the header band. */}
+      {admin && notice && <div className="player-detail__notice"><Alert tone={notice.tone}>{notice.text}</Alert></div>}
+      {admin && editing && detail.edit && (
+        <PlayerEditModal playerName={player.name} contactId={player.id} form={detail.edit} guardian={detail.guardian} onClose={() => setEditing(false)}
+          onSaved={fields => { setEditing(false); setNotice({ tone: "success", text: `Saved: ${fields.join(", ")}.` }); onRefreshed?.(); }} />
+      )}
       <Card className="player-detail__body">
         <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value))} id="player-tabs" panelId="player-panel" label="Player sections" />
         <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
@@ -77,30 +101,11 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
   );
 }
 
-/**
- * Admin only (plan 0084): when the profile was copied from GHL into the portal (nothing before the first sync: it is then read from GHL live), and Refresh from GHL,
- * which re-reads this one player. The result shows below the button; on success the page reloads its data, so the time updates.
- */
-function GhlCopy({ contactId, copiedAt, onRefreshed }: { contactId: string; copiedAt: string | null; onRefreshed?: () => void }) {
-  const [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
-  async function refresh() {
-    setBusy(true); setNotice(null);
-    try {
-      const response = await fetch(`/api/players/${encodeURIComponent(contactId)}/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-      if (!response.ok) throw new Error(await failureMessage(response, "The player could not be refreshed. Try again."));
-      setNotice({ tone: "success", text: "Refreshed from GHL." });
-      onRefreshed?.();
-    } catch (failure) { setNotice({ tone: "error", text: failure instanceof Error ? failure.message : "The player could not be refreshed. Try again." }); }
-    finally { setBusy(false); }
-  }
-  return (
-    <div className="player-detail__source">
-      {copiedAt && <p className="muted">Copied from GHL <time dateTime={copiedAt}>{manilaTime(copiedAt, true)}</time></p>}
-      <ActionStack notice={notice && <Alert tone={notice.tone}>{notice.text}</Alert>}>
-        <Button type="button" variant="secondary" icon="refresh" loading={busy} onClick={() => void refresh()}>Refresh from GHL</Button>
-      </ActionStack>
-    </div>
-  );
+type Notice = { tone: "success" | "error"; text: string } | null;
+
+/** Admin only (plan 0084): when the profile was copied from GHL into the portal. Before the first sync it is read from GHL live, which the line says. */
+function GhlCopied({ copiedAt }: { copiedAt: string | null }) {
+  return copiedAt ? <>Copied from GHL <time dateTime={copiedAt}>{manilaTime(copiedAt, true)}</time></> : <>Read live from GHL</>;
 }
 
 /** The player's details, on the Overview and beside the receipt on Payments. */

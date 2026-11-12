@@ -38,8 +38,9 @@ const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${la
 
 test("header (plan 0088): no back link, initials, the name as the only h1, one position and age line, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
   const markup = html(full);
-  // The header band comes first; the breadcrumb is the way back. Plan 0084: the admin's "Copied from GHL" line and Refresh from GHL sit between the header and the body.
-  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header".*?<\/header><div class="player-detail__source">.*?<\/button><\/div><\/div><section class="[^"]*player-detail__body/);
+  // The header band comes first; the breadcrumb is the way back. Nothing sits between the band and the body any more: the GHL line and Sync with GHL are inside the band.
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--actions-end".*?<\/header><section class="[^"]*player-detail__body/);
+  assert.doesNotMatch(markup, /player-detail__source|Refresh from GHL/);
   assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header__back|<h1 class="sr-only"/);
   assert.equal(markup.match(/<h1/g)?.length, 1);
   assert.match(markup, /aria-label="James T\.">JT<\/span>/);
@@ -55,7 +56,7 @@ test("header (plan 0088): no back link, initials, the name as the only h1, one p
   assert.match(noAge, /<span class="ds-detail-header__part">ST<\/span>/);
   const noPosition = html({ ...full, player: { ...full.player, positions: [] } });
   assert.match(noPosition, /<span class="ds-detail-header__part">Age 24<\/span>/);
-  for (const [name, page] of [["no age", noAge], ["no position", noPosition], ["neither", html(prePortal)]] as const) assert.doesNotMatch(page.match(/<header class="ds-detail-header".*?<\/header>/)?.[0] ?? "•", /•/, name);
+  for (const [name, page] of [["no age", noAge], ["no position", noPosition], ["neither", html(prePortal)]] as const) assert.doesNotMatch(page.match(/<header class="ds-detail-header[^"]*".*?<\/header>/)?.[0] ?? "•", /•/, name);
   assert.match(html(prePortal), /<span class="ds-detail-header__part">Position and age not recorded<\/span>/);
   // The flag and pathway line keeps its two parts (and so the divider).
   assert.match(markup, /Non-EU<\/span><span class="ds-detail-header__part">1-Window Pathway<\/span>/);
@@ -63,7 +64,15 @@ test("header (plan 0088): no back link, initials, the name as the only h1, one p
   assert.match(markup, />1-Window Pathway</);
   assert.match(html({ ...full, player: { ...full.player, window: "Double" } }), />2-Window Pathway</);
   assert.match(markup, /fxp-status--success">Active</);
-  assert.match(markup, /<div class="ds-detail-header__actions"><span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button"><svg[^>]*>.*?<\/svg>Send Message<\/button><\/span><span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button" aria-label="Edit \(coming soon\)">/);
+  // Right edge of the band: Send Message (coming soon), the pencil, Sync with GHL, then the copy line under them.
+  const side = markup.match(/<div class="ds-detail-header__side">.*?<\/p><\/div>/)?.[0] ?? "";
+  assert.match(side, /^<div class="ds-detail-header__side"><div class="ds-detail-header__actions"><span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button"><svg[^>]*>.*?<\/svg>Send Message<\/button><\/span><button class="btn btn-secondary" disabled="" type="button" aria-label="Edit player"[^>]*>.*?<\/button><button class="btn btn-secondary" type="button"><svg[^>]*>.*?<\/svg>Sync with GHL<\/button><\/div><p class="ds-detail-header__note">Read live from GHL<\/p><\/div>$/);
+  // With a copy, the time; with an edit form, the pencil is enabled.
+  const copied = html({ ...full, copiedAt: "2026-09-13T02:30:00.000Z", edit: { fields: [] } });
+  assert.match(copied, /<p class="ds-detail-header__note">Copied from GHL <time dateTime="2026-09-13T02:30:00.000Z">[^<]+<\/time><\/p>/);
+  assert.match(copied, /<button class="btn btn-secondary" type="button" aria-label="Edit player"/);
+  // A player's own Home has none of it.
+  assert.doesNotMatch(html(full, "overview", "player"), /ds-detail-header__side|Sync with GHL|Edit player|Copied from GHL/);
 });
 
 test("seven tabs in order (Intake after Overview, plan 0086), underline style, Overview selected and the panel labelled by it", () => {

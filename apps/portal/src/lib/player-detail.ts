@@ -1,3 +1,4 @@
+import type { EditForm } from "./player-edit";
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
 import { cvNeedsAdmin } from "./cv";
@@ -110,10 +111,20 @@ export type ActivityInput = {
   links: readonly { id: string; sentAt: string }[];
   payments: readonly { entryId: string; type: "payment_reported" | "payment_verified" | "reversal"; amountMinor: number; currency: string; createdAt: string; reversesPayment: boolean; entryKey?: string | null }[];
   pauses: readonly { id: string; startedAt: string; resumedAt: string | null; reason: string }[];
+  /** Admin only: edits saved in the Edit player modal and Sync with GHL clicks (audit_events), with who did them. Never in the player's own view. */
+  changes?: readonly PlayerChange[];
 };
+/** One `player.edited` or `player.synced` audit row: `fields` are the labels of the edited details. */
+export type PlayerChange = { id: string; at: string; action: "edited" | "synced"; actorName: string | null; fields: readonly string[] };
+
+/** The activity title of an edit or a sync, with who did it. */
+export function changeTitle(change: Pick<PlayerChange, "action" | "actorName" | "fields">): string {
+  const by = change.actorName ? ` by ${change.actorName}` : "";
+  return change.action === "synced" ? `Synced with GHL${by}` : `Edited player details${change.fields.length ? `: ${change.fields.join(", ")}` : ""}${by}`;
+}
 export type ActivityEvent = { id: string; at: string; title: string; tone: StatusTone };
 
-/** Every recorded event, newest first: submitted, decided, payment link sent, payments reported, verified or reversed, paused and unpaused. Price changes are not events. */
+/** Every recorded event, newest first: submitted, decided, payment link sent, payments reported, verified or reversed, paused and unpaused, and (admin only) edits and GHL syncs. Price changes are not events. */
 export function activityFrom(input: ActivityInput): ActivityEvent[] {
   const events: ActivityEvent[] = [];
   for (const row of input.submissions) events.push({ id: `submitted-${row.id}`, at: row.submittedAt, tone: "info", title: `${row.resubmittedFrom ? "Corrected registration resubmitted" : "Registration submitted"}${row.closerName ? ` by ${row.closerName}` : ""}` });
@@ -133,6 +144,7 @@ export function activityFrom(input: ActivityInput): ActivityEvent[] {
     events.push({ id: `paused-${row.id}`, at: row.startedAt, title: row.reason ? `Paused: ${row.reason}` : "Paused", tone: "warning" });
     if (row.resumedAt) events.push({ id: `resumed-${row.id}`, at: row.resumedAt, title: "Unpaused", tone: "success" });
   }
+  for (const row of input.changes ?? []) events.push({ id: `${row.action}-${row.id}`, at: row.at, title: changeTitle(row), tone: row.action === "synced" ? "neutral" : "info" });
   return events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id.localeCompare(a.id));
 }
 
@@ -177,6 +189,8 @@ export type PlayerDetail = {
   nextAction: NextAction;
   /** When the profile was copied from GHL into D1 (plan 0084), for the admin's "Copied from GHL" line; null or absent when it was read from GHL live. Never in the player's own view. */
   copiedAt?: string | null;
+  /** Admin only: the Edit player modal's fields and current values. Never in the player's own view. */
+  edit?: EditForm;
   /** The football intake field map (plan 0086), built on the server for the audience: three collections for staff, CV + highlights and Shortlist for the player. */
   intake?: IntakeCollection[];
 };
@@ -212,7 +226,7 @@ export function toPlayerView(source: { detail: PlayerDetail; activityInput: Acti
     guardian: null,
     doneVideoUrl: detail.doneVideoUrl,
     cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile },
-    activity: activityFrom({ ...activityInput, submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
+    activity: activityFrom({ ...activityInput, changes: [], submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
     nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, cv: detail.cv, videoStarted }),
   };
 }

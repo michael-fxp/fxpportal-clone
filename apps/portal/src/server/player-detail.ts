@@ -4,6 +4,7 @@ import { summarize } from "@/lib/payments";
 import type { ApprovalStatus } from "@/lib/player-approvals";
 import { intakeSections } from "@/lib/intake-fields";
 import type { GhlPlayerDetail } from "@/lib/players";
+import { editForm, editSpecs } from "@/lib/player-edit";
 import { cvFormUrl, cvSummary } from "./cv";
 import type { GhlConfig } from "./ghl";
 import { playerProfile } from "./ghl-copy";
@@ -11,6 +12,7 @@ import { readGuardian } from "./guardian";
 import { CONTACT_ID, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { loadLedger } from "./payments-ledger";
+import { playerChanges } from "./player-edit";
 import { playerStatus } from "./players-store";
 import { doneVideoLink, videoSummary } from "./videos";
 
@@ -37,10 +39,10 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
       WHERE s.ghl_contact_id = ? OR (s.ghl_contact_id IS NULL AND ? <> '' AND lower(s.player_email) = ?) ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(contactId, email, email).all<SubmissionRow>();
-  const { detail } = await compose(database, player, contactId, submissions);
+  const [{ detail, activityInput }, changes] = await Promise.all([compose(database, player, contactId, submissions), playerChanges(database, contactId)]);
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id;
-  return { ...detail, copiedAt, intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
+  return { ...detail, activity: activityFrom({ ...activityInput, changes }), edit: editForm(editSpecs(contact, fields)), copiedAt, intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
 }
 
 /**

@@ -102,14 +102,17 @@ export async function playerProfile(config: GhlConfig, database: D1Database, con
  * like a sync refresh, in one batch; never the status. Answers the new `contact_copied_at`, or "missing" when D1 has no such player or GHL has no such
  * player-type contact (nothing written). A GHL failure throws `GhlError` before anything is written.
  */
-export async function refreshPlayer(config: GhlConfig, database: D1Database, contactId: string): Promise<{ copiedAt: string } | "missing"> {
+export async function refreshPlayer(config: GhlConfig, database: D1Database, contactId: string, actor?: { id: string }): Promise<{ copiedAt: string } | "missing"> {
   if (!(await database.prepare("SELECT 1 AS found FROM player_contacts WHERE contact_id = ?").bind(contactId).first())) return "missing";
   const found = await getPlayerContact(config, contactId);
   if (!found) return "missing";
   const contact = importContact(found.contact, found.defs, found.fields), now = new Date().toISOString();
   const json = JSON.stringify([{ ...contactRow(contact), contact: contact.copy }]);
   if (new TextEncoder().encode(json).length > COPY_JSON_LIMIT) throw new GhlError("This player's GHL contact is too large to copy.", 413);
-  const results = await database.batch([...fieldStatements(database, found.fields, now), refreshStatement(database, json, now)]);
-  if (!(results.at(-1)?.meta.changes)) return "missing";
+  // Sync with GHL by an admin also records a `player.synced` audit row for the player's activity; it only lands when the row was rewritten.
+  const audit = actor ? [database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) SELECT ?, ?, 'player.synced', ?, ?, ? WHERE EXISTS (SELECT 1 FROM player_contacts WHERE contact_id = ? AND contact_copied_at = ?)")
+    .bind(crypto.randomUUID(), actor.id, actor.id, JSON.stringify({ contactId }), now, contactId, now)] : [];
+  const results = await database.batch([...fieldStatements(database, found.fields, now), refreshStatement(database, json, now), ...audit]);
+  if (!(results.at(actor ? -2 : -1)?.meta.changes)) return "missing";
   return { copiedAt: now };
 }

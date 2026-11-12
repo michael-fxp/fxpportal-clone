@@ -22,7 +22,14 @@
 .ds-detail-header__actions .btn-secondary{border-color:var(--hero-line);background:transparent;color:var(--hero-ink);box-shadow:none}
 .ds-detail-header__actions .btn-secondary:hover:not(:disabled){background:var(--hero-hover)}
 .ds-detail-header__actions .btn:disabled{opacity:.6}
+/* Actions at the right edge: the identity takes the free room; the actions wrap right-aligned, and the note sits under them. */
+.ds-detail-header--actions-end .ds-detail-header__identity{flex:1 1 auto}
+.ds-detail-header--actions-end .ds-detail-header__actions{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;margin-left:0}
+.ds-detail-header__side{display:grid;justify-items:end;gap:8px;flex:0 1 auto;align-self:center;min-width:0}
+.ds-detail-header__note{margin:0;color:var(--hero-muted);font-size:12px;line-height:1.4;text-align:right}
 @media(max-width:640px){
+ .ds-detail-header__side{justify-items:stretch;width:100%}
+ .ds-detail-header__note{text-align:left}
  .ds-detail-header__body{flex-direction:column;align-items:flex-start;gap:16px}
  .ds-detail-header__avatar.ds-avatar{width:72px;height:72px;font-size:24px}
  .ds-detail-header__title{font-size:24px}

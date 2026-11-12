@@ -51,6 +51,15 @@ export function ghlFetch(state: FakeGhl, base = STUB) {
       const found = state.contacts.find(contact => path === `/contacts/${encodeURIComponent(contact.id)}`);
       return found ? Response.json({ contact: found }) : new Response("unknown", { status: 400 });
     }
+    if (method === "PUT" && path.startsWith("/contacts/")) {
+      // The Edit player save: standard fields replace, custom fields by id (`field_value`), the others kept.
+      const found = state.contacts.find(contact => path === `/contacts/${encodeURIComponent(contact.id)}`);
+      if (!found) return new Response("unknown", { status: 400 });
+      const { customFields = [], ...standard } = body as { customFields?: { id: string; field_value: unknown }[] } & Record<string, unknown>;
+      Object.assign(found, standard);
+      for (const entry of customFields) { const at = found.customFields.findIndex(field => field.id === entry.id); if (at >= 0) found.customFields[at] = { id: entry.id, value: entry.field_value }; else found.customFields.push({ id: entry.id, value: entry.field_value }); }
+      return Response.json({ contact: found });
+    }
     return new Response("refused", { status: 405 });
   }) as typeof fetch;
 }
