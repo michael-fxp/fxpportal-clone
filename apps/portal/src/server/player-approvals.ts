@@ -10,6 +10,7 @@ import type { PaymentLinkInfo, PaymentLinkSummary } from "@/lib/payment-link";
 import { APPROVAL_TAG, buildContact, parentEmailField } from "./onboarding-ghl";
 import type { ContactMatch } from "./onboarding-ghl";
 import { LEDGER_CURRENCY, LEDGER_PRICE, LEDGER_REPORTED, loadLedger } from "./payments-ledger";
+import { addPortalOnlyPlayer } from "./portal-only-players";
 import { GhlError, createContact, deleteContact, findContactByEmail, getContactFields, updateContact, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
@@ -365,6 +366,8 @@ export async function decideApproval(request: Request, deps: ApprovalDeps, id: s
         db.prepare(`UPDATE onboarding_submissions SET status = ?, version = version + 1, updated_at = ?, decided_at = ?, reviewed_by_user_id = ?, decision_reason = ?,
           ghl_contact_id = COALESCE(?, ghl_contact_id) WHERE id = ? AND status = 'pending_review' AND version = ?`)
           .bind(toStatus, decidedAt, decidedAt, user.id, reason, contact?.id ?? null, id, version),
+        // Read-only GHL (staging): list the approved player from the submission, as no import or sync ever will. A no-op for a real contact ID.
+        ...(decision === "approve" && contact?.id.startsWith("skipped-") ? [addPortalOnlyPlayer(db, id)] : []),
       ]);
       if (results[1].meta.changes !== 1) throw new Error("decision lost");
     } catch (error) {
