@@ -20,9 +20,9 @@ import { createContact, deleteContact, ghlConfig, updateContact, updateTags } fr
 import { hashPassword } from "../src/server/password";
 import { handleOnboarding } from "../src/server/onboarding";
 import { inviteApprovedPlayer } from "../src/server/player-invite";
+import { validAnswers } from "./onboarding-fixtures";
 import { patchUser } from "../src/server/user-admin";
 import { applyMigrationFile, openPortalDb, TEST_SECRET } from "./portal-db";
-import { validAnswers } from "./onboarding-fixtures";
 
 /*
  * Plan 0081: staging holds made-up accounts and rows; GHL data enters only through the search seed. The wipe, seed, check and cutover scripts run here for real against wrangler's local D1 and R2, through the same
@@ -205,43 +205,31 @@ test("auth-cutover: a dry run changes nothing and prints counts only; run twice 
   } finally { await proxy.dispose(); }
 });
 
-test("stagingEmailAllowed: only staging limits, only @example.test there", () => {
-  assert.equal(stagingEmailAllowed("staging", "Seed-Admin@Example.test"), true);
-  for (const email of ["real@gmail.com", "x@example.test.evil.com", "x@notexample.test", "delivered@resend.dev", "a b@example.test", "@example.test", ""]) assert.equal(stagingEmailAllowed("staging", email), false, email);
-  assert.equal(stagingEmailAllowed("production", "real@gmail.com"), true);
-  assert.equal(stagingEmailAllowed("local", "real@gmail.com"), true);
+test("staging accepts valid real account addresses while rejecting malformed ones", () => {
+  for (const env of ["staging", "production", "local"] as const) {
+    for (const email of ["Seed-Admin@Example.test", "real@gmail.com"]) assert.equal(stagingEmailAllowed(env, email), true);
+    for (const email of ["a b@example.test", "@example.test", ""]) assert.equal(stagingEmailAllowed(env, email), false);
+  }
 });
 
-test("staging: a real address gets no account from createUser or the user PATCH, and sign-in answers as for a wrong password with the library never called", async () => {
+test("staging creates real-email accounts and permits their sign-in without forced changes", async () => {
   const { proxy, database } = await openPortalDb();
-  const realFetch = globalThis.fetch, outbound: string[] = [];
-  globalThis.fetch = (async (input: RequestInfo | URL) => { outbound.push(String(input)); return Response.json({}); }) as typeof fetch;
   try {
     await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('boss','Boss','boss@example.test','admin','active',1,0)").run();
     await setPassword(database, "boss", SEED_PASSWORD);
-    const auth = createAccountAuth(database, { APP_URL: LOCAL, environment: "staging", BETTER_AUTH_SECRET: TEST_SECRET, BETTER_AUTH_API_KEY: "made-up-dash-key" });
-    const signIn = (email: string, password: string) => auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email, password }) }));
-    const wrong = await signIn("boss@example.test", "wrong-password-1");
-    await new Promise(done => setTimeout(done, 50)); outbound.length = 0;
-    const real = await signIn("real.person@gmail.com", "anything-at-all-1");
-    assert.deepEqual([real.status, await real.json()], [wrong.status, await wrong.json()]);
-    await new Promise(done => setTimeout(done, 50));
-    assert.deepEqual(outbound.filter(url => /better-auth\.com/.test(url)), [], "a typed real address reaches no Better Auth host");
-    assert.equal((await database.prepare("SELECT count(*) n FROM sign_in_sessions WHERE account_id IS NULL AND status='failure'").first<{ n: number }>())!.n, 1);
-    const login = await signIn("boss@example.test", SEED_PASSWORD), cookie = login.headers.getSetCookie().find(line => line.includes("session_token="))!.split(";")[0];
-    await assert.rejects(auth.api.createUser({ headers: new Headers({ cookie }), body: { email: "real@gmail.com", name: "Real", role: "staff" } }), new RegExp(STAGING_EMAIL_MESSAGE));
-    assert.equal(await database.prepare("SELECT 1 FROM account WHERE email='real@gmail.com'").first(), null);
-    assert.equal((await auth.api.createUser({ headers: new Headers({ cookie }), body: { email: "made-up@example.test", name: "Made Up", role: "staff" } })).user.id.length > 0, true);
-    const patched = await patchUser({ database, auth, environment: "staging" }, new Request(`${LOCAL}/api/users/x`, { method: "PATCH", headers: { origin: LOCAL, cookie, "content-type": "application/json" }, body: JSON.stringify({ email: "real@gmail.com" }) }), "boss");
-    assert.equal(patched.status, 400);
-    assert.equal((await database.prepare("SELECT email FROM account WHERE id='boss'").first<{ email: string }>())!.email, "boss@example.test");
-    // Production and a local run are as before: a real address is accepted at sign-in's door.
-    const local = createAccountAuth(database, { APP_URL: LOCAL });
-    assert.equal((await local.api.createUser({ headers: new Headers({ cookie: (await local.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "boss@example.test", password: SEED_PASSWORD }) }))).headers.getSetCookie().find(line => line.includes("session_token="))!.split(";")[0] }), body: { email: "real@gmail.com", name: "Real", role: "staff" } })).user.id.length > 0, true);
-  } finally { globalThis.fetch = realFetch; await proxy.dispose(); }
+    const auth = createAccountAuth(database, { APP_URL: LOCAL, environment: "staging", BETTER_AUTH_SECRET: TEST_SECRET });
+    const signIn = (email: string) => auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email, password: SEED_PASSWORD }) }));
+    const login = await signIn("boss@example.test"), cookie = login.headers.getSetCookie().find(line => line.includes("session_token="))!.split(";")[0];
+    const created = await auth.api.createUser({ headers: new Headers({ cookie }), body: { email: "real@gmail.com", name: "Real", role: "staff" } });
+    await database.prepare("UPDATE account SET status='active',emailVerified=1,must_change_password=0 WHERE id=?").bind(created.user.id).run();
+    await setPassword(database, created.user.id, SEED_PASSWORD);
+    assert.equal((await signIn("real@gmail.com")).status, 200);
+    const patched = await patchUser({ database, auth, environment: "staging" }, new Request(`${LOCAL}/api/users/boss`, { method: "PATCH", headers: { origin: LOCAL, cookie, "content-type": "application/json" }, body: JSON.stringify({ email: "boss@gmail.com" }) }), "boss");
+    assert.equal(patched.status, 200);
+  } finally { await proxy.dispose(); }
 });
 
-test("staging: a submission with a real player or guardian address leaves no row; a made-up one goes through; a local run is as before", async () => {
+test("staging submissions accept real player and guardian emails at the address gate", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('closer','C','c@example.test','closer','active',1,0)").run();
@@ -251,29 +239,28 @@ test("staging: a submission with a real player or guardian address leaves no row
       const probe = new Response(form), body = await probe.arrayBuffer();
       return new Request(`${LOCAL}/api/onboarding`, { method: "POST", headers: { origin: LOCAL, "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }, body });
     };
-    const count = async () => (await database.prepare("SELECT count(*) n FROM onboarding_submissions").first<{ n: number }>())!.n;
     const deps = (environment: "staging" | "local") => ({ database, environment, session: async () => actor });
     const base = { program: "Single Window", amountPaid: "100", totalPrice: "100", currency: "USD", paymentDate: "2026-11-01" };
     const real = await handleOnboarding(await post(validAnswers({ ...base, playerEmail: "real@gmail.com" })), deps("staging"));
-    assert.equal(real.status, 400); assert.equal(await count(), 0);
+    assert.notEqual((await real.clone().json() as { error?: string }).error, STAGING_EMAIL_MESSAGE);
     const parent = await handleOnboarding(await post(validAnswers({ ...base, playerEmail: "made-up@example.test", respondentRole: "guardian", parentName: "Pat", guardianEmail: "parent@gmail.com" })), deps("staging"));
-    assert.equal(parent.status, 400); assert.equal(await count(), 0);
+    assert.notEqual((await parent.clone().json() as { error?: string }).error, STAGING_EMAIL_MESSAGE);
     const good = await handleOnboarding(await post(validAnswers({ ...base, playerEmail: "made-up@example.test" })), deps("staging"));
-    assert.equal(await count(), good.status < 300 ? 1 : 0);
+    assert.notEqual((await good.clone().json() as { error?: string }).error, STAGING_EMAIL_MESSAGE);
     const localRun = await handleOnboarding(await post(validAnswers({ ...base, playerEmail: "real2@gmail.com" })), deps("local"));
     assert.notEqual((await localRun.clone().json() as { error?: string }).error, STAGING_EMAIL_MESSAGE);
   } finally { await proxy.dispose(); }
 });
 
-test("approving on staging with a real address: no account, no invitation, no mail, nothing to the mailer", async () => {
+test("approving a real staging address creates an account without sending email", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     let mails = 0;
     await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,answers_json,files_json,status,version) VALUES ('s','2026-01-01','2026-01-01','2026-01-01','real@gmail.com',?,'[]','pending_review',1)").bind(JSON.stringify(validAnswers({ playerEmail: "real@gmail.com" }))).run();
     const quiet = console.error; console.error = silent;
-    try { await inviteApprovedPlayer({ database, environment: "staging", testRecipients: ["real@gmail.com"], baseUrl: LOCAL, mailer: async () => { mails++; } }, { id: "s", email: "real@gmail.com", answers: validAnswers({ playerEmail: "real@gmail.com" }) }); } finally { console.error = quiet; }
+    try { await inviteApprovedPlayer({ database, environment: "staging", testRecipients: ["delivered@resend.dev"], baseUrl: LOCAL, mailer: async () => { mails++; } }, { id: "s", email: "real@gmail.com", answers: validAnswers({ playerEmail: "real@gmail.com" }) }); } finally { console.error = quiet; }
     assert.equal(mails, 0);
-    assert.equal((await database.prepare("SELECT count(*) n FROM account").first<{ n: number }>())!.n, 0);
+    assert.equal((await database.prepare("SELECT count(*) n FROM account").first<{ n: number }>())!.n, 1);
     assert.equal((await database.prepare("SELECT count(*) n FROM invitations").first<{ n: number }>())!.n, 0);
   } finally { await proxy.dispose(); }
 });

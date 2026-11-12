@@ -119,6 +119,6 @@ test("staging also emails the owner's labelled Gmail aliases, and only those: ne
   assert.equal(mailAllowed("local", TEST_MAIL_RECIPIENTS, "chpecson+fxp_player1@gmail.com"), false, "local stays on the test inbox");
   assert.equal(mailAllowed("staging", [], "chpecson+fxp_player1@gmail.com"), false, "nothing listed, nothing sent");
   assert.equal(stagingEmailAllowed("staging", "chpecson+fxp_player1@gmail.com"), true);
-  assert.equal(stagingEmailAllowed("staging", "chpecson@gmail.com"), false);
-  assert.equal(stagingEmailAllowed("staging", "someone@gmail.com"), false);
+  assert.equal(stagingEmailAllowed("staging", "chpecson@gmail.com"), true);
+  assert.equal(stagingEmailAllowed("staging", "someone@gmail.com"), true);
 });

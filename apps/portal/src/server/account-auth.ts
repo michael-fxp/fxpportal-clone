@@ -34,12 +34,17 @@ const SENTINEL_CLIENT_HEADERS = ["x-request-id", "x-visitor-id", "x-pow-solution
 const DASH_PATH = /^\/api\/auth(\/dash\/[a-z0-9-]+(?:\/[a-z0-9-]+)*)$/;
 export function createAccountAuth(database: D1Database, config: AccountAuthConfig, deliverMail?: (message: MailMessage) => Promise<void>) {
   const environment = config.environment ?? "local";
-  let built: Promise<Library> | undefined;
+  let built: Promise<Library> | undefined, privateBuilt: Promise<Library> | undefined;
   /** Built on first use: most callers of getAuth() on a page load with no session never need it. */
-  const library = () => built ??= createLibrary({
-    database, baseURL: config.APP_URL, secret: config.BETTER_AUTH_SECRET, environment, dashKey: config.BETTER_AUTH_API_KEY, sentinel: config.BETTER_AUTH_SENTINEL, cf: config.cf, background: config.background, throttle,
+  const buildLibrary = (privateIdentity: boolean) => createLibrary({
+    database, baseURL: config.APP_URL, secret: config.BETTER_AUTH_SECRET, environment,
+    dashKey: privateIdentity ? undefined : config.BETTER_AUTH_API_KEY,
+    sentinel: privateIdentity ? undefined : config.BETTER_AUTH_SENTINEL,
+    cf: config.cf, background: config.background, throttle,
     mayStartSession: async userId => !!(await database.prepare(`SELECT 1 FROM account a WHERE a.id=? AND ${signInAllowed}`).bind(userId).first()),
   });
+  // Real staging identities can sign in without sending their login data to the staging-only dashboard/Sentinel plugins.
+  const library = (privateIdentity = false) => privateIdentity ? privateBuilt ??= buildLibrary(true) : built ??= buildLibrary(false);
   const expiredOldCookie = `${OLD_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${new URL(config.APP_URL).protocol === "https:" ? "; Secure" : ""}`;
   /** Whether the request carries the library's session cookie, so that a visitor with none costs no library start. */
   const hasSessionCookie = (headers: Headers) => !!headers.get("cookie")?.includes(".session_token=");
@@ -158,7 +163,7 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
       const ip = request.headers.get("cf-connecting-ip") || "local";
       if (path === "/api/auth/sign-in/email") {
         const email = typeof body.email === "string" && body.email.length <= 254 ? body.email.trim().toLowerCase() : "";
-        // A real address typed at staging's public sign-in must not reach the library, whose plugin would send it to the vendor. The same answer as a wrong password.
+        // Invalid email addresses receive the same answer as a wrong password.
         if (!stagingEmailAllowed(environment, email)) {
           await throttle(`login-ip:${ip}`, 100);
           await recordSignIn(database, request, null, "failure", config.cf);
@@ -168,7 +173,8 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
         // There is no Sentinel browser client, so identification headers can only be made up: dropped, so a caller cannot make the Worker look them up at the vendor (plan 0082).
         const headers = new Headers(request.headers); headers.set("content-type", "application/json"); headers.delete("content-length");
         for (const name of SENTINEL_CLIENT_HEADERS) headers.delete(name);
-        const answer = await (await library()).handler(new Request(request.url, { method: "POST", headers, body: JSON.stringify({ email, password: body.password }) }));
+        const privateIdentity = environment === "staging" && !/@example\.test$/i.test(email);
+        const answer = await (await library(privateIdentity)).handler(new Request(request.url, { method: "POST", headers, body: JSON.stringify({ email, password: body.password }) }));
         return withOldCookieExpired(request, await oneAnswer(request, email, answer));
       }
       if (path === "/api/auth/change-password" || path === "/api/auth/settings/change-password") {
