@@ -31,8 +31,8 @@ function fakeMailer(fail = false) {
 }
 /** A fake Welcome PDF step: records the login emails it was asked for. */
 function fakePdf(result: string | null = PDF_URL) {
-  const asked: string[] = [];
-  return { asked, welcomePdf: async (email: string) => { asked.push(email); return result ?? undefined; } };
+  const asked: string[] = [], names: string[] = [];
+  return { asked, names, welcomePdf: async (email: string, name: string) => { asked.push(email); names.push(name); return result ?? undefined; } };
 }
 const deps = (database: D1Database, mailer: Mailer | undefined, environment: InviteDeps["environment"] = "production", extra: Partial<InviteDeps> = {}): InviteDeps => ({ database, mailer, environment, testRecipients: [], baseUrl: BASE, contact: "help@fut.example / +1 555 0100", ...extra });
 const tokenOf = (text: string) => new URL(text.match(/https:\/\/portal\.example\/accept-invite\S+/)![0]).searchParams.get("token")!;
@@ -48,6 +48,15 @@ const count = async (database: D1Database, sql: string, ...values: unknown[]) =>
 const logs = () => { const lines: string[] = [], errors = console.error, log = console.log; console.error = (...args: unknown[]) => { lines.push(args.join(" ")); }; console.log = (...args: unknown[]) => { lines.push(args.join(" ")); }; return { lines, restore: () => { console.error = errors; console.log = log; } }; };
 const openInvitations = (database: D1Database) => count(database, "SELECT count(*) n FROM invitations WHERE accepted_at IS NULL AND revoked_at IS NULL");
 
+test("the Welcome PDF greets the parent when a guardian filled in the form", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    const sub = await submission(database, "g1"), pdf = fakePdf();
+    await inviteApprovedPlayer(deps(database, fakeMailer().mailer, "production", pdf), { ...sub, answers: { ...sub.answers, respondentRole: "guardian", parentName: " Pat Parent " } });
+    assert.deepEqual(pdf.names, ["Pat Parent"]);
+  } finally { await proxy.dispose(); }
+});
+
 test("approval creates one player account with no password and sends ONE email: the first name, a 24 hour one-time activation link, the Welcome PDF link in the body, the contact, no password and no attachment; only the token hash is stored", async () => {
   const { proxy, database } = await openPortalDb();
   try {
@@ -58,6 +67,7 @@ test("approval creates one player account with no password and sends ONE email: 
     assert.equal(sent[0].to, "ana.player@example.com");
     assert.deepEqual(Object.keys(sent[0]).sort(), ["html", "subject", "text", "to"], "no attachment: the PDF is a link in the body");
     assert.deepEqual(pdf.asked, ["ana.player@example.com"], "the PDF is made for the login email");
+    assert.deepEqual(pdf.names, ["Ana Player"], "the PDF greets the player");
     const account = await database.prepare("SELECT role,status,password_hash,emailVerified,must_change_password,name FROM account WHERE email='ana.player@example.com'").first<Record<string, unknown>>();
     assert.deepEqual(account, { role: "player", status: "invited", password_hash: null, emailVerified: 0, must_change_password: 0, name: "Ana Player" });
     const token = tokenOf(sent[0].text);
@@ -117,22 +127,22 @@ test("the portal's side of the PDF Worker: it sends the sign-in address, the log
   const settings = { baseUrl: BASE, contact: " help@fut.example " };
   const quiet = logs();
   try {
-    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ id: PDF_ID })) }, "ana.player@example.com"), PDF_URL);
+    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ id: PDF_ID })) }, "ana.player@example.com", "Ana Player"), PDF_URL);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].init.method, "POST");
-    assert.deepEqual(JSON.parse(String(calls[0].init.body)), { portalUrl: `${BASE}/login`, playerEmail: "ana.player@example.com", contact: "help@fut.example" });
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), { recipientName: "Ana Player", portalUrl: `${BASE}/login`, playerEmail: "ana.player@example.com", contact: "help@fut.example" });
     assert.equal(portalSignInUrl("https://portal.example/"), `${BASE}/login`);
     assert.equal((calls[0].init.headers as Record<string, string>).authorization, undefined, "the service binding is the only caller: no bearer token");
     const before = calls.length;
-    assert.equal(await createWelcomePdf({ ...settings, worker: undefined }, "a@example.com"), undefined, "no binding");
-    assert.equal(await createWelcomePdf({ ...settings, contact: undefined, worker: worker(() => Response.json({ id: PDF_ID })) }, "a@example.com"), undefined, "no SUPPORT_CONTACT");
-    assert.equal(await createWelcomePdf({ ...settings, contact: "   ", worker: worker(() => Response.json({ id: PDF_ID })) }, "a@example.com"), undefined, "a blank SUPPORT_CONTACT");
+    assert.equal(await createWelcomePdf({ ...settings, worker: undefined }, "a@example.com", "A"), undefined, "no binding");
+    assert.equal(await createWelcomePdf({ ...settings, contact: undefined, worker: worker(() => Response.json({ id: PDF_ID })) }, "a@example.com", "A"), undefined, "no SUPPORT_CONTACT");
+    assert.equal(await createWelcomePdf({ ...settings, contact: "   ", worker: worker(() => Response.json({ id: PDF_ID })) }, "a@example.com", "A"), undefined, "a blank SUPPORT_CONTACT");
     assert.equal(calls.length, before, "the Worker is not called without its settings");
-    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => new Response("nope", { status: 500 })) }, "a@example.com"), undefined, "a failing Worker");
-    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => { throw new Error("binding down"); }) }, "a@example.com"), undefined, "a throwing binding");
-    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ id: "../submissions/abc/receipt.png" })) }, "a@example.com"), undefined, "an id that is not 32 hex characters");
-    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ other: 1 })) }, "a@example.com"), undefined, "no id in the answer");
-    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => new Response("not json")) }, "a@example.com"), undefined, "an answer that is not JSON");
+    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => new Response("nope", { status: 500 })) }, "a@example.com", "A"), undefined, "a failing Worker");
+    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => { throw new Error("binding down"); }) }, "a@example.com", "A"), undefined, "a throwing binding");
+    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ id: "../submissions/abc/receipt.png" })) }, "a@example.com", "A"), undefined, "an id that is not 32 hex characters");
+    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => Response.json({ other: 1 })) }, "a@example.com", "A"), undefined, "no id in the answer");
+    assert.equal(await createWelcomePdf({ ...settings, worker: worker(() => new Response("not json")) }, "a@example.com", "A"), undefined, "an answer that is not JSON");
   } finally { quiet.restore(); }
   const text = quiet.lines.join("\n");
   assert.ok(text.includes("welcome_pdf_not_configured") && text.includes("welcome_pdf_failed"));

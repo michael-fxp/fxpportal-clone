@@ -1,5 +1,5 @@
 <!-- Source: Google Doc 17FphpUxZqHAe18-lNyG5nL5y0f-IQ1f73DB-XrKqoVQ, tab "Welcome PDF" only (the "For Approval" tab is ignored). A copy, not a sync: edit this file, then run `pnpm run template:embed`. -->
-<!-- Placeholders replaced at render time: [Insert Portal Link], [Player Email], [Insert Contact Information]. A placeholder left in the output, or one with no value, means no PDF. -->
+<!-- Placeholders replaced at render time: [Player or Guardian Name], [Insert Portal Link], [Player Email], [Insert Contact Information]. A placeholder left in the output, or one with no value, means no PDF. -->
 <!-- Markup: "# " title, "### " subtitle, "## " section headings, one paragraph per line, "- " bullets, "-----" a rule, **bold**, *italic*, and a comment line that says only "centered" starts the centered closing block. -->
 # WELCOME TO FUTXPERFORM
 ### Your Football Opportunity Journey Starts Here
@@ -25,6 +25,7 @@ Your program may be marked as completed when:
 You are expected to remain responsive and cooperative throughout your time with FUTXPERFORM.
 -----
 ## YOUR PLAYER PORTAL
+Hello [Player or Guardian Name],
 Your journey begins with your portal. Log in to complete your profile, select your window, submit your footage, and monitor your progress.
 Portal: [Insert Portal Link]
 Login Email: [Player Email]

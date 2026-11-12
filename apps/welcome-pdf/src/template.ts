@@ -45,22 +45,23 @@ export function parseTemplate(source: string): Block[] {
   return blocks;
 }
 
-/** The three placeholders and the value each one gets. */
+/** The four placeholders and the value each one gets. */
 export const PLACEHOLDERS = [
+  { token: "[Player or Guardian Name]", value: (values: WelcomeValues) => values.recipientName },
   { token: "[Insert Portal Link]", value: (values: WelcomeValues) => values.portalUrl },
   { token: "[Player Email]", value: (values: WelcomeValues) => values.playerEmail },
   { token: "[Insert Contact Information]", value: (values: WelcomeValues) => values.contact },
 ] as const;
-const ANY_PLACEHOLDER = /\[(?:Insert [^\]]*|Player Email)\]/;
+const ANY_PLACEHOLDER = /\[(?:Insert [^\]]*|Player Email|Player or Guardian Name)\]/;
 
 /**
- * The template with the three placeholders replaced in one pass (a value that itself looks like a placeholder is not replaced again). Throws a ValidationError if a value is empty, or if
+ * The template with the four placeholders replaced in one pass (a value that itself looks like a placeholder is not replaced again). Throws a ValidationError if a value is empty, or if
  * anything that looks like a placeholder is left in the result, so a PDF with a `[...]` in it is never made.
  */
 export function resolveTemplate(values: WelcomeValues, source: string = TEMPLATE_TEXT): Block[] {
   const lookup = new Map<string, string>(PLACEHOLDERS.map(item => [item.token, item.value(values).trim()]));
   for (const [token, value] of lookup) if (!value) throw new ValidationError(`${token} has no value`);
-  const replace = (value: string) => value.replace(/\[(?:Insert Portal Link|Player Email|Insert Contact Information)\]/g, token => lookup.get(token)!);
+  const replace = (value: string) => value.replace(/\[(?:Player or Guardian Name|Insert Portal Link|Player Email|Insert Contact Information)\]/g, token => lookup.get(token)!);
   const blocks = parseTemplate(source).map(block => block.kind === "rule" ? block : { ...block, runs: block.runs.map(run => ({ ...run, text: replace(run.text) })) });
   for (const block of blocks) if (block.kind !== "rule" && ANY_PLACEHOLDER.test(block.runs.map(run => run.text).join(""))) throw new ValidationError("a placeholder was left in the text");
   return blocks;

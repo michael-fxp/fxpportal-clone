@@ -8,7 +8,7 @@ export class ValidationError extends Error {
   constructor(message: string) { super(message); this.name = "ValidationError"; }
 }
 
-export const LIMITS = { portalUrl: 300, playerEmail: 254, contact: 300 } as const;
+export const LIMITS = { recipientName: 120, portalUrl: 300, playerEmail: 254, contact: 300 } as const;
 const EMAIL = /^[^\s@<>,;"'()[\]\\]+@[^\s@<>,;"'()[\]\\]+\.[^\s@<>,;"'()[\]\\]+$/;
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 
@@ -35,5 +35,6 @@ export function parseWelcomeValues(input: unknown): WelcomeValues {
   const playerEmail = text(body.playerEmail, "playerEmail", LIMITS.playerEmail);
   if (!EMAIL.test(playerEmail)) throw new ValidationError("playerEmail must be an email address");
   const contact = text(body.contact, "contact", LIMITS.contact);
-  return { portalUrl: url.href, playerEmail, contact };
+  const recipientName = text(body.recipientName, "recipientName", LIMITS.recipientName);
+  return { recipientName, portalUrl: url.href, playerEmail, contact };
 }

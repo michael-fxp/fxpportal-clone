@@ -6,7 +6,7 @@ import { KEY_PATTERN, WELCOME_PREFIX, keyFor, newId } from "../src/generate";
 import worker from "../src/index";
 import type { Env } from "../src/types";
 
-const GOOD = { portalUrl: "https://portal.example/login", playerEmail: "ana.player@example.com", contact: "help@fut.example / +1 555 0100" };
+const GOOD = { recipientName: "Ana Player", portalUrl: "https://portal.example/login", playerEmail: "ana.player@example.com", contact: "help@fut.example / +1 555 0100" };
 
 type Put = { key: string; bytes: Uint8Array; options: R2PutOptions | undefined };
 /**

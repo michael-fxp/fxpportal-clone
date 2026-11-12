@@ -7,7 +7,7 @@ import { ValidationError, parseWelcomeValues } from "./validate";
  * portal's EXISTING R2 bucket (WELCOME_FILES is the same bucket as the portal's PORTAL_FILES in each environment), which is PRIVATE and holds payment receipts. It therefore writes ONLY
  * under the key prefix `welcome/`, as `welcome/<32 random hex>.pdf` (128 random bits; receipts are `submissions/<id>/<random>.<ext>`, so the two can never collide), never reads and never
  * deletes. The public link is not made here: the PORTAL serves `/welcome/<id>.pdf` itself (GET only, welcome/ keys only, 404 after 30 days), so the bucket is never public.
- * Body `{ portalUrl, playerEmail, contact }`, answer `{ id }`. The object holds the player's email, the portal address and the support text, nothing else.
+ * Body `{ recipientName, portalUrl, playerEmail, contact }`, answer `{ id }`. The object holds the greeting name, the player's email, the portal address and the support text, nothing else.
  * An R2 lifecycle rule on the prefix `welcome/` (set by the owner) deletes it after 30 days. Logs carry event names only: never the email, the contact or the id.
  */
 export const WELCOME_PREFIX = "welcome/";
