@@ -1,2 +1,47 @@
-"use client";import {useState} from "react";import {Alert,AuthForm,Button,FormField,Input,PasswordInput} from "@fxp/design-system";/** `linkToken` is the token the server page read from the address, so the server and the browser render the same form (no hydration mismatch); without it the form reads the address in the browser. */
-export function ResetPasswordForm({acceptInvite=false,linkToken}:{acceptInvite?:boolean;linkToken?:string|null}){const [message,setMessage]=useState("");const token=linkToken!==undefined?linkToken:typeof window!=="undefined"?new URLSearchParams(location.search).get("token"):null;async function submit(e:React.FormEvent<HTMLFormElement>){e.preventDefault();const form=new FormData(e.currentTarget);const endpoint=token?"/api/auth/reset-password":"/api/auth/request-password-reset";const body=token?{newPassword:form.get("password"),token}:{email:form.get("email"),redirectTo:`${location.origin}/reset-password`};const res=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});if(res.ok&&token){const result=await res.clone().json().catch(()=>null) as {redirectTo?:string}|null;if(result?.redirectTo==="/player"){location.assign("/player");return}}setMessage(res.ok?(token?"Password updated. You can now sign in.":"If that login exists, a reset link has been sent."):"We couldn’t complete that request. Use a current link and try again.")}return <AuthForm aria-labelledby="auth-title" onSubmit={submit}>{token?<FormField label="New password"><PasswordInput name="password" minLength={8} required autoComplete="new-password"/></FormField>:<FormField label="Email address"><Input name="email" type="email" required autoComplete="email"/></FormField>}<Button>{token?(acceptInvite?"Set password and accept invitation":"Set new password"):"Send reset link"}</Button>{message&&<Alert tone={message.startsWith("Password")||message.startsWith("If")?"info":"error"}>{message}</Alert>}</AuthForm>}
+"use client";
+import { useState } from "react";
+import { Alert, AuthForm, Button, FormField, Input, PasswordField } from "@fxp/design-system";
+
+/**
+ * Reset password, accept invitation and "send me a reset link" in one form. With a token it asks for the new password twice, each with a show/hide button, and checks they match
+ * before anything is sent. `linkToken` is the token the server page read from the address, so the server and the browser render the same form (no hydration mismatch);
+ * without it the form reads the address in the browser.
+ */
+export function ResetPasswordForm({ acceptInvite = false, linkToken }: { acceptInvite?: boolean; linkToken?: string | null }) {
+  const [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
+  const token = linkToken !== undefined ? linkToken : typeof window !== "undefined" ? new URLSearchParams(location.search).get("token") : null;
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    if (token) {
+      const password = String(form.get("password") ?? ""), confirm = String(form.get("confirmPassword") ?? "");
+      if (password.length < 8) { setMessage("Use a password of at least 8 characters."); return; }
+      if (password !== confirm) { setMessage("The passwords do not match."); return; }
+    }
+    const endpoint = token ? "/api/auth/reset-password" : "/api/auth/request-password-reset";
+    const body = token ? { newPassword: form.get("password"), token } : { email: form.get("email"), redirectTo: `${location.origin}/reset-password` };
+    setBusy(true); setMessage("");
+    try {
+      const res = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (res.ok && token) {
+        const result = await res.clone().json().catch(() => null) as { redirectTo?: string } | null;
+        if (result?.redirectTo === "/player") { location.assign("/player"); return; }
+      }
+      setMessage(res.ok ? (token ? "Password updated. You can now sign in." : "If that login exists, a reset link has been sent.") : "We couldn’t complete that request. Use a current link and try again.");
+    } catch { setMessage("Unable to connect. Please try again."); }
+    finally { setBusy(false); }
+  }
+
+  const ok = message.startsWith("Password updated") || message.startsWith("If");
+  return (
+    <AuthForm aria-labelledby="auth-title" onSubmit={submit}>
+      {token ? <>
+        <PasswordField label="New password" name="password" minLength={8} required autoComplete="new-password" disabled={busy} />
+        <PasswordField label="Confirm password" name="confirmPassword" minLength={8} required autoComplete="new-password" disabled={busy} />
+      </> : <FormField label="Email address"><Input name="email" type="email" required autoComplete="email" /></FormField>}
+      <Button disabled={busy}>{token ? (acceptInvite ? "Set password and accept invitation" : "Set new password") : "Send reset link"}</Button>
+      {message && <Alert tone={ok ? "info" : "error"}>{message}</Alert>}
+    </AuthForm>
+  );
+}

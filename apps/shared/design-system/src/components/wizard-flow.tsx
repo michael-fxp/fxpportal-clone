@@ -120,11 +120,13 @@ function RepeatRowSlot({ title, onRemove, removeLabel, children }: { title: stri
 }
 
 /** Confirmation after a submission: a gold status pill, headline, reference and what happens next. */
-export function ConfirmationPanel({ status = "Pending review", title, description, reference, referenceLabel = "Reference", children, action }: {
+export function ConfirmationPanel({ status = "Pending review", title, description, reference, referenceLabel = "Reference", children, action, bare = false }: {
   status?: string; title: string; description?: string; reference?: string; referenceLabel?: string; children?: ReactNode; action?: ReactNode;
+  /** Drops the card frame, for a panel placed inside a card that already has one. */
+  bare?: boolean;
 }) {
   return (
-    <section className="form-card confirmation" aria-labelledby="confirmation-title">
+    <section className={bare ? "confirmation" : "form-card confirmation"} aria-labelledby="confirmation-title">
       <div className="confirmation-header">
         <Icon name="check-circle" size={40} weight="fill" className="confirmation-icon" />
         <span className="status-pill">{status}</span>

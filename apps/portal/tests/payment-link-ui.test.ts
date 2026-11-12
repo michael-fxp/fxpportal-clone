@@ -173,10 +173,10 @@ test("the pay page is one card: the receipt, a dotted line, Pay now, a dotted li
   assert.equal(body.match(/class="form-card pay-card"/g)?.length, 1);
   assert.equal(body.match(/form-card/g)?.length, 2, "the one card and the receipt, which is flat inside a card");
   assert.doesNotMatch(body, /detail-columns/);
-  const order = ['class="form-card receipt-slip"', "ds-divider ds-divider--dotted", "Pay now", "ds-divider ds-divider--dotted", '<form class="pay-form"'];
+  const order = ['class="form-card receipt-slip"', "ds-divider ds-divider--dashed", "Pay now", "ds-divider ds-divider--dashed", '<form class="pay-form"'];
   let at = 0;
   for (const part of order) { const next = body.indexOf(part, at); assert.ok(next >= 0, part); at = next + part.length; }
-  assert.equal(body.match(/<hr class="ds-divider ds-divider--dotted"\/>/g)?.length, 2);
+  assert.equal(body.match(/<hr class="ds-divider ds-divider--dashed"\/>/g)?.length, 2);
   assert.match(body, /<form class="pay-form"[^>]*aria-label="Payment receipt"><h2 class="section-title">Upload your payment receipt<\/h2>/);
   const noPay = payView({ paymentUrl: null });
   assert.doesNotMatch(noPay, /Pay now/); assert.equal(noPay.match(/<hr /g)?.length, 1, "no Pay now, one line");
