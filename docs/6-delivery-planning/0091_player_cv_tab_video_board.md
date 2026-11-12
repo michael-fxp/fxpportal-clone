@@ -1,6 +1,6 @@
 # Plan: CV Upload tab and Video Highlights board on the player's Home
 
-Status: built, not deployed (12 Nov 2026, portal 0.3.75, branch `feat/0091-player_cv_tab_video_board`). Waiting on `/fxp-qa`.
+Status: built, QA round 1 passed locally, not deployed (12 Nov 2026, portal 0.3.75, branch `feat/0091-player_cv_tab_video_board`). Retro: no fixes needed; two minor/cosmetic bugs for the human.
 
 Give the player's own Home (`/player`) a CV Upload tab and a Video Highlights tab whose video shows as a read-only kanban board, so the player sees where their CV and video stand without scrolling one long Assets tab.
 Why: the owner's request ("Add CV Upload tab, and Video Highlights kanban board on player portal").
@@ -142,3 +142,16 @@ Built 12 Nov 2026 on `feat/0091-player_cv_tab_video_board`, portal 0.3.75. No mi
 - Tests: `player-detail.test.ts` (tabs, mapping, admin), `player-detail-player.test.ts` (Next Action targets), `player-detail-ui.test.ts` (player tab bar, CV Upload panel, `?tab=assets`, Overview link rows, Next Action button, admin unchanged), `player-video-ui.test.ts` (board per state and status, no handle, card face, modal per status, no staff data), `video.test.ts` (`PLAYER_COLUMNS`, `playerBoardColumns`), `cv.test.ts` and `player-cv-api.test.ts` (new link). `pnpm run check`: portal 761, search engine 71, welcome PDF 32, contact sync 24, design system 191, all passing.
 - Docs: portal README (Player CV and video), cross-reference notes at the top of plans 0073 and 0076.
 - Not done here: the local browser check with `video:seed` in each status (Todo 7) is left to `/fxp-qa`, which covers acceptance 2, 4-11, 13, 19 in a browser. Known from Risks: text typed in a modal form is lost when the modal is closed.
+
+## Retro
+
+Round 1 (12 Nov 2026, local `/fxp-qa`, screenshots): all 19 acceptance items pass. No critical or major bug; fix list empty. Two bugs below go to the human at gate 3 (merge).
+
+| # | Bug | Severity | Root cause | Why missed |
+|---|---|---|---|---|
+| 1 | The board always opens scrolled to its first column; a card in Ready for your review, Editing your changes or Done is off-screen at 1440px (past In review at 375px), so the player first sees empty "Nothing here." columns | minor | `PlayerVideoBoardView` renders `KanbanBoard` with `pannable` and no initial scroll; neither the DS board nor the view brings the one card's column into view. Staff boards have cards in most columns, so it never showed there | Plan: Risks named "a one-card board looks empty" but answered it with the full path of columns, not with where the board opens; acceptance 19 only asked that the board scrolls sideways. Tests: markup tests (no layout) cannot see scroll position |
+| 2 | The player's card draws an empty footer with its divider line under the tags | cosmetic | `TaskCardData.noPeople` (added in this plan) drops the people line but `<footer>` in `kanban.tsx` still renders, and `.ds-task footer` in `widgets.css` gives it `border-top` and padding; with no counts or due date it is an empty bordered strip | Code: `noPeople` was scoped to the "Unassigned" text only. Tests: the DS test checks that the people line is absent, not that the footer is |
+
+Confirmed known risk (Risks, not a bug): text typed in the submit or revision form is lost when the modal closes.
+
+Not tested in round 1: editor and closer roles on staff boards, CV error notices under buttons, a real email send, theme chosen via the Settings preference, Next Action for Files missing and Ready for your review, staging e2e.
