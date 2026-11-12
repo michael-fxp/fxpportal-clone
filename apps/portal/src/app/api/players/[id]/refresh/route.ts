@@ -9,7 +9,8 @@ import { requireSameOrigin } from "@/server/security";
 const NO_STORE = { "cache-control": "no-store" };
 
 /**
- * Refresh from GHL (plan 0084): re-reads one player's contact live from GHL and rewrites its D1 copy, names, email and list columns, never its status.
+ * Sync with GHL (plan 0084, named Refresh from GHL until the header moved): records a `player.synced` audit row for the activity.
+ * Refresh (plan 0084): re-reads one player's contact live from GHL and rewrites its D1 copy, names, email and list columns, never its status.
  * Admins only, same origin. 404 when D1 has no such player or GHL has no such player-type contact; 503 when GHL fails. In both cases nothing is written.
  * GHL is only read, so this runs on staging too.
  */
@@ -21,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (denied) return denied;
     const id = (await params).id;
     if (!CONTACT_ID.test(id)) return Response.json({ error: "Player not found." }, { status: 404, headers: NO_STORE });
-    const result = await refreshPlayer(await ghlConfig(), await db(), id);
+    const result = await refreshPlayer(await ghlConfig(), await db(), id, { id: current!.user.id });
     if (result === "missing") return Response.json({ error: "Player not found." }, { status: 404, headers: NO_STORE });
     return Response.json(result, { headers: NO_STORE });
   } catch (error) {

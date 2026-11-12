@@ -1,0 +1,61 @@
+import { applyEdit, changedLabels, checkEdit, editForm, editSpecs } from "@/lib/player-edit";
+import type { EditForm } from "@/lib/player-edit";
+import type { PlayerChange } from "@/lib/player-detail";
+import { contactRow, importContact } from "@/lib/player-import";
+import { matchFieldDefs } from "@/lib/players";
+import { GhlError, updatePlayerContact } from "./ghl";
+import type { GhlConfig } from "./ghl";
+import { COPY_JSON_LIMIT, playerProfile, refreshStatement } from "./ghl-copy";
+import { CONTACT_ID } from "./own-contact";
+
+/**
+ * The Edit player modal and the player's change history (Player Detail, admin). A save writes the changed fields to the player's GHL contact (as the approval does,
+ * so GHL stays the source the sync copies from), then the D1 copy and one `player.edited` audit row in one batch. Under GHL_READ_ONLY (staging) the GHL write is
+ * skipped and logged, so only the copy changes there until the next sync or Sync with GHL.
+ */
+
+/** An audit row for a player (audit_events is keyed by account, so the admin is actor and affected account, and the contact goes in the metadata, as player-workflow.ts does). */
+export const changeStatement = (database: D1Database, actorId: string, contactId: string, action: "player.edited" | "player.synced", now: string, fields: readonly string[] = []) =>
+  database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(crypto.randomUUID(), actorId, action, actorId, JSON.stringify({ contactId, ...(action === "player.edited" ? { fields } : {}) }), now);
+
+/** The player's edits and syncs, newest first, with the actor's name (or email). */
+export async function playerChanges(database: D1Database, contactId: string): Promise<PlayerChange[]> {
+  const { results } = await database.prepare(`SELECT e.id, e.action, e.metadata_json, e.created_at, a.name AS actor_name, a.email AS actor_email FROM audit_events e LEFT JOIN account a ON a.id = e.actor_user_id
+      WHERE e.action IN ('player.edited', 'player.synced') AND json_valid(e.metadata_json) AND json_extract(e.metadata_json, '$.contactId') = ? ORDER BY e.created_at DESC, e.rowid DESC`)
+    .bind(contactId).all<{ id: string; action: string; metadata_json: string; created_at: string; actor_name: string | null; actor_email: string | null }>();
+  return results.map(row => {
+    const fields = (JSON.parse(row.metadata_json) as { fields?: unknown }).fields;
+    return { id: row.id, at: row.created_at.includes("T") ? row.created_at : `${row.created_at.replace(" ", "T")}Z`, action: row.action === "player.synced" ? "synced" : "edited",
+      actorName: row.actor_name?.trim() || row.actor_email || null, fields: Array.isArray(fields) ? fields.map(String) : [] };
+  });
+}
+
+/** The form for one player, or undefined when there is no such player. */
+export async function loadEditForm(config: GhlConfig, database: D1Database, contactId: string): Promise<EditForm | undefined> {
+  if (!CONTACT_ID.test(contactId)) return undefined;
+  const profile = await playerProfile(config, database, contactId);
+  return profile && editForm(editSpecs(profile.contact, profile.fields));
+}
+
+export class EditError extends Error { constructor(message: string, readonly status: number, readonly errors: Record<string, string> = {}) { super(message); } }
+
+/**
+ * Saves the changes (`{ "<field key>": "value" }`) against the player's current form. 404 for no such player, 400 with per-field errors for a bad value or an
+ * unknown key, 400 when nothing changed. A GHL failure throws `GhlError` before D1 is written. Answers the labels of the saved fields.
+ */
+export async function savePlayerEdit(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, changes: unknown): Promise<{ fields: string[] }> {
+  if (!CONTACT_ID.test(contactId)) throw new EditError("Player not found.", 404);
+  const profile = await playerProfile(config, database, contactId);
+  if (!profile) throw new EditError("Player not found.", 404);
+  const checked = checkEdit(editSpecs(profile.contact, profile.fields), changes);
+  if (!checked.ok) throw new EditError(checked.error, 400, checked.errors);
+  const { update, contact } = applyEdit(profile.contact, checked.changed), fields = changedLabels(checked.changed), now = new Date().toISOString();
+  const imported = importContact(contact, matchFieldDefs(profile.fields), profile.fields);
+  const json = JSON.stringify([{ ...contactRow(imported), contact: imported.copy }]);
+  if (new TextEncoder().encode(json).length > COPY_JSON_LIMIT) throw new GhlError("This player's GHL contact is too large to copy.", 413);
+  await updatePlayerContact(config, contactId, update);
+  // Only a player with a D1 row has a copy to update; one read live keeps being read live and shows the change from GHL.
+  await database.batch([refreshStatement(database, json, now), changeStatement(database, actor.id, contactId, "player.edited", now, fields)]);
+  return { fields };
+}

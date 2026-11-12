@@ -160,3 +160,18 @@ export function unresolvedIntake(fields: readonly GhlField[]): string[] {
   const resolved = resolveAll(fields);
   return [...new Set(INTAKE_MAP.flatMap(collection => collection.groups.flatMap(group => group.fields)).filter(spec => !spec.standard && !resolved.get(spec)?.defs.length).map(spec => spec.label))];
 }
+
+/** One custom intake field as the edit modal needs it: where it sits, the GHL fields it reads (best first) and how it shows. Files and standard fields are left out. */
+export type IntakeEditSpec = { collection: string; group: string; label: string; defs: GhlField[]; kind: IntakeKind; merge: boolean };
+/** Every custom field of the map that resolves to a GHL field, in map order, each GHL field once (the first place it shows wins). */
+export function intakeEditSpecs(fields: readonly GhlField[]): IntakeEditSpec[] {
+  const resolved = resolveAll(fields), seen = new Set<FieldSpec>(), out: IntakeEditSpec[] = [];
+  for (const collection of INTAKE_MAP) for (const group of collection.groups) for (const spec of group.fields) {
+    if (spec.standard || seen.has(spec)) continue;
+    seen.add(spec);
+    const entry = resolved.get(spec);
+    if (!entry?.defs.length || entry.kind === "file") continue;
+    out.push({ collection: collection.title, group: group.title, label: spec.label, defs: entry.defs, kind: entry.kind, merge: !!spec.merge });
+  }
+  return out;
+}

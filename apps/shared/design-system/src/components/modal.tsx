@@ -146,3 +146,35 @@ export function PaymentLinkDialog({ open, resend = false, playerName, initialUrl
     </Modal>
   );
 }
+
+/** One pending change in a `ChangeLedger`: the field, its saved value and the new one. Empty values read "Empty". */
+export type LedgerItem = { key: string; label: string; before: string; after: string; group?: string };
+
+/**
+ * The changes an edit form would save, as a before-and-after list (the aside of an edit modal): each row names the field, strikes the saved value and shows the new one,
+ * with an Undo that puts the saved value back. A live region, so screen readers hear the count change. Empty, it shows `emptyText`.
+ */
+export function ChangeLedger({ title = "Changes to save", items, emptyText = "No changes yet. Edited fields show here before you save.", onUndo }: {
+  title?: string; items: readonly LedgerItem[]; emptyText?: ReactNode; onUndo?: (key: string) => void;
+}) {
+  return (
+    <section className="ds-ledger" aria-label={title}>
+      <header className="ds-ledger__head"><h3 className="ds-ledger__title">{title}</h3><span className="ds-ledger__count" aria-live="polite">{items.length ? `${items.length} ${items.length === 1 ? "change" : "changes"}` : "None"}</span></header>
+      {items.length ? (
+        <ol className="ds-ledger__list">
+          {items.map(item => (
+            <li key={item.key} className="ds-ledger__item">
+              <div className="ds-ledger__label">{item.group && <span className="ds-ledger__group">{item.group}</span>}<span>{item.label}</span></div>
+              <p className="ds-ledger__values">
+                <del className="ds-ledger__before"><span className="sr-only">Was </span>{item.before || "Empty"}</del>
+                <Icon name="arrow-right" size={14} />
+                <ins className="ds-ledger__after"><span className="sr-only">Now </span>{item.after || "Empty"}</ins>
+              </p>
+              {onUndo && <button type="button" className="ds-ledger__undo" onClick={() => onUndo(item.key)} aria-label={`Undo ${item.label}`}>Undo</button>}
+            </li>
+          ))}
+        </ol>
+      ) : <p className="ds-ledger__empty">{emptyText}</p>}
+    </section>
+  );
+}

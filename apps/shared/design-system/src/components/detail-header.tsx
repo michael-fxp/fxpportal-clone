@@ -11,17 +11,21 @@ import { cx } from "./utils";
  * badges and an actions slot. It stays dark in both themes; the content below it sits on the normal light (or dark) surface.
  * Each `meta` entry is one line; give it plain text or a few `DetailHeaderMeta` parts. No state, so it also works in server components.
  */
-export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], badges, actions, back, className }: {
+export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], badges, actions, actionsNote, actionsEnd = false, back, className }: {
   title: string;
   /** The title's heading level, for a page that already has an h1 (plan 0080). */
   titleAs?: "h1" | "h2";
   avatar?: Person; meta?: readonly ReactNode[]; badges?: ReactNode; actions?: ReactNode;
+  /** Small muted text under the actions, such as when the record was last synced. */
+  actionsNote?: ReactNode;
+  /** The actions sit at the band's right edge (and wrap there on narrow widths) instead of right after the title. */
+  actionsEnd?: boolean;
   /** Shown above the identity, usually a "Back to …" link. */
   back?: ReactNode; className?: string;
 }) {
   const titleId = useId();
   return (
-    <header className={cx("ds-detail-header", className)} aria-labelledby={titleId}>
+    <header className={cx("ds-detail-header", actionsEnd && "ds-detail-header--actions-end", className)} aria-labelledby={titleId}>
       {back && <div className="ds-detail-header__back">{back}</div>}
       <div className="ds-detail-header__body">
         <Avatar name={avatar?.name ?? title} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed} size="lg" className="ds-detail-header__avatar" />
@@ -30,7 +34,9 @@ export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], 
           {meta.map((line, index) => <p key={index} className="ds-detail-header__meta">{line}</p>)}
           {badges && <div className="ds-detail-header__badges">{badges}</div>}
         </div>
-        {actions && <div className="ds-detail-header__actions">{actions}</div>}
+        {(actions || actionsNote) && (actionsNote
+          ? <div className="ds-detail-header__side">{actions && <div className="ds-detail-header__actions">{actions}</div>}<p className="ds-detail-header__note">{actionsNote}</p></div>
+          : <div className="ds-detail-header__actions">{actions}</div>)}
       </div>
     </header>
   );
