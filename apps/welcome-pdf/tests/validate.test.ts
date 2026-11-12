@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS, ValidationError, parseWelcomeValues } from "../src/validate";
 
-const GOOD = { portalUrl: "https://portal.example/login", playerEmail: "ana.player@example.com", contact: "help@fut.example / +1 555 0100" };
+const GOOD = { recipientName: "Ana Player", portalUrl: "https://portal.example/login", playerEmail: "ana.player@example.com", contact: "help@fut.example / +1 555 0100" };
 const bad = (patch: Record<string, unknown>) => assert.throws(() => parseWelcomeValues({ ...GOOD, ...patch }), ValidationError, JSON.stringify(patch).slice(0, 80));
 
 test("a good request is accepted and trimmed", () => {
-  assert.deepEqual(parseWelcomeValues({ portalUrl: " https://portal.example/login ", playerEmail: " ana.player@example.com ", contact: "  help  " }), { portalUrl: "https://portal.example/login", playerEmail: "ana.player@example.com", contact: "help" });
+  assert.deepEqual(parseWelcomeValues({ recipientName: " Ana Player ", portalUrl: " https://portal.example/login ", playerEmail: " ana.player@example.com ", contact: "  help  " }), { recipientName: "Ana Player", portalUrl: "https://portal.example/login", playerEmail: "ana.player@example.com", contact: "help" });
   assert.equal(parseWelcomeValues({ ...GOOD, playerEmail: "ana+tag@sub.example.co.uk" }).playerEmail, "ana+tag@sub.example.co.uk");
 });
 
@@ -22,12 +22,16 @@ test("the email must look like an email address and fit; list, display-name and 
   for (const playerEmail of ["nope", "a@b", "a b@example.com", "a@@example.com", "<a@example.com>", "a@example.com, b@example.com", "Ana <a@example.com>", '"a"@example.com', "a@example.com\nBcc: x@y.test", "", 7, "a".repeat(LIMITS.playerEmail) + "@example.com"]) bad({ playerEmail });
 });
 
+test("the greeting name is one short line of text", () => {
+  for (const recipientName of ["", "   ", "Ana\nPlayer", "a".repeat(LIMITS.recipientName + 1), 3, undefined]) bad({ recipientName });
+});
+
 test("the contact is one short line of text", () => {
   for (const contact of ["", "   ", "line one\nline two", "tab\there", "a".repeat(LIMITS.contact + 1), 3, undefined, ["help"]]) bad({ contact });
   assert.equal(parseWelcomeValues({ ...GOOD, contact: "a".repeat(LIMITS.contact) }).contact.length, LIMITS.contact);
 });
 
-test("only the three known fields: a missing one, an extra one and a body that is not an object are refused", () => {
+test("only the four known fields: a missing one, an extra one and a body that is not an object are refused", () => {
   for (const key of Object.keys(GOOD)) assert.throws(() => parseWelcomeValues(Object.fromEntries(Object.entries(GOOD).filter(([name]) => name !== key))), ValidationError, key);
   bad({ extra: "x" });
   for (const body of [null, undefined, "text", 5, [], [GOOD]]) assert.throws(() => parseWelcomeValues(body), ValidationError);

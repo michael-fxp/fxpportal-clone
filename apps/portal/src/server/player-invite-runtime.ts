@@ -13,5 +13,5 @@ export async function playerInviteDeps(database: D1Database, requestUrl: string)
     approvalMailer().catch(() => undefined), mailContext(), appBaseUrl(), envValue("SUPPORT_CONTACT").catch(() => undefined), getCloudflareContext({ async: true }),
   ]);
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
-  return { database, mailer, ...context, baseUrl, contact, welcomePdf: email => createWelcomePdf({ worker, baseUrl, contact }, email) };
+  return { database, mailer, ...context, baseUrl, contact, welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name) };
 }

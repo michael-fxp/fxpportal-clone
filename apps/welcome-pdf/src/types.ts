@@ -9,6 +9,8 @@ export interface Env {
 
 /** What the portal sends to POST /generate. */
 export type WelcomeValues = {
+  /** The greeting name: the player's, or the parent's when a guardian filled in the form. */
+  recipientName: string;
   /** The sign-in address of the portal (https). */
   portalUrl: string;
   /** The player's login email. */
