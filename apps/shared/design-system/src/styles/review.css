@@ -21,6 +21,7 @@
 .review-sections--flat>.review-section+.review-section{border-top:1px dotted var(--line)}
 .ds-divider{width:100%;height:0;margin:20px 0;border:0;border-top:1px solid var(--line)}
 .ds-divider--dotted{border-top-style:dotted}
+.ds-divider--dashed{border-top-style:dashed}
 /* A receipt brings its own space below it. */
 .receipt-slip+.ds-divider{margin-top:0}
 .decision-history{display:grid;gap:12px;margin:0;padding:0;list-style:none}

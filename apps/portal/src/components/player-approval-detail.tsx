@@ -192,9 +192,9 @@ export function DecisionControls({ pending, canDecide, readOnly, onDecide, befor
 }
 
 /**
- * The approve dialog (plan 0039). Approving says the sale and the payment information were reviewed, so it shows what is reported against what is verified and needs the
- * tick "I verified the actual payment (not only the receipt)". With no verified payment it says so and still lets the approver continue after the tick. Mounted only while
- * open, so the tick starts empty every time. `payments` is the figures of the Payments section (null until it has loaded, or when it could not).
+ * The approve dialog (plan 0039), kept short: one line with what is reported against what is verified, a warning only when a payment is not verified, the two things approval
+ * does (the activation email, the GHL contact), what it leaves alone, and the tick "I verified the actual payment (not only the receipt)" that enables Approve.
+ * Mounted only while open, so the tick starts empty every time. `payments` is the figures of the Payments section (null until it has loaded, or when it could not).
  */
 export function ApproveDialog({ name, parentEmailMissing, payments, busy, error, onApprove, onClose }: {
   name: string; parentEmailMissing: boolean; payments: PaymentsDetail | null; busy: boolean; error: string; onApprove: () => void; onClose: () => void;
@@ -202,24 +202,21 @@ export function ApproveDialog({ name, parentEmailMissing, payments, busy, error,
   const [ticked, setTicked] = useState(false);
   const money = (minor: number) => formatMinor(minor, payments?.currency ?? ""), summary = payments?.summary;
   return (
-    <ConfirmModal open title="Approve player" tone="success" confirmLabel="Approve" size="2xl" busy={busy} error={error} confirmDisabled={!ticked}
+    <ConfirmModal open title="Approve player" tone="success" confirmLabel="Approve" size="lg" busy={busy} error={error} confirmDisabled={!ticked}
       description={`Approve ${name}? Approving confirms that you reviewed the sale and the payment information.`} onConfirm={onApprove} onClose={onClose}>
-      <ItemGroup columns={2} aria-label="What approval does">
-        <Item size="sm" variant="outline" icon="check-circle" title="Confirms the sale and payment information were reviewed" description="The player, the program, the payment agreement and the payments are the ones you checked on this page." />
+      <ItemGroup aria-label="What approval does">
         {summary
-          ? <Item size="sm" variant="outline" icon="receipt" title={<>Reported <Figure>{money(summary.reportedMinor)}</Figure>, verified <Figure>{money(summary.verifiedMinor)}</Figure></>} description="Reported is the amount on the form and any payment added since, including the player's payment link. Verified is the form's amount on a new registration and what an admin confirmed in the Payments section." />
-          : <Item size="sm" variant="outline" tone="warning" icon="warning" title="Payment figures are not available" description="The Payments section could not be loaded. Reload the page to see what is reported and verified." />}
+          ? <Item size="sm" variant="outline" icon="receipt" title={<>Reported <Figure>{money(summary.reportedMinor)}</Figure>, verified <Figure>{money(summary.verifiedMinor)}</Figure></>} />
+          : <Item size="sm" variant="outline" tone="warning" icon="warning" title="Payment figures are not available" description="Reload the page to see what is reported and verified." />}
         {summary && summary.verifiedMinor === 0 && <Item size="sm" variant="outline" tone="warning" icon="warning" title="No reported payment is verified yet"
           description="Verify it in the Payments section first, or tick the box below to approve without a verified payment." />}
         {summary && summary.verifiedMinor > 0 && summary.provisionalMinor > 0 && <Item size="sm" variant="outline" tone="warning" icon="warning" title={<><Figure>{money(summary.provisionalMinor)}</Figure> reported is not verified yet</>}
           description="Verify it in the Payments section first, or tick the box below to approve anyway." />}
-        <Item size="sm" variant="outline" icon="paper-plane" title="Emails the player" description="A one-time activation link (24 hours) and a link to the Welcome PDF. No password is sent." />
-        <Item size="sm" variant="outline" icon="user-check" title="Updates GHL" description="Their existing GHL contact (found by player or parent email) is updated, or a new one is created." />
-        <Item size="sm" variant="outline" icon="tag" title="Tagged pro_pathway" description="The tag is added to the contact." />
-        <Item size="sm" variant="outline" icon="paper-plane" title="Data sent to GHL" description="Only the name, the WhatsApp number and, for a guardian, the parent email." />
+        <Item size="sm" icon="paper-plane" title="Emails the player" description="A one-time activation link (24 hours) and the Welcome PDF." />
+        <Item size="sm" icon="user-check" title="Updates GHL" description="Creates or updates their contact with the name, WhatsApp number and parent email, and tags it pro_pathway." />
         {parentEmailMissing && <Item size="sm" variant="outline" tone="warning" icon="warning" title="Parent email not sent" description="The location has no Parent Email field." />}
-        <Item size="sm" variant="muted" icon="info" title="Nothing else changes" description="Program status, profile and opportunity access are not set by this approval." />
       </ItemGroup>
+      <p className="muted">Program status, profile and opportunity access stay as they are.</p>
       <Checkbox label={PAYMENT_CHECK_LABEL} checked={ticked} disabled={busy} onChange={event => setTicked(event.target.checked)} />
     </ConfirmModal>
   );

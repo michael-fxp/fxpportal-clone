@@ -51,7 +51,7 @@ export function PayForm({ token, replacing, bare = false }: { token: string; rep
   if (dead) return <Alert tone="error" title="Link no longer valid">{PAYMENT_LINK_INVALID}</Alert>;
   if (done) {
     return (
-      <ConfirmationPanel status="Pending Approval" title="Receipt received" description="Thank you. The Fut x Perform team will check your payment and be in touch.">
+      <ConfirmationPanel bare={bare} status="Pending Approval" title="Receipt received" description="Thank you. The Fut x Perform team will check your payment and be in touch.">
         <p>This link has now been used. If the wrong file was sent, ask your closer to send you a new link.</p>
       </ConfirmationPanel>
     );

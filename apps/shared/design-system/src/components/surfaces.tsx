@@ -10,9 +10,9 @@ export function Card({ children, className }: { children: ReactNode; className?:
   return <section className={cx("form-card", className)}>{children}</section>;
 }
 
-/** A dotted horizontal line between two different blocks in one `Card` (plan 0088), in place of a box around each block. */
-export function Divider({ className }: { className?: string }) {
-  return <hr className={cx("ds-divider ds-divider--dotted", className)} />;
+/** A horizontal line between two different blocks in one `Card` (plan 0088), in place of a box around each block. Dotted by default; `dashed` matches the receipt slip's total line. */
+export function Divider({ className, variant = "dotted" }: { className?: string; variant?: "dotted" | "dashed" }) {
+  return <hr className={cx("ds-divider", `ds-divider--${variant}`, className)} />;
 }
 
 /** Heading row for a `Card`: the title at the start and its action buttons (`Button`, optionally with an `Icon`) aligned to the end. Wraps on narrow screens. */

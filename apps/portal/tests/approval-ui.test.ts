@@ -27,7 +27,8 @@ const dialog = (patch: Partial<Parameters<typeof ApproveDialog>[0]> = {}) => pla
 test("the Approve dialog says approval confirms the sale and payment information were reviewed, shows reported against verified, and needs the tick before Approve is enabled", () => {
   const markup = dialog();
   assert.match(markup, /Approving confirms that you reviewed the sale and the payment information/);
-  assert.match(markup, /Confirms the sale and payment information were reviewed/);
+  assert.match(markup, /Emails the player[\s\S]*Updates GHL[\s\S]*tags it pro_pathway/, "the two things approval does");
+  assert.doesNotMatch(markup, /Confirms the sale and payment information were reviewed|Nothing else changes/, "the simplified dialog drops the repeated cards");
   assert.match(markup, /Reported USD 600, verified USD 0/);
   assert.ok(markup.includes(PAYMENT_CHECK_LABEL) && PAYMENT_CHECK_LABEL === "I verified the actual payment (not only the receipt)");
   assert.match(markup, /<input[^>]*type="checkbox"/);
