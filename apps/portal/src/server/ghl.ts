@@ -1,6 +1,7 @@
 import { appEnvironment } from "./environment";
 import { envValue } from "./runtime-env";
 import { matchFieldDefs, mapPlayerDetail } from "@/lib/players";
+import type { GhlContactUpdate } from "@/lib/player-edit";
 import type { FieldDefs, GhlContact, GhlField, GhlFilter, GhlPlayerDetail } from "@/lib/players";
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
@@ -212,6 +213,11 @@ export async function createContact(config: GhlConfig, contact: ContactInput): P
 /** Update an existing contact. Only the properties given are changed; custom fields not in the list keep their values. */
 export async function updateContact(config: GhlConfig, contactId: string, contact: ContactInput) {
   await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify(contact) }, APPROVAL_FAILED);
+}
+
+/** The Edit player modal's save (Player Detail): only the changed standard and custom fields. A null date of birth clears it. */
+export async function updatePlayerContact(config: GhlConfig, contactId: string, update: GhlContactUpdate) {
+  await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify(update) }, "GHL could not be updated, so nothing was saved. Try again.");
 }
 
 /** Delete a contact. Only used to undo a contact that an approval created when a later step failed. */

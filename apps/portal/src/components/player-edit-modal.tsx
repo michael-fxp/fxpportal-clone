@@ -1,0 +1,110 @@
+"use client";
+import { useMemo, useState } from "react";
+import { Alert, Button, ChangeLedger, FormField, Input, Modal, ModalFooter, Tabs, TextareaField } from "@fxp/design-system";
+import type { LedgerItem } from "@fxp/design-system";
+import { EDIT_TABS, EDIT_LONG_MAX, editProblem, normalizeEdit } from "@/lib/player-edit";
+import type { EditField, EditForm, EditTab } from "@/lib/player-edit";
+import type { GuardianDetails } from "@/lib/guardian";
+import { failureMessage } from "@/lib/http";
+
+const INPUT_TYPE: Partial<Record<EditField["kind"], string>> = { date: "date", link: "url", email: "email", phone: "tel" };
+
+/**
+ * The Edit player modal (Player Detail, admin): every detail the page shows that lives on the player's GHL contact, in four tabs, with the pending changes listed beside
+ * the form before and after. Only changed values are sent; the server checks them again. Tabs with changes or errors say so in their label. Closing with unsaved changes
+ * asks first. The error of a failed save shows under the Save button. Mount it only while open, so it starts from the saved values.
+ */
+export function PlayerEditModal({ playerName, contactId, form, guardian, onClose, onSaved, initialTab = "profile" }: {
+  playerName: string; contactId: string; form: EditForm; guardian: GuardianDetails | null; onClose: () => void; onSaved: (fields: string[]) => void; initialTab?: EditTab;
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(form.fields.map(field => [field.key, field.value])));
+  const [tab, setTab] = useState<EditTab>(initialTab), [busy, setBusy] = useState(false), [error, setError] = useState(""), [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({}), [submitted, setSubmitted] = useState(false), [leaving, setLeaving] = useState(false);
+  const dirty = useMemo(() => form.fields.filter(field => normalizeEdit(field.kind, values[field.key] ?? "") !== normalizeEdit(field.kind, field.value)), [form.fields, values]);
+  const problems = useMemo(() => Object.fromEntries(form.fields.map(field => [field.key, editProblem(field, normalizeEdit(field.kind, values[field.key] ?? ""))]).filter(([, problem]) => problem)), [form.fields, values]);
+  const shownError = (field: EditField) => serverErrors[field.key] || ((touched[field.key] || submitted) ? problems[field.key] ?? "" : "");
+  const tabs = EDIT_TABS.filter(entry => form.fields.some(field => field.tab === entry.value) || (entry.value === "contact" && guardian)).map(entry => {
+    const changed = dirty.filter(field => field.tab === entry.value).length, broken = form.fields.some(field => field.tab === entry.value && shownError(field));
+    return { value: entry.value, label: `${entry.label}${broken ? " (needs a fix)" : changed ? ` (${changed})` : ""}` };
+  });
+  const ledger: LedgerItem[] = dirty.map(field => ({ key: field.key, label: field.label, group: EDIT_TABS.find(entry => entry.value === field.tab)?.label, before: field.value, after: normalizeEdit(field.kind, values[field.key] ?? "") }));
+
+  function change(key: string, value: string) { setValues(current => ({ ...current, [key]: value })); setServerErrors(current => { const rest = { ...current }; delete rest[key]; return rest; }); setLeaving(false); }
+  function close() { if (busy) return; if (dirty.length && !leaving) { setLeaving(true); return; } onClose(); }
+  async function save() {
+    setSubmitted(true); setError("");
+    const broken = form.fields.find(field => problems[field.key]);
+    if (broken) { setTab(broken.tab); setError("Some details need a fix before they can be saved."); return; }
+    if (!dirty.length) { setError("Nothing has changed."); return; }
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/players/${encodeURIComponent(contactId)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ changes: Object.fromEntries(dirty.map(field => [field.key, values[field.key] ?? ""])) }) });
+      if (!response.ok) {
+        const body = await response.clone().json().catch(() => ({})) as { errors?: Record<string, string> };
+        if (body.errors && Object.keys(body.errors).length) { setServerErrors(body.errors); const first = form.fields.find(field => body.errors?.[field.key]); if (first) setTab(first.tab); }
+        throw new Error(await failureMessage(response, "The player could not be saved. Try again."));
+      }
+      onSaved(((await response.json()) as { fields: string[] }).fields);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "The player could not be saved. Try again."); }
+    finally { setBusy(false); }
+  }
+
+  const fields = form.fields.filter(field => field.tab === tab);
+  return (
+    <Modal open onClose={close} size="2xl" title="Edit player" eyebrow={<span>{playerName}</span>}
+      description="Changes are saved to the player's GHL contact and shown here straight away."
+      aside={<ChangeLedger items={ledger} onUndo={busy ? undefined : key => change(key, form.fields.find(field => field.key === key)?.value ?? "")} />} asideLabel="Changes to save">
+      <form className="player-edit" noValidate onSubmit={event => { event.preventDefault(); if (!busy) void save(); }}>
+        <Tabs variant="underline" tabs={tabs} active={tab} onChange={value => setTab(value as EditTab)} id="player-edit-tabs" panelId="player-edit-panel" label="Player detail sections" />
+        <div id="player-edit-panel" role="tabpanel" aria-labelledby={`player-edit-tabs-tab-${tab}`} className="player-edit__panel">
+          <EditFieldsPanel fields={fields} values={values} errorOf={shownError} dirtyKeys={new Set(dirty.map(field => field.key))} busy={busy} guardian={tab === "contact" ? guardian : undefined}
+            onChange={change} onBlur={key => setTouched(current => ({ ...current, [key]: true }))} />
+        </div>
+        <ModalFooter className="modal__footer--split player-edit__footer">
+          {leaving && <p className="player-edit__leaving" role="status">You have {dirty.length} unsaved {dirty.length === 1 ? "change" : "changes"}.</p>}
+          <span className="modal__spacer" />
+          {leaving
+            ? <><Button type="button" variant="secondary" onClick={() => setLeaving(false)}>Keep editing</Button><Button type="button" variant="destructive" onClick={onClose}>Discard changes</Button></>
+            : <><Button type="button" variant="secondary" disabled={busy} onClick={close}>Cancel</Button><Button type="submit" icon="check" loading={busy}>Save changes</Button></>}
+        </ModalFooter>
+        {error && <div className="player-edit__error"><Alert tone="error">{error}</Alert></div>}
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * One tab of the Edit player form: its fields under their group headings, a dot on each changed label, and on the Contact tab the guardian, read only.
+ * `guardian` undefined leaves the guardian part out; null says none is saved.
+ */
+export function EditFieldsPanel({ fields, values, errorOf, dirtyKeys, busy, guardian, onChange, onBlur }: {
+  fields: readonly EditField[]; values: Record<string, string>; errorOf: (field: EditField) => string; dirtyKeys: ReadonlySet<string>; busy: boolean;
+  guardian?: GuardianDetails | null; onChange: (key: string, value: string) => void; onBlur: (key: string) => void;
+}) {
+  const groups = [...new Set(fields.map(field => field.group))];
+  return (
+    <>
+      {groups.map(group => (
+        <fieldset key={group} className="ds-edit-group">
+          <legend>{group}</legend>
+          <div className="ds-edit-group__fields">
+            {fields.filter(field => field.group === group).map(field => (
+              <FormField key={field.key} label={field.label} required={field.required} help={field.help ?? (field.kind === "list" ? "Separate entries with commas." : undefined)} error={errorOf(field)}
+                wide={field.kind === "textarea" || field.kind === "list" || field.kind === "link"} className={dirtyKeys.has(field.key) ? "is-dirty" : undefined}>
+                {field.kind === "textarea"
+                  ? <TextareaField name={field.key} rows={4} maxLength={EDIT_LONG_MAX} value={values[field.key] ?? ""} disabled={busy} onChange={event => onChange(field.key, event.target.value)} onBlur={() => onBlur(field.key)} />
+                  : <Input name={field.key} type={INPUT_TYPE[field.kind] ?? "text"} autoComplete="off" value={values[field.key] ?? ""} disabled={busy} onChange={event => onChange(field.key, event.target.value)} onBlur={() => onBlur(field.key)} />}
+              </FormField>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      {guardian !== undefined && (
+        <fieldset className="ds-edit-group">
+          <legend>Guardian</legend>
+          <p className="muted player-edit__note">{guardian ? `${guardian.name} (${guardian.relationship}), ${guardian.email}, ${guardian.phone}. ` : "No guardian saved. "}The player manages their guardian in their own Settings, so it is not edited here.</p>
+        </fieldset>
+      )}
+    </>
+  );
+}

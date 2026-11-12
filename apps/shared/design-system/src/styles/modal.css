@@ -67,3 +67,30 @@
 .ds-activity__text{margin:0;color:var(--ink)}
 .ds-activity__detail{margin:6px 0 0;padding:1px 0 1px 10px;border-left:2px solid var(--focus);color:var(--text-secondary);quotes:none}
 .ds-activity-empty{margin:0;color:var(--muted);font-size:13px}
+
+/* ChangeLedger: the pending edits of a form modal, before struck through and after in full ink, so the save reads as a list of substitutions. */
+.ds-ledger{display:grid;gap:14px;align-content:start}
+.ds-ledger__head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.ds-ledger__title{margin:0;font-size:15px;font-weight:700;letter-spacing:-.005em}
+.ds-ledger__count{color:var(--muted);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;text-transform:uppercase;letter-spacing:.06em}
+.ds-ledger__list{display:grid;gap:0;margin:0;padding:0;list-style:none;border-top:1px solid color-mix(in srgb,var(--line) 40%,transparent)}
+.ds-ledger__item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 40%,transparent);animation:ds-ledger-in .18s ease-out}
+.ds-ledger__label{display:grid;gap:2px;font-size:13px;font-weight:600}
+.ds-ledger__group{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.ds-ledger__values{grid-column:1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.ds-ledger__values>svg{flex:none;color:var(--muted)}
+.ds-ledger__before{color:var(--muted);text-decoration-thickness:1px}
+.ds-ledger__after{color:var(--ink);font-weight:600;text-decoration:none;box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--accent,var(--focus)) 55%,transparent)}
+.ds-ledger__undo{grid-column:2;grid-row:1/span 2;align-self:center;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.ds-ledger__undo:hover{background:color-mix(in srgb,var(--line) 18%,transparent)}
+.ds-ledger__undo:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-ledger__empty{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+@keyframes ds-ledger-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.ds-ledger__item{animation:none}}
+/* An edit form inside a modal pane: fields in two columns grouped under small headings; wide fields span both. */
+.ds-edit-group{display:grid;gap:12px;margin:0;padding:0;border:0;min-width:0}
+.ds-edit-group>legend{padding:0;margin-bottom:4px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.ds-edit-group__fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+.ds-edit-group__fields>.wide{grid-column:1/-1}
+.ds-edit-group .wizard-field.is-dirty>label::after{content:"";display:inline-block;width:6px;height:6px;margin-left:8px;border-radius:50%;background:var(--accent,var(--focus));vertical-align:middle}
+@media(max-width:560px){.ds-edit-group__fields{grid-template-columns:minmax(0,1fr)}}

@@ -48,8 +48,17 @@
 /* The pay page (plan 0088): one card; the receipt opens it with no space of its own above. */
 .pay-card>.receipt-slip{margin-top:0}.pay-card>.receipt-slip:last-child{margin-bottom:0}
 .pay-form>.section-title:first-child{margin-top:0}
-.player-detail__source{display:grid;gap:8px;justify-items:start}
-.player-detail__source>p{margin:0}
+.player-detail__notice{display:grid;justify-items:end}
+.player-detail__notice>*{max-width:min(520px,100%)}
+@media(max-width:640px){.player-detail__notice{justify-items:stretch}}
+/* Edit player modal: the tab strip, then one group of fields per heading; the save error sits under the footer's Save button. */
+.player-edit{display:grid;gap:20px}
+.player-edit__panel{display:grid;gap:24px}
+.player-edit__note{margin:0;font-size:13px;line-height:1.5}
+.player-edit .modal__footer{margin:0;padding:16px 0 0;border-top:1px solid color-mix(in srgb,var(--line) 40%,transparent);align-items:center;flex-wrap:wrap}
+.player-edit__leaving{margin:0;color:var(--ink);font-size:13px;font-weight:600}
+.player-edit__error{display:grid;justify-items:end}
+.player-edit__error>*{max-width:min(440px,100%)}
 .player-detail__panel .section-title{margin:0 0 14px;font-size:18px}
 .player-detail__panel>.form-card{padding:0;border:0;box-shadow:none;background:transparent}
 .player-overview{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 40px}
