@@ -118,3 +118,4 @@
 .dash-stat--link{display:block;color:inherit;text-decoration:none;transition:border-color .15s,box-shadow .15s}.dash-stat--link:hover{border-color:#cda249;box-shadow:0 4px 16px rgba(16,24,40,.08)}.dash-stat--link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.dash-stat--link{transition:none}}
 .app-avatar--art{padding:0;overflow:hidden;background:var(--surface-subtle)}.app-avatar--art img{display:block;width:100%;height:100%}
+.app-user__badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.app-user__badges .fxp-status{padding:1px 8px;font-size:11px}

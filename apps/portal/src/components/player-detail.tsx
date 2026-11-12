@@ -199,7 +199,7 @@ function Intake({ collections }: { collections: readonly IntakeCollection[] }) {
   return (
     <section aria-labelledby="player-intake-title" className="player-intake">
       <h2 id="player-intake-title" className="sr-only">Intake</h2>
-      <Card><FieldSheet collections={sheet} shared={shared} emptyText={NOT_RECORDED} label="Intake collections" /></Card>
+      <FieldSheet collections={sheet} shared={shared} emptyText={NOT_RECORDED} label="Intake collections" />
     </section>
   );
 }
