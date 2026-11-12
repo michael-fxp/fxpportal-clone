@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CvDropzone } from "../src/components/cv-card";
 import { CV_MESSAGES, CV_STATUS_LABEL, CV_STORED_STATUSES, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvNeedsAdmin, cvNoFileNotice, cvReviewUrl } from "../src/lib/cv";
 import type { CvActor, CvStatus, CvStoredStatus } from "../src/lib/cv";
-import { CV_FAILED_SUBJECT, CV_READY_SUBJECT, cvAssetsLink, cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
+import { CV_FAILED_SUBJECT, CV_READY_SUBJECT, cvTabLink, cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
 
 /* Plan 0075: the pure rules. Every (actor, from, to) is checked against the plan's table, so a move added by accident fails here. */
 const ALLOWED: Record<CvActor, [CvStatus, CvStoredStatus][]> = {
@@ -100,12 +100,12 @@ test("the schemas: a revision and a failed check need a note of at most 2,000 ch
   assert.equal(cvReviewUrl("not a link"), undefined); assert.equal(cvReviewUrl("javascript:alert(1)"), undefined);
 });
 
-test("the emails link to the Assets tab on APP_URL and never carry a note", () => {
+test("the emails link to the CV Upload tab (plan 0091) on APP_URL and never carry a note", () => {
   const input = { to: "ana@example.test", firstName: "<b>Ana</b>", baseUrl: "https://portal.example.test" };
-  assert.equal(cvAssetsLink(input.baseUrl), "https://portal.example.test/player?tab=assets");
+  assert.equal(cvTabLink(input.baseUrl), "https://portal.example.test/player?tab=cv");
   for (const [mail, subject] of [[cvReadyMail(input), CV_READY_SUBJECT], [cvFailedMail(input), CV_FAILED_SUBJECT]] as const) {
     assert.equal(mail.subject, subject);
-    assert.ok(mail.html.includes("https://portal.example.test/player?tab=assets")); assert.ok(mail.text.includes("https://portal.example.test/player?tab=assets"));
+    assert.ok(mail.html.includes("https://portal.example.test/player?tab=cv")); assert.ok(mail.text.includes("https://portal.example.test/player?tab=cv"));
     assert.doesNotMatch(mail.html, /<b>Ana/, "the name is escaped");
   }
 });

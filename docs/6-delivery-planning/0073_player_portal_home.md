@@ -2,6 +2,8 @@
 
 Status: built, not deployed (portal 0.3.17). QA browser check still to do.
 
+Later change: plan 0091 (`0091_player_cv_tab_video_board.md`, portal 0.3.75) replaced the player's Assets tab with CV Upload and Video Highlights tabs; `?tab=assets` opens CV Upload.
+
 After a player sets their password, Home shows their own Player Detail page (the owner's "Player 360"; the name appears nowhere else in the repo, so it is read as plan 0068's page). The sidebar has Home and Settings.
 Players aged 16 or under manage their guardian in Settings; older players see it disabled. This opens a staff page to a new audience and adds the portal's first player-owned write.
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { KanbanColumnData } from "@fxp/design-system";
 import { CV_OWN_FILE } from "./cv";
 import type { PlayerCv } from "./cv";
 import { eventDate } from "./player-detail";
@@ -122,6 +123,36 @@ export type PlayerVideoCardData =
   | { state: "form"; cvUrl: string }
   | { state: "complete"; cvUrl: string; videoUrl: string }
   | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string };
+
+/**
+ * The player's own board on their Home (plan 0091), read only: the player's steps in flow order, titled from `PLAYER_VIDEO_LABEL` so the board and the badge never disagree.
+ * `uploaded` never rests in a real run (a submission goes straight on to the admin's check), so it shares In review. Every status sits in exactly one column (tested).
+ */
+export const PLAYER_COLUMNS: readonly BoardColumn[] = [
+  { id: "review", title: PLAYER_VIDEO_LABEL.admin_review, tone: 1, statuses: ["uploaded", "admin_review"] },
+  { id: "missing", title: PLAYER_VIDEO_LABEL.files_missing, tone: 4, statuses: ["files_missing"] },
+  { id: "editing", title: PLAYER_VIDEO_LABEL.editing, tone: 2, statuses: ["ready_for_editing", "editing", "final_review"] },
+  { id: "player", title: PLAYER_VIDEO_LABEL.player_review, tone: 4, statuses: ["player_review"] },
+  { id: "revision", title: PLAYER_VIDEO_LABEL.revision, tone: 2, statuses: ["revision"] },
+  { id: "done", title: PLAYER_VIDEO_LABEL.done, tone: 3, statuses: ["done"] },
+];
+/** The one card's client key. Never the video's D1 ID: the player never receives it. */
+export const PLAYER_CARD_ID = "own-video";
+export const PLAYER_CARD_TITLE = "Your highlight video";
+/** Where the player's card sits: a portal video in its status's column, a GHL video link (no portal video) in Done, and nothing before footage is sent. */
+export function playerBoardStatus(card: PlayerVideoCardData): VideoStatus | null {
+  if (card.state === "video") return card.video.status;
+  return card.state === "complete" ? "done" : null;
+}
+/** The player's board (plan 0091): every column, with the one card in its column when there is one. The card has no editor, due date or ID; `revision` is "Revision n of 3" once there is one. */
+export function playerBoardColumns(card: PlayerVideoCardData): KanbanColumnData[] {
+  const status = playerBoardStatus(card);
+  const revision = card.state === "video" ? revisionLabel(MAX_REVISIONS - card.video.revisionsLeft) : "";
+  return PLAYER_COLUMNS.map(({ id, title, tone, statuses }) => ({
+    id, title, tone,
+    cards: status && statuses.includes(status) ? [{ id: PLAYER_CARD_ID, title: PLAYER_CARD_TITLE, tag: PLAYER_VIDEO_LABEL[status], tagTone: "muted" as const, noPeople: true, ...(revision ? { labels: [revision] } : {}) }] : [],
+  }));
+}
 
 export const EDITING_HOURS = "24-48 hours";
 /** "24-48 hours, due Nov 07, 2026 to Nov 08, 2026", counted from the assignment, in the business time zone. */

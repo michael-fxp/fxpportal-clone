@@ -2,6 +2,8 @@
 
 Status: PR A (staff side) and PR B (player side) built, merged with main 7 Nov 2026 (portal 0.3.29 and 0.3.30), neither merged to main and not in production. Staging ran PR B at `edb1f95` before this merge. PR C and phase 2 come later. Written 5 Nov 2026, revised 6 Nov 2026.
 
+Later change: plan 0091 (`0091_player_cv_tab_video_board.md`, portal 0.3.75) moved PR B's player card to a Video Highlights tab on the player's Home: a read-only board whose card opens a modal with the same forms (`components/player-video-board.tsx`; `player-video-card.tsx` is gone).
+
 Source: Confluence [2 - Video Highlights](https://chpecson.atlassian.net/wiki/spaces/SD/pages/5767169/2+-+Video+Highlights).
 
 A player sends footage, an admin checks it, an editor makes the video and the player approves it or asks for revisions. Player, admin and editor boards follow the same video.

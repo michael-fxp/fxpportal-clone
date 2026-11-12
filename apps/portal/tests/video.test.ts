@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activityText, revisionLabel, ADMIN_COLUMNS, EDITOR_COLUMNS, MAX_REVISIONS, VIDEO_STATUSES, VIDEO_STATUS_LABEL, assignmentTimeline, canManageVideos, canUseEditingBoard, checkSchema, finalSchema, nextStatus, reviewSchema } from "../src/lib/video";
+import { activityText, revisionLabel, ADMIN_COLUMNS, EDITOR_COLUMNS, PLAYER_COLUMNS, PLAYER_VIDEO_LABEL, playerBoardColumns, MAX_REVISIONS, VIDEO_STATUSES, VIDEO_STATUS_LABEL, assignmentTimeline, canManageVideos, canUseEditingBoard, checkSchema, finalSchema, nextStatus, reviewSchema } from "../src/lib/video";
 import type { VideoAction, VideoActorKind, VideoStatus } from "../src/lib/video";
 
 /* The rules of plan 0076: every allowed move, and every other combination of status, action and actor refused. */
@@ -141,4 +141,26 @@ test("activityText says what each event of the log was, for every row of plan 00
 
 test("revisionLabel: nothing before the first revision, then the count of 3", () => {
   assert.deepEqual([revisionLabel(0), revisionLabel(1), revisionLabel(3)], ["", "Revision 1 of 3", "Revision 3 of 3"]);
+});
+
+test("the player's board (plan 0091): six columns in flow order, titled from the player's labels, every status in exactly one", () => {
+  assert.deepEqual(PLAYER_COLUMNS.map(column => column.title), ["In review", "Files missing", "Editing", "Ready for your review", "Editing your changes", "Done"]);
+  for (const status of VIDEO_STATUSES) {
+    const homes = PLAYER_COLUMNS.filter(column => column.statuses.includes(status));
+    assert.equal(homes.length, 1, status);
+    if (status !== "uploaded") assert.equal(homes[0].title, PLAYER_VIDEO_LABEL[status], `${status}: the column says what the badge says`);
+  }
+  assert.deepEqual(PLAYER_COLUMNS.filter(column => column.tone === 4).map(column => column.id), ["missing", "player"], "the player's own steps stand out");
+});
+
+test("playerBoardColumns: a video's one card in its column with a fixed key, a GHL link in Done, nothing before footage", () => {
+  const video = { status: "revision" as const, onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionsLeft: 1, photos: [], clips: [], finalUrl: "" };
+  const cards = (columns: ReturnType<typeof playerBoardColumns>) => columns.flatMap(column => column.cards.map(card => ({ column: column.id, ...card })));
+  const revision = cards(playerBoardColumns({ state: "video", cvUrl: "", video }));
+  assert.equal(revision.length, 1);
+  assert.deepEqual([revision[0].column, revision[0].id, revision[0].title, revision[0].tag, revision[0].labels], ["revision", "own-video", "Your highlight video", "Editing your changes", ["Revision 2 of 3"]]);
+  assert.equal(revision[0].people, undefined); assert.equal(revision[0].due, undefined); assert.equal(revision[0].noPeople, true);
+  assert.deepEqual(cards(playerBoardColumns({ state: "complete", cvUrl: "", videoUrl: "https://example.com/v" })).map(card => [card.column, card.tag]), [["done", "Done"]]);
+  for (const card of [{ state: "form", cvUrl: "" }, { state: "not_ready" }] as const) assert.equal(cards(playerBoardColumns(card)).length, 0, card.state);
+  assert.equal(playerBoardColumns({ state: "not_ready" }).length, 6);
 });
