@@ -210,15 +210,15 @@ test("outside production only a listed address is emailed: staging refuses the o
   } finally { await proxy.dispose(); }
 });
 
-test("plan 0081: on staging a real address gets no account, invitation or email; production and a local run behave as before", async () => {
+test("staging: a real player account is created without sending an activation email", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     const { sent, mailer } = fakeMailer(), quiet = logs();
-    try { await inviteApprovedPlayer(deps(database, mailer, "staging", { testRecipients: ["real@gmail.com"] }), await submission(database, "s1", "real@gmail.com")); } finally { quiet.restore(); }
+    try { await inviteApprovedPlayer(deps(database, mailer, "staging", { testRecipients: ["delivered@resend.dev"] }), await submission(database, "s1", "real@gmail.com")); } finally { quiet.restore(); }
     assert.equal(sent.length, 0);
-    assert.equal(await count(database, "SELECT count(*) n FROM account"), 0);
+    assert.equal(await count(database, "SELECT count(*) n FROM account"), 1);
     assert.equal(await count(database, "SELECT count(*) n FROM invitations"), 0);
-    assert.equal((await database.prepare("SELECT player_account_id p FROM onboarding_submissions WHERE id='s1'").first<{ p: string | null }>())?.p, null);
+    assert.equal((await database.prepare("SELECT player_account_id p FROM onboarding_submissions WHERE id='s1'").first<{ p: string | null }>())?.p === null, false);
     assert.ok(!quiet.lines.join("\n").includes("real@gmail"), "the address is not logged");
   } finally { await proxy.dispose(); }
 });

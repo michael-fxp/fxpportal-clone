@@ -91,7 +91,7 @@ const liveInvitation = (database: D1Database, accountId: string) => database.pre
 export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: string; email: string; answers: Parameters<typeof applicantName>[0] }): Promise<void> {
   try {
     const { database } = deps, email = submission.email.trim().toLowerCase();
-    // Staging's accounts stay made up (plan 0081): a real address never gets a row here, even though no mail would go to it.
+    // Validate the address; the separate mail guard still blocks real staging recipients.
     if (!stagingEmailAllowed(deps.environment, email)) { log("player_invite_staging_address_refused"); return; }
     const done = await database.prepare("SELECT player_account_id FROM onboarding_submissions WHERE id=?").bind(submission.id).first<{ player_account_id: string | null }>();
     if (!done || done.player_account_id) { log("player_invite_already_handled"); return; }

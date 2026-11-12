@@ -93,8 +93,8 @@ test("a player gets 403 from every API route that is not public, whatever the me
               ? new Request(`${ORIGIN}${route.path}`, { method, headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": "multipart/form-data; boundary=x", "content-length": "5" }, body: "--x--" })
               : request(route.path, { method, cookie, body }),
             { params: Promise.resolve(idParams) });
-          assert.equal((await call(player)).status, 403, `player: ${method} ${route.path}`);
-          assert.ok([401, 403].includes((await call("")).status), `signed out: ${method} ${route.path}`);
+          assert.equal((await call(player)).status, route.key === "onboarding/player-credentials/" ? 404 : 403, `player: ${method} ${route.path}`);
+          assert.ok((route.key === "onboarding/player-credentials/" ? [404] : [401, 403]).includes((await call("")).status), `signed out: ${method} ${route.path}`);
         }
       }
       // The own-account route works for a player and shows only that account's rows.

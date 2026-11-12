@@ -229,7 +229,7 @@ test("what Sentinel is sent: no password, only the @example.test address typed, 
   await auth.handler(signIn("seed-closer@example.test", PASSWORD));
   await auth.handler(signIn("seed-closer@example.test", WRONG));
   await auth.handler(signIn("nobody@example.test", WRONG));
-  // A real address never reaches the library on staging (plan 0081, Decision 15), so never Sentinel either.
+  // Real staging addresses use the library without dashboard/Sentinel plugins.
   await auth.handler(signIn("someone@gmail.com", WRONG));
   await settle();
   const sent = outbound.filter(call => /better-auth\.com/.test(call.url));
