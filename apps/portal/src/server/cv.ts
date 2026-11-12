@@ -9,7 +9,7 @@ import { newCvKey, storeCvFile } from "./cv-files";
 import { appEnvironment } from "./environment";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { resolveOwnContact } from "./own-contact";
+import { isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { envValue } from "./runtime-env";
 
@@ -146,11 +146,12 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
 export type CvMailDeps = { config: () => Promise<GhlConfig>; mailer: Mailer | undefined; environment: AppEnvironment; testRecipients: readonly string[]; baseUrl: string };
 
 /** Emails the player at the contact's GHL address after an admin's move. Never throws and never undoes the move: the admin is told what happened. Logs event names only. */
-async function emailPlayer(deps: CvMailDeps, contactId: string, make: typeof cvReadyMail): Promise<CvMailResult> {
+async function emailPlayer(database: D1Database, deps: CvMailDeps, contactId: string, make: typeof cvReadyMail): Promise<CvMailResult> {
   const fail = (event: string, result: CvMailResult) => { console.error(JSON.stringify({ event })); return result; };
   if (!deps.mailer) return fail("cv_mail_unconfigured", "not_configured");
   try {
-    const player = await getPlayer(await deps.config(), contactId);
+    // A contact approved while GHL was read-only is not in GHL: its address is the approved registration's.
+    const player = isPortalOnly(contactId) ? (await portalProfile(database, contactId))?.player : await getPlayer(await deps.config(), contactId);
     if (!player?.email) return fail("cv_mail_no_address", "failed");
     if (!mailAllowed(deps.environment, deps.testRecipients, player.email)) return fail("cv_mail_refused", "refused");
     await deps.mailer(make({ to: player.email, firstName: player.name.split(/\s+/)[0] ?? "", baseUrl: deps.baseUrl }));
@@ -180,7 +181,7 @@ export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<Cv
   const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note: input.data.to === "own_failed" ? input.data.note : null, fields });
   if (!moved) throw new CvError(STALE, 409);
   if (input.data.to !== "own_failed") return { status: input.data.to };
-  return { status: input.data.to, mail: await emailPlayer(await mail(), contactId, cvFailedMail) };
+  return { status: input.data.to, mail: await emailPlayer(database, await mail(), contactId, cvFailedMail) };
 }
 
 /** The admin's PDF: stored, moved to `ready_for_player`, then the player is emailed. */
@@ -188,5 +189,5 @@ export async function uploadCvAsAdmin(database: D1Database, files: R2Bucket | un
   const row = await adminRow(database, contactId);
   if (!canMoveCv("admin", row.status, "ready_for_player")) throw new CvError(STALE, 409);
   await storeThenMove(database, files, contactId, file, fields => applyMove(database, { contactId, actorId, from: row.status, to: "ready_for_player", fields }));
-  return { status: "ready_for_player", mail: await emailPlayer(await mail(), contactId, cvReadyMail) };
+  return { status: "ready_for_player", mail: await emailPlayer(database, await mail(), contactId, cvReadyMail) };
 }

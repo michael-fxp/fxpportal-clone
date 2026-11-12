@@ -111,6 +111,8 @@ export type ActivityInput = {
   links: readonly { id: string; sentAt: string }[];
   payments: readonly { entryId: string; type: "payment_reported" | "payment_verified" | "reversal"; amountMinor: number; currency: string; createdAt: string; reversesPayment: boolean; entryKey?: string | null }[];
   pauses: readonly { id: string; startedAt: string; resumedAt: string | null; reason: string }[];
+  /** The player's own uploads (CV file sent for the check, highlight footage sent). Shown to both audiences. */
+  uploads?: readonly { id: string; kind: "cv" | "video"; at: string }[];
   /** Admin only: edits saved in the Edit player modal and Sync with GHL clicks (audit_events), with who did them. Never in the player's own view. */
   changes?: readonly PlayerChange[];
 };
@@ -144,6 +146,7 @@ export function activityFrom(input: ActivityInput): ActivityEvent[] {
     events.push({ id: `paused-${row.id}`, at: row.startedAt, title: row.reason ? `Paused: ${row.reason}` : "Paused", tone: "warning" });
     if (row.resumedAt) events.push({ id: `resumed-${row.id}`, at: row.resumedAt, title: "Unpaused", tone: "success" });
   }
+  for (const row of input.uploads ?? []) events.push({ id: `upload-${row.id}`, at: row.at, title: row.kind === "cv" ? "CV uploaded" : "Highlight footage sent", tone: "info" });
   for (const row of input.changes ?? []) events.push({ id: `${row.action}-${row.id}`, at: row.at, title: changeTitle(row), tone: row.action === "synced" ? "neutral" : "info" });
   return events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id.localeCompare(a.id));
 }
@@ -189,6 +192,8 @@ export type PlayerDetail = {
   nextAction: NextAction;
   /** When the profile was copied from GHL into D1 (plan 0084), for the admin's "Copied from GHL" line; null or absent when it was read from GHL live. Never in the player's own view. */
   copiedAt?: string | null;
+  /** Admin only: the contact was approved while GHL was read-only, so the profile is the approved registration's and GHL has no contact to edit or sync. */
+  portalOnly?: boolean;
   /** Admin only: the Edit player modal's fields and current values. Never in the player's own view. */
   edit?: EditForm;
   /** The football intake field map (plan 0086), built on the server for the audience: three collections for staff, CV + highlights and Shortlist for the player. */

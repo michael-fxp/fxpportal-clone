@@ -9,7 +9,7 @@ import { cvFormUrl, cvSummary } from "./cv";
 import type { GhlConfig } from "./ghl";
 import { playerProfile } from "./ghl-copy";
 import { readGuardian } from "./guardian";
-import { CONTACT_ID, resolveOwnContact } from "./own-contact";
+import { CONTACT_ID, isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { loadLedger } from "./payments-ledger";
 import { playerChanges } from "./player-edit";
@@ -31,7 +31,9 @@ const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, 
  */
 export async function getPlayerDetail(config: GhlConfig, database: D1Database, contactId: string): Promise<PlayerDetail | undefined> {
   if (!CONTACT_ID.test(contactId)) return undefined;
-  const profile = await playerProfile(config, database, contactId);
+  // A contact approved while GHL was read-only was never in GHL: its profile comes from the approved registration, and it cannot be edited or synced.
+  const portalOnly = isPortalOnly(contactId);
+  const profile = portalOnly ? await portalProfile(database, contactId) : await playerProfile(config, database, contactId);
   if (!profile) return undefined;
   const { player, copiedAt, contact, fields } = profile;
   const email = player.email.toLowerCase();
@@ -43,7 +45,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id
     ?? (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())?.account_id;
-  return { ...detail, activity: activityFrom({ ...activityInput, changes }), edit: editForm(editSpecs(contact, fields)), copiedAt, intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
+  return { ...detail, activity: activityFrom({ ...activityInput, changes }), edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
 }
 
 /**
@@ -70,7 +72,7 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
 async function compose(database: D1Database, profile: GhlPlayerDetail, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput }> {
   const ids = submissions.map(row => row.id), marks = ids.map(() => "?").join(",");
   const many = async <T,>(sql: string) => (ids.length ? (await database.prepare(sql).bind(...ids).all<T>()).results : []);
-  const [decisions, links, payments, pauses, cv, list] = await Promise.all([
+  const [decisions, links, payments, pauses, cv, list, uploads] = await Promise.all([
     many<{ id: string; decision: ActivityInput["decisions"][number]["decision"]; decided_at: string }>(`SELECT id, decision, decided_at FROM onboarding_decisions WHERE submission_id IN (${marks})`),
     many<{ id: string; sent_at: string }>(`SELECT id, sent_at FROM payment_links WHERE sent_at IS NOT NULL AND submission_id IN (${marks})`),
     // One line per entry (the debit side). A reversal counts only when it undoes a reported payment; the reversal of its verification and price edits are not events.
@@ -81,6 +83,10 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
     cvSummary(database, contactId),
     // The list comes from D1 only, never from GHL's tags or Program Status (plan 0083 PR B step 4).
     playerStatus(database, contactId),
+    // The player's own uploads: a CV file sent for the check, and highlight footage sent (or sent again after files were marked missing).
+    database.prepare(`SELECT 'cv-' || rowid AS id, 'cv' AS kind, created_at AS at FROM player_cv_events WHERE contact_id = ? AND to_status = 'own_check'
+      UNION ALL SELECT 'video-' || e.id, 'video', e.created_at FROM player_video_events e JOIN player_videos v ON v.id = e.video_id WHERE v.ghl_contact_id = ? AND e.to_status = 'uploaded'`)
+      .bind(contactId, contactId).all<{ id: string; kind: "cv" | "video"; at: string }>().then(result => result.results),
   ]);
   const player = { ...profile, list };
   const current = submissions[0];
@@ -94,6 +100,7 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
     links: links.map(row => ({ id: row.id, sentAt: row.sent_at })),
     payments: payments.map(row => ({ entryId: row.entry_id, type: row.entry_type, amountMinor: row.amount_minor, currency: row.currency, createdAt: row.created_at, reversesPayment: row.reverses_payment === 1, entryKey: row.entry_key })),
     pauses: pauses.map(row => ({ id: row.id, startedAt: row.started_at, resumedAt: row.resumed_at, reason: row.reason })),
+    uploads,
   };
   const detail: PlayerDetail = {
     player, submission,
