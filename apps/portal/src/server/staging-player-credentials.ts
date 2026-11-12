@@ -24,11 +24,14 @@ export async function createStagingPlayerCredentials(request: Request, deps: Dep
     const name = [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim() || email;
     const database = deps.database;
     if (await database.prepare("SELECT id FROM account WHERE email=? COLLATE NOCASE").bind(email).first()) return Response.json({ error: "An account already exists. No password was changed." }, { status: 409 });
+    if (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id=?").bind(contact.id).first()) return Response.json({ error: "This GHL player already has a login. No password was changed." }, { status: 409 });
     const id = crypto.randomUUID();
     const hash = await hashPassword(body.password);
     await database.batch([
       database.prepare("INSERT INTO account(id,name,email,emailVerified,role,status,password_reset_required,must_change_password) VALUES (?,?,?,1,'player','active',0,?)").bind(id, name, email, body.mustChangePassword ? 1 : 0),
       setPasswordStatement(database, id, hash),
+      // The account's own GHL contact, for resolveOwnContact when no submission links them.
+      database.prepare("INSERT INTO player_account_contacts(account_id,contact_id,created_by) VALUES (?,?,?)").bind(id, contact.id, actor.id),
       database.prepare("UPDATE onboarding_submissions SET player_account_id=? WHERE ghl_contact_id=? AND lower(player_email)=? AND player_account_id IS NULL").bind(id, contact.id, email),
       database.prepare("INSERT INTO audit_events(id,actor_user_id,action,affected_user_id,metadata_json) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(), actor.id, "staging.player_credentials_created", id, JSON.stringify({ contactId: contact.id, mustChangePassword: body.mustChangePassword })),
     ]);

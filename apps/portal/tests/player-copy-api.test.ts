@@ -7,7 +7,7 @@ import { GET as listRoute } from "../src/app/api/players/route";
 import { resetFieldCache } from "../src/server/ghl";
 import { COPY_JSON_LIMIT } from "../src/server/ghl-copy";
 import { resolveOwnContact } from "../src/server/own-contact";
-import { getPlayerDetail } from "../src/server/player-detail";
+import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
 import { applyImport, previewImport } from "../src/server/player-import";
 import { applyEmailImport } from "../src/server/player-import-email";
 import { runSync } from "../src/server/player-sync";
@@ -222,6 +222,38 @@ test("own-access gate: the stored email on the copy decides without a GHL call (
     const live = await resolveOwnContact(config, database, account);
     assert.deepEqual([live.status, live.status === "ready" && live.copiedAt], ["ready", null]);
     assert.ok(state.calls.some(call => call.path === "/contacts/c1"));
+  } finally { await proxy.dispose(); }
+});
+
+test("own-access gate: a login with no submission resolves through player_account_contacts; the email check still refuses; a submission link wins", async () => {
+  const { proxy, database } = await importWorld();
+  try {
+    const state = keyedGhl([person("c1", "Ann", "One", { tags: ACTIVE, email: "ann@example.test" }), person("c2", "Bo", "Two", { tags: ACTIVE, email: "ann@example.test" })]);
+    await seedWith(database, state, ["c1", "c2"]);
+    await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES ('player-1','Ann','ann@example.test','player','active',1,NULL,0,0)").run();
+    const account = { id: "player-1", email: "ann@example.test", name: "Ann" }, config = configFor(state);
+    const realWarn = console.warn;
+    console.warn = () => {};
+    try {
+      assert.deepEqual(await resolveOwnContact(config, database, account), { status: "not_linked" });
+      await database.prepare("INSERT INTO player_account_contacts(account_id,contact_id,created_by) VALUES ('player-1','c1','admin-1')").run();
+      const ready = await resolveOwnContact(config, database, account);
+      assert.deepEqual([ready.status, ready.status === "ready" && ready.contactId], ["ready", "c1"]);
+      // Home renders from GHL with no submissions at all.
+      const home = await getOwnPlayerDetail(config, database, account);
+      assert.equal(home.status, "ready");
+      assert.ok(home.status === "ready" && home.detail.player.name.includes("Ann"));
+      // The email check still applies to the stored link.
+      await database.prepare("UPDATE player_contacts SET contact_json = json_set(contact_json, '$.email', 'parent@example.test') WHERE contact_id = 'c1'").run();
+      assert.deepEqual(await resolveOwnContact(config, database, account), { status: "mismatch" });
+      // A bad stored id is never sent to GHL.
+      await database.prepare("UPDATE player_account_contacts SET contact_id = 'bad id/../x' WHERE account_id = 'player-1'").run();
+      assert.deepEqual(await resolveOwnContact(config, database, account), { status: "not_ready" });
+      // A linked submission takes precedence over the stored link.
+      await database.prepare("INSERT INTO onboarding_submissions(id,player_email,answers_json,files_json,status,ghl_contact_id,player_account_id) VALUES ('s2','ann@example.test','{}','[]','approved','c2','player-1')").run();
+      const viaSubmission = await resolveOwnContact(config, database, account);
+      assert.deepEqual([viaSubmission.status, viaSubmission.status === "ready" && viaSubmission.contactId], ["ready", "c2"]);
+    } finally { console.warn = realWarn; }
   } finally { await proxy.dispose(); }
 });
 

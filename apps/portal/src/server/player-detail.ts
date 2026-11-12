@@ -41,7 +41,8 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
     .bind(contactId, email, email).all<SubmissionRow>();
   const [{ detail, activityInput }, changes] = await Promise.all([compose(database, player, contactId, submissions), playerChanges(database, contactId)]);
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
-  const linked = submissions.find(row => row.player_account_id)?.player_account_id;
+  const linked = submissions.find(row => row.player_account_id)?.player_account_id
+    ?? (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())?.account_id;
   return { ...detail, activity: activityFrom({ ...activityInput, changes }), edit: editForm(editSpecs(contact, fields)), copiedAt, intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
 }
 

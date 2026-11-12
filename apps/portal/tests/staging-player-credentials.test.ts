@@ -29,5 +29,10 @@ test("staging credentials: admin-only, GHL identity, no overwrite, no forced cha
     assert.equal(await storedPassword(database, id), hash);
     const audit = await database.prepare("SELECT metadata_json FROM audit_events WHERE affected_user_id=?").bind(id).first<{ metadata_json: string }>();
     assert.equal(audit!.metadata_json.includes("test-password"), false);
+    assert.deepEqual(await database.prepare("SELECT account_id,contact_id,created_by FROM player_account_contacts").all().then(r => r.results), [{ account_id: id, contact_id: "contact-1", created_by: "admin" }], "the login's contact is stored with the account");
+    // A contact that already has a login (its GHL email changed since) is refused, not a 500.
+    const moved = { ...deps, contact: async () => ({ id: "contact-1", email: "new@gmail.com", firstName: "Test", lastName: "Player" }) };
+    assert.equal((await createStagingPlayerCredentials(request(), moved)).status, 409);
+    assert.equal(await database.prepare("SELECT id FROM account WHERE email='new@gmail.com'").first(), null);
   } finally { await proxy.dispose(); }
 });
