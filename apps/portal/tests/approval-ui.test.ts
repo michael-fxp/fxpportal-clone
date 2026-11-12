@@ -259,6 +259,7 @@ test("the review page uses the header in place of the screen-reader-only h1, fir
   assert.ok(page.indexOf("<ApprovalHeader") < page.indexOf("<OnboardingSteps"), "above the steps card");
   assert.match(page, /<h2 className="section-title">Application<\/h2>\s*<ReviewSections variant="flat"/);
   assert.match(page, /<DecisionHistory variant="flat" items=\{activity\}/);
-  for (const heading of ["Application", "Payment receipt", "Activity history"]) assert.match(page, new RegExp(`<Card>\\s*<h2 className="section-title">${heading}</h2>`), heading);
+  for (const heading of ["Application", "Activity history"]) assert.match(page, new RegExp(`<Card>\\s*<h2 className="section-title">${heading}</h2>`), heading);
+  assert.match(page, /<ReviewSections variant="flat"[\s\S]*?<h3>Payment receipt<\/h3>[\s\S]*?<\/ReviewSections>/, "the receipt is a flat section inside the Application card");
   assert.match(page, /<PaymentsCard id=\{detail\.id\} variant="review"/);
 });

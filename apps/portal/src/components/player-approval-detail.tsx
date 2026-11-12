@@ -142,17 +142,18 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       <DetailColumns aside={<PaymentsCard id={detail.id} variant="review" onLoaded={setPayments} />}>
         <Card>
           <h2 className="section-title">Application</h2>
-          <ReviewSections variant="flat" sections={applicationGroups(detail.groups).map(group => ({ title: group.title, rows: group.rows.map(row => ({ ...row, figure: isFigureLine(row.label) })) }))} />
-        </Card>
-        <Card>
-          <h2 className="section-title">Payment receipt</h2>
-          {!detail.hasReceipt && <p className="muted">{awaiting ? "No receipt yet. The player uploads it from the payment link." : "No receipt on file."}</p>}
-          {detail.hasReceipt && !detail.canViewReceipt && <p className="muted">A receipt is on file. Admins can open it.</p>}
-          {detail.receipt && detail.canViewReceipt && (
-            <FileThumbnail key={receiptUrl} src={receiptUrl} type={detail.receipt.type}
-              label={`Payment receipt for ${detail.applicantName}`} title={`${receiptTypeLabel(detail.receipt.type)} receipt`}
-              description={formatBytes(detail.receipt.size)} actionLabel="Open receipt" onOpen={() => setReceiptOpen(true)} />
-          )}
+          <ReviewSections variant="flat" sections={applicationGroups(detail.groups).map(group => ({ title: group.title, rows: group.rows.map(row => ({ ...row, figure: isFigureLine(row.label) })) }))}>
+            <section className="review-section" aria-label="Payment receipt">
+              <h3>Payment receipt</h3>
+              {!detail.hasReceipt && <p className="muted">{awaiting ? "No receipt yet. The player uploads it from the payment link." : "No receipt on file."}</p>}
+              {detail.hasReceipt && !detail.canViewReceipt && <p className="muted">A receipt is on file. Admins can open it.</p>}
+              {detail.receipt && detail.canViewReceipt && (
+                <FileThumbnail key={receiptUrl} src={receiptUrl} type={detail.receipt.type}
+                  label={`Payment receipt for ${detail.applicantName}`} title={`${receiptTypeLabel(detail.receipt.type)} receipt`}
+                  description={formatBytes(detail.receipt.size)} actionLabel="Open receipt" onOpen={() => setReceiptOpen(true)} />
+              )}
+            </section>
+          </ReviewSections>
         </Card>
       </DetailColumns>
       <Card>

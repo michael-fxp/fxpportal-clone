@@ -8,10 +8,11 @@ export type ReviewSection = { title: string; rows: ReviewRow[] };
  * Stacked summary sections of label and value rows. Empty values (undefined, null or blank text) show `emptyText`.
  * `variant="flat"` (plan 0088) is for sections inside a `Card`: no box around each section, a dotted line between them. The default keeps the boxes.
  */
-export function ReviewSections({ sections, emptyText = "Not given", variant = "boxed" }: { sections: ReviewSection[]; emptyText?: string; variant?: "boxed" | "flat" }) {
+export function ReviewSections({ sections, emptyText = "Not given", variant = "boxed", children }: { sections: ReviewSection[]; emptyText?: string; variant?: "boxed" | "flat"; children?: ReactNode }) {
   return (
     <div className={variant === "flat" ? "review-sections review-sections--flat" : "review-sections"}>
       {sections.map(section => <ReviewSectionCard key={section.title} section={section} emptyText={emptyText} />)}
+      {children}
     </div>
   );
 }
