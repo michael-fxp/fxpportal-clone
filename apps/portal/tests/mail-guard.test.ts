@@ -38,7 +38,7 @@ test("the guard: production emails anyone; staging and local only a listed addre
     assert.equal(mailAllowed(environment, ["me@example.test"], "other@example.test"), false);
     assert.equal(mailAllowed(environment, ["example.test"], "me@example.test"), false, `${environment}: only whole addresses`);
   }
-  assert.equal(mailRefusalMessage("staging"), "Staging only emails the Resend test address (delivered@resend.dev).");
+  assert.equal(mailRefusalMessage("staging"), "Staging only emails the Resend test address (delivered@resend.dev) and the owner's labelled test addresses.");
   assert.equal(mailRefusalMessage("local"), "A local run only emails the Resend test address (delivered@resend.dev).");
   assert.equal(subjectPrefix("production"), ""); assert.equal(subjectPrefix("staging"), "[staging] "); assert.equal(subjectPrefix("local"), "[local] ");
 });
@@ -57,7 +57,7 @@ test("the mailer in staging sends to a listed address with a [staging] subject, 
   await staging(mail);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].body.subject, "[staging] Subject");
-  await assert.rejects(staging({ ...mail, to: "real.player@example.com" }), error => error instanceof MailRefusedError && error.message === "Staging only emails the Resend test address (delivered@resend.dev)." && !/real\.player/.test(error.message));
+  await assert.rejects(staging({ ...mail, to: "real.player@example.com" }), error => error instanceof MailRefusedError && error.message === "Staging only emails the Resend test address (delivered@resend.dev) and the owner's labelled test addresses." && !/real\.player/.test(error.message));
   assert.equal(calls.length, 1, "the refused message never reached the provider");
   const empty = resendMailer({ apiKey: "re_key", from: "staging@example.test", environment: "staging", testRecipients: [], fetchImpl });
   await assert.rejects(empty(mail), MailRefusedError);
@@ -110,4 +110,15 @@ test("the approvers' notice goes through the same guard: from staging it reaches
     assert.ok(lines.join("\n").includes("approval_email_failed"));
     assert.doesNotMatch(lines.join("\n"), /real\.approver|listed@/, "the log names the event only");
   } finally { console.error = errors; await proxy.dispose(); }
+});
+
+test("staging also emails the owner's labelled Gmail aliases, and only those: never the bare address, other users, other domains, local or an empty list", async () => {
+  const { stagingEmailAllowed } = await import("../src/lib/mail-guard");
+  assert.equal(mailAllowed("staging", TEST_MAIL_RECIPIENTS, " Chpecson+FXP_Player1@Gmail.com "), true);
+  for (const refused of ["chpecson@gmail.com", "chpecson+@gmail.com", "chpecson+a@gmail.com.evil.test", "xchpecson+a@gmail.com", "chpecson+a@googlemail.com", "other+a@gmail.com"]) assert.equal(mailAllowed("staging", TEST_MAIL_RECIPIENTS, refused), false, refused);
+  assert.equal(mailAllowed("local", TEST_MAIL_RECIPIENTS, "chpecson+fxp_player1@gmail.com"), false, "local stays on the test inbox");
+  assert.equal(mailAllowed("staging", [], "chpecson+fxp_player1@gmail.com"), false, "nothing listed, nothing sent");
+  assert.equal(stagingEmailAllowed("staging", "chpecson+fxp_player1@gmail.com"), true);
+  assert.equal(stagingEmailAllowed("staging", "chpecson@gmail.com"), false);
+  assert.equal(stagingEmailAllowed("staging", "someone@gmail.com"), false);
 });

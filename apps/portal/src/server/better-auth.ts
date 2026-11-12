@@ -36,7 +36,7 @@ export type LibraryConfig = {
   secret?: string;
   environment: AppEnvironment;
   dashKey?: string;
-  /** BETTER_AUTH_SENTINEL: Sentinel runs only when this is "on", on staging with the key (plan 0082). */
+  /** BETTER_AUTH_SENTINEL: Sentinel runs only when this is "on", on staging or production with the key (plans 0082 and 0090). */
   sentinel?: string;
   cf?: SignInCfMetadata;
   validateSchema?: boolean;

@@ -16,7 +16,8 @@ import { ENV_TARGETS, envFile, envTarget, isPublicKeyName, plaintextSettings } f
 const APPS = { portal: resolve("."), "portal-search-engine": resolve("../portal-search-engine"), "ghl-contact-sync": resolve("../ghl-contact-sync") } as const;
 const SETTINGS = {
   portal: {
-    production: ["APP_URL", "BUSINESS_TIME_ZONE", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "RESEND_API_KEY", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET"],
+    // Plan 0090: production signs sessions with its own BETTER_AUTH_SECRET, required for the release.
+    production: ["APP_URL", "BETTER_AUTH_SECRET", "BUSINESS_TIME_ZONE", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "RESEND_API_KEY", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET"],
     staging: ["APP_URL", "BUSINESS_TIME_ZONE", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "GHL_READ_ONLY", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET"],
   },
   "portal-search-engine": {
@@ -28,8 +29,8 @@ const SETTINGS = {
 /** Settings that may be present or absent in a file (plan 0067). Anything not required and not listed here fails the exact-list check. */
 const OPTIONAL = {
   portal: {
-    production: ["CV_FORM_URL", "RESEND_MAIL_FROM", "SUPPORT_CONTACT"],
-    // Plan 0081: BETTER_AUTH_API_KEY only in staging's file, never in production's; the owner adds BETTER_AUTH_SECRET at Stage 5b. Plan 0082: BETTER_AUTH_SENTINEL, staging only too.
+    // Plan 0090: production may hold its own BETTER_AUTH_API_KEY and BETTER_AUTH_SENTINEL too (they were staging only under plans 0081 and 0082).
+    production: ["BETTER_AUTH_API_KEY", "BETTER_AUTH_SENTINEL", "CV_FORM_URL", "RESEND_MAIL_FROM", "SUPPORT_CONTACT"],
     staging: ["BETTER_AUTH_API_KEY", "BETTER_AUTH_SECRET", "BETTER_AUTH_SENTINEL", "CV_FORM_URL", "RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT"],
   },
   "portal-search-engine": { production: [], staging: [] },
