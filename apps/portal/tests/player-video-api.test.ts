@@ -386,3 +386,22 @@ test("the local helpers: the throwaway player and the GHL read stub work with th
     assert.equal(await count(database, "account WHERE role = 'player'"), 0);
   });
 });
+
+test("a portal-only (skipped-) player sends footage: the video is keyed by the stored contact ID, it is on the admin board, the upload is in their activity, another player cannot see it, and GHL is never asked", async () => {
+  await run(async database => {
+    const { admin } = await staffSide(database), bea = await player(database, "bea"), pia = await signedIn(database, "pia", "player"), at = "2026-09-01T10:00:00.000Z";
+    await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES ('s-pia',?,?,?,'pia@example.test','skipped-pia',?,'[]','approved','pia')")
+      .bind(at, at, at, JSON.stringify({ firstName: "Pia", lastName: "Portal", playerEmail: "pia@example.test" })).run();
+    assert.equal((await send(pia, VALID, "https://evil.test")).status, 403, "cross origin");
+    assert.equal((await send(pia, { ...VALID, clips: ["ftp://x"] })).status, 400, "links are checked");
+    assert.deepEqual(await read(pia), { state: "form", cvUrl: "" });
+    assert.equal((await send(pia)).status, 200);
+    const board = await (await adminBoard(request("/api/videos", { cookie: admin }))).json() as { videos: AdminVideo[] };
+    assert.ok(board.videos.some(video => video.contactId === "skipped-pia" && video.playerName === "Pia Portal"), "on the admin board");
+    assert.equal((await read(bea)).state, "form", "another player sees only their own card");
+    const { getOwnPlayerDetail } = await import("../src/server/player-detail");
+    const own = await getOwnPlayerDetail(await ghlConfig(), database, { id: "pia", email: "pia@example.test", name: "pia" });
+    assert.ok(own.status === "ready" && own.detail.activity.some(event => event.title === "Highlight footage sent"));
+    assert.ok(!requests.some(entry => entry.url.includes("skipped-")));
+  });
+});

@@ -258,3 +258,36 @@ test("an old GHL link with no record: not told the CV is missing; a replacement 
     assert.ok(during.status === "ready"); assert.equal(during.detail.cv?.status, "own_check"); assert.equal(during.detail.player.cvUrl, "https://example.test/old.pdf");
   });
 });
+
+/** A player approved while GHL was read-only: the stored contact ID is `skipped-<uuid>`, which GHL never had. */
+async function portalOnlyPlayer(database: D1Database, id: string, status = "approved", email = `${id}@example.test`) {
+  const cookie = await signedIn(database, id, "player"), at = "2026-09-01T10:00:00.000Z", answers = JSON.stringify({ firstName: "portal", lastName: id, playerEmail: email, program: "Double Window" });
+  await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES (?,?,?,?,?,?,?,'[]',?,?)")
+    .bind(`s-${id}`, at, at, at, email, `skipped-${id}`, answers, status, id).run();
+  return cookie;
+}
+
+test("a portal-only (skipped-) player uploads a CV: the record is keyed by the stored contact ID, the admin queue and review show it, GHL is never asked about that contact; others and wrong origins are refused", async () => {
+  await withPortal(async ({ database }) => {
+    const pia = await portalOnlyPlayer(database, "pia"), bea = await player(database, "bea"), admin = await signedIn(database, "admin-a", "admin");
+    assert.equal((await upload(await multipart("/api/player/cv/upload", pia, new File([new Uint8Array([1, 2, 3])], "x.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })))).status, 415, "only PDF");
+    const foreign = await multipart("/api/player/cv/upload", pia, pdf());
+    const evil = new Request(foreign.url, { method: "POST", headers: { ...Object.fromEntries(foreign.headers), origin: "https://evil.test" }, body: await foreign.arrayBuffer() });
+    assert.equal((await upload(evil)).status, 403, "another origin");
+    assert.equal((await upload(await multipart("/api/player/cv/upload", pia, pdf()))).status, 200);
+    assert.equal(await status(database, "skipped-pia"), "own_check");
+    const row = await database.prepare("SELECT player_name, player_account_id FROM player_cvs WHERE contact_id = 'skipped-pia'").first<{ player_name: string; player_account_id: string }>();
+    assert.deepEqual([row!.player_name, row!.player_account_id], ["Portal Pia", "pia"]);
+    const { listCvQueue, readCvReview } = await import("../src/server/cv");
+    assert.ok((await listCvQueue(database)).some(entry => entry.contactId === "skipped-pia" && entry.hasFile), "in the admin queue");
+    assert.equal((await readCvReview(database, "skipped-pia"))?.playerName, "Portal Pia");
+    const opened = await reviewFile(get("/api/cv-review/skipped-pia/file", admin), params("skipped-pia"));
+    assert.equal(opened.status, 200); await opened.body?.cancel();
+    assert.equal((await ownFile(get("/api/player/cv/file", bea))).status, 404, "another player never gets it");
+    assert.equal(await status(database, "c-bea"), undefined);
+    const admins = await getPlayerDetail(await ghlConfig(), database, "skipped-pia");
+    assert.ok(admins?.portalOnly && !admins.edit, "the admin page shows the portal profile, not editable");
+    assert.ok(admins!.activity.some(event => event.title === "CV uploaded"), "the upload is an activity entry");
+    assert.ok(!requests.some(request => request.url.includes("skipped-")), "GHL is never asked about a skipped contact");
+  });
+});

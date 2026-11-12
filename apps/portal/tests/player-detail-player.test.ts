@@ -81,7 +81,7 @@ test("no record without a linked, right-type contact whose email is the account'
     assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("lee", "lee@example.test")), { status: "not_ready" }, "a contact of another type");
     assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("cy", "cy@example.test")), { status: "mismatch" }, "a contact matched through the guardian's email");
     await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id='skipped-1' WHERE id='s-b'").run();
-    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("b", "bea@example.test")), { status: "not_ready" }, "a staging contact GHL does not know");
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("b", "bea@example.test")), { status: "not_ready" }, "a staging contact whose registration is not for the account's email");
   } finally { await proxy.dispose(); }
 });
 
@@ -175,4 +175,40 @@ test("toPlayerView takes the staff name from the account name only, so a blank n
   assert.equal(toPlayerView({ detail, activityInput: empty, staffName: null }).closer, null);
   assert.equal(toPlayerView({ detail, activityInput: empty, staffName: "  " }).closer, null);
   assert.deepEqual(toPlayerView({ detail, activityInput: empty, staffName: "Jaden L." }).closer, { name: "Jaden L." });
+});
+
+test("a player approved while GHL was read-only (skipped- contact) gets their 360 from the portal's registration; pending stays not linked; nothing of another player leaks; GHL is never asked", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl(), at = "2026-10-01T10:00:00.000Z";
+    const answers = (first: string, email: string) => JSON.stringify({ firstName: first, lastName: "player", playerEmail: email, program: "Double Window", phoneCountry: "us", whatsappNational: "2025550100", respondentRole: "player" });
+    const add = (id: string, contact: string | null, account: string, email: string, status: string) => database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,submitted_by_user_id,submitted_by_email,player_account_id)
+      VALUES (?,?,?,?,?,?,?,'[]',?,'closer-1','submitter.secret@example.test',?)`).bind(id, at, at, at, email, contact, answers(id, email), status, account).run();
+    await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('p2','Christian','christian@example.test','player','active',1,0),('p3','Pen','pen@example.test','player','active',1,0)").run();
+    await add("chris", "skipped-aaa", "p2", "Christian@example.test", "approved");
+    await add("pen", null, "p3", "pen@example.test", "pending_review");
+    await postEntries(database, [{ submissionId: "chris", currency: "USD", actorUserId: "closer-1", ghlContactId: "skipped-aaa", entryId: "price-c", type: "price", amountMinor: 50000, at }]);
+    const own = await getOwnPlayerDetail(stub.config, database, account("p2", "christian@example.test"));
+    assert.ok(own.status === "ready");
+    const json = JSON.stringify(own.detail);
+    assert.equal(own.detail.player.name, "Chris Player");
+    assert.equal(own.detail.player.window, "Double");
+    assert.equal(own.detail.player.phone, "+12025550100");
+    assert.equal(own.detail.payment?.label, "Awaiting payment", "their own ledger");
+    assert.ok(own.detail.activity.some(event => event.title === "Registration submitted"));
+    assert.ok(!own.detail.portalOnly && !own.detail.edit && !own.detail.submission, "staff-only values stay on the server");
+    for (const secret of ["submitter.secret", "Ann", "Bea", "Secret Club"]) assert.ok(!json.includes(secret), secret);
+    assert.ok(!stub.calls.some(call => call.includes("skipped-")), "GHL is never asked about a skipped contact");
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("p3", "pen@example.test")), { status: "not_linked" }, "pending: the waiting message");
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("b", "bea@example.test")), { status: "ready", detail: (await getOwnPlayerDetail(stub.config, database, account("b", "bea@example.test")) as { detail: unknown }).detail });
+    await database.prepare("UPDATE onboarding_submissions SET player_account_id='b' WHERE id='chris'").run();
+    const other = await getOwnPlayerDetail(stub.config, database, account("b", "bea@example.test"));
+    assert.ok(other.status !== "ready" || !JSON.stringify(other).includes("Chris"), "another account never gets the registration of a different email");
+    await database.prepare("UPDATE onboarding_submissions SET player_account_id='p2', status='rejected' WHERE id='chris'").run();
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, account("p2", "christian@example.test")), { status: "not_ready" }, "only an approved registration");
+    await database.prepare("UPDATE onboarding_submissions SET status='approved' WHERE id='chris'").run();
+    const admin = await getPlayerDetail(stub.config, database, "skipped-aaa");
+    assert.ok(admin?.portalOnly && admin.edit === undefined && admin.player.email === "Christian@example.test");
+  } finally { await proxy.dispose(); }
 });
