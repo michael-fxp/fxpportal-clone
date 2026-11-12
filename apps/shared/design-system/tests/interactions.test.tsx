@@ -665,6 +665,12 @@ test("a card without onOpen is unchanged: no button besides the handle, no open 
   assert.ok(html.includes('<h3 id="task-a">Alpha</h3>'));
 });
 
+test("a card with noPeople has no person and no Unassigned line (plan 0091: a player's own card)", () => {
+  const html = renderToStaticMarkup(createElement(KanbanBoard, { label: "Your video", columns: [{ id: "a", title: "Review", tone: 1, cards: [{ id: "x", title: "Mine", noPeople: true, onOpen: () => undefined }, { id: "y", title: "Theirs" }] }] }));
+  assert.equal(html.split("Unassigned").length - 1, 1, "only the card without noPeople says Unassigned");
+  assert.ok(!html.includes("ds-task__handle"), "read only: no handle");
+});
+
 // Plan 0089 follow-up: fixed height, column scroll, board pan.
 /** A press target that sits inside the first of `inside` its `closest` is asked about, as the DOM would answer. */
 const pressOn = (...inside: string[]) => ({ closest: (query: string) => (query.split(",").some(part => inside.includes(part.trim())) ? {} : null) });

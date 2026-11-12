@@ -16,7 +16,7 @@ import { useCrumbTitle } from "./crumb-title";
 import { CvAdminSummary, CvCard } from "./cv-card";
 import { PaymentsCard } from "./payments-card";
 import { PlayerEditModal } from "./player-edit-modal";
-import { PlayerVideoCard } from "./player-video-card";
+import { PlayerVideoBoard } from "./player-video-board";
 
 /** How many events the Overview shows; the Activity tab shows all of them. */
 export const RECENT_ACTIVITY = 5;
@@ -34,7 +34,7 @@ function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
 /**
  * Player Detail (plan 0068), admin only and read only: the header, six tabs and the Overview. `tab` and `onTabChange` come from `PlayerDetail`, which keeps the tab in `?tab=`;
  * this part has no router hooks, so the markup tests render it directly; `onCvChanged` is how the CV card asks for fresh data. `now` is the request time, so the relative times match between server and browser.
- * `audience="player"` is the player's own Home (plan 0073): no back link, no Send Message or Edit, three tabs, a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
+ * `audience="player"` is the player's own Home (plan 0073): no back link, no Send Message or Edit, five tabs (CV Upload and Video Highlights since plan 0091), a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
  * Plan 0084: admins also get "Copied from GHL <time>" and Refresh from GHL; `onRefreshed` is how it asks for fresh data.
  * Plan 0088: the header band is back on top (it was removed on 9 Nov 2026): initials, the name as the h1, one "position • age" line, the flag with the passport region and the pathway, the badge.
  * For an admin the band's right edge holds Send Message (coming soon), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
@@ -86,11 +86,14 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           onSaved={fields => { setEditing(false); setNotice({ tone: "success", text: `Saved: ${fields.join(", ")}.` }); onRefreshed?.(); }} />
       )}
       <Card className="player-detail__body">
-        <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value))} id="player-tabs" panelId="player-panel" label="Player sections" />
+        <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value, audience))} id="player-tabs" panelId="player-panel" label="Player sections" />
         <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
           {tab === "overview" && <Overview detail={detail} now={now} onTabChange={onTabChange} audience={audience} />}
           {tab === "intake" && <Intake collections={detail.intake ?? []} />}
-          {tab === "assets" && <Assets detail={detail} audience={audience} onCvChanged={onCvChanged} />}
+          {tab === "assets" && <Assets detail={detail} />}
+          {/* Plan 0091: the player's own Home has CV Upload and Video Highlights where its Assets tab was. */}
+          {tab === "cv" && <section aria-labelledby="player-cv-title" className="player-assets"><h2 id="player-cv-title" className="sr-only">CV Upload</h2><CvCard cv={detail.cv} oldLink={player.cvUrl} onChanged={onCvChanged} /></section>}
+          {tab === "video" && <PlayerVideoBoard />}
           {tab === "opportunities" && <Opportunities detail={detail} />}
           {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now)} label="All activity" /></section>}
           {tab === "social" && <ComingSoon title="Social Media" />}
@@ -123,6 +126,8 @@ function PlayerInformation({ detail, audience }: { detail: Detail; audience: Det
     ["Target Markets", orMissing(player.preferredCountries.join(", "))],
     // Plan 0073: what the player saved in Settings, read only. The player manages it there, so it is not repeated on their own Home.
     ...(audience === "admin" ? [["Guardian", guardian ? `${guardian.name} (${guardian.relationship}), ${guardian.email}, ${guardian.phone}` : missing] as [string, ReactNode]] : []),
+    // Plan 0091: the player has no Assets tab, so its two link rows end the player's own Player Information.
+    ...(audience === "player" ? assetLinks(detail, false).map(([label, url, open]) => [label, linkOrMissing(url, open)] as [string, ReactNode]) : []),
   ];
   return (
     <section className="player-overview__info" aria-labelledby="player-info-title">
@@ -156,20 +161,25 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
   );
 }
 
-function Assets({ detail, audience, onCvChanged }: { detail: Detail; audience: DetailAudience; onCvChanged?: () => void }) {
-  const { player, cv, video } = detail, admin = audience === "admin";
-  // Plan 0075: the player's CV is all in the CV card. For an admin an approved CV in D1 wins over the GHL link; until then the GHL link stays.
-  const cvLink = cv?.status === "approved" ? cvReviewFile(player.id) : player.cvUrl;
-  // Plan 0076: GHL's link wins; without one, a finished portal video's final link from D1 (`doneVideoUrl`). Nothing is written to GHL.
-  const links: [string, string, string][] = [...(admin ? [["CV", cvLink, "Open CV"] as [string, string, string]] : []), ["Highlight video", player.videoUrl || detail.doneVideoUrl || "", "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
+const linkOrMissing = (url: string, open: string) => (url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">{open} <Icon name="external-link" size={16} /></a> : missing);
+/**
+ * The asset link rows: label, link, the link's words. The CV row is the admin's only (the player's CV is all in the CV card).
+ * Plan 0075: for an admin an approved CV in D1 wins over the GHL link; until then the GHL link stays.
+ * Plan 0076: GHL's video link wins; without one, a finished portal video's final link from D1 (`doneVideoUrl`). Nothing is written to GHL.
+ */
+function assetLinks(detail: Detail, withCv: boolean): [string, string, string][] {
+  const { player, cv } = detail, cvLink = cv?.status === "approved" ? cvReviewFile(player.id) : player.cvUrl;
+  return [...(withCv ? [["CV", cvLink, "Open CV"] as [string, string, string]] : []), ["Highlight video", player.videoUrl || detail.doneVideoUrl || "", "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
+}
+
+/** The admin's Assets tab. The player's own Home has CV Upload and Video Highlights instead (plan 0091). */
+function Assets({ detail }: { detail: Detail }) {
+  const { cv, video } = detail;
   return (
     <section aria-labelledby="player-assets-title" className="player-assets">
       <h2 id="player-assets-title" className="section-title">Assets</h2>
-      {admin ? null : <CvCard cv={cv} oldLink={player.cvUrl} onChanged={onCvChanged} />}
-      <dl className="player-info">{links.map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">{open} <Icon name="external-link" size={16} /></a> : missing}</dd></div>)}</dl>
-      {admin && <CvAdminSummary cv={cv} />}
-      {/* Plan 0076: the player's own card reads its data from its own route, on the session's contact. */}
-      {audience === "player" && <PlayerVideoCard />}
+      <dl className="player-info">{assetLinks(detail, true).map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{linkOrMissing(url, open)}</dd></div>)}</dl>
+      <CvAdminSummary cv={cv} />
       {/* Plan 0076: read only, for staff. The status and final link come from D1, at any status; the Highlight video row above takes a D1 link only once the video is done. */}
       {video && (
         <>

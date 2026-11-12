@@ -3,7 +3,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PlayerVideoCardView } from "../src/components/player-video-card";
+import { PlayerVideoBoardView, PlayerVideoDetail } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { VideoDetail } from "../src/components/video-card-modal";
 import type { AdminVideo, EditorVideo, PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
@@ -11,48 +11,100 @@ import type { AdminVideo, EditorVideo, PlayerVideo, PlayerVideoCardData } from "
 // The design-system sources compiled by tsx use the classic JSX runtime and look up a global React.
 Object.assign(globalThis, { React });
 
+/*
+ * Plan 0091: the player's Video Highlights tab as markup. The board (`PlayerVideoBoardView`) and the card's modal body (`PlayerVideoDetail`) are rendered on their own:
+ * the modal itself is a dialog, opened in the browser (`/fxp-qa`). The forms and their words are plan 0076 PR B's.
+ */
 const video = (status: PlayerVideo["status"], extra: Partial<PlayerVideo> = {}): PlayerVideo => ({
   status, onScreenLabel: "Header goal", clipNote: "Jersey 9", missingFilesNote: null, revisionsLeft: 3, photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: ["https://example.com/c1.mp4"], finalUrl: "", ...extra,
 });
-const html = (card: PlayerVideoCardData) => renderToStaticMarkup(createElement(PlayerVideoCardView, { card, onChanged: () => undefined }));
-const on = (status: PlayerVideo["status"], extra: Partial<PlayerVideo> = {}, support?: string) => html({ state: "video", cvUrl: "", video: video(status, extra), support });
+const board = (card: PlayerVideoCardData) => renderToStaticMarkup(createElement(PlayerVideoBoardView, { card, onChanged: () => undefined }));
+const detail = (card: PlayerVideoCardData) => renderToStaticMarkup(createElement(PlayerVideoDetail, { card, onDone: () => undefined }));
+const videoCard = (status: PlayerVideo["status"], extra: Partial<PlayerVideo> = {}, support?: string): PlayerVideoCardData => ({ state: "video", cvUrl: "", video: video(status, extra), support });
+const on = (status: PlayerVideo["status"], extra: Partial<PlayerVideo> = {}, support?: string) => detail(videoCard(status, extra, support));
+const COLUMNS = ["In review", "Files missing", "Editing", "Ready for your review", "Editing your changes", "Done"];
+const columnTitles = (markup: string) => [...markup.matchAll(/<h2 id="kanban-[^"]+">([^<]+)<\/h2>/g)].map(match => match[1]);
+/** The column ID the one card sits in, or null. */
+const cardColumn = (markup: string) => {
+  const at = markup.indexOf('data-card-id="own-video"');
+  if (at < 0) return null;
+  return [...markup.slice(0, at).matchAll(/data-column-id="([^"]+)"/g)].pop()?.[1] ?? null;
+};
 
-test("the form: photo and clip fields, the clip note and label, and no CV gate; a CV link shows when there is one", () => {
-  const empty = html({ state: "form", cvUrl: "" });
-  for (const label of ["Photo link 1", "Photo link 2", "Photo link 3", "Clip link 1", "Clip note", "On-screen label", "Send for review", "Add another clip"]) assert.ok(empty.includes(label), label);
-  assert.ok(empty.includes("No CV on file yet"));
-  assert.ok(!empty.includes("disabled"), "nothing is held back without a CV");
-  const withCv = html({ state: "form", cvUrl: "https://example.com/cv.pdf" });
+test("no video: six empty columns in flow order, a Send your footage button above them, no form on the page and no CV gate", () => {
+  const empty = board({ state: "form", cvUrl: "" });
+  assert.deepEqual(columnTitles(empty), COLUMNS);
+  assert.equal(empty.split("Nothing here.").length - 1, 6);
+  assert.match(empty, /<button[^>]*>.*Send your footage<\/button>/);
+  assert.ok(empty.indexOf("Send your footage") < empty.indexOf('class="ds-kanban'), "the button sits above the board");
+  assert.ok(!empty.includes("<input") && !empty.includes("Send for review"), "the form is in the modal");
+  assert.ok(empty.includes("No CV on file yet") && !empty.includes("disabled"), "nothing is held back without a CV");
+  assert.equal(cardColumn(empty), null);
+  const withCv = board({ state: "form", cvUrl: "https://example.com/cv.pdf" });
   assert.ok(withCv.includes("https://example.com/cv.pdf") && !withCv.includes("No CV on file"));
 });
 
-test("a GHL video link shows as complete, with no form (decision 5)", () => {
-  const complete = html({ state: "complete", cvUrl: "", videoUrl: "https://example.com/old.mp4" });
-  assert.ok(complete.includes("Your highlight video is complete") && complete.includes("https://example.com/old.mp4"));
-  assert.ok(!complete.includes("Send for review"));
+test("not ready: the being-set-up text, empty columns and no button", () => {
+  const markup = board({ state: "not_ready" });
+  assert.ok(markup.includes("Your profile is being set up"));
+  assert.ok(!markup.includes("Send your footage"));
+  assert.equal(cardColumn(markup), null);
+  assert.deepEqual(columnTitles(markup), COLUMNS);
 });
 
-test("files missing: the admin's note, and the form filled with the links sent", () => {
-  const card = on("files_missing", { missingFilesNote: "Second photo is blurred" });
-  assert.ok(card.includes("Second photo is blurred") && card.includes("Files missing"));
-  assert.ok(card.includes('value="https://example.com/p2.jpg"') && card.includes("Send for review"));
-});
-
-test("every status past the form reads in the player's words and offers nothing to do until Player Review", () => {
-  for (const [status, label] of [["admin_review", "In review"], ["ready_for_editing", "Editing"], ["editing", "Editing"], ["final_review", "Editing"], ["revision", "Editing your changes"]] as const) {
-    const card = on(status);
-    assert.ok(card.includes(label), label);
-    assert.ok(!card.includes("<button") && !card.includes("<input"), `${status} has no action`);
-    assert.ok(!card.includes("Final check") && !card.includes("Ready for editing"), "no staff step names");
+test("each status puts the one card in its column; the card reads in the player's words and cannot be dragged", () => {
+  const expected = { uploaded: "review", admin_review: "review", files_missing: "missing", ready_for_editing: "editing", editing: "editing", final_review: "editing", player_review: "player", revision: "revision", done: "done" } as const;
+  for (const [status, column] of Object.entries(expected) as [PlayerVideo["status"], string][]) {
+    const markup = board(videoCard(status));
+    assert.equal(cardColumn(markup), column, status);
+    assert.equal(markup.split('data-card-id="').length - 1, 1, `${status}: one card`);
+    assert.match(markup, /<button type="button" class="ds-task__open" data-kanban-open="" aria-haspopup="dialog">Your highlight video<\/button>/, status);
+    assert.ok(!markup.includes("ds-task__handle") && !markup.includes("data-movable") && !markup.includes("Move Your highlight video"), `${status}: no handle, no move`);
+    assert.ok(!markup.includes("Final check") && !markup.includes("Ready for editing") && !markup.includes("Player review"), `${status}: no staff step names`);
+    assert.ok(!markup.includes("Send your footage"), `${status}: no submit button once footage is in`);
   }
 });
 
-test("Player Review: approve and revise with how many are left, the note field under its label", () => {
-  const card = on("player_review", { finalUrl: "https://example.com/final.mp4", revisionsLeft: 2 });
-  for (const text of ["Approve video", "Request a revision", "2 of 3 revision requests left", "https://example.com/final.mp4", "1 of 3 used", "approve it or ask for changes"]) assert.ok(card.includes(text), text);
+test("the card face: title, the player's status, the revision count; no editor, Unassigned, due date or video ID", () => {
+  const markup = board(videoCard("revision", { revisionsLeft: 2 }));
+  assert.match(markup, /<li class="ds-task__tag" data-tone="muted">Editing your changes<\/li>/);
+  assert.match(markup, /<li class="ds-task__label">Revision 1 of 3<\/li>/);
+  assert.ok(!markup.includes("Unassigned") && !markup.includes("ds-task__person") && !markup.includes("Due "));
+  assert.ok(!board(videoCard("editing")).includes("Revision "), "no revision label before the first");
 });
 
-test("after the third request: approve or contact an admin, and no revision form (decision 7)", () => {
+test("a GHL video link and no portal video: one card in Done, and its modal opens the video (decision 5)", () => {
+  const card: PlayerVideoCardData = { state: "complete", cvUrl: "", videoUrl: "https://example.com/old.mp4" };
+  assert.equal(cardColumn(board(card)), "done");
+  assert.ok(!board(card).includes("Send your footage"));
+  const body = detail(card);
+  assert.ok(body.includes("Your highlight video is complete") && body.includes('href="https://example.com/old.mp4"') && body.includes("Open video"));
+  assert.ok(!body.includes("Send for review"));
+});
+
+test("modal, files missing: the admin's note as a warning, and the form filled with the links sent", () => {
+  const body = on("files_missing", { missingFilesNote: "Second photo is blurred" });
+  assert.ok(body.includes("Second photo is blurred") && body.includes("What is missing"));
+  assert.ok(body.includes('value="https://example.com/p2.jpg"') && body.includes("Send for review"));
+});
+
+test("modal, every status past the form: the player's words, the label, clip note and links, and nothing to do until Ready for your review", () => {
+  for (const status of ["admin_review", "ready_for_editing", "editing", "final_review", "revision"] as const) {
+    const body = on(status);
+    assert.ok(!body.includes("<button") && !body.includes("<input"), `${status} has no action`);
+    for (const text of ["Header goal", "Jersey 9", "https://example.com/p1.jpg", "https://example.com/c1.mp4"]) assert.ok(body.includes(text), `${status}: ${text}`);
+    assert.ok(!body.includes("Open final video"), `${status}: no final link before Ready for your review`);
+  }
+  assert.ok(on("admin_review").includes("An admin is checking your footage."));
+  assert.ok(on("revision").includes("The editor is working on your changes."));
+});
+
+test("modal, Ready for your review: the final link, approve and revise with how many are left", () => {
+  const body = on("player_review", { finalUrl: "https://example.com/final.mp4", revisionsLeft: 2 });
+  for (const text of ["Approve video", "Request a revision", "2 of 3 revision requests left", "https://example.com/final.mp4", "Open final video", "1 of 3 used", "approve it or ask for changes"]) assert.ok(body.includes(text), text);
+});
+
+test("modal, after the third request: approve or contact an admin, and no revision form (decision 7)", () => {
   const withSupport = on("player_review", { finalUrl: "https://example.com/final.mp4", revisionsLeft: 0 }, "help@example.test");
   assert.ok(withSupport.includes("Approve video"));
   assert.ok(!withSupport.includes("Request a revision") && !withSupport.includes("<textarea"));
@@ -61,10 +113,17 @@ test("after the third request: approve or contact an admin, and no revision form
   assert.ok(on("player_review", { revisionsLeft: 0 }).includes("using the details in your Welcome guide"), "without a support contact");
 });
 
-test("done: the final link, and no actions", () => {
-  const card = on("done", { finalUrl: "https://example.com/final.mp4" });
-  assert.ok(card.includes("Done") && card.includes("https://example.com/final.mp4"));
-  assert.ok(!card.includes("<button") && !card.includes("Approve video"));
+test("modal, done: the final link, and no actions", () => {
+  const body = on("done", { finalUrl: "https://example.com/final.mp4" });
+  assert.ok(body.includes("You approved this video.") && body.includes("https://example.com/final.mp4"));
+  assert.ok(!body.includes("<button") && !body.includes("Approve video"));
+});
+
+test("the board and modal never carry staff data: no editor, CapCut link, staff note or video ID", () => {
+  // A server bug that leaked extra fields would still not show: the views read only the fields of `PlayerVideo`.
+  const leaky = { ...video("player_review", { finalUrl: "https://example.com/final.mp4" }), id: "vid-123", editorName: "Carla", capcutUrl: "https://capcut.example/x", latestNote: "staff only" } as PlayerVideo;
+  const card: PlayerVideoCardData = { state: "video", cvUrl: "", video: leaky };
+  for (const markup of [board(card), detail(card)]) for (const secret of ["vid-123", "Carla", "capcut", "staff only"]) assert.ok(!markup.includes(secret), secret);
 });
 
 const adminVideo: AdminVideo = {

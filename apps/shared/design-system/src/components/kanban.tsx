@@ -24,6 +24,8 @@ export type TaskCardData = {
   /** Plain chips under the description. */
   labels?: readonly string[];
   description?: string; people?: readonly Person[];
+  /** A card that is about no one (a player's own record): no person and no "Unassigned" line. */
+  noPeople?: boolean;
   /** Due date as shown, such as "Aug 25". */
   due?: string;
   comments?: number; attachments?: number;
@@ -80,7 +82,7 @@ export function TaskCardFace({ card, handle, headingId, interactive = false }: {
         </ul>
       )}
       <footer>
-        {first
+        {card.noPeople ? null : first
           ? others.length ? <AvatarGroup people={card.people ?? []} max={3} /> : <span className="ds-task__person"><AvatarGroup people={[first]} /><span aria-hidden="true">{first.name}</span></span>
           : <span className="ds-meta">Unassigned</span>}
         <span className="ds-task__counts">

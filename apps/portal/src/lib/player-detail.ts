@@ -20,15 +20,27 @@ export const NOT_RECORDED = "Not recorded";
 export const DETAIL_TABS = [
   { value: "overview", label: "Overview" }, { value: "intake", label: "Intake" }, { value: "assets", label: "Assets" }, { value: "opportunities", label: "Opportunities" }, { value: "activity", label: "Activity" },
   { value: "social", label: "Social Media" }, { value: "payments", label: "Payments" },
+  // Plan 0091: the player's own Home only. The player's Assets tab became these two.
+  { value: "cv", label: "CV Upload" }, { value: "video", label: "Video Highlights" },
 ] as const;
 export type DetailTab = typeof DETAIL_TABS[number]["value"];
 /** Who is reading the page: `admin` on /players/<id>, `player` on their own Home (plan 0073). */
 export type DetailAudience = "admin" | "player";
-const PLAYER_DETAIL_TABS: readonly DetailTab[] = ["overview", "intake", "assets", "activity"];
-/** The tabs this audience has. */
-export const detailTabs = (audience: DetailAudience = "admin") => DETAIL_TABS.filter(tab => audience === "admin" || PLAYER_DETAIL_TABS.includes(tab.value));
-/** The tab named in `?tab=`, or Overview for anything else, including a tab this audience does not have. */
-export const detailTab = (value: unknown, audience: DetailAudience = "admin"): DetailTab => detailTabs(audience).find(tab => tab.value === value)?.value ?? "overview";
+/** The player's tabs, in this order (plan 0091). */
+const PLAYER_DETAIL_TABS: readonly DetailTab[] = ["overview", "intake", "cv", "video", "activity"];
+const PLAYER_ONLY_TABS: readonly DetailTab[] = ["cv", "video"];
+/** The tabs this audience has, in its order. */
+export const detailTabs = (audience: DetailAudience = "admin") => (audience === "admin"
+  ? DETAIL_TABS.filter(tab => !PLAYER_ONLY_TABS.includes(tab.value))
+  : PLAYER_DETAIL_TABS.map(value => DETAIL_TABS.find(tab => tab.value === value)!));
+/**
+ * The tab named in `?tab=`, or Overview for anything else, including a tab this audience does not have.
+ * Plan 0091: a player's old `?tab=assets` (CV emails already sent, bookmarks) opens CV Upload; the address is left as it is.
+ */
+export const detailTab = (value: unknown, audience: DetailAudience = "admin"): DetailTab => {
+  const asked = audience === "player" && value === "assets" ? "cv" : value;
+  return detailTabs(audience).find(tab => tab.value === asked)?.value ?? "overview";
+};
 
 /** "1-Window" for a Single-window player, "2-Window" for Double. */
 export const pathwayLabel = (window: Player["window"]) => (window === "Double" ? "2-Window" : "1-Window");
@@ -202,15 +214,15 @@ export type PlayerDetail = {
 
 /** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */
 export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status"> | null; videoStarted?: boolean }): NextAction {
-  const { status, payment, player, cv, videoStarted = false } = state, toAssets = { label: "View assets", tab: "assets" as const };
+  const { status, payment, player, cv, videoStarted = false } = state, toAssets = { label: "Open CV Upload", tab: "cv" as const };
   if (status === "awaiting_payment" || payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." };
   if (cvMissing(cv, player)) return { kind: "assets", title: "Add your CV", description: "Upload your own CV, or create one with us.", action: toAssets };
   if (cv?.status === "ready_for_player") return { kind: "assets", title: "Review your CV", description: "Approve it, or ask for a change.", action: toAssets };
   if (cv?.status === "own_failed") return { kind: "assets", title: "Your CV needs a change", description: "The team left you a note. Upload it again, or create one with us.", action: toAssets };
   // The portal cannot tell whether the form was sent, so this stays until an admin moves it on.
   if (cv?.status === "form_sent") return { kind: "assets", title: "Complete your CV form", description: "Fill in the CV form, if you have not sent it yet.", action: toAssets };
-  // Plan 0076: a player sends footage on the Assets tab, and one who has done so is not asked again. The video has no CV gate (decision 6), so this comes before "with the team", which says nothing is needed.
-  if (!player.videoUrl && !videoStarted) return { kind: "assets", title: "Highlight video missing", description: "Send your footage on the Assets tab." };
+  // Plan 0076: a player who has sent footage is not asked again; plan 0091 moved the form to the Video Highlights tab. The video has no CV gate (decision 6), so this comes before "with the team", which says nothing is needed.
+  if (!player.videoUrl && !videoStarted) return { kind: "assets", title: "Highlight video missing", description: "Send your footage on the Video Highlights tab.", action: { label: "Open Video Highlights", tab: "video" } };
   if (cv && cv.status !== "approved") return { kind: "assets", title: "Your CV is with the team", description: "Nothing is needed from you right now." };
   return { kind: "none", title: "No pending action", description: "Nothing is needed from you right now." };
 }

@@ -96,6 +96,8 @@ See [`player-approvals.ts`](src/server/player-approvals.ts), [`payment-links.ts`
 
 Players use `/player`; profile access is resolved from their session and linked contact, never a client-supplied player ID.
 
+The player's Home has the tabs Overview, Intake, CV Upload, Video Highlights and Activity (plan 0091). CV Upload holds the CV card; Video Highlights shows the player's one video as a read-only board in the player's own step names, and its card opens a modal with the submit, approve and revision controls (a "Send your footage" button above the empty board opens the submit form). The old `?tab=assets` opens CV Upload. The Highlight video and Transfermarkt links end the Overview's Player Information. Admins' `/players/<id>` keeps its Assets tab.
+
 - **CV:** upload a PDF up to 10 MB or use `CV_FORM_URL`; admins review at `/cv-review`, then the player approves or requests changes. CV revisions are unlimited. Approved PDFs remain private.
 - **Video:** players submit photo/clip links; admins review and assign editors at `/video`. Assigned editors work at `/video/editing`; admins perform the final check before player review. Up to three player revisions. Editor views exclude contact/payment details and private staff notes.
 - Video workflow changes currently send no email and write nothing to GHL; reminders and final-link synchronization remain separate work.
