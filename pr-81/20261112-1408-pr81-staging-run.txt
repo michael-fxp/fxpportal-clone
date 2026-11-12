@@ -1,0 +1,319 @@
+
+> @fxp/portal@0.3.75 e2e:prod /Users/dev/.t3/worktrees/futxperform/t3-f7be7829/apps/portal
+> playwright test --project=desktop
+
+
+Running 91 tests using 1 worker
+
+  ✓   1 [setup] › e2e/auth.setup.ts:19:3 › sign in as admin (64ms)
+  -   2 [setup] › e2e/auth.setup.ts:19:3 › sign in as closer
+  ✓   3 [setup] › e2e/auth.setup.ts:44:1 › choose who fills in the form (1ms)
+  ✓   4 [desktop] › e2e/10-access.spec.ts:13:3 › signed out › the Closer and suggestion APIs refuse without a session (821ms)
+  ✓   5 [desktop] › e2e/10-access.spec.ts:18:3 › signed out › GET /api/health is public and answers ready true with the version and the environment (168ms)
+  ✓   6 [desktop] › e2e/10-access.spec.ts:28:3 › signed out › the Closers pages send a visitor to sign in (2.3s)
+  -   7 [desktop] › e2e/10-access.spec.ts:41:3 › closer › the closer lands on the Closer Dashboard and the menu has only the Closers items (including Approvals, plan 0053) and Settings
+  -   8 [desktop] › e2e/10-access.spec.ts:48:3 › closer › admin pages refuse the closer (Approvals is not one of them since plan 0053: it opens read only, see 75-closer-approval.spec.ts)
+  -   9 [desktop] › e2e/10-access.spec.ts:57:3 › closer › a closer's list holds only their own rows and another closer's player is not found
+  ✓  10 [desktop] › e2e/10-access.spec.ts:73:3 › settings About card › Settings shows the portal name, the version from package.json and the environment (911ms)
+  ✘  11 [desktop] › e2e/20-dashboard.spec.ts:14:3 › Closer Dashboard (plan 0050) › the header, no tab strip and no Onboard player button (15.8s)
+  ✓  12 [desktop] › e2e/20-dashboard.spec.ts:24:3 › Closer Dashboard (plan 0050) › four stat cards with their captions and the API's counts; the first three open My Players on a tab (2.2s)
+  ✓  13 [desktop] › e2e/20-dashboard.spec.ts:41:3 › Closer Dashboard (plan 0050) › a stat card opens My Players on its tab (1.8s)
+  ✘  14 [desktop] › e2e/20-dashboard.spec.ts:48:3 › Closer Dashboard (plan 0050) › Recent Registrations lists at most the latest five, each linking to its player, and View all opens My Players (2.1s)
+  ✘  15 [desktop] › e2e/20-dashboard.spec.ts:67:3 › Closer Dashboard (plan 0050) › the onboarding form has no tab strip and a way back to the dashboard (1.5m)
+  ✓  16 [desktop] › e2e/20-dashboard.spec.ts:76:3 › Closer Dashboard (plan 0050) › the form is at /onboarding and the old Closers address is gone (plan 0065) (5.0s)
+  ✓  17 [desktop] › e2e/20-dashboard.spec.ts:86:3 › My Players (plan 0050) › My Players: no page tab strip, the status tabs and the table columns (1.7s)
+  ✓  18 [desktop] › e2e/20-dashboard.spec.ts:97:3 › My Players (plan 0050) › plan 0067: every registration status is one of the five (Awaiting payment is new), and Awaiting payment rows are in All Players only, not in the Pending Approvals tab (1.3s)
+  ✓  19 [desktop] › e2e/20-dashboard.spec.ts:104:3 › My Players (plan 0050) › the tab counts agree with the API (1.9s)
+  ✓  20 [desktop] › e2e/20-dashboard.spec.ts:111:3 › My Players (plan 0050) › ?tab= picks the starting tab and anything else opens All Players (3.5s)
+  ✓  21 [desktop] › e2e/20-dashboard.spec.ts:120:3 › My Players (plan 0050) › a closer has no Closer column; an admin has the column and the Closer filter (1.4s)
+  ✘  22 [desktop] › e2e/20-dashboard.spec.ts:134:3 › My Players (plan 0050) › the Onboard player button of the table opens the form, and the tabs switch between the two pages (15.8s)
+  ✓  23 [desktop] › e2e/30-onboarding-form.spec.ts:8:3 › registration form (nothing is submitted here) › empty submit shows an error on every required field and moves focus into the form (1.2s)
+  ✓  24 [desktop] › e2e/30-onboarding-form.spec.ts:20:3 › registration form (nothing is submitted here) › Player shows only the player's email; Guardian adds Parent Email and Parent Name (2.0s)
+  ✓  25 [desktop] › e2e/30-onboarding-form.spec.ts:34:3 › registration form (nothing is submitted here) › Program offers Single Window, Double Window and VSL (1.2s)
+  ✓  26 [desktop] › e2e/30-onboarding-form.spec.ts:41:3 › registration form (nothing is submitted here) › plan 0067: the form has no Payment method (no field, no Open payment provider button) and no receipt upload; the payment plan stays (1.2s)
+  ✓  27 [desktop] › e2e/30-onboarding-form.spec.ts:50:3 › registration form (nothing is submitted here) › Additional notes is one bordered textarea with the counter below it (no outer wrapper) (2.5s)
+  ✓  28 [desktop] › e2e/40-submit.spec.ts:15:1 › a registration is saved with the required details, with no payment method and no receipt (4.6s)
+  ✓  29 [desktop] › e2e/40-submit.spec.ts:38:1 › the new row is Awaiting payment with the program, total, paid and remaining balance (2.1s)
+  ✘  30 [desktop] › e2e/40-submit.spec.ts:51:1 › the player page shows the summary and no receipt link (19.4s)
+  ✓  31 [desktop] › e2e/50-admin.spec.ts:10:1 › the My Players table shows the new row to the admin, with its closer (2.3s)
+  ✘  32 [desktop] › e2e/50-admin.spec.ts:17:1 › Approvals lists the submission as pending (not opened for a decision) (21.1s)
+  ✘  33 [desktop] › e2e/50-admin.spec.ts:26:1 › the admin sidebar has no Closers group, lists Onboard Player, Approvals and Players under Dashboard, and opens the pages (1.0s)
+  ✓  34 [desktop] › e2e/50-admin.spec.ts:42:1 › Approvals in the admin sidebar opens the page and carries the pending count (1.9s)
+  ✓  35 [desktop] › e2e/50-admin.spec.ts:51:1 › the old Approved Players and Player Approvals addresses are gone (no redirect, plans 0064 and 0065) (805ms)
+  -  36 [desktop] › e2e/60-payments.spec.ts:40:3 › as the registering account (closer, or the admin when the closer login is not usable) › the Payments card shows the summary, and the form's amount counts as verified (plan 0079)
+  -  37 [desktop] › e2e/60-payments.spec.ts:50:3 › as the registering account (closer, or the admin when the closer login is not usable) › the payment history table has its columns, the form's amount as a Verified row and a totals row
+  -  38 [desktop] › e2e/60-payments.spec.ts:63:3 › as the registering account (closer, or the admin when the closer login is not usable) › Add payment is offered while the verified amount is not the price; its dialog opens, validates and closes
+  -  39 [desktop] › e2e/60-payments.spec.ts:81:3 › as the registering account (closer, or the admin when the closer login is not usable) › the account adds a USD 100 payment and it stays unverified
+  -  40 [desktop] › e2e/60-payments.spec.ts:97:3 › as the registering account (closer, or the admin when the closer login is not usable) › a closer cannot verify, approve or reverse a verified payment
+  -  41 [desktop] › e2e/60-payments.spec.ts:110:3 › Edit price (plan 0049), as the registering account › a closer is not offered Edit price, and the server refuses the call before looking at it
+  -  42 [desktop] › e2e/60-payments.spec.ts:122:3 › signed out › the payment routes refuse without a session
+  -  43 [desktop] › e2e/60-payments.spec.ts:131:3 › as the admin (read only) › the admin sees the same history with Reverse and no Verify on the form's amount, and does not use them
+  -  44 [desktop] › e2e/60-payments.spec.ts:139:3 › as the admin (read only) › Edit price opens for the admin on a pending row, asks for a price and a reason, and is cancelled (never saved)
+  -  45 [desktop] › e2e/60-payments.spec.ts:163:3 › as the admin (read only) › the payments API answers the admin with the summary and the entries
+  -  46 [desktop] › e2e/70-approval.spec.ts:44:3 › closer side (the registering account) › the form button says Save registration
+  -  47 [desktop] › e2e/70-approval.spec.ts:50:3 › closer side (the registering account) › the saved registration is shown as Awaiting payment in My Players and on the player page, with Send payment link for the closer who saved it
+  -  48 [desktop] › e2e/70-approval.spec.ts:61:3 › closer side (the registering account) › the same player email cannot be registered again while the first is awaiting payment or pending
+  -  49 [desktop] › e2e/70-approval.spec.ts:76:3 › closer side (the registering account) › the duplicate check ignores the case of the email
+  -  50 [desktop] › e2e/70-approval.spec.ts:85:3 › closer side (the registering account) › the refused duplicate stored nothing: the player is still listed once
+  -  51 [desktop] › e2e/70-approval.spec.ts:92:3 › closer side (the registering account) › the closer opens the approvals queue but not a decision
+  -  52 [desktop] › e2e/70-approval.spec.ts:121:3 › admin side (read only) › plan 0067: the Awaiting payment tab lists the new registration with no decision button, the Pending badge ignores it, and its review page says No receipt yet and offers Send payment link (not clicked)
+  -  53 [desktop] › e2e/70-approval.spec.ts:133:3 › admin side (read only) › the Approvals dashboard has the approval columns and the new row's figures
+  -  54 [desktop] › e2e/70-approval.spec.ts:146:3 › admin side (read only) › the Action menu lists View details and View proof of payment, disables the proof while there is no receipt, and Escape closes it
+  -  55 [desktop] › e2e/70-approval.spec.ts:162:3 › admin side (read only) › View proof of payment opens the receipt for an admin and closes again (a Pending row only)
+  -  56 [desktop] › e2e/70-approval.spec.ts:172:3 › admin side (read only) › the review page shows the payment agreement and a Payments summary with reported and verified amounts
+  -  57 [desktop] › e2e/70-approval.spec.ts:185:3 › admin side (read only) › the approval dialog asks for the payment tick and is left without deciding (a Pending row only)
+  -  58 [desktop] › e2e/70-approval.spec.ts:206:3 › admin side (read only) › Reject and Request Changes need a reason before they can be confirmed (cancelled, never confirmed; a Pending row only)
+  -  59 [desktop] › e2e/70-approval.spec.ts:218:3 › admin side (read only) › Edit price is on the review page of a pending row; its dialog asks for a price and a reason and is cancelled (plan 0049, never saved; a Pending row only)
+  -  60 [desktop] › e2e/70-approval.spec.ts:237:3 › admin side (read only) › the activity history shows who decided and when once a decision exists
+  -  61 [desktop] › e2e/75-closer-approval.spec.ts:25:1 › Approvals is the fourth item of the Closers group, after My Players, with no pending count
+  -  62 [desktop] › e2e/75-closer-approval.spec.ts:34:1 › the queue is read only: no approver banner, the tabs and columns of the admin queue, and every row has an Action menu
+  -  63 [desktop] › e2e/75-closer-approval.spec.ts:51:1 › only the closer's own submissions are listed, the counts match, and another closer's submission answers 404 (detail and receipt)
+  -  64 [desktop] › e2e/75-closer-approval.spec.ts:72:1 › the review page shows the read-only note and no decision button, no Verify, no Edit price and no approver banner
+  -  65 [desktop] › e2e/75-closer-approval.spec.ts:87:1 › a Changes requested row that was not replaced offers Edit and resubmit, which opens the form for that submission (nothing is submitted)
+  -  66 [desktop] › e2e/75-closer-approval.spec.ts:109:1 › plan 0067: on the player page of their own Awaiting payment registration the closer is offered Send payment link (looked at, never clicked: it would email the player)
+  -  67 [desktop] › e2e/76-video-boards.spec.ts:13:3 › signed out › the video routes refuse without a session
+  -  68 [desktop] › e2e/76-video-boards.spec.ts:21:3 › a closer › is refused both boards, by address and by API
+  -  69 [desktop] › e2e/76-video-boards.spec.ts:33:3 › an admin › sees the board's columns, and no 'Move a task in'
+  -  70 [desktop] › e2e/76-video-boards.spec.ts:39:3 › an admin › opens a card: the modal has the Time and Activity headers, and Esc gives focus back to the card's name (plan 0089)
+  ✓  71 [desktop] › e2e/80-players.spec.ts:39:1 › the table has one Actions column instead of the CV, Video, TM and Profile columns (3.9s)
+  ✓  72 [desktop] › e2e/80-players.spec.ts:45:1 › an Active row's menu lists the links, a separator and the workflow actions (3.9s)
+  ✓  73 [desktop] › e2e/80-players.spec.ts:57:1 › Copy profile shows a toast and puts the player's name and links on the clipboard (5.4s)
+  ✓  74 [desktop] › e2e/80-players.spec.ts:70:1 › Escape closes the menu and returns focus to its button (2.4s)
+  ✓  75 [desktop] › e2e/80-players.spec.ts:80:1 › the Onboarding tab's menu has the links, a separator and Activate (plan 0083) (3.7s)
+  ✓  76 [desktop] › e2e/80-players.spec.ts:94:1 › the player name opens the detail page: six tabs that change ?tab=, a reload keeps the tab, the breadcrumb returns to Players (plan 0068; header buttons and Back link removed by #43) (5.8s)
+  ✓  77 [desktop] › e2e/80-players.spec.ts:120:1 › View details in the row menu opens the same page (plan 0068) (3.8s)
+  ✓  78 [desktop] › e2e/80-players.spec.ts:128:1 › Payment Plan is on all four tabs and Partners is on all but Onboarding, with no page reload (plan 0071) (2.2s)
+  -  79 [desktop] › e2e/80-players.spec.ts:139:1 › Player Detail: Copied from GHL, then Sync with GHL (in the header band) updates the time with a success alert below the button; a failed refresh shows an error and keeps the copy (plan 0084, local only)
+  -  80 [desktop] › e2e/85-player-import.spec.ts:54:1 › seed: upload the Lark sheet, preview, resolve the flagged rows, confirm; then the import page has no Lark upload
+  -  81 [desktop] › e2e/85-player-import.spec.ts:101:1 › after the seed, Sync now on a fresh import page shows one Last sync card with the run sentence and no duplicate-key warning (plan 0084 retro, bug 1)
+  -  82 [desktop] › e2e/90-gaps.spec.ts:8:8 › not built yet › Next Payment Due shows the due date of the next installment
+  -  83 [desktop] › e2e/90-gaps.spec.ts:9:8 › not built yet › Invoice Status shows Pending, Approved, Sent or Paid
+  -  84 [desktop] › e2e/90-gaps.spec.ts:10:8 › not built yet › the closer sees their own commissions where the role allows it
+  -  85 [desktop] › e2e/90-gaps.spec.ts:11:8 › not built yet › the suggestion list offers 'Create New Player' when no contact matches
+  -  86 [desktop] › e2e/90-gaps.spec.ts:12:8 › not built yet › suggestions show a masked email or phone to tell similar names apart
+  -  87 [desktop] › e2e/90-gaps.spec.ts:13:8 › not built yet › choosing a suggestion saves the GHL Contact ID on the submission
+  -  88 [desktop] › e2e/90-gaps.spec.ts:14:8 › not built yet › a closer can edit a Pending submission (today only a returned one can be corrected)
+  -  89 [desktop] › e2e/90-gaps.spec.ts:15:8 › not built yet › Registration Status uses Pending, Approved and Rejected only
+  ✓  90 [desktop] › e2e/35-suggestions.spec.ts:11:3 › contact suggestions › typing in first name suggests contacts after the pause, fills nothing until one is picked, then fills the fields (2.9s)
+  ✓  91 [desktop] › e2e/35-suggestions.spec.ts:27:3 › contact suggestions › last name and email suggest too (4.6s)
+
+
+  1) [desktop] › e2e/20-dashboard.spec.ts:14:3 › Closer Dashboard (plan 0050) › the header, no tab strip and no Onboard player button 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText('Player registrations, approvals and payment tracking.')
+    Expected: visible
+    Timeout: 15000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByText('Player registrations, approvals and payment tracking.') with timeout 15000ms
+      - waiting for getByText('Player registrations, approvals and payment tracking.')
+
+
+      15 |     await page.goto("/closers");
+      16 |     await expect(page.getByRole("heading", { name: "Closer Dashboard", level: 1 })).toBeVisible();
+    > 17 |     await expect(page.getByText("Player registrations, approvals and payment tracking.")).toBeVisible();
+         |                                                                                           ^
+      18 |     await expect(page.getByRole("tablist", { name: "Closers sections" })).toHaveCount(0); // the sidebar replaces the tab strip
+      19 |     await expect(page.getByRole("main").getByRole("link", { name: "Onboard player" })).toHaveCount(0);
+      20 |     await expect(page.getByRole("navigation").getByRole("link", { name: "Onboard Player", exact: true }), "the admin sidebar has no Closers group").toHaveCount(0);
+        at /Users/dev/.t3/worktrees/futxperform/t3-f7be7829/apps/portal/e2e/20-dashboard.spec.ts:17:91
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    e2e/artifacts/20-dashboard-Closer-Dashbo-c53c7-nd-no-Onboard-player-button-desktop/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: e2e/artifacts/20-dashboard-Closer-Dashbo-c53c7-nd-no-Onboard-player-button-desktop/error-context.md
+
+  2) [desktop] › e2e/20-dashboard.spec.ts:48:3 › Closer Dashboard (plan 0050) › Recent Registrations lists at most the latest five, each linking to its player, and View all opens My Players 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 5
+    + Received  + 5
+
+      Array [
+    -   "Player name",
+    -   "Program",
+    -   "Total price",
+    -   "Registration",
+    -   "Submitted",
+    +   "PLAYER NAME",
+    +   "PROGRAM",
+    +   "TOTAL PRICE",
+    +   "REGISTRATION",
+    +   "SUBMITTED",
+      ]
+
+      58 |     await expect(panel.getByText("No registrations yet.")).toHaveCount(0);
+      59 |     const headers = await panel.getByRole("columnheader").allInnerTexts();
+    > 60 |     expect(headers).toEqual(["Player name", "Program", "Total price", "Registration", "Submitted"]);
+         |                     ^
+      61 |     await expect(panel.getByRole("row")).toHaveCount(1 + Math.min(5, api.total));
+      62 |     await expect(panel.getByRole("link", { name: /^(?!View all)/ }).first()).toHaveAttribute("href", `/closers/${api.rows[0].id}`);
+      63 |     await panel.getByRole("link", { name: "View all" }).click();
+        at /Users/dev/.t3/worktrees/futxperform/t3-f7be7829/apps/portal/e2e/20-dashboard.spec.ts:60:21
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    e2e/artifacts/20-dashboard-Closer-Dashbo-ce1d5-d-View-all-opens-My-Players-desktop/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: e2e/artifacts/20-dashboard-Closer-Dashbo-ce1d5-d-View-all-opens-My-Players-desktop/error-context.md
+
+  3) [desktop] › e2e/20-dashboard.spec.ts:67:3 › Closer Dashboard (plan 0050) › the onboarding form has no tab strip and a way back to the dashboard 
+
+    Test timeout of 90000ms exceeded.
+
+    Error: locator.click: Test timeout of 90000ms exceeded.
+    Call log:
+      - waiting for getByRole('link', { name: 'Back to Closer Dashboard' })
+
+
+      69 |     await expect(page.getByRole("heading", { name: "Onboard player", level: 1 })).toBeVisible();
+      70 |     await expect(page.getByRole("tablist", { name: "Closers sections" })).toHaveCount(0);
+    > 71 |     await page.getByRole("link", { name: "Back to Closer Dashboard" }).click();
+         |                                                                        ^
+      72 |     await expect(page).toHaveURL(/\/closers$/);
+      73 |     await expect(page.getByRole("heading", { name: "Closer Dashboard", level: 1 })).toBeVisible();
+      74 |   });
+        at /Users/dev/.t3/worktrees/futxperform/t3-f7be7829/apps/portal/e2e/20-dashboard.spec.ts:71:72
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    e2e/artifacts/20-dashboard-Closer-Dashbo-a3bcf-a-way-back-to-the-dashboard-desktop/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: e2e/artifacts/20-dashboard-Closer-Dashbo-a3bcf-a-way-back-to-the-dashboard-desktop/error-context.md
+
+  4) [desktop] › e2e/20-dashboard.spec.ts:134:3 › My Players (plan 0050) › the Onboard player button of the table opens the form, and the tabs switch between the two pages 
+
+    Error: expect(page).toHaveURL(expected) failed
+
+    Expected pattern: /\/closers\/onboarding$/
+    Received string:  "https://portal-staging.futxperform1.workers.dev/onboarding"
+    Timeout: 15000ms
+
+    Call log:
+      - Expect "toHaveURL" with timeout 15000ms
+        5 × locator resolved to <html lang="en" data-theme="dark" data-theme-preference="dark">…</html>
+          - unexpected value "https://portal-staging.futxperform1.workers.dev/closers/players"
+        29 × locator resolved to <html lang="en" data-theme="dark" data-theme-preference="dark">…</html>
+           - unexpected value "https://portal-staging.futxperform1.workers.dev/onboarding"
+
+
+      135 |     await page.goto("/closers/players");
+      136 |     await page.getByRole("button", { name: "Onboard player" }).click();
+    > 137 |     await expect(page).toHaveURL(/\/closers\/onboarding$/);
+          |                        ^
+      138 |     await page.goto("/closers/players");
+      139 |     await page.getByRole("tab", { name: "Dashboard", exact: true }).click();
+      140 |     await expect(page).toHaveURL(/\/closers$/);
+        at /Users/dev/.t3/worktrees/futxperform/t3-f7be7829/apps/portal/e2e/20-dashboard.spec.ts:137:24
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    e2e/artifacts/20-dashboard-My-Players-pl-d1b4a-witch-between-the-two-pages-desktop/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: e2e/artifacts/20-dashboard-My-Players-pl-d1b4a-witch-between-the-two-pages-desktop/error-context.md
+
+  5) [desktop] › e2e/40-submit.spec.ts:51:1 › the player page shows the summary and no receipt link 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator: getByRole('link', { name: 'Back to My Players' })
+    Expected: "/closers/players"
+    Timeout: 15000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toHaveAttribute" getByRole('link', { name: 'Back to My Players' }) with timeout 15000ms
+      - waiting for getByRole('link', { name: 'Back to My Players' })
+
+
+      57 |   await expect(page.getByText(testPlayer.email)).toBeVisible();
+      58 |   await expect(page.getByRole("link", { name: /receipt/i })).toHaveCount(0);
+    > 59 |   await expect(page.getByRole("link", { name: "Back to My Players" })).toHaveAttribute("href", "/closers/players");
+         |                                                                        ^
+      60 | });
+      61 |
+        at /Users/dev/.t3/worktrees/futxperform/t3-f7be7829/apps/portal/e2e/40-submit.spec.ts:59:72
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    e2e/artifacts/40-submit-the-player-page--97aee-summary-and-no-receipt-link-desktop/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: e2e/artifacts/40-submit-the-player-page--97aee-summary-and-no-receipt-link-desktop/error-context.md
+
+  6) [desktop] › e2e/50-admin.spec.ts:17:1 › Approvals lists the submission as pending (not opened for a decision) 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText('PWTest Runmwd5689h').first()
+    Expected: visible
+    Timeout: 20000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByText('PWTest Runmwd5689h').first() with timeout 20000ms
+      - waiting for getByText('PWTest Runmwd5689h').first()
+
+
+      20 |   const search = page.getByPlaceholder(/search/i).first();
+      21 |   if (await search.count()) await search.fill(testPlayer.lastName);
+    > 22 |   await expect(page.getByText(`${testPlayer.firstName} ${testPlayer.lastName}`).first()).toBeVisible({ timeout: 20_000 });
+         |                                                                                          ^
+      23 | });
+      24 |
+      25 | // Admin sidebar (plan 0065): no Closers group; Onboard Player, Approvals and Players are one section under Dashboard.
+        at /Users/dev/.t3/worktrees/futxperform/t3-f7be7829/apps/portal/e2e/50-admin.spec.ts:22:90
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    e2e/artifacts/50-admin-Approvals-lists-t-cdbf2--not-opened-for-a-decision--desktop/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: e2e/artifacts/50-admin-Approvals-lists-t-cdbf2--not-opened-for-a-decision--desktop/error-context.md
+
+  7) [desktop] › e2e/50-admin.spec.ts:26:1 › the admin sidebar has no Closers group, lists Onboard Player, Approvals and Players under Dashboard, and opens the pages 
+
+    Error: menu: Dashboard, Players, Onboard Player, Approvals, CV Review, Videos, Editing, Users, Workspaces, Settings
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Array [
+        "Dashboard",
+    +   "Players",
+        "Onboard Player",
+        "Approvals",
+    -   "Players",
+      ]
+
+      29 |   const labels = await nav.getByRole("link").allInnerTexts();
+      30 |   const names = labels.map(text => text.replace(/\s+\d+$/, "").trim());
+    > 31 |   expect(names.slice(0, 4), `menu: ${names.join(", ")}`).toEqual(["Dashboard", "Onboard Player", "Approvals", "Players"]);
+         |                                                          ^
+      32 |   expect(names).not.toContain("My Players");
+      33 |   await expect(nav.getByRole("button", { name: /^Closers(\s+\d+)?$/ }), "no Closers heading for admins").toHaveCount(0);
+      34 |   await nav.getByRole("link", { name: "Onboard Player", exact: true }).click();
+        at /Users/dev/.t3/worktrees/futxperform/t3-f7be7829/apps/portal/e2e/50-admin.spec.ts:31:58
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    e2e/artifacts/50-admin-the-admin-sidebar-4aa1d-shboard-and-opens-the-pages-desktop/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: e2e/artifacts/50-admin-the-admin-sidebar-4aa1d-shboard-and-opens-the-pages-desktop/error-context.md
+
+  7 failed
+    [desktop] › e2e/20-dashboard.spec.ts:14:3 › Closer Dashboard (plan 0050) › the header, no tab strip and no Onboard player button 
+    [desktop] › e2e/20-dashboard.spec.ts:48:3 › Closer Dashboard (plan 0050) › Recent Registrations lists at most the latest five, each linking to its player, and View all opens My Players 
+    [desktop] › e2e/20-dashboard.spec.ts:67:3 › Closer Dashboard (plan 0050) › the onboarding form has no tab strip and a way back to the dashboard 
+    [desktop] › e2e/20-dashboard.spec.ts:134:3 › My Players (plan 0050) › the Onboard player button of the table opens the form, and the tabs switch between the two pages 
+    [desktop] › e2e/40-submit.spec.ts:51:1 › the player page shows the summary and no receipt link ─
+    [desktop] › e2e/50-admin.spec.ts:17:1 › Approvals lists the submission as pending (not opened for a decision) 
+    [desktop] › e2e/50-admin.spec.ts:26:1 › the admin sidebar has no Closers group, lists Onboard Player, Approvals and Players under Dashboard, and opens the pages 
+  50 skipped
+  34 passed (4.2m)
+ ELIFECYCLE  Command failed with exit code 1.
