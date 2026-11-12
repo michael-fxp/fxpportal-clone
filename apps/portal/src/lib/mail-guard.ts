@@ -38,9 +38,7 @@ export class MailRefusedError extends Error {
   constructor(environment: AppEnvironment) { super(mailRefusalMessage(environment)); this.name = "MailRefusedError"; }
 }
 
-/** The only domain staging's accounts, submissions and sign-in accept (plan 0081, Decision 15). Staging holds made-up people; real contacts only appear live from GHL and in the search copy. */
-const STAGING_EMAIL = /^[^\s@]+@example\.test$/;
-export const STAGING_EMAIL_MESSAGE = "Staging only accepts made-up @example.test addresses and the owner's labelled test addresses.";
-
-/** True when this address may become an account, a submission or a sign-in on this environment. Only staging limits it. */
-export const stagingEmailAllowed = (environment: AppEnvironment, email: string) => environment !== "staging" || STAGING_EMAIL.test(email.trim().toLowerCase()) || OWNER_TEST_ALIAS.test(email.trim().toLowerCase());
+/** Account addresses may be real on staging; outbound mail remains restricted above. */
+const ACCOUNT_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const STAGING_EMAIL_MESSAGE = "Enter a valid email address.";
+export const stagingEmailAllowed = (_environment: AppEnvironment, email: string) => ACCOUNT_EMAIL.test(email.trim());

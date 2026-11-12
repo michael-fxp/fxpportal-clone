@@ -4,7 +4,6 @@ import pkg from "../package.json";
 import { GET as authGet, POST as authPost } from "../src/app/api/auth/[...all]/route";
 import { GET as health } from "../src/app/api/health/route";
 import { PATCH as patchUserRoute } from "../src/app/api/users/[id]/route";
-import { STAGING_EMAIL_MESSAGE } from "../src/lib/mail-guard";
 import { parseEnvironment } from "../src/lib/version";
 import { librarySecret, localFallbackAllowed, MISSING_SECRET } from "../src/server/better-auth";
 import { setPassword } from "../src/server/credentials";
@@ -107,7 +106,7 @@ test("a local development run with no secret signs in through the route and the 
   } finally { await proxy.dispose(); }
 });
 
-test("PATCH /api/users/<id> on staging: a real address gets 400 with the staging message and the row is unchanged; a made-up one and production are as before", async () => {
+test("PATCH /api/users/<id>: staging and production accept valid real email addresses", async () => {
   const { proxy, database: db } = await openPortalDb();
   try {
     await db.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('boss','Boss','boss@example.test','admin','active',1,0),('worker','W','worker@example.test','staff','active',1,0)").run();
@@ -116,9 +115,8 @@ test("PATCH /api/users/<id> on staging: a real address gets 400 with the staging
     const email = async () => (await db.prepare("SELECT email FROM account WHERE id='worker'").first<{ email: string }>())!.email;
     await withWorker({ DB: db, APP_URL: LOCAL, APP_ENV: "staging", BETTER_AUTH_SECRET: TEST_SECRET }, async () => {
       const refused = await patch("real.person@gmail.com");
-      assert.equal(refused.status, 400);
-      assert.deepEqual(await refused.json(), { error: STAGING_EMAIL_MESSAGE });
-      assert.equal(await email(), "worker@example.test");
+      assert.equal(refused.status, 200);
+      assert.equal(await email(), "real.person@gmail.com");
       assert.equal((await patch("other@example.test")).status, 200);
       assert.equal(await email(), "other@example.test");
     });
