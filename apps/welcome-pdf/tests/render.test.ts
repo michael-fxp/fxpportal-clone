@@ -4,7 +4,7 @@ import { PDFDocument } from "pdf-lib";
 import { compose, pageTexts, renderWelcomePdf } from "../src/render";
 import { ValidationError } from "../src/validate";
 
-const VALUES = { portalUrl: "https://portal.example/login", playerEmail: "ana.player@example.com", contact: "help@fut.example / +1 555 0100" };
+const VALUES = { recipientName: "Ana Player", portalUrl: "https://portal.example/login", playerEmail: "ana.player@example.com", contact: "help@fut.example / +1 555 0100" };
 
 test("smoke: the output is a PDF (starts %PDF, ends %%EOF) that loads again, on A4, with more than one page, and the title and metadata set", async () => {
   const bytes = await renderWelcomePdf(VALUES);

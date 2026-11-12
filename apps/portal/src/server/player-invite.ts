@@ -27,8 +27,8 @@ export type InviteDeps = {
   baseUrl: string;
   now?: () => number;
   newId?: () => string;
-  /** Makes the Welcome PDF for a login email and returns its public link, or undefined. Optional: without it the email has no PDF link. Must not throw (`createWelcomePdf` never does). */
-  welcomePdf?: (playerEmail: string) => Promise<string | undefined>;
+  /** Makes the Welcome PDF for a login email, greeting `recipientName` (the player, or the parent when a guardian filled in the form), and returns its public link, or undefined. Optional: without it the email has no PDF link. Must not throw (`createWelcomePdf` never does). */
+  welcomePdf?: (playerEmail: string, recipientName: string) => Promise<string | undefined>;
   /** SUPPORT_CONTACT: the support text shown in the email. */
   contact?: string;
 };
@@ -40,7 +40,7 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
  * Creates a fresh invitation for the account (older open ones revoked) and sends it, with the Welcome PDF link when `withPdf` is true. Returns what happened; throws only when the database fails.
  * Staging (and any non-local run outside production) makes no invitation at all for an address the guard refuses or without mail settings; a local run always makes it and prints the link.
  */
-export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean }): Promise<InviteResult> {
+export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
   if (!local) {
     if (!deps.mailer) { log("player_invite_mail_unconfigured"); return "not_configured"; }
@@ -64,7 +64,7 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
     return "not_sent";
   }
   try {
-    const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email) : undefined;
+    const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
     await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: link.href, welcomePdfUrl, contact: deps.contact }));
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
     return "sent";
@@ -88,7 +88,7 @@ const liveInvitation = (database: D1Database, accountId: string) => database.pre
  * Called once an approval is committed. Idempotent per submission: the submission remembers the account (`player_account_id`), set by a conditional update, so a
  * repeat call or a concurrent one does nothing. An address that belongs to another role (admin, staff, closer) is never touched. Never throws.
  */
-export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: string; email: string; answers: Parameters<typeof applicantName>[0] }): Promise<void> {
+export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: string; email: string; answers: Parameters<typeof applicantName>[0] & { respondentRole?: string; parentName?: string } }): Promise<void> {
   try {
     const { database } = deps, email = submission.email.trim().toLowerCase();
     // Validate the address; the separate mail guard still blocks real staging recipients.
@@ -114,7 +114,7 @@ export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: s
         database.prepare("DELETE FROM session WHERE userId=?").bind(account.id),
       ]);
     } else if (await liveInvitation(database, account.id)) { log("player_invite_already_open"); return; }
-    await issueInvitation(deps, { id: account.id, email: account.email, name: account.name }, { withPdf: true });
+    await issueInvitation(deps, { id: account.id, email: account.email, name: account.name }, { withPdf: true, greeting: submission.answers.respondentRole === "guardian" && submission.answers.parentName?.trim() ? submission.answers.parentName.trim() : name });
   } catch { log("player_invite_failed"); }
 }
 
