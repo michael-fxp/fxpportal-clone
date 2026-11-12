@@ -156,7 +156,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
 /** What an admin sees on the Assets tab: where the CV stands, and the way to CV Review, where the actions are. */
 export function CvAdminSummary({ cv }: { cv: PlayerCv | null }) {
   return (
-    <section className="cv-card" aria-labelledby="cv-admin-title">
+    <section className="cv-card cv-card--flat" aria-labelledby="cv-admin-title">
       <div className="cv-card__head">
         <h3 id="cv-admin-title">CV workflow</h3>
         <StatusBadge tone={CV_STATUS_TONE[cv?.status ?? "not_started"]}>{CV_STATUS_LABEL[cv?.status ?? "not_started"]}</StatusBadge>

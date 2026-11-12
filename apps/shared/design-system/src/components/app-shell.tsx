@@ -1,4 +1,5 @@
 "use client";
+import { StatusBadge } from "./status-badge";
 import { createContext, useContext, useEffect, useId, useState } from "react";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ComponentType, ReactNode } from "react";
 import { ActionMenu } from "./action-menu";
@@ -90,13 +91,14 @@ export function SidebarToggle() {
   );
 }
 
-/** Avatar, name and role. The chip opens a menu (for example Workspaces and Sign out). With `email` the avatar is the Lorelei drawing seeded by it, else initials. */
-export function SidebarUser({ name, role, email, menu }: { name: string; role: string; email?: string; menu: readonly ActionMenuItem[] }) {
+/** Avatar, name, and the role plus any `badges` (for example Approver) as pills. The chip opens a menu (for example Workspaces and Sign out). With `email` the avatar is the Lorelei drawing seeded by it, else initials. */
+export function SidebarUser({ name, role, email, badges = [], menu }: { name: string; role: string; email?: string; badges?: readonly string[]; menu: readonly ActionMenuItem[] }) {
+  const pills = [role, ...badges];
   return (
     <div className="app-user">
-      <ActionMenu label={`${initials(name)} ${name} ${role}, account menu`} items={menu} placement="start" className="app-user__trigger">
+      <ActionMenu label={`${initials(name)} ${name} ${pills.join(" ")}, account menu`} items={menu} placement="start" className="app-user__trigger">
         <span className={cx("app-avatar", email?.trim() && "app-avatar--art")} aria-hidden="true">{email?.trim() ? <img src={avatarArt(email)} alt="" /> : initials(name)}</span>{" "}
-        <span className="app-user__text app-sidebar__label"><strong>{name}</strong>{" "}<small>{role}</small></span>
+        <span className="app-user__text app-sidebar__label"><strong>{name}</strong>{" "}<span className="app-user__badges">{pills.map((pill, index) => <span key={pill}>{index > 0 && " "}<StatusBadge tone={index === 0 ? "neutral" : "info"}>{pill}</StatusBadge></span>)}</span></span>
       </ActionMenu>
     </div>
   );
