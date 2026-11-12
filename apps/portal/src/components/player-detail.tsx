@@ -75,9 +75,9 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         actions={admin ? <>
           <Soon label="Send Message" icon="paper-plane" />
           <Button type="button" variant="secondary" icon="edit" aria-label="Edit player" title="Edit player" disabled={!detail.edit} onClick={() => setEditing(true)} />
-          <Button type="button" variant="secondary" icon="refresh" loading={syncing} onClick={() => void sync()}>Sync with GHL</Button>
+          <Button type="button" variant="secondary" icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</Button>
         </> : undefined}
-        actionsNote={admin ? <GhlCopied copiedAt={detail.copiedAt ?? null} /> : undefined}
+        actionsNote={admin ? (detail.portalOnly ? <>From the portal registration: not in GHL</> : <GhlCopied copiedAt={detail.copiedAt ?? null} />) : undefined}
       />
       {/* Alerts go below the button that caused them: the sync and save results sit right under the header band. */}
       {admin && notice && <div className="player-detail__notice"><Alert tone={notice.tone}>{notice.text}</Alert></div>}
