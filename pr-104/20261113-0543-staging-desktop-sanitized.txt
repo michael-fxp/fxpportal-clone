@@ -1,0 +1,102 @@
+Staging QA, PR #104, plan 0092, 2026-11-13
+Head/deployment: cf5b54b0cbd8fbff7207fc182cd548a5b6dd65f1 (v0.3.84-staging)
+Base URL: https://portal-staging.futxperform1.workers.dev
+Standard setup blocked by valid admin Approver badge and unavailable closer login.
+Verified admin API session active admin; read-only video API HTTP 200, 10 fixtures, 1 eligible editor.
+Workaround: existing admin session also used as actor; actor.role admin; no closer state; --no-deps.
+E2E_VIDEO_BOARDS=1; other optional feature flags unset.
+Full desktop: 35 passed / 7 failed / 47 skipped; 89 total; 4.4 minutes.
+Target-only run: 3 passed / 0 failed / 1 skipped (excluded unavailable closer).
+Generated staging row retained: 5f3a35fa-f840-4474-a971-61cd9e279630; pwtest-qa104-20261113b@example.test; awaiting_payment; USD 1200/500/700 total/reported/remaining.
+No production cleanup command used; no staging deletion; no payment link, approve, mail or GHL workflow clicked.
+Sanitized per-test results follow; screenshots, auth states and private report data excluded.
+
+  ✓   1 [desktop] › e2e/10-access.spec.ts:13:3 › signed out › the Closer and suggestion APIs refuse without a session (1.0s)
+  ✓   2 [desktop] › e2e/10-access.spec.ts:18:3 › signed out › GET /api/health is public and answers ready true with the version and the environment (330ms)
+  ✓   3 [desktop] › e2e/10-access.spec.ts:28:3 › signed out › the Closers pages send a visitor to sign in (2.1s)
+  -   4 [desktop] › e2e/10-access.spec.ts:41:3 › closer › the closer lands on the Closer Dashboard and the menu has only the Closers items (including Approvals, plan 0053) and Settings
+  -   5 [desktop] › e2e/10-access.spec.ts:48:3 › closer › admin pages refuse the closer (Approvals is not one of them since plan 0053: it opens read only, see 75-closer-approval.spec.ts)
+  -   6 [desktop] › e2e/10-access.spec.ts:57:3 › closer › a closer's list holds only their own rows and another closer's player is not found
+  ✓   7 [desktop] › e2e/10-access.spec.ts:73:3 › settings About card › Settings shows the portal name, the version from package.json and the environment (1.0s)
+  ✘   8 [desktop] › e2e/20-dashboard.spec.ts:14:3 › Closer Dashboard (plan 0050) › the header, no tab strip and no Onboard player button (16.1s)
+  ✓   9 [desktop] › e2e/20-dashboard.spec.ts:24:3 › Closer Dashboard (plan 0050) › four stat cards with their captions and the API's counts; the first three open My Players on a tab (2.6s)
+  ✓  10 [desktop] › e2e/20-dashboard.spec.ts:41:3 › Closer Dashboard (plan 0050) › a stat card opens My Players on its tab (2.4s)
+  ✘  11 [desktop] › e2e/20-dashboard.spec.ts:48:3 › Closer Dashboard (plan 0050) › Recent Registrations lists at most the latest five, each linking to its player, and View all opens My Players (3.1s)
+  ✘  12 [desktop] › e2e/20-dashboard.spec.ts:67:3 › Closer Dashboard (plan 0050) › the onboarding form has no tab strip and a way back to the dashboard (1.5m)
+  ✓  13 [desktop] › e2e/20-dashboard.spec.ts:76:3 › Closer Dashboard (plan 0050) › the form is at /onboarding and the old Closers address is gone (plan 0065) (2.2s)
+  ✓  14 [desktop] › e2e/20-dashboard.spec.ts:86:3 › My Players (plan 0050) › My Players: no page tab strip, the status tabs and the table columns (940ms)
+  ✓  15 [desktop] › e2e/20-dashboard.spec.ts:97:3 › My Players (plan 0050) › plan 0067: every registration status is one of the five (Awaiting payment is new), and Awaiting payment rows are in All Players only, not in the Pending Approvals tab (1.1s)
+  ✓  16 [desktop] › e2e/20-dashboard.spec.ts:104:3 › My Players (plan 0050) › the tab counts agree with the API (2.9s)
+  ✓  17 [desktop] › e2e/20-dashboard.spec.ts:111:3 › My Players (plan 0050) › ?tab= picks the starting tab and anything else opens All Players (3.9s)
+  ✓  18 [desktop] › e2e/20-dashboard.spec.ts:120:3 › My Players (plan 0050) › a closer has no Closer column; an admin has the column and the Closer filter (1.7s)
+  ✘  19 [desktop] › e2e/20-dashboard.spec.ts:134:3 › My Players (plan 0050) › the Onboard player button of the table opens the form, and the tabs switch between the two pages (16.3s)
+  ✓  20 [desktop] › e2e/30-onboarding-form.spec.ts:8:3 › registration form (nothing is submitted here) › empty submit shows an error on every required field and moves focus into the form (1.3s)
+  ✓  21 [desktop] › e2e/30-onboarding-form.spec.ts:20:3 › registration form (nothing is submitted here) › Player shows only the player's email; Guardian adds Parent Email and Parent Name (2.2s)
+  ✓  22 [desktop] › e2e/30-onboarding-form.spec.ts:34:3 › registration form (nothing is submitted here) › Program offers Single Window, Double Window and VSL (1.2s)
+  ✓  23 [desktop] › e2e/30-onboarding-form.spec.ts:41:3 › registration form (nothing is submitted here) › plan 0067: the form has no Payment method (no field, no Open payment provider button) and no receipt upload; the payment plan stays (1.4s)
+  ✓  24 [desktop] › e2e/30-onboarding-form.spec.ts:50:3 › registration form (nothing is submitted here) › Additional notes is one bordered textarea with the counter below it (no outer wrapper) (1.2s)
+  ✓  25 [desktop] › e2e/40-submit.spec.ts:15:1 › a registration is saved with the required details, with no payment method and no receipt (5.5s)
+  ✓  26 [desktop] › e2e/40-submit.spec.ts:38:1 › the new row is Awaiting payment with the program, total, paid and remaining balance (2.3s)
+  ✘  27 [desktop] › e2e/40-submit.spec.ts:51:1 › the player page shows the summary and no receipt link (20.1s)
+  ✓  28 [desktop] › e2e/50-admin.spec.ts:10:1 › the My Players table shows the new row to the admin, with its closer (2.6s)
+  ✘  29 [desktop] › e2e/50-admin.spec.ts:17:1 › Approvals lists the submission as pending (not opened for a decision) (21.3s)
+  ✘  30 [desktop] › e2e/50-admin.spec.ts:26:1 › the admin sidebar has no Closers group, lists Onboard Player, Approvals and Players under Dashboard, and opens the pages (955ms)
+  ✓  31 [desktop] › e2e/50-admin.spec.ts:42:1 › Approvals in the admin sidebar opens the page and carries the pending count (1.9s)
+  ✓  32 [desktop] › e2e/50-admin.spec.ts:51:1 › the old Approved Players and Player Approvals addresses are gone (no redirect, plans 0064 and 0065) (955ms)
+  -  33 [desktop] › e2e/60-payments.spec.ts:40:3 › as the registering account (closer, or the admin when the closer login is not usable) › the Payments card shows the summary, and the form's amount counts as verified (plan 0079)
+  -  34 [desktop] › e2e/60-payments.spec.ts:50:3 › as the registering account (closer, or the admin when the closer login is not usable) › the payment history table has its columns, the form's amount as a Verified row and a totals row
+  -  35 [desktop] › e2e/60-payments.spec.ts:63:3 › as the registering account (closer, or the admin when the closer login is not usable) › Add payment is offered while the verified amount is not the price; its dialog opens, validates and closes
+  -  36 [desktop] › e2e/60-payments.spec.ts:81:3 › as the registering account (closer, or the admin when the closer login is not usable) › the account adds a USD 100 payment and it stays unverified
+  -  37 [desktop] › e2e/60-payments.spec.ts:97:3 › as the registering account (closer, or the admin when the closer login is not usable) › a closer cannot verify, approve or reverse a verified payment
+  -  38 [desktop] › e2e/60-payments.spec.ts:110:3 › Edit price (plan 0049), as the registering account › a closer is not offered Edit price, and the server refuses the call before looking at it
+  -  39 [desktop] › e2e/60-payments.spec.ts:122:3 › signed out › the payment routes refuse without a session
+  -  40 [desktop] › e2e/60-payments.spec.ts:131:3 › as the admin (read only) › the admin sees the same history with Reverse and no Verify on the form's amount, and does not use them
+  -  41 [desktop] › e2e/60-payments.spec.ts:139:3 › as the admin (read only) › Edit price opens for the admin on a pending row, asks for a price and a reason, and is cancelled (never saved)
+  -  42 [desktop] › e2e/60-payments.spec.ts:163:3 › as the admin (read only) › the payments API answers the admin with the summary and the entries
+  -  43 [desktop] › e2e/70-approval.spec.ts:44:3 › closer side (the registering account) › the form button says Save registration
+  -  44 [desktop] › e2e/70-approval.spec.ts:50:3 › closer side (the registering account) › the saved registration is shown as Awaiting payment in My Players and on the player page, with Send payment link for the closer who saved it
+  -  45 [desktop] › e2e/70-approval.spec.ts:61:3 › closer side (the registering account) › the same player email cannot be registered again while the first is awaiting payment or pending
+  -  46 [desktop] › e2e/70-approval.spec.ts:76:3 › closer side (the registering account) › the duplicate check ignores the case of the email
+  -  47 [desktop] › e2e/70-approval.spec.ts:85:3 › closer side (the registering account) › the refused duplicate stored nothing: the player is still listed once
+  -  48 [desktop] › e2e/70-approval.spec.ts:92:3 › closer side (the registering account) › the closer opens the approvals queue but not a decision
+  -  49 [desktop] › e2e/70-approval.spec.ts:121:3 › admin side (read only) › plan 0067: the Awaiting payment tab lists the new registration with no decision button, the Pending badge ignores it, and its review page says No receipt yet and offers Send payment link (not clicked)
+  -  50 [desktop] › e2e/70-approval.spec.ts:133:3 › admin side (read only) › the Approvals dashboard has the approval columns and the new row's figures
+  -  51 [desktop] › e2e/70-approval.spec.ts:146:3 › admin side (read only) › the Action menu lists View details and View proof of payment, disables the proof while there is no receipt, and Escape closes it
+  -  52 [desktop] › e2e/70-approval.spec.ts:162:3 › admin side (read only) › View proof of payment opens the receipt for an admin and closes again (a Pending row only)
+  -  53 [desktop] › e2e/70-approval.spec.ts:172:3 › admin side (read only) › the review page shows the payment agreement and a Payments summary with reported and verified amounts
+  -  54 [desktop] › e2e/70-approval.spec.ts:185:3 › admin side (read only) › the approval dialog asks for the payment tick and is left without deciding (a Pending row only)
+  -  55 [desktop] › e2e/70-approval.spec.ts:206:3 › admin side (read only) › Reject and Request Changes need a reason before they can be confirmed (cancelled, never confirmed; a Pending row only)
+  -  56 [desktop] › e2e/70-approval.spec.ts:218:3 › admin side (read only) › Edit price is on the review page of a pending row; its dialog asks for a price and a reason and is cancelled (plan 0049, never saved; a Pending row only)
+  -  57 [desktop] › e2e/70-approval.spec.ts:237:3 › admin side (read only) › the activity history shows who decided and when once a decision exists
+  -  58 [desktop] › e2e/75-closer-approval.spec.ts:25:1 › Approvals is the fourth item of the Closers group, after My Players, with no pending count
+  -  59 [desktop] › e2e/75-closer-approval.spec.ts:34:1 › the queue is read only: no approver banner, the tabs and columns of the admin queue, and every row has an Action menu
+  -  60 [desktop] › e2e/75-closer-approval.spec.ts:51:1 › only the closer's own submissions are listed, the counts match, and another closer's submission answers 404 (detail and receipt)
+  -  61 [desktop] › e2e/75-closer-approval.spec.ts:72:1 › the review page shows the read-only note and no decision button, no Verify, no Edit price and no approver banner
+  -  62 [desktop] › e2e/75-closer-approval.spec.ts:87:1 › a Changes requested row that was not replaced offers Edit and resubmit, which opens the form for that submission (nothing is submitted)
+  -  63 [desktop] › e2e/75-closer-approval.spec.ts:109:1 › plan 0067: on the player page of their own Awaiting payment registration the closer is offered Send payment link (looked at, never clicked: it would email the player)
+  ✓  64 [desktop] › e2e/76-video-boards.spec.ts:13:3 › signed out › the video routes refuse without a session (859ms)
+  -  65 [desktop] › e2e/76-video-boards.spec.ts:21:3 › a closer › is refused both boards, by address and by API
+  ✓  66 [desktop] › e2e/76-video-boards.spec.ts:33:3 › an admin › sees the board's columns, and no 'Move a task in' (1.8s)
+  ✓  67 [desktop] › e2e/76-video-boards.spec.ts:39:3 › an admin › review uses Next without a picker; active assigned cards offer Change editor (plan 0092, read only) (2.7s)
+  -  68 [desktop] › e2e/76-video-boards.spec.ts:68:3 › an admin › opens a card: the modal has the Time and Activity headers, and Esc gives focus back to the card's name (plan 0089)
+  ✓  69 [desktop] › e2e/80-players.spec.ts:39:1 › the table has one Actions column instead of the CV, Video, TM and Profile columns (2.6s)
+  ✓  70 [desktop] › e2e/80-players.spec.ts:45:1 › an Active row's menu lists the links, a separator and the workflow actions (3.0s)
+  ✓  71 [desktop] › e2e/80-players.spec.ts:57:1 › Copy profile shows a toast and puts the player's name and links on the clipboard (4.6s)
+  ✓  72 [desktop] › e2e/80-players.spec.ts:70:1 › Escape closes the menu and returns focus to its button (2.2s)
+  ✓  73 [desktop] › e2e/80-players.spec.ts:80:1 › the Onboarding tab's menu has the links, a separator and Activate (plan 0083) (3.5s)
+  ✓  74 [desktop] › e2e/80-players.spec.ts:94:1 › the player name opens the detail page: six tabs that change ?tab=, a reload keeps the tab, the breadcrumb returns to Players (plan 0068; header buttons and Back link removed by #43) (8.7s)
+  ✓  75 [desktop] › e2e/80-players.spec.ts:120:1 › View details in the row menu opens the same page (plan 0068) (4.2s)
+  ✓  76 [desktop] › e2e/80-players.spec.ts:128:1 › Payment Plan is on all four tabs and Partners is on all but Onboarding, with no page reload (plan 0071) (2.6s)
+  -  77 [desktop] › e2e/80-players.spec.ts:139:1 › Player Detail: Copied from GHL, then Sync with GHL (in the header band) updates the time with a success alert below the button; a failed refresh shows an error and keeps the copy (plan 0084, local only)
+  -  78 [desktop] › e2e/85-player-import.spec.ts:54:1 › seed: upload the Lark sheet, preview, resolve the flagged rows, confirm; then the import page has no Lark upload
+  -  79 [desktop] › e2e/85-player-import.spec.ts:101:1 › after the seed, Sync now on a fresh import page shows one Last sync card with the run sentence and no duplicate-key warning (plan 0084 retro, bug 1)
+  -  80 [desktop] › e2e/90-gaps.spec.ts:8:8 › not built yet › Next Payment Due shows the due date of the next installment
+  -  81 [desktop] › e2e/90-gaps.spec.ts:9:8 › not built yet › Invoice Status shows Pending, Approved, Sent or Paid
+  -  82 [desktop] › e2e/90-gaps.spec.ts:10:8 › not built yet › the closer sees their own commissions where the role allows it
+  -  83 [desktop] › e2e/90-gaps.spec.ts:11:8 › not built yet › the suggestion list offers 'Create New Player' when no contact matches
+  -  84 [desktop] › e2e/90-gaps.spec.ts:12:8 › not built yet › suggestions show a masked email or phone to tell similar names apart
+  -  85 [desktop] › e2e/90-gaps.spec.ts:13:8 › not built yet › choosing a suggestion saves the GHL Contact ID on the submission
+  -  86 [desktop] › e2e/90-gaps.spec.ts:14:8 › not built yet › a closer can edit a Pending submission (today only a returned one can be corrected)
+  -  87 [desktop] › e2e/90-gaps.spec.ts:15:8 › not built yet › Registration Status uses Pending, Approved and Rejected only
+  ✓  88 [desktop] › e2e/35-suggestions.spec.ts:11:3 › contact suggestions › typing in first name suggests contacts after the pause, fills nothing until one is picked, then fills the fields (2.4s)
+  ✓  89 [desktop] › e2e/35-suggestions.spec.ts:27:3 › contact suggestions › last name and email suggest too (5.8s)
