@@ -34,10 +34,10 @@ type Detail = {
   paymentLink: PaymentLinkInfo;
 };
 
-const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Players. The activation email goes out in the background; if it does not arrive, use Resend invite in Users.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Rejected." };
+const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Players. The activation email goes out in the background; if it does not arrive, use Resend invite in Users.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Put on hold. It is anonymised after 180 days; the GHL contact stays." };
 const REASON: Record<Exclude<Decision, "approve">, { title: string; label: string; placeholder: string; confirm: string; tone: "brand" | "danger" }> = {
   request_changes: { title: "Request changes", label: "What should the applicant correct?", placeholder: "Say what is missing or unclear, so the applicant knows what to send again.", confirm: "Request changes", tone: "brand" },
-  reject: { title: "Reject application", label: "Reason for rejecting", placeholder: "Why this application is being rejected.", confirm: "Reject", tone: "danger" },
+  reject: { title: "Put application on hold", label: "Reason for the hold", placeholder: "Why this application is on hold.", confirm: "Put on hold", tone: "danger" },
 };
 
 /** What a closer sees where the decision buttons are (plan 0053). */
@@ -186,7 +186,7 @@ export function DecisionControls({ pending, canDecide, readOnly, onDecide, befor
       {before}
       <Button type="button" onClick={() => onDecide("approve")}>Approve</Button>
       <Button type="button" variant="secondary" onClick={() => onDecide("request_changes")}>Request changes</Button>
-      <Button type="button" variant="destructive" onClick={() => onDecide("reject")}>Reject</Button>
+      <Button type="button" variant="destructive" onClick={() => onDecide("reject")}>Put on hold</Button>
     </ActionGroup>
   );
 }

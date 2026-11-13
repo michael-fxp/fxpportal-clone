@@ -121,9 +121,9 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
       {receipt && <ReceiptSlip title="Payment history" emptyText="No payments recorded yet."
         lines={receiptLines(detail, id, view ? undefined : row => { setNotice(""); setDialog({ type: "verify", row }); })}
         total={{ label: "Remaining balance", value: money(summary.remainingMinor), note: summary.provisionalMinor > 0 && summary.remainingMinor > 0 ? <><Figure>{money(summary.unreportedMinor)}</Figure> once reported payments are verified</> : undefined }} />}
-      {/* Plan 0088: on the review page the Summary has no box of its own; a dotted line separates it from the receipt. */}
+      {/* Plan 0088: on the review page the Summary has no box of its own; a dotted line separates it from the receipt. The closer page is flat too (PR #98); only the player page keeps the box. */}
       {review && <Divider />}
-      <ReviewSections variant={review ? "flat" : "boxed"} sections={[{ title: "Summary", rows: [
+      <ReviewSections variant={variant === "view" ? "boxed" : "flat"} sections={[{ title: "Summary", rows: [
         { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "", figure: receipt },
         { label: "Verified", value: money(summary.verifiedMinor), figure: receipt },
         { label: "Provisional", value: <>{figure(money(summary.provisionalMinor))}{summary.provisionalMinor > 0 && <> <StatusBadge tone="warning">Provisional</StatusBadge></>}</> },

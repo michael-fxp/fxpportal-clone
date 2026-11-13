@@ -24,6 +24,6 @@ test("pending review is the approval step, approved completes every step; change
   assert.deepEqual(at(onboardingProgress("approved", "used")), [4, false]);
   const changes = onboardingProgress("changes_requested", "used"), rejected = onboardingProgress("rejected", "used");
   assert.deepEqual(at(changes), [0, true]); assert.equal(changes.steps[0].description, "Changes requested");
-  assert.deepEqual(at(rejected), [3, true]); assert.equal(rejected.steps[3].description, "Rejected");
+  assert.deepEqual(at(rejected), [3, true]); assert.equal(rejected.steps[3].description, "On hold");
   assert.equal(ONBOARDING_STEPS[0].description, "Contact and payment", "the shared steps are not changed");
 });

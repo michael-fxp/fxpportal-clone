@@ -139,7 +139,7 @@ test("the review page: a closer sees the read-only note and no decision button; 
   }
   assert.doesNotMatch(controls({ readOnly: true, canDecide: true }), /<button/, "even a mistaken canDecide cannot show a button to a read-only view");
   const approver = controls({ canDecide: true });
-  assert.match(approver, />Approve<\/button>[\s\S]*>Request changes<\/button>[\s\S]*>Reject<\/button>/);
+  assert.match(approver, />Approve<\/button>[\s\S]*>Request changes<\/button>[\s\S]*>Put on hold<\/button>/);
   assert.doesNotMatch(approver, /Read only/);
   assert.match(controls(), /Player Approver only/);
   assert.equal(controls({ pending: false }), "", "nothing to decide once decided");
@@ -175,7 +175,7 @@ test("the review page's detail controls for an Awaiting payment registration: no
 });
 
 test("the queue has an Awaiting payment tab after Pending, and its badge reads Awaiting payment", () => {
-  assert.deepEqual(APPROVAL_VIEWS.map(view => view.label), ["Pending", "Awaiting payment", "Approved", "Changes requested", "Rejected"]);
+  assert.deepEqual(APPROVAL_VIEWS.map(view => view.label), ["Pending", "Awaiting payment", "Approved", "Changes requested", "On hold"]);
   assert.equal(approvalStatusLabel("awaiting_payment"), "Awaiting payment");
   assert.equal(approvalStatusLabel("pending_review"), "Pending Approval");
   const row: ApprovalRow = { id: "w1", playerName: "Wes Waiting", playerEmail: "wes@example.test", program: "VSL", submittedAt: "2026-10-20T10:00:00.000Z", status: "awaiting_payment", repeatCount: 0, currency: "USD", totalPrice: "1200", amountReported: "", paymentPlan: "full", receipt: null };

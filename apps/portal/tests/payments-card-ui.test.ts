@@ -237,14 +237,15 @@ test("the view variant shows the same receipt as the review variant, read only",
   assert.match(slipOf(card(detail({ lines: blank }), "view")), /No payments recorded yet\./);
 });
 
-test("plan 0088: on the review page the Summary has no box and a dotted line separates it from the receipt; Player Detail > Payments and the closer's page keep the boxed Summary", () => {
+test("plan 0088: on the review page the Summary has no box and a dotted line separates it from the receipt; Player Detail > Payments keeps the boxed Summary; the closer's page is flat with no line (PR #98)", () => {
   const review = card(detail(), "review");
   assert.match(review, /<hr class="ds-divider ds-divider--dotted"\/><div class="review-sections review-sections--flat"><section class="review-section"[^>]*><h3[^>]*>Summary<\/h3>/);
   assert.ok(review.indexOf("Payment history") < review.indexOf("ds-divider") && review.indexOf("ds-divider") < review.indexOf(">Summary<"), "receipt, line, Summary");
   assert.match(card(detail({ admin: false, own: true }), "review"), /review-sections--flat/, "a closer's read-only review too");
-  for (const variant of ["view", "full"] as const) {
-    const markup = card(detail(), variant);
-    assert.match(markup, /<div class="review-sections"><section class="review-section"/, variant);
-    assert.doesNotMatch(markup, /review-sections--flat|ds-divider/, variant);
-  }
+  const view = card(detail(), "view");
+  assert.match(view, /<div class="review-sections"><section class="review-section"/);
+  assert.doesNotMatch(view, /review-sections--flat|ds-divider/);
+  const full = card(detail(), "full");
+  assert.match(full, /<div class="review-sections review-sections--flat"><section class="review-section"/);
+  assert.doesNotMatch(full, /ds-divider/);
 });

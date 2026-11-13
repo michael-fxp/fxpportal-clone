@@ -19,17 +19,20 @@ export type ApprovalStatus = typeof APPROVAL_STATUSES[number];
 /** The statuses a decision can move a submission to (the other two are not outcomes of a decision). */
 export type DecidedStatus = Exclude<ApprovalStatus, "pending_review" | "awaiting_payment">;
 
+/**
+ * Issue #85: the `rejected` status is shown as On hold (the stored value stays `rejected`). An on-hold registration is anonymised after 180 days (on-hold-purge.ts).
+ */
 /** Tab labels, in the order the queue shows them. `status` is the badge text a person reads (the stored value stays `pending_review`, plan 0039). */
 export const APPROVAL_VIEWS: readonly { value: ApprovalStatus; label: string; status: string }[] = [
   { value: "pending_review", label: "Pending", status: "Pending Approval" },
   { value: "awaiting_payment", label: "Awaiting payment", status: "Awaiting payment" },
   { value: "approved", label: "Approved", status: "Approved" },
   { value: "changes_requested", label: "Changes requested", status: "Changes requested" },
-  { value: "rejected", label: "Rejected", status: "Rejected" },
+  { value: "rejected", label: "On hold", status: "On hold" },
 ];
 export const approvalStatusLabel = (status: string) => APPROVAL_VIEWS.find(view => view.value === status)?.status ?? status;
 /** The badge colour of each status. */
-export const APPROVAL_TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
+export const APPROVAL_TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "neutral" };
 /** Date and time in the viewer's locale and zone. */
 export const submittedText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -37,7 +40,7 @@ export const submittedText = (iso: string) => new Date(iso).toLocaleString(undef
 export const DECISIONS = ["approve", "request_changes", "reject"] as const;
 export type Decision = typeof DECISIONS[number];
 export const DECISION_STATUS: Record<Decision, DecidedStatus> = { approve: "approved", request_changes: "changes_requested", reject: "rejected" };
-export const DECISION_LABEL: Record<Decision, string> = { approve: "Approve", request_changes: "Request changes", reject: "Reject" };
+export const DECISION_LABEL: Record<Decision, string> = { approve: "Approve", request_changes: "Request changes", reject: "Put on hold" };
 /** Reasons for rejecting and for change requests (the same limit as a pause reason). */
 export const REASON_MAX = 1000;
 
@@ -182,7 +185,7 @@ export function inlineDisposition(name: string): string {
 }
 
 /** What each decision is called once recorded, in the history. */
-const RECORDED: Record<ApprovalStatus, string> = { awaiting_payment: "Awaiting payment", pending_review: "Submitted", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" };
+const RECORDED: Record<ApprovalStatus, string> = { awaiting_payment: "Awaiting payment", pending_review: "Submitted", approved: "Approved", changes_requested: "Changes requested", rejected: "On hold" };
 /** A recorded decision as the approval API sends it. `paymentCheck` is true when the approver ticked that they verified the actual payment (plan 0039); null for older decisions and for rejections and change requests. */
 export type ApprovalDecisionRecord = { id: string; decision: ApprovalStatus; fromStatus: string; reason: string | null; actorName: string; decidedAt: string; paymentCheck: true | null };
 

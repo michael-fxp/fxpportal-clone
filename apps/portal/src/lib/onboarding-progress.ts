@@ -27,7 +27,7 @@ export function onboardingProgress(status: ApprovalStatus, link: PaymentLinkStat
   switch (status) {
     case "approved": return { steps: ONBOARDING_STEPS, current: ONBOARDING_STEPS.length, error: false };
     case "pending_review": return { steps: ONBOARDING_STEPS, current: 3, error: false };
-    case "rejected": return { steps: withDescription(3, "Rejected"), current: 3, error: true };
+    case "rejected": return { steps: withDescription(3, "On hold"), current: 3, error: true };
     case "changes_requested": return { steps: withDescription(0, "Changes requested"), current: 0, error: true };
     case "awaiting_payment":
       if (link === "sent" || link === "unsent" || link === "used") return { steps: ONBOARDING_STEPS, current: 2, error: false };

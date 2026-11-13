@@ -76,7 +76,7 @@ export function UserDetail({ id }: { id: string }) {
             <div className="approver-setting">
               <div>
                 <strong>Player Approver</strong>
-                <p className="muted">Grants Approve, Reject and Request Changes in Approvals. Only an active admin can hold it, and it is removed if the account stops being an active admin.</p>
+                <p className="muted">Grants Approve, Put on hold and Request Changes in Approvals. Only an active admin can hold it, and it is removed if the account stops being an active admin.</p>
                 {u.status !== "active" && <p className="muted">Activate this account before designating a Player Approver.</p>}
               </div>
               <Switch label="Player Approver" checked={u.isPlayerApprover} disabled={busy || u.status !== "active"} onChange={value => void setApprover(value)} />

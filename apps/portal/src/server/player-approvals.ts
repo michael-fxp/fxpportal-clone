@@ -125,7 +125,8 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
     const { view, q, page, pageSize } = parsed.data;
     const term = q ? likePattern(q) : undefined;
     // A closer's scope is part of every query below: the rows, the total, the tab counts and the repeat count (which must not reveal another closer's submissions of the same email).
-    const scope = owner ? " AND s.submitted_by_user_id = ?" : "";
+    // An on-hold registration anonymised after 180 days (issue #85) is left out of the queue and its counts.
+    const scope = ` AND s.purged_at IS NULL${owner ? " AND s.submitted_by_user_id = ?" : ""}`;
     const where = `s.status = ?${scope}${term ? ` AND ${SEARCH}` : ""}`;
     const binds: (string | number)[] = [view, ...(owner ? [owner] : []), ...(term ? [term, term, term, term] : [])];
     const db = deps.database;

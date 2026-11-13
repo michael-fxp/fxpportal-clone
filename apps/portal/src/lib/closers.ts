@@ -46,10 +46,10 @@ export function formatMoney(amount: string | number | undefined, currency: strin
 export const isOutstanding = (status: ApprovalStatus, money: Pick<Money, "totalPrice" | "amountPaid">) => status === "approved" && (remainingBalance(money) ?? 0) > 0;
 
 /** Registration status as the Construction doc names it, with the review state the portal has (a waiting submission reads "Pending Approval", plan 0039). */
-export const REGISTRATION_LABEL: Record<ApprovalStatus, string> = { awaiting_payment: "Awaiting payment", pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" };
+export const REGISTRATION_LABEL: Record<ApprovalStatus, string> = { awaiting_payment: "Awaiting payment", pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "On hold" };
 
 /** Badge colour of each registration status, in the table and on the dashboard. */
-export const REGISTRATION_TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "danger" };
+export const REGISTRATION_TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "neutral" };
 
 /** Date of a submission in the viewer's locale. */
 export const submittedDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });

@@ -91,7 +91,7 @@ export async function listCloserPlayers(request: Request, deps: CloserDeps) {
     const { tab, q, closer, page, pageSize } = parsed.data;
     const db = deps.database;
     // The scope: a closer is always limited to their own submissions; an admin may narrow to one closer.
-    const scope = [NOT_REPLACED], scopeBinds: string[] = [];
+    const scope = [NOT_REPLACED, "s.purged_at IS NULL"], scopeBinds: string[] = [];
     if (!admin) { scope.push("s.submitted_by_user_id = ?"); scopeBinds.push(user.id); }
     else if (closer) { scope.push("s.submitted_by_user_id = ?"); scopeBinds.push(closer); }
     const term = q ? likePattern(q) : undefined;

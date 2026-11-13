@@ -44,7 +44,7 @@ export function CloserPlayerView({ id }: { id: string }) {
       <OnboardingSteps progress={onboardingProgress(detail.status, detail.paymentLink.latest?.state ?? null)} />
       <Card>
         <div className="approval-head"><StatusBadge tone={REGISTRATION_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
-        {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "warning"} title={detail.status === "rejected" ? "Rejected" : "Changes requested"}>{detail.decisionReason}</Alert>}
+        {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "warning"} title={detail.status === "rejected" ? "On hold" : "Changes requested"}>{detail.decisionReason}</Alert>}
         {detail.status === "awaiting_payment" && <Alert tone="info" title="Waiting for payment receipt">Send the payment link. It goes to Approvals once the receipt is in.</Alert>}
         {detail.canResubmit && <p><Link className={buttonClass()} href={`/onboarding?from=${detail.id}`}>Edit and resubmit</Link></p>}
         {detail.paymentLink.latest && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? ` · sent ${when(detail.paymentLink.latest.sentAt)}` : ""}{detail.paymentLink.latest.state === "sent" ? ` · expires ${when(detail.paymentLink.latest.expiresAt)}` : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
@@ -56,7 +56,7 @@ export function CloserPlayerView({ id }: { id: string }) {
       </Card>
       <Card>
         <h2 className="section-title">Registration summary</h2>
-        <ReviewSections sections={detail.groups.map(group => ({ title: group.title, rows: group.rows }))} />
+        <ReviewSections variant="flat" sections={detail.groups.map(group => ({ title: group.title, rows: group.rows }))} />
       </Card>
       <PaymentsCard id={detail.id} />
       <p className="muted">Invoice status is not tracked yet.</p>

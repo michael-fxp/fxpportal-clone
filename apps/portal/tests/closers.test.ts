@@ -49,7 +49,7 @@ async function seed(database: D1Database, rows: Seed[]) {
 }
 
 test("a waiting submission reads Pending Approval on the dashboard and the player page; the other labels and the stored value are unchanged (plan 0039); Awaiting payment is new (plan 0067)", () => {
-  assert.deepEqual(REGISTRATION_LABEL, { awaiting_payment: "Awaiting payment", pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "Rejected" });
+  assert.deepEqual(REGISTRATION_LABEL, { awaiting_payment: "Awaiting payment", pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "On hold" });
   assert.deepEqual(Object.keys(REGISTRATION_TONE).sort(), Object.keys(REGISTRATION_LABEL).sort(), "every status has a badge tone");
 });
 

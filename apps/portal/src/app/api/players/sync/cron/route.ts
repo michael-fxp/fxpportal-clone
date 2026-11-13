@@ -1,5 +1,7 @@
 import { db } from "@/server/db";
 import { cronAuthorized, runSync } from "@/server/player-sync";
+import { purgeOnHold } from "@/server/on-hold-purge";
+import { cvFiles } from "@/server/cv-routes";
 
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -13,7 +15,11 @@ const NO_STORE = { "cache-control": "no-store" };
 export async function POST(request: Request) {
   if (!(await cronAuthorized(request))) return Response.json({ error: "Unauthorized." }, { status: 401, headers: NO_STORE });
   try {
-    const run = await runSync(await db(), "cron");
+    const database = await db();
+    const run = await runSync(database, "cron");
+    // Issue #85: the same daily run anonymises on-hold registrations older than 180 days. A failure is logged and never fails the sync.
+    try { console.log(JSON.stringify({ event: "on_hold_purged", count: await purgeOnHold(database, await cvFiles()) })); }
+    catch { console.error(JSON.stringify({ event: "on_hold_purge_failed" })); }
     return Response.json(run, { status: run.status === "failed" ? 502 : 200, headers: NO_STORE });
   } catch {
     console.error(JSON.stringify({ event: "player_sync_cron_unhandled" }));
