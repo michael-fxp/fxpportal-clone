@@ -90,3 +90,9 @@ Validation: root `pnpm run check` passed (typecheck, lint; 1,121 tests: portal 7
 - No product bugs reproduced; no root cause or missed plan/code/test coverage identified. **No fixes needed.** Minor bugs: none found.
 - Root checks passed all 1,121 tests. An authentication-throttle test flaked once; the push retry passed without product changes.
 - Limitations: staging and production integrations were not run. Staging remains subject to the human deployment gate; this round establishes local behavior only.
+
+### Staging history reconciliation
+
+- Human approved bringing staging history into PR #104 before staging deployment. Merged `origin/staging` (`5327caf1`); its approved-player changes were already present, so no product content changed. Kept portal version 0.3.84 over staging's older 0.3.76.
+- Merged updated `origin/main` (`dd94509b`) to retain approved public CV links. Resolved the video-board overlap by keeping both assignment metadata and the versioned public CV URL. Existing CV regressions remain alongside assignment/privacy coverage.
+- Staging deployment and QA remain separate workflow gates; this reconciliation does not release or merge the PR.

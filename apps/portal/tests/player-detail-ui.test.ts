@@ -233,7 +233,7 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
   assert.match(row(waiting, "CV"), /href="https:\/\/example\.test\/cv"/);
   assert.match(waiting, /Own CV check/); assert.match(waiting, /Check the player&#x27;s PDF/); assert.doesNotMatch(waiting, /Quick check of your CV/); assert.match(waiting, /href="\/cv-review\/c1"/);
   assert.doesNotMatch(waiting, /Upload my own CV|<iframe/);
-  assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /\/api\/cv-review\/[^"]+\/file/);
+  assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /\/cv\/0001\/[^"]+\/file/);
   assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);
 });
 

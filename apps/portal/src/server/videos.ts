@@ -1,4 +1,5 @@
-import { cvReviewFile } from "@/lib/cv";
+import { publicCvFile } from "@/lib/cv";
+import { cvVersionSql } from "./cv";
 import { CAPCUT_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
@@ -23,7 +24,7 @@ const stale = () => new VideoError(...REFUSALS.wrong_status);
 
 type VideoRow = {
   id: string; ghl_contact_id: string; player_name: string; status: VideoStatus; assigned_editor_id: string | null; assigned_at: string | null; on_screen_label: string; clip_note: string;
-  missing_files_note: string | null; revision_count: number; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number;
+  missing_files_note: string | null; revision_count: number; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_version: number;
 };
 type FileRow = { video_id: string; kind: "photo" | "clip" | "final" | "capcut"; url: string; title?: string | null; timestamps?: string | null; duration_seconds?: number | null };
 const FILE_COLUMNS = "kind, url, title, timestamps, duration_seconds";
@@ -34,7 +35,7 @@ const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url,
  * An approved CV in `player_cvs` (plan 0075) wins over `cv_url`, the copy of GHL's link: that workflow writes nothing to GHL, so its CV would otherwise read "No CV". Editors never get either.
  */
 const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assigned_editor_id, v.assigned_at, v.on_screen_label, v.clip_note, v.missing_files_note, v.revision_count, v.cv_url, e.name AS editor_name,
-  EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved') AS cv_approved,
+  EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved') AS cv_approved, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
   (SELECT n.note FROM player_video_events n WHERE n.video_id = v.id AND n.to_status = v.status AND n.from_status IS NOT n.to_status ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1) AS latest_note`;
 const FROM_BOARD = "FROM player_videos v LEFT JOIN account e ON e.id = v.assigned_editor_id";
 const NEWEST_FIRST = "ORDER BY v.updated_at DESC, v.rowid DESC";
@@ -46,7 +47,7 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
     const own = byVideo.get(row.id) ?? [], urls = (kind: FileRow["kind"]) => own.filter(file => file.kind === kind).map(file => file.url);
     const clips = own.filter(file => file.kind === "clip").map(clipOf);
     return {
-      id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
+      id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? publicCvFile(row.cv_version, row.ghl_contact_id) : row.cv_url ?? "",
       onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
       photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "",
     };

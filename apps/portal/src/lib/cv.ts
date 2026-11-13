@@ -67,6 +67,12 @@ export const CV_FORM_UNSET_MESSAGE = "The CV form is not available right now. Up
 /** Where a stored CV opens: the player's own route, which reads the contact from the session, and the admins' route. */
 export const CV_OWN_FILE = "/api/player/cv/file";
 export const cvReviewFile = (contactId: string) => `/api/cv-review/${encodeURIComponent(contactId)}/file`;
+/**
+ * The public link of an approved CV (issue #87): `/cv/<version>/<contact id>/file`, anyone with it can open the PDF. The version is how many times the CV has been
+ * approved, four digits (the first approval is 0001). Only the current approved version opens; an older version's link answers 404 because its file was replaced.
+ */
+export const publicCvFile = (version: number, contactId: string) => `/cv/${String(version).padStart(4, "0")}/${encodeURIComponent(contactId)}/file`;
+export const CV_VERSION = /^\d{4}$/;
 
 export const CV_ACCEPT = "application/pdf";
 export const CV_TYPE_LABEL = "PDF file";
@@ -92,7 +98,7 @@ export async function checkCvFile(file: { name: string; type: string; size: numb
 }
 
 /** What Player Detail holds about the CV. The admin's copy has `contactId` and `reviewUrl`; `toPlayerView` drops both. `formUrl` is only ever on the player's own view, and only in `form_sent`. */
-export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; formUrl?: string };
+export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; formUrl?: string; /** Times approved (issue #87), for the public link. */ version?: number };
 
 /** One row of the admin's queue. */
 export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string };
