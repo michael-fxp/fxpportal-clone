@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityTable, Alert, Button, Dropdown, FormField, Icon, Input, MediaStrip, MediaThumbnail, Modal, ModalSection, StatusBadge, TextareaField } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { manilaTime } from "@/lib/player-sync";
-import { CAPCUT_STATUSES, NOTE_MAX, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
+import { CAPCUT_STATUSES, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
 import type { AdminVideo, EditorVideo, VideoActivity, VideoClip, VideoEditor } from "@/lib/video";
 import { footageIdOf } from "@/lib/video-files";
 
@@ -14,13 +14,13 @@ import { footageIdOf } from "@/lib/video-files";
  */
 
 /** Posts one action and keeps its own notice. The typed answers stay in the form when it fails; the board reloads when it works. */
-export function useVideoAction(path: string, onDone: () => void) {
+export function useVideoAction(path: string, onDone: () => void, onRefused?: () => unknown) {
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
   async function run(body?: unknown) {
     setBusy(true); setProblem("");
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
-      if (!response.ok) { setProblem(await failureMessage(response, "The video could not be updated. Try again.")); return; }
+      if (!response.ok) { setProblem(await failureMessage(response, "The video could not be updated. Try again.")); await onRefused?.(); return; }
       onDone();
     } catch { setProblem("The video could not be updated. Try again."); }
     finally { setBusy(false); }
@@ -68,14 +68,28 @@ function MissingFilesForm({ video, onDone }: { video: AdminVideo; onDone: () => 
 }
 
 function AssignForm({ video, editors, onDone }: { video: AdminVideo; editors: readonly VideoEditor[]; onDone: () => void }) {
-  const [editorId, setEditorId] = useState(""), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone);
+  const action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
   return (
-    <form className="video-card__form" onSubmit={event => { event.preventDefault(); void action.run({ editorId }); }}>
-      <FormField label="Editor" help={editors.length ? "24-48 hours from assignment." : "Nobody has Highlight Editors access yet. Add it in Users."}>
-        <Dropdown options={editors.map(editor => ({ value: editor.id, label: editor.name }))} value={editorId} onChange={setEditorId} placeholder="Choose an editor" disabled={!editors.length} />
-      </FormField>
-      <Button type="submit" size="small" disabled={action.busy || !editors.length}>Assign editor</Button>
+    <div className="video-card__form">
+      <p className="muted">Next assigns an eligible editor. 24-48 hours from assignment.</p>
+      <Button type="button" size="small" disabled={action.busy || !editors.length} onClick={() => void action.run({})}>Next</Button>
       <Notice text={action.problem} />
+      {!editors.length && <Alert tone="info">{NO_EDITORS}</Alert>}
+    </div>
+  );
+}
+
+function ChangeEditorForm({ video, editors, onDone }: { video: AdminVideo; editors: readonly VideoEditor[]; onDone: () => void }) {
+  const [editorId, setEditorId] = useState(""), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
+  const options = editors.filter(editor => editor.id !== video.assignedEditorId);
+  return (
+    <form className="video-card__form" onSubmit={event => { event.preventDefault(); void action.run({ action: "reassign", editorId, expectedEditorId: video.assignedEditorId, expectedStatus: video.status }); }}>
+      <FormField label="Change editor" help="The current stage and original deadline stay the same.">
+        <Dropdown options={options.map(editor => ({ value: editor.id, label: editor.name }))} value={editorId} onChange={setEditorId} placeholder="Choose an editor" disabled={action.busy || !options.length} />
+      </FormField>
+      <Button type="submit" size="small" variant="secondary" disabled={action.busy || !options.some(editor => editor.id === editorId)}>Change editor</Button>
+      <Notice text={action.problem} />
+      {!options.length && <Alert tone="info">No other eligible editors. Add Highlight Editors access to an active staff member in Users.</Alert>}
     </form>
   );
 }
@@ -134,6 +148,7 @@ function videoActions(view: VideoCardView, onDone: () => void) {
   const { video } = view;
   if (view.kind === "admin") {
     if (video.status === "admin_review") return <><AssignForm video={view.video} editors={view.editors} onDone={onDone} /><MissingFilesForm video={view.video} onDone={onDone} /></>;
+    if (view.video.assignedEditorId && REASSIGN_STATUSES.some(status => status === video.status)) return <ChangeEditorForm key={view.video.assignedEditorId} video={view.video} editors={view.editors} onDone={onDone} />;
     if (video.status === "final_review") return <FinalCheckForm video={view.video} onDone={onDone} />;
     return null;
   }

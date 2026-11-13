@@ -20,18 +20,22 @@ export const VIDEO_STATUS_LABEL: Record<VideoStatus, string> = {
 export const MAX_REVISIONS = 3;
 export const NOTE_MAX = 1000;
 
-export type VideoAction = "submit" | "correct" | "mark_missing" | "assign" | "start" | "submit_final" | "pass_check" | "return_check" | "approve" | "request_revision";
+export type VideoAction = "submit" | "correct" | "mark_missing" | "assign" | "reassign" | "start" | "submit_final" | "pass_check" | "return_check" | "approve" | "request_revision";
 export type VideoActorKind = "admin" | "editor" | "player";
 export type VideoActor = { kind: VideoActorKind; id: string };
 export type VideoState = { status: VideoStatus; revisionCount: number; assignedEditorId: string | null };
 export type VideoRefusal = "not_allowed" | "not_assigned" | "wrong_status" | "own_check" | "revision_limit";
 export type VideoMove = { ok: true; status: VideoStatus; revisionCount: number } | { ok: false; reason: VideoRefusal };
 
+export const REASSIGN_STATUSES = ["ready_for_editing", "editing", "revision"] as const;
+export const NO_EDITORS = "No eligible editors. Add Highlight Editors access to an active staff member in Users.";
+
 const MOVES: Record<VideoAction, { from: readonly VideoStatus[]; to: VideoStatus; who: readonly VideoActorKind[] }> = {
   submit: { from: ["uploaded"], to: "admin_review", who: ["player"] }, // 1 to 2
   correct: { from: ["files_missing"], to: "uploaded", who: ["player"] }, // 2b, back to 1
   mark_missing: { from: ["admin_review"], to: "files_missing", who: ["admin"] }, // 2a to 2b
   assign: { from: ["admin_review"], to: "ready_for_editing", who: ["admin"] }, // 2a to 3: assigning is what passes the review
+  reassign: { from: REASSIGN_STATUSES, to: "ready_for_editing", who: ["admin"] },
   start: { from: ["ready_for_editing"], to: "editing", who: ["editor", "admin"] }, // 4 to 5
   submit_final: { from: ["editing", "revision"], to: "final_review", who: ["editor", "admin"] }, // 5 or 8 to 5a
   pass_check: { from: ["final_review"], to: "player_review", who: ["admin"] }, // 5a to 6
@@ -47,6 +51,7 @@ export function nextStatus(video: VideoState, action: VideoAction, actor: VideoA
   if (actor.kind === "editor" && video.assignedEditorId !== actor.id) return refuse("not_assigned");
   if ((action === "pass_check" || action === "return_check") && video.assignedEditorId === actor.id) return refuse("own_check");
   if (!move.from.includes(video.status)) return refuse("wrong_status");
+  if (action === "reassign") return video.assignedEditorId ? { ok: true, status: video.status, revisionCount: video.revisionCount } : refuse("not_assigned");
   if (action === "request_revision") {
     if (video.revisionCount >= MAX_REVISIONS) return refuse("revision_limit");
     return { ok: true, status: move.to, revisionCount: video.revisionCount + 1 };
@@ -70,12 +75,12 @@ export type VideoClip = { url: string; title: string; timestamps: string; durati
 
 /** A card as the admin board sees it. */
 export type AdminVideo = {
-  id: string; contactId: string; playerName: string; status: VideoStatus; editorName: string | null; assignedAt: string | null; cvUrl: string;
+  id: string; assignedEditorId: string | null; contactId: string; playerName: string; status: VideoStatus; editorName: string | null; assignedAt: string | null; cvUrl: string;
   onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionCount: number; latestNote: string | null;
   photos: string[]; clips: VideoClip[]; finalUrl: string; capcutUrl: string;
 };
 /** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
-export type EditorVideo = Omit<AdminVideo, "contactId" | "missingFilesNote" | "cvUrl">;
+export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl">;
 export type VideoEditor = { id: string; name: string };
 /** The Assets tab's read-only line for staff. */
 export type VideoSummary = { status: VideoStatus; finalUrl: string };
@@ -182,7 +187,7 @@ export const revisionLabel = (revisionCount: number) => (revisionCount > 0 ? `Re
  */
 export type VideoActivity = { id: string; at: string; actor: string; text: string; note: string | null };
 
-/** What an event of `player_video_events` says, from its two statuses. A CapCut save keeps the status, so same from and to is that. */
+/** Legacy event text from its statuses. New assignment/handover and CapCut kinds take precedence in server activity shaping. */
 export function activityText(from: VideoStatus | null, to: VideoStatus): string {
   if (from === to) return "CapCut link saved";
   switch (to) {
@@ -202,7 +207,11 @@ const LINK_PROBLEM = "must be a full link starting with http:// or https://";
 const link = (name: string) => z.string().max(2000, `${name} is too long.`).refine(value => !!safeUrl(value), `${name} ${LINK_PROBLEM}.`).transform(value => safeUrl(value));
 const note = (name: string) => z.string().trim().min(1, `Write ${name}.`).max(NOTE_MAX, `The note can be at most ${NOTE_MAX} characters.`);
 export const reviewSchema = z.strictObject({ decision: z.literal("missing"), note: note("what is missing") });
-export const assignSchema = z.strictObject({ editorId: z.string().min(1, "Choose an editor.").max(120) });
+export const assignSchema = z.union([
+  z.strictObject({}),
+  z.strictObject({ action: z.literal("reassign"), editorId: z.string().min(1, "Choose an editor.").max(120), expectedEditorId: z.string().min(1).max(120), expectedStatus: z.enum(REASSIGN_STATUSES) }),
+]);
+export type VideoAssignment = z.infer<typeof assignSchema>;
 export const checkSchema = z.discriminatedUnion("decision", [
   z.strictObject({ decision: z.literal("pass") }),
   z.strictObject({ decision: z.literal("return"), note: note("what the editor should change") }),

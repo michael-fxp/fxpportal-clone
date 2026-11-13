@@ -5,7 +5,8 @@ import test from "node:test";
 import { InviteForm } from "../src/components/invite-form";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword } from "../src/server/password";
-import { ACTIVITY_LIMIT, CLEAR_SEED_SQL, listAdminVideos, listEditingVideos, listVideoActivity, seedVideoSql, videoSummary } from "../src/server/videos";
+import { ACTIVITY_LIMIT, CLEAR_SEED_SQL, assignEditor, VideoError, startEditing, submitFinal, saveCapcut, readPlayerVideo, listAdminVideos, listEditingVideos, listVideoActivity, seedVideoSql, videoSummary } from "../src/server/videos";
+import { footageKeyFor } from "../src/server/video-files";
 import { VIDEO_STATUSES } from "../src/lib/video";
 import { GET as adminBoard } from "../src/app/api/videos/route";
 import { GET as editingBoard } from "../src/app/api/videos/editing/route";
@@ -77,7 +78,7 @@ test("a full staff run: review to missing files, assign, start, final, return, f
       assert.deepEqual(stored, { status: "files_missing", missing_files_note: "Second photo is blurred" });
 
       await seedVideo(database, "v", "admin_review");
-      assert.equal((await post("assign", "v", admin, { editorId: "carla" })).status, 200);
+      assert.equal((await post("assign", "v", admin, {})).status, 200);
       const board = await (await adminBoard(request("/api/videos", { cookie: admin }))).json() as { videos: { id: string; status: string; editorName: string | null; assignedAt: string | null }[]; editors: { id: string }[] };
       const assigned = board.videos.find(row => row.id === "v")!;
       assert.deepEqual([assigned.status, assigned.editorName, !!assigned.assignedAt], ["ready_for_editing", "Name carla", true]);
@@ -424,5 +425,144 @@ test("the local seed puts one video in every status on the boards, and --clear r
       assert.deepEqual((await listAdminVideos(database)).map(row => row.id), ["real"]);
       assert.equal((await database.prepare("SELECT count(*) n FROM player_video_files WHERE video_id LIKE 'seed-%'").first<{ n: number }>())?.n, 0, "their files go too");
     });
+  } finally { await proxy.dispose(); }
+});
+
+/** Interleave a competing write after validation and immediately before the atomic batch. */
+function beforeBatch(database: D1Database, change: () => Promise<unknown>): D1Database {
+  return new Proxy(database, { get(target, key) {
+    if (key === "batch") return async (statements: D1PreparedStatement[]) => { await change(); return target.batch(statements); };
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+const boss = { kind: "admin" as const, id: "boss" };
+const handover = (editorId: string, expectedEditorId = "carla", expectedStatus: "editing" | "revision" | "ready_for_editing" = "editing") => ({ action: "reassign" as const, editorId, expectedEditorId, expectedStatus });
+
+test("random assignment: selection seam covers the eligible pool, single editor, none, double click and eligibility loss without orphan events", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    for (const [id, role, status, hub] of [["boss", "admin", "active", true], ["carla", "staff", "active", true], ["dan", "staff", "active", true], ["gone", "staff", "disabled", true], ["nohub", "staff", "active", false], ["pia", "player", "active", true]] as const) {
+      await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES (?,?,?,?,?,1,0)").bind(id, `Name ${id}`, `${id}@example.test`, role, status).run();
+      if (hub) await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES (?,'highlight_editors')").bind(id).run();
+    }
+    for (const [id, random, editor] of [["first", 0, "carla"], ["last", 0.999999, "dan"]] as const) {
+      await seedVideo(database, id, "admin_review");
+      await assignEditor(database, id, boss, {}, "2026-11-10T00:00:00.000Z", () => random);
+      assert.equal((await database.prepare("SELECT assigned_editor_id FROM player_videos WHERE id=?").bind(id).first<{ assigned_editor_id: string }>())?.assigned_editor_id, editor);
+    }
+    await seedVideo(database, "race", "admin_review");
+    const result = await Promise.allSettled([assignEditor(database, "race", boss), assignEditor(database, "race", boss)]);
+    assert.equal(result.filter(row => row.status === "fulfilled").length, 1);
+    assert.equal(await eventCount(database, "race"), 1);
+    await database.prepare("DELETE FROM user_hub_access WHERE user_id='dan'").run();
+    await seedVideo(database, "one", "admin_review");
+    await assignEditor(database, "one", boss);
+    assert.equal((await database.prepare("SELECT assigned_editor_id FROM player_videos WHERE id='one'").first<{ assigned_editor_id: string }>())?.assigned_editor_id, "carla");
+    await seedVideo(database, "lost", "admin_review");
+    await assert.rejects(assignEditor(beforeBatch(database, () => database.prepare("DELETE FROM user_hub_access WHERE user_id='carla'").run()), "lost", boss), (error: unknown) => error instanceof VideoError && error.status === 409);
+    assert.equal(await eventCount(database, "lost"), 0);
+    assert.equal(await statusOf(database, "lost"), "admin_review");
+    await assert.rejects(assignEditor(database, "lost", boss), /No eligible editors/);
+    assert.equal(await eventCount(database, "lost"), 0);
+    assert.equal(await statusOf(database, "lost"), "admin_review");
+  } finally { await proxy.dispose(); }
+});
+
+test("handover route: active stages only, admin only, expected owner/stage and different eligible target required; deadline/assets/revisions/review clocks stay", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const admin = await signedIn(database, "boss", "admin"), carla = await signedIn(database, "carla", "staff", ["highlight_editors"]);
+      await signedIn(database, "dan", "staff", ["highlight_editors"]);
+      for (const status of VIDEO_STATUSES) {
+        await seedVideo(database, status, status, "carla");
+        const input = { ...handover("dan"), expectedStatus: status };
+        const response = await post("assign", status, admin, input);
+        assert.equal(response.status, ["ready_for_editing", "editing", "revision"].includes(status) ? 200 : 400, status);
+        assert.equal(await statusOf(database, status), status, "no stage changes");
+      }
+      await seedVideo(database, "v", "editing", "carla");
+      await database.prepare("UPDATE player_videos SET assigned_at='2026-11-02T00:00:00.000Z',revision_count=2,review_sent_at='review',last_reminder_at='reminder' WHERE id='v'").run();
+      assert.equal((await post("assign", "v", carla, handover("dan"))).status, 403);
+      for (const input of [handover("carla"), handover("boss"), handover("absent"), handover("dan", "wrong"), handover("dan", "carla", "revision")]) assert.equal((await post("assign", "v", admin, input)).status, 409);
+      assert.equal(await eventCount(database, "v"), 0);
+      // The former editor may be disabled and still be replaced.
+      await database.prepare("UPDATE account SET status='disabled' WHERE id='carla'").run();
+      const before = await database.prepare("SELECT * FROM player_videos WHERE id='v'").first<Record<string, unknown>>();
+      assert.equal((await post("assign", "v", admin, handover("dan"))).status, 200);
+      const after = await database.prepare("SELECT * FROM player_videos WHERE id='v'").first<Record<string, unknown>>();
+      for (const key of Object.keys(before!)) if (!["assigned_editor_id", "updated_at"].includes(key)) assert.deepEqual(after![key], before![key], key);
+      assert.equal((await database.prepare("SELECT count(*) n FROM player_video_files WHERE video_id='v'").first<{ n: number }>())?.n, 1);
+      assert.equal((await post("assign", "v", admin, handover("dan"))).status, 409, "duplicate stale request");
+      assert.equal(await eventCount(database, "v"), 1);
+      const log = await listVideoActivity(database, "v", boss);
+      assert.equal(log[0].text, "Editor changed from Name carla to Name dan");
+      assert.ok(!JSON.stringify(log).includes("editor_id"));
+      assert.deepEqual(await database.prepare("SELECT event_kind, previous_editor_id, new_editor_id FROM player_video_events WHERE video_id='v'").first(), { event_kind: "reassigned", previous_editor_id: "carla", new_editor_id: "dan" });
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("handover privacy: replacement history starts at its event, former editor loses board/activity/files/mutations; player final stays private", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const admin = await signedIn(database, "boss", "admin"), carla = await signedIn(database, "carla", "staff", ["highlight_editors"]), dan = await signedIn(database, "dan", "staff", ["highlight_editors"]);
+      await signedIn(database, "pia", "player");
+      await history(database);
+      const fileId = "a".repeat(32) + ".jpg";
+      await database.prepare("UPDATE player_video_files SET url=?,file_key=? WHERE video_id='v'").bind(`/api/player/video/files/${fileId}`, `videos/contact-v/${fileId}`).run();
+      await database.prepare("INSERT INTO player_video_files(id,video_id,kind,url,created_at) VALUES ('final','v','final','https://example.com/private-final','t')").run();
+      await assignEditor(database, "v", boss, handover("dan", "carla", "revision"), "2026-11-04T00:00:00.000Z");
+      assert.equal((await activity("v", carla)).status, 404);
+      assert.deepEqual(await listEditingVideos(database, { kind: "editor", id: "carla" }), []);
+      const rows = await listVideoActivity(database, "v", { kind: "editor", id: "dan" });
+      assert.deepEqual(rows.map(row => row.text), ["Editor changed"]);
+      assert.equal(rows[0].actor, "Admin");
+      const safe = JSON.stringify(await (await editingBoard(request("/api/videos/editing", { cookie: dan }))).json());
+      for (const hidden of ["contactId", "cvUrl", "missingFilesNote", "assignedEditorId", "SECRET"]) assert.ok(!safe.includes(hidden), hidden);
+      assert.equal(await footageKeyFor(database, { kind: "editor", id: "carla" }, fileId), undefined);
+      assert.equal(await footageKeyFor(database, { kind: "editor", id: "dan" }, fileId), `videos/contact-v/${fileId}`);
+      for (const body of [{ finalUrl: "https://example.com/stale" }, { capcutUrl: "https://example.com/stale" }]) assert.equal((await post("final", "v", carla, body)).status, 404);
+      assert.equal((await post("start", "v", carla)).status, 404);
+      const player = await readPlayerVideo(database, "contact-v");
+      assert.equal(player?.finalUrl, "");
+      for (const hidden of ["dan", "carla", "editor", "capcut", "activity", "contactId"]) assert.ok(!JSON.stringify(player).toLowerCase().includes(hidden));
+      assert.equal((await activity("v", admin)).status, 200);
+      await assignEditor(database, "v", boss, handover("carla", "dan", "revision"), "2026-11-05T00:00:00.000Z");
+      const returned = await listVideoActivity(database, "v", { kind: "editor", id: "carla" });
+      assert.deepEqual(returned.map(row => row.text), ["Editor changed"], "A→B→A starts a fresh boundary; the editor's original history does not reappear");
+      assert.equal(returned[0].at, "2026-11-05T00:00:00.000Z");
+      assert.equal((await activity("v", dan)).status, 404);
+      assert.equal((await listVideoActivity(database, "v", boss)).filter(row => row.text.startsWith("Editor changed")).length, 2);
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("competing handovers and stale editor writes guard owner on events, files and update; eligibility loss writes nothing", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    for (const [id, role] of [["boss", "admin"], ["carla", "staff"], ["dan", "staff"], ["eve", "staff"]]) {
+      await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES (?,?,?,?,'active',1,0)").bind(id, id, `${id}@example.test`, role).run();
+      if (role === "staff") await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES (?,'highlight_editors')").bind(id).run();
+    }
+    await seedVideo(database, "race", "editing", "carla");
+    const results = await Promise.allSettled([assignEditor(database, "race", boss, handover("dan")), assignEditor(database, "race", boss, handover("eve"))]);
+    assert.equal(results.filter(row => row.status === "fulfilled").length, 1);
+    assert.equal(await eventCount(database, "race"), 1);
+    await seedVideo(database, "lost", "editing", "carla");
+    await assert.rejects(assignEditor(beforeBatch(database, () => database.prepare("DELETE FROM user_hub_access WHERE user_id='eve'").run()), "lost", boss, handover("eve")), /not at that step/);
+    assert.equal(await eventCount(database, "lost"), 0);
+    for (const action of ["start", "final", "capcut"] as const) {
+      const status = action === "start" ? "ready_for_editing" : "editing";
+      await seedVideo(database, action, status, "carla");
+      const wrapped = beforeBatch(database, () => assignEditor(database, action, boss, handover("dan", "carla", status)));
+      const editor = { kind: "editor" as const, id: "carla" };
+      await assert.rejects(action === "start" ? startEditing(wrapped, action, editor) : action === "final" ? submitFinal(wrapped, action, editor, { finalUrl: "https://example.com/stale", capcutUrl: "https://example.com/stale" }) : saveCapcut(wrapped, action, editor, "https://example.com/stale"), /not at that step/);
+      assert.equal(await statusOf(database, action), status);
+      assert.equal(await eventCount(database, action), 1, "only the successful handover event");
+      assert.equal((await database.prepare("SELECT count(*) n FROM player_video_files WHERE video_id=? AND kind IN ('final','capcut')").bind(action).first<{ n: number }>())?.n, 0);
+    }
   } finally { await proxy.dispose(); }
 });

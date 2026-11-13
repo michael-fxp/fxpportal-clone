@@ -36,6 +36,35 @@ test.describe("an admin", () => {
     for (const title of ["Missing Files", "Review", "Final Check", "Records"]) await expect(board.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await expect(page.getByText("Move a task in")).toHaveCount(0);
   });
+  test("review uses Next without a picker; active assigned cards offer Change editor (plan 0092, read only)", async ({ page, request }) => {
+    const response = await request.get("/api/videos");
+    expect(response.ok()).toBeTruthy();
+    const { videos, editors } = await response.json() as { videos: { id: string; status: string; assignedEditorId: string | null }[]; editors: { id: string }[] };
+    await page.goto("/video");
+    const review = videos.find(video => video.status === "admin_review");
+    const active = videos.find(video => video.assignedEditorId && ["ready_for_editing", "editing", "revision"].includes(video.status));
+    test.skip(!review && !active, "no review or active assigned video to inspect");
+    if (review) {
+      await page.locator(`[data-card-id="${review.id}"] [data-kanban-open]`).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByRole("button", { name: "Next", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("combobox")).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Mark files missing" })).toBeVisible();
+      if (!editors.length) {
+        await expect(dialog.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+        await expect(dialog.getByText("No eligible editors. Add Highlight Editors access to an active staff member in Users.")).toBeVisible();
+      }
+      await page.keyboard.press("Escape");
+    }
+    if (active) {
+      await page.locator(`[data-card-id="${active.id}"] [data-kanban-open]`).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByRole("button", { name: "Change editor", exact: true })).toBeVisible();
+      await expect(dialog.getByText("The current stage and original deadline stay the same.")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Change editor", exact: true })).toBeDisabled();
+      await page.keyboard.press("Escape");
+    }
+  });
   test("opens a card: the modal has the Time and Activity headers, and Esc gives focus back to the card's name (plan 0089)", async ({ page }) => {
     await page.goto("/video");
     const name = page.getByRole("region", { name: "Videos" }).locator("[data-kanban-open]").first();

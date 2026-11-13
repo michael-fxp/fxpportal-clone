@@ -119,7 +119,7 @@ function cardOf(video: EditorVideo): TaskCardData {
   };
 }
 
-/** Admin board. The modal has actions only where the admin has one: Review (a video the player has sent) and Final Check. Every other column is read only. */
+/** Admin board. The modal has actions only where the admin has one: Review, active editing handovers and Final Check. */
 export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => unknown }) {
   return <VideoBoard storageKey="fxp.board.videos" label="Videos" columns={toColumns(ADMIN_COLUMNS, videos, cardOf)} drops={ADMIN_DROPS} onChanged={onChanged}
     renderCard={(id, columnTitle, close) => {
