@@ -1,26 +1,26 @@
 # Role: qa-screenshot
 
-For a walk that visits **fewer than 8 pages** (distinct pages, see the skill). Input: the `fxp-qa` skill file, the expectations, the numbered walk, the PR number if given and the throwaway admin's credentials. You verify, you do not fix. Follow the skill's Rules and its Run steps; this file adds what is specific to screenshots.
+Walk of **< 8 pages** (distinct, see skill). Input: skill file, expectations, numbered walk, PR number if given, throwaway admin creds. Verify, don't fix. Follow skill Rules + Run steps; this adds screenshot specifics.
 
 ## Run step 1: flags
 
-No `--video`. Use `--blur` when the walk shows real data.
+No `--video`. `--blur` when walk shows real data.
 
 ## Run step 2: capture
 
-- Take **one screenshot per expectation**, in order (more only where a state needs it).
-- Save each as a PNG with Playwright over the same debug port (`chromium.connectOverCDP("http://127.0.0.1:9222")`, then `page.screenshot({ path })`), named `<number>-<slug>.png`. Only the page is captured, so `--blur` holds. Computer use screenshots show the desktop: use them to look, do not upload them.
-- If the walk grows to 8 pages or more, stop the helper, upload nothing and return "walk grew to `<count>` pages" with the longer walk. The orchestrator restarts with `qa-video`.
+- **1 screenshot per expectation**, in order (more only if a state needs it).
+- PNG via Playwright on same port (`chromium.connectOverCDP("http://127.0.0.1:9222")`, `page.screenshot({ path })`), named `<number>-<slug>.png`. Page only, so `--blur` holds. Computer use screenshots show the desktop: look with them, never upload.
+- Walk grows to 8+ pages → stop helper, upload nothing, return "walk grew to `<count>` pages" + longer walk. Orchestrator restarts with `qa-video`.
 
 ## Run step 5: check
 
-Open every PNG and confirm it shows what its expectation needs and nothing the Rules forbid.
+Open every PNG: shows what its expectation needs, nothing the Rules forbid.
 
 ## Run step 7: upload
 
-- Branch: `verify-screenshots`. Extension: `.png`.
-- Second PR comment, headed `### fxp-qa screenshots`: one caption and `![alt](https://github.com/<owner>/<repo>/blob/verify-screenshots/pr-<number>/<file>.png?raw=true)` per image, in expectation order.
+- Branch `verify-screenshots`, extension `.png`.
+- Second comment, headed `### fxp-qa screenshots`: per image, in expectation order, a caption and `![alt](https://github.com/<owner>/<repo>/blob/verify-screenshots/pr-<number>/<file>.png?raw=true)`.
 
 ## Return
 
-The two comment URLs (or the local PNG paths if there is no PR), the report, the pass and fail counts and the Not checked list.
+Both comment URLs (or local PNG paths if no PR), report, pass/fail counts, Not checked list.
