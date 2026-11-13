@@ -2,11 +2,13 @@ import { cvReviewFile } from "@/lib/cv";
 import { CAPCUT_STATUSES, MAX_REVISIONS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
+import { notifyVideoMove } from "./notifications";
 
 /**
  * D1 side of the Video Highlights workflow (plan 0076). No GHL call and no mail anywhere in this file.
  * Every write is one batch that is conditional on the status the rules saw: the event and file rows go first, each `INSERT ... SELECT` from the video only if it is still in that status,
  * and the UPDATE comes last and is what the loser of a race sees change nothing. So a double click or a race writes nothing and answers 409.
+ * A move that told someone (issue #89) writes its notifications after its batch, best effort (`notifyVideoMove`), so they can never fail the move.
  */
 export class VideoError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 
@@ -166,6 +168,7 @@ export async function markFilesMissing(database: D1Database, id: string, actor: 
     eventIf(database, id, state.status, actor, move.status, note, now),
     database.prepare("UPDATE player_videos SET status = ?, missing_files_note = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, note, now, id, state.status),
   ]);
+  await notifyVideoMove(database, id, move.status, actor, now);
 }
 
 /** Step 3: assigning passes the review. Only active staff with the Highlight Editors hub; the check is repeated inside the write, so an editor who just lost the hub is refused too. */
@@ -189,6 +192,7 @@ export async function finalCheck(database: D1Database, id: string, actor: VideoA
       ? database.prepare("UPDATE player_videos SET status = ?, review_sent_at = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, now, id, state.status)
       : database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, id, state.status),
   ]);
+  await notifyVideoMove(database, id, move.status, actor, now);
 }
 
 /** Step 5: the editor starts. */
@@ -209,6 +213,7 @@ export async function submitFinal(database: D1Database, id: string, actor: Video
     ...(input.capcutUrl ? [fileIf(database, id, state.status, "capcut", input.capcutUrl, now)] : []),
     database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, id, state.status),
   ]);
+  await notifyVideoMove(database, id, move.status, actor, now);
 }
 
 /** A CapCut link on its own: no move, kept for later revisions. Only the assigned editor or an admin, and only while the video is being worked on. */
@@ -270,6 +275,7 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
       ...links(id, move.status),
     ]);
     if ((results[0]?.meta.changes ?? 0) !== 1) throw new VideoError("You already have a video in progress.", 409);
+    await notifyVideoMove(database, id, move.status, actor, now);
     return;
   }
   const first = row.status === "files_missing" ? checked(row, "correct", actor).move : null;
@@ -281,6 +287,7 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
     ...links(row.id, row.status),
     database.prepare("UPDATE player_videos SET status = ?, on_screen_label = ?, clip_note = ?, cv_url = ?, missing_files_note = NULL, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, input.onScreenLabel, input.clipNote, cv, now, row.id, row.status),
   ]);
+  await notifyVideoMove(database, row.id, move.status, actor, now);
 }
 
 /** Steps 6 to 9 and 6 to 7. The limit of 3 is in `nextStatus`; the UPDATE repeats the status and the count it read, so a double click cannot pass it. The note goes to the editor through the event log. */
@@ -294,6 +301,7 @@ export async function decidePlayerVideo(database: D1Database, contactId: string,
       ? database.prepare("UPDATE player_videos SET status = ?, approved_at = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, now, row.id, row.status)
       : database.prepare("UPDATE player_videos SET status = ?, revision_count = ?, updated_at = ? WHERE id = ? AND status = ? AND revision_count = ?").bind(move.status, move.revisionCount, now, row.id, row.status, row.revision_count),
   ]);
+  await notifyVideoMove(database, row.id, move.status, actor, now);
 }
 
 /** The moves a video made to reach a status, in order, for the seed: [from, to, by the editor?, note]. A seeded revision is the first one. */

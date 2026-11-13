@@ -119,3 +119,44 @@
 @media(prefers-reduced-motion:reduce){.dash-stat--link{transition:none}}
 .app-avatar--art{padding:0;overflow:hidden;background:var(--surface-subtle)}.app-avatar--art img{display:block;width:100%;height:100%}
 .app-user__badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.app-user__badges .fxp-status{padding:1px 8px;font-size:11px}
+
+/* Notifications: the top bar's bell and the list it shares with the notifications page (issue #89). */
+.fxp-bell{position:relative}
+.fxp-bell__count{position:absolute;top:3px;right:2px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--btn-destructive-bg,#b42336);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.fxp-bell__card{z-index:60;width:min(360px,calc(100vw - 16px));max-height:min(520px,calc(100vh - 80px));display:flex;flex-direction:column;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:var(--radius,16px);background:var(--surface);color:var(--ink);box-shadow:0 12px 32px rgba(16,24,40,.14)}
+.fxp-bell__head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 12px 8px 16px;border-bottom:1px solid var(--line)}
+.fxp-bell__title{margin:0;color:var(--ink);font-size:14px;font-weight:600}
+.fxp-bell__mark{padding:4px 8px;border:0;border-radius:8px;background:transparent;color:var(--accent);font:inherit;font-size:13px;font-weight:500;cursor:pointer}
+.fxp-bell__mark:hover:not(:disabled){background:var(--surface-subtle)}
+.fxp-bell__mark:disabled{color:var(--muted);cursor:default}
+.fxp-bell__mark:focus-visible,.fxp-bell__all:focus-visible,.fxp-notices__link:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.fxp-bell__problem{margin:0;padding:8px 16px;color:var(--error);font-size:13px}
+.fxp-bell__list{flex:1 1 auto;min-height:0;overflow-y:auto;padding:4px}
+.fxp-bell__loading{margin:0;padding:16px;color:var(--muted);font-size:14px}
+.fxp-bell__all{display:block;padding:12px;border-top:1px solid var(--line);text-align:center;font-size:14px;font-weight:500;color:var(--ink);text-decoration:none}
+.fxp-bell__all:hover{background:var(--surface-subtle)}
+.fxp-notices{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.fxp-notices__item{position:relative}
+.fxp-notices__link{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:12px;color:var(--ink);text-decoration:none;transition:background-color .15s}
+a.fxp-notices__link:hover{background:var(--surface-subtle)}
+.fxp-notices__icon{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--tone-bg);color:var(--tone-fg)}
+.fxp-notices__text{display:grid;gap:2px;min-width:0;flex:1;font-size:14px;line-height:1.4}
+.fxp-notices__title{font-weight:400;color:var(--muted)}
+.fxp-notices__item.is-unread .fxp-notices__title{font-weight:600;color:var(--ink)}
+.fxp-notices__body{color:var(--muted)}
+.fxp-notices__text time{font-size:12px;color:var(--muted)}
+.fxp-notices--compact .fxp-notices__title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fxp-notices--compact .fxp-notices__body{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.fxp-notices__empty{display:grid;justify-items:center;gap:4px;padding:32px 16px;text-align:center}
+.fxp-notices__empty-icon{display:grid;place-items:center;width:40px;height:40px;margin-bottom:4px;border-radius:50%;background:var(--surface-subtle);color:var(--muted)}
+.fxp-notices__empty-title{margin:0;color:var(--ink);font-size:14px;font-weight:600}
+.fxp-notices__empty-text{margin:0;color:var(--muted);font-size:13px}
+.fxp-notices-page{display:grid;gap:16px;width:100%;max-width:720px;margin:0 auto}
+.fxp-notices-page__head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.fxp-notices-page__head h1{margin:0;font-size:24px;font-weight:600;color:var(--ink)}
+.fxp-notices-page__action{display:grid;justify-items:end;gap:8px;max-width:100%}
+.fxp-notices-groups{display:grid;gap:16px}
+.fxp-notices-group__title{margin:0 0 4px;padding:0 12px;color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+[data-theme=dark] .fxp-bell__card{background:var(--menu-surface)}
+[data-theme=dark] :is(.fxp-bell__card a.fxp-notices__link:hover,.fxp-bell__all:hover,.fxp-bell__mark:hover:not(:disabled)){background:var(--menu-hover)}
+@media(prefers-reduced-motion:reduce){.fxp-notices__link{transition:none}}
