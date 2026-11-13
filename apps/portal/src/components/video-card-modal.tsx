@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityTable, Alert, Button, Dropdown, FormField, Icon, Input, Modal, ModalSection, StatusBadge, TextareaField } from "@fxp/design-system";
+import { ActivityTable, Alert, Button, Dropdown, FormField, Icon, Input, MediaStrip, MediaThumbnail, Modal, ModalSection, StatusBadge, TextareaField } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { manilaTime } from "@/lib/player-sync";
 import { CAPCUT_STATUSES, NOTE_MAX, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
-import type { AdminVideo, EditorVideo, VideoActivity, VideoEditor } from "@/lib/video";
+import type { AdminVideo, EditorVideo, VideoActivity, VideoClip, VideoEditor } from "@/lib/video";
+import { footageIdOf } from "@/lib/video-files";
 
 /**
  * The back of a video card (plan 0089), after Trello's: a two-pane modal with the video's details, links and actions on the left and its activity history on the right.
@@ -30,6 +31,29 @@ export const Notice = ({ text }: { text: string }) => (text ? <Alert tone="error
 
 export function OpenLink({ href, label }: { href: string; label: string }) {
   return <a className="player-link" href={href} target="_blank" rel="noopener noreferrer">{label} <Icon name="external-link" size={14} /></a>;
+}
+
+/** The tile kind of a photo or clip URL: a portal upload shows its own image or frame; any other URL is a link tile, so nothing external is fetched (issue #88). */
+export const footageKind = (url: string, photo: boolean) => (footageIdOf(url) ? (photo ? "photo" : "clip") : "link");
+
+/** A clip as a thumbnail, with its title under the tile, its length on it and its timestamps under the title (issue #88). */
+export function ClipItem({ clip, number }: { clip: VideoClip; number: number }) {
+  return (
+    <MediaThumbnail kind={footageKind(clip.url, false)} url={clip.url} label={`Clip ${number}`} title={clip.title || undefined} durationSeconds={clip.durationSeconds}>
+      {clip.timestamps && <p className="video-clip__timestamps">{clip.timestamps}</p>}
+    </MediaThumbnail>
+  );
+}
+
+/** The photos, then the clips, as a strip of thumbnails; null when there are none. */
+export function FootageStrip({ photos, clips }: { photos: readonly string[]; clips: readonly VideoClip[] }) {
+  if (!photos.length && !clips.length) return null;
+  return (
+    <MediaStrip label="Photos and clips">
+      {photos.map((url, index) => <MediaThumbnail key={url + index} kind={footageKind(url, true)} url={url} label={`Photo ${index + 1}`} />)}
+      {clips.map((clip, index) => <ClipItem key={clip.url + index} clip={clip} number={index + 1} />)}
+    </MediaStrip>
+  );
 }
 
 function MissingFilesForm({ video, onDone }: { video: AdminVideo; onDone: () => void }) {
@@ -126,10 +150,9 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
   // A Missing Files video's note is the move's note too, so it shows once, as Missing.
   const missing = admin && admin.status === "files_missing" ? admin.missingFilesNote : null;
   const revisions = revisionLabel(video.revisionCount);
-  const numbered = (urls: readonly string[], name: string) => urls.map((url, index) => <li key={url + index}><OpenLink href={url} label={`${name} ${index + 1}`} /></li>);
-  const links = [...numbered(video.photos, "Photo"), ...numbered(video.clips, "Clip"),
-    ...(video.finalUrl ? [<li key="final"><OpenLink href={video.finalUrl} label="Final video" /></li>] : []),
+  const links = [...(video.finalUrl ? [<li key="final"><OpenLink href={video.finalUrl} label="Final video" /></li>] : []),
     ...(video.capcutUrl ? [<li key="capcut"><OpenLink href={video.capcutUrl} label="CapCut" /></li>] : [])];
+  const footage = video.photos.length + video.clips.length > 0;
   const actions = videoActions(view, onDone);
   return (
     <>
@@ -147,7 +170,7 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
         </dl>
       </ModalSection>
       <ModalSection icon="paperclip" title="Links">
-        {links.length ? <ul className="video-detail__links">{links}</ul> : <p className="muted">No links yet.</p>}
+        {footage || links.length ? <div className="video-card__form"><FootageStrip photos={video.photos} clips={video.clips} />{links.length > 0 && <ul className="video-detail__links">{links}</ul>}</div> : <p className="muted">No links yet.</p>}
       </ModalSection>
       <ModalSection icon="bolt" title="Actions">
         {actions ?? <p className="muted">{NOTHING_TO_DO}</p>}

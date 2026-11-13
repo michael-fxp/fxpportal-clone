@@ -17,7 +17,7 @@ Object.assign(globalThis, { React });
 
 const video = (status: AdminVideo["status"], extra: Partial<AdminVideo> = {}): AdminVideo => ({
   id: `v-${status}`, contactId: `c-${status}`, playerName: `Pia ${status}`, status, editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "Header goal", clipNote: "Jersey 9", missingFilesNote: null, revisionCount: 0, latestNote: null,
-  photos: ["https://example.com/p.jpg"], clips: ["https://example.com/c.mp4"], finalUrl: "", capcutUrl: "", ...extra,
+  photos: ["https://example.com/p.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "Header goal clip", timestamps: "0:15 - 0:20 Strong finish", durationSeconds: 75 }], finalUrl: "", capcutUrl: "", ...extra,
 });
 const admin = (videos: AdminVideo[], editors = [{ id: "e", name: "Carla" }]) => renderToStaticMarkup(createElement(VideoAdminBoardView, { videos, editors, onChanged: () => undefined }));
 const editor = (videos: AdminVideo[]) => renderToStaticMarkup(createElement(VideoEditorBoardView, { videos, onChanged: () => undefined }));
@@ -120,9 +120,14 @@ test("admin modal: the sections in order, every fact and link, CV or No CV, and 
   }
   assert.match(details, /<dt>CV<\/dt><dd><a class="player-link" href="https:\/\/example\.com\/cv\.pdf" target="_blank" rel="noopener noreferrer">Open CV/);
   const links = section(html, "Links");
-  for (const [href, label] of [["https://example.com/p1.jpg", "Photo 1"], ["https://example.com/p2.jpg", "Photo 2"], ["https://example.com/c.mp4", "Clip 1"], ["https://example.com/f.mp4", "Final video"], ["https://example.com/cc", "CapCut"]]) {
+  for (const [href, label] of [["https://example.com/f.mp4", "Final video"], ["https://example.com/cc", "CapCut"]]) {
     assert.ok(links.includes(`<a class="player-link" href="${href}" target="_blank" rel="noopener noreferrer">${label}`), `${label} opens in a new tab`);
   }
+  for (const [href, label] of [["https://example.com/p1.jpg", "Photo 1"], ["https://example.com/p2.jpg", "Photo 2"], ["https://example.com/c.mp4", "Clip 1: Header goal clip"]]) {
+    assert.ok(links.includes(`aria-label="${label}" title="${href}" data-media-kind="link"`), `${label} is a link thumbnail that opens a preview (issue #88)`);
+  }
+  assert.ok(links.indexOf('class="ds-media-strip"') < links.indexOf("Final video"), "the thumbnails come before Final video and CapCut");
+  assert.ok(links.includes('class="ds-media__title" title="Header goal clip">Header goal clip</span>') && links.includes('class="ds-media__duration">1:15</span>') && links.includes("0:15 - 0:20 Strong finish"), "a clip shows its title, length and timestamps with its thumbnail (issue #88)");
   const bare = section(adminDetail(video("admin_review")), "Details");
   assert.ok(bare.includes("<dt>CV</dt><dd>No CV</dd>") && bare.includes("<dt>Editor</dt><dd>Unassigned</dd>"));
   assert.ok(!bare.includes("<dt>Timeline</dt>") && !bare.includes("<dt>Revisions</dt>") && !bare.includes("<dt>Note</dt>") && !bare.includes("<dt>Missing</dt>"));

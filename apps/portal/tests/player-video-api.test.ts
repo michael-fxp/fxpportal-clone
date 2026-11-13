@@ -25,7 +25,7 @@ import { carryOverPasswords, openPortalDb } from "./portal-db";
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "player-video-password-1";
 const CONTEXT = Symbol.for("__cloudflare-context__");
 const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB };
-const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = ["https://example.com/c1.mp4"];
+const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://example.com/c1.mp4", title: "Header goal", timestamps: "", durationSeconds: null }];
 const VALID = { photos: PHOTOS, clips: CLIPS, onScreenLabel: "Header goal", clipNote: "Jersey 9, blue" };
 
 const contacts: Record<string, Record<string, unknown>> = {};

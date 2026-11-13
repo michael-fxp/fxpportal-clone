@@ -1,6 +1,6 @@
 import { cvReviewFile } from "@/lib/cv";
 import { CAPCUT_STATUSES, MAX_REVISIONS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
-import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoSubmission, VideoSummary } from "@/lib/video";
+import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
 
 /**
@@ -23,7 +23,9 @@ type VideoRow = {
   id: string; ghl_contact_id: string; player_name: string; status: VideoStatus; assigned_editor_id: string | null; assigned_at: string | null; on_screen_label: string; clip_note: string;
   missing_files_note: string | null; revision_count: number; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number;
 };
-type FileRow = { video_id: string; kind: "photo" | "clip" | "final" | "capcut"; url: string };
+type FileRow = { video_id: string; kind: "photo" | "clip" | "final" | "capcut"; url: string; title?: string | null; timestamps?: string | null; duration_seconds?: number | null };
+const FILE_COLUMNS = "kind, url, title, timestamps, duration_seconds";
+const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url, title: file.title ?? "", timestamps: file.timestamps ?? "", durationSeconds: file.duration_seconds ?? null });
 
 /**
  * The note of the last real move into the current status: why it was returned or missing. A CapCut save has the same from and to status, so it does not count.
@@ -40,10 +42,11 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
   for (const file of files) byVideo.set(file.video_id, [...(byVideo.get(file.video_id) ?? []), file]);
   return rows.map(row => {
     const own = byVideo.get(row.id) ?? [], urls = (kind: FileRow["kind"]) => own.filter(file => file.kind === kind).map(file => file.url);
+    const clips = own.filter(file => file.kind === "clip").map(clipOf);
     return {
       id: row.id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
       onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
-      photos: urls("photo"), clips: urls("clip"), finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "",
+      photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "",
     };
   });
 }
@@ -52,7 +55,7 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
 export async function listAdminVideos(database: D1Database): Promise<AdminVideo[]> {
   const [rows, files] = await Promise.all([
     database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} ${NEWEST_FIRST}`).all<VideoRow>(),
-    database.prepare("SELECT video_id, kind, url FROM player_video_files ORDER BY created_at, rowid").all<FileRow>(),
+    database.prepare(`SELECT video_id, ${FILE_COLUMNS} FROM player_video_files ORDER BY created_at, rowid`).all<FileRow>(),
   ]);
   return toCards(rows.results, files.results);
 }
@@ -63,7 +66,7 @@ export async function listEditingVideos(database: D1Database, actor: VideoActor)
   const bind = <T extends D1PreparedStatement>(statement: T) => (actor.kind === "admin" ? statement : statement.bind(actor.id));
   const [rows, files] = await Promise.all([
     bind(database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${own} ${NEWEST_FIRST}`)).all<VideoRow>(),
-    bind(database.prepare(`SELECT f.video_id, f.kind, f.url FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE ${own} ORDER BY f.created_at, f.rowid`)).all<FileRow>(),
+    bind(database.prepare(`SELECT f.video_id, f.kind, f.url, f.title, f.timestamps, f.duration_seconds FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE ${own} ORDER BY f.created_at, f.rowid`)).all<FileRow>(),
   ]);
   return toCards(rows.results, files.results).map(card => ({
     id: card.id, playerName: card.playerName, status: card.status, editorName: card.editorName, assignedAt: card.assignedAt, onScreenLabel: card.onScreenLabel, clipNote: card.clipNote,
@@ -145,8 +148,11 @@ function checked(state: StoredState | null, action: VideoAction, actor: VideoAct
 
 const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: VideoActor, to: VideoStatus, note: string | null, now: string) =>
   database.prepare("INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at) SELECT ?, id, ?, status, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?").bind(crypto.randomUUID(), actor.id, to, note, now, id, from);
-const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string) =>
-  database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) SELECT ?, id, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?").bind(crypto.randomUUID(), kind, url, now, id, from);
+/** A file row: a link, or an uploaded file with its R2 key; a clip with its title, timestamps and length (issue #88). */
+type FileDetails = { title?: string; timestamps?: string; durationSeconds?: number | null; fileKey?: string | null };
+const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}) =>
+  database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, file_key, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?")
+    .bind(crypto.randomUUID(), kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, now, id, from);
 
 async function finish(database: D1Database, statements: D1PreparedStatement[]) {
   const results = await database.batch(statements);
@@ -229,11 +235,11 @@ const ownRow = (database: D1Database, contactId: string) =>
 export async function readPlayerVideo(database: D1Database, contactId: string): Promise<PlayerVideo | null> {
   const row = await ownRow(database, contactId);
   if (!row) return null;
-  const { results } = await database.prepare("SELECT kind, url FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip','final') ORDER BY created_at, rowid").bind(row.id).all<Omit<FileRow, "video_id">>();
+  const { results } = await database.prepare(`SELECT ${FILE_COLUMNS} FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip','final') ORDER BY created_at, rowid`).bind(row.id).all<Omit<FileRow, "video_id">>();
   const urls = (kind: FileRow["kind"]) => results.filter(file => file.kind === kind).map(file => file.url);
   return {
     status: row.status, onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.status === "files_missing" ? row.missing_files_note : null,
-    revisionsLeft: Math.max(0, MAX_REVISIONS - row.revision_count), photos: urls("photo"), clips: urls("clip"), finalUrl: finalLinkVisible(row.status) ? urls("final").at(-1) ?? "" : "",
+    revisionsLeft: Math.max(0, MAX_REVISIONS - row.revision_count), photos: urls("photo"), clips: results.filter(file => file.kind === "clip").map(clipOf), finalUrl: finalLinkVisible(row.status) ? urls("final").at(-1) ?? "" : "",
   };
 }
 
@@ -246,11 +252,13 @@ const stepIf = (database: D1Database, id: string, current: VideoStatus, actor: V
  * Steps 1, 2 and 2b. A submission goes straight on to Review, because `uploaded` has no button for anyone: the admin's actions start at `admin_review` (acceptance 14 and 16). Both steps are in the event log.
  * Sending links again replaces the photos and clips and clears the note. A GHL video link (decision 5), a video in progress or a finished one refuses, and the insert repeats that check, so a race cannot make two.
  */
-export async function submitPlayerVideo(database: D1Database, player: { contactId: string; name: string; cvUrl: string; videoUrl: string }, actor: VideoActor, input: VideoSubmission, now = new Date().toISOString()) {
+/** A checked submission whose uploaded files were matched to the player's own R2 keys (`resolveFootage`): a link has a null key. */
+export type StoredSubmission = Omit<VideoSubmission, "photos" | "clips"> & { photos: { url: string; fileKey: string | null }[]; clips: (VideoClip & { fileKey: string | null })[] };
+export async function submitPlayerVideo(database: D1Database, player: { contactId: string; name: string; cvUrl: string; videoUrl: string }, actor: VideoActor, input: StoredSubmission, now = new Date().toISOString()) {
   const row = await ownRow(database, player.contactId);
   if (row && !PLAYER_EDITABLE.includes(row.status)) throw new VideoError(row.status === "done" ? COMPLETE : "You already have a video in progress.", 409);
   if (!row && player.videoUrl) throw new VideoError(COMPLETE, 409);
-  const links = (id: string, current: VideoStatus) => [...input.photos.map(url => fileIf(database, id, current, "photo", url, now)), ...input.clips.map(url => fileIf(database, id, current, "clip", url, now))];
+  const links = (id: string, current: VideoStatus) => [...input.photos.map(photo => fileIf(database, id, current, "photo", photo.url, now, { fileKey: photo.fileKey })), ...input.clips.map(clip => fileIf(database, id, current, "clip", clip.url, now, clip))];
   const cv = player.cvUrl || null;
   if (!row) {
     const { move } = checked({ status: "uploaded", revision_count: 0, assigned_editor_id: null }, "submit", actor), id = crypto.randomUUID();

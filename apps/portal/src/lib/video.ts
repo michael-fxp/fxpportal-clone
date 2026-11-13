@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { KanbanColumnData } from "@fxp/design-system";
 import { CV_OWN_FILE } from "./cv";
+import { ONE_MINUTE, footageIdOf, kindOfId } from "./video-files";
 import type { PlayerCv } from "./cv";
 import { eventDate } from "./player-detail";
 import { safeUrl } from "./players";
@@ -64,11 +65,14 @@ export const canManageVideos = (user: VideoViewer) => usable(user) && user.role 
 /** The editor board: admins, or staff holding the Highlight Editors hub. Holding the hub alone shows nothing: every query also filters by assignment (`server/videos.ts`). */
 export const canUseEditingBoard = (user: VideoViewer) => usable(user) && (user.role === "admin" || (user.role === "staff" && !!user.hubs?.includes("highlight_editors")));
 
+/** One clip of a submission (issue #88): a link or an uploaded file's portal link, its title and timestamps, and the length the browser read from an uploaded file (null for a link). */
+export type VideoClip = { url: string; title: string; timestamps: string; durationSeconds: number | null };
+
 /** A card as the admin board sees it. */
 export type AdminVideo = {
   id: string; contactId: string; playerName: string; status: VideoStatus; editorName: string | null; assignedAt: string | null; cvUrl: string;
   onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionCount: number; latestNote: string | null;
-  photos: string[]; clips: string[]; finalUrl: string; capcutUrl: string;
+  photos: string[]; clips: VideoClip[]; finalUrl: string; capcutUrl: string;
 };
 /** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
 export type EditorVideo = Omit<AdminVideo, "contactId" | "missingFilesNote" | "cvUrl">;
@@ -116,7 +120,7 @@ export const finalLinkVisible = (status: VideoStatus) => status === "player_revi
 export const PLAYER_EDITABLE: readonly VideoStatus[] = ["uploaded", "files_missing"];
 
 /** A video as its own player sees it: no ID, contact, editor, CapCut link or staff note, on the server. Nothing in here can name another video. */
-export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: string[]; finalUrl: string };
+export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: VideoClip[]; finalUrl: string };
 /** The player's card: the submit form, a video in the workflow, a video link already in GHL (decision 5), or no usable contact yet. `support` is only there when the player has to contact an admin. */
 export type PlayerVideoCardData =
   | { state: "not_ready" }
@@ -205,13 +209,40 @@ export const checkSchema = z.discriminatedUnion("decision", [
 ]);
 /** A final link moves the video to Final Check, with a CapCut link if there is one. A CapCut link alone is saved without a move. */
 export const finalSchema = z.strictObject({ finalUrl: link("The final video link").optional(), capcutUrl: link("The CapCut link").optional() }).refine(value => value.finalUrl || value.capcutUrl, "Add the final video link.");
-export const PHOTOS_MIN = 2, PHOTOS_MAX = 3, CLIPS_MAX = 10, LABEL_MAX = 120;
-/** Step 1: links only (decision 4). Blank rows never reach the server, and a missing list counts as an empty one, so the refusal still names the field. The label and clip note are optional: the admin's review catches a gap. */
+export const PHOTOS_MIN = 2, PHOTOS_MAX = 3, CLIPS_MAX = 10, LABEL_MAX = 120, CLIP_TITLE_MAX = 120, TIMESTAMPS_MAX = 1000;
+/** A link of the player's own: a full http(s) link, or the portal link of a file they uploaded (issue #88) of the right kind. Whose file it is, is checked on the server when it is stored. */
+const footage = (name: string, kind: "photo" | "clip") => z.string().max(2000, `${name} is too long.`).trim()
+  .refine(value => { const id = footageIdOf(value); return id ? kindOfId(id) === kind : !!safeUrl(value); }, `${name} ${LINK_PROBLEM}.`)
+  .transform(value => (footageIdOf(value) ? value : safeUrl(value)));
+const clipObject = z.strictObject({
+  url: footage("Each clip link", "clip"),
+  title: z.string().trim().max(CLIP_TITLE_MAX, `A clip title can be at most ${CLIP_TITLE_MAX} characters.`).prefault(""),
+  timestamps: z.string().trim().max(TIMESTAMPS_MAX, `Timestamps can be at most ${TIMESTAMPS_MAX} characters.`).prefault(""),
+  durationSeconds: z.number().finite().min(0).max(24 * 3600).nullish(),
+});
+/** A clip as a plain link (the form before issue #88) is still read, as a link with no title, so the rule below names what is missing. */
+const clip = z.preprocess(value => (typeof value === "string" ? { url: value } : value), clipObject)
+  .transform((value): VideoClip => ({ url: value.url, title: value.title, timestamps: value.timestamps, durationSeconds: footageIdOf(value.url) && value.durationSeconds != null ? Math.floor(value.durationSeconds) : null }));
+
+/**
+ * The clip rule (issue #88): an uploaded clip under 1 minute needs a title, one of 1 minute or longer needs timestamps. A link's length is unknown, so it needs a title (Senior Developer decision).
+ * The length is the one the browser read from the file and sent; an upload sent without one counts as a link. Returns the problem in words, or "".
+ */
+export function clipProblem(clip: VideoClip, number: number): string {
+  if (clip.durationSeconds === null) return clip.title ? "" : `Clip ${number}: add a title.`;
+  if (clip.durationSeconds < ONE_MINUTE) return clip.title ? "" : `Clip ${number} is under 1 minute: add a title.`;
+  return clip.timestamps ? "" : `Clip ${number} is 1 minute or longer: add timestamps, such as "0:05 - 0:10 Good dribbling".`;
+}
+
+/** Step 1: links or uploaded files (issue #88). Blank rows never reach the server, and a missing list counts as an empty one, so the refusal still names the field. The label and clip note are optional: the admin's review catches a gap. */
 export const submissionSchema = z.strictObject({
-  photos: z.array(link("Each photo link")).min(PHOTOS_MIN, `Add at least ${PHOTOS_MIN} photo links.`).max(PHOTOS_MAX, `Add at most ${PHOTOS_MAX} photo links.`).prefault([]),
-  clips: z.array(link("Each clip link")).min(1, "Add at least one clip link.").max(CLIPS_MAX, `Add at most ${CLIPS_MAX} clip links.`).prefault([]),
+  photos: z.array(footage("Each photo link", "photo")).min(PHOTOS_MIN, `Add at least ${PHOTOS_MIN} photos.`).max(PHOTOS_MAX, `Add at most ${PHOTOS_MAX} photos.`).prefault([]),
+  clips: z.array(clip).min(1, "Add at least one clip.").max(CLIPS_MAX, `Add at most ${CLIPS_MAX} clips.`).prefault([]),
   onScreenLabel: z.string().trim().max(LABEL_MAX, `The on-screen label can be at most ${LABEL_MAX} characters.`).prefault(""),
   clipNote: z.string().trim().max(NOTE_MAX, `The clip note can be at most ${NOTE_MAX} characters.`).prefault(""),
+}).superRefine((value, context) => {
+  const problem = value.clips.map((item, index) => clipProblem(item, index + 1)).find(Boolean);
+  if (problem) context.addIssue({ code: "custom", message: problem, path: ["clips"] });
 });
 export type VideoSubmission = z.output<typeof submissionSchema>;
 export const decisionSchema = z.discriminatedUnion("decision", [

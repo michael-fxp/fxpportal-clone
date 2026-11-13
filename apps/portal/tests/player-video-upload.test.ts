@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createAccountAuth } from "../src/server/account-auth";
+import { resetFieldCache } from "../src/server/ghl";
+import { hashPassword } from "../src/server/password";
+import { POST as submit } from "../src/app/api/player/video/route";
+import { POST as upload } from "../src/app/api/player/video/upload/route";
+import { GET as openFile } from "../src/app/api/player/video/files/[id]/route";
+import { clipProblem } from "../src/lib/video";
+import { FOOTAGE_TYPES, headMatches } from "../src/lib/video-files";
+import { carryOverPasswords, openPortalDb } from "./portal-db";
+
+/*
+ * Issue #88: the player's uploads (photos and clips to the private bucket), the clip rule (title under 1 minute, timestamps from 1 minute, a title for a link),
+ * the new columns of `player_video_files`, and who may open an uploaded file. Real route handlers, real session cookies, a local D1 and R2; GHL is a stub as in player-video-api.test.ts.
+ */
+const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "player-video-password-1";
+const CONTEXT = Symbol.for("__cloudflare-context__");
+const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB };
+
+const contacts: Record<string, Record<string, unknown>> = {};
+const realFetch = globalThis.fetch, requests: { method: string; url: string }[] = [];
+test.before(() => {
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input), method = init?.method ?? "GET";
+    requests.push({ method, url });
+    if (!url.startsWith(STUB)) throw new Error("Network is off in tests.");
+    const path = url.slice(STUB.length);
+    if (path.startsWith("/locations/")) return Response.json({ customFields: [{ id: "cv", name: "Approved CV Link" }, { id: "video", name: "Video Highlight" }] });
+    const contact = contacts[decodeURIComponent(path.replace("/contacts/", ""))];
+    return contact ? Response.json({ contact }) : new Response("missing", { status: 400 });
+  }) as typeof fetch;
+});
+test.after(() => { globalThis.fetch = realFetch; });
+
+async function run<T>(body: (database: D1Database) => Promise<T>) {
+  const { proxy, database, files } = await openPortalDb();
+  const global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
+  global[CONTEXT] = { env: { ...ENV, DB: database, PORTAL_FILES: files }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
+  resetFieldCache(); requests.length = 0;
+  try { return await body(database); } finally { global[CONTEXT] = previous; await proxy.dispose(); }
+}
+async function signedIn(database: D1Database, id: string, role: string, hubs: string[] = []) {
+  await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
+    .bind(id, `Name ${id}`, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
+  for (const hub of hubs) await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES (?,?)").bind(id, hub).run();
+  const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, {
+    method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }),
+  }));
+  assert.equal(login.status, 200, `${id} signs in`);
+  return login.headers.get("set-cookie")!.split(";")[0];
+}
+/** A signed-in player whose approved submission links to their own contact. */
+async function player(database: D1Database, id: string, fields: { cv?: string; video?: string } = {}) {
+  const cookie = await signedIn(database, id, "player"), at = "2026-09-01T10:00:00.000Z";
+  contacts[`c-${id}`] = { id: `c-${id}`, type: "customer", contactName: `Player ${id}`, email: `${id}@example.test`, tags: [], customFields: [{ id: "cv", value: fields.cv ?? "" }, { id: "video", value: fields.video ?? "" }] };
+  await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES (?,?,?,?,?,?,'{}','[]','approved',?)")
+    .bind(`s-${id}`, at, at, at, `${id}@example.test`, `c-${id}`, id).run();
+  return cookie;
+}
+function request(path: string, { method = "GET", body, cookie = "", origin = ORIGIN }: { method?: string; body?: unknown; cookie?: string; origin?: string } = {}) {
+  const headers: Record<string, string> = { host: "portal.test", origin };
+  if (cookie) headers.cookie = cookie;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return new Request(`${ORIGIN}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+const send = (cookie: string, body: unknown, origin = ORIGIN) => submit(request("/api/player/video", { method: "POST", cookie, body, origin }));
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+const errorOf = async (response: Response) => (await response.json() as { error: string }).error;
+
+const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 1, 2, 3, 4]);
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3, 4]);
+function put(cookie: string, bytes: Uint8Array, type: string, { length = String(bytes.byteLength), origin = ORIGIN }: { length?: string | null; origin?: string } = {}) {
+  const headers: Record<string, string> = { host: "portal.test", origin, "content-type": type };
+  if (cookie) headers.cookie = cookie;
+  if (length !== null) headers["content-length"] = length;
+  return upload(new Request(`${ORIGIN}/api/player/video/upload`, { method: "POST", headers, body: bytes }));
+}
+const uploaded = async (cookie: string, bytes: Uint8Array, type: string) => {
+  const response = await put(cookie, bytes, type);
+  assert.equal(response.status, 200, `upload of ${type}`);
+  return await response.json() as { id: string; url: string; kind: string };
+};
+const open = (cookie: string, id: string, headers: Record<string, string> = {}) => openFile(new Request(`${ORIGIN}/api/player/video/files/${id}`, { headers: { host: "portal.test", ...(cookie ? { cookie } : {}), ...headers } }), params(id));
+const LINK_PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"];
+
+test("the clip rule: an upload under 1 minute needs a title, 1 minute or longer needs timestamps, a link (no length) needs a title", () => {
+  const clip = (durationSeconds: number | null, title = "", timestamps = "") => ({ url: "x", title, timestamps, durationSeconds });
+  assert.match(clipProblem(clip(59), 1), /Clip 1 is under 1 minute: add a title/);
+  assert.equal(clipProblem(clip(59, "Goal"), 1), "");
+  assert.match(clipProblem(clip(60, "Goal"), 2), /Clip 2 is 1 minute or longer: add timestamps/);
+  assert.equal(clipProblem(clip(60, "", "0:05 - 0:10 Dribble"), 2), "");
+  assert.match(clipProblem(clip(null, "", "0:05 - 0:10"), 3), /Clip 3: add a title/);
+  assert.equal(clipProblem(clip(null, "Goal"), 3), "");
+});
+
+test("the first bytes must show the declared type", () => {
+  const type = (mime: string) => FOOTAGE_TYPES.find(item => item.mime === mime)!;
+  assert.ok(headMatches(type("video/mp4"), MP4) && headMatches(type("video/quicktime"), MP4) && headMatches(type("image/png"), PNG));
+  assert.ok(headMatches(type("video/webm"), new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0])) && headMatches(type("image/jpeg"), new Uint8Array([0xff, 0xd8, 0xff, 0xe0])));
+  assert.ok(headMatches(type("image/webp"), new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 ")));
+  assert.ok(!headMatches(type("video/mp4"), PNG) && !headMatches(type("image/png"), MP4) && !headMatches(type("image/jpeg"), new Uint8Array([0x25, 0x50, 0x44, 0x46])));
+});
+
+test("upload: a signed-in player only, same origin, a length within the limit, an allowed type whose bytes match; stored under the player's own folder", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia"), admin = await signedIn(database, "boss", "admin");
+    assert.equal((await put("", MP4, "video/mp4")).status, 401, "signed out");
+    assert.equal((await put(admin, MP4, "video/mp4")).status, 403, "not a player");
+    assert.equal((await put(pia, MP4, "video/mp4", { origin: "https://evil.test" })).status, 403, "another origin");
+    assert.equal((await put(pia, MP4, "video/mp4", { length: null })).status, 411, "no length");
+    assert.equal((await put(pia, MP4, "video/mp4", { length: String(100 * 1024 * 1024 + 1) })).status, 413, "a video over 100 MB, refused before reading");
+    assert.equal((await put(pia, PNG, "image/png", { length: String(10 * 1024 * 1024 + 1) })).status, 413, "an image over 10 MB");
+    assert.match(await errorOf(await put(pia, PNG, "image/png", { length: String(10 * 1024 * 1024 + 1) })), /up to 10 MB/);
+    assert.equal((await put(pia, new TextEncoder().encode("hello"), "text/plain")).status, 415, "type not allowed");
+    assert.equal((await put(pia, new TextEncoder().encode("%PDF-1.7 file"), "application/pdf")).status, 415, "a PDF is not footage");
+    const wrong = await put(pia, MP4, "image/png");
+    assert.equal(wrong.status, 415, "bytes do not match the type");
+    assert.match(await errorOf(wrong), /does not match its type/);
+    assert.equal((await put(pia, new Uint8Array(), "video/mp4")).status, 400, "empty");
+    const clip = await uploaded(pia, MP4, "video/mp4"), photo = await uploaded(pia, PNG, "image/png");
+    assert.match(clip.id, /^[0-9a-f]{32}\.mp4$/);
+    assert.deepEqual([clip.kind, clip.url, photo.kind], ["clip", `/api/player/video/files/${clip.id}`, "photo"]);
+    const files = (globalThis as unknown as Record<symbol, { env: { PORTAL_FILES: R2Bucket } }>)[CONTEXT].env.PORTAL_FILES;
+    const stored = await files.get(`videos/c-pia/${clip.id}`);
+    assert.ok(stored, "stored under videos/<contact>/");
+    assert.equal(stored!.httpMetadata?.contentType, "video/mp4");
+    assert.deepEqual(new Uint8Array(await stored!.arrayBuffer()), MP4);
+  });
+});
+
+test("submit: the rule is enforced on the server, uploaded files must be the player's own, and title, timestamps, length and R2 key are stored", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia"), olu = await player(database, "olu");
+    const clip = await uploaded(pia, MP4, "video/mp4"), photo = await uploaded(pia, PNG, "image/png"), olusClip = await uploaded(olu, MP4, "video/mp4");
+    const body = (clips: unknown[], photos: string[] = [photo.url, LINK_PHOTOS[0]]) => ({ photos, clips, onScreenLabel: "", clipNote: "" });
+    for (const [clips, problem] of [
+      [[{ url: clip.url, durationSeconds: 30 }], /Clip 1 is under 1 minute: add a title/],
+      [[{ url: clip.url, title: "Goal", durationSeconds: 75 }], /Clip 1 is 1 minute or longer: add timestamps/],
+      [[{ url: "https://youtu.be/abc", timestamps: "0:05 - 0:10" }], /Clip 1: add a title/],
+      [["https://youtu.be/abc"], /Clip 1: add a title/],
+      [[{ url: clip.url, timestamps: "0:01", durationSeconds: 90 }, { url: clip.url, durationSeconds: 10 }], /Clip 2 is under 1 minute/],
+      [[{ url: olusClip.url, title: "Not mine", durationSeconds: 10 }], /could not be found. Upload it again/],
+      [[{ url: photo.url, title: "A photo as a clip" }], /clip link must be a full link/],
+    ] as const) {
+      const response = await send(pia, body([...clips]));
+      assert.equal(response.status, 400, String(problem));
+      assert.match(await errorOf(response), problem);
+    }
+    assert.equal((await send(pia, body([{ url: clip.url, title: "Goal", durationSeconds: 10 }], [clip.url, LINK_PHOTOS[0]]))).status, 400, "a clip as a photo");
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_videos").first<number>("n"), 0, "nothing stored on a refusal");
+
+    const sent = await send(pia, body([
+      { url: clip.url, title: "", timestamps: "0:05 - 0:10 Good one-on-one dribbling, 0:15 - 0:20 Strong finish", durationSeconds: 75.8 },
+      { url: "https://youtu.be/abc", title: "Header goal", timestamps: "", durationSeconds: 12 },
+    ]));
+    assert.equal(sent.status, 200);
+    const rows = (await database.prepare("SELECT kind, url, title, timestamps, duration_seconds, file_key FROM player_video_files ORDER BY kind DESC, rowid").all()).results;
+    assert.deepEqual(rows, [
+      { kind: "photo", url: photo.url, title: null, timestamps: null, duration_seconds: null, file_key: `videos/c-pia/${photo.id}` },
+      { kind: "photo", url: LINK_PHOTOS[0], title: null, timestamps: null, duration_seconds: null, file_key: null },
+      { kind: "clip", url: clip.url, title: null, timestamps: "0:05 - 0:10 Good one-on-one dribbling, 0:15 - 0:20 Strong finish", duration_seconds: 75, file_key: `videos/c-pia/${clip.id}` },
+      { kind: "clip", url: "https://youtu.be/abc", title: "Header goal", timestamps: null, duration_seconds: null, file_key: null },
+    ], "a link's length is never stored");
+  });
+});
+
+test("an uploaded file opens for its player, an admin and the video's assigned editor; anyone else gets 404", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia"), olu = await player(database, "olu"), admin = await signedIn(database, "boss", "admin");
+    const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]), dan = await signedIn(database, "dan", "staff", ["highlight_editors"]);
+    const clip = await uploaded(pia, MP4, "video/mp4"), photo = await uploaded(pia, PNG, "image/png");
+    const own = await open(pia, clip.id);
+    assert.equal(own.status, 200, "the player, before submitting");
+    assert.equal(own.headers.get("content-type"), "video/mp4");
+    assert.equal(own.headers.get("cache-control"), "private, no-store");
+    assert.match(own.headers.get("content-security-policy") ?? "", /media-src 'self'/, "a clip opened in its own tab can play (QA of PR #100)");
+    assert.match(own.headers.get("content-security-policy") ?? "", /^default-src 'none';/, "scripts stay off: everything not named falls back to none");
+    assert.deepEqual(new Uint8Array(await own.arrayBuffer()), MP4);
+    const part = await open(pia, clip.id, { range: "bytes=0-7" });
+    assert.equal(part.status, 206, "a range, so a video can seek");
+    assert.equal(part.headers.get("content-range"), `bytes 0-7/${MP4.byteLength}`);
+    assert.deepEqual(new Uint8Array(await part.arrayBuffer()), MP4.slice(0, 8));
+    assert.equal((await open(admin, clip.id)).status, 404, "an admin only once it is submitted");
+
+    assert.equal((await send(pia, { photos: [photo.url, LINK_PHOTOS[0]], clips: [{ url: clip.url, title: "Goal", durationSeconds: 20 }] })).status, 200);
+    assert.equal((await open(admin, clip.id)).status, 200, "an admin");
+    assert.equal((await open(admin, photo.id)).headers.get("content-type"), "image/png");
+    assert.equal((await open(carla, clip.id)).status, 404, "an editor before assignment");
+    await database.prepare("UPDATE player_videos SET assigned_editor_id = 'carla', status = 'ready_for_editing'").run();
+    assert.equal((await open(carla, clip.id)).status, 200, "the assigned editor");
+    assert.equal((await open(dan, clip.id)).status, 404, "another editor");
+    assert.equal((await open(olu, clip.id)).status, 404, "another player");
+    assert.equal((await open("", clip.id)).status, 404, "signed out");
+    assert.equal((await open(pia, "../../cv/x.pdf")).status, 404, "an ID of another shape");
+    assert.equal((await open(pia, "0".repeat(32) + ".mp4")).status, 404, "a missing file");
+  });
+});

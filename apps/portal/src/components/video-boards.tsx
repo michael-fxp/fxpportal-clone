@@ -8,7 +8,7 @@ import { ADMIN_COLUMNS, EDITOR_COLUMNS, EMPTY_COLUMN, VIDEO_STATUS_LABEL, revisi
 import type { AdminVideo, BoardColumn, EditorVideo, VideoEditor } from "@/lib/video";
 import { VideoCardModal } from "./video-card-modal";
 
-export { Notice, OpenLink, useVideoAction } from "./video-card-modal";
+export { ClipItem, Notice, OpenLink, useVideoAction } from "./video-card-modal";
 
 /**
  * The Video Highlights boards (plan 0076) on `KanbanBoard`, Trello style since plan 0089: a card shows only the facts needed to scan a column (player, status, editor, due date, revision count),

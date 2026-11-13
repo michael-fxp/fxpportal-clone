@@ -16,11 +16,13 @@ Object.assign(globalThis, { React });
  * the modal itself is a dialog, opened in the browser (`/fxp-qa`). The forms and their words are plan 0076 PR B's.
  */
 const video = (status: PlayerVideo["status"], extra: Partial<PlayerVideo> = {}): PlayerVideo => ({
-  status, onScreenLabel: "Header goal", clipNote: "Jersey 9", missingFilesNote: null, revisionsLeft: 3, photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: ["https://example.com/c1.mp4"], finalUrl: "", ...extra,
+  status, onScreenLabel: "Header goal", clipNote: "Jersey 9", missingFilesNote: null, revisionsLeft: 3, photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://example.com/c1.mp4", title: "Solo run", timestamps: "0:05 - 0:10 Good one-on-one dribbling", durationSeconds: null }], finalUrl: "", ...extra,
 });
 const board = (card: PlayerVideoCardData) => renderToStaticMarkup(createElement(PlayerVideoBoardView, { card, onChanged: () => undefined }));
 const detail = (card: PlayerVideoCardData) => renderToStaticMarkup(createElement(PlayerVideoDetail, { card, onDone: () => undefined }));
 const videoCard = (status: PlayerVideo["status"], extra: Partial<PlayerVideo> = {}, support?: string): PlayerVideoCardData => ({ state: "video", cvUrl: "", video: video(status, extra), support });
+/** The markup without the thumbnails' preview buttons (issue #88), which open a preview and change nothing. */
+const actionsOf = (markup: string) => markup.replace(/<button type="button" class="ds-media__tile"/g, "<span");
 const on = (status: PlayerVideo["status"], extra: Partial<PlayerVideo> = {}, support?: string) => detail(videoCard(status, extra, support));
 const COLUMNS = ["In review", "Files missing", "Editing", "Ready for your review", "Editing your changes", "Done"];
 const columnTitles = (markup: string) => [...markup.matchAll(/<h2 id="kanban-[^"]+">([^<]+)<\/h2>/g)].map(match => match[1]);
@@ -85,14 +87,14 @@ test("a GHL video link and no portal video: one card in Done, and its modal open
 test("modal, files missing: the admin's note as a warning, and the form filled with the links sent", () => {
   const body = on("files_missing", { missingFilesNote: "Second photo is blurred" });
   assert.ok(body.includes("Second photo is blurred") && body.includes("What is missing"));
-  assert.ok(body.includes('value="https://example.com/p2.jpg"') && body.includes("Send for review"));
+  assert.ok(body.includes('value="https://example.com/p2.jpg"') && body.includes("Send for review"));  assert.ok(body.includes("Drag your photos here, or choose files") && body.includes("Drag your clips here, or choose files"), "each picker names what it takes (QA of PR #100)");
 });
 
 test("modal, every status past the form: the player's words, the label, clip note and links, and nothing to do until Ready for your review", () => {
   for (const status of ["admin_review", "ready_for_editing", "editing", "final_review", "revision"] as const) {
     const body = on(status);
-    assert.ok(!body.includes("<button") && !body.includes("<input"), `${status} has no action`);
-    for (const text of ["Header goal", "Jersey 9", "https://example.com/p1.jpg", "https://example.com/c1.mp4"]) assert.ok(body.includes(text), `${status}: ${text}`);
+    assert.ok(!actionsOf(body).includes("<button") && !body.includes("<input"), `${status} has no action`);
+    for (const text of ["Header goal", "Jersey 9", "https://example.com/p1.jpg", "https://example.com/c1.mp4", "Solo run", "0:05 - 0:10 Good one-on-one dribbling"]) assert.ok(body.includes(text), `${status}: ${text}`);
     assert.ok(!body.includes("Open final video"), `${status}: no final link before Ready for your review`);
   }
   assert.ok(on("admin_review").includes("An admin is checking your footage."));
@@ -116,7 +118,19 @@ test("modal, after the third request: approve or contact an admin, and no revisi
 test("modal, done: the final link, and no actions", () => {
   const body = on("done", { finalUrl: "https://example.com/final.mp4" });
   assert.ok(body.includes("You approved this video.") && body.includes("https://example.com/final.mp4"));
-  assert.ok(!body.includes("<button") && !body.includes("Approve video"));
+  assert.ok(!actionsOf(body).includes("<button") && !body.includes("Approve video"));
+});
+
+test("modal: photos then clips as thumbnails; uploads show their own image or frame, other URLs a link tile that fetches nothing (issue #88)", () => {
+  const upload = "/api/player/video/files/" + "a".repeat(32);
+  const body = on("admin_review", { photos: [`${upload}.jpg`, "https://drive.google.com/file/d/x"], clips: [{ url: `${upload}.mp4`, title: "Solo run", timestamps: "0:05 - 0:10 Dribble", durationSeconds: 20 }, { url: "https://youtu.be/abc", title: "Goal", timestamps: "", durationSeconds: null }] });
+  const kinds = [...body.matchAll(/data-media-kind="(\w+)"/g)].map(match => match[1]);
+  assert.ok(body.includes('class="ds-media-strip"') && body.includes('aria-label="Photos and clips"'));
+  assert.ok(body.includes('aria-label="Photo 1"') && body.indexOf('aria-label="Photo 1"') < body.indexOf('aria-label="Clip 1: Solo run"'), "photos come first");
+  assert.ok(body.includes('aria-label="Clip 2: Goal"') && body.includes("0:20") && body.includes("0:05 - 0:10 Dribble"));
+  assert.ok(!body.includes("youtube.com/vi") && !body.includes("img.youtube") && !body.includes("<iframe"), "no external thumbnail or embed");
+  assert.deepEqual(kinds, ["photo", "link", "clip", "link"]);
+  assert.ok(body.includes(`src="${upload}.jpg"`) && body.includes(`src="${upload}.mp4#t=0.5"`) && body.includes("drive.google.com") && body.includes("youtu.be"));
 });
 
 test("the board and modal never carry staff data: no editor, CapCut link, staff note or video ID", () => {

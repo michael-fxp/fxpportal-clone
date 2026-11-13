@@ -86,6 +86,7 @@
 /* Video Highlights boards (plan 0076): the contents of a card's actions slot. */
 .video-card{display:grid;gap:6px;min-width:0;font-size:13px;overflow-wrap:anywhere}
 .video-card__links{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none}
+.video-clip__timestamps{margin:2px 0 0;font-size:13px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
 .video-card__form{display:grid;gap:8px;min-width:0}
 .video-card__form .btn{justify-self:start}
 .video-card__note{margin:0;font-size:13px;overflow-wrap:anywhere}

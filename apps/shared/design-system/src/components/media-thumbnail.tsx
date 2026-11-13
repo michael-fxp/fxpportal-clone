@@ -1,0 +1,99 @@
+"use client";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { buttonClass } from "./button";
+import { Icon } from "./icons";
+import type { IconName } from "./icons";
+import { Modal } from "./modal";
+import { cx } from "./utils";
+
+/**
+ * A photo, clip or link as a thumbnail tile (issue #88). Nothing external is fetched: a photo or clip tile loads only the URL it is given (a same-origin upload),
+ * and a link tile is a neutral tile with the provider's icon and host name. Activating a tile opens `MediaPreview` above the current modal (Radix dialogs stack:
+ * Escape closes only the preview and focus returns to the tile).
+ *
+ * - `photo`: a square image, cover-cropped.
+ * - `clip`: a 16:9 frame from the video itself (`#t=0.5`, metadata only, muted, no controls), a play icon and the length; a neutral film tile if the video cannot load.
+ * - `link`: a 16:9 neutral tile with the provider icon and host. The preview offers "Open link" in a new tab instead of embedding.
+ *
+ * Without `url` the tile is a static placeholder (for example while a file uploads).
+ */
+export type MediaKind = "photo" | "clip" | "link";
+export type MediaProvider = "youtube" | "drive" | "other";
+
+/** The provider and host name of a link, from its URL alone. A URL that does not parse is `other` with no host. */
+export function mediaProvider(url: string): { provider: MediaProvider; host: string } {
+  let host = "";
+  try { host = new URL(url).hostname.toLowerCase().replace(/^www\./, ""); } catch { return { provider: "other", host: "" }; }
+  const on = (domain: string) => host === domain || host.endsWith(`.${domain}`);
+  if (on("youtube.com") || on("youtu.be")) return { provider: "youtube", host };
+  if (on("drive.google.com")) return { provider: "drive", host };
+  return { provider: "other", host };
+}
+
+/** A length in whole seconds as m:ss, such as 0:20 or 1:15. */
+export const mediaDuration = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+const PROVIDER_ICON: Record<MediaProvider, IconName> = { youtube: "youtube-logo", drive: "google-drive-logo", other: "link" };
+
+export function MediaThumbnail({ kind, url, label, title, durationSeconds = null, size = "md", children, className }: {
+  kind: MediaKind; url: string;
+  /** The tile's accessible name and the preview's title, such as "Photo 1" or "Clip 2". */
+  label: string;
+  /** Shown on one line under a clip or link tile. */
+  title?: string;
+  durationSeconds?: number | null;
+  /** `sm` for a form row (photo 80px, clip 128 by 72). */
+  size?: "md" | "sm";
+  /** More facts under the tile, such as a clip's timestamps. */
+  children?: ReactNode;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false), [broken, setBroken] = useState(false);
+  const shape = kind === "photo" ? "square" : "wide";
+  const chip = kind !== "photo" && durationSeconds !== null && durationSeconds !== undefined ? <span className="ds-media__duration">{mediaDuration(durationSeconds)}</span> : null;
+  const face = <MediaFace kind={kind} url={url} label={label} broken={broken} onError={() => setBroken(true)} />;
+  return (
+    <div className={cx("ds-media", `ds-media--${shape}`, `ds-media--${size}`, className)}>
+      {url
+        ? <button type="button" className="ds-media__tile" aria-label={title ? `${label}: ${title}` : label} title={kind === "link" ? url : undefined} data-media-kind={kind} onClick={() => setOpen(true)}>{face}{chip}</button>
+        : <span className="ds-media__tile" data-media-kind={kind}>{face}{chip}</span>}
+      {(title || children) && <div className="ds-media__caption">{title && <span className="ds-media__title" title={title}>{title}</span>}{children}</div>}
+      {open && <MediaPreview kind={kind} url={url} label={title ? `${label}: ${title}` : label} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+/** What a tile shows (pure, so the markup tests can render each state): a placeholder without `url`, the photo, the clip's frame or its film fallback once `broken`, or the link's provider and host. */
+export function MediaFace({ kind, url, label, broken = false, onError }: { kind: MediaKind; url: string; label: string; broken?: boolean; onError?: () => void }) {
+  if (!url) return <span className="ds-media__neutral"><Icon name={kind === "photo" ? "file-image" : "film"} size={24} /></span>;
+  if (kind === "photo") return <img className="ds-media__image" src={url} alt={label} loading="lazy" decoding="async" />;
+  if (kind === "clip" && broken) return <span className="ds-media__neutral" data-media-fallback=""><Icon name="film" size={24} /></span>;
+  if (kind === "clip") return <><video className="ds-media__image" src={`${url}#t=0.5`} preload="metadata" muted playsInline aria-hidden="true" tabIndex={-1} onError={onError} /><span className="ds-media__play"><Icon name="play" size={20} weight="fill" /></span></>;
+  const { provider, host } = mediaProvider(url);
+  return <span className="ds-media__neutral"><Icon name={PROVIDER_ICON[provider]} size={24} />{host && <span className="ds-media__host">{host}</span>}</span>;
+}
+
+/** The preview's content: the full photo, the clip with controls, or the host and an "Open link" button in a new tab (a link is never embedded). */
+export function MediaPreviewBody({ kind, url, label }: { kind: MediaKind; url: string; label: string }) {
+  return (
+    <div className="ds-media-preview">
+      {kind === "photo" && <img className="ds-media-preview__media" src={url} alt={label} decoding="async" />}
+      {kind === "clip" && <video className="ds-media-preview__media" src={url} controls playsInline preload="metadata" />}
+      {kind === "link" && <>
+        <p className="ds-media-preview__host">{mediaProvider(url).host || url}</p>
+        <a className={buttonClass({ variant: "primary" })} href={url} target="_blank" rel="noopener noreferrer">Open link <Icon name="external-link" size={16} /></a>
+      </>}
+    </div>
+  );
+}
+
+/** The preview layer of a tile, on `Modal`: the full photo, the clip with controls, or an "Open link" button for a link (never embedded). Mount it only while open. */
+export function MediaPreview({ kind, url, label, onClose }: { kind: MediaKind; url: string; label: string; onClose: () => void }) {
+  return <Modal open size="lg" title={label} onClose={onClose}><MediaPreviewBody kind={kind} url={url} label={label} /></Modal>;
+}
+
+/** Thumbnails in a wrapping row. */
+export function MediaStrip({ label, children, className }: { label?: string; children: ReactNode; className?: string }) {
+  return <div className={cx("ds-media-strip", className)} role="group" aria-label={label}>{children}</div>;
+}
