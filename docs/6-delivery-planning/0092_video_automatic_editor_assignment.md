@@ -79,4 +79,14 @@ None; all decided.
 - Unit/API regressions cover pool filtering, deterministic selection, no editors, races, eligibility loss, duplicate/same-editor requests, deadline preservation, history and former-editor access. The read-only Playwright spec checks Next and handover controls; local browser QA is a separate workflow gate.
 - Existing notification behavior from issue #89 is preserved; assignment/reassignment adds no notifications or external calls.
 
-Validation: root `pnpm run check` passed (typecheck, lint; 1,121 tests: portal 794, search engine 71, welcome PDF 33, contact sync 24, design system 199; zero failed/skipped). Browser QA and staging tests remain separate workflow gates.
+Validation: root `pnpm run check` passed (typecheck, lint; 1,121 tests: portal 794, search engine 71, welcome PDF 33, contact sync 24, design system 199; zero failed/skipped). Local browser QA passed all eight criteria; staging tests await the human deployment gate.
+
+## Retro
+
+### Round 1
+
+- Local browser QA passed all eight acceptance criteria on desktop and mobile, including editor handover, retained stage/deadline, history privacy, concurrent handovers and the player's final-check/revision/approval flow. [Screenshot evidence](https://github.com/futxperform/futxperform/pull/104#issuecomment-6844742601).
+- A real local uploaded PNG returned 200 for the assigned editor before handover, 404 for that editor afterward, and 200 with identical bytes for the replacement editor.
+- No product bugs reproduced; no root cause or missed plan/code/test coverage identified. **No fixes needed.** Minor bugs: none found.
+- Root checks passed all 1,121 tests. An authentication-throttle test flaked once; the push retry passed without product changes.
+- Limitations: staging and production integrations were not run. Staging remains subject to the human deployment gate; this round establishes local behavior only.
