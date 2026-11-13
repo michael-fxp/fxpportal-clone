@@ -26,12 +26,22 @@ const NOT_READY = "Your CV cannot be changed here. Contact the FutXPerform team.
 
 export const readCv = (database: D1Database, contactId: string) => database.prepare("SELECT * FROM player_cvs WHERE contact_id = ?").bind(contactId).first<CvRow>();
 
+/** SQL for an approved CV's version (issue #87): the number of approvals, at least 1. `contact` is the SQL expression of the contact id. */
+export const cvVersionSql = (contact: string) => `max(1, (SELECT COUNT(*) FROM player_cv_events ve WHERE ve.contact_id = ${contact} AND ve.to_status = 'approved'))`;
+
+/** The approved CV for the public link, or null when there is none or the version is not the current one. */
+export async function publicCv(database: D1Database, contactId: string, version: number) {
+  const row = await database.prepare(`SELECT c.*, ${cvVersionSql("c.contact_id")} AS version FROM player_cvs c WHERE c.contact_id = ? AND c.status = 'approved'`).bind(contactId).first<CvRow & { version: number }>();
+  return row && row.version === version ? row : null;
+}
+
 /** The CV part of Player Detail, or null with no record. The latest note is the newest note of any move. */
 export async function cvSummary(database: D1Database, contactId: string): Promise<PlayerCv | null> {
   const row = await readCv(database, contactId);
   if (!row) return null;
   const latest = await database.prepare("SELECT note FROM player_cv_events WHERE contact_id = ? AND note IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ note: string }>();
-  return { status: row.status, source: row.source, note: latest?.note ?? null, hasFile: Boolean(row.file_key), contactId, reviewUrl: row.review_url };
+  const version = row.status === "approved" ? (await database.prepare(`SELECT ${cvVersionSql("?")} AS version`).bind(contactId).first<{ version: number }>())?.version ?? 1 : undefined;
+  return { status: row.status, source: row.source, note: latest?.note ?? null, hasFile: Boolean(row.file_key), contactId, reviewUrl: row.review_url, ...(version ? { version } : {}) };
 }
 
 /** The CV form's address for this environment, or "" when unset or not allowed. Never throws: a setting that cannot be read counts as unset. */

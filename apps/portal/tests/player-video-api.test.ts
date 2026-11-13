@@ -333,8 +333,8 @@ test("an approved CV from plan 0075 is the CV of the player's card and of the ad
       assert.equal((await read(ola) as { cvUrl: string }).cvUrl, "https://example.com/old-cv.pdf", status);
     }
     await cvAt("c-pia", "approved"); await cvAt("c-ola", "approved");
-    assert.equal(await adminCv("c-pia"), "/api/cv-review/c-pia/file", "a CV only in D1 no longer reads No CV, though it came after the submission");
-    assert.equal(await adminCv("c-ola"), "/api/cv-review/c-ola/file", "the approved CV wins over the old GHL link");
+    assert.equal(await adminCv("c-pia"), "/cv/0001/c-pia/file", "a CV only in D1 no longer reads No CV, though it came after the submission");
+    assert.equal(await adminCv("c-ola"), "/cv/0001/c-ola/file", "the approved CV wins over the old GHL link");
     assert.equal((await read(pia) as { cvUrl: string }).cvUrl, "/api/player/cv/file");
     assert.equal((await rowOf(database, "c-pia"))!.cv_url, null, "the stored copy is still GHL's");
     const id = (await rowOf(database, "c-pia"))!.id;

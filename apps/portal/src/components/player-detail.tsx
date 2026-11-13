@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert, Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
-import { cvReviewFile } from "@/lib/cv";
+import { publicCvFile } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
@@ -168,7 +168,7 @@ const linkOrMissing = (url: string, open: string) => (url ? <a className="player
  * Plan 0076: GHL's video link wins; without one, a finished portal video's final link from D1 (`doneVideoUrl`). Nothing is written to GHL.
  */
 function assetLinks(detail: Detail, withCv: boolean): [string, string, string][] {
-  const { player, cv } = detail, cvLink = cv?.status === "approved" ? cvReviewFile(player.id) : player.cvUrl;
+  const { player, cv } = detail, cvLink = cv?.status === "approved" ? publicCvFile(cv.version ?? 1, player.id) : player.cvUrl;
   return [...(withCv ? [["CV", cvLink, "Open CV"] as [string, string, string]] : []), ["Highlight video", player.videoUrl || detail.doneVideoUrl || "", "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
 }
 
