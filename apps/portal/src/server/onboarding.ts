@@ -1,4 +1,7 @@
 import { MAX_ANSWERS_BYTES, MAX_REQUEST_BYTES, submissionReference, validateAll } from "@/lib/onboarding";
+import type { OnboardingAnswers } from "@/lib/onboarding";
+import type { ApprovalNotice } from "@/lib/approval-notice";
+import { parseMinor } from "@/lib/payments";
 import { canOnboard } from "@/lib/hubs";
 import { approvalStatusLabel } from "@/lib/player-approvals";
 import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "@/lib/mail-guard";
@@ -34,7 +37,20 @@ export type OnboardingDeps = {
   session: (request: Request) => Promise<OnboardingActor | null>;
   now?: () => number;
   newId?: () => string;
+  /** Emails the Player Approvers that a fully paid registration waits for review (issue #84). Must not throw. */
+  notifier?: (notice: Omit<ApprovalNotice, "baseUrl">) => Promise<void>;
+  /** Hands the notification to the runtime to finish after the response (`ctx.waitUntil`). Without it the handler waits for the notifier. */
+  defer?: (work: Promise<unknown>) => void;
 };
+
+/**
+ * Paid in full on the form (issue #84): Full plan and the amount paid covers the price. Such a registration needs no payment link or receipt, so it is saved as
+ * Pending Approval and the approvers check the payment and decide. Anything else waits for the player's receipt as before.
+ */
+export function paidInFull(answers: Pick<OnboardingAnswers, "paymentPlan" | "totalPrice" | "amountPaid">): boolean {
+  const price = parseMinor(answers.totalPrice), paid = parseMinor(answers.amountPaid);
+  return answers.paymentPlan === "full" && price !== undefined && price > 0 && paid !== undefined && paid >= price;
+}
 
 const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 const generic = (status: number, error = "The application could not be sent. Check the form and try again.") => json({ error }, status);
@@ -165,11 +181,12 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   // The insert only happens while no awaiting, pending or approved submission exists for this player. A request that lost a race for the same player inserts nothing, and the
   // ledger lines behind it then fail on their foreign key, so the whole batch is rolled back: either way the new row is missing and the other submission is looked up again.
   let raced = false;
+  const status = paidInFull(answers) ? "pending_review" : "awaiting_payment";
   const saved = async () => (await deps.database.prepare("SELECT 1 AS found FROM onboarding_submissions WHERE id = ?").bind(id).first()) !== null;
   try {
     const insert = deps.database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from)
-      SELECT ?,?,?,?,?,?,?,'[]','awaiting_payment',1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING})`)
-      .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), actor.id, actor.email, replaces, answers.playerEmail.toLowerCase());
+      SELECT ?,?,?,?,?,?,?,'[]',?,1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING})`)
+      .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), status, actor.id, actor.email, replaces, answers.playerEmail.toLowerCase());
     // A correction replaces the submission it names, so a payment link that one still had open stops working (only once the new row exists).
     const revoke = replaces ? [deps.database.prepare("UPDATE payment_links SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ?)").bind(at, replaces, id)] : [];
     const posted = await postEntries(deps.database, ledger.entries, { before: [insert], after: [...ledger.after, ...revoke] });
@@ -188,6 +205,10 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     const duplicate = await findDuplicate(deps.database, answers.playerEmail).catch(() => null);
     return duplicate ? duplicateResponse(duplicate, actor) : generic(409, "Another registration for this player was saved at the same moment. Check the dashboard and try again.");
   }
-  // The approvers are not told yet: the submission waits for the player's receipt, and the payment link's upload tells them (payment-links.ts).
+  // A registration waiting for its receipt is announced by the payment link's upload (payment-links.ts). One paid in full is announced now, after the save.
+  if (status === "pending_review" && deps.notifier) {
+    const sending = deps.notifier({ submissionId: id, answers: JSON.parse(JSON.stringify(answers)), closer: actor.name?.trim() || actor.email, resubmitted: replaces !== null }).catch(() => fail("notify", 0));
+    if (deps.defer) deps.defer(sending); else await sending;
+  }
   return json({ ok: true, reference, id }, 200);
 }

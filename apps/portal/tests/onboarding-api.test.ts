@@ -246,3 +246,20 @@ test("wrangler config binds the private PORTAL_FILES bucket in the default, stag
   const workflow = await readFile(resolve("../../.github/workflows/deploy-production.yml"), "utf8");
   assert.match(workflow, /portal-files[\s\S]*must already exist/, "the deploy workflow says the bucket has to exist first");
 });
+
+test("paid in full on the form (issue #84): saved as Pending Approval and the approvers are told at once; a part payment still waits for its receipt", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    const notices: { submissionId: string; closer: string }[] = [];
+    const notifier: OnboardingDeps["notifier"] = async notice => { notices.push({ submissionId: notice.submissionId, closer: notice.closer }); };
+    const full = validAnswers({ playerEmail: "full@example.com", currency: "USD", totalPrice: "1200", amountPaid: "1200", paymentPlan: "full", paymentDate: "2026-11-12" });
+    assert.equal((await handleOnboarding(await post({ answers: full }, { "cf-connecting-ip": "10.9.0.2" }), deps(database, { notifier, newId: () => "full-1" }))).status, 200);
+    assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='full-1'").first<{ status: string }>())?.status, "pending_review", "no payment link or receipt step");
+    assert.deepEqual(notices, [{ submissionId: "full-1", closer: "admin@example.com" }], "the approvers are emailed once");
+
+    const part = validAnswers({ playerEmail: "part@example.com", currency: "USD", totalPrice: "1200", amountPaid: "500", paymentPlan: "full", paymentDate: "2026-11-12" });
+    assert.equal((await handleOnboarding(await post({ answers: part }, { "cf-connecting-ip": "10.9.0.3" }), deps(database, { notifier, newId: () => "part-1" }))).status, 200);
+    assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='part-1'").first<{ status: string }>())?.status, "awaiting_payment", "a balance left keeps the payment link step");
+    assert.equal(notices.length, 1, "no email until the receipt");
+  } finally { await proxy.dispose(); }
+});

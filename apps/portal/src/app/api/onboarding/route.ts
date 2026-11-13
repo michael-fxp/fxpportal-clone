@@ -2,18 +2,27 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { handleOnboarding } from "@/server/onboarding";
 import { getAuth } from "@/server/auth";
 import { appEnvironment } from "@/server/environment";
+import { notifyApprovers } from "@/server/approval-notice";
+import { appBaseUrl, approvalMailer } from "@/server/approval-notice-runtime";
 
 /**
  * Player onboarding submission (multipart: answers, and `from` for a correction) for admins and closers. Needs an active session; no GHL call and no file. See src/server/onboarding.ts for the checks.
  * The registration is saved as Awaiting payment; the Player Approvers are emailed later, when the player uploads their receipt from the payment link (plan 0067).
+ * One paid in full on the form is saved as Pending Approval and the approvers are emailed now (issue #84).
  */
 export async function POST(request: Request) {
   try {
-    const { env } = await getCloudflareContext({ async: true });
+    const { env, ctx } = await getCloudflareContext({ async: true });
+    const database = env.DB as D1Database;
     return await handleOnboarding(request, {
-      database: env.DB as D1Database,
+      database,
       environment: await appEnvironment(),
       session: async req => (await (await getAuth()).api.getSession({ headers: req.headers }))?.user ?? null,
+      notifier: async notice => {
+        try { await notifyApprovers(database, await approvalMailer().catch(() => undefined), { ...notice, baseUrl: (await appBaseUrl()) || new URL(request.url).origin }); }
+        catch { console.error(JSON.stringify({ event: "approval_email_failed" })); }
+      },
+      defer: work => ctx.waitUntil(work),
     });
   } catch {
     console.error(JSON.stringify({ event: "onboarding_unhandled" }));
