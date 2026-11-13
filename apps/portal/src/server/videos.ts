@@ -1,6 +1,6 @@
 import { cvReviewFile } from "@/lib/cv";
-import { CAPCUT_STATUSES, MAX_REVISIONS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
-import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary } from "@/lib/video";
+import { CAPCUT_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
+import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
 import { notifyVideoMove } from "./notifications";
 
@@ -46,7 +46,7 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
     const own = byVideo.get(row.id) ?? [], urls = (kind: FileRow["kind"]) => own.filter(file => file.kind === kind).map(file => file.url);
     const clips = own.filter(file => file.kind === "clip").map(clipOf);
     return {
-      id: row.id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
+      id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
       onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
       photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "",
     };
@@ -97,7 +97,7 @@ export async function doneVideoLink(database: D1Database, contactId: string) {
 }
 
 export const ACTIVITY_LIMIT = 100;
-type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | null; to_status: VideoStatus; note: string | null; created_at: string; actor_name: string | null; actor_role: string | null };
+type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | null; to_status: VideoStatus; note: string | null; created_at: string; actor_name: string | null; actor_role: string | null; event_kind: string | null; previous_editor_name: string | null; new_editor_name: string | null };
 
 /**
  * A video's activity history, newest first, at most 100 rows (plan 0089). Read only; no GHL call.
@@ -105,7 +105,7 @@ type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | nu
  * An admin gets the whole log with account names (a player account reads "Player"; the seed or an account that no longer exists reads "System").
  * An editor gets less, and all of it is decided here, on the server (decision 5, by the owner; do not move it to the browser):
  * - a video that is not assigned to them answers 404 in the words of a missing one, as every other editor route does;
- * - only rows from their assignment on (the last move to `ready_for_editing`; without that event, from `assigned_at`; without either, nothing), so what the admin and the player did before is not sent;
+ * - only rows from their assignment on (the latest explicit assignment/handover, or legacy move to `ready_for_editing`; without that event, from `assigned_at`; without either, nothing), so what the admin and the player did before is not sent;
  * - never the note of a `files_missing` move, which is the admin's note to the player;
  * - other people only as "Admin" or "Player"; the editor's own rows carry their own name.
  * The answer has no account ID and no contact data for anyone: `actor_id` is used only to tell the editor's own rows.
@@ -114,13 +114,13 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
   const video = await database.prepare("SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ?").bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
   const admin = actor.kind === "admin";
   if (!video || (!admin && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError(...REFUSALS.not_assigned);
-  const select = `SELECT e.id, e.actor_id, e.from_status, e.to_status, e.note, e.created_at, a.name AS actor_name, a.role AS actor_role
-    FROM player_video_events e LEFT JOIN account a ON a.id = e.actor_id WHERE e.video_id = ?1`;
+  const select = `SELECT e.id, e.actor_id, e.from_status, e.to_status, e.note, e.created_at, e.event_kind, a.name AS actor_name, a.role AS actor_role, old.name AS previous_editor_name, target.name AS new_editor_name
+    FROM player_video_events e LEFT JOIN account a ON a.id = e.actor_id LEFT JOIN account old ON old.id = e.previous_editor_id LEFT JOIN account target ON target.id = e.new_editor_id WHERE e.video_id = ?1`;
   const newestFirst = `ORDER BY e.created_at DESC, e.rowid DESC LIMIT ${ACTIVITY_LIMIT}`;
   let rows: ActivityRow[];
   if (admin) rows = (await database.prepare(`${select} ${newestFirst}`).bind(id).all<ActivityRow>()).results;
   else {
-    const assignment = await database.prepare("SELECT rowid AS row, created_at FROM player_video_events WHERE video_id = ? AND to_status = 'ready_for_editing' AND from_status IS NOT to_status ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    const assignment = await database.prepare("SELECT rowid AS row, created_at FROM player_video_events WHERE video_id = ? AND (event_kind IN ('assigned', 'reassigned') OR (event_kind IS NULL AND to_status = 'ready_for_editing' AND from_status IS NOT to_status)) ORDER BY created_at DESC, rowid DESC LIMIT 1")
       .bind(id).first<{ row: number; created_at: string }>();
     if (assignment) rows = (await database.prepare(`${select} AND (e.created_at > ?2 OR (e.created_at = ?2 AND e.rowid >= ?3)) ${newestFirst}`).bind(id, assignment.created_at, assignment.row).all<ActivityRow>()).results;
     else if (video.assigned_at) rows = (await database.prepare(`${select} AND e.created_at >= ?2 ${newestFirst}`).bind(id, video.assigned_at).all<ActivityRow>()).results;
@@ -132,7 +132,8 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
     return row.actor_id === actor.id ? row.actor_name || "You" : "Admin";
   };
   return rows.map(row => ({
-    id: row.id, at: row.created_at, actor: name(row), text: activityText(row.from_status, row.to_status),
+    id: row.id, at: row.created_at, actor: name(row), text: row.event_kind === "reassigned" ? (admin ? `Editor changed from ${row.previous_editor_name || "Unknown editor"} to ${row.new_editor_name || "Unknown editor"}` : "Editor changed")
+      : row.event_kind === "assigned" ? "Editor assigned" : row.event_kind === "capcut" ? "CapCut link saved" : activityText(row.from_status, row.to_status),
     // A CapCut save's note only repeats its text. An editor never reads why files were missing.
     note: row.from_status === row.to_status || (!admin && row.to_status === "files_missing") ? null : row.note,
   }));
@@ -148,13 +149,13 @@ function checked(state: StoredState | null, action: VideoAction, actor: VideoAct
   return { state, move };
 }
 
-const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: VideoActor, to: VideoStatus, note: string | null, now: string) =>
-  database.prepare("INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at) SELECT ?, id, ?, status, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?").bind(crypto.randomUUID(), actor.id, to, note, now, id, from);
+const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: VideoActor, to: VideoStatus, note: string | null, now: string, owner?: string | null, kind: "capcut" | null = null) =>
+  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at, event_kind) SELECT ?, id, ?, status, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`).bind(crypto.randomUUID(), actor.id, to, note, now, kind, id, from, ...(owner === undefined ? [] : [owner]));
 /** A file row: a link, or an uploaded file with its R2 key; a clip with its title, timestamps and length (issue #88). */
 type FileDetails = { title?: string; timestamps?: string; durationSeconds?: number | null; fileKey?: string | null };
-const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}) =>
-  database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, file_key, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?")
-    .bind(crypto.randomUUID(), kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, now, id, from);
+const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}, owner?: string | null) =>
+  database.prepare(`INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, file_key, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`)
+    .bind(crypto.randomUUID(), kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, now, id, from, ...(owner === undefined ? [] : [owner]));
 
 async function finish(database: D1Database, statements: D1PreparedStatement[]) {
   const results = await database.batch(statements);
@@ -171,14 +172,27 @@ export async function markFilesMissing(database: D1Database, id: string, actor: 
   await notifyVideoMove(database, id, move.status, actor, now);
 }
 
-/** Step 3: assigning passes the review. Only active staff with the Highlight Editors hub; the check is repeated inside the write, so an editor who just lost the hub is refused too. */
-export async function assignEditor(database: D1Database, id: string, actor: VideoActor, editorId: string, now = new Date().toISOString()) {
-  const { state, move } = checked(await readState(database, id), "assign", actor);
-  if (!(await listEditors(database)).some(editor => editor.id === editorId)) throw new VideoError("Choose someone with Highlight Editors access.", 400);
+/** Initial review selects uniformly on the server; handovers keep the original deadline and workflow stage. */
+export async function assignEditor(database: D1Database, id: string, actor: VideoActor, input: VideoAssignment = {}, now = new Date().toISOString(), random: () => number = Math.random) {
+  const reassign = "action" in input;
+  const { state, move } = checked(await readState(database, id), reassign ? "reassign" : "assign", actor);
+  if (reassign && (state.assigned_editor_id !== input.expectedEditorId || state.status !== input.expectedStatus)) throw stale();
+  if (reassign && state.assigned_editor_id === input.editorId) throw new VideoError("Choose a different editor.", 409);
+  const editors = await listEditors(database);
+  if (!editors.length) throw new VideoError(NO_EDITORS, 409);
+  const editorId = reassign ? input.editorId : editors[Math.floor(random() * editors.length)].id;
+  if (!editors.some(editor => editor.id === editorId)) throw new VideoError("Choose someone with Highlight Editors access.", 409);
+  // Identical predicates on event and update: a changed owner/stage or lost eligibility writes neither.
+  const guard = `id = ? AND status = ? AND assigned_editor_id IS ?
+    AND EXISTS (SELECT 1 FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.id = ? AND a.role = 'staff' AND a.status = 'active')`;
+  const expected = [id, state.status, state.assigned_editor_id, editorId];
   await finish(database, [
-    eventIf(database, id, state.status, actor, move.status, null, now),
-    database.prepare(`UPDATE player_videos SET status = ?, assigned_editor_id = ?, assigned_at = ?, missing_files_note = NULL, updated_at = ? WHERE id = ? AND status = ?
-      AND EXISTS (SELECT 1 FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.id = ? AND a.role = 'staff' AND a.status = 'active')`).bind(move.status, editorId, now, now, id, state.status, editorId),
+    database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, created_at, event_kind, previous_editor_id, new_editor_id)
+      SELECT ?, id, ?, status, ?, ?, ?, assigned_editor_id, ? FROM player_videos WHERE ${guard}`)
+      .bind(crypto.randomUUID(), actor.id, move.status, now, reassign ? "reassigned" : "assigned", editorId, ...expected),
+    reassign
+      ? database.prepare(`UPDATE player_videos SET assigned_editor_id = ?, updated_at = ? WHERE ${guard}`).bind(editorId, now, ...expected)
+      : database.prepare(`UPDATE player_videos SET status = ?, assigned_editor_id = ?, assigned_at = ?, missing_files_note = NULL, updated_at = ? WHERE ${guard}`).bind(move.status, editorId, now, now, ...expected),
   ]);
 }
 
@@ -199,8 +213,8 @@ export async function finalCheck(database: D1Database, id: string, actor: VideoA
 export async function startEditing(database: D1Database, id: string, actor: VideoActor, now = new Date().toISOString()) {
   const { state, move } = checked(await readState(database, id), "start", actor);
   await finish(database, [
-    eventIf(database, id, state.status, actor, move.status, null, now),
-    database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, id, state.status),
+    eventIf(database, id, state.status, actor, move.status, null, now, state.assigned_editor_id),
+    database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(move.status, now, id, state.status, state.assigned_editor_id),
   ]);
 }
 
@@ -208,10 +222,10 @@ export async function startEditing(database: D1Database, id: string, actor: Vide
 export async function submitFinal(database: D1Database, id: string, actor: VideoActor, input: { finalUrl: string; capcutUrl?: string }, now = new Date().toISOString()) {
   const { state, move } = checked(await readState(database, id), "submit_final", actor);
   await finish(database, [
-    eventIf(database, id, state.status, actor, move.status, null, now),
-    fileIf(database, id, state.status, "final", input.finalUrl, now),
-    ...(input.capcutUrl ? [fileIf(database, id, state.status, "capcut", input.capcutUrl, now)] : []),
-    database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, id, state.status),
+    eventIf(database, id, state.status, actor, move.status, null, now, state.assigned_editor_id),
+    fileIf(database, id, state.status, "final", input.finalUrl, now, {}, state.assigned_editor_id),
+    ...(input.capcutUrl ? [fileIf(database, id, state.status, "capcut", input.capcutUrl, now, {}, state.assigned_editor_id)] : []),
+    database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(move.status, now, id, state.status, state.assigned_editor_id),
   ]);
   await notifyVideoMove(database, id, move.status, actor, now);
 }
@@ -222,9 +236,9 @@ export async function saveCapcut(database: D1Database, id: string, actor: VideoA
   if (!state || (actor.kind !== "admin" && state.assigned_editor_id !== actor.id)) throw new VideoError("Video not found.", 404);
   if (!CAPCUT_STATUSES.includes(state.status)) throw stale();
   await finish(database, [
-    eventIf(database, id, state.status, actor, state.status, "CapCut link saved", now),
-    fileIf(database, id, state.status, "capcut", url, now),
-    database.prepare("UPDATE player_videos SET updated_at = ? WHERE id = ? AND status = ?").bind(now, id, state.status),
+    eventIf(database, id, state.status, actor, state.status, "CapCut link saved", now, state.assigned_editor_id, "capcut"),
+    fileIf(database, id, state.status, "capcut", url, now, {}, state.assigned_editor_id),
+    database.prepare("UPDATE player_videos SET updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(now, id, state.status, state.assigned_editor_id),
   ]);
 }
 

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activityText, revisionLabel, ADMIN_COLUMNS, EDITOR_COLUMNS, PLAYER_COLUMNS, PLAYER_VIDEO_LABEL, playerBoardColumns, MAX_REVISIONS, VIDEO_STATUSES, VIDEO_STATUS_LABEL, assignmentTimeline, canManageVideos, canUseEditingBoard, checkSchema, finalSchema, nextStatus, reviewSchema } from "../src/lib/video";
+import { activityText, assignSchema, revisionLabel, ADMIN_COLUMNS, EDITOR_COLUMNS, PLAYER_COLUMNS, PLAYER_VIDEO_LABEL, playerBoardColumns, MAX_REVISIONS, VIDEO_STATUSES, VIDEO_STATUS_LABEL, assignmentTimeline, canManageVideos, canUseEditingBoard, checkSchema, finalSchema, nextStatus, reviewSchema } from "../src/lib/video";
 import type { VideoAction, VideoActorKind, VideoStatus } from "../src/lib/video";
 
 /* The rules of plan 0076: every allowed move, and every other combination of status, action and actor refused. */
-const ACTIONS: VideoAction[] = ["submit", "correct", "mark_missing", "assign", "start", "submit_final", "pass_check", "return_check", "approve", "request_revision"];
+const ACTIONS: VideoAction[] = ["submit", "correct", "mark_missing", "assign", "reassign", "start", "submit_final", "pass_check", "return_check", "approve", "request_revision"];
 const ACTORS: Record<VideoActorKind, { kind: VideoActorKind; id: string }> = { admin: { kind: "admin", id: "boss" }, editor: { kind: "editor", id: "carla" }, player: { kind: "player", id: "pia" } };
 const state = (status: VideoStatus, revisionCount = 0) => ({ status, revisionCount, assignedEditorId: "carla" });
 
@@ -13,6 +13,9 @@ const ALLOWED: [VideoStatus, VideoAction, VideoActorKind, VideoStatus][] = [
   ["files_missing", "correct", "player", "uploaded"],
   ["admin_review", "mark_missing", "admin", "files_missing"],
   ["admin_review", "assign", "admin", "ready_for_editing"],
+  ["ready_for_editing", "reassign", "admin", "ready_for_editing"],
+  ["editing", "reassign", "admin", "editing"],
+  ["revision", "reassign", "admin", "revision"],
   ["ready_for_editing", "start", "editor", "editing"],
   ["ready_for_editing", "start", "admin", "editing"],
   ["editing", "submit_final", "editor", "final_review"],
@@ -163,4 +166,13 @@ test("playerBoardColumns: a video's one card in its column with a fixed key, a G
   assert.deepEqual(cards(playerBoardColumns({ state: "complete", cvUrl: "", videoUrl: "https://example.com/v" })).map(card => [card.column, card.tag]), [["done", "Done"]]);
   for (const card of [{ state: "form", cvUrl: "" }, { state: "not_ready" }] as const) assert.equal(cards(playerBoardColumns(card)).length, 0, card.state);
   assert.equal(playerBoardColumns({ state: "not_ready" }).length, 6);
+});
+
+
+test("assignment schema refuses initial client selection and requires an explicit guarded handover", () => {
+  assert.ok(assignSchema.safeParse({}).success);
+  assert.equal(assignSchema.safeParse({ editorId: "carla" }).success, false);
+  assert.ok(assignSchema.safeParse({ action: "reassign", editorId: "dan", expectedEditorId: "carla", expectedStatus: "editing" }).success);
+  assert.equal(assignSchema.safeParse({ action: "reassign", editorId: "dan" }).success, false);
+  assert.equal(nextStatus({ ...state("editing"), assignedEditorId: null }, "reassign", ACTORS.admin).ok, false);
 });

@@ -141,6 +141,7 @@ test("the board and modal never carry staff data: no editor, CapCut link, staff 
 });
 
 const adminVideo: AdminVideo = {
+  assignedEditorId: "carla",
   id: "v", contactId: "c", playerName: "Pia", status: "admin_review", editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionCount: 0, latestNote: null, photos: [], clips: [], finalUrl: "", capcutUrl: "",
 };
 

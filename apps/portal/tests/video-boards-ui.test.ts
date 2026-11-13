@@ -16,7 +16,7 @@ import type { AdminVideo, EditorVideo } from "../src/lib/video";
 Object.assign(globalThis, { React });
 
 const video = (status: AdminVideo["status"], extra: Partial<AdminVideo> = {}): AdminVideo => ({
-  id: `v-${status}`, contactId: `c-${status}`, playerName: `Pia ${status}`, status, editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "Header goal", clipNote: "Jersey 9", missingFilesNote: null, revisionCount: 0, latestNote: null,
+  id: `v-${status}`, assignedEditorId: null, contactId: `c-${status}`, playerName: `Pia ${status}`, status, editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "Header goal", clipNote: "Jersey 9", missingFilesNote: null, revisionCount: 0, latestNote: null,
   photos: ["https://example.com/p.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "Header goal clip", timestamps: "0:15 - 0:20 Strong finish", durationSeconds: 75 }], finalUrl: "", capcutUrl: "", ...extra,
 });
 const admin = (videos: AdminVideo[], editors = [{ id: "e", name: "Carla" }]) => renderToStaticMarkup(createElement(VideoAdminBoardView, { videos, editors, onChanged: () => undefined }));
@@ -97,7 +97,8 @@ test("a card shows the player, the status, the editor or Unassigned, the due dat
 
 test("admin modal: Review has assign and missing files, Final Check has pass and return, every other step says there is nothing to do (acceptance 6)", () => {
   const review = section(adminDetail(video("admin_review")), "Actions");
-  for (const label of ["Editor", "Choose an editor", "Assign editor", "What is missing", "Mark files missing"]) assert.ok(review.includes(label), label);
+  for (const label of ["Next", "What is missing", "Mark files missing"]) assert.ok(review.includes(label), label);
+  assert.ok(!review.includes("Choose an editor") && !review.includes("Assign editor"));
   const check = section(adminDetail(video("final_review")), "Actions");
   for (const label of ["Pass to player", "What the editor should change", "Return to editor"]) assert.ok(check.includes(label), label);
   for (const status of ["uploaded", "files_missing", "ready_for_editing", "editing", "player_review", "revision", "done"] as const) {
@@ -105,7 +106,7 @@ test("admin modal: Review has assign and missing files, Final Check has pass and
     assert.ok(actions.includes("Nothing to do at this step."), status);
     assert.ok(!actions.includes("<button") && !actions.includes("<form"), `${status} is read only for an admin`);
   }
-  assert.ok(section(adminDetail(video("admin_review"), []), "Actions").includes("Nobody has Highlight Editors access yet"));
+  assert.ok(section(adminDetail(video("admin_review"), []), "Actions").includes("No eligible editors. Add Highlight Editors access"));
 });
 
 test("admin modal: the sections in order, every fact and link, CV or No CV, and Open player first (acceptance 10)", () => {
@@ -183,13 +184,13 @@ test("the activity pane: two headers, Manila time, actor and text, the note unde
 
 test("each notice sits under the button that triggers it, in the source order of every form, which moved to the modal unchanged", () => {
   const source = readFileSync("src/components/video-card-modal.tsx", "utf8");
-  const buttons = [...source.matchAll(/<Button [^\n]*>(Mark files missing|Assign editor|Pass to player|Return to editor|Start editing|Send for final check|Save CapCut link)<\/Button>(.*)/g)];
-  assert.equal(buttons.length, 7);
+  const buttons = [...source.matchAll(/<Button [^\n]*>(Mark files missing|Next|Change editor|Pass to player|Return to editor|Start editing|Send for final check|Save CapCut link)<\/Button>(.*)/g)];
+  assert.equal(buttons.length, 8);
   for (const match of buttons) {
     const after = match[2] + source.slice((match.index ?? 0) + match[0].length, (match.index ?? 0) + match[0].length + 60);
     assert.match(after, /<Notice text=/, `${match[1]} is followed by its notice`);
   }
-  for (const request of ['/review`, onDone', '/assign`, onDone', "/check`", '/start`, onDone', "/final`", '{ decision: "missing", note }', "{ editorId }", '{ decision: "return", note }', "{ finalUrl, ...(capcutUrl ? { capcutUrl } : {}) }", "{ capcutUrl }"]) assert.ok(source.includes(request), `the request is unchanged: ${request}`);
+  for (const request of ['/review`, onDone', '/assign`, onDone', "/check`", '/start`, onDone', "/final`", '{ decision: "missing", note }', 'action: "reassign", editorId, expectedEditorId: video.assignedEditorId', '{ decision: "return", note }', "{ finalUrl, ...(capcutUrl ? { capcutUrl } : {}) }", "{ capcutUrl }"]) assert.ok(source.includes(request), `the request is unchanged: ${request}`);
   const boards = readFileSync("src/components/video-boards.tsx", "utf8");
   assert.ok(!source.includes("<svg") && !boards.includes("<svg"), "Phosphor icons through Icon only");
   assert.ok(!boards.includes("actions:") && !boards.includes("href:"), "a card carries no actions and no link");
@@ -220,4 +221,16 @@ test("sidebar: Videos for admins only, Editing for admins and staff with the hub
   for (const role of ["closer", "player"]) { assert.ok(!items(role, ["highlight_editors"]).includes("Editing"), role); assert.ok(!items(role).includes("Videos"), role); }
   assert.deepEqual(breadcrumbsFor("/video/editing", "staff").at(-1), { label: "Editing" });
   assert.deepEqual(breadcrumbsFor("/video", "admin").at(-1), { label: "Videos" });
+});
+
+
+test("active assigned admin cards offer handover; editor views never do, including an inactive current editor absent from options", () => {
+  for (const status of ["ready_for_editing", "editing", "revision"] as const) {
+    const item = video(status, { assignedEditorId: "old", editorName: "Old editor" });
+    const actions = section(adminDetail(item, [{ id: "new", name: "Replacement" }]), "Actions");
+    assert.ok(actions.includes("Change editor") && actions.includes("original deadline stay the same"));
+    assert.ok(!section(editorDetail(item), "Actions").includes("Change editor"));
+  }
+  const none = section(adminDetail(video("editing", { assignedEditorId: "e" })), "Actions");
+  assert.ok(none.includes("No other eligible editors"));
 });

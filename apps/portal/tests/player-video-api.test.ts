@@ -95,7 +95,7 @@ async function staffSide(database: D1Database) { return { admin: await signedIn(
 /** Moves a submitted video on to Player Review, through the real staff routes. */
 async function toPlayerReview(id: string, admin: string, carla: string, version = 1) {
   for (const [action, cookie, body] of [
-    ...(version === 1 ? [["assign", admin, { editorId: "carla" }], ["start", carla, {}]] as const : []),
+    ...(version === 1 ? [["assign", admin, {}], ["start", carla, {}]] as const : []),
     ["final", carla, { finalUrl: `https://example.com/final-${version}.mp4` }],
     ["check", admin, { decision: "pass" }],
   ] as const) assert.equal((await staff(action, id, cookie, body)).status, 200, `${action} of version ${version}`);
@@ -122,7 +122,7 @@ test("a full player run across the three boards: submit, missing files, correct,
     assert.deepEqual([back.id, back.status, back.photos, back.clipNote, back.missingFilesNote], [row.id, "admin_review", corrected, "Jersey 10", null], "the same video, back in Review, with the new links only");
     assert.deepEqual((await eventsOf(database, row.id)).slice(-2).map(event => [event.from_status, event.to_status]), [["files_missing", "uploaded"], ["uploaded", "admin_review"]]);
 
-    await staff("assign", row.id, admin, { editorId: "carla" });
+    await staff("assign", row.id, admin, {});
     let seen = await read(pia);
     assert.ok(seen.state === "video" && seen.video.finalUrl === "", "no final link yet");
     await staff("start", row.id, carla);
@@ -338,7 +338,7 @@ test("an approved CV from plan 0075 is the CV of the player's card and of the ad
     assert.equal((await read(pia) as { cvUrl: string }).cvUrl, "/api/player/cv/file");
     assert.equal((await rowOf(database, "c-pia"))!.cv_url, null, "the stored copy is still GHL's");
     const id = (await rowOf(database, "c-pia"))!.id;
-    assert.equal((await staff("assign", id, admin, { editorId: "carla" })).status, 200);
+    assert.equal((await staff("assign", id, admin, {})).status, 200);
     const editing = await (await editingBoard(request("/api/videos/editing", { cookie: carla }))).text();
     assert.ok(editing.includes("Player pia") && !editing.includes("cvUrl") && !editing.includes("cv-review"), "an editor gets no CV");
     assertOnlyGhlReads();
