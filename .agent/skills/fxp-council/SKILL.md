@@ -1,6 +1,6 @@
 ---
-name: council
-description: Trigger this if the user says 'council'. Reviews work with Opus 5.5 High first, then GPT Sol High only once Opus scores it 9/10 or higher.
+name: fxp-council
+description: Trigger this if the user says 'fxp-council'. Reviews work with Opus 5.5 High first, then GPT Sol High only once Opus scores it 9/10 or higher.
 ---
 
 # Council

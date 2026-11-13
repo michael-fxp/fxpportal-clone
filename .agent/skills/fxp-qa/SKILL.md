@@ -33,7 +33,7 @@ Choose by page count only. Report page count, step count, role.
 2. Dev server: `curl -s -o /dev/null -w '%{http_code}' localhost:3000/login`. Not 200 → start `pnpm dev` in `apps/portal` in background, wait; remember you started it. Migrate local DB (`pnpm --filter @fxp/portal db:migrate:local`), ensure throwaway admin (`pnpm --filter @fxp/portal bootstrap:admin`, local only; ask user for creds if unknown).
 3. One fresh subagent (Agent, `general-purpose`, foreground). Handoff: this file's path, role file path, expectations, walk, PR number if given, admin creds. Nothing else.
    - Subagent can't reach computer use or Playwright → run role yourself.
-   - Already a subagent (e.g. QA in `fxp-plan-build-qa`) → follow role file yourself.
+   - Already a subagent (e.g. QA in `fxp-full-stop`) → follow role file yourself.
    - Screenshot run grew to 8+ pages → fresh `qa-video` subagent with longer walk.
 4. Stop dev server if you started it. Print report + evidence link.
 

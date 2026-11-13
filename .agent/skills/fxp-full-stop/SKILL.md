@@ -1,11 +1,11 @@
 ---
-name: fxp-plan-build-qa
+name: fxp-full-stop
 description: Take a task from request to a reviewed PR with five agent roles (Senior Developer, Technical Spec Writer, Options Advisor, Full-Stack Developer, QA), a QA retro and fix loop, and two standing human gates (staging deploy, merge). Use when asked to plan, build and QA a change end to end. It never merges and never touches production.
 ---
 
-# fxp-plan-build-qa
+# fxp-full-stop
 
-Run as `/fxp-plan-build-qa <task>`, for example "show the default password in the Invite user modal". You are the **orchestrator**: the main session. Each role runs as a **fresh subagent** (Agent tool, `general-purpose`) that gets only its role file and its handoff, never the earlier chat. Subagents cannot ask the human, so **you** hold every gate. Plan: `docs/6-delivery-planning/0066_agent_skill_task_delivery_workflow.md`.
+Run as `/fxp-full-stop <task>`, for example "show the default password in the Invite user modal". You are the **orchestrator**: the main session. Each role runs as a **fresh subagent** (Agent tool, `general-purpose`) that gets only its role file and its handoff, never the earlier chat. Subagents cannot ask the human, so **you** hold every gate. Plan: `docs/6-delivery-planning/0066_agent_skill_task_delivery_workflow.md`.
 
 ## Rules (read before doing anything)
 
