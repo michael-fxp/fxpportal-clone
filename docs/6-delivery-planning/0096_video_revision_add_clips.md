@@ -93,3 +93,11 @@ Settled without a question: which header repeats (screenshot: column label and s
 - Activity: the existing revision text is kept and extended: "Player asked for changes, added {n} clip(s)" (plan wording "Asked for a revision" not used, to leave the no-clip row unchanged). Count = clip rows with the event's `created_at`, only when an older clip exists (keeps seeded rows, written at one instant, from counting).
 - `RevisionForm` reuses `FootageList` (legend "Add clips (optional)", "Forgot a clip? Add it here.", max `CLIPS_MAX - existing`); send disabled while uploading or after a failed upload, same notice as submit.
 - Tests: `tests/player-video-upload.test.ts` (schema; API: status, note, foreign key, cap, double submit, order, notices, activity; no-clip path), `tests/player-video-ui.test.ts` (badge rule, form markup, multiple picker, full cap).
+
+## Retro
+
+Round 1 (QA on PR #110: 11 pass, 1 partial, criterion 7 over 100 MB checked by unit test only).
+
+- **Major: double revision with clips can return 400 instead of 409.** Root cause: `decidePlayerVideo` runs the clip cap check (counts existing clips, 400) before the status guard, so the second of two concurrent submits sees the first one's clips and fails on the cap path, not the "already decided" path; the outcome depends on timing. The test "a double submit counts once" fails about half the runs (statuses [200,400]), so it can fail `pnpm run check` and block any developer's push. Why missed: the plan listed the double submit only as a count check and gave no order for the checks; the test passed on the build run and was not repeated.
+- **Minor: activity row omits the clip count on a video's first clips.** Root cause: the "only when an older clip exists" rule, added to keep seeded rows from counting, also drops the count when the player had no clips before. The bell notice has no such rule and is correct. Why missed: the activity test seeds an existing clip, so the no-prior-clip case was never checked.
+- Outside scope: the admin/editor modal header also repeats "Revision"; the plan left that modal unchanged on purpose.
