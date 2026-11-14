@@ -96,7 +96,7 @@ async function staffSide(database: D1Database) { return { admin: await signedIn(
 async function toPlayerReview(id: string, admin: string, carla: string, version = 1) {
   for (const [action, cookie, body] of [
     ...(version === 1 ? [["assign", admin, {}], ["start", carla, {}]] as const : []),
-    ["final", carla, { finalUrl: `https://example.com/final-${version}.mp4` }],
+    ["final", carla, { finalUrl: `https://example.com/final-${version}.mp4`, capcutUrl: "https://example.com/capcut" }],
     ["check", admin, { decision: "pass" }],
   ] as const) assert.equal((await staff(action, id, cookie, body)).status, 200, `${action} of version ${version}`);
 }

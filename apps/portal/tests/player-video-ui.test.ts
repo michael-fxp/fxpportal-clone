@@ -158,3 +158,19 @@ test("the admin's card modal says No CV, or links the CV; the editor's shows nei
   const editing = renderToStaticMarkup(createElement(VideoEditorBoardView, { videos: [{ ...adminVideo, status: "editing" }], onChanged: () => undefined }));
   for (const html of [board, editing]) assert.ok(!html.includes("cv.pdf") && !html.includes("CV"));
 });
+
+test("an uploaded final plays in its tile; a final link stays a link (plan 0094, acceptance 7 and 11)", () => {
+  const uploaded = on("player_review", { finalUrl: `/api/player/video/files/${"b".repeat(32)}.mp4` });
+  assert.ok(uploaded.includes('data-media-kind="clip"') && uploaded.includes("Play your final video"), "a clip tile that opens the player");
+  assert.ok(!uploaded.includes("Open final video"));
+  assert.ok(on("done", { finalUrl: "https://example.com/final.mp4" }).includes("Open final video"), "an old link keeps its link");
+});
+
+test("staff modal: an uploaded final plays, an uploaded CapCut zip downloads, links stay links (plan 0094, acceptance 6 and 11)", () => {
+  const id = "c".repeat(32);
+  const render = (finalUrl: string, capcutUrl: string) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: { ...adminVideo, status: "final_review", finalUrl, capcutUrl }, editors: [] }, onDone: () => undefined }));
+  const uploads = render(`/api/player/video/files/${id}.mp4`, `/api/player/video/files/${id}.zip`);
+  assert.ok(uploads.includes('aria-label="Final video: Final video"') && uploads.includes("Download CapCut project") && uploads.includes(" download=\"\""));
+  const links = render("https://example.com/f.mp4", "https://www.capcut.com/s/x");
+  assert.ok(links.includes(">Final video <") && links.includes(">CapCut <") && !links.includes("Download CapCut project"));
+});

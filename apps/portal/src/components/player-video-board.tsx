@@ -183,7 +183,9 @@ export function PlayerVideoDetail({ card, onDone }: { card: PlayerVideoCardData;
       {text && <p>{text}</p>}
       {(video.finalUrl || (video.status !== "done" && used > 0)) && (
         <dl className="player-info">
-          {video.finalUrl && <div><dt>Final video</dt><dd><OpenLink href={video.finalUrl} label="Open final video" /></dd></div>}
+          {video.finalUrl && <div><dt>Final video</dt><dd>{footageIdOf(video.finalUrl)
+            ? <MediaThumbnail kind="clip" url={video.finalUrl} label="Your final video" title="Play your final video" />
+            : <OpenLink href={video.finalUrl} label="Open final video" />}</dd></div>}
           {video.status !== "done" && used > 0 && <div><dt>Revision requests</dt><dd>{used} of {MAX_REVISIONS} used</dd></div>}
         </dl>
       )}
