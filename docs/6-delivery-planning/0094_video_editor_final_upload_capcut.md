@@ -127,3 +127,12 @@ None; all decided.
    - Hide old links; require re-upload on next send
    - Migrate: download linked files into R2
    - Delete old final rows on staging/seed
+
+## Retro
+
+### Round 1 (QA: 13/13 criteria pass; no critical or major bugs)
+
+1. **Minor: an uploaded final shows an empty preview in the form until Send.** Root cause: `footageKeyFor` serves an `edits/` file only through a stored `final` row, so the file address of a completed but not yet sent upload returns 404 and `EditItemField` renders the player against it. Missed because the plan defined access per stored row and did not specify the form's pre-send preview; tests cover serving after Send only.
+2. **Cosmetic: the editor revision notice has no icon in `apps/portal/src/components/notifications.tsx`.** Root cause: the new type `video_revision_editor` was added to the server and copy but not to the client icon map, which falls back silently. Missed because the plan's Todo listed the server notification only and the notification tests assert text and href, not the icon.
+3. **Cosmetic: cancelling an upload shows the red error "Upload cancelled."** Root cause: the abort in `chunked-upload.ts` rejects like a failure, and `EditItemField` shows every rejection as an error. Missed because the plan treated Cancel as an abort path, not a user state; tests check that cancel aborts, not what the user sees.
+4. **Note, criterion 9:** the player gets no notice after their own revision request. Same as main and out of scope; no change.
