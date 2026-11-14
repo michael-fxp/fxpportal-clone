@@ -8,7 +8,7 @@ import { POST as decide } from "../src/app/api/player/video/decision/route";
 import { POST as upload } from "../src/app/api/player/video/upload/route";
 import { GET as openFile } from "../src/app/api/player/video/files/[id]/route";
 import { clipProblem, decisionSchema } from "../src/lib/video";
-import { listVideoActivity } from "../src/server/videos";
+import { decidePlayerVideo, listVideoActivity, VideoError } from "../src/server/videos";
 import { FOOTAGE_TYPES, headMatches } from "../src/lib/video-files";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
 
@@ -237,8 +237,8 @@ test("plan 0096: clips added with a revision are stored in Player review only, w
     assert.equal((await clipRows()).length, 8);
     assert.equal(await database.prepare("SELECT revision_count FROM player_videos").first<number>("revision_count"), 0, "nothing changed");
 
-    const [one, other] = await Promise.all([decision(pia, { decision: "revise", note: "Add these", clips: two }), decision(pia, { decision: "revise", note: "Again", clips: two })]);
-    assert.deepEqual([one.status, other.status].sort(), [200, 409], "a double submit counts once");
+    const one = await decision(pia, { decision: "revise", note: "Add these", clips: two }), other = await decision(pia, { decision: "revise", note: "Again", clips: two });
+    assert.deepEqual([one.status, other.status], [200, 409], "a double submit counts once");
     const rows = await clipRows();
     assert.equal(rows.length, 10, "two added, after the old ones");
     assert.deepEqual(rows.slice(-2), [{ url: added.url, title: "Forgot", file_key: `videos/c-pia/${added.id}` }, { url: "https://youtu.be/xyz", title: "Linked", file_key: null }]);
@@ -264,5 +264,57 @@ test("plan 0096: a revision with no clips reads as before", async () => {
     const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
     assert.equal(await database.prepare("SELECT body FROM notifications WHERE kind = 'video_revision_editor'").first<string>("body"), "The video is back with you for a revision.");
     assert.equal((await listVideoActivity(database, id, { kind: "admin", id: "ada" }))[0]!.text, "Player asked for changes");
+  });
+});
+
+test("plan 0096 fix 1: of two racing revision requests with clips, the loser gets 409, never the cap's 400, and stores nothing", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia");
+    await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal" }] })).status, 200);
+    await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
+    const { id, ghl_contact_id: contact } = (await database.prepare("SELECT id, ghl_contact_id FROM player_videos").first<{ id: string; ghl_contact_id: string }>())!;
+    for (let index = 0; index < 7; index++) await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (?, ?, 'clip', ?, '2026-09-01T00:00:00.000Z')").bind(`extra-${index}`, id, `https://example.com/x${index}.mp4`).run();
+    const two = [{ url: "https://youtu.be/one", title: "One", fileKey: null }, { url: "https://youtu.be/two", title: "Two", fileKey: null }];
+    const actor = { kind: "player" as const, id: "pia" };
+    // The loser has read its row (Player review, 8 clips) when the winner's whole request lands: the loser's cap check then sees 10 clips.
+    let winner: Promise<unknown> | null = null;
+    const racing = new Proxy(database, { get(target, key) {
+      if (key !== "prepare") return Reflect.get(target, key, target);
+      return (sql: string) => {
+        const statement = target.prepare(sql);
+        if (!sql.includes("AS n FROM player_videos")) return statement;
+        return new Proxy(statement, { get(inner, name) {
+          const value = Reflect.get(inner, name, inner);
+          if (name !== "bind") return typeof value === "function" ? value.bind(inner) : value;
+          return (...args: unknown[]) => { const bound = inner.bind(...args); return { first: async () => { winner ??= decidePlayerVideo(database, contact, actor, { decision: "revise", note: "Winner", clips: two }); await winner; return bound.first(); } }; };
+        } });
+      };
+    } }) as D1Database;
+    const loser = await decidePlayerVideo(racing, contact, actor, { decision: "revise", note: "Loser", clips: two }).then(() => null, (error: unknown) => error);
+    assert.ok(winner, "the race happened");
+    assert.ok(loser instanceof VideoError && loser.status === 409, `409, not ${loser instanceof VideoError ? loser.status : String(loser)}`);
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_video_files WHERE kind = 'clip'").first<number>("n"), 10, "the loser inserted no clips");
+    assert.deepEqual(await database.prepare("SELECT status, revision_count FROM player_videos").first(), { status: "revision", revision_count: 1 });
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_video_events WHERE to_status = 'revision'").first<number>("n"), 1, "one activity row");
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind IN ('video_revision_editor', 'video_revision_requested')").first<number>("n"), 2, "one set of notices");
+  });
+});
+
+test("plan 0096 fix 2: the activity row counts the first clips a revision added, and not seeded clips made at the same moment", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia");
+    await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal" }] })).status, 200);
+    await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
+    await database.prepare("DELETE FROM player_video_files WHERE kind = 'clip'").run();
+    const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_video_files WHERE kind = 'clip'").first<number>("n"), 0, "no clips before");
+    const now = new Date(Date.now() + 1000).toISOString();
+    // A legacy clip with the decision's own timestamp is not one this request added.
+    await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES ('legacy', ?, 'clip', 'https://example.com/l.mp4', ?)").bind(id, now).run();
+    await decidePlayerVideo(database, (await database.prepare("SELECT ghl_contact_id FROM player_videos").first<string>("ghl_contact_id"))!, { kind: "player", id: "pia" },
+      { decision: "revise", note: "Add", clips: [{ url: "https://youtu.be/one", title: "One", fileKey: null }] }, now);
+    assert.equal((await listVideoActivity(database, id, { kind: "admin", id: "ada" }))[0]!.text, "Player asked for changes, added 1 clip");
   });
 });

@@ -90,9 +90,10 @@ Settled without a question: which header repeats (screenshot: column label and s
 - `decisionSchema` revise: `clips` (submit clip schema and `clipProblem` rule, max 10, default []); approve stays strict. `CLIPS_CAP` = "You can have at most 10 clips."
 - Decision route resolves added clips with `resolveFootage` (now takes `{ photos, clips }`); `decidePlayerVideo` counts existing clips (400 over the cap) and inserts each with `fileIf(..., player_review)` in the same batch before the guarded UPDATE.
 - Notices: `videoNotices(to, actor, addedClips)` appends " {n} new clip(s) added." to the admin (`video_revision_requested`) and editor (`video_revision_editor`) bodies.
-- Activity: the existing revision text is kept and extended: "Player asked for changes, added {n} clip(s)" (plan wording "Asked for a revision" not used, to leave the no-clip row unchanged). Count = clip rows with the event's `created_at`, only when an older clip exists (keeps seeded rows, written at one instant, from counting).
+- Activity: the existing revision text is kept and extended: "Player asked for changes, added {n} clip(s)" (plan wording "Asked for a revision" not used, to leave the no-clip row unchanged). Count: see fix round 1.
 - `RevisionForm` reuses `FootageList` (legend "Add clips (optional)", "Forgot a clip? Add it here.", max `CLIPS_MAX - existing`); send disabled while uploading or after a failed upload, same notice as submit.
-- Tests: `tests/player-video-upload.test.ts` (schema; API: status, note, foreign key, cap, double submit, order, notices, activity; no-clip path), `tests/player-video-ui.test.ts` (badge rule, form markup, multiple picker, full cap).
+- Fix round 1: the cap check reads status, revision count and clip count in one query; a request whose row moved since it was read is stale (409), so the cap 400 applies only while the video can still take the decision. Added clips get IDs `{eventId}:clip-{n}` and the activity count matches on that prefix (no migration), so the first clips added count and seeded/legacy rows never do.
+- Tests: `tests/player-video-upload.test.ts` (schema; race regression forcing the loser's read after the winner commits; first-clips activity regression; API: status, note, foreign key, cap, double submit, order, notices, activity; no-clip path), `tests/player-video-ui.test.ts` (badge rule, form markup, multiple picker, full cap).
 
 ## Retro
 
