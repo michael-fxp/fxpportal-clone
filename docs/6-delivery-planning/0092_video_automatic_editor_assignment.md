@@ -75,6 +75,7 @@ None; all decided.
 ## As built
 
 - Portal 0.3.84; additive migration `0032_video_assignment_events.sql` stores nullable event kind and previous/new editor IDs without rewriting legacy rows. Explicit CapCut events remain distinct from handovers.
+- Selection replaced by plan 0093 (fewest open videos, random among equals).
 - Initial `{}` assigns uniformly from the eligible server pool, with an injectable random seam for deterministic tests. Reassignment requests explicitly carry action, target, expected previous editor and expected stage. Event and update share stage/owner/eligibility predicates in one D1 batch.
 - Change editor is admin-only on assigned Ready for Editing, Editing and Revision cards. Stage, original deadline, assets, links, revisions, review timestamps and reminder state stay unchanged. Refusals refresh board/editor data; success retains the modal and refreshes activity.
 - Replacement-editor activity starts at the handover event, with legacy assignment/assigned-at fallbacks. Admin history identifies previous/new editors by name; editor payloads contain no account IDs. Start, final submit and CapCut writes also guard ownership inside the batch.
