@@ -1,6 +1,6 @@
 import { publicCvFile } from "@/lib/cv";
 import { cvVersionSql } from "./cv";
-import { CAPCUT_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
+import { CAPCUT_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
 import { notifyVideoMove } from "./notifications";
@@ -80,6 +80,16 @@ export async function listEditingVideos(database: D1Database, actor: VideoActor)
 /** Who can be assigned: active staff holding the Highlight Editors hub. */
 export async function listEditors(database: D1Database): Promise<VideoEditor[]> {
   return (await database.prepare("SELECT a.id, a.name FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.role = 'staff' AND a.status = 'active' ORDER BY a.name COLLATE NOCASE, a.id").all<VideoEditor>()).results;
+}
+
+/** Plan 0093: the eligible editor with the fewest open videos (Ready for editing, Editing, Revision), random among equals; null without one. */
+export async function pickEditor(database: D1Database, random: () => number = Math.random): Promise<string | null> {
+  const rows = (await database.prepare(`SELECT a.id, COUNT(v.id) AS open FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors'
+    LEFT JOIN player_videos v ON v.assigned_editor_id = a.id AND v.status IN (${REASSIGN_STATUSES.map(() => "?").join(", ")})
+    WHERE a.role = 'staff' AND a.status = 'active' GROUP BY a.id ORDER BY open, a.id`).bind(...REASSIGN_STATUSES).all<{ id: string; open: number }>()).results;
+  if (!rows.length) return null;
+  const group = rows.filter(row => row.open === rows[0].open);
+  return group[Math.floor(random() * group.length)].id;
 }
 
 /** The newest video of a contact, for the Assets tab of Player Detail. Read only. */
@@ -173,16 +183,23 @@ export async function markFilesMissing(database: D1Database, id: string, actor: 
   await notifyVideoMove(database, id, move.status, actor, now);
 }
 
-/** Initial review selects uniformly on the server; handovers keep the original deadline and workflow stage. */
+/** Initial review picks the eligible editor with the fewest open videos, random among equals (plan 0093); handovers keep the original deadline and workflow stage. */
 export async function assignEditor(database: D1Database, id: string, actor: VideoActor, input: VideoAssignment = {}, now = new Date().toISOString(), random: () => number = Math.random) {
   const reassign = "action" in input;
   const { state, move } = checked(await readState(database, id), reassign ? "reassign" : "assign", actor);
   if (reassign && (state.assigned_editor_id !== input.expectedEditorId || state.status !== input.expectedStatus)) throw stale();
   if (reassign && state.assigned_editor_id === input.editorId) throw new VideoError("Choose a different editor.", 409);
-  const editors = await listEditors(database);
-  if (!editors.length) throw new VideoError(NO_EDITORS, 409);
-  const editorId = reassign ? input.editorId : editors[Math.floor(random() * editors.length)].id;
-  if (!editors.some(editor => editor.id === editorId)) throw new VideoError("Choose someone with Highlight Editors access.", 409);
+  let editorId: string;
+  if (reassign) {
+    const editors = await listEditors(database);
+    if (!editors.length) throw new VideoError(NO_EDITORS, 409);
+    if (!editors.some(editor => editor.id === input.editorId)) throw new VideoError("Choose someone with Highlight Editors access.", 409);
+    editorId = input.editorId;
+  } else {
+    const picked = await pickEditor(database, random);
+    if (!picked) throw new VideoError(NO_EDITORS, 409);
+    editorId = picked;
+  }
   // Identical predicates on event and update: a changed owner/stage or lost eligibility writes neither.
   const guard = `id = ? AND status = ? AND assigned_editor_id IS ?
     AND EXISTS (SELECT 1 FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.id = ? AND a.role = 'staff' AND a.status = 'active')`;
