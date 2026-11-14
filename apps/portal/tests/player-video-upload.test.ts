@@ -4,9 +4,11 @@ import { createAccountAuth } from "../src/server/account-auth";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
 import { POST as submit } from "../src/app/api/player/video/route";
+import { POST as decide } from "../src/app/api/player/video/decision/route";
 import { POST as upload } from "../src/app/api/player/video/upload/route";
 import { GET as openFile } from "../src/app/api/player/video/files/[id]/route";
-import { clipProblem } from "../src/lib/video";
+import { clipProblem, decisionSchema } from "../src/lib/video";
+import { decidePlayerVideo, listVideoActivity, VideoError } from "../src/server/videos";
 import { FOOTAGE_TYPES, headMatches } from "../src/lib/video-files";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
 
@@ -195,5 +197,124 @@ test("an uploaded file opens for its player, an admin and the video's assigned e
     assert.equal((await open("", clip.id)).status, 404, "signed out");
     assert.equal((await open(pia, "../../cv/x.pdf")).status, 404, "an ID of another shape");
     assert.equal((await open(pia, "0".repeat(32) + ".mp4")).status, 404, "a missing file");
+  });
+});
+
+const decision = (cookie: string, body: unknown) => decide(request("/api/player/video/decision", { method: "POST", cookie, body }));
+
+test("plan 0096: the revision schema takes optional clips under the submit rule; approve takes none", () => {
+  const link = { url: "https://youtu.be/abc", title: "Forgot this one" };
+  assert.ok(decisionSchema.safeParse({ decision: "revise", note: "Trim" }).success, "no clips");
+  assert.deepEqual(decisionSchema.parse({ decision: "revise", note: "Trim", clips: [] }), { decision: "revise", note: "Trim", clips: [] });
+  assert.equal((decisionSchema.parse({ decision: "revise", note: "Trim", clips: [link, link, link] }) as { clips: unknown[] }).clips.length, 3);
+  assert.ok(!decisionSchema.safeParse({ decision: "revise", note: "Trim", clips: [{ url: "https://youtu.be/abc" }] }).success, "a link needs a title");
+  assert.ok(!decisionSchema.safeParse({ decision: "revise", note: "Trim", clips: Array(11).fill(link) }).success);
+  assert.ok(!decisionSchema.safeParse({ decision: "approve", clips: [link] }).success, "approve takes no clips");
+});
+
+test("plan 0096: clips added with a revision are stored in Player review only, within the cap, the player's own, once; the editor and admin are told how many", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia"), olu = await player(database, "olu");
+    await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
+    const first = await uploaded(pia, MP4, "video/mp4"), added = await uploaded(pia, MP4, "video/mp4"), olusClip = await uploaded(olu, MP4, "video/mp4");
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: first.url, title: "Goal", durationSeconds: 20 }] })).status, 200);
+    const clipRows = async () => (await database.prepare("SELECT url, title, file_key FROM player_video_files WHERE kind = 'clip' ORDER BY created_at, rowid").all<{ url: string; title: string; file_key: string | null }>()).results;
+    const two = [{ url: added.url, title: "Forgot", durationSeconds: 15 }, { url: "https://youtu.be/xyz", title: "Linked" }];
+
+    assert.equal((await decision(pia, { decision: "revise", note: "Too early", clips: two })).status, 409, "not in Player review");
+    assert.equal((await clipRows()).length, 1);
+    await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
+
+    assert.equal((await decision(pia, { decision: "revise", note: "  ", clips: two })).status, 400, "the note is still required");
+    const foreign = await decision(pia, { decision: "revise", note: "Mine", clips: [{ url: olusClip.url, title: "Not mine", durationSeconds: 10 }] });
+    assert.equal(foreign.status, 400);
+    assert.match(await errorOf(foreign), /could not be found. Upload it again/);
+    const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
+    for (let index = 0; index < 7; index++) await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (?, ?, 'clip', ?, '2026-09-01T00:00:00.000Z')").bind(`extra-${index}`, id, `https://example.com/x${index}.mp4`).run();
+    const over = await decision(pia, { decision: "revise", note: "Three more", clips: [...two, two[1]] });
+    assert.equal(over.status, 400, "8 clips plus 3 is over 10");
+    assert.equal(await errorOf(over), "You can have at most 10 clips.");
+    assert.equal((await clipRows()).length, 8);
+    assert.equal(await database.prepare("SELECT revision_count FROM player_videos").first<number>("revision_count"), 0, "nothing changed");
+
+    const one = await decision(pia, { decision: "revise", note: "Add these", clips: two }), other = await decision(pia, { decision: "revise", note: "Again", clips: two });
+    assert.deepEqual([one.status, other.status], [200, 409], "a double submit counts once");
+    const rows = await clipRows();
+    assert.equal(rows.length, 10, "two added, after the old ones");
+    assert.deepEqual(rows.slice(-2), [{ url: added.url, title: "Forgot", file_key: `videos/c-pia/${added.id}` }, { url: "https://youtu.be/xyz", title: "Linked", file_key: null }]);
+    assert.deepEqual(await database.prepare("SELECT status, revision_count FROM player_videos").first(), { status: "revision", revision_count: 1 });
+
+    const notices = (await database.prepare("SELECT account_id, body FROM notifications WHERE kind IN ('video_revision_editor', 'video_revision_requested') ORDER BY account_id").all()).results;
+    assert.deepEqual(notices, [
+      { account_id: "ada", body: "The video is back with the editor. 2 new clips added." },
+      { account_id: "carla", body: "The video is back with you for a revision. 2 new clips added." },
+    ]);
+    const activity = await listVideoActivity(database, id, { kind: "admin", id: "ada" });
+    assert.equal(activity[0]!.text, "Player asked for changes, added 2 clips");
+  });
+});
+
+test("plan 0096: a revision with no clips reads as before", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia");
+    await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal" }] })).status, 200);
+    await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
+    assert.equal((await decision(pia, { decision: "revise", note: "Trim" })).status, 200);
+    const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
+    assert.equal(await database.prepare("SELECT body FROM notifications WHERE kind = 'video_revision_editor'").first<string>("body"), "The video is back with you for a revision.");
+    assert.equal((await listVideoActivity(database, id, { kind: "admin", id: "ada" }))[0]!.text, "Player asked for changes");
+  });
+});
+
+test("plan 0096 fix 1: of two racing revision requests with clips, the loser gets 409, never the cap's 400, and stores nothing", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia");
+    await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal" }] })).status, 200);
+    await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
+    const { id, ghl_contact_id: contact } = (await database.prepare("SELECT id, ghl_contact_id FROM player_videos").first<{ id: string; ghl_contact_id: string }>())!;
+    for (let index = 0; index < 7; index++) await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (?, ?, 'clip', ?, '2026-09-01T00:00:00.000Z')").bind(`extra-${index}`, id, `https://example.com/x${index}.mp4`).run();
+    const two = [{ url: "https://youtu.be/one", title: "One", fileKey: null }, { url: "https://youtu.be/two", title: "Two", fileKey: null }];
+    const actor = { kind: "player" as const, id: "pia" };
+    // The loser has read its row (Player review, 8 clips) when the winner's whole request lands: the loser's cap check then sees 10 clips.
+    let winner: Promise<unknown> | null = null;
+    const racing = new Proxy(database, { get(target, key) {
+      if (key !== "prepare") return Reflect.get(target, key, target);
+      return (sql: string) => {
+        const statement = target.prepare(sql);
+        if (!sql.includes("AS n FROM player_videos")) return statement;
+        return new Proxy(statement, { get(inner, name) {
+          const value = Reflect.get(inner, name, inner);
+          if (name !== "bind") return typeof value === "function" ? value.bind(inner) : value;
+          return (...args: unknown[]) => { const bound = inner.bind(...args); return { first: async () => { winner ??= decidePlayerVideo(database, contact, actor, { decision: "revise", note: "Winner", clips: two }); await winner; return bound.first(); } }; };
+        } });
+      };
+    } }) as D1Database;
+    const loser = await decidePlayerVideo(racing, contact, actor, { decision: "revise", note: "Loser", clips: two }).then(() => null, (error: unknown) => error);
+    assert.ok(winner, "the race happened");
+    assert.ok(loser instanceof VideoError && loser.status === 409, `409, not ${loser instanceof VideoError ? loser.status : String(loser)}`);
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_video_files WHERE kind = 'clip'").first<number>("n"), 10, "the loser inserted no clips");
+    assert.deepEqual(await database.prepare("SELECT status, revision_count FROM player_videos").first(), { status: "revision", revision_count: 1 });
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_video_events WHERE to_status = 'revision'").first<number>("n"), 1, "one activity row");
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind IN ('video_revision_editor', 'video_revision_requested')").first<number>("n"), 2, "one set of notices");
+  });
+});
+
+test("plan 0096 fix 2: the activity row counts the first clips a revision added, and not seeded clips made at the same moment", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia");
+    await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal" }] })).status, 200);
+    await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
+    await database.prepare("DELETE FROM player_video_files WHERE kind = 'clip'").run();
+    const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_video_files WHERE kind = 'clip'").first<number>("n"), 0, "no clips before");
+    const now = new Date(Date.now() + 1000).toISOString();
+    // A legacy clip with the decision's own timestamp is not one this request added.
+    await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES ('legacy', ?, 'clip', 'https://example.com/l.mp4', ?)").bind(id, now).run();
+    await decidePlayerVideo(database, (await database.prepare("SELECT ghl_contact_id FROM player_videos").first<string>("ghl_contact_id"))!, { kind: "player", id: "pia" },
+      { decision: "revise", note: "Add", clips: [{ url: "https://youtu.be/one", title: "One", fileKey: null }] }, now);
+    assert.equal((await listVideoActivity(database, id, { kind: "admin", id: "ada" }))[0]!.text, "Player asked for changes, added 1 clip");
   });
 });

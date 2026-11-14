@@ -1,7 +1,7 @@
 import { publicCvFile } from "@/lib/cv";
 import { cvVersionSql } from "./cv";
 import { editKey, footageIdOf } from "@/lib/video-files";
-import { CAPCUT_REQUIRED, CAPCUT_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
+import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
 import { notifyVideoMove } from "./notifications";
@@ -109,7 +109,7 @@ export async function doneVideoLink(database: D1Database, contactId: string) {
 }
 
 export const ACTIVITY_LIMIT = 100;
-type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | null; to_status: VideoStatus; note: string | null; created_at: string; actor_name: string | null; actor_role: string | null; event_kind: string | null; previous_editor_name: string | null; new_editor_name: string | null };
+type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | null; to_status: VideoStatus; note: string | null; created_at: string; actor_name: string | null; actor_role: string | null; event_kind: string | null; previous_editor_name: string | null; new_editor_name: string | null; added_clips: number | null };
 
 /**
  * A video's activity history, newest first, at most 100 rows (plan 0089). Read only; no GHL call.
@@ -126,7 +126,8 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
   const video = await database.prepare("SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ?").bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
   const admin = actor.kind === "admin";
   if (!video || (!admin && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError(...REFUSALS.not_assigned);
-  const select = `SELECT e.id, e.actor_id, e.from_status, e.to_status, e.note, e.created_at, e.event_kind, a.name AS actor_name, a.role AS actor_role, old.name AS previous_editor_name, target.name AS new_editor_name
+  const select = `SELECT e.id, e.actor_id, e.from_status, e.to_status, e.note, e.created_at, e.event_kind, a.name AS actor_name, a.role AS actor_role, old.name AS previous_editor_name, target.name AS new_editor_name,
+      (SELECT COUNT(*) FROM player_video_files f WHERE e.from_status = 'player_review' AND e.to_status = 'revision' AND f.video_id = e.video_id AND f.kind = 'clip' AND f.id LIKE e.id || ':clip-%') AS added_clips
     FROM player_video_events e LEFT JOIN account a ON a.id = e.actor_id LEFT JOIN account old ON old.id = e.previous_editor_id LEFT JOIN account target ON target.id = e.new_editor_id WHERE e.video_id = ?1`;
   const newestFirst = `ORDER BY e.created_at DESC, e.rowid DESC LIMIT ${ACTIVITY_LIMIT}`;
   let rows: ActivityRow[];
@@ -145,7 +146,7 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
   };
   return rows.map(row => ({
     id: row.id, at: row.created_at, actor: name(row), text: row.event_kind === "reassigned" ? (admin ? `Editor changed from ${row.previous_editor_name || "Unknown editor"} to ${row.new_editor_name || "Unknown editor"}` : "Editor changed")
-      : row.event_kind === "assigned" ? "Editor assigned" : row.event_kind === "capcut" ? "CapCut link saved" : activityText(row.from_status, row.to_status),
+      : row.event_kind === "assigned" ? "Editor assigned" : row.event_kind === "capcut" ? "CapCut link saved" : activityText(row.from_status, row.to_status, row.added_clips ?? 0),
     // A CapCut save's note only repeats its text. An editor never reads why files were missing.
     note: row.from_status === row.to_status || (!admin && row.to_status === "files_missing") ? null : row.note,
   }));
@@ -161,13 +162,13 @@ function checked(state: StoredState | null, action: VideoAction, actor: VideoAct
   return { state, move };
 }
 
-const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: VideoActor, to: VideoStatus, note: string | null, now: string, owner?: string | null, kind: "capcut" | null = null) =>
-  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at, event_kind) SELECT ?, id, ?, status, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`).bind(crypto.randomUUID(), actor.id, to, note, now, kind, id, from, ...(owner === undefined ? [] : [owner]));
+const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: VideoActor, to: VideoStatus, note: string | null, now: string, owner?: string | null, kind: "capcut" | null = null, eventId: string = crypto.randomUUID()) =>
+  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at, event_kind) SELECT ?, id, ?, status, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`).bind(eventId, actor.id, to, note, now, kind, id, from, ...(owner === undefined ? [] : [owner]));
 /** A file row: a link, or an uploaded file with its R2 key; a clip with its title, timestamps and length (issue #88). */
 type FileDetails = { title?: string; timestamps?: string; durationSeconds?: number | null; fileKey?: string | null };
-const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}, owner?: string | null) =>
+const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}, owner?: string | null, fileId: string = crypto.randomUUID()) =>
   database.prepare(`INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, file_key, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`)
-    .bind(crypto.randomUUID(), kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, now, id, from, ...(owner === undefined ? [] : [owner]));
+    .bind(fileId, kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, now, id, from, ...(owner === undefined ? [] : [owner]));
 
 async function finish(database: D1Database, statements: D1PreparedStatement[]) {
   const results = await database.batch(statements);
@@ -360,17 +361,29 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
 }
 
 /** Steps 6 to 9 and 6 to 7. The limit of 3 is in `nextStatus`; the UPDATE repeats the status and the count it read, so a double click cannot pass it. The note goes to the editor through the event log. */
-export async function decidePlayerVideo(database: D1Database, contactId: string, actor: VideoActor, input: VideoDecision, now = new Date().toISOString()) {
+/** Clips added with a revision request (plan 0096) are inserted in the same batch, only while the video is in `player_review`, before the guarded UPDATE, so a stale request stores nothing. */
+export type StoredDecision = { decision: "approve" } | { decision: "revise"; note: string; clips?: (VideoClip & { fileKey: string | null })[] };
+export async function decidePlayerVideo(database: D1Database, contactId: string, actor: VideoActor, input: StoredDecision | VideoDecision, now = new Date().toISOString()) {
   const row = await ownRow(database, contactId);
   if (!row) throw new VideoError("Video not found.", 404);
   const { move } = checked(row, input.decision === "approve" ? "approve" : "request_revision", actor);
+  const clips = input.decision === "revise" ? input.clips ?? [] : [];
+  if (clips.length) {
+    // One read for the status and the count, so a request that lost a race is stale (409), never over the cap (400): the cap applies only while the video can still take this decision.
+    const current = await database.prepare("SELECT status, revision_count, (SELECT COUNT(*) FROM player_video_files WHERE video_id = v.id AND kind = 'clip') AS n FROM player_videos v WHERE id = ?").bind(row.id).first<{ status: VideoStatus; revision_count: number; n: number }>();
+    if (!current || current.status !== row.status || current.revision_count !== row.revision_count) throw stale();
+    if (current.n + clips.length > CLIPS_MAX) throw new VideoError(CLIPS_CAP, 400);
+  }
+  const eventId = crypto.randomUUID();
   await finish(database, [
-    eventIf(database, row.id, row.status, actor, move.status, input.decision === "revise" ? input.note : null, now),
+    eventIf(database, row.id, row.status, actor, move.status, input.decision === "revise" ? input.note : null, now, undefined, null, eventId),
+    // The clip IDs carry the event's ID, so the activity history counts exactly the clips this request added (`added_clips` in `listVideoActivity`).
+    ...clips.map((clip, index) => fileIf(database, row.id, row.status, "clip", clip.url, now, { ...clip, fileKey: "fileKey" in clip ? (clip.fileKey as string | null) : null }, undefined, `${eventId}:clip-${index}`)),
     input.decision === "approve"
       ? database.prepare("UPDATE player_videos SET status = ?, approved_at = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, now, row.id, row.status)
       : database.prepare("UPDATE player_videos SET status = ?, revision_count = ?, updated_at = ? WHERE id = ? AND status = ? AND revision_count = ?").bind(move.status, move.revisionCount, now, row.id, row.status, row.revision_count),
   ]);
-  await notifyVideoMove(database, row.id, move.status, actor, now);
+  await notifyVideoMove(database, row.id, move.status, actor, now, clips.length);
 }
 
 /** The moves a video made to reach a status, in order, for the seed: [from, to, by the editor?, note]. A seeded revision is the first one. */

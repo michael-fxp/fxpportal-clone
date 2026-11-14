@@ -83,7 +83,7 @@ export async function storeFootage(files: R2Bucket | undefined, contactId: strin
 
 /** A photo or clip row as the submission stores it: the R2 key of an uploaded file, else null. Every uploaded file must be the player's own and still in the bucket. */
 export type StoredFootage = { photos: { url: string; fileKey: string | null }[]; clips: (VideoSubmission["clips"][number] & { fileKey: string | null })[] };
-export async function resolveFootage(files: Pick<R2Bucket, "head"> | undefined, contactId: string, input: VideoSubmission): Promise<StoredFootage> {
+export async function resolveFootage(files: Pick<R2Bucket, "head"> | undefined, contactId: string, input: Pick<VideoSubmission, "photos" | "clips">): Promise<StoredFootage> {
   const keyOf = async (url: string) => {
     const id = footageIdOf(url);
     if (!id) return null;
