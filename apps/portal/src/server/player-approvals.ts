@@ -5,7 +5,7 @@ import type { OnboardingAnswers } from "@/lib/onboarding";
 import { minorToDecimal, summarize } from "@/lib/payments";
 import { APPROVAL_STATUSES, DECISION_STATUS, approvalStatusLabel, applicantName, canDecide, canViewApprovals, canViewReceipt, decisionSchema, inlineDisposition, reviewGroups } from "@/lib/player-approvals";
 import type { ApprovalFile, ApprovalRow, ApprovalStatus, ApprovalViewer, DecidedStatus, PlayerApprover } from "@/lib/player-approvals";
-import { canSendPaymentLink, paymentLinkState } from "@/lib/payment-link";
+import { canSendPaymentLink, linkBalanceMinor, paymentLinkState } from "@/lib/payment-link";
 import type { PaymentLinkInfo, PaymentLinkSummary } from "@/lib/payment-link";
 import { APPROVAL_TAG, buildContact, parentEmailField } from "./onboarding-ghl";
 import type { ContactMatch } from "./onboarding-ghl";
@@ -212,7 +212,7 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
     const ledger = summarize(await loadLedger(db, id));
     // The payment link (plan 0067): only an admin sends one here. The newest link's state is shown (never its token), and the button only while a link can still be sent.
     const replaced = (await db.prepare("SELECT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = ?) AS replaced").bind(id).first<{ replaced: number }>())?.replaced === 1;
-    const paymentLink: PaymentLinkInfo = { canSend: !owner && canSendPaymentLink(row.status) && !replaced, latest: owner ? null : await latestLink(db, id, (deps.now ?? Date.now)()) };
+    const paymentLink: PaymentLinkInfo = { canSend: !owner && canSendPaymentLink({ status: row.status, remainingMinor: linkBalanceMinor(ledger), replaced }), latest: owner ? null : await latestLink(db, id, (deps.now ?? Date.now)()) };
     return json({
       id: row.id, reference: submissionReference(row.id), status: row.status, statusLabel: approvalStatusLabel(row.status), version: row.version,
       submittedAt: row.submitted_at, updatedAt: row.updated_at, decidedAt: row.decided_at, decisionReason: row.decision_reason, reviewer: owner ? null : row.reviewer_name,

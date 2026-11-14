@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { notifyApprovers } from "../src/server/approval-notice";
 import type { Mailer } from "../src/server/approval-notice";
-import { PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT } from "../src/lib/payment-link";
+import { NOTHING_LEFT_TO_PAY, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT } from "../src/lib/payment-link";
 import { MAX_RECEIPT_BYTES } from "../src/lib/receipt";
+import { getCloserPlayer } from "../src/server/closers";
 import { decideApproval, getApproval, listApprovals, pendingApprovalCount, sendApprovalPaymentLink } from "../src/server/player-approvals";
 import type { ApprovalDeps } from "../src/server/player-approvals";
 import { HUB_KEYS } from "../src/lib/hubs";
@@ -217,7 +218,7 @@ test("who may send: an admin, and the closer who submitted the player. Another c
   } finally { await proxy.dispose(); }
 });
 
-test("a link can be sent only while a receipt is expected or can be replaced: awaiting payment, pending review and changes requested; approved, rejected and a corrected submission are 409 or 404", async () => {
+test("with no ledger price a link can be sent only while a receipt is expected or can be replaced: awaiting payment, pending review and changes requested; approved, rejected and a corrected submission are 409 or 404", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     const { mailer } = fakeMailer(), issue = issueDeps(database, mailer);
@@ -706,11 +707,15 @@ test("each upload is listed by time only, with a replacement as its own and only
     assert.deepEqual(before.uploads, []); assert.equal(before.summary.reportedMinor, 50000);
 
     await uploadWith(database, files, "s1", NOW);
-    const replacing = await uploadWith(database, files, "s1", NOW + HOUR);
-    assert.equal(replacing.status, 200, "a replacement during the review is allowed");
+    // Plan 0095 (Q6): the Provisional entry covers the balance, so a link sent while it waits is dead (same 410 as any dead link).
+    assert.equal((await uploadWith(database, files, "s1", NOW + HOUR)).status, 410, "nothing left to report while the entry waits");
+    // Once the admin reverses that entry the balance is back and a replacement goes through.
+    const entry = (await read()).entries.find(row => row.source === "link")!;
+    assert.equal((await reversePayment(new Request(`${ORIGIN}/x`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify({ reason: "Wrong receipt" }) }), { database, session: async () => ADMIN }, "s1", entry.entryId)).status, 200);
+    assert.equal((await uploadWith(database, files, "s1", NOW + 2 * HOUR)).status, 200, "a replacement after the reversal is allowed");
 
     const after = await read();
-    assert.deepEqual(after.uploads, [{ at: new Date(NOW).toISOString(), entered: true }, { at: new Date(NOW + HOUR).toISOString() }], "two uploads, oldest first, the time and nothing else");
+    assert.deepEqual(after.uploads, [{ at: new Date(NOW).toISOString() }, { at: new Date(NOW + 2 * HOUR).toISOString(), entered: true }], "two uploads, oldest first; the reversed entry no longer stands for the first");
     assert.deepEqual((await read("s2")).uploads, [], "another submission lists only its own");
     const third = fakeMailer();
     await link(database, third.mailer, "s2");
@@ -840,9 +845,9 @@ test("plan 0079: no money entry with no price or nothing left to pay, and the up
     assert.deepEqual((await read("none")).uploads, [{ at: new Date(NOW).toISOString() }]);
 
     await saved(database, "zero", "awaiting_payment", "ann", "zero.player@example.com"); await ledger(database, { id: "zero", paid: 120000, verified: true });
-    await uploadWith(database, files, "zero", NOW);
+    assert.equal((await uploadWith(database, files, "zero", NOW)).status, 410, "plan 0095: nothing left to pay, so the link is dead");
     assert.equal(await entries("zero"), 0, "the balance is 0");
-    assert.deepEqual((await read("zero")).uploads, [{ at: new Date(NOW).toISOString() }]);
+    assert.deepEqual((await read("zero")).uploads, []);
 
     await saved(database, "old", "awaiting_payment", "ann", "old.player@example.com"); await ledger(database, { id: "old" });
     await uploadWith(database, files, "old", NOW);
@@ -878,13 +883,10 @@ test("plan 0079: the pay page shows the ledger's money, not the answers, and eve
     assert.deepEqual(await readPayLink(payDeps(database, files), token, "1.2.3.4"), { state: "invalid" }, "used");
     assert.deepEqual(await readPayLink(payDeps(database, files), "b".repeat(64), "1.2.3.4"), { state: "invalid" }, "unknown: the same answer");
 
-    // A replacement link while the entry waits: what the player is reporting again, and it agrees with the entry.
+    // Plan 0095 (Q6): a link made while the entry waits reads like any dead link, because the Provisional entry covers the balance.
     const again = fakeMailer();
     await link(database, again.mailer, "s1", NOW + HOUR);
-    const replacing = await readPayLink(payDeps(database, files, { now: () => NOW + HOUR }), tokenIn(again.sent[0].text), "1.2.3.4");
-    assert.ok(replacing.state === "ready");
-    assert.deepEqual([replacing.view.receipt.total?.value, replacing.view.receipt.details.at(-1)?.value], ["USD 1,000", "USD 500"]);
-    assert.doesNotMatch(JSON.stringify(replacing.view), /Internal note|Ann Closer/, "no new information");
+    assert.deepEqual(await readPayLink(payDeps(database, files, { now: () => NOW + HOUR }), tokenIn(again.sent[0].text), "1.2.3.4"), { state: "invalid" });
 
     await saved(database, "typed", "awaiting_payment", "ann", "typed.player@example.com");
     const typedMail = fakeMailer();
@@ -892,5 +894,126 @@ test("plan 0079: the pay page shows the ledger's money, not the answers, and eve
     const typed = await money(tokenIn(typedMail.sent[0].text));
     assert.equal(row(typed, "Remaining balance"), undefined, "no price in the ledger: no row");
     assert.equal(row(typed, "Amount paid so far"), "USD 500", "as typed");
+  } finally { await proxy.dispose(); }
+});
+
+/* ---------- Plan 0095: the link stays while something is left to pay ---------- */
+
+const closerPage = async (database: D1Database, viewer: Viewer, id: string) => {
+  const response = await getCloserPlayer(new Request(`${ORIGIN}/api/closers/players/${id}`, { headers: { host: "portal.test" } }), { database, session: async () => viewer, now: () => NOW }, id);
+  return { status: response.status, body: response.status === 200 ? (await response.json()) as { paymentLink: { canSend: boolean } } : null };
+};
+const approvalCanSend = async (database: D1Database, files: R2Bucket, id: string) =>
+  ((await (await getApproval(new Request(`${ORIGIN}/api/approvals/${id}`, { headers: { host: "portal.test" } }), approvalDeps(database, files, APPROVER), id)).json()) as { paymentLink: { canSend: boolean } }).paymentLink.canSend;
+const adminPost = () => new Request(`${ORIGIN}/x`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify({ reason: "Wrong receipt" }) });
+
+test("plan 0095: an approved player with a balance gets the button on both pages and the link sends; another closer, staff and the closer's read-only Approvals view do not", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database, "a1", "approved"); await ledger(database, { id: "a1", verified: true });
+    assert.equal((await closerPage(database, ANN, "a1")).body?.paymentLink.canSend, true, "the submitting closer");
+    assert.equal(await approvalCanSend(database, files, "a1"), true, "an admin on Approval detail");
+    assert.equal((await closerPage(database, BOB, "a1")).status, 404, "another closer cannot see the player");
+    assert.equal((await closerPage(database, STAFF, "a1")).status, 403, "staff");
+    const asCloser = (await (await getApproval(new Request(`${ORIGIN}/api/approvals/a1`, { headers: { host: "portal.test" } }), approvalDeps(database, files, CLOSER_VIEWER), "a1")).json()) as { paymentLink: { canSend: boolean } };
+    assert.equal(asCloser.paymentLink.canSend, false);
+
+    const { sent, mailer } = fakeMailer(), issue = issueDeps(database, mailer);
+    assert.equal((await send(database, BOB, "a1", {}, issue)).status, 404, "another closer is refused");
+    assert.equal((await send(database, STAFF, "a1", {}, issue)).status, 403, "staff is refused");
+    assert.equal(sent.length, 0);
+    assert.equal((await send(database, ANN, "a1", {}, issue)).status, 200, "the closer sends");
+    assert.equal((await approvalSend(database, files, APPROVER, "a1", issue)).status, 200, "the admin resends");
+    assert.equal(sent.length, 2);
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM payment_links WHERE submission_id = 'a1' AND used_at IS NULL AND revoked_at IS NULL"), 1, "one open link at a time");
+    const page = (await closerPage(database, ANN, "a1")).body as { paymentLink: { canSend: boolean; latest: { state: string } } };
+    assert.deepEqual([page.paymentLink.canSend, page.paymentLink.latest.state], [true, "sent"], "Resend with the latest state");
+  } finally { await proxy.dispose(); }
+});
+
+test("plan 0095: an approved player's upload keeps them approved, lists the receipt first and posts one Provisional entry; the button hides while it waits, returns on reversal and stays hidden once verified to zero", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database, "a1", "approved", "ann", "ana.player@example.com", JSON.stringify([{ key: "submissions/a1/old.pdf", name: "first.pdf", size: 10, type: "application/pdf" }]));
+    await database.prepare("UPDATE onboarding_submissions SET decided_at = '2026-10-21T09:00:00.000Z', decision_reason = 'ok', reviewed_by_user_id = 'admin-1' WHERE id = 'a1'").run();
+    await ledger(database, { id: "a1", verified: true });
+    const before = await database.prepare("SELECT decided_at, decision_reason, reviewed_by_user_id, ghl_contact_id FROM onboarding_submissions WHERE id = 'a1'").first();
+    const notices: string[] = [], notifier = async (notice: { submissionId: string }) => { notices.push(notice.submissionId); };
+    const mail = fakeMailer();
+    await link(database, mail.mailer, "a1");
+    const token = tokenIn(mail.sent[0].text);
+    assert.equal((await readPayLink(payDeps(database, files), token, "1.2.3.4")).state, "ready");
+    assert.equal((await upload(database, files, token, { receipt: receiptFile({ name: "second.png" }) }, { notifier })).status, 200);
+
+    const row = await statusOf(database, "a1");
+    assert.deepEqual([row.status, row.version], ["approved", 2], "stays approved; the version moves so the batch cannot replay");
+    assert.deepEqual(JSON.parse(row.files_json).map((file: { name: string }) => file.name), ["second.png", "first.pdf"], "the new receipt first");
+    assert.deepEqual(await database.prepare("SELECT decided_at, decision_reason, reviewed_by_user_id, ghl_contact_id FROM onboarding_submissions WHERE id = 'a1'").first(), before, "decision and GHL link untouched");
+    assert.deepEqual(notices, ["a1"], "the approvers are told");
+    const read = viewerRead(database), waiting = await read("a1"), entry = waiting.entries.find(item => item.source === "link")!;
+    assert.deepEqual([entry.amountMinor, entry.state], [70000, "provisional"]);
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM payments WHERE submission_id = 'a1' AND entry_key LIKE 'link-paid:%'"), 2, "one entry (two lines)");
+    assert.equal(await upload(database, files, token).then(response => response.status), 410, "a used link cannot be used again");
+
+    // While the Provisional payment waits: no button, and the API agrees.
+    assert.equal((await closerPage(database, ANN, "a1")).body?.paymentLink.canSend, false);
+    assert.equal(await approvalCanSend(database, files, "a1"), false);
+    const { mailer } = fakeMailer(), refused = await send(database, ANN, "a1", {}, issueDeps(database, mailer));
+    assert.equal(refused.status, 409);
+    assert.equal(((await refused.json()) as { error: string }).error, NOTHING_LEFT_TO_PAY);
+
+    // Reversed: the button returns.
+    assert.equal((await reversePayment(adminPost(), { database, session: async () => ADMIN }, "a1", entry.entryId)).status, 200);
+    assert.equal((await closerPage(database, ANN, "a1")).body?.paymentLink.canSend, true);
+    assert.equal(await approvalCanSend(database, files, "a1"), true);
+
+    // A new upload, then verified: the balance is zero and the button stays hidden.
+    assert.equal((await uploadWith(database, files, "a1", NOW + HOUR)).status, 200);
+    assert.equal((await statusOf(database, "a1")).status, "approved");
+    const second = (await read("a1")).entries.find(item => item.source === "link" && item.state === "provisional")!;
+    assert.equal((await verifyPayment(new Request(`${ORIGIN}/x`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN } }), { database, session: async () => ADMIN }, "a1", second.entryId)).status, 200);
+    assert.equal((await read("a1")).summary.remainingMinor, 0);
+    assert.equal((await closerPage(database, ANN, "a1")).body?.paymentLink.canSend, false);
+    assert.equal(await approvalCanSend(database, files, "a1"), false);
+    assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, []);
+  } finally { await proxy.dispose(); }
+});
+
+test("plan 0095: a link sent before the balance reached zero reads like an unknown token afterwards; On Hold and replaced show no button even with a balance; no price keeps today's rule", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database, "s1", "awaiting_payment"); await ledger(database);
+    const mail = fakeMailer();
+    await link(database, mail.mailer);
+    const token = tokenIn(mail.sent[0].text);
+    // The rest is paid another way and verified: nothing left to pay.
+    const common = { submissionId: "s1", currency: "USD", actorUserId: "admin-1", at: "2026-10-29T09:00:00.000Z", paidOn: "2026-10-29" };
+    await postEntries(database, [
+      { ...common, entryId: "s1-rest", type: "payment_reported", amountMinor: 70000, entryKey: "manual:s1-rest" },
+      { ...common, entryId: "s1-rest-ok", type: "payment_verified", relatedEntryId: "s1-rest", amountMinor: 70000 }, { ...common, entryId: "s1-open-ok", type: "payment_verified", relatedEntryId: "s1-paid", amountMinor: 50000 },
+    ]);
+    const read = viewerRead(database);
+    assert.equal((await read()).summary.remainingMinor, 0);
+    assert.deepEqual(await readPayLink(payDeps(database, files), token, "1.2.3.4"), { state: "invalid" });
+    const dead = await upload(database, files, token);
+    assert.equal(dead.status, 410);
+    assert.equal(((await dead.json()) as { error: string }).error, PAYMENT_LINK_INVALID, "the same words as any dead link");
+    assert.equal(await approvalCanSend(database, files, "s1"), false);
+
+    await saved(database, "r1", "rejected", "ann", "r1@example.test"); await ledger(database, { id: "r1", verified: true });
+    assert.equal((await closerPage(database, ANN, "r1")).body?.paymentLink.canSend, false, "On Hold");
+    const { mailer } = fakeMailer(), onHold = await send(database, ANN, "r1", {}, issueDeps(database, mailer));
+    assert.equal(onHold.status, 409);
+    assert.match(((await onHold.json()) as { error: string }).error, /cannot be sent while the registration is/);
+
+    await saved(database, "old", "approved", "ann", "old@example.test"); await ledger(database, { id: "old", verified: true });
+    await database.prepare("INSERT INTO onboarding_submissions(id,player_email,answers_json,files_json,status,resubmitted_from) VALUES ('new','old@example.test','{}','[]','awaiting_payment','old')").run();
+    assert.equal((await closerPage(database, ANN, "old")).body?.paymentLink.canSend, false, "replaced");
+    assert.equal((await send(database, ANN, "old", {}, issueDeps(database, mailer))).status, 409);
+
+    await saved(database, "typed", "approved", "ann", "typed@example.test");
+    assert.equal((await closerPage(database, ANN, "typed")).body?.paymentLink.canSend, false, "no price: approved keeps today's rule");
+    await saved(database, "typed2", "changes_requested", "ann", "typed2@example.test");
+    assert.equal((await closerPage(database, ANN, "typed2")).body?.paymentLink.canSend, true, "no price: changes requested keeps today's rule");
   } finally { await proxy.dispose(); }
 });

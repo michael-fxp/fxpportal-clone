@@ -8,7 +8,7 @@ import { PayForm } from "../src/components/pay-form";
 import { PayView } from "../src/components/pay-view";
 import { PaymentLinkButton } from "../src/components/payment-link-button";
 import { ReceiptSlip } from "@fxp/design-system";
-import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, payProfile, payReceipt, canSendPaymentLink, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
+import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, payProfile, payReceipt, canSendPaymentLink, linkBalanceMinor, paymentLinkBlock, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
 import type { PaymentLinkRow } from "../src/lib/payment-link";
 import { PAYMENT_LINK_STATE_LABEL } from "../src/lib/payment-link";
 
@@ -59,7 +59,27 @@ test("who may manage a link: an admin, and the closer who submitted the player; 
   assert.equal(canManagePaymentLink({ id: "c", role: "closer" }, null), false);
   assert.equal(canManagePaymentLink({ id: "s", role: "staff" }, "s"), false, "staff never");
   assert.equal(canManagePaymentLink({ id: "p", role: "player" }, "p"), false);
-  assert.deepEqual(["awaiting_payment", "pending_review", "changes_requested", "approved", "rejected", "x"].map(canSendPaymentLink), [true, true, true, false, false, false]);
+  // No ledger price: today's status rule (plan 0095, Q3).
+  const statuses = ["awaiting_payment", "pending_review", "changes_requested", "approved", "rejected", "x"];
+  assert.deepEqual(statuses.map(status => canSendPaymentLink({ status, remainingMinor: null, replaced: false })), [true, true, true, false, false, false]);
+});
+
+test("plan 0095: a link can be sent while something is left to pay, in every status but On Hold, and never for a replaced registration", () => {
+  const statuses = ["awaiting_payment", "pending_review", "changes_requested", "approved", "rejected", "x"];
+  const rule = (remainingMinor: number | null, replaced = false) => statuses.map(status => canSendPaymentLink({ status, remainingMinor, replaced }));
+  assert.deepEqual(rule(70000), [true, true, true, true, false, false], "balance above zero");
+  assert.deepEqual(rule(1), [true, true, true, true, false, false], "one cent left still counts");
+  assert.deepEqual(rule(0), [false, false, false, false, false, false], "fully paid, or a Provisional payment covers the rest");
+  assert.deepEqual(rule(70000, true), [false, false, false, false, false, false], "replaced by a correction");
+  assert.deepEqual(rule(null, true), [false, false, false, false, false, false]);
+  assert.equal(paymentLinkBlock({ status: "approved", remainingMinor: 0, replaced: false }), "paid");
+  assert.equal(paymentLinkBlock({ status: "rejected", remainingMinor: 500, replaced: false }), "status");
+  assert.equal(paymentLinkBlock({ status: "approved", remainingMinor: null, replaced: false }), "status");
+  assert.equal(paymentLinkBlock({ status: "approved", remainingMinor: 500, replaced: true }), "replaced");
+  // The balance counts Provisional payments: a receipt waiting for review hides the button; reversing it brings it back.
+  assert.equal(linkBalanceMinor({ priceMinor: 120000, unreportedMinor: 0 }), 0);
+  assert.equal(linkBalanceMinor({ priceMinor: 120000, unreportedMinor: 70000 }), 70000);
+  assert.equal(linkBalanceMinor({ priceMinor: 0, unreportedMinor: 0 }), null, "no ledger price");
 });
 
 test("a link's state: used, then revoked, then expired, then how it was sent; 24 hours", () => {

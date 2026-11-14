@@ -5,7 +5,7 @@ import { canUseCloserDashboard } from "@/lib/hubs";
 import { CLOSER_TAB_VALUES, remainingBalance } from "@/lib/closers";
 import type { CloserListing, CloserPlayerDetail, CloserPlayerRow, CloserTab } from "@/lib/closers";
 import { minorToDecimal, summarize } from "@/lib/payments";
-import { canManagePaymentLink, canSendPaymentLink, paymentLinkState } from "@/lib/payment-link";
+import { canManagePaymentLink, canSendPaymentLink, linkBalanceMinor, paymentLinkState } from "@/lib/payment-link";
 import type { PaymentLinkSummary } from "@/lib/payment-link";
 import { applicantName, reviewGroups } from "@/lib/player-approvals";
 import type { ApprovalStatus } from "@/lib/player-approvals";
@@ -153,7 +153,7 @@ export async function getCloserPlayer(request: Request, deps: CloserDeps, id: st
       decisionReason: row.status === "changes_requested" || row.status === "rejected" ? row.decision_reason : null,
       closerName: row.closer_name ?? row.submitted_by_email ?? "", canResubmit: row.status === "changes_requested" && row.replaced === 0 && row.submitted_by_user_id === user.id,
       groups: reviewGroups(answers, ledger), remaining, currency: money.currency,
-      paymentLink: { canSend: canManagePaymentLink(user, row.submitted_by_user_id) && canSendPaymentLink(row.status) && row.replaced === 0, latest },
+      paymentLink: { canSend: canManagePaymentLink(user, row.submitted_by_user_id) && canSendPaymentLink({ status: row.status, remainingMinor: linkBalanceMinor(ledger), replaced: row.replaced !== 0 }), latest },
     };
     return json(detail, 200);
   } catch {
