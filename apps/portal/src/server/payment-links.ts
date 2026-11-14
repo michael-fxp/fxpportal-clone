@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ApprovalNotice } from "@/lib/approval-notice";
 import { withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
-import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_TOKEN, PAYMENT_URL_MAX, canManagePaymentLink, canSendPaymentLink, paymentLinkMail, paymentLinkUsable, payProfile, payReceipt, validatePaymentUrl } from "@/lib/payment-link";
+import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_TOKEN, PAYMENT_URL_MAX, NOTHING_LEFT_TO_PAY, PAYMENT_LINK_BALANCE_STATUSES, PAYMENT_LINK_STATUSES, canManagePaymentLink, canSendPaymentLink, linkBalanceMinor, paymentLinkBlock, paymentLinkMail, paymentLinkUsable, payProfile, payReceipt, validatePaymentUrl } from "@/lib/payment-link";
 import type { PaymentLinkRow } from "@/lib/payment-link";
 import { mailAllowed, mailRefusalMessage } from "@/lib/mail-guard";
 import { approvalStatusLabel } from "@/lib/player-approvals";
@@ -10,7 +10,7 @@ import type { PayProfile, PayReceipt } from "@/lib/payment-link";
 import { MAX_UPLOAD_BYTES, checkReceiptFile, cleanFileName, receiptType } from "@/lib/receipt";
 import type { StoredReceipt } from "@/lib/receipt";
 import type { AppEnvironment } from "@/lib/version";
-import { businessToday, payFigures } from "@/lib/payments";
+import { businessToday, payFigures, summarize } from "@/lib/payments";
 import type { Mailer } from "./approval-notice";
 import { ID, denied, gate, log } from "./closers";
 import type { CloserDeps } from "./closers";
@@ -42,7 +42,10 @@ const PAY_RATE_LIMIT = 40;
 
 const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 const iso = (ms: number) => new Date(ms).toISOString();
-const STATUS_LIST = "'awaiting_payment', 'pending_review', 'changes_requested'";
+const sqlList = (values: readonly string[]) => values.map(value => `'${value}'`).join(", ");
+/** Statuses an upload moves to pending_review (the no-price fallback set); approved stays approved (plan 0095). */
+const STATUS_LIST = sqlList(PAYMENT_LINK_STATUSES);
+const ANY_STATUS_LIST = sqlList(PAYMENT_LINK_BALANCE_STATUSES);
 /** A submission that a correction has not replaced. */
 const NOT_REPLACED = "NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)";
 
@@ -104,10 +107,13 @@ export type SendDeps = CloserDeps & { issue: () => Promise<IssueDeps> };
 const sendBody = z.strictObject({ paymentUrl: z.string().max(PAYMENT_URL_MAX).optional() });
 
 /** The submission as the senders read it. */
-export type LinkTarget = { id: string; status: string; player_email: string; answers_json: string; submitted_by_user_id: string | null; replaced: number };
-/** Reads the submission a link is for, and whether a correction has replaced it. */
-export const loadLinkTarget = (database: D1Database, id: string) => database.prepare(`SELECT s.id, s.status, s.player_email, s.answers_json, s.submitted_by_user_id,
-    EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced FROM onboarding_submissions s WHERE s.id = ?`).bind(id).first<LinkTarget>();
+export type LinkTarget = { id: string; status: string; player_email: string; answers_json: string; submitted_by_user_id: string | null; replaced: number; /** `linkBalanceMinor` of the ledger (plan 0095). */ balance: number | null };
+/** Reads the submission a link is for, whether a correction has replaced it, and the balance a link would ask for. */
+export async function loadLinkTarget(database: D1Database, id: string): Promise<LinkTarget | null> {
+  const row = await database.prepare(`SELECT s.id, s.status, s.player_email, s.answers_json, s.submitted_by_user_id,
+    EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced FROM onboarding_submissions s WHERE s.id = ?`).bind(id).first<Omit<LinkTarget, "balance">>();
+  return row ? { ...row, balance: linkBalanceMinor(summarize(await loadLedger(database, id))) } : null;
+}
 
 /**
  * The one send function behind both routes (POST /api/approvals/<id>/payment-link for admins, POST /api/closers/players/<id>/payment-link for admins and the submitting closer): the
@@ -116,8 +122,10 @@ export const loadLinkTarget = (database: D1Database, id: string) => database.pre
  */
 export async function sendLink(issue: () => Promise<IssueDeps>, input: { userId: string; target: LinkTarget; paymentUrl: string | null }): Promise<Response> {
   const { target } = input;
-  if (target.replaced) return denied(409, "A corrected registration replaced this one. Send the payment link from the new one.");
-  if (!canSendPaymentLink(target.status)) return denied(409, `A payment link cannot be sent while the registration is ${approvalStatusLabel(target.status)}.`);
+  const block = paymentLinkBlock({ status: target.status, remainingMinor: target.balance, replaced: target.replaced !== 0 });
+  if (block === "replaced") return denied(409, "A corrected registration replaced this one. Send the payment link from the new one.");
+  if (block === "status") return denied(409, `A payment link cannot be sent while the registration is ${approvalStatusLabel(target.status)}.`);
+  if (block === "paid") return denied(409, NOTHING_LEFT_TO_PAY);
   const answers = withDefaults(JSON.parse(target.answers_json) as Partial<OnboardingAnswers>);
   let deps: IssueDeps, result: IssueResult;
   try {
@@ -185,7 +193,9 @@ async function usableLink(database: D1Database, token: string, now: number): Pro
   const row = await database.prepare(`SELECT l.id, l.submission_id, l.payment_url, l.sent_at, l.send_error, l.used_at, l.revoked_at, l.expires_at, s.status, s.version, s.answers_json, s.files_json, s.submitted_by_email,
       s.resubmitted_from, s.ghl_contact_id, c.name AS closer_name FROM payment_links l JOIN onboarding_submissions s ON s.id = l.submission_id LEFT JOIN account c ON c.id = s.submitted_by_user_id
     WHERE l.token_hash = ? AND ${NOT_REPLACED}`).bind(await tokenHash(token)).first<LinkRow>();
-  return row && paymentLinkUsable(row, now) && canSendPaymentLink(row.status) ? row : null;
+  if (!row || !paymentLinkUsable(row, now)) return null;
+  // The same rule as sending (plan 0095): a link sent before the balance reached zero is dead afterwards.
+  return canSendPaymentLink({ status: row.status, remainingMinor: linkBalanceMinor(summarize(await loadLedger(database, row.submission_id))), replaced: false }) ? row : null;
 }
 
 /** What the player's page shows. No token, no hash, no internal note, no closer name. */
@@ -258,14 +268,19 @@ export async function uploadReceipt(request: Request, deps: PayDeps, token: stri
     let done = false;
     try {
       const atMs = (deps.now ?? Date.now)(), at = iso(atMs);
-      const entry = linkPaymentEntry(await loadLedger(deps.database, link.submission_id), { linkId: link.id, submissionId: link.submission_id, version: link.version, at, paidOn: businessToday(deps.zone ?? "Asia/Manila", atMs), ghlContactId: link.ghl_contact_id, newId: () => crypto.randomUUID() });
+      // An approved player stays approved (plan 0095, Q1): the receipt is added and the version moves, nothing else. Every other status moves to pending_review as before.
+      const approved = link.status === "approved", nextStatus = approved ? "approved" : "pending_review";
+      const entry = linkPaymentEntry(await loadLedger(deps.database, link.submission_id), { linkId: link.id, submissionId: link.submission_id, version: link.version, nextStatus, at, paidOn: businessToday(deps.zone ?? "Asia/Manila", atMs), ghlContactId: link.ghl_contact_id, newId: () => crypto.randomUUID() });
       // One batch, both statements conditional on the status and the version read above: a link cannot be used twice, and a submission decided in the meantime is left alone.
-      const ready = `EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND s.version = ? AND s.status IN (${STATUS_LIST}) AND ${NOT_REPLACED})`;
+      const ready = `EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND s.version = ? AND s.status IN (${ANY_STATUS_LIST}) AND ${NOT_REPLACED})`;
+      const files = `files_json = '[' || ? || CASE WHEN json_array_length(files_json) > 0 THEN ',' || substr(files_json, 2, length(files_json) - 2) ELSE '' END || ']'`;
+      const submission = approved
+        ? `UPDATE onboarding_submissions AS s SET version = version + 1, updated_at = ?, ${files} WHERE s.id = ? AND s.version = ? AND s.status = 'approved'`
+        : `UPDATE onboarding_submissions AS s SET status = 'pending_review', version = version + 1, updated_at = ?, decided_at = NULL, decision_reason = NULL, reviewed_by_user_id = NULL, ${files}
+          WHERE s.id = ? AND s.version = ? AND s.status IN (${STATUS_LIST})`;
       const results = await deps.database.batch([
         deps.database.prepare(`UPDATE payment_links SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? AND ${ready}`).bind(at, link.id, at, link.submission_id, link.version),
-        deps.database.prepare(`UPDATE onboarding_submissions AS s SET status = 'pending_review', version = version + 1, updated_at = ?, decided_at = NULL, decision_reason = NULL, reviewed_by_user_id = NULL,
-            files_json = '[' || ? || CASE WHEN json_array_length(files_json) > 0 THEN ',' || substr(files_json, 2, length(files_json) - 2) ELSE '' END || ']'
-          WHERE s.id = ? AND s.version = ? AND s.status IN (${STATUS_LIST}) AND ${NOT_REPLACED} AND EXISTS (SELECT 1 FROM payment_links WHERE id = ? AND used_at = ?)`).bind(at, JSON.stringify(stored), link.submission_id, link.version, link.id, at),
+        deps.database.prepare(`${submission} AND ${NOT_REPLACED} AND EXISTS (SELECT 1 FROM payment_links WHERE id = ? AND used_at = ?)`).bind(at, JSON.stringify(stored), link.submission_id, link.version, link.id, at),
         ...(entry ? entryStatements(deps.database, entry) : []),
       ]);
       done = results[0].meta.changes === 1 && results[1].meta.changes === 1;

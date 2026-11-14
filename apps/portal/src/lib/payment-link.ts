@@ -18,9 +18,30 @@ export const PAYMENT_TOKEN = /^[a-f0-9]{64}$/;
 export const PAYMENT_LINK_INVALID = "This link is no longer valid. Ask the Fut x Perform team for a new one.";
 export const PAYMENT_LINK_TOO_MANY = "Too many attempts. Try again later.";
 
-/** Statuses in which a link can be sent or sent again: the receipt is still to come (awaiting_payment), may be replaced (pending_review) or was asked for again (changes_requested). */
+/**
+ * Statuses in which a link can be sent when the ledger holds no price (plan 0095, Q3: today's rule): the receipt is still to come (awaiting_payment), may be replaced (pending_review)
+ * or was asked for again (changes_requested).
+ */
 export const PAYMENT_LINK_STATUSES = ["awaiting_payment", "pending_review", "changes_requested"] as const;
-export const canSendPaymentLink = (status: string) => (PAYMENT_LINK_STATUSES as readonly string[]).includes(status);
+/** Statuses in which a link can be sent while something is left to pay (plan 0095): the fallback set plus approved. On Hold (rejected) never. */
+export const PAYMENT_LINK_BALANCE_STATUSES = [...PAYMENT_LINK_STATUSES, "approved"] as const;
+export const NOTHING_LEFT_TO_PAY = "Nothing is left to pay on this registration.";
+
+/**
+ * The balance a link asks for (plan 0095, Q6): price minus verified and Provisional payments (`unreportedMinor`), so a receipt waiting for review does not invite a second link for the
+ * same money. Null when the ledger holds no price.
+ */
+export const linkBalanceMinor = (summary: { priceMinor: number; unreportedMinor: number }): number | null => summary.priceMinor > 0 ? summary.unreportedMinor : null;
+
+export type SendCheck = { status: string; /** `linkBalanceMinor`; null with no ledger price. */ remainingMinor: number | null; replaced: boolean };
+/** Why a link cannot be sent, or null when it can. One rule for both pages, the send API and the pay page. */
+export function paymentLinkBlock(input: SendCheck): "replaced" | "status" | "paid" | null {
+  if (input.replaced) return "replaced";
+  if (input.remainingMinor === null) return (PAYMENT_LINK_STATUSES as readonly string[]).includes(input.status) ? null : "status";
+  if (!(PAYMENT_LINK_BALANCE_STATUSES as readonly string[]).includes(input.status)) return "status";
+  return input.remainingMinor > 0 ? null : "paid";
+}
+export const canSendPaymentLink = (input: SendCheck) => paymentLinkBlock(input) === null;
 
 /**
  * Who may send a link: an admin, or the closer who submitted the player. Not other closers, not staff. The API enforces this, the buttons only follow it.
@@ -66,7 +87,7 @@ export const paymentLinkUsable = (row: PaymentLinkRow, now: number) => ["sent", 
 /** What the sender's page shows about the latest link. Never the token or its hash. */
 export type PaymentLinkSummary = { state: PaymentLinkState; sentAt: string | null; expiresAt: string; usedAt: string | null; paymentUrl: string | null };
 export type PaymentLinkInfo = {
-  /** True when this viewer may send or resend: an admin or the submitting closer, while the status still waits for a receipt or can have it replaced. */
+  /** True when this viewer may send or resend: an admin or the submitting closer, while something is left to pay (or, with no ledger price, the status still waits for a receipt). */
   canSend: boolean;
   /** The newest link, whatever its state, or null when none was ever made. */
   latest: PaymentLinkSummary | null;

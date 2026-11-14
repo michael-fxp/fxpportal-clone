@@ -84,7 +84,7 @@ See [import/sync design](../../docs/6-delivery-planning/0083_ghl_contact_import_
 4. A designated approver reviews the payment and approves, rejects or requests changes.
 5. Approval updates/creates the GHL contact and adds `pro_pathway`, then creates or links the player account and sends activation instructions and a Welcome PDF when available.
 
-Payment links expire after 24 hours, are single-use and are revoked by resend. Receipts accept PDF, PNG, JPEG or WebP up to 10 MB; extension, MIME type and file signature must agree. Files remain private in R2 and are served through authorized portal routes.
+Payment links expire after 24 hours, are single-use and are revoked by resend. The admin or submitting closer can send one while the ledger balance not yet reported (price minus verified and Provisional payments) is above zero, in any status but On Hold, including Approved; with no ledger price only Awaiting payment, Pending Approval and Changes requested qualify. A link stops working once that balance reaches zero. An Approved player's upload keeps them Approved and posts a Provisional payment for an admin to verify (plan 0095). Receipts accept PDF, PNG, JPEG or WebP up to 10 MB; extension, MIME type and file signature must agree. Files remain private in R2 and are served through authorized portal routes.
 
 The double-entry ledger stores integer minor units. **Remaining balance = total price − verified payments**; provisional receipts do not reduce it. Closers report payments on their own registrations; admins verify, approve custom schedules and reverse verified entries. Posted ledger entries are reversed, never edited. Payment method is no longer collected.
 

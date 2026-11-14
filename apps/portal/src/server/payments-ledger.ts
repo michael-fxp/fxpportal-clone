@@ -234,17 +234,17 @@ const WAITING_LINK_ENTRY = `EXISTS (SELECT 1 FROM payments p WHERE p.submission_
 
 /**
  * The money entry of a receipt upload (plan 0079): the unpaid balance at that moment, Provisional until an admin verifies it. Null when there is nothing to post (`linkEntryMinor`). It belongs in the upload's batch, after the
- * statements that mark the link used and move the submission to pending_review: the guards read what those two wrote, so a lost upload posts nothing. A balance that changed since it was read, or a link entry that went in meanwhile,
+ * statements that mark the link used and move the submission to pending_review (an approved one stays approved, plan 0095): the guards read what those two wrote, so a lost upload posts nothing. A balance that changed since it was read, or a link entry that went in meanwhile,
  * leaves the entry out and keeps the upload. The key names the link, which can be used once.
  */
-export function linkPaymentEntry(lines: readonly LedgerLine[], input: { linkId: string; submissionId: string; version: number; at: string; paidOn: string; ghlContactId: string | null; newId: () => string }): NewEntry | null {
+export function linkPaymentEntry(lines: readonly LedgerLine[], input: { linkId: string; submissionId: string; version: number; /** The status the upload leaves (plan 0095: approved stays approved). */ nextStatus?: "pending_review" | "approved"; at: string; paidOn: string; ghlContactId: string | null; newId: () => string }): NewEntry | null {
   const amountMinor = linkEntryMinor(lines), { linkId, submissionId, at } = input;
   if (amountMinor <= 0) return null;
   return {
     entryId: input.newId(), type: "payment_reported", submissionId, currency: summarize(lines).currency, amountMinor, paidOn: input.paidOn, actorUserId: LINK_ACTOR, at, entryKey: LINK_PAID_KEY(linkId), ghlContactId: input.ghlContactId,
     onlyIf: [
       { sql: "EXISTS (SELECT 1 FROM payment_links WHERE id = ? AND used_at = ?)", binds: [linkId, at] },
-      { sql: "EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'pending_review' AND version = ?)", binds: [submissionId, input.version + 1] },
+      { sql: "EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND version = ?)", binds: [submissionId, input.nextStatus ?? "pending_review", input.version + 1] },
       { sql: `${RECEIVABLE} = ?`, binds: [submissionId, amountMinor] },
       { sql: `NOT ${WAITING_LINK_ENTRY}`, binds: [submissionId] },
     ],
