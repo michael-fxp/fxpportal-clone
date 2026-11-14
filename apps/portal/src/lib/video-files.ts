@@ -38,7 +38,7 @@ export function headMatches(type: FootageType, bytes: Uint8Array): boolean {
 }
 
 export const FOOTAGE_FILE_PATH = "/api/player/video/files/";
-const ID = /^[0-9a-f]{32}\.(jpg|png|webp|mp4|mov|webm)$/;
+const ID = /^[0-9a-f]{32}\.(jpg|png|webp|mp4|mov|webm|zip)$/;
 export const isFootageId = (id: string) => ID.test(id);
 export const footageUrl = (id: string) => FOOTAGE_FILE_PATH + id;
 export const footageKey = (contactId: string, id: string) => `videos/${contactId}/${id}`;
@@ -48,8 +48,8 @@ export function footageIdOf(url: string): string | undefined {
   const id = url.slice(FOOTAGE_FILE_PATH.length);
   return isFootageId(id) ? id : undefined;
 }
-/** Whether an uploaded file's ID is a photo or a clip, from its extension. */
-export const kindOfId = (id: string): FootageKind => (FOOTAGE_TYPES.find(type => id.endsWith(`.${type.ext}`))?.kind ?? "photo");
+/** Whether an uploaded file's ID is a photo, a clip (a final video has a clip's types) or a CapCut zip, from its extension. */
+export const kindOfId = (id: string): FootageKind | "capcut" => (id.endsWith(".zip") ? "capcut" : FOOTAGE_TYPES.find(type => id.endsWith(`.${type.ext}`))?.kind ?? "photo");
 
 /** What the upload route answers. */
 export type FootageUpload = { id: string; url: string; kind: FootageKind };
@@ -57,3 +57,32 @@ export type FootageUpload = { id: string; url: string; kind: FootageKind };
 export const ONE_MINUTE = 60;
 /** "1:05" for a clip's length. */
 export const clipLength = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+/**
+ * The editor's files (plan 0094): the final video (MP4, MOV or WebM up to 2 GB) and the CapCut project as a zip (up to 500 MB), sent in 50 MB parts through R2 multipart,
+ * because a Workers request body stops at 100 MB. They live under `videos/<contact id>/edits/`, outside the player's own folder, and share the footage file route.
+ */
+export type EditKind = "final" | "capcut";
+export const MAX_FINAL_BYTES = 2 * 1024 ** 3, MAX_CAPCUT_BYTES = 500 * 1024 ** 2;
+export const PART_BYTES = 50 * 1024 ** 2;
+export const ZIP_TYPE = { mime: "application/zip", ext: "zip" } as const;
+export const maxEditBytes = (kind: EditKind) => (kind === "final" ? MAX_FINAL_BYTES : MAX_CAPCUT_BYTES);
+export const maxParts = (kind: EditKind) => Math.ceil(maxEditBytes(kind) / PART_BYTES);
+export const partCount = (size: number) => Math.max(1, Math.ceil(size / PART_BYTES));
+export const FINAL_ACCEPT = CLIP_ACCEPT + ",.mp4,.mov,.webm", CAPCUT_ACCEPT = "application/zip,application/x-zip-compressed,.zip";
+export const FINAL_TYPE_LABEL = CLIP_TYPE_LABEL, CAPCUT_TYPE_LABEL = "ZIP file";
+/** The type of an editor's file from its name's extension, or undefined when the kind does not take it. */
+export function editType(kind: EditKind, name: string): { mime: string; ext: string } | undefined {
+  const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  if (kind === "capcut") return ext === "zip" ? ZIP_TYPE : undefined;
+  return FOOTAGE_TYPES.find(type => type.kind === "clip" && type.ext === ext);
+}
+/** A zip starts with a local file header, `PK 03 04`. */
+export const zipMatches = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+export const editKey = (contactId: string, id: string) => `videos/${contactId}/edits/${id}`;
+/** The type an object is served with, by its stored type: footage, or a CapCut zip (always as a download). */
+export const servedType = (mime: string) => footageType(mime) ?? (mime.split(";")[0].trim().toLowerCase() === ZIP_TYPE.mime ? ZIP_TYPE : undefined);
+
+/** What the chunked routes answer: the started upload, then the finished file. */
+export type EditUploadStart = { id: string; uploadId: string; partSize: number };
+export type EditUpload = { id: string; url: string; kind: EditKind };

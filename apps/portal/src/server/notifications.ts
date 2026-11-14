@@ -10,12 +10,14 @@ export type NoticeList = { unread: number; items: Notice[] };
 export const NOTICE_LIMIT = 50;
 export const PLAYER_VIDEO_HREF = "/player?tab=video";
 export const ADMIN_VIDEO_HREF = "/video";
+export const EDITOR_VIDEO_HREF = "/video/editing";
 
-/** Signed-in players and admins get notifications; other roles have none yet. */
-export const canUseNotifications = (user: { role: string; status?: string; mustChangePassword?: boolean | null }) =>
-  user.status === "active" && !user.mustChangePassword && (user.role === "player" || user.role === "admin");
+/** Signed-in players, admins and highlight editors (staff with the Highlight Editors hub, plan 0094) get notifications; other roles have none yet. */
+export const canUseNotifications = (user: { role: string; status?: string; mustChangePassword?: boolean | null; hubs?: readonly string[] | null }) =>
+  user.status === "active" && !user.mustChangePassword && (user.role === "player" || user.role === "admin" || (user.role === "staff" && !!user.hubs?.includes("highlight_editors")));
 
-type Audience = "player" | "admins";
+/** `editor` is the video's assigned editor at the time of the move (plan 0094). */
+type Audience = "player" | "admins" | "editor";
 type VideoNotice = { audience: Audience; kind: string; title: string; body: string };
 
 /** Who hears of a move into `to`, by `actor`. `{player}` is replaced by the video's player name. The actor is left out later, in SQL. */
@@ -26,7 +28,10 @@ export function videoNotices(to: VideoStatus, actor: VideoActor): VideoNotice[] 
     case "player_review": return [{ audience: "player", kind: "video_ready", title: "Your video is ready for review", body: "Approve it or ask for changes." }];
     case "revision": return [
       { audience: "player", kind: "video_revision", title: "Your revision has started", body: "Your video is back with the editor." },
-      ...(actor.kind === "player" ? [{ audience: "admins" as const, kind: "video_revision_requested", title: "{player} asked for a revision", body: "The video is back with the editor." }] : []),
+      ...(actor.kind === "player" ? [
+        { audience: "admins" as const, kind: "video_revision_requested", title: "{player} asked for a revision", body: "The video is back with the editor." },
+        { audience: "editor" as const, kind: "video_revision_editor", title: "{player} asked for changes", body: "The video is back with you for a revision." },
+      ] : []),
     ];
     case "final_review": return [{ audience: "admins", kind: "video_final_check", title: "Final video from {player}", body: "The editor sent the final video for the final check." }];
     case "done": return [
@@ -45,12 +50,15 @@ const PLAYER_RECIPIENTS = `a.role = 'player' AND coalesce(
   (SELECT s.ghl_contact_id FROM onboarding_submissions s WHERE s.player_account_id = a.id ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1),
   (SELECT c.contact_id FROM player_account_contacts c WHERE c.account_id = a.id)) = v.ghl_contact_id`;
 
+const RECIPIENTS: Record<Audience, string> = { player: PLAYER_RECIPIENTS, admins: "a.role = 'admin'", editor: "a.id = v.assigned_editor_id" };
+const HREFS: Record<Audience, string> = { player: PLAYER_VIDEO_HREF, admins: ADMIN_VIDEO_HREF, editor: EDITOR_VIDEO_HREF };
+
 /** The inserts for one move: one statement per audience, every recipient in one `INSERT ... SELECT`, never the actor. */
 export function videoNoticeStatements(database: D1Database, videoId: string, to: VideoStatus, actor: VideoActor, now: string): D1PreparedStatement[] {
   return videoNotices(to, actor).map(notice => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
     SELECT lower(hex(randomblob(16))), a.id, ?1, replace(?2, '{player}', v.player_name), ?3, ?4, ?5 FROM player_videos v JOIN account a ON a.status = 'active' AND a.id <> ?6
-    WHERE v.id = ?7 AND ${notice.audience === "player" ? PLAYER_RECIPIENTS : "a.role = 'admin'"}`)
-    .bind(notice.kind, notice.title, notice.body, notice.audience === "player" ? PLAYER_VIDEO_HREF : ADMIN_VIDEO_HREF, now, actor.id, videoId));
+    WHERE v.id = ?7 AND ${RECIPIENTS[notice.audience]}`)
+    .bind(notice.kind, notice.title, notice.body, HREFS[notice.audience], now, actor.id, videoId));
 }
 
 /** Best effort, after the move has been written: a failure here is logged by name and never reaches the caller. */

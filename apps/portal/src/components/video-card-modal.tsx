@@ -1,11 +1,13 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityTable, Alert, Button, Dropdown, FormField, Icon, Input, MediaStrip, MediaThumbnail, Modal, ModalSection, StatusBadge, TextareaField } from "@fxp/design-system";
+import { ActivityTable, Alert, Button, Dropdown, FormField, Icon, Input, MediaStrip, MediaThumbnail, Modal, ModalSection, Progress, StatusBadge, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { UPLOAD_FAILED, uploadInParts } from "@/lib/chunked-upload";
 import { failureMessage } from "@/lib/http";
 import { manilaTime } from "@/lib/player-sync";
 import { CAPCUT_STATUSES, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
 import type { AdminVideo, EditorVideo, VideoActivity, VideoClip, VideoEditor } from "@/lib/video";
-import { footageIdOf } from "@/lib/video-files";
+import { CAPCUT_ACCEPT, CAPCUT_TYPE_LABEL, FINAL_ACCEPT, FINAL_TYPE_LABEL, MAX_CAPCUT_BYTES, MAX_FINAL_BYTES, footageIdOf } from "@/lib/video-files";
+import type { EditKind } from "@/lib/video-files";
 
 /**
  * The back of a video card (plan 0089), after Trello's: a two-pane modal with the video's details, links and actions on the left and its activity history on the right.
@@ -115,13 +117,71 @@ function StartButton({ video, onDone }: { video: EditorVideo; onDone: () => void
   return <div className="video-card__form"><Button type="button" size="small" disabled={action.busy} onClick={() => void action.run()}>Start editing</Button><Notice text={action.problem} /></div>;
 }
 
-function FinalForm({ video, onDone }: { video: EditorVideo; onDone: () => void }) {
-  const [finalUrl, setFinalUrl] = useState(""), [capcutUrl, setCapcutUrl] = useState(""), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/final`, onDone);
+/** One editor item (plan 0094): an uploaded file's portal link once its parts are in, or a typed link. `upload` is there while a file is on its way or after it failed. */
+export type EditItem = { link: string; uploadedUrl: string; upload?: { name: string; progress: number; problem: string } };
+const NO_ITEM: EditItem = { link: "", uploadedUrl: "" };
+/** What the form sends for an item: the upload wins over a typed link. */
+export const itemValue = (item: EditItem) => item.uploadedUrl || item.link.trim();
+const itemBusy = (item: EditItem) => !!item.upload && !item.uploadedUrl && !item.upload.problem;
+
+/**
+ * A file-or-link field (plan 0094): a file goes up in 50 MB parts with one progress bar and a Cancel button, and each part is retried; or the editor pastes a link.
+ * A refused choice or a failed upload shows under the field. Nothing resumes after a reload, which the help says.
+ */
+export function EditItemField({ videoId, kind, label, optional, item, setItem }: { videoId: string; kind: EditKind; label: string; optional?: string; item: EditItem; setItem: (update: (item: EditItem) => EditItem) => void }) {
+  const [refused, setRefused] = useState(""), [cancel, setCancel] = useState<AbortController | null>(null), final = kind === "final";
+  function upload(files: File[]) {
+    const file = files[0];
+    if (!file) return;
+    setRefused("");
+    const controller = new AbortController();
+    setCancel(controller);
+    setItem(current => ({ ...current, uploadedUrl: "", upload: { name: file.name, progress: 0, problem: "" } }));
+    void (async () => {
+      try {
+        const done = await uploadInParts(videoId, kind, file, { signal: controller.signal, onProgress: progress => setItem(current => (current.upload ? { ...current, upload: { ...current.upload, progress } } : current)) });
+        setItem(current => ({ ...current, uploadedUrl: done.url, upload: { name: file.name, progress: 100, problem: "" } }));
+      } catch (error) {
+        setItem(current => ({ ...current, uploadedUrl: "", upload: { name: file.name, progress: 0, problem: error instanceof Error ? error.message : UPLOAD_FAILED } }));
+      } finally { setCancel(null); }
+    })();
+  }
+  const busy = itemBusy(item);
   return (
-    <form className="video-card__form" noValidate onSubmit={event => { event.preventDefault(); void action.run({ finalUrl, ...(capcutUrl ? { capcutUrl } : {}) }); }}>
-      <FormField label="Final video link"><Input type="url" value={finalUrl} onChange={event => setFinalUrl(event.target.value)} /></FormField>
-      <FormField label="CapCut link" markOptional><Input type="url" value={capcutUrl} onChange={event => setCapcutUrl(event.target.value)} /></FormField>
-      <Button type="submit" size="small" disabled={action.busy}>Send for final check</Button>
+    <fieldset className="video-card__form">
+      <legend>{label}{optional ? ` (${optional})` : ""}</legend>
+      {item.uploadedUrl
+        ? <div className="ds-media-row">
+          {final ? <MediaThumbnail size="sm" kind="clip" url={item.uploadedUrl} label="Final video" /> : <span className="ds-media-row__empty"><Icon name="file-archive" size={24} /></span>}
+          <div className="ds-media-row__fields"><p><Icon name={final ? "film" : "file-archive"} size={14} /> {item.upload?.name ?? "Uploaded file"}</p>
+            <Button type="button" size="small" variant="secondary" icon="close" onClick={() => setItem(current => ({ ...current, uploadedUrl: "", upload: undefined }))}>Remove file</Button></div>
+        </div>
+        : <UploadDropzone label={final ? "Upload the final video" : "Upload the CapCut project as a ZIP"} accept={final ? FINAL_ACCEPT : CAPCUT_ACCEPT} typeLabel={final ? FINAL_TYPE_LABEL : CAPCUT_TYPE_LABEL}
+          maxBytes={final ? MAX_FINAL_BYTES : MAX_CAPCUT_BYTES} maxFiles={1} singleFileName value={[]} onChange={upload} onReject={setRefused} disabled={busy}
+          help={final ? "MP4, MOV or WebM, up to 2 GB. The upload starts when you choose the file; reloading the page starts it again." : "A ZIP of the CapCut project, up to 500 MB. Reloading the page starts the upload again."}
+          prompt={final ? "Drag the final video here, or choose a file" : "Drag the CapCut ZIP here, or choose a file"} />}
+      {busy && item.upload && <>
+        <Progress value={item.upload.progress} label={`Uploading ${item.upload.name}`} />
+        <Button type="button" size="small" variant="secondary" icon="close" onClick={() => cancel?.abort()}>Cancel upload</Button>
+      </>}
+      <Notice text={refused || item.upload?.problem || ""} />
+      {!item.uploadedUrl && !busy && <FormField label={final ? "Or paste the final video link" : "Or paste the CapCut link"} markOptional={!!optional}>
+        <Input type="url" value={item.link} onChange={event => { const link = event.target.value; setItem(current => ({ ...current, link })); }} />
+      </FormField>}
+    </fieldset>
+  );
+}
+
+/** The final form (plan 0094): the final video and, unless the video already has one, the CapCut item. Send stays off until both are there and no upload is running. */
+function FinalForm({ video, onDone }: { video: EditorVideo; onDone: () => void }) {
+  const [final, setFinal] = useState<EditItem>(NO_ITEM), [capcut, setCapcut] = useState<EditItem>(NO_ITEM), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/final`, onDone);
+  const hasCapcut = !!video.capcutUrl, finalUrl = itemValue(final), capcutUrl = itemValue(capcut), busy = itemBusy(final) || itemBusy(capcut);
+  const ready = !!finalUrl && (hasCapcut || !!capcutUrl) && !busy;
+  return (
+    <form className="video-card__form" noValidate onSubmit={event => { event.preventDefault(); if (ready) void action.run({ finalUrl, ...(capcutUrl ? { capcutUrl } : {}) }); }}>
+      <EditItemField videoId={video.id} kind="final" label="Final video" item={final} setItem={setFinal} />
+      <EditItemField videoId={video.id} kind="capcut" label="CapCut project" optional={hasCapcut ? "Already added: a new one replaces it" : undefined} item={capcut} setItem={setCapcut} />
+      <Button type="submit" size="small" disabled={action.busy || !ready}>Send for final check</Button>
       <Notice text={action.problem} />
     </form>
   );
@@ -129,16 +189,16 @@ function FinalForm({ video, onDone }: { video: EditorVideo; onDone: () => void }
 
 function CapcutForm({ video, onDone }: { video: EditorVideo; onDone: () => void }) {
   // The video stays at its step after a save, so this form stays too: a save that worked empties its own field.
-  const [capcutUrl, setCapcutUrl] = useState(""), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/final`, () => { setCapcutUrl(""); onDone(); });
+  const [capcut, setCapcut] = useState<EditItem>(NO_ITEM), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/final`, () => { setCapcut(NO_ITEM); onDone(); });
+  const capcutUrl = itemValue(capcut), busy = itemBusy(capcut);
   return (
-    <form className="video-card__form" noValidate onSubmit={event => { event.preventDefault(); void action.run({ capcutUrl }); }}>
-      <FormField label="CapCut link"><Input type="url" value={capcutUrl} onChange={event => setCapcutUrl(event.target.value)} /></FormField>
-      <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Save CapCut link</Button>
+    <form className="video-card__form" noValidate onSubmit={event => { event.preventDefault(); if (capcutUrl && !busy) void action.run({ capcutUrl }); }}>
+      <EditItemField videoId={video.id} kind="capcut" label="CapCut project" optional={video.capcutUrl ? "Already added: a new one replaces it" : undefined} item={capcut} setItem={setCapcut} />
+      <Button type="submit" size="small" variant="secondary" disabled={action.busy || busy || !capcutUrl}>Save CapCut</Button>
       <Notice text={action.problem} />
     </form>
   );
 }
-
 
 /** The admin's view has the contact's links and the missing-files note; the editor's view never receives them from the server (`EditorVideo`). */
 export type VideoCardView = { kind: "admin"; video: AdminVideo; editors: readonly VideoEditor[] } | { kind: "editor"; video: EditorVideo };
@@ -165,8 +225,10 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
   // A Missing Files video's note is the move's note too, so it shows once, as Missing.
   const missing = admin && admin.status === "files_missing" ? admin.missingFilesNote : null;
   const revisions = revisionLabel(video.revisionCount);
-  const links = [...(video.finalUrl ? [<li key="final"><OpenLink href={video.finalUrl} label="Final video" /></li>] : []),
-    ...(video.capcutUrl ? [<li key="capcut"><OpenLink href={video.capcutUrl} label="CapCut" /></li>] : [])];
+  // An uploaded final plays in its tile; an uploaded CapCut zip downloads (plan 0094). Links stay links (decision 5).
+  const uploadedFinal = !!video.finalUrl && !!footageIdOf(video.finalUrl), uploadedCapcut = !!video.capcutUrl && !!footageIdOf(video.capcutUrl);
+  const links = [...(video.finalUrl && !uploadedFinal ? [<li key="final"><OpenLink href={video.finalUrl} label="Final video" /></li>] : []),
+    ...(video.capcutUrl ? [<li key="capcut">{uploadedCapcut ? <a className="player-link" href={video.capcutUrl} download>Download CapCut project <Icon name="download" size={14} /></a> : <OpenLink href={video.capcutUrl} label="CapCut" />}</li>] : [])];
   const footage = video.photos.length + video.clips.length > 0;
   const actions = videoActions(view, onDone);
   return (
@@ -185,7 +247,7 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
         </dl>
       </ModalSection>
       <ModalSection icon="paperclip" title="Links">
-        {footage || links.length ? <div className="video-card__form"><FootageStrip photos={video.photos} clips={video.clips} />{links.length > 0 && <ul className="video-detail__links">{links}</ul>}</div> : <p className="muted">No links yet.</p>}
+        {footage || links.length || uploadedFinal ? <div className="video-card__form"><FootageStrip photos={video.photos} clips={video.clips} />{uploadedFinal && <MediaThumbnail kind="clip" url={video.finalUrl} label="Final video" title="Final video" />}{links.length > 0 && <ul className="video-detail__links">{links}</ul>}</div> : <p className="muted">No links yet.</p>}
       </ModalSection>
       <ModalSection icon="bolt" title="Actions">
         {actions ?? <p className="muted">{NOTHING_TO_DO}</p>}

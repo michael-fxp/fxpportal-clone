@@ -202,7 +202,7 @@ test("a wrong move and a double click answer an error and change nothing (accept
       assert.equal((await database.prepare("SELECT count(*) n FROM player_video_files WHERE video_id='v' AND kind<>'photo'").first<{ n: number }>())?.n, 0);
 
       await database.prepare("UPDATE player_videos SET status='editing', assigned_editor_id='carla' WHERE id='v'").run();
-      const [first, second] = await Promise.all([post("final", "v", carla, { finalUrl: "https://example.com/a" }), post("final", "v", carla, { finalUrl: "https://example.com/b" })]);
+      const [first, second] = await Promise.all([post("final", "v", carla, { finalUrl: "https://example.com/a", capcutUrl: "https://example.com/c" }), post("final", "v", carla, { finalUrl: "https://example.com/b", capcutUrl: "https://example.com/c" })]);
       assert.deepEqual([first.status, second.status].sort(), [200, 409], "a double click: one wins, the other is a 409");
       assert.equal(await eventCount(database, "v"), 1, "one event");
       assert.equal((await database.prepare("SELECT count(*) n FROM player_video_files WHERE video_id='v' AND kind='final'").first<{ n: number }>())?.n, 1, "one final link");

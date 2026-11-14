@@ -149,12 +149,14 @@ test("editor modal: start, final and CapCut forms by step; the label, clip note 
   assert.ok(section(editorDetail(video("ready_for_editing")), "Actions").includes("Start editing"));
   for (const status of ["editing", "revision"] as const) {
     const actions = section(editorDetail(video(status)), "Actions");
-    for (const label of ["Final video link", "CapCut link", "Send for final check"]) assert.ok(actions.includes(label), `${status}: ${label}`);
-    assert.ok(!actions.includes("Save CapCut link"), status);
+    for (const label of ["Upload the final video", "Or paste the final video link", "Upload the CapCut project as a ZIP", "Or paste the CapCut link", "Send for final check"]) assert.ok(actions.includes(label), `${status}: ${label}`);
+    assert.ok(!actions.includes("Save CapCut"), status);
+    assert.ok(/<button[^>]*disabled=""[^>]*>(<[^>]*>)*Send for final check/.test(actions), `${status}: Send stays off until the final and the CapCut item are there`);
+    assert.ok(section(editorDetail(video(status, { capcutUrl: "https://example.com/c" })), "Actions").includes("Already added: a new one replaces it"), `${status}: an existing CapCut item makes it optional`);
   }
   for (const status of ["final_review", "player_review"] as const) {
     const actions = section(editorDetail(video(status, { finalUrl: "https://example.com/f.mp4" })), "Actions");
-    assert.ok(actions.includes("CapCut link") && actions.includes("Save CapCut link"), status);
+    assert.ok(actions.includes("Or paste the CapCut link") && actions.includes("Save CapCut"), status);
     assert.ok(!actions.includes("Pass to player") && !actions.includes("Return to editor") && !actions.includes("Send for final check"), status);
   }
   assert.ok(section(editorDetail(video("done")), "Actions").includes("Nothing to do at this step."));
@@ -184,7 +186,7 @@ test("the activity pane: two headers, Manila time, actor and text, the note unde
 
 test("each notice sits under the button that triggers it, in the source order of every form, which moved to the modal unchanged", () => {
   const source = readFileSync("src/components/video-card-modal.tsx", "utf8");
-  const buttons = [...source.matchAll(/<Button [^\n]*>(Mark files missing|Next|Change editor|Pass to player|Return to editor|Start editing|Send for final check|Save CapCut link)<\/Button>(.*)/g)];
+  const buttons = [...source.matchAll(/<Button [^\n]*>(Mark files missing|Next|Change editor|Pass to player|Return to editor|Start editing|Send for final check|Save CapCut)<\/Button>(.*)/g)];
   assert.equal(buttons.length, 8);
   for (const match of buttons) {
     const after = match[2] + source.slice((match.index ?? 0) + match[0].length, (match.index ?? 0) + match[0].length + 60);

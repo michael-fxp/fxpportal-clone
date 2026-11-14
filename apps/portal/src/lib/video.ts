@@ -204,7 +204,6 @@ export function activityText(from: VideoStatus | null, to: VideoStatus): string 
 }
 
 const LINK_PROBLEM = "must be a full link starting with http:// or https://";
-const link = (name: string) => z.string().max(2000, `${name} is too long.`).refine(value => !!safeUrl(value), `${name} ${LINK_PROBLEM}.`).transform(value => safeUrl(value));
 const note = (name: string) => z.string().trim().min(1, `Write ${name}.`).max(NOTE_MAX, `The note can be at most ${NOTE_MAX} characters.`);
 export const reviewSchema = z.strictObject({ decision: z.literal("missing"), note: note("what is missing") });
 export const assignSchema = z.union([
@@ -216,8 +215,21 @@ export const checkSchema = z.discriminatedUnion("decision", [
   z.strictObject({ decision: z.literal("pass") }),
   z.strictObject({ decision: z.literal("return"), note: note("what the editor should change") }),
 ]);
-/** A final link moves the video to Final Check, with a CapCut link if there is one. A CapCut link alone is saved without a move. */
-export const finalSchema = z.strictObject({ finalUrl: link("The final video link").optional(), capcutUrl: link("The CapCut link").optional() }).refine(value => value.finalUrl || value.capcutUrl, "Add the final video link.");
+/** An editor's item (plan 0094): the portal link of a file uploaded for this kind, or a full http(s) link. Which video the file belongs to is checked on the server when it is stored. */
+const edited = (name: string, kind: "clip" | "capcut") => z.string().max(2000, `${name} is too long.`).trim()
+  .refine(value => { const id = footageIdOf(value); return id ? kindOfId(id) === kind : !!safeUrl(value); }, `${name} ${LINK_PROBLEM}.`)
+  .transform(value => (footageIdOf(value) ? value : safeUrl(value)));
+/**
+ * A final video (an upload or a link) moves the video to Final Check, with a CapCut zip or link; the CapCut item is required unless the video already has one (checked in `submitFinal`).
+ * A CapCut item alone is saved without a move and replaces the one before.
+ */
+export const finalSchema = z.strictObject({ finalUrl: edited("The final video link", "clip").optional(), capcutUrl: edited("The CapCut link", "capcut").optional() }).refine(value => value.finalUrl || value.capcutUrl, "Add the final video.");
+export const CAPCUT_REQUIRED = "Add the CapCut file or link.";
+export const editFileSchema = z.strictObject({ size: z.number().int().positive("Choose a file that is not empty."), name: z.string().trim().min(1).max(300) });
+export const completeSchema = z.strictObject({
+  uploadId: z.string().min(1).max(2000), size: z.number().int().positive(),
+  parts: z.array(z.strictObject({ partNumber: z.number().int().min(1).max(10000), etag: z.string().min(1).max(200) })).min(1).max(100),
+});
 export const PHOTOS_MIN = 2, PHOTOS_MAX = 3, CLIPS_MAX = 10, LABEL_MAX = 120, CLIP_TITLE_MAX = 120, TIMESTAMPS_MAX = 1000;
 /** A link of the player's own: a full http(s) link, or the portal link of a file they uploaded (issue #88) of the right kind. Whose file it is, is checked on the server when it is stored. */
 const footage = (name: string, kind: "photo" | "clip") => z.string().max(2000, `${name} is too long.`).trim()

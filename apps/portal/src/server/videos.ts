@@ -1,6 +1,7 @@
 import { publicCvFile } from "@/lib/cv";
 import { cvVersionSql } from "./cv";
-import { CAPCUT_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
+import { editKey, footageIdOf } from "@/lib/video-files";
+import { CAPCUT_REQUIRED, CAPCUT_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
 import { notifyVideoMove } from "./notifications";
@@ -150,8 +151,8 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
   }));
 }
 
-type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null };
-const readState = (database: D1Database, id: string) => database.prepare("SELECT status, revision_count, assigned_editor_id FROM player_videos WHERE id = ?").bind(id).first<StoredState>();
+type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null; ghl_contact_id?: string };
+const readState = (database: D1Database, id: string) => database.prepare("SELECT status, revision_count, assigned_editor_id, ghl_contact_id FROM player_videos WHERE id = ?").bind(id).first<StoredState>();
 
 function checked(state: StoredState | null, action: VideoAction, actor: VideoActor) {
   if (!state) throw new VideoError("Video not found.", 404);
@@ -236,28 +237,64 @@ export async function startEditing(database: D1Database, id: string, actor: Vide
   ]);
 }
 
-/** Steps 5 and 8: a final link sends the video to Final Check, for first and revised videos alike (decision 2). */
-export async function submitFinal(database: D1Database, id: string, actor: VideoActor, input: { finalUrl: string; capcutUrl?: string }, now = new Date().toISOString()) {
+/** The editor's bucket as these writes need it (plan 0094): an uploaded file must still be there, and a replaced one is deleted. */
+export type EditFiles = Pick<R2Bucket, "head" | "delete">;
+const GONE = "An uploaded file could not be found. Upload it again.";
+/** The R2 key of an uploaded final or CapCut file of this video's contact, or null for a link. A file of another contact's folder is not found. */
+async function editedKey(files: EditFiles | undefined, contactId: string | undefined, url: string) {
+  const id = footageIdOf(url);
+  if (!id) return null;
+  const key = contactId ? editKey(contactId, id) : "";
+  if (!files || !key || !(await files.head(key).catch(() => null))) throw new VideoError(GONE, 400);
+  return key;
+}
+/** The keys of the uploaded files of these kinds, read before they are replaced. */
+async function storedKeys(database: D1Database, id: string, kinds: readonly FileRow["kind"][]) {
+  if (!kinds.length) return [];
+  const { results } = await database.prepare(`SELECT file_key FROM player_video_files WHERE video_id = ? AND file_key IS NOT NULL AND kind IN (${kinds.map(() => "?").join(",")})`).bind(id, ...kinds).all<{ file_key: string }>();
+  return results.map(row => row.file_key);
+}
+/** One final and one CapCut item per video: the rows of these kinds go before the new one is written, in the same conditional batch. */
+const replaceIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], owner: string | null) =>
+  database.prepare("DELETE FROM player_video_files WHERE video_id = ? AND kind = ? AND EXISTS (SELECT 1 FROM player_videos WHERE id = ? AND status = ? AND assigned_editor_id IS ?)").bind(id, kind, id, from, owner);
+/** Best effort, after the batch: the replaced uploads of the editor's folder leave the bucket. */
+async function dropReplaced(files: EditFiles | undefined, keys: readonly string[], kept: readonly (string | null)[]) {
+  for (const key of keys) if (key.includes("/edits/") && !kept.includes(key)) await files?.delete(key).catch(() => console.error(JSON.stringify({ event: "video_file_delete_failed" })));
+}
+
+/**
+ * Steps 5 and 8: a final video (an upload or a link) sends the video to Final Check, for first and revised videos alike (decision 2). A CapCut item is required unless the video
+ * already has one (plan 0094); a new one replaces it, and a new final replaces the old final.
+ */
+export async function submitFinal(database: D1Database, id: string, actor: VideoActor, input: { finalUrl: string; capcutUrl?: string }, now = new Date().toISOString(), files?: EditFiles) {
   const { state, move } = checked(await readState(database, id), "submit_final", actor);
+  if (!input.capcutUrl && !(await database.prepare("SELECT 1 AS one FROM player_video_files WHERE video_id = ? AND kind = 'capcut' LIMIT 1").bind(id).first())) throw new VideoError(CAPCUT_REQUIRED, 400);
+  const finalKey = await editedKey(files, state.ghl_contact_id, input.finalUrl), capcutKey = input.capcutUrl ? await editedKey(files, state.ghl_contact_id, input.capcutUrl) : null;
+  const kinds: FileRow["kind"][] = input.capcutUrl ? ["final", "capcut"] : ["final"], old = await storedKeys(database, id, kinds), owner = state.assigned_editor_id;
   await finish(database, [
-    eventIf(database, id, state.status, actor, move.status, null, now, state.assigned_editor_id),
-    fileIf(database, id, state.status, "final", input.finalUrl, now, {}, state.assigned_editor_id),
-    ...(input.capcutUrl ? [fileIf(database, id, state.status, "capcut", input.capcutUrl, now, {}, state.assigned_editor_id)] : []),
-    database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(move.status, now, id, state.status, state.assigned_editor_id),
+    eventIf(database, id, state.status, actor, move.status, null, now, owner),
+    ...kinds.map(kind => replaceIf(database, id, state.status, kind, owner)),
+    fileIf(database, id, state.status, "final", input.finalUrl, now, { fileKey: finalKey }, owner),
+    ...(input.capcutUrl ? [fileIf(database, id, state.status, "capcut", input.capcutUrl, now, { fileKey: capcutKey }, owner)] : []),
+    database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(move.status, now, id, state.status, owner),
   ]);
+  await dropReplaced(files, old, [finalKey, capcutKey]);
   await notifyVideoMove(database, id, move.status, actor, now);
 }
 
-/** A CapCut link on its own: no move, kept for later revisions. Only the assigned editor or an admin, and only while the video is being worked on. */
-export async function saveCapcut(database: D1Database, id: string, actor: VideoActor, url: string, now = new Date().toISOString()) {
+/** A CapCut item on its own: no move, and it replaces the one before. Only the assigned editor or an admin, and only while the video is being worked on. */
+export async function saveCapcut(database: D1Database, id: string, actor: VideoActor, url: string, now = new Date().toISOString(), files?: EditFiles) {
   const state = await readState(database, id);
   if (!state || (actor.kind !== "admin" && state.assigned_editor_id !== actor.id)) throw new VideoError("Video not found.", 404);
   if (!CAPCUT_STATUSES.includes(state.status)) throw stale();
+  const key = await editedKey(files, state.ghl_contact_id, url), old = await storedKeys(database, id, ["capcut"]);
   await finish(database, [
     eventIf(database, id, state.status, actor, state.status, "CapCut link saved", now, state.assigned_editor_id, "capcut"),
-    fileIf(database, id, state.status, "capcut", url, now, {}, state.assigned_editor_id),
+    replaceIf(database, id, state.status, "capcut", state.assigned_editor_id),
+    fileIf(database, id, state.status, "capcut", url, now, { fileKey: key }, state.assigned_editor_id),
     database.prepare("UPDATE player_videos SET updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(now, id, state.status, state.assigned_editor_id),
   ]);
+  await dropReplaced(files, old, [key]);
 }
 
 /**
