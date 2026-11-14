@@ -74,7 +74,7 @@ function rowThumb(row: Row) {
 }
 
 /** The photo or clip list: a file picker (several at once) and "Add a link", then a row per item. A refused choice shows under the picker, a failed upload under its row. */
-function FootageList({ kind, rows, setRows, max }: { kind: FootageKind; rows: Row[]; setRows: (update: (rows: Row[]) => Row[]) => void; max: number }) {
+function FootageList({ kind, rows, setRows, max, legend, intro }: { kind: FootageKind; rows: Row[]; setRows: (update: (rows: Row[]) => Row[]) => void; max: number; legend?: string; intro?: string }) {
   const [refused, setRefused] = useState(""), photo = kind === "photo", name = photo ? "Photo" : "Clip", left = max - rows.length;
   const patch = (key: string, change: Partial<Row>) => setRows(current => current.map(row => (row.key === key ? { ...row, ...change } : row)));
   function upload(files: File[]) {
@@ -96,7 +96,8 @@ function FootageList({ kind, rows, setRows, max }: { kind: FootageKind; rows: Ro
   }
   return (
     <fieldset className="video-card__form">
-      <legend>{photo ? `Photos (${PHOTOS_MIN} or ${PHOTOS_MAX})` : `Clips (up to ${CLIPS_MAX})`}</legend>
+      <legend>{legend ?? (photo ? `Photos (${PHOTOS_MIN} or ${PHOTOS_MAX})` : `Clips (up to ${CLIPS_MAX})`)}</legend>
+      {intro && <p>{intro}</p>}
       {!photo && <p className="fine">{CLIP_RULE}</p>}
       {rows.map((row, index) => (
         <div key={row.key} className="video-card__form">
@@ -132,19 +133,21 @@ function FootageList({ kind, rows, setRows, max }: { kind: FootageKind; rows: Ro
   );
 }
 
+const filled = (rows: readonly Row[]) => rows.filter(row => row.url.trim());
+const clipBody = (rows: readonly Row[]) => filled(rows).map(row => ({ url: row.url.trim(), title: row.title, timestamps: row.timestamps, ...(row.durationSeconds !== null ? { durationSeconds: row.durationSeconds } : {}) }));
+/** Still uploading, or an upload failed (never dropped silently, sol-loop S1). */
+const uploadState = (rows: readonly Row[]) => ({
+  uploading: rows.some(row => row.source === "upload" && !row.url && !row.upload?.problem),
+  failed: rows.some(row => row.source === "upload" && !row.url && Boolean(row.upload?.problem)),
+});
+const UPLOAD_FAILED_NOTICE = "An upload failed. Remove it or upload the file again before sending.";
+
 function SubmissionForm({ video, onDone }: { video?: PlayerVideo; onDone: () => void }) {
   const [photos, setPhotos] = useState(() => (video?.photos ?? []).map(url => rowOf(url))), [clips, setClips] = useState(() => (video?.clips ?? []).map(clip => rowOf(clip.url, clip)));
   const [onScreenLabel, setLabel] = useState(video?.onScreenLabel ?? ""), [clipNote, setClipNote] = useState(video?.clipNote ?? "");
   const action = useVideoAction(SUBMIT_PATH, onDone);
-  const uploading = [...photos, ...clips].some(row => row.source === "upload" && !row.url && !row.upload?.problem);
-  // A failed upload is never dropped silently (sol-loop S1): the player removes it or chooses the file again before sending.
-  const failed = [...photos, ...clips].some(row => row.source === "upload" && !row.url && Boolean(row.upload?.problem));
-  const filled = (rows: readonly Row[]) => rows.filter(row => row.url.trim());
-  const body = () => ({
-    photos: filled(photos).map(row => row.url.trim()),
-    clips: filled(clips).map(row => ({ url: row.url.trim(), title: row.title, timestamps: row.timestamps, ...(row.durationSeconds !== null ? { durationSeconds: row.durationSeconds } : {}) })),
-    onScreenLabel, clipNote,
-  });
+  const { uploading, failed } = uploadState([...photos, ...clips]);
+  const body = () => ({ photos: filled(photos).map(row => row.url.trim()), clips: clipBody(clips), onScreenLabel, clipNote });
   return (
     <form className="video-card__form" noValidate onSubmit={event => { event.preventDefault(); if (!uploading && !failed) void action.run(body()); }}>
       <FootageList kind="photo" rows={photos} setRows={setPhotos} max={PHOTOS_MAX} />
@@ -152,7 +155,7 @@ function SubmissionForm({ video, onDone }: { video?: PlayerVideo; onDone: () => 
       <FormField label="Clip note" markOptional help="Your jersey color and number."><TextareaField value={clipNote} maxLength={NOTE_MAX} rows={3} onChange={event => setClipNote(event.target.value)} /></FormField>
       <FormField label="On-screen label" markOptional help={`Text for the video, such as "Header goal".`}><Input value={onScreenLabel} maxLength={LABEL_MAX} onChange={event => setLabel(event.target.value)} /></FormField>
       <Button type="submit" size="small" disabled={action.busy || uploading || failed}>{uploading ? "Uploading…" : "Send for review"}</Button>
-      <Notice text={failed ? "An upload failed. Remove it or upload the file again before sending." : action.problem} />
+      <Notice text={failed ? UPLOAD_FAILED_NOTICE : action.problem} />
     </form>
   );
 }
@@ -162,13 +165,16 @@ function ApproveButton({ onDone }: { onDone: () => void }) {
   return <div className="video-card__form"><Button type="button" size="small" disabled={action.busy} onClick={() => void action.run({ decision: "approve" })}>Approve video</Button><Notice text={action.problem} /></div>;
 }
 
-function RevisionForm({ left, onDone }: { left: number; onDone: () => void }) {
-  const [note, setNote] = useState(""), action = useVideoAction(DECISION_PATH, onDone);
+/** The revision request: the note, and optional clips the player forgot (plan 0096), up to `CLIPS_MAX` on the whole video. */
+function RevisionForm({ left, existingClips, onDone }: { left: number; existingClips: number; onDone: () => void }) {
+  const [note, setNote] = useState(""), [clips, setClips] = useState<Row[]>([]), action = useVideoAction(DECISION_PATH, onDone);
+  const { uploading, failed } = uploadState(clips);
   return (
-    <form className="video-card__form" onSubmit={event => { event.preventDefault(); void action.run({ decision: "revise", note }); }}>
+    <form className="video-card__form" onSubmit={event => { event.preventDefault(); if (!uploading && !failed) void action.run({ decision: "revise", note, clips: clipBody(clips) }); }}>
       <FormField label="What should change" help={`${left} of ${MAX_REVISIONS} revision requests left.`}><TextareaField value={note} maxLength={NOTE_MAX} rows={3} onChange={event => setNote(event.target.value)} /></FormField>
-      <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Request a revision</Button>
-      <Notice text={action.problem} />
+      <FootageList kind="clip" rows={clips} setRows={setClips} max={Math.max(0, CLIPS_MAX - existingClips)} legend="Add clips (optional)" intro="Forgot a clip? Add it here." />
+      <Button type="submit" size="small" variant="secondary" disabled={action.busy || uploading || failed}>{uploading ? "Uploading…" : "Request a revision"}</Button>
+      <Notice text={failed ? UPLOAD_FAILED_NOTICE : action.problem} />
     </form>
   );
 }
@@ -198,7 +204,7 @@ export function PlayerVideoDetail({ card, onDone }: { card: PlayerVideoCardData;
           <p>{video.revisionsLeft > 0 ? "Watch your video, then approve it or ask for changes." : "Watch your video, then approve it."}</p>
           <ApproveButton onDone={onDone} />
           {video.revisionsLeft > 0
-            ? <RevisionForm left={video.revisionsLeft} onDone={onDone} />
+            ? <RevisionForm left={video.revisionsLeft} existingClips={video.clips.length} onDone={onDone} />
             : <p>You have used all {MAX_REVISIONS} revision requests. You can approve this video, or contact an admin {support ? `at ${support}` : "using the details in your Welcome guide"}.</p>}
         </div>
       )}
@@ -206,12 +212,16 @@ export function PlayerVideoDetail({ card, onDone }: { card: PlayerVideoCardData;
   );
 }
 
+/** The modal's status badge only when it says something the column does not (plan 0096): in Player review both read "Ready for your review". */
+export const showsStatusBadge = (status: VideoStatus) => PLAYER_VIDEO_LABEL[status] !== (PLAYER_COLUMNS.find(item => item.statuses.includes(status))?.title ?? PLAYER_VIDEO_LABEL[status]);
+
 /** The card's modal: one pane, with the column and the player's status above the title. It stays open after an action and follows the card; the body is keyed by status, so a new step starts with fresh forms. */
 function PlayerVideoModal({ card, status, onChanged, onClose }: { card: PlayerVideoCardData; status: VideoStatus; onChanged: () => unknown; onClose: () => void }) {
   const column = PLAYER_COLUMNS.find(item => item.statuses.includes(status))?.title ?? PLAYER_VIDEO_LABEL[status];
+  const badge = showsStatusBadge(status);
   return (
     <Modal open size="lg" title={PLAYER_CARD_TITLE} onClose={onClose}
-      eyebrow={<><span className="video-modal__list"><Icon name="board" size={14} />{column}</span><StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge></>}>
+      eyebrow={<><span className="video-modal__list"><Icon name="board" size={14} />{column}</span>{badge && <StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge>}</>}>
       <PlayerVideoDetail key={status} card={card} onDone={() => void onChanged()} />
     </Modal>
   );

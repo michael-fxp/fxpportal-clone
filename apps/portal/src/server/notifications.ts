@@ -1,4 +1,4 @@
-import type { VideoActor, VideoStatus } from "@/lib/video";
+import { clipCount, type VideoActor, type VideoStatus } from "@/lib/video";
 
 /**
  * In-app notifications (issue #89). One row per recipient; an account only ever reads and marks its own rows, by the session's account ID.
@@ -21,7 +21,9 @@ type Audience = "player" | "admins" | "editor";
 type VideoNotice = { audience: Audience; kind: string; title: string; body: string };
 
 /** Who hears of a move into `to`, by `actor`. `{player}` is replaced by the video's player name. The actor is left out later, in SQL. */
-export function videoNotices(to: VideoStatus, actor: VideoActor): VideoNotice[] {
+/** `addedClips`: clips the player added with a revision request (plan 0096), named in the admin and editor notices. */
+export function videoNotices(to: VideoStatus, actor: VideoActor, addedClips = 0): VideoNotice[] {
+  const added = addedClips ? ` ${clipCount(addedClips).replace("clip", "new clip")} added.` : "";
   switch (to) {
     case "admin_review": return [{ audience: "admins", kind: "video_submitted", title: "New footage from {player}", body: "Footage is waiting for review." }];
     case "files_missing": return [{ audience: "player", kind: "video_files_missing", title: "Some files are missing", body: "Open your video to see what needs replacing." }];
@@ -29,8 +31,8 @@ export function videoNotices(to: VideoStatus, actor: VideoActor): VideoNotice[] 
     case "revision": return [
       { audience: "player", kind: "video_revision", title: "Your revision has started", body: "Your video is back with the editor." },
       ...(actor.kind === "player" ? [
-        { audience: "admins" as const, kind: "video_revision_requested", title: "{player} asked for a revision", body: "The video is back with the editor." },
-        { audience: "editor" as const, kind: "video_revision_editor", title: "{player} asked for changes", body: "The video is back with you for a revision." },
+        { audience: "admins" as const, kind: "video_revision_requested", title: "{player} asked for a revision", body: `The video is back with the editor.${added}` },
+        { audience: "editor" as const, kind: "video_revision_editor", title: "{player} asked for changes", body: `The video is back with you for a revision.${added}` },
       ] : []),
     ];
     case "final_review": return [{ audience: "admins", kind: "video_final_check", title: "Final video from {player}", body: "The editor sent the final video for the final check." }];
@@ -54,17 +56,17 @@ const RECIPIENTS: Record<Audience, string> = { player: PLAYER_RECIPIENTS, admins
 const HREFS: Record<Audience, string> = { player: PLAYER_VIDEO_HREF, admins: ADMIN_VIDEO_HREF, editor: EDITOR_VIDEO_HREF };
 
 /** The inserts for one move: one statement per audience, every recipient in one `INSERT ... SELECT`, never the actor. */
-export function videoNoticeStatements(database: D1Database, videoId: string, to: VideoStatus, actor: VideoActor, now: string): D1PreparedStatement[] {
-  return videoNotices(to, actor).map(notice => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
+export function videoNoticeStatements(database: D1Database, videoId: string, to: VideoStatus, actor: VideoActor, now: string, addedClips = 0): D1PreparedStatement[] {
+  return videoNotices(to, actor, addedClips).map(notice => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
     SELECT lower(hex(randomblob(16))), a.id, ?1, replace(?2, '{player}', v.player_name), ?3, ?4, ?5 FROM player_videos v JOIN account a ON a.status = 'active' AND a.id <> ?6
     WHERE v.id = ?7 AND ${RECIPIENTS[notice.audience]}`)
     .bind(notice.kind, notice.title, notice.body, HREFS[notice.audience], now, actor.id, videoId));
 }
 
 /** Best effort, after the move has been written: a failure here is logged by name and never reaches the caller. */
-export async function notifyVideoMove(database: D1Database, videoId: string, to: VideoStatus, actor: VideoActor, now: string) {
+export async function notifyVideoMove(database: D1Database, videoId: string, to: VideoStatus, actor: VideoActor, now: string, addedClips = 0) {
   try {
-    const statements = videoNoticeStatements(database, videoId, to, actor, now);
+    const statements = videoNoticeStatements(database, videoId, to, actor, now, addedClips);
     if (statements.length) await database.batch(statements);
   } catch {
     console.error(JSON.stringify({ event: "video_notification_failed", to }));

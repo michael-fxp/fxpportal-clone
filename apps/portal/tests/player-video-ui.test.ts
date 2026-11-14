@@ -3,7 +3,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PlayerVideoBoardView, PlayerVideoDetail } from "../src/components/player-video-board";
+import { PlayerVideoBoardView, PlayerVideoDetail, showsStatusBadge } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { VideoDetail } from "../src/components/video-card-modal";
 import type { AdminVideo, EditorVideo, PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
@@ -173,4 +173,20 @@ test("staff modal: an uploaded final plays, an uploaded CapCut zip downloads, li
   assert.ok(uploads.includes('aria-label="Final video: Final video"') && uploads.includes("Download CapCut project") && uploads.includes(" download=\"\""));
   const links = render("https://example.com/f.mp4", "https://www.capcut.com/s/x");
   assert.ok(links.includes(">Final video <") && links.includes(">CapCut <") && !links.includes("Download CapCut project"));
+});
+
+test("plan 0096: the modal shows the status badge only when it differs from the column; Ready for your review once", () => {
+  assert.equal(showsStatusBadge("player_review"), false);
+  assert.equal(showsStatusBadge("uploaded"), true, "Uploaded, in the In review column");
+  assert.equal(showsStatusBadge("revision"), false);
+});
+
+test("plan 0096: the revision form adds clips (several at once, or a link), capped at 10 on the whole video", () => {
+  const body = on("player_review", { finalUrl: "https://example.com/final.mp4" });
+  for (const text of ["Add clips (optional)", "Forgot a clip? Add it here.", "Add a clip link", "Request a revision"]) assert.ok(body.includes(text), text);
+  const form = body.slice(body.indexOf("Add clips (optional)"));
+  assert.match(form, /<input[^>]*type="file"[^>]*multiple/, "several files at once");
+  const clips = Array.from({ length: 10 }, (_, index) => ({ url: `https://example.com/c${index}.mp4`, title: `Clip ${index}`, timestamps: "", durationSeconds: null }));
+  const full = on("player_review", { clips }), fullForm = full.slice(full.indexOf("Add clips (optional)"));
+  assert.match(fullForm, /<button[^>]*disabled=""[^>]*>[^]*?Add a clip link/, "no room for another clip");
 });

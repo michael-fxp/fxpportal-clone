@@ -188,7 +188,10 @@ export const revisionLabel = (revisionCount: number) => (revisionCount > 0 ? `Re
 export type VideoActivity = { id: string; at: string; actor: string; text: string; note: string | null };
 
 /** Legacy event text from its statuses. New assignment/handover and CapCut kinds take precedence in server activity shaping. */
-export function activityText(from: VideoStatus | null, to: VideoStatus): string {
+/** "1 clip", "2 clips". */
+export const clipCount = (count: number) => `${count} clip${count === 1 ? "" : "s"}`;
+/** `addedClips`: clips the player added with a revision request (plan 0096). */
+export function activityText(from: VideoStatus | null, to: VideoStatus, addedClips = 0): string {
   if (from === to) return "CapCut link saved";
   switch (to) {
     case "uploaded": return from === "files_missing" ? "Links corrected" : "Links submitted";
@@ -198,7 +201,7 @@ export function activityText(from: VideoStatus | null, to: VideoStatus): string 
     case "editing": return from === "final_review" ? "Returned to editor" : "Editing started";
     case "final_review": return "Final video sent for check";
     case "player_review": return "Passed to player";
-    case "revision": return from === "final_review" ? "Returned to editor" : "Player asked for changes";
+    case "revision": return from === "final_review" ? "Returned to editor" : `Player asked for changes${addedClips ? `, added ${clipCount(addedClips)}` : ""}`;
     case "done": return "Player approved";
   }
 }
@@ -268,8 +271,13 @@ export const submissionSchema = z.strictObject({
 export type VideoSubmission = z.output<typeof submissionSchema>;
 export const decisionSchema = z.discriminatedUnion("decision", [
   z.strictObject({ decision: z.literal("approve") }),
-  z.strictObject({ decision: z.literal("revise"), note: note("what should change") }),
+  z.strictObject({ decision: z.literal("revise"), note: note("what should change"), clips: z.array(clip).max(CLIPS_MAX, `You can have at most ${CLIPS_MAX} clips.`).prefault([]) }).superRefine((value, context) => {
+    // Clips added with a revision (plan 0096) follow the submit rule.
+    const problem = value.clips.map((item, index) => clipProblem(item, index + 1)).find(Boolean);
+    if (problem) context.addIssue({ code: "custom", message: problem, path: ["clips"] });
+  }),
 ]);
+export const CLIPS_CAP = `You can have at most ${CLIPS_MAX} clips.`;
 export type VideoDecision = z.output<typeof decisionSchema>;
 /** The first problem, in words for the notice under the button. */
 export const videoProblem = (error: z.ZodError, fallback = "Check the form and try again.") => error.issues[0]?.code === "invalid_type" ? fallback : error.issues[0]?.message ?? fallback;
