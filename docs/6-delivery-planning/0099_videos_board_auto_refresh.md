@@ -28,9 +28,9 @@ DS (reusable, no portal knowledge)
 - `RefreshCountdown({ seconds = 300, onRefresh, paused, label = "Refresh" })`: `Button size="small" variant="secondary"` with `<Icon name="refresh" />` and `m:ss`.
   - `onRefresh: () => Promise<unknown>`. While it runs: `loading`, button `disabled`/`aria-busy`, clicks ignored. When it settles: `reset()` to full time, counting resumes.
   - Click: clears the pending timeout, refreshes now, resets to 5:00.
-  - Elapsed while `paused`: does not fetch; marks "due". When `paused` turns false and it is due, refreshes once, then resets.
+  - `paused`: freezes the countdown (time does not run). On unpause it continues from the frozen value (deadline = now + remaining). Only if it had already reached 0:00 when the pause began ("due") does unpause refresh once, then reset.
   - Accessible name stable: `aria-label` = "Refresh board"; time digits `aria-hidden`; `title` = "Refreshes automatically every 5 minutes". No `aria-live` on the time.
-  - Hidden tab: the hook also pauses on `document.visibilityState === "hidden"` (listens to `visibilitychange`); on return, if due, refreshes once.
+  - Hidden tab: the hook also pauses on `document.visibilityState === "hidden"` (listens to `visibilitychange`); on return it continues from the frozen value; if it was due, refreshes once.
 - Export from `components/index.ts`. Brochure entry with the other buttons, if the brochure lists widgets.
 
 Portal
@@ -69,14 +69,14 @@ Tests (`video-boards-ui.test.ts` + a DS test)
 2. The time goes down by one each second (4:59, 4:58, ...).
 3. At 0:00 the board reloads without a page reload (a card moved elsewhere shows its new column) and the button shows `5:00` again.
 4. Clicking the button reloads the board at once and resets it to `5:00`. While loading, the button is disabled; a double click makes one request (Network tab).
-5. With a card modal open, the time stops; nothing reloads, typed text in a modal form stays. If it would have reached 0:00, the board reloads once right after the modal closes, then shows `5:00`.
+5. With a card modal open, the time stops; nothing reloads, typed text in a modal form stays. On close the time continues from where it stopped (paused at 4:12 for 60 s, shows 4:12 on close, not 3:12). Only if it had already reached 0:00 when the modal opened does the board reload once right after close, then show `5:00`.
 6. With the drop confirm dialog open, the time stops too.
-7. With the browser tab hidden, the time stops; on return it resumes (or reloads once if it was due).
+7. With the browser tab hidden, the time stops; on return it continues from where it stopped (or reloads once if it had already reached 0:00 when hidden).
 8. If a reload fails (offline), the old cards stay, an info notice under the toolbar says the board could not refresh, and the countdown restarts at `5:00`. The next good reload removes the notice.
 9. "Reset order" still appears only after the user rearranged the board, and works as before.
 10. A screen reader names the button "Refresh board" and does not announce each second.
 11. The player video board has no refresh button.
-12. The page footer shows portal 0.3.91.
+12. Settings > About shows portal 0.3.91.
 
 ## To confirm
 
@@ -94,7 +94,25 @@ None; all decided.
 
 ## As built
 
-- DS `apps/shared/design-system/src/components/refresh-countdown.tsx`: `createCountdown` (no React; one chained timeout per tick, wall-clock deadline, fires once at 0, pause freezes the shown time while the deadline stands, so resuming after it passed fires once), `useCountdown` (adds the hidden-tab pause via `visibilitychange`), `singleFlight` (one refresh at a time) and `RefreshCountdown`. Styles `.ds-refresh-countdown` in `widgets.css`. Exported from `components/index.ts`. No brochure or Storybook entry added.
+- DS `apps/shared/design-system/src/components/refresh-countdown.tsx`: `createCountdown` (no React; one chained timeout per tick, wall-clock deadline, fires once at 0, pause freezes the countdown; resume continues from the frozen value by moving the deadline to now + remaining; fires once on resume only if it was already due when paused), `useCountdown` (adds the hidden-tab pause via `visibilitychange`), `singleFlight` (one refresh at a time) and `RefreshCountdown`. Styles `.ds-refresh-countdown` in `widgets.css`. Exported from `components/index.ts`. No brochure or Storybook entry added.
 - The DS tests run in Node without a DOM, so the timing is tested on `createCountdown` and `singleFlight` with a fake clock (`tests/refresh-countdown.test.tsx`), and the button as markup. The React wiring (hook, visibility) is covered by QA in the browser.
 - Portal `VideoBoard` toolbar always renders: row with "Reset order" (when arranged) and the refresh button (`.video-board__refresh`, `margin-inline-start:auto`), notice under the row. Paused while a card modal or the drop confirm is open or a drop is sending. A failed refresh shows "The board could not refresh. It will try again in 5 minutes."
 - Tests: `apps/portal/tests/video-boards-ui.test.ts` toolbar markup, CSS placement, player board without the button; the plan 0089 fill test now expects the toolbar before the board.
+
+## Retro
+
+### Round 1
+
+QA 12/12 pass, one minor bug.
+
+- Bug 1 (minor, criteria 5 and 7): after a pause (card modal open or tab hidden) the countdown jumped ahead instead of continuing from where it stopped (paused 60 s at 5:00, showed 3:59 on close).
+  - Root cause: `createCountdown` froze only the shown value; the wall-clock deadline kept running during the pause, so on resume the remaining time was recomputed from the old deadline.
+  - Why missed: the plan contradicted itself. Approach and acceptance 5 said "time stops", while the As built note chose "deadline stands" and acceptance 5 also spoke of "would have reached 0:00" during a pause. The fake-clock tests checked "resume after the deadline fires once" but not "resume shows the frozen value".
+  - Decision: pause freezes; resume continues from the frozen value (deadline = now + remaining). A pause never makes the countdown due; refresh once on close or return only if it had already reached 0:00 when the pause began. Plan text aligned above.
+- Criterion 12 named a page footer that does not exist; reworded to Settings > About.
+
+Fix list:
+
+1. `createCountdown` in `apps/shared/design-system/src/components/refresh-countdown.tsx`: on pause store `remaining`; on resume set deadline = now + stored remaining. Expected: paused at 4:12 for 60 s shows 4:12 on resume, then 4:11 a second later; paused at 0:00 (due) fires once on resume and resets to 5:00. Add a fake-clock test for both cases in `tests/refresh-countdown.test.tsx`.
+
+Minor (for the human): none beyond Bug 1, which is fixed above. No deviation from scope.
