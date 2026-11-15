@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
@@ -146,4 +147,18 @@ test("the page renders the client index with ?open sync, and the screenshot scri
   assert.match(script, /only localhost is allowed/);
   assert.match(script, /"--local"/);
   assert.match(script, /request\.method\(\) === "GET"/);
+});
+
+test("no two manual images are byte-identical (plan 0101 retro)", () => {
+  const seen = new Map<string, string>();
+  for (const manual of MANUALS) for (const step of manual.sections) if (step.image) {
+    const hash = createHash("sha256").update(readFileSync(resolve("public", step.image.src.replace(/^\//, "")))).digest("hex");
+    assert.ok(!seen.has(hash) || seen.get(hash) === step.image.src, `${step.image.src} is the same image as ${seen.get(hash)}`);
+    seen.set(hash, step.image.src);
+  }
+});
+
+test("the Summary column wraps, so the manual table is not wider than its card (plan 0101 retro)", () => {
+  assert.match(readFileSync(resolve("src/components/manual-index.tsx"), "utf8"), /className="manual-summary"/);
+  assert.match(readFileSync(resolve("src/app/globals.css"), "utf8"), /\.manual-summary\{[^}]*white-space:normal/);
 });

@@ -59,7 +59,7 @@ export const onboardingManual: Manual = {
         "An admin opens the registration in Approvals.",
         "A closer opens the registration in My Players. A closer sees only the own registrations.",
       ],
-      image: image("approvals-list", "The Approvals page with registrations in the statuses Awaiting payment and Pending review."),
+      image: image("approvals-list", "The Approvals page on the Awaiting payment tab with one registration. The Pending tab holds the registrations in Pending review."),
     },
     {
       title: "Send the payment link",

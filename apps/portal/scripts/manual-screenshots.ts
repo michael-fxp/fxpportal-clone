@@ -57,6 +57,8 @@ async function seed() {
   }));
   const submission = (id: string, first: string, last: string, status: string, extra: Record<string, string> = {}) =>
     `INSERT OR REPLACE INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,answers_json,files_json,status,submitted_by_user_id,submitted_by_email) VALUES (${quote(id)},${quote(at)},${quote(at)},${quote(at)},${quote(`${first.toLowerCase()}@example.test`)},${quote(answers(first, last, extra))},'[]',${quote(status)},'manual-closer','manual-closer@example.test');`;
+  const ledger = (submissionId: string, entry: string, type: string, ...lines: [string, string][]) => lines.map(([side, account]) =>
+    `INSERT OR IGNORE INTO payments(id,entry_id,side,account,amount_minor,currency,submission_id,entry_type,paid_on,actor_user_id,created_at) VALUES (${quote(`${entry}-${side}`)},${quote(entry)},${quote(side)},${quote(account)},100000,'USD',${quote(submissionId)},${quote(type)},${type === "price" ? "NULL" : quote(at.slice(0, 10))},'manual-closer',${quote(at)});`).join("");
   const sql = [
     account("manual-admin", "Alex Admin", "admin", "active", 1), setPasswordSql("manual-admin", hash),
     account("manual-admin-two", "Robin Reyes", "admin", "active"),
@@ -68,6 +70,9 @@ async function seed() {
     submission("manual-sub-mateo", "Mateo", "Fake", "awaiting_payment"),
     submission("manual-sub-noah", "Noah", "Test", "pending_review", { amountPaid: "1000", paymentDate: at.slice(0, 10) }),
     `INSERT OR REPLACE INTO payment_links(id,submission_id,token_hash,created_by_user_id,created_at,expires_at,sent_at,used_at) VALUES ('manual-link-noah','manual-sub-noah',${quote("0".repeat(64))},'manual-closer',${quote(at)},${quote(later)},${quote(at)},${quote(at)});`,
+    // The ledger of Noah: the price and the reported full payment (USD 1,000), so the Approve dialog shows the real figures.
+    ledger("manual-sub-noah", "manual-entry-noah-price", "price", ["debit", "receivable"], ["credit", "sales"]),
+    ledger("manual-sub-noah", "manual-entry-noah-paid", "payment_reported", ["debit", "unverified_receipts"], ["credit", "receivable"]),
   ].join("\n");
   execFileSync(resolve("node_modules/.bin/wrangler"), ["d1", "execute", "portal-db-local", "--local", "--command", sql], { stdio: ["ignore", "ignore", "inherit"] });
   console.log("Seeded made-up accounts and registrations (@example.test) in the local D1.");
@@ -159,6 +164,7 @@ try {
   await page.getByLabel("Last name").fill("Fake").catch(() => undefined);
   await capture(page, "onboarding/onboarding-form");
   await go(page, "/approvals");
+  await page.getByRole("tab", { name: /^Awaiting payment/ }).click(); await settle(page);
   await capture(page, "onboarding/approvals-list");
   await go(page, "/approvals/manual-sub-mateo");
   await page.getByRole("button", { name: /Send payment link/ }).click(); await settle(page);
