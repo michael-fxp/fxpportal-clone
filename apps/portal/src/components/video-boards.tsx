@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, ConfirmModal, KanbanBoard, useBoardArrangement } from "@fxp/design-system";
+import { Alert, Button, ConfirmModal, KanbanBoard, RefreshCountdown, useBoardArrangement } from "@fxp/design-system";
 import type { KanbanColumnData, TaskCardData } from "@fxp/design-system";
 import type { ReactNode } from "react";
 import { failureMessage } from "@/lib/http";
@@ -17,6 +17,7 @@ export { ClipItem, Notice, OpenLink, useVideoAction } from "./video-card-modal";
  * A card may change column by drag only where the modal has a one-press button for that move (`ADMIN_DROPS`, `EDITOR_DROPS`): the drop asks first, then sends the same request.
  * Every other move needs a form or a server check, so the board refuses it while the card is over that column.
  * Both boards have a fixed height (`fill`: the space under the top bar, each column scrolls its own cards) and can be dragged sideways by their empty space (`pannable`).
+ * Top right of both boards, a refresh button counts down from 5:00 and reloads the board at 0:00 or on a click (plan 0100). It stops while a card modal or the drop confirm is open, so nothing reloads under a form.
  * The `...View` parts have no fetching, so the markup tests render them directly.
  */
 
@@ -64,6 +65,11 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard }
   // New data settles an old "could not reload" notice.
   const signature = columns.map(column => `${column.id}:${column.cards.map(card => card.id).join(",")}`).join("|");
   useEffect(() => setNotice(""), [signature]);
+  // A failed refresh keeps the old cards and says so under the toolbar; the next good one clears it (the signature effect, or here when nothing changed).
+  const refresh = async () => {
+    const ok = await onChanged();
+    setNotice(ok === false ? "The board could not refresh. It will try again in 5 minutes." : "");
+  };
   const close = () => { if (!busy) { setAsking(null); setProblem(""); } };
   async function send() {
     if (!asking) return;
@@ -92,12 +98,15 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard }
           if (from?.id === columnId) arrangement.placeCard(shown, cardId, columnId, index);
         }}
         onColumnsReorder={arrangement.placeColumns}
-        toolbar={arrangement.arranged || notice ? (
-          <div className="video-card__form">
-            {arrangement.arranged && <Button type="button" size="small" variant="secondary" onClick={arrangement.reset}>Reset order</Button>}
+        toolbar={(
+          <div className="video-board__toolbar">
+            <div className="video-board__toolbar-row">
+              {arrangement.arranged && <Button type="button" size="small" variant="secondary" onClick={arrangement.reset}>Reset order</Button>}
+              <div className="video-board__refresh"><RefreshCountdown onRefresh={refresh} paused={openId !== null || asking !== null || busy} /></div>
+            </div>
             {notice && <Alert tone="info">{notice}</Alert>}
           </div>
-        ) : undefined} />
+        )} />
       {asking && <ConfirmModal open title={asking.drop.title} description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={busy} error={problem}
         onConfirm={() => void send()} onClose={close} />}
       {openId && openColumn && renderCard(openId, closeCard)}
