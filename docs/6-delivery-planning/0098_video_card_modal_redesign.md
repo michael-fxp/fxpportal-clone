@@ -114,6 +114,7 @@ Issue #95 re-read (gh `--json` works; plain view printed nothing). Issue text: o
 - `VideoDetail`: section "Media" (`film`), one `MediaStrip` with photos, clips, final (uploaded `clip`, external `link`) and external CapCut (`link`); uploaded CapCut zip stays a download link; empty text "No photos, clips or video yet." `FootageStrip` stays for the player modal.
 - `PlayerVideoModal`: badge only; `showsStatusBadge` and its test removed. Unused `.video-modal__list` and `.video-detail__links` CSS removed.
 - Tests: DS `activity-table.test.tsx` (scroll region, unchanged default); `video-boards-ui.test.ts` (Media order, link tiles, no `aside`, badge-only header, 320px region, empty text, zip); `player-video-ui.test.ts` (link tiles, badge-only header).
+- Fix round 1: final and CapCut tiles pass only `label`; the visible caption goes in as children (`ds-media__title` span), so the name and preview title read "Final video" / "CapCut" once. DS unchanged. Test in `video-boards-ui.test.ts` asserts the exact name and caption for an external and an uploaded final.
 
 ## Retro
 

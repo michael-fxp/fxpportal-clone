@@ -217,6 +217,8 @@ function videoActions(view: VideoCardView, onDone: () => void) {
   if (CAPCUT_STATUSES.includes(video.status)) return <CapcutForm video={video} onDone={onDone} />;
   return null;
 }
+// The caption goes in as children, not `title`: MediaThumbnail joins `label` and `title` for the name and preview title, so "Final video: Final video" (plan 0098 retro 1).
+const Caption = ({ text }: { text: string }) => <span className="ds-media__title" title={text}>{text}</span>;
 export const NO_MEDIA = "No photos, clips or video yet.";
 export const NOTHING_TO_DO = "Nothing to do at this step.";
 
@@ -228,8 +230,8 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
   const revisions = revisionLabel(video.revisionCount);
   // Media (plan 0098): photos, clips, then the final video and CapCut as tiles. An uploaded final plays; an external final or CapCut is a link tile whose preview opens it in a new tab. An uploaded CapCut zip has no preview, so it stays a download link.
   const uploadedFinal = !!video.finalUrl && !!footageIdOf(video.finalUrl), uploadedCapcut = !!video.capcutUrl && !!footageIdOf(video.capcutUrl);
-  const tiles = [...(video.finalUrl ? [<MediaThumbnail key="final" kind={uploadedFinal ? "clip" : "link"} url={video.finalUrl} label="Final video" title="Final video" />] : []),
-    ...(video.capcutUrl && !uploadedCapcut ? [<MediaThumbnail key="capcut" kind="link" url={video.capcutUrl} label="CapCut" title="CapCut" />] : [])];
+  const tiles = [...(video.finalUrl ? [<MediaThumbnail key="final" kind={uploadedFinal ? "clip" : "link"} url={video.finalUrl} label="Final video"><Caption text="Final video" /></MediaThumbnail>] : []),
+    ...(video.capcutUrl && !uploadedCapcut ? [<MediaThumbnail key="capcut" kind="link" url={video.capcutUrl} label="CapCut"><Caption text="CapCut" /></MediaThumbnail>] : [])];
   const media = video.photos.length + video.clips.length + tiles.length > 0;
   const actions = videoActions(view, onDone);
   return (

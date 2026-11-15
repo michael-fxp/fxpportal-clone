@@ -121,7 +121,7 @@ test("admin modal: the sections in order, every fact and link, CV or No CV, and 
   }
   assert.match(details, /<dt>CV<\/dt><dd><a class="player-link" href="https:\/\/example\.com\/cv\.pdf" target="_blank" rel="noopener noreferrer">Open CV/);
   const links = section(html, "Media");
-  for (const [href, label] of [["https://example.com/f.mp4", "Final video: Final video"], ["https://example.com/cc", "CapCut: CapCut"]]) {
+  for (const [href, label] of [["https://example.com/f.mp4", "Final video"], ["https://example.com/cc", "CapCut"]]) {
     assert.ok(links.includes(`aria-label="${label}" title="${href}" data-media-kind="link"`), `${label} is a link tile, not a plain link (plan 0098)`);
     assert.ok(!links.includes(`<a class="player-link" href="${href}"`), `${label} is not an <a>`);
   }
@@ -130,6 +130,13 @@ test("admin modal: the sections in order, every fact and link, CV or No CV, and 
   }
   assert.ok(links.indexOf("Photo 1") < links.indexOf("Clip 1") && links.indexOf("Clip 1") < links.indexOf("Final video") && links.indexOf("Final video") < links.indexOf("CapCut"), "photos, clips, final, CapCut in one strip");
   assert.equal(links.split('class="ds-media-strip"').length - 1, 1, "one strip");
+  // Retro 1: name and preview title say "Final video" once, for a link and an upload; the caption stays.
+  for (const finalUrl of ["https://example.com/f.mp4", `/api/player/video/files/${"a".repeat(32)}.mp4`]) {
+    const media = section(adminDetail(video("revision", { finalUrl })), "Media");
+    assert.ok(!media.includes("Final video: Final video") && !/Final video: /.test(media), `${finalUrl}: no doubled name`);
+    assert.match(media, /aria-label="Final video"/, `${finalUrl}: name is exactly "Final video"`);
+    assert.ok(media.includes('<span class="ds-media__title" title="Final video">Final video</span>'), `${finalUrl}: caption kept`);
+  }
   assert.ok(links.includes('class="ds-media__title" title="Header goal clip">Header goal clip</span>') && links.includes('class="ds-media__duration">1:15</span>') && links.includes("0:15 - 0:20 Strong finish"), "a clip shows its title, length and timestamps with its thumbnail (issue #88)");
   const bare = section(adminDetail(video("admin_review")), "Details");
   assert.ok(bare.includes("<dt>CV</dt><dd>No CV</dd>") && bare.includes("<dt>Editor</dt><dd>Unassigned</dd>"));

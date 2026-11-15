@@ -171,9 +171,9 @@ test("staff modal: an uploaded final plays, an uploaded CapCut zip downloads, li
   const id = "c".repeat(32);
   const render = (finalUrl: string, capcutUrl: string) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: { ...adminVideo, status: "final_review", finalUrl, capcutUrl }, editors: [] }, onDone: () => undefined }));
   const uploads = render(`/api/player/video/files/${id}.mp4`, `/api/player/video/files/${id}.zip`);
-  assert.ok(uploads.includes('aria-label="Final video: Final video"') && uploads.includes("Download CapCut project") && uploads.includes(" download=\"\""));
+  assert.ok(uploads.includes('aria-label="Final video"') && uploads.includes("Download CapCut project") && uploads.includes(" download=\"\""));
   const links = render("https://example.com/f.mp4", "https://www.capcut.com/s/x");
-  assert.ok(links.includes('aria-label="Final video: Final video" title="https://example.com/f.mp4" data-media-kind="link"') && links.includes('aria-label="CapCut: CapCut" title="https://www.capcut.com/s/x" data-media-kind="link"') && !links.includes("Download CapCut project"), "links are link tiles (plan 0098)");
+  assert.ok(links.includes('aria-label="Final video" title="https://example.com/f.mp4" data-media-kind="link"') && links.includes('aria-label="CapCut" title="https://www.capcut.com/s/x" data-media-kind="link"') && !links.includes("Download CapCut project"), "links are link tiles (plan 0098)");
 });
 
 test("plan 0098: the player modal header is the status badge only, no column name", () => {
