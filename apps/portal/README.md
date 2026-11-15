@@ -60,7 +60,19 @@ pnpm secrets:upload --env staging   # or production; uploads only DOTENV_PRIVATE
 
 APIs enforce role, status and ownership on every request. Writes require the same origin unless explicitly machine-authenticated. Player Approver is a separate flag assigned to active admins in User Details. The last active admin and last active approver are protected.
 
-Admins have a User Manual at `/manual` (plan 0099): user management per role, in ASD-STE100 Simplified Technical English. Content: [`src/data/manual/user-management.ts`](src/data/manual/user-management.ts). Update it when account rules change.
+Admins have a User Manual at `/manual` (plans 0099, 0101): a table of manuals (User management, Onboarding); a click on a row or on Open shows the manual in a modal, and `/manual?open=<id>` links to it. Text is ASD-STE100 Simplified Technical English. Content: [`src/data/manual/`](src/data/manual/) (`index.ts` is the registry). Update it when account rules or the onboarding flow change.
+
+### Manual screenshots
+
+The images are in `public/manual/<manual>/<name>.webp` (1280 by 800, quality 80). To capture them again, use a local D1 with made-up data only (move `.wrangler/state` aside, then `pnpm --filter @fxp/portal db:migrate:local`), and do these steps:
+
+```sh
+pnpm --filter @fxp/portal video:stub        # terminal 1: the GHL read stub
+GHL_API_BASE=http://127.0.0.1:4976 GHL_READ_ONLY=1 RESEND_API_KEY=disabled-local pnpm --filter @fxp/portal dev   # terminal 2
+GHL_API_BASE=http://127.0.0.1:4976 VERIFY_PASSWORD=... pnpm --filter @fxp/portal manual:screenshots --seed     # terminal 3
+```
+
+The script accepts only a localhost URL, seeds with `--local` only, aborts every browser request that is not a GET (except the sign-in), blurs the default password, and renders the emails from the template functions to local files. It sends no email. It needs `cwebp` (`brew install webp`). Put your own `.wrangler/state` back after the capture.
 
 Roles/workspaces: [`src/lib/hubs.ts`](src/lib/hubs.ts). Navigation: [`src/lib/nav.ts`](src/lib/nav.ts).
 

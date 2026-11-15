@@ -1,5 +1,8 @@
 import { DEFAULT_STAFF_HUB_KEYS, hubLabel, roleLabels, STAFF_HUBS } from "@/lib/hubs";
 import type { Role } from "@/lib/hubs";
+import { STAFF_INVITE_SECONDS, STAFF_INVITE_SUBJECT } from "@/lib/staff-auth-mail";
+import { EMAIL_PREVIEW_CAPTION, shot } from "./types";
+import type { Manual, ManualImage, ManualStep } from "./types";
 
 /**
  * User Manual, section 1: user management (plan 0099). Text is ASD-STE100 Simplified Technical English:
@@ -138,7 +141,7 @@ export const userManagement: ManualSection = {
         "Use this procedure only when the account status is Invited.",
         "Go to Users.",
         "Open the row menu of the player. Click Resend invite.",
-        "Confirm the action.",
+        "In the window, click Resend invite.",
         "The portal sends a new activation link. The new link is valid for 24 hours.",
         "The new link stops all older links of this player.",
         "You can also click Resend invitation on the account page.",
@@ -157,5 +160,43 @@ export const userManagement: ManualSection = {
       deactivate,
       access: ["A player sees Home and Settings.", "A player has no workspaces.", "A player sees only the own profile, CV and video."],
     },
+  ],
+};
+
+const ID = "user-management";
+const image = (name: string, alt: string, caption?: string) => shot(ID, name, alt, caption);
+const inviteDays = STAFF_INVITE_SECONDS / 86400;
+
+/** The screenshot (and for staff invitations, the email facts) of each role step (plan 0101). Steps with no entry have text only. */
+const extras: Partial<Record<`${Role}:${(typeof MANUAL_SUBSECTIONS)[number][0]}`, { image?: ManualImage; facts?: ManualStep["facts"] }>> = {
+  "admin:create": { image: image("invite-user", "The Invite user window with the name, login email, role and the default password field. The password is blurred.", "The Invite user window. The default password is blurred.") },
+  "admin:resendInvite": { image: image("account-page", "The account page of a user with the status Invited and the Resend invitation button.") },
+  "admin:edit": { image: image("edit-user", "The Edit user window with the display name, login email, role and workspace access.") },
+  "admin:deactivate": { image: image("disable-user", "The Disable account window that asks you to confirm.") },
+  "staff:create": { image: image("invite-staff", "The Invite user window with the role Staff and the Workspace access list.") },
+  "staff:resendInvite": {
+    image: image("email-staff-invite", "The invitation email to a staff member with the Activate account button.", EMAIL_PREVIEW_CAPTION),
+    facts: [{ label: "Subject", value: STAFF_INVITE_SUBJECT }, { label: "To", value: "The user" }, { label: "Button", value: "Activate account" }, { label: "Link valid for", value: `${inviteDays} days` }],
+  },
+  "player:create": { image: image("approvals-list", "The Approvals page with a list of player registrations.") },
+  "player:resendInvite": { image: image("resend-invite", "The Resend invite window for a player with the status Invited.") },
+};
+
+const workspaceLines = userManagement.staffWorkspaces.map(row => `${row.label}: ${row.opens} New staff: ${row.defaultOn ? "On" : "Off"}.`);
+
+/** Section 1 as a manual of the User Manual table (plan 0101): the overview, the rules, then the five tasks of each role. */
+export const userManagementManual: Manual = {
+  id: ID,
+  title: userManagement.title,
+  summary: "Create, invite, edit and disable the accounts of admins, staff, closers and players.",
+  lastChecked: userManagement.lastChecked,
+  sections: [
+    { title: "Roles and the Users page", lines: userManagement.intro, image: image("users-list", "The Users page with the list of accounts, the search field and the Invite user button.") },
+    { title: "Rules for all accounts", lines: userManagement.guards },
+    ...userManagement.roles.flatMap(part => MANUAL_SUBSECTIONS.map(([key, title]): ManualStep => {
+      const extra = extras[`${part.role}:${key}`];
+      const lines = part.role === "staff" && key === "access" ? [...part[key], ...workspaceLines] : part[key];
+      return { title: `${part.label}: ${title}`, lines, ...(extra?.facts ? { facts: extra.facts } : {}), ...(extra?.image ? { image: extra.image } : {}) };
+    })),
   ],
 };

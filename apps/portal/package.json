@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.92",
+  "version": "0.3.93",
   "private": true,
   "type": "module",
   "scripts": {
@@ -25,6 +25,7 @@
     "e2e:cleanup": "tsx scripts/e2e-cleanup.ts",
     "payments:backfill": "tsx scripts/payments-backfill.ts",
     "mail:preview": "tsx scripts/mail-preview.ts",
+    "manual:screenshots": "tsx scripts/manual-screenshots.ts",
     "staging:wipe": "tsx scripts/staging-wipe.ts",
     "staging:seed": "tsx scripts/staging-seed.ts",
     "staging:check": "tsx scripts/staging-check.ts",
