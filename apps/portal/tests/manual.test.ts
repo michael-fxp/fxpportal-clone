@@ -7,6 +7,9 @@ import { breadcrumbsFor, buildNav, searchPages } from "../src/lib/nav";
 import { HUBS, roleLabels, ROLES, STAFF_HUBS } from "../src/lib/hubs";
 import { MANUAL_SUBSECTIONS, userManagement } from "../src/data/manual/user-management";
 import { MANUALS, manualById } from "../src/data/manual";
+import { CV_PLAYER_LABEL, CV_STATUS_LABEL, CV_STORED_STATUSES, canMoveCv } from "../src/lib/cv";
+import { CV_FAILED_SUBJECT, CV_MAIL_BUTTON, CV_READY_SUBJECT } from "../src/lib/cv-mail";
+import { MANUAL_CV_PATHS, MANUAL_CV_PLAYERS, manualCvPathsValid, samplePdf } from "../scripts/manual-cv-data";
 import { APPROVAL_SUBJECT_CORRECTED, APPROVAL_SUBJECT_NEW } from "../src/data/manual/onboarding";
 import { approvalMail, APPROVAL_REVIEW_LABEL } from "../src/lib/approval-notice";
 import { withDefaults } from "../src/lib/onboarding";
@@ -71,8 +74,8 @@ test("the page does not show the default password value", () => {
 });
 
 /* Plan 0101: the table of manuals, screenshots and the Onboarding manual. */
-test("the registry lists User management then Onboarding, unique ids, each with text and steps", () => {
-  assert.deepEqual(MANUALS.map(manual => [manual.id, manual.title]), [["user-management", "User management"], ["onboarding", "Onboarding"]]);
+test("the registry lists User management, Onboarding then CV Review, unique ids, each with text and steps", () => {
+  assert.deepEqual(MANUALS.map(manual => [manual.id, manual.title]), [["user-management", "User management"], ["onboarding", "Onboarding"], ["cv-review", "CV Review"]]);
   assert.equal(new Set(MANUALS.map(manual => manual.id)).size, MANUALS.length);
   for (const manual of MANUALS) {
     assert.ok(manual.summary.trim() && manual.lastChecked.trim() && manual.sections.length > 0, manual.id);
@@ -87,17 +90,17 @@ test("the registry lists User management then Onboarding, unique ids, each with 
   assert.equal(manualById(null), undefined);
 });
 
-test("every manual line is STE: no should or may, sentences of 20 words or fewer in Onboarding, 25 in User management", () => {
+test("every manual line is STE: no should or may, sentences of 20 words or fewer, 25 in User management", () => {
   for (const manual of MANUALS) for (const step of manual.sections) for (const line of step.lines) {
     assert.doesNotMatch(line, /\b(should|may)\b/i, `${manual.id}: ${line}`);
-    const max = manual.id === "onboarding" ? 20 : 25;
+    const max = manual.id === "user-management" ? 25 : 20;
     for (const sentence of line.split(/(?<=\.)\s+/)) assert.ok(sentence.split(/\s+/).length <= max, `too long: ${sentence}`);
   }
 });
 
 test("each image exists under public/, is a webp under 300 KB, has alt text and the 1280 by 800 size", () => {
   const images = MANUALS.flatMap(manual => manual.sections.flatMap(step => (step.image ? [step.image] : [])));
-  assert.ok(images.length >= 15, `${images.length} images`);
+  assert.ok(images.length >= 27, `${images.length} images`);
   for (const image of images) {
     const file = resolve("public", image.src.replace(/^\//, ""));
     assert.ok(image.src.startsWith("/manual/") && image.src.endsWith(".webp") && existsSync(file), image.src);
@@ -161,4 +164,39 @@ test("no two manual images are byte-identical (plan 0101 retro)", () => {
 test("the Summary column wraps, so the manual table is not wider than its card (plan 0101 retro)", () => {
   assert.match(readFileSync(resolve("src/components/manual-index.tsx"), "utf8"), /className="manual-summary"/);
   assert.match(readFileSync(resolve("src/app/globals.css"), "utf8"), /\.manual-summary\{[^}]*white-space:normal/);
+});
+
+/* Plan 0102: the CV Review manual. */
+test("CV Review: each step starts with its role, in flow order, with each status label of the admin and the player", () => {
+  const manual = manualById("cv-review")!, titles = manual.sections.map(step => step.title), text = manual.sections.flatMap(step => step.lines).join(" ");
+  for (const title of titles.slice(1)) assert.match(title, /^(Player|Admin|Admin and player|Email): /, title);
+  const order = ["Player: open the CV Upload tab and add your CV", "Admin: check the own CV", "Email: the CV needs a change", "Player: fill in the CV form", "Admin: upload the prepared CV", "Email: the CV is ready to review", "Player: review the CV", "Admin: upload the changed CV", "Admin and player: the approved CV"];
+  assert.deepEqual(order.map(title => titles.indexOf(title)), [...order.map(title => titles.indexOf(title))].sort((a, b) => a - b));
+  assert.ok(order.every(title => titles.includes(title)));
+  for (const status of ["not_started", ...CV_STORED_STATUSES] as const) {
+    assert.ok(text.includes(CV_STATUS_LABEL[status]), status);
+    assert.ok(text.includes(CV_PLAYER_LABEL[status]), status);
+  }
+});
+
+test("CV Review: the two emails have the subjects and the button of lib/cv-mail, at the failed check and at sent to player", () => {
+  const manual = manualById("cv-review")!, titles = manual.sections.map(step => step.title);
+  const fact = (title: string, label: string) => manual.sections.find(step => step.title === title)?.facts?.find(item => item.label === label)?.value;
+  assert.equal(fact("Email: the CV needs a change", "Subject"), CV_FAILED_SUBJECT);
+  assert.equal(fact("Email: the CV is ready to review", "Subject"), CV_READY_SUBJECT);
+  for (const title of ["Email: the CV needs a change", "Email: the CV is ready to review"]) assert.equal(fact(title, "Button"), CV_MAIL_BUTTON);
+  assert.equal(titles.indexOf("Email: the CV needs a change"), titles.indexOf("Admin: check the own CV") + 1);
+  assert.equal(titles.indexOf("Email: the CV is ready to review"), titles.indexOf("Admin: upload the prepared CV") + 1);
+  for (const name of ["admin-queue", "admin-own-check", "admin-for-review", "admin-revision", "admin-approved", "player-add", "player-own-failed", "player-ready", "player-pdf", "player-approved"])
+    assert.ok(manual.sections.some(step => step.image?.src === `/manual/cv-review/${name}.webp`), name);
+  for (const title of ["Player: fill in the CV form", "Admin: move the form to review"]) assert.equal(manual.sections.find(step => step.title === title)?.image, undefined, title);
+});
+
+test("CV Review seed: made-up @example.test players, one per status, each reached only by moves canMoveCv allows; the sample PDF is a PDF", () => {
+  assert.equal(MANUAL_CV_PLAYERS.length, CV_STORED_STATUSES.length + 1);
+  for (const player of MANUAL_CV_PLAYERS) assert.match(player.email, /^manual-cv-[a-z-]+@example\.test$/);
+  assert.ok(manualCvPathsValid());
+  for (const path of Object.values(MANUAL_CV_PATHS)) for (const move of path) assert.ok(canMoveCv(move.actor, move.from, move.to), `${move.from} to ${move.to}`);
+  const pdf = new TextDecoder().decode(samplePdf("Finn Sample"));
+  assert.ok(pdf.startsWith("%PDF-1.4") && pdf.trimEnd().endsWith("%%EOF") && pdf.includes("(Finn Sample) Tj"));
 });

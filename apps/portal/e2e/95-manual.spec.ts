@@ -12,6 +12,7 @@ test.describe("admin", () => {
     const table = page.getByRole("table", { name: "Manuals" });
     await expect(table.getByRole("row", { name: "Open User management" })).toBeVisible();
     await expect(table.getByRole("row", { name: "Open Onboarding" })).toBeVisible();
+    await expect(table.getByRole("row", { name: "Open CV Review" })).toBeVisible();
     await table.getByRole("button", { name: "Open Onboarding manual" }).click();
     await expect(page.getByRole("dialog", { name: "Onboarding" })).toBeVisible();
     await expect(page).toHaveURL(/\?open=onboarding$/);
@@ -31,6 +32,14 @@ test.describe("admin", () => {
     await expect(row).toBeFocused();
   });
 
+  test("?open=cv-review opens the CV Review modal directly (plan 0102)", async ({ page }) => {
+    await page.goto("/manual?open=cv-review");
+    const dialog = page.getByRole("dialog", { name: "CV Review" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Your CV needs a change").first()).toBeVisible();
+    await expect(dialog.getByText("Your CV is ready to review").first()).toBeVisible();
+  });
+
   test("?open=onboarding opens that modal directly; an unknown id shows only the table", async ({ page }) => {
     await page.goto("/manual?open=onboarding");
     await expect(page.getByRole("dialog", { name: "Onboarding" })).toBeVisible();
@@ -48,6 +57,8 @@ for (const role of ["closer"] as const) {
     test(`a ${role} opening /manual?open=onboarding lands on /forbidden`, async ({ page }, testInfo) => {
       needs(role, testInfo);
       await page.goto("/manual?open=onboarding");
+      await expect(page).toHaveURL(/\/forbidden/);
+      await page.goto("/manual?open=cv-review");
       await expect(page).toHaveURL(/\/forbidden/);
     });
   });

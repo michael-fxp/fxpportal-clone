@@ -11,20 +11,23 @@
  *                                                                              so 12 players pass one 1.8 MB copy chunk)
  *   pnpm --filter @fxp/portal video:stub --players 12 --rename "local-player-001=Stub Renamed"           a roster player's GHL name changed (plan 0084 QA)
  *   pnpm --filter @fxp/portal video:stub --players 12 --program-status "local-player-001=Pause"           a roster player's Program Status changed
+ *   pnpm --filter @fxp/portal video:stub --manual-cv                           also the made-up CV players of the CV Review manual (plan 0102)
  *
  * Restart it to change a link. Point the portal at it with GHL_API_BASE=http://127.0.0.1:4976.
  */
 import { createServer } from "node:http";
 import { parseArgs } from "node:util";
+import { MANUAL_CV_PLAYERS } from "../manual-cv-data";
 import { ghlStubAnswer, stubRoster } from "./ghl-read-stub-answer";
 
-const { values } = parseArgs({ options: { email: { type: "string", default: "player@example.test" }, contact: { type: "string", default: "local-video-player" }, name: { type: "string", default: "Local Player" }, cv: { type: "string", default: "" }, video: { type: "string", default: "" }, port: { type: "string", default: "4976" }, players: { type: "string", default: "0" }, notes: { type: "string", default: "180000" }, rename: { type: "string", multiple: true, default: [] }, "program-status": { type: "string", multiple: true, default: [] } } });
+const { values } = parseArgs({ options: { email: { type: "string", default: "player@example.test" }, contact: { type: "string", default: "local-video-player" }, name: { type: "string", default: "Local Player" }, cv: { type: "string", default: "" }, video: { type: "string", default: "" }, port: { type: "string", default: "4976" }, players: { type: "string", default: "0" }, notes: { type: "string", default: "180000" }, rename: { type: "string", multiple: true, default: [] }, "program-status": { type: "string", multiple: true, default: [] }, "manual-cv": { type: "boolean", default: false } } });
 const pairs = (list: string[]) => new Map(list.map(entry => [entry.slice(0, entry.indexOf("=")), entry.slice(entry.indexOf("=") + 1)] as const).filter(([id]) => id));
 const renamed = pairs(values.rename), statuses = pairs(values["program-status"]);
 const contacts = stubRoster(Number(values.players) || 0, Number(values.notes) || 0).map(contact => {
   const name = renamed.get(contact.id), [firstName, ...rest] = (name ?? "").split(" ");
   return { ...contact, ...(name ? { firstName, lastName: rest.join(" ") } : {}), ...(statuses.has(contact.id) ? { programStatus: statuses.get(contact.id) } : {}) };
 });
+if (values["manual-cv"]) contacts.push(...MANUAL_CV_PLAYERS.map(player => ({ id: player.contactId, type: "customer", firstName: player.firstName, lastName: player.lastName, email: player.email, tags: [] })));
 const options = { email: values.email, contactId: values.contact, name: values.name, cvUrl: values.cv, videoUrl: values.video, contacts };
 
 createServer((request, response) => {
