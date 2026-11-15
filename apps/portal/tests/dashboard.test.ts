@@ -100,7 +100,7 @@ test("go-to-page search finds enabled destinations only", () => {
 test("navbar page search lists matches, keeps placeholders disabled and respects access", () => {
   const admin = buildNav({ role: "admin", hubs: [] });
   assert.equal(searchPages(admin, "").length, admin.flatMap(g => g.items).length, "empty query lists every page");
-  assert.deepEqual(searchPages(admin, "user").map(r => [r.id, r.disabled]), [["/users", false]]);
+  assert.deepEqual(searchPages(admin, "user").map(r => [r.id, r.disabled]), [["/users", false], ["/manual", false]], "User Manual (plan 0099) also matches");
   const players = searchPages(admin, "PLAY"); assert.deepEqual(players.map(r => r.id), ["/players", "/onboarding"]);
   assert.deepEqual(searchPages(admin, "approved").map(r => r.id), [], "no page is called Approved any more");
   const soon = searchPages(admin, "assets"); assert.equal(soon[0].disabled, true); assert.equal(soon[0].hint, "Soon");
