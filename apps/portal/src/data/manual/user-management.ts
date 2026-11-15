@@ -1,0 +1,161 @@
+import { DEFAULT_STAFF_HUB_KEYS, hubLabel, roleLabels, STAFF_HUBS } from "@/lib/hubs";
+import type { Role } from "@/lib/hubs";
+
+/**
+ * User Manual, section 1: user management (plan 0099). Text is ASD-STE100 Simplified Technical English:
+ * short sentences, active voice, one instruction per step. Role and workspace names come from `hubs.ts`, so labels do not drift.
+ * Update this file when a plan changes how accounts are created, invited, edited or disabled.
+ */
+export type ManualRolePart = { role: Role; label: string; summary: string; create: string[]; resendInvite: string[]; edit: string[]; deactivate: string[]; access: string[] };
+export type ManualSection = { id: string; title: string; intro: string[]; lastChecked: string; roles: ManualRolePart[]; staffWorkspaces: { label: string; opens: string; defaultOn: boolean }[]; guards: string[] };
+
+export const MANUAL_SUBSECTIONS = [
+  ["create", "Create or invite the account"],
+  ["resendInvite", "Resend the invitation"],
+  ["edit", "Edit the account"],
+  ["deactivate", "Disable the account"],
+  ["access", "What this role can open"],
+] as const satisfies readonly (readonly [keyof ManualRolePart, string])[];
+
+const offByDefault = STAFF_HUBS.filter(hub => !DEFAULT_STAFF_HUB_KEYS.includes(hub.key)).map(hub => hub.label).join(", ");
+
+const managedCreate = (label: string) => [
+  "Go to Users.",
+  "Click Invite user.",
+  `Type the name and the login email. Set the role to ${label}.`,
+  "Click the button that creates the account.",
+  "Give the user the default password. The Invite user window shows this value.",
+  "The account starts with the status Invited.",
+  "The user must change the default password at the first sign-in.",
+  "After the change, the status of the account becomes Active.",
+  "The portal does not accept a login email that another account uses.",
+];
+
+const managedResend = [
+  "Use this procedure only when the account status is Invited.",
+  "Go to Users. Click the name of the user to open the account page.",
+  "Click Resend invitation.",
+  "The portal sends a password reset email to the user. The new invitation is valid for 7 days.",
+  "The portal cancels the older invitations of this user.",
+  "If email delivery is not available, the portal shows an error and sends no email.",
+  "To give the default password again, open the row menu in Users. Click Reset to default password.",
+  "Reset to default password signs the user out. The user must change the password at the next sign-in. The status does not change.",
+];
+
+const managedEdit = [
+  "Go to Users.",
+  "Open the row menu of the user. Click Edit.",
+  "Change the name, the login email, the role or the workspace access.",
+  "Save the changes.",
+  "You can also make these changes on the account page. The account page also has the Status field.",
+  "The portal sends no email when you change the login email.",
+  "When you change the role or the workspace access, the portal signs the user out.",
+  "The portal does not accept a login email that another account uses.",
+];
+
+const deactivate = [
+  "Go to Users.",
+  "Open the row menu of the user. Click Disable.",
+  "As an alternative, open the account page. Click Disable account.",
+  "The status becomes Disabled. The portal signs the user out on all devices.",
+  "To enable the account again, open the account page. Set the Status field to Active.",
+  "For an account with the status Invited, you can click Revoke invitation on the account page. This cancels the invitation and disables the account.",
+  "To sign the user out on all devices without a status change, click Revoke sessions on the account page.",
+];
+
+export const userManagement: ManualSection = {
+  id: "user-management",
+  title: "User management",
+  lastChecked: "15 Nov 2026",
+  intro: [
+    `The portal has four roles: ${(["admin", "staff", "closer", "player"] as const).map(role => roleLabels[role]).join(", ")}.`,
+    "Only an admin can open Users and manage accounts.",
+    `Invite user gives the roles ${roleLabels.admin}, ${roleLabels.staff} and ${roleLabels.closer}. You cannot make a ${roleLabels.player} account with Invite user.`,
+    "The Workspace access field shows the workspaces of each account.",
+  ],
+  guards: [
+    "The portal does not let you remove the admin role from the last active admin.",
+    "The portal does not let you disable the last active admin.",
+    "The portal does not let you remove the Player Approver switch from the last active Player Approver. First, give the switch to a different active admin.",
+    "You must be an active admin to manage accounts. You must also complete your own password change first.",
+  ],
+  staffWorkspaces: STAFF_HUBS.map(hub => ({
+    label: hub.label,
+    opens: hub.key === "highlight_editors" ? "The Editing page and the Highlight Editors workspace." : hub.key === "creatives" ? "The Assets item in the sidebar. This page is not available yet." : `The ${hub.label} workspace card on the Workspaces page.`,
+    defaultOn: DEFAULT_STAFF_HUB_KEYS.includes(hub.key),
+  })),
+  roles: [
+    {
+      role: "admin", label: roleLabels.admin,
+      summary: "An admin manages accounts, players, approvals and all workspaces.",
+      create: managedCreate(roleLabels.admin),
+      resendInvite: managedResend,
+      edit: [...managedEdit, "An admin always has all workspaces. You cannot change this.", "On the account page of an active admin, you can set the Player Approver switch."],
+      deactivate,
+      access: ["An admin sees all items in the sidebar.", "An admin has all workspaces.", "Only an admin can open Users, Players, CV Review, Videos and this User Manual."],
+    },
+    {
+      role: "staff", label: roleLabels.staff,
+      summary: "A staff member works in the workspaces that an admin gives.",
+      create: [...managedCreate(roleLabels.staff), `Select the workspaces in Workspace access. Select a minimum of one workspace.`, `If you select no workspaces, the account gets all staff workspaces except ${offByDefault}.`],
+      resendInvite: managedResend,
+      edit: [...managedEdit, "A staff member must have a minimum of one workspace."],
+      deactivate,
+      access: [
+        `You can give these workspaces to staff: ${STAFF_HUBS.map(hub => hub.label).join(", ")}.`,
+        `${offByDefault} is off by default. Select it for each person who edits highlight videos.`,
+        `You cannot give ${hubLabel("closers")} to staff. The Closer Dashboard is only for the admin and Closer roles.`,
+        "Staff see Dashboard, Workspaces, Settings and the items of their workspaces. Staff do not see admin items.",
+      ],
+    },
+    {
+      role: "closer", label: roleLabels.closer,
+      summary: "A closer registers players and follows the approval of each registration.",
+      create: managedCreate(roleLabels.closer),
+      resendInvite: managedResend,
+      edit: [...managedEdit, `A closer always has only the ${hubLabel("closers")} workspace. You cannot change this.`],
+      deactivate,
+      access: [
+        "A closer sees the Closer Dashboard, Onboard Player, My Players, Approvals and Settings.",
+        "In Approvals, a closer sees only the registrations of that closer. A closer cannot approve or reject.",
+      ],
+    },
+    {
+      role: "player", label: roleLabels.player,
+      summary: "A player uses the portal for the own profile, CV and video.",
+      create: [
+        "You cannot make a player account with Invite user.",
+        "The portal makes a player account in these cases:",
+        "An admin approves the registration of the player.",
+        "An admin imports the player from GHL, or imports the player by email.",
+        "An admin clicks Create accounts and send invites in the Player accounts card.",
+        "The account starts with the status Invited and has no password.",
+        "The portal sends an activation link to the player by email.",
+        "The activation link works one time only. It is valid for 24 hours.",
+        "The player opens the link and sets a password. Then the status becomes Active.",
+      ],
+      resendInvite: [
+        "Use this procedure only when the account status is Invited.",
+        "Go to Users.",
+        "Open the row menu of the player. Click Resend invite.",
+        "Confirm the action.",
+        "The portal sends a new activation link. The new link is valid for 24 hours.",
+        "The new link stops all older links of this player.",
+        "You can also click Resend invitation on the account page.",
+        "If email delivery is not available, the portal shows an error and sends no email.",
+        "Reset to default password is not available for players.",
+      ],
+      edit: [
+        "Go to Users.",
+        "Open the row menu of the player. Click Edit.",
+        "Change the name or the login email.",
+        "Save the changes.",
+        "The portal sends no email when you change the login email.",
+        "A player has no workspaces.",
+        "The role list in Edit shows only Admin, Staff and Closer.",
+      ],
+      deactivate,
+      access: ["A player sees Home and Settings.", "A player has no workspaces.", "A player sees only the own profile, CV and video."],
+    },
+  ],
+};
