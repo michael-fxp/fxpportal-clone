@@ -111,6 +111,8 @@ The old `?tab=assets` link opens CV Upload. Highlight video and Transfermarkt li
 
 Players submit photo or clip links. Admins review them at `/video`.
 
+The admin board at `/video` and the editor board at `/video/editing` reload themselves every 5 minutes (plan 0099). A Refresh button at the top right counts down from 5:00. A click reloads at once. The count stops while a card modal or a drop confirm is open, or the tab is hidden, and reloads once afterwards if it ran out. A failed reload keeps the old cards and shows a notice under the button.
+
 A video card opens a one-column modal (plan 0098): the status above the title, then Details, Media (photos, clips, final video and CapCut as thumbnails that open a preview), Actions and a scrolling list of recent activity, newest first.
 
 1. **Next** assigns an eligible editor with the fewest open videos. Eligible editors are active staff with Highlight Editors access. Open videos include Ready for editing, Editing and Revision. Equal workloads use random selection. The initial request accepts no editor selection. Without an eligible editor, Next stays disabled and shows a Users access notice.

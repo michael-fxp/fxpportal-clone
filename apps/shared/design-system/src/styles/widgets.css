@@ -294,3 +294,4 @@ a.ds-kpi:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .ds-rail__empty{margin:0;color:var(--text-secondary);font-size:13px}
 /* Success alert: green tint with the same text contrast rules as the error alert. */
 .ds-avatar--art{overflow:hidden;padding:0}
+.ds-refresh-countdown{gap:6px;font-variant-numeric:tabular-nums}.ds-refresh-countdown__time{min-width:3.5ch;text-align:end;color:var(--muted)}
