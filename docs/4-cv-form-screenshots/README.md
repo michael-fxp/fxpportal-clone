@@ -2,11 +2,11 @@
 
 Source: [FUTXPERFORM CV form](https://api.leadconnectorhq.com/widget/form/WST7h5kDA31otdpVaGQA?notrack=true).
 
-Captured on 2026-10-16. Steps 1 through 6 were filled with fictional sample details and advanced using Continue. Step 7 shows the completed review. **The form was not submitted, and the consent checkbox was left unchecked.**
+These screenshots date from 2026-10-16. Steps 1 through 6 contain fictional sample details. Continue opened each next step. Step 7 shows the completed review. **The capture did not submit the form or select the consent checkbox.**
 
 ## Images
 
-All seven images are lossless PNGs, 1920 pixels wide. Open the original files at 100% to inspect text clearly; Markdown previews may shrink them.
+All seven images are lossless PNGs, 1920 pixels wide. Open the original files at 100% to read the text. Markdown previews may shrink them.
 
 | Step | Screenshot | Dimensions (pixels) |
 |---|---|---|
@@ -23,8 +23,8 @@ All seven images are lossless PNGs, 1920 pixels wide. Open the original files at
 - Player: Test Player, with an explicitly labelled placeholder image.
 - Contact details: example.com email addresses and fictional phone numbers.
 - Clubs, achievements, playing profile and references: fictional test entries.
-- Media: a clearly marked placeholder Google Drive folder URL; no real footage is represented.
+- Media: a clearly marked placeholder Google Drive folder URL. It represents no real footage.
 
 ## Capture method
 
-The browser export reduces oversized viewports, so these images were captured in overlapping 1280 × 720 tiles with the page rendered at 150% scale. The tiles were assembled at their original pixel dimensions into 1920-pixel-wide images. No image enlargement, sharpening or JPEG compression was applied. Blank space below the form was omitted; each image includes the page header, progress indicator, filled step and navigation controls.
+The browser export reduces oversized viewports. To avoid this reduction, the capture used overlapping 1280 × 720 tiles at 150% page scale. The assembled images keep the tiles' original pixel dimensions and measure 1920 pixels wide. The process uses no enlargement, sharpening or JPEG compression. Each image omits blank space below the form. It includes the page header, progress indicator, completed step and navigation controls.

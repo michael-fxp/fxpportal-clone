@@ -15,13 +15,13 @@ GHL_READ_ONLY=true pnpm dev:portal
 
 Restore the encrypted environment files and obtain their private keys first. `bootstrap:admin` creates a local admin through an interactive, masked password prompt. Local migrations and bootstrap do not modify production.
 
-Local development loads **production configuration** by default. Keep `GHL_READ_ONLY=true` for testing; use the local stubs below when testing approvals or profile edits. Never submit the real embedded CV form during QA: its browser request goes directly to GHL.
+Local development loads **production configuration** by default. Keep `GHL_READ_ONLY=true` for testing. Use the local stubs below when testing approvals or profile edits. Never submit the real embedded CV form during QA: its browser request goes directly to GHL.
 
 ## Configuration
 
 Settings are committed as dotenvx ciphertext in `.env.production` and `.env.staging`. Private keys stay in gitignored `.env.keys` as `DOTENV_PRIVATE_KEY_PRODUCTION` and `DOTENV_PRIVATE_KEY_STAGING`. Never commit plaintext secrets or `.env.keys`.
 
-- `dev`, `build` and `preview` use `.env.production`. Deployment selects `.env.<environment>`; builds reject plaintext settings.
+- `dev`, `build` and `preview` use `.env.production`. Deployment selects `.env.<environment>`. Builds reject plaintext settings.
 - Runtime lookup: Worker bindings/secrets → process environment → embedded ciphertext. Cloudflare decrypts with its `DOTENV_PRIVATE_KEY` secret.
 - Avoid stale `.env.local` files, which Next.js can load. Do not use `.dev.vars` as the portal's normal configuration.
 - After changing encrypted settings, re-encrypt and redeploy. Upload a replacement private key separately after rotation.
@@ -29,15 +29,15 @@ Settings are committed as dotenvx ciphertext in `.env.production` and `.env.stag
 | Setting | Purpose |
 | --- | --- |
 | `APP_URL`, `BUSINESS_TIME_ZONE` | Public portal URL and payment/business dates |
-| `BETTER_AUTH_SECRET` | Required for built/deployed runtimes; use a different secret per environment |
+| `BETTER_AUTH_SECRET` | Required for built/deployed runtimes. Use a different secret per environment |
 | `BETTER_AUTH_API_KEY` | Optional Better Auth dashboard integration in staging/production |
-| `BETTER_AUTH_SENTINEL` | `on` enables observe-only checks; `off` disables them |
+| `BETTER_AUTH_SENTINEL` | `on` enables observe-only checks. `off` disables them |
 | `GHL_PRIVATE_TOKEN`, `GHL_LOCATION_ID` | Server-side GHL access |
-| `REQUIRED_CONTACT_TYPE` | Player contact type; defaults to Customer |
-| `GHL_READ_ONLY` | Blocks server-side GHL writes; always enforced on staging |
-| `RESEND_API_KEY`, `RESEND_MAIL_FROM` | Email delivery; sender must use a verified Resend domain |
+| `REQUIRED_CONTACT_TYPE` | Player contact type. Defaults to Customer |
+| `GHL_READ_ONLY` | Blocks server-side GHL writes. Always enforced on staging |
+| `RESEND_API_KEY`, `RESEND_MAIL_FROM` | Email delivery. Sender must use a verified Resend domain |
 | `SUPPORT_CONTACT` | Support details in player emails and Welcome PDFs |
-| `CV_FORM_URL` | Player-facing CV form; HTTPS outside local development |
+| `CV_FORM_URL` | Player-facing CV form. HTTPS outside local development |
 | `SEARCH_ENGINE_TOKEN` | Must match the search engine's token |
 | `SYNC_CRON_SECRET` | Must match the contact-sync Worker's secret |
 
@@ -54,11 +54,11 @@ pnpm secrets:upload --env staging   # or production; uploads only DOTENV_PRIVATE
 | Role | Access |
 | --- | --- |
 | Admin | User management, players, imports, approvals, payments and all workspaces |
-| Staff | Assigned workspaces; Highlight Editors is opt-in |
+| Staff | Assigned workspaces. Highlight Editors is opt-in |
 | Closer | Closer Dashboard, onboarding, own registrations, own read-only approvals and Settings |
 | Player | Own profile, CV/video workflows and Settings |
 
-APIs enforce role, status and ownership on every request; writes require the same origin unless explicitly machine-authenticated. Player Approver is a separate flag assigned to active admins in User Details. The last active admin and last active approver are protected.
+APIs enforce role, status and ownership on every request. Writes require the same origin unless explicitly machine-authenticated. Player Approver is a separate flag assigned to active admins in User Details. The last active admin and last active approver are protected.
 
 Roles/workspaces: [`src/lib/hubs.ts`](src/lib/hubs.ts). Navigation: [`src/lib/nav.ts`](src/lib/nav.ts).
 
@@ -68,25 +68,31 @@ Roles/workspaces: [`src/lib/hubs.ts`](src/lib/hubs.ts). Navigation: [`src/lib/na
 
 `/players` and player profiles primarily read D1 snapshots. `/players/import` supports the one-time Lark `.xlsx` seed, later imports and imports by email. Complete the seed before using lists or sync.
 
-Imports and sync add eligible GHL contacts and refresh existing profiles **without changing existing portal statuses**. Activate, complete, pause, unpause and renew update D1 only; pause requires a reason. Approvals and profile edits can write GHL in production.
+Imports and sync add eligible GHL contacts and refresh existing profiles **without changing existing portal statuses**. Activate, complete, pause, unpause and renew update D1 only. Pause requires a reason. Approvals and profile edits can write GHL in production.
 
-Production sync runs daily at **02:30 Manila** through the private contact-sync Worker; staging has no schedule. Admins can use **Sync now**. The cron endpoint uses `x-fxp-cron` authentication. An incomplete GHL read is refused; failed refresh chunks can be retried.
+Production sync runs daily at **02:30 Manila** through the private contact-sync Worker. Staging has no schedule. Admins can use **Sync now**. The cron endpoint uses `x-fxp-cron` authentication. An incomplete GHL read is refused. Failed refresh chunks can be retried.
 
-`POST /api/webhooks/ghl/contact-sync` currently echoes valid JSON and returns 400 for invalid JSON; it does not update D1.
+`POST /api/webhooks/ghl/contact-sync` currently echoes valid JSON and returns 400 for invalid JSON. It does not update D1.
 
 See [import/sync design](../../docs/6-delivery-planning/0083_ghl_contact_import_and_daily_sync.md), [`players-store.ts`](src/server/players-store.ts) and [contact-sync README](../ghl-contact-sync/README.md).
 
 ### Onboarding, approvals and payments
 
-1. Admin or closer saves a registration as Awaiting payment.
+1. Admin or closer saves a registration as Awaiting payment. A Full plan with verified payment covering the price goes straight to Pending Approval.
 2. Admin or submitting closer sends a one-time payment link.
-3. Player uploads a receipt; registration moves to Pending Approval.
-4. A designated approver reviews the payment and approves, rejects or requests changes.
+3. Player uploads a receipt. Registration moves to Pending Approval.
+4. A designated approver reviews the payment and approves, puts the registration On hold or requests changes.
 5. Approval updates/creates the GHL contact and adds `pro_pathway`, then creates or links the player account and sends activation instructions and a Welcome PDF when available.
 
-Payment links expire after 24 hours, are single-use and are revoked by resend. The admin or submitting closer can send one while the ledger balance not yet reported (price minus verified and Provisional payments) is above zero, in any status but On Hold, including Approved; with no ledger price only Awaiting payment, Pending Approval and Changes requested qualify. A link stops working once that balance reaches zero. An Approved player's upload keeps them Approved and posts a Provisional payment for an admin to verify (plan 0095). Receipts accept PDF, PNG, JPEG or WebP up to 10 MB; extension, MIME type and file signature must agree. Files remain private in R2 and are served through authorized portal routes.
+Payment links expire after 24 hours, are single-use and are revoked by resend.
 
-The double-entry ledger stores integer minor units. **Remaining balance = total price − verified payments**; provisional receipts do not reduce it. Closers report payments on their own registrations; admins verify, approve custom schedules and reverse verified entries. Posted ledger entries are reversed, never edited. Payment method is no longer collected.
+The admin or submitting closer can send a link when the unreported ledger balance is above zero. This balance is the price minus verified and Provisional payments. All statuses except On Hold qualify, including Approved. Without a ledger price, only Awaiting payment, Pending Approval and Changes requested qualify. A link stops working when the unreported balance reaches zero.
+
+An Approved player's receipt upload keeps the registration Approved. It adds a Provisional payment for an admin to verify (plan 0095).
+
+Receipts accept PDF, PNG, JPEG or WebP up to 10 MB. Extension, MIME type and file signature must agree. Files remain private in R2 and are served through authorized portal routes.
+
+The double-entry ledger stores integer minor units. **Remaining balance = total price − verified payments**. Provisional receipts do not reduce it. Closers report payments on their own registrations. Admins verify, approve custom schedules and reverse verified entries. Posted ledger entries are reversed, never edited. Payment method is no longer collected.
 
 Approval requires the explicit payment-check confirmation, even when ledger payments are verified. A failed player email does not undo an approval. Corrections create a replacement registration and invalidate its old payment link.
 
@@ -94,25 +100,39 @@ See [`player-approvals.ts`](src/server/player-approvals.ts), [`payment-links.ts`
 
 ### Player CV and video
 
-Players use `/player`; profile access is resolved from their session and linked contact, never a client-supplied player ID.
+Players use `/player`. Profile access is resolved from their session and linked contact, never a client-supplied player ID.
 
-The player's Home has the tabs Overview, Intake, CV Upload, Video Highlights and Activity (plan 0091). CV Upload holds the CV card; Video Highlights shows the player's one video as a read-only board in the player's own step names, and its card opens a modal with the submit, approve and revision controls (a "Send your footage" button above the empty board opens the submit form). The old `?tab=assets` opens CV Upload. The Highlight video and Transfermarkt links end the Overview's Player Information. Admins' `/players/<id>` keeps its Assets tab.
+The player's Home has five tabs (plan 0091): Overview, Intake, CV Upload, Video Highlights and Activity. CV Upload contains the CV card. Video Highlights shows one video on a read-only board, with player-specific step names. Its card opens a modal with submission, approval and revision controls. An empty board has a "Send your footage" button that opens the submission form.
 
-- **CV:** upload a PDF up to 10 MB or use `CV_FORM_URL`; admins review at `/cv-review`, then the player approves or requests changes. CV revisions are unlimited. Approved PDFs remain private.
-- **Video:** players submit photo/clip links; admins review at `/video`. **Next** assigns the eligible editor (active staff with Highlight Editors access) with the fewest open videos (Ready for editing, Editing, Revision), random among equals; the initial request accepts no editor selection. With none eligible, Next is disabled with a Users access notice. Admins can **Change editor** only during Ready for Editing, Editing or Revision; the current editor is excluded. Handovers keep the stage, assets, links, revisions and original 24–48-hour deadline. Migration `0032_video_assignment_events.sql` adds nullable assignment audit fields; admins see old/new editor names, replacement editors see activity only from their handover onward, and legacy history keeps its existing fallback. Guarded atomic writes reject stale ownership/stage or lost eligibility without false events. Assigned editors work at `/video/editing`, where they upload the final video (MP4, MOV or WebM up to 2 GB) or paste its link, with a CapCut project ZIP (up to 500 MB) or link, required once per video (plan 0094). Uploads go in 50 MB parts through R2 multipart to `videos/<contact>/edits/`; the player can play the final only from Player Review on and never gets the CapCut item. A player's revision request notifies the assigned editor, and highlight editors have the bell. With a revision request the player can add forgotten clips (upload several at once, or a link; same clip rule, at most 10 clips on the whole video); the editor and admin notices and the activity log say how many were added (plan 0096). Admins perform the final check before player review. Up to three player revisions. Editor views exclude contact/payment details and private staff notes.
-- Video workflow changes currently send no email and write nothing to GHL; reminders and final-link synchronization remain separate work.
+The old `?tab=assets` link opens CV Upload. Highlight video and Transfermarkt links appear at the end of Overview's Player Information. Admins keep the Assets tab at `/players/<id>`.
+
+- **CV:** upload a PDF up to 10 MB or use `CV_FORM_URL`. Admins review at `/cv-review`, then the player approves or requests changes. CV revisions are unlimited. Only the current approved PDF has a public link for clubs and partners. Drafts and older versions do not open.
+### Video workflow
+
+Players submit photo or clip links. Admins review them at `/video`.
+
+1. **Next** assigns an eligible editor with the fewest open videos. Eligible editors are active staff with Highlight Editors access. Open videos include Ready for editing, Editing and Revision. Equal workloads use random selection. The initial request accepts no editor selection. Without an eligible editor, Next stays disabled and shows a Users access notice.
+2. Admins can **Change editor** only in Ready for Editing, Editing or Revision. The choices exclude the current editor. A handover keeps the stage, assets, links, revisions and original 24–48-hour deadline.
+3. Assigned editors work at `/video/editing`. They upload a final video (MP4, MOV or WebM, up to 2 GB) or supply its link. They must also supply a CapCut project ZIP (up to 500 MB) or link once per video (plan 0094). R2 multipart uploads use 50 MB parts under `videos/<contact>/edits/`.
+4. Admins perform the final check before player review. Players can play the final video from Player Review onward. They never receive the CapCut item. A player can request up to three revisions. Each revision request notifies the assigned editor. Highlight editors have the notification bell.
+
+Players can add forgotten clips with a revision request (plan 0096). They can upload multiple clips or provide a link. The same clip validation rules apply, with at most 10 clips per video. Editor and admin notifications, and the activity log, show how many clips were added.
+
+Migration `0032_video_assignment_events.sql` adds nullable assignment fields to the audit records. Admins see the former and replacement editor names. Replacement editors see activity only from their handover onward. Legacy history keeps its existing fallback. Atomic writes reject stale ownership, stage changes or lost eligibility without recording false events. Editor views exclude contact details, payment details and private staff notes.
+
+Video workflow changes currently send no email and write nothing to GHL. Reminders and final-link synchronization remain separate work.
 
 Rules: [`cv.ts`](src/lib/cv.ts), [`video.ts`](src/lib/video.ts). Detailed [CV](../../docs/6-delivery-planning/0075_cv_upload_workflow.md) and [video](../../docs/6-delivery-planning/0076_video_highlights_workflow.md) plans.
 
 ## Authentication and email
 
-Better Auth handles sign-in/out and sessions at `/api/auth`. Its user model maps to `account`; credentials map to `credential`. Public sign-up is disabled. Passwords use PBKDF2-SHA256 with 100,000 iterations; [`credentials.ts`](src/server/credentials.ts) owns password writes.
+Better Auth handles sign-in/out and sessions at `/api/auth`. Its user model maps to `account`. Credentials map to `credential`. Public sign-up is disabled. Passwords use PBKDF2-SHA256 with 100,000 iterations. [`credentials.ts`](src/server/credentials.ts) owns password writes.
 
-Sessions use signed HttpOnly, SameSite=Lax cookies, expire after seven days and do not slide. Account eligibility is checked on every request. Password changes revoke other sessions; admin reset-to-default requires a change at the next sign-in. Standard staff invitations use the [default password](src/server/default-password.ts) and require a first password change; player activation links let players choose their password.
+Sessions use signed HttpOnly, SameSite=Lax cookies, expire after seven days and do not slide. Account eligibility is checked on every request. Password changes revoke other sessions. Admin reset-to-default requires a change at the next sign-in. Standard staff invitations use the [default password](src/server/default-password.ts) and require a first password change. Player activation links let players choose their password.
 
-Staging accepts real account/onboarding emails and keeps GHL read-only. Admin-only `POST /api/onboarding/player-credentials` creates a staging player login from a GHL contact with an explicit password-change setting; it refuses existing accounts and is unavailable outside staging. Real-email staging sign-ins bypass dashboard/Sentinel plugins.
+Staging accepts real account/onboarding emails and keeps GHL read-only. Admin-only `POST /api/onboarding/player-credentials` creates a staging player login from a GHL contact with an explicit password-change setting. It refuses existing accounts and is unavailable outside staging. Real-email staging sign-ins bypass dashboard/Sentinel plugins.
 
-**Outbound mail is guarded separately:** production can send normally; local sends only to Resend test inboxes. Staging also permits the owner's labelled test aliases. Ordinary real player addresses remain blocked. See the exact allowlist in [`mail-guard.ts`](src/lib/mail-guard.ts). Missing mail settings prevent delivery. Preview templates without sending:
+**Outbound mail is guarded separately:** production can send normally. Local sends only to Resend test inboxes. Staging also permits the owner's labelled test aliases. Ordinary real player addresses remain blocked. See the exact allowlist in [`mail-guard.ts`](src/lib/mail-guard.ts). Missing mail settings prevent delivery. Preview templates without sending:
 
 ```sh
 pnpm --filter @fxp/portal mail:preview
@@ -120,17 +140,17 @@ pnpm --filter @fxp/portal mail:preview
 
 ## Deployment and operations
 
-- Staging and production have separate Workers, D1 databases and private R2 buckets. Resources must exist before deployment; keep `portal-files-staging` and `portal-files-production` private.
+- Staging and production have separate Workers, D1 databases and private R2 buckets. Resources must exist before deployment. Keep `portal-files-staging` and `portal-files-production` private.
 - Apply migrations before deploying matching application code. Workflows deploy search/PDF services before the portal, then contact sync. See [staging](../../.github/workflows/deploy-staging.yml) and [production](../../.github/workflows/deploy-production.yml) workflows.
-- Bump `apps/portal/package.json` for a release. A prerelease tagged `v<version>-staging` targets `staging`; a production release tagged `v<version>` targets `main`.
-- Configure a 30-day R2 lifecycle rule for `welcome/`; the portal also refuses expired Welcome PDFs.
+- Bump `apps/portal/package.json` for a release. A prerelease tagged `v<version>-staging` targets `staging`. A production release tagged `v<version>` targets `main`.
+- Configure a 30-day R2 lifecycle rule for `welcome/`. The portal also refuses expired Welcome PDFs.
 - Enable at least one active Player Approver, verify the Resend sender domain and validate GHL contact scopes/custom-field mappings before live approvals.
-- Public `GET /api/health` checks D1 and authentication configuration; it returns readiness, package version and environment (503 when unready). Settings also shows the version.
-- Back up D1 before auth migrations. `auth:cutover --env <environment>` is dry-run by default; `--yes` applies it. Rollback requires compatible database and application versions.
-- Seed tooling requires a random `STAGING_SEED_PASSWORD` of at least 32 characters; keep it out of committed files.
-- Staging-only tools: `staging:wipe`, `staging:seed`, `staging:check`; writes require `--yes`. `staging:seed --fill-search --yes` fills the search copy through the portal API. The checker evaluates the seed-data baseline, so deliberate real staging records can fail its fake-data checks. Wipe removes staging data and files.
+- Public `GET /api/health` checks D1 and authentication configuration. It returns readiness, package version and environment (503 when unready). Settings also shows the version.
+- Back up D1 before auth migrations. `auth:cutover --env <environment>` is dry-run by default. `--yes` applies it. Rollback requires compatible database and application versions.
+- Seed tooling requires a random `STAGING_SEED_PASSWORD` of at least 32 characters. Keep it out of committed files.
+- Staging-only tools: `staging:wipe`, `staging:seed`, `staging:check`. Writes require `--yes`. `staging:seed --fill-search --yes` fills the search copy through the portal API. The checker evaluates the seed-data baseline, so deliberate real staging records can fail its fake-data checks. Wipe removes staging data and files.
 
-Contact suggestions use the private `SEARCH_ENGINE` service binding. Start it locally with `pnpm dev:search-engine`; suggestions remain empty until the initial seed finishes. Admin API: `POST /api/search/seed`, `GET /api/search/status`. See [search engine README](../portal-search-engine/README.md) and [Welcome PDF README](../welcome-pdf/README.md).
+Contact suggestions use the private `SEARCH_ENGINE` service binding. Start it locally with `pnpm dev:search-engine`. Suggestions remain empty until the initial seed finishes. Admin API: `POST /api/search/seed`, `GET /api/search/status`. See [search engine README](../portal-search-engine/README.md) and [Welcome PDF README](../welcome-pdf/README.md).
 
 ## Verification
 
@@ -142,8 +162,8 @@ pnpm build
 pnpm preview:portal     # production-equivalent Worker runtime; requires an auth secret
 ```
 
-The pre-push hook runs checks for code pushes; GitHub Actions handles deployment. After changing bindings, run `pnpm --filter @fxp/portal cf-typegen`.
+The pre-push hook runs checks for code pushes. GitHub Actions handles deployment. After changing bindings, run `pnpm --filter @fxp/portal cf-typegen`.
 
-Local fixtures/stubs: `video:player`, `video:seed`, `video:stub`, `verify:cv-seed`, `verify:cv-stub` (portal package scripts). They support local QA without changing real GHL data; see [`scripts/verify`](scripts/verify).
+Local fixtures/stubs: `video:player`, `video:seed`, `video:stub`, `verify:cv-seed`, `verify:cv-stub` (portal package scripts). They support local QA without changing real GHL data. See [`scripts/verify`](scripts/verify).
 
-Production Playwright checks use gitignored root `.env` credentials and run via `pnpm --filter @fxp/portal e2e:prod`. They can create `PWTest` registrations and provisional payments; never confirm real approvals, verification or reversals during QA. Feature checks use explicit `E2E_*` opt-ins. Review and remove test data with `e2e:cleanup --dry-run` before applying cleanup.
+Production Playwright checks use gitignored root `.env` credentials and run via `pnpm --filter @fxp/portal e2e:prod`. They can create `PWTest` registrations and provisional payments. Never confirm real approvals, verification or reversals during QA. Feature checks use explicit `E2E_*` opt-ins. Review and remove test data with `e2e:cleanup --dry-run` before applying cleanup.

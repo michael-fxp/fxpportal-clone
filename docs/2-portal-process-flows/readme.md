@@ -4,9 +4,11 @@
 
 Proposal flows (Mermaid): [GHL contact import and daily sync](ghl-contact-import-and-sync.md).
 
-All 20 embedded images from `../fxp-portal-process-flows.pdf`, extracted as PNGs at their original pixel dimensions. This includes workflow diagrams, supporting messages, a developer note and the program comparison. The source PDF is unchanged.
+This directory contains all 20 images from `../fxp-portal-process-flows.pdf`. Each PNG keeps its original pixel dimensions. This includes workflow diagrams, supporting messages, a developer note and the program comparison. The source PDF is unchanged.
 
-Filenames follow the visible image titles, with subtitles added where needed to distinguish similar flows. The onboarding discussion uses a descriptive delayed-highlights note name. The index below preserves the source PDF page numbers. Images preserve the original wording, including historical rules that may differ from the current proposal; they are references, not proof of implemented features.
+Filenames use the visible image titles. Subtitles distinguish similar flows. The onboarding discussion uses a descriptive delayed-highlights note name. The index below preserves the source PDF page numbers.
+
+Images keep the original wording. Historical rules may differ from the current proposal. Use these images as references, not as proof of implemented features.
 
 ## Index
 

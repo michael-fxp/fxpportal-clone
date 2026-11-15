@@ -1,6 +1,6 @@
 # FutXPerform Design System
 
-Shared React 19 and TypeScript UI for FutXPerform. Components handle presentation and input behavior; application rules, GHL mappings, persistence, uploads and submissions belong in consuming apps.
+Shared React 19 and TypeScript UI for FutXPerform. Components handle presentation and input behavior. Application rules, GHL mappings, persistence, uploads and submissions belong in consuming apps.
 
 ## Setup and preview
 
@@ -31,14 +31,14 @@ import { Button, FormField, Input } from "@fxp/design-system";
 <Button type="submit">Save</Button>
 ```
 
-- Import public components from the package root; internal `src/components/ui/` primitives are not the public API.
+- Import public components from the package root. Internal `src/components/ui/` primitives are not the public API.
 - Use `value` + `onChange` for controlled inputs, or `defaultValue` for uncontrolled inputs.
-- `Button` submits its form by default; use `type="button"` for other actions. Use `buttonClass()` to style a link without changing its semantics.
-- Stateful components declare `"use client"`; presentational components can be server-safe. Check the component source when composing server/client boundaries.
-- `UploadDropzone` selects and validates local files; the app performs the upload and handles `onReject` errors.
+- `Button` submits its form by default. Use `type="button"` for other actions. Use `buttonClass()` to style a link without changing its semantics.
+- Stateful components declare `"use client"`. Presentational components can be server-safe. Check the component source when composing server/client boundaries.
+- `UploadDropzone` selects and validates local files. The app performs the upload and handles `onReject` errors.
 - Password forms must use `AuthForm` or `PasswordForm`, which POST even before hydration.
 
-Exports: [components](src/index.ts), [phone helpers](src/phone.ts), [tokens](src/tokens/index.ts). The full stylesheet includes base, onboarding and admin styles; `base.css` and `onboarding.css` are also exported separately.
+Exports: [components](src/index.ts), [phone helpers](src/phone.ts), [tokens](src/tokens/index.ts). The full stylesheet includes base, onboarding and admin styles. `base.css` and `onboarding.css` are also exported separately.
 
 ## Component guide
 
@@ -54,25 +54,25 @@ Exports: [components](src/index.ts), [phone helpers](src/phone.ts), [tokens](src
 | Authentication | `AuthLayout`, `AuthCard`, `AuthForm`, `PasswordForm`, `PasswordField` |
 | Dashboards | Charts, KPI cards, lists, avatars, people panels and Kanban boards |
 
-Prop types and additional exports live in [`src/components`](src/components). Interactive primitives use shadcn/Radix; styling comes from this package's CSS rather than Tailwind utility classes.
+Prop types and additional exports live in [`src/components`](src/components). Interactive primitives use shadcn/Radix. Styling comes from this package's CSS rather than Tailwind utility classes.
 
 ### Tables
 
-Use `RecordDataTable<T>` for data-driven tables; children-based `DataTable` remains for compatibility.
+Use `RecordDataTable<T>` for data-driven tables. Children-based `DataTable` remains for compatibility.
 
 - Supply `rows`, `rowKey`, an accessible `label`, and `DataTableColumn<T>` definitions with stable keys, headers and render functions.
 - Search, sorting, pagination and optional selection are controlled by the app. Fetch or transform the data yourself.
-- Supply `pageSize` and `onPageSizeChange`; reset to page 1 when size changes. Default sizes: 10, 20, 25, 50, 100.
+- Supply `pageSize` and `onPageSizeChange`. Reset to page 1 when size changes. Default sizes: 10, 20, 25, 50, 100.
 - Select-all affects the current page only. Use `loading`, `error`, `onRetry` and `emptyMessage` for request states.
-- `stackOnMobile` turns rows into cards below 640px; card mode omits selection and sorting controls.
+- `stackOnMobile` turns rows into cards below 640px. Card mode omits selection and sorting controls.
 
 ### Details, dialogs and feedback
 
-Use `Tabs variant="underline"` for flat detail navigation, `Divider` between blocks, and `ReviewSections` / `DecisionHistory` with `variant="flat"` inside a card. `Figure` and `FigureText` apply monospace tabular figures to amounts, dates and references; names and emails keep the body font.
+Use `Tabs variant="underline"` for flat detail navigation, `Divider` between blocks, and `ReviewSections` / `DecisionHistory` with `variant="flat"` inside a card. `Figure` and `FigureText` apply monospace tabular figures to amounts, dates and references. Names and emails keep the body font.
 
-`Modal` supports an `aside` for a two-pane layout; use `size="2xl"` and `ModalSection` for detailed record views. Mount it only when open. Put `ModalFooter` inside the form when its buttons submit.
+`Modal` supports an `aside` for a two-pane layout. Use `size="2xl"` and `ModalSection` for detailed record views. Mount it only when open. Put `ModalFooter` inside the form when its buttons submit.
 
-Mount `ToastProvider` once in the app shell and call `useToast()`. Use `Tooltip` for icon-only controls and `ActivityTable` for tabular events; `Timeline` suits short dated lists.
+Mount `ToastProvider` once in the app shell and call `useToast()`. Use `Tooltip` for icon-only controls and `ActivityTable` for tabular events. `Timeline` suits short dated lists.
 
 ### Dashboards and Kanban
 
@@ -81,18 +81,18 @@ Charts (`LineChart`, `BarChart`, `DonutChart`) include keyboard/hover tooltips, 
 Kanban uses dnd-kit through `KanbanBoard`, `KanbanColumn` and `TaskCard`:
 
 - `onMove`, `onColumnsReorder` and `canMove` let the app control ordering and allowed moves. `useBoardArrangement(key)` persists a viewer's arrangement locally.
-- `onOpen` opens a card view; dragging never opens it. Keep interactive controls in the view.
+- `onOpen` opens a card view. Dragging never opens it. Keep interactive controls in the view.
 - `fill` enables fixed-height boards with independently scrolling columns. Outside `AppShell`, give the parent a height.
-- `pannable` enables mouse/pen dragging on empty board space; touch keeps native scrolling. Both options default off.
+- `pannable` enables mouse/pen dragging on empty board space. Touch keeps native scrolling. Both options default off.
 - Keyboard: Space/Enter picks up or drops, arrows move, Escape/Tab cancels. Changes are announced to assistive technology.
 
 ## Icons, themes and accessibility
 
-Use **Phosphor icons only** through `<Icon name="..." />`. Add icons to [`icons.tsx`](src/components/icons.tsx), which imports from `@phosphor-icons/react/ssr`; do not hand-draw SVG icons or add another library. Supplied brand artwork is separate; preserve its [attribution](src/data/channel-icons.ts).
+Use **Phosphor icons only** through `<Icon name="..." />`. Add icons to [`icons.tsx`](src/components/icons.tsx), which imports from `@phosphor-icons/react/ssr`. Do not hand-draw SVG icons or add another library. Supplied brand artwork is separate. Preserve its [attribution](src/data/channel-icons.ts).
 
-Wrap the app in `ThemeProvider` with the cookie-derived preference. Server rendering uses `themePreference`, `THEME_COOKIE` and `THEME_INIT_SCRIPT` to resolve Light, Dark or System before paint. Use shared semantic tokens from [`theme.css`](src/styles/theme.css); popup surfaces use `--menu-surface` / `--menu-hover`.
+Wrap the app in `ThemeProvider` with the cookie-derived preference. Server rendering uses `themePreference`, `THEME_COOKIE` and `THEME_INIT_SCRIPT` to resolve Light, Dark or System before paint. Use shared semantic tokens from [`theme.css`](src/styles/theme.css). Popup surfaces use `--menu-surface` / `--menu-hover`.
 
-Keep visible labels, keyboard navigation, focus rings, reduced-motion support and responsive layouts. Prefer existing primitives over custom interaction wiring. Changes to the inherited CSS cascade require visual comparison in both themes. Form-specific options/data belong in the app; gallery fixtures belong in `preview/`.
+Keep visible labels, keyboard navigation, focus rings, reduced-motion support and responsive layouts. Prefer existing primitives over custom interaction wiring. Changes to the inherited CSS cascade require visual comparison in both themes. Form-specific options/data belong in the app. Gallery fixtures belong in `preview/`.
 
 Country data comes from intl-tel-input (MIT). `PhoneInput` remains a compatibility alias for `PhoneField`.
 

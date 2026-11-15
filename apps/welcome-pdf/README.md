@@ -1,52 +1,137 @@
-# welcome-pdf
+# Welcome PDF Worker
 
-The Welcome PDF Worker (plan 0067, `docs/6-delivery-planning/0067_send_payment_link_from_approvals.md`). When an admin approves a player, the portal asks this Worker to make that player's Welcome PDF. The Worker draws it, writes it under `welcome/` in the portal's own **private** R2 bucket and answers its id; the portal turns that into the link in the approval email (`APP_URL/welcome/<id>.pdf`) and serves the file itself.
+When an admin approves a player, the portal asks this Worker to create a Welcome PDF. The Worker stores it under `welcome/` in the portal's private R2 bucket. It returns the file ID. The portal adds `APP_URL/welcome/<id>.pdf` to the approval email and serves the file.
 
-One Cloudflare Worker per environment: `welcome-pdf-generator` (local development), `welcome-pdf-generator-staging` and `welcome-pdf-generator-production`. It has **no public address**: `workers_dev` and preview URLs are off and no route is attached. The only caller is the portal, through its service binding `WELCOME_PDF` (`apps/portal/wrangler.jsonc`, repeated in the staging and production blocks like `SEARCH_ENGINE`), so it needs no bearer token. Deploy it before the portal (the workflows do).
+See [plan 0067](../../docs/6-delivery-planning/0067_send_payment_link_from_approvals.md).
 
-## Route
+## Environments and access
 
-| Route | Does |
-|---|---|
-| `POST /generate` | Body `application/json`, at most 4 KB: `{ "portalUrl": "https://...", "playerEmail": "a@b.c", "contact": "text" }`. Answers `200 { "id": "<32 random hex>" }` after writing `welcome/<id>.pdf`. |
+| Environment | Worker |
+| --- | --- |
+| Local | `welcome-pdf-generator` |
+| Staging | `welcome-pdf-generator-staging` |
+| Production | `welcome-pdf-generator-production` |
 
-Anything else is 404 (another path) or 405 (another method). `400 { "error": "Invalid request." }` for any invalid body (no detail about which field), `413` for a declared length over 4 KB, `500 { "error": "The PDF could not be made." }` when the bucket binding is missing, rendering fails or the bucket write fails. Every answer is `Cache-Control: no-store`.
+The Worker has **no public address**. It disables `workers_dev` and preview URLs, and has no route. Only the portal calls it, through `WELCOME_PDF`. The binding appears in each environment in `apps/portal/wrangler.jsonc`, like `SEARCH_ENGINE`. It needs no bearer token. Deploy this Worker before the portal, as the workflows do.
 
-Validation (`src/validate.ts`): only the three keys; `portalUrl` an https address without credentials (300 characters); `playerEmail` an email shape (254); `contact` one line of 1 to 300 characters. A character the PDF font cannot draw (the standard Helvetica fonts, WinAnsi, so Latin letters with accents are fine and Chinese or Cyrillic are not) is a 400 as well, so the portal treats it like any PDF failure and sends the email without the PDF link.
+## Route and validation
 
-## The template
+`POST /generate` accepts an `application/json` body up to 4 KB:
 
-`src/welcome-template.md` is a **copy** of the "Welcome PDF" tab of the Google Doc (the "For Approval" tab is ignored; nothing syncs with the Doc). The source gave text, heading levels and bold/italic only (no fonts or colours), so the PDF follows its structure and emphasis, not its exact look; the colours are the design system's brand tokens (ink `#17191c`, muted `#667085`, gold `#cda249`, gold text `#916b1a`). Layout: A4, the standard Helvetica fonts (regular, bold, oblique; nothing embedded, every viewer has them), wrapped paragraphs, bullets, a rule, headings kept with the text under them, a gold bar at the top and a footer with the page number.
+```json
+{
+  "recipientName": "Test Player",
+  "portalUrl": "https://portal.example/login",
+  "playerEmail": "player@example.com",
+  "contact": "help@example.com"
+}
+```
 
-Mapping from the source: `# ` title, `### ` subtitle, `## 01 | ...` section headings, plain paragraphs, the `(bold)` / `(italic)` markers became `**bold**` / `*italic*` (the source has no end marker, so the span is my reading: the italic closing line, the bold sentence in section 03, **Deemed Approved** in section 06, the italic sentence in section 01), the inline "- " items of section 07 became bullets, `-----` is a rule, and the closing block is centered (a comment line saying only "centered" starts it).
+The portal supplies the player's name, or the guardian's name when a guardian completes the form.
 
-Editing it: change the Markdown, then run `pnpm run template:embed` (writes `src/template-text.ts`, which is what the Worker bundles; a test fails when the two differ).
+Only these four keys are valid. [`src/validate.ts`](src/validate.ts) trims each value and requires nonempty, single-line text:
 
-Placeholders replaced at render time, in one pass: `[Insert Portal Link]` (the portal's sign-in page, `APP_URL/login`), `[Player Email]` (the player's login email), `[Insert Contact Information]` (`SUPPORT_CONTACT`, set by the owner). A value that is empty, or anything that still looks like a placeholder afterwards, means no PDF: a PDF with a `[...]` in it is never made. The portal does not call the Worker at all without `SUPPORT_CONTACT`.
+| Field | Rule |
+| --- | --- |
+| `recipientName` | Up to 120 characters |
+| `portalUrl` | Up to 300 characters. HTTPS, without credentials. Local `localhost` and `127.0.0.1` URLs can use HTTP. |
+| `playerEmail` | Email format, up to 254 characters |
+| `contact` | 1 to 300 characters |
 
-## The bucket: the portal's own, private
+The PDF uses standard Helvetica fonts with WinAnsi encoding. Accented Latin letters work. Unsupported characters, such as Chinese or Cyrillic, cause a 400 response. On a PDF failure, the portal sends the approval email without the PDF link.
 
-`WELCOME_FILES` is the **portal's existing bucket** in each environment, the same one the portal binds as `PORTAL_FILES`: `portal-files` (local), `portal-files-staging` and `portal-files-production` (a test compares the two Wrangler configs). It is **private and holds payment receipts; it is never made public** and gets no public address. So the Worker:
+| Response | Meaning |
+| --- | --- |
+| `200 { "id": "<32 random hex>" }` | The Worker wrote `welcome/<id>.pdf`. |
+| `400 { "error": "Invalid request." }` | Invalid body or unsupported character. The response does not identify a field. |
+| `413` | Declared body length exceeds 4 KB. |
+| `500 { "error": "The PDF could not be made." }` | Missing bucket binding, render failure or storage failure. |
+| `404` / `405` | Wrong path / wrong method. |
 
-- writes **only** under the key prefix `welcome/`, as `welcome/<32 random hex>.pdf` (128 random bits). Receipts are `submissions/<submission id>/<random>.<ext>`, so a PDF key and a receipt key can never be the same. The one function that builds a key (`keyFor`) refuses anything but 32 hex characters, and a test checks that the only bucket call in the Worker is `put`;
-- never reads, lists or deletes anything;
-- does not know a public address: it answers `{ id }`, and **the portal serves the file itself** at `APP_URL/welcome/<id>.pdf` (public, no sign-in, GET only, only `welcome/<32 hex>.pdf` keys, `application/pdf` only, 404 for anything older than 30 days, `private, no-store`, `noindex`). See the portal README.
+Every response includes `Cache-Control: no-store`.
 
-The owner, once per environment, before relying on the link: add an **R2 lifecycle rule on the prefix `welcome/` that deletes objects after 30 days** (Cloudflare dashboard > R2 > `portal-files-staging` / `portal-files-production` > Settings > Object lifecycle rules, prefix `welcome/`). Make sure no rule or public setting on the bucket reaches `submissions/`. Nothing else: no new bucket, no public access, no custom domain, no variable. The portal route already refuses a file older than 30 days, so the link dies on time even before the rule exists; the rule is what removes the file.
+## Template
 
-What is in the object: the player's login email, the portal address and the support text, nothing else (no name, phone, program or payment data). Protection: 128 random bits in the path, the object is not listable (the portal never lists), one object per approval, the link is only in the email, and the 30 day limit. Anyone who has the link can read the email address in it.
+`src/welcome-template.md` copies the Google Doc's "Welcome PDF" tab. It ignores the "For Approval" tab. Nothing syncs with the Google Doc.
+
+The source specifies text, heading levels and emphasis, but no fonts or colours. The PDF follows that structure and emphasis rather than the exact appearance. It uses these design-system colours: ink `#17191c`, muted `#667085`, gold `#cda249`, and gold text `#916b1a`.
+
+The A4 layout uses standard Helvetica regular, bold and oblique fonts without embedding them. It wraps paragraphs and supports bullets and rules. Headings stay with the following text. A gold bar appears at the top, and the footer shows the page number.
+
+Source mapping:
+
+- `# ` marks the title. `### ` marks the subtitle. `## 01 | ...` marks section headings.
+- Plain paragraphs stay as paragraphs.
+- Source `(bold)` and `(italic)` markers become `**bold**` and `*italic*`. The source has no closing marker, so the selected spans reflect an interpretation.
+- Those spans include the italic closing line, the bold sentence in section 03, **Deemed Approved** in section 06, and section 01's italic sentence.
+- Section 07's inline "- " items become bullets. `-----` becomes a rule.
+- A comment containing only "centered" starts the centered closing block.
+
+To change the template:
+
+1. Edit the Markdown.
+2. Run `pnpm run template:embed` to update `src/template-text.ts`, which the Worker bundles.
+3. Run the tests. A test fails if the Markdown and embedded text differ.
+
+The renderer replaces these placeholders in one pass:
+
+| Placeholder | Value |
+| --- | --- |
+| `[Player or Guardian Name]` | `recipientName` |
+| `[Insert Portal Link]` | Sign-in page, `APP_URL/login` |
+| `[Player Email]` | Player's login email |
+| `[Insert Contact Information]` | Owner-configured `SUPPORT_CONTACT` |
+
+An empty value or remaining placeholder prevents PDF creation. The portal does not call the Worker without `SUPPORT_CONTACT`.
+
+## Private bucket and public PDF links
+
+`WELCOME_FILES` uses the portal's existing bucket, also bound as `PORTAL_FILES`: `portal-files`, `portal-files-staging` or `portal-files-production`. A test compares the Wrangler configs.
+
+**Keep the bucket private. It also contains payment receipts.** Do not give it a public address.
+
+The Worker:
+
+- Writes only `welcome/<32 random hex>.pdf` keys, with 128 random bits.
+- Uses `keyFor` to reject IDs other than 32 hex characters. Tests restrict its bucket calls to `put`.
+- Never reads, lists or deletes objects.
+- Returns only `{ id }`. It does not know the public address.
+
+Receipts use `submissions/<submission id>/<random>.<ext>`, so receipt and PDF keys cannot overlap.
+
+The portal serves `APP_URL/welcome/<id>.pdf` without sign-in. It accepts GET only, `welcome/<32 hex>.pdf` keys only, and `application/pdf` objects only. Files older than 30 days return 404. Responses use `private, no-store` and `noindex`. See the [portal README](../portal/README.md).
+
+Before relying on these links, the owner must configure each environment:
+
+1. Open Cloudflare dashboard > R2 > `portal-files-staging` or `portal-files-production` > Settings > Object lifecycle rules.
+2. Add a rule for prefix `welcome/` that deletes objects after 30 days.
+3. Check that no lifecycle rule or public setting reaches `submissions/`.
+
+This needs no new bucket, public access, custom domain or variable. The route refuses expired files even without the lifecycle rule. The rule removes the stored files.
+
+Each PDF contains the recipient's name, player login email, portal address and support text. It contains no phone, program or payment data. Each approval creates one object. The portal never lists objects, and the email carries the link. The random path and 30-day limit restrict access. **Anyone with the link can read the personal details in the PDF.**
 
 ## Logs
 
-Workers Logs (Cloudflare dashboard > Workers > welcome-pdf-generator-production > Observability). Event names only, never an email, a contact, a portal address or a link: `welcome_pdf_created`, `welcome_pdf_invalid`, `welcome_pdf_unconfigured`, `welcome_pdf_render_failed`, `welcome_pdf_store_failed`, `welcome_pdf_unhandled`.
+Open Cloudflare dashboard > Workers > welcome-pdf-generator-production > Observability.
+
+Logs contain event names only: `welcome_pdf_created`, `welcome_pdf_invalid`, `welcome_pdf_unconfigured`, `welcome_pdf_render_failed`, `welcome_pdf_store_failed`, `welcome_pdf_unhandled`. They never contain an email, contact, portal address or link.
 
 ## Scripts and tests
 
-| Script | Does |
-|---|---|
-| `pnpm dev` | `wrangler dev` with a local R2. Answers `{ id }`; to see the file served, run it with the portal's local R2 state (`--persist-to ../portal/.wrangler/state`) and open `/welcome/<id>.pdf` on the portal. `curl -X POST localhost:8787/generate -H 'content-type: application/json' -d '{"portalUrl":"https://portal.example/login","playerEmail":"a@example.com","contact":"help@example.com"}'`. |
-| `pnpm run deploy --env staging` | `wrangler deploy` (CI does this; the bucket must exist). |
+| Script | Purpose |
+| --- | --- |
+| `pnpm dev` | Runs `wrangler dev` with local R2. It returns `{ id }`. Use `--persist-to ../portal/.wrangler/state` to share the portal's local R2 state. Then open `/welcome/<id>.pdf` on the portal. |
+| `pnpm run deploy --env staging` | Runs `wrangler deploy`. CI uses this command. The bucket must exist first. |
 | `pnpm template:embed` | Regenerates `src/template-text.ts` from the Markdown. |
-| `pnpm test` | Validation, the template and the placeholders, the layout and a smoke test (output starts `%PDF`, reloads, A4), the handler with a fake bucket (writes only under `welcome/`, one `put` and nothing else, the id, no email in the log), the wrangler config (the bucket is the portal's own `PORTAL_FILES`), and that the entry point exports only its handler (workerd refuses other exports). No network. |
+| `pnpm test` | Tests validation, template placeholders, layout, rendering, handler behavior, Wrangler config and entry-point exports. Tests make no network calls. |
 
-Pdf quality: look at a sample in your own viewer before production. Some tools (previewers that substitute fonts) draw the bold standard font as regular; the file itself names Helvetica-Bold and Helvetica-Oblique.
+Example local request:
+
+```sh
+curl -X POST localhost:8787/generate -H 'content-type: application/json' -d '{"recipientName":"Test Player","portalUrl":"https://portal.example/login","playerEmail":"a@example.com","contact":"help@example.com"}'
+```
+
+The PDF smoke test checks the `%PDF` prefix, reload and A4 size. Fake-bucket tests check one `put` under `welcome/`, the returned ID and no email in logs. Config tests check that the bucket matches the portal's `PORTAL_FILES`. Entry-point tests permit only the handler export, as workerd requires.
+
+Inspect a sample in your own viewer before production. Some previewers substitute fonts and show bold text as regular. The file itself names Helvetica-Bold and Helvetica-Oblique.
