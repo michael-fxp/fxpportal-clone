@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, FormField, Icon, Input, KanbanBoard, MediaThumbnail, Modal, Progress, StatusBadge, TextareaField, UploadDropzone } from "@fxp/design-system";
 import type { StatusTone } from "@fxp/design-system";
-import { CLIPS_MAX, CLIP_TITLE_MAX, LABEL_MAX, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_CARD_TITLE, PLAYER_COLUMNS, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, playerBoardColumns, playerBoardStatus } from "@/lib/video";
+import { CLIPS_MAX, CLIP_TITLE_MAX, LABEL_MAX, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, playerBoardColumns, playerBoardStatus } from "@/lib/video";
 import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABEL, clipLength, footageIdOf, maxBytesOf } from "@/lib/video-files";
 import type { FootageKind, FootageUpload } from "@/lib/video-files";
 import type { PlayerVideo, PlayerVideoCardData, VideoClip, VideoStatus } from "@/lib/video";
@@ -212,16 +212,11 @@ export function PlayerVideoDetail({ card, onDone }: { card: PlayerVideoCardData;
   );
 }
 
-/** The modal's status badge only when it says something the column does not (plan 0096): in Player review both read "Ready for your review". */
-export const showsStatusBadge = (status: VideoStatus) => PLAYER_VIDEO_LABEL[status] !== (PLAYER_COLUMNS.find(item => item.statuses.includes(status))?.title ?? PLAYER_VIDEO_LABEL[status]);
-
-/** The card's modal: one pane, with the column and the player's status above the title. It stays open after an action and follows the card; the body is keyed by status, so a new step starts with fresh forms. */
+/** The card's modal: one pane, with only the player's status above the title (plan 0098). It stays open after an action and follows the card; the body is keyed by status, so a new step starts with fresh forms. */
 function PlayerVideoModal({ card, status, onChanged, onClose }: { card: PlayerVideoCardData; status: VideoStatus; onChanged: () => unknown; onClose: () => void }) {
-  const column = PLAYER_COLUMNS.find(item => item.statuses.includes(status))?.title ?? PLAYER_VIDEO_LABEL[status];
-  const badge = showsStatusBadge(status);
   return (
     <Modal open size="lg" title={PLAYER_CARD_TITLE} onClose={onClose}
-      eyebrow={<><span className="video-modal__list"><Icon name="board" size={14} />{column}</span>{badge && <StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge>}</>}>
+      eyebrow={<StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge>}>
       <PlayerVideoDetail key={status} card={card} onDone={() => void onChanged()} />
     </Modal>
   );

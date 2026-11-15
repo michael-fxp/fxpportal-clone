@@ -31,3 +31,9 @@ test("no rows: the empty text, and no table", () => {
   assert.equal(html, '<p class="ds-activity-empty">Nothing has happened yet.</p>');
   assert.ok(renderToStaticMarkup(createElement(ActivityTable, { rows: [] })).includes("No activity yet."));
 });
+
+test("plan 0098: maxHeight wraps the table in a focusable, named scroll region; without it the markup is unchanged", () => {
+  const html = renderToStaticMarkup(createElement(ActivityTable, { rows, label: "Video activity", maxHeight: 320 }));
+  assert.match(html, /^<div class="ds-activity-scroll" role="region" aria-label="Video activity" tabindex="0" style="max-height:320px;overflow-y:auto"><table class="ds-activity">/i);
+  assert.match(renderToStaticMarkup(createElement(ActivityTable, { rows })), /^<table class="ds-activity">/);
+});
