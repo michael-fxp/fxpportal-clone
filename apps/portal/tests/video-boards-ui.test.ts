@@ -44,7 +44,7 @@ test("admin board: the columns in order, a drag handle on every card and column,
 
 test("both boards have a fixed height with columns that scroll on their own, and can be dragged sideways (plan 0089 follow-up)", () => {
   for (const [name, html, columns] of [["admin", admin([video("admin_review")]), 8], ["editor", editor([video("ready_for_editing")]), 0]] as const) {
-    assert.ok(html.startsWith('<div class="ds-kanban ds-kanban--fill ds-kanban--pannable"><div class="ds-kanban__board" role="region"'), name);
+    assert.ok(html.startsWith('<div class="ds-kanban ds-kanban--fill ds-kanban--pannable"><div class="video-board__toolbar">') && html.includes('<div class="ds-kanban__board" role="region"'), name);
     const lists = html.split('<ul class="ds-kanban__cards" data-kanban-scroll="">').length - 1;
     assert.equal(lists, html.split('<section ').length - 1, `${name}: every column's card list scrolls`);
     if (columns) assert.equal(lists, columns);
@@ -254,4 +254,24 @@ test("plan 0098: Media empty text, and an uploaded CapCut zip stays a download l
   assert.ok(empty.includes("No photos, clips or video yet."));
   const id = "d".repeat(32), zip = section(adminDetail(video("done", { photos: [], clips: [], capcutUrl: `/api/player/video/files/${id}.zip` })), "Media");
   assert.ok(zip.includes("Download CapCut project") && zip.includes(' download=""') && !zip.includes("ds-media-strip") && !zip.includes("No photos"));
+});
+
+test("both boards have a Refresh board button at the top right of the toolbar that shows 5:00; Reset order is not there until the board is arranged (plan 0100)", () => {
+  for (const [name, html] of [["admin", admin([video("admin_review")])], ["editor", editor([video("ready_for_editing")])]] as const) {
+    const toolbar = html.slice(html.indexOf('<div class="video-board__toolbar">'), html.indexOf('<div class="ds-kanban__board"'));
+    assert.ok(toolbar.length > 0 && html.indexOf("video-board__toolbar") < html.indexOf("ds-kanban__board"), `${name}: the toolbar sits above the board`);
+    assert.match(toolbar, /<div class="video-board__refresh"><button[^>]*aria-label="Refresh board"/, name);
+    assert.ok(toolbar.includes('aria-hidden="true">5:00</span>'), `${name}: shows 5:00`);
+    assert.ok(!toolbar.includes("Reset order"), `${name}: nothing arranged yet`);
+    assert.ok(!toolbar.includes("disabled"), `${name}: not loading`);
+    assert.ok(!toolbar.includes('role="alert"') && !toolbar.includes("could not refresh"), `${name}: no notice yet`);
+  }
+  const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.video-board__refresh\{margin-inline-start:auto\}/, "the button keeps to the right even without Reset order");
+  assert.match(css, /\.video-board__toolbar\{display:grid/, "notices go under the button row");
+});
+
+test("the player's own video board has no refresh button (plan 0100)", () => {
+  const source = readFileSync(new URL("../src/components/player-video-board.tsx", import.meta.url), "utf8");
+  assert.ok(!source.includes("RefreshCountdown"));
 });

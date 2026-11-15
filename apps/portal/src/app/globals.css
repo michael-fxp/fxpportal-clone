@@ -89,6 +89,7 @@
 .video-clip__timestamps{margin:2px 0 0;font-size:13px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
 .video-card__form{display:grid;gap:8px;min-width:0}
 .video-card__form .btn{justify-self:start}
+.video-board__toolbar{display:grid;gap:8px;min-width:0}.video-board__toolbar-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.video-board__refresh{margin-inline-start:auto}
 .video-card__note{margin:0;font-size:13px;overflow-wrap:anywhere}
 /* The back of a video card (plan 0089): facts as label and value rows. */
 .video-detail__facts{display:grid;gap:8px;margin:0;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
