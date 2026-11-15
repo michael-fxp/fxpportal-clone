@@ -3,6 +3,9 @@ import type { PlayerStatus } from "@/lib/player-import";
 import { findContactByEmail, getFieldDefs, getPlayerContact, searchPlayersByEmail } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { COPY_JSON_LIMIT, fieldStatements } from "./ghl-copy";
+import { accountsAfterImport } from "./player-accounts";
+import type { AccountReport } from "./player-accounts";
+import type { InviteDeps } from "./player-invite";
 import { deniedAs503, ImportError, seedState } from "./player-import";
 
 /**
@@ -40,13 +43,13 @@ export async function previewEmailImport(config: GhlConfig, database: D1Database
   return { matches: rows.map(row => ({ contactId: row.contactId, name: row.name, email: row.email, tags: row.tags, ghlStatus: row.ghlStatus, currentStatus: stored.get(row.contactId) ?? null })), ...(outcome ? { outcome } : {}) };
 }
 
-export type EmailApplyResult = { contactId: string; name: string; outcome: "added" | "refreshed" | "already_added"; status: PlayerStatus; message: string };
+export type EmailApplyResult = { contactId: string; name: string; outcome: "added" | "refreshed" | "already_added"; status: PlayerStatus; message: string } & Partial<AccountReport>;
 
 /**
  * Adds or refreshes the picked contact in one batch, with its GHL copy and `ghl_fields` (plan 0084; one contact, so no chunks; a copy over the size limit is left out). It reads the contact again (409 when it is gone or no longer of the player type), and D1 decides new or existing:
  * a new one needs `status` (400 without), an existing one keeps its status whatever was sent. The pause statements only touch a row this INSERT added.
  */
-export async function applyEmailImport(config: GhlConfig, database: D1Database, actor: { id: string }, input: { contactId: string; status?: PlayerStatus }): Promise<EmailApplyResult> {
+export async function applyEmailImport(config: GhlConfig, database: D1Database, actor: { id: string }, input: { contactId: string; status?: PlayerStatus }, accounts?: InviteDeps): Promise<EmailApplyResult> {
   await afterSeed(database);
   const found = await ghlCall(() => getPlayerContact(config, input.contactId));
   if (!found) throw new ImportError("This contact is no longer a player-type contact in GHL, so nothing was written. Find the email again.", 409);
@@ -83,5 +86,7 @@ export async function applyEmailImport(config: GhlConfig, database: D1Database, 
   const message = outcome === "added" ? `${contact.name} was added to ${label}.`
     : outcome === "already_added" ? `${contact.name} was already added by someone else just now. Status kept as ${label}.`
     : input.status ? `Already a player: refreshed, status kept as ${label}.` : `${contact.name} was refreshed. Status kept as ${label}.`;
-  return { contactId: id, name: contact.name, outcome, status, message };
+  // Plan 0097: a contact this call added gets a password-less invited account and the 0067 invite link.
+  const accountReport = accounts && outcome === "added" ? await accountsAfterImport(accounts, actor, [id]) : {};
+  return { contactId: id, name: contact.name, outcome, status, message, ...accountReport };
 }

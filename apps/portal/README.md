@@ -66,7 +66,7 @@ Roles/workspaces: [`src/lib/hubs.ts`](src/lib/hubs.ts). Navigation: [`src/lib/na
 
 ### Players and GHL
 
-`/players` and player profiles primarily read D1 snapshots. `/players/import` supports the one-time Lark `.xlsx` seed, later imports and imports by email. Complete the seed before using lists or sync.
+`/players` and player profiles primarily read D1 snapshots. `/players/import` supports the one-time Lark `.xlsx` seed, later imports and imports by email. Complete the seed before using lists or sync. A player the seed, a later import or import by email adds gets a portal account without a password and the plan 0067 invite link email to set one (plan 0097; skipped: no, invalid or shared email, an existing account, Paused, and on staging any address the mail guard refuses). The nightly sync creates no accounts. The Player accounts card on `/players/import` checks counts (changes nothing) and creates the missing accounts for players imported earlier, sending at most 25 invites per press.
 
 Imports and sync add eligible GHL contacts and refresh existing profiles **without changing existing portal statuses**. Activate, complete, pause, unpause and renew update D1 only. Pause requires a reason. Approvals and profile edits can write GHL in production.
 
