@@ -1,6 +1,6 @@
 # Plan: Videos board auto-refresh with countdown
 
-Status: built, not deployed (15 Nov 2026, branch `feat/0099-videos_board_auto_refresh`, portal 0.3.91).
+Status: built, not deployed (15 Nov 2026, branch `feat/0099-videos_board_auto_refresh`, portal 0.3.92).
 
 Issue #105. The Videos board only shows other people's changes after a page reload.
 Add a refresh button, top right of the board, that counts down from 5:00. At 0:00 it reloads the board and starts again; a click reloads now and resets to 5:00.
@@ -18,7 +18,7 @@ Add a refresh button, top right of the board, that counts down from 5:00. At 0:0
 
 ## Scope
 
-In: admin `/video` and editor `/video/editing` boards (shared `VideoBoard`); DS `RefreshCountdown` button + `useCountdown` hook; toolbar layout (button top right); tests; README Video line; PLAN_STATUS; portal 0.3.90 -> 0.3.91.
+In: admin `/video` and editor `/video/editing` boards (shared `VideoBoard`); DS `RefreshCountdown` button + `useCountdown` hook; toolbar layout (button top right); tests; README Video line; PLAN_STATUS; portal 0.3.90 -> 0.3.92.
 Out: player board; server push / websockets; configurable interval; persisting the timer across reloads; API or D1 changes; `video-card-modal.tsx` (not edited).
 
 ## Approach
@@ -60,7 +60,7 @@ Tests (`video-boards-ui.test.ts` + a DS test)
 - [x] `VideoBoard` toolbar layout, pause wiring, failure notice
 - [x] Portal CSS top-right placement
 - [x] `video-boards-ui.test.ts` markup tests
-- [x] README Video line; portal 0.3.91; PLAN_STATUS row to built
+- [x] README Video line; portal 0.3.92; PLAN_STATUS row to built
 - [x] `pnpm run check`
 
 ## Acceptance
@@ -76,7 +76,7 @@ Tests (`video-boards-ui.test.ts` + a DS test)
 9. "Reset order" still appears only after the user rearranged the board, and works as before.
 10. A screen reader names the button "Refresh board" and does not announce each second.
 11. The player video board has no refresh button.
-12. Settings > About shows portal 0.3.91.
+12. Settings > About shows portal 0.3.92.
 
 ## To confirm
 

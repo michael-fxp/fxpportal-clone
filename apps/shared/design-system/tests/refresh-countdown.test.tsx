@@ -1,4 +1,4 @@
-// Plan 0099: the refresh countdown. The timing runs with mocked timers; the button is checked as markup.
+// Plan 0100: the refresh countdown. The timing runs with mocked timers; the button is checked as markup.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as React from "react";

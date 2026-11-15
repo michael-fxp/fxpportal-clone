@@ -19,7 +19,7 @@ export type Countdown = {
 };
 
 /**
- * A countdown with no React in it (plan 0099). One chained timeout per tick, never an interval. The time left comes from a wall-clock deadline,
+ * A countdown with no React in it (plan 0100). One chained timeout per tick, never an interval. The time left comes from a wall-clock deadline,
  * so a throttled tab does not drift. A pause freezes the time left and nothing fires; resuming sets the deadline to now + the frozen time left,
  * so a pause never makes it due. If it was already due when the pause began, resuming calls `onElapsed` once. At 0 it calls `onElapsed` once and stays at 0 until `reset`. Starts paused, at the full time.
  */
@@ -95,7 +95,7 @@ export function singleFlight(task: () => Promise<unknown>, onStart: () => void, 
 }
 
 /**
- * A refresh button that counts down (plan 0099): `Refresh` with an arrow and `m:ss`. At 0:00, or on a click, it runs `onRefresh`, disabled while that runs,
+ * A refresh button that counts down (plan 0100): `Refresh` with an arrow and `m:ss`. At 0:00, or on a click, it runs `onRefresh`, disabled while that runs,
  * and starts again from the full time when it settles. The accessible name stays "Refresh board"; the digits are hidden from it and nothing announces each second.
  */
 export function RefreshCountdown({ seconds = 300, onRefresh, paused = false, label = "Refresh", accessibleName = "Refresh board", title }: {

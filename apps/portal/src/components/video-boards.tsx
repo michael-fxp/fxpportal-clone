@@ -17,7 +17,7 @@ export { ClipItem, Notice, OpenLink, useVideoAction } from "./video-card-modal";
  * A card may change column by drag only where the modal has a one-press button for that move (`ADMIN_DROPS`, `EDITOR_DROPS`): the drop asks first, then sends the same request.
  * Every other move needs a form or a server check, so the board refuses it while the card is over that column.
  * Both boards have a fixed height (`fill`: the space under the top bar, each column scrolls its own cards) and can be dragged sideways by their empty space (`pannable`).
- * Top right of both boards, a refresh button counts down from 5:00 and reloads the board at 0:00 or on a click (plan 0099). It stops while a card modal or the drop confirm is open, so nothing reloads under a form.
+ * Top right of both boards, a refresh button counts down from 5:00 and reloads the board at 0:00 or on a click (plan 0100). It stops while a card modal or the drop confirm is open, so nothing reloads under a form.
  * The `...View` parts have no fetching, so the markup tests render them directly.
  */
 

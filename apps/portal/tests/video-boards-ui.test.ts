@@ -256,7 +256,7 @@ test("plan 0098: Media empty text, and an uploaded CapCut zip stays a download l
   assert.ok(zip.includes("Download CapCut project") && zip.includes(' download=""') && !zip.includes("ds-media-strip") && !zip.includes("No photos"));
 });
 
-test("both boards have a Refresh board button at the top right of the toolbar that shows 5:00; Reset order is not there until the board is arranged (plan 0099)", () => {
+test("both boards have a Refresh board button at the top right of the toolbar that shows 5:00; Reset order is not there until the board is arranged (plan 0100)", () => {
   for (const [name, html] of [["admin", admin([video("admin_review")])], ["editor", editor([video("ready_for_editing")])]] as const) {
     const toolbar = html.slice(html.indexOf('<div class="video-board__toolbar">'), html.indexOf('<div class="ds-kanban__board"'));
     assert.ok(toolbar.length > 0 && html.indexOf("video-board__toolbar") < html.indexOf("ds-kanban__board"), `${name}: the toolbar sits above the board`);
@@ -271,7 +271,7 @@ test("both boards have a Refresh board button at the top right of the toolbar th
   assert.match(css, /\.video-board__toolbar\{display:grid/, "notices go under the button row");
 });
 
-test("the player's own video board has no refresh button (plan 0099)", () => {
+test("the player's own video board has no refresh button (plan 0100)", () => {
   const source = readFileSync(new URL("../src/components/player-video-board.tsx", import.meta.url), "utf8");
   assert.ok(!source.includes("RefreshCountdown"));
 });
