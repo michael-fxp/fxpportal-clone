@@ -114,3 +114,13 @@ Issue #95 re-read (gh `--json` works; plain view printed nothing). Issue text: o
 - `VideoDetail`: section "Media" (`film`), one `MediaStrip` with photos, clips, final (uploaded `clip`, external `link`) and external CapCut (`link`); uploaded CapCut zip stays a download link; empty text "No photos, clips or video yet." `FootageStrip` stays for the player modal.
 - `PlayerVideoModal`: badge only; `showsStatusBadge` and its test removed. Unused `.video-modal__list` and `.video-detail__links` CSS removed.
 - Tests: DS `activity-table.test.tsx` (scroll region, unchanged default); `video-boards-ui.test.ts` (Media order, link tiles, no `aside`, badge-only header, 320px region, empty text, zip); `player-video-ui.test.ts` (link tiles, badge-only header).
+
+## Retro
+
+### Round 1 (QA 15 Nov 2026: 13/13 pass, 1 cosmetic bug)
+
+- **Bug 1: preview title "Final video: Final video"** (cosmetic, criterion 5). Root cause: `video-card-modal.tsx` passes the final tile `label="Final video"` and `title="Final video"`; DS `MediaThumbnail` builds the aria-label and preview title as `${label}: ${title}`, so the text repeats. Clips are fine because their title is the clip name. Why missed: the plan did not say what the final tile's title is, and the tests check tile order and kind, not the composed accessible name or preview title.
+- **Fix list:**
+  1. Final video tile: aria-label and preview title read "Final video" once (external link and uploaded file). Keep a visible "Final video" caption under the tile (pass the caption so it does not join the label, or set only `label`). Add a test that asserts the final tile's accessible name is exactly "Final video".
+- **Minor (owner):** none.
+- **Deviations:** none; the fix stays inside the plan.
