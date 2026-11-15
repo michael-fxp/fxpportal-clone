@@ -111,6 +111,8 @@ The old `?tab=assets` link opens CV Upload. Highlight video and Transfermarkt li
 
 Players submit photo or clip links. Admins review them at `/video`.
 
+A video card opens a one-column modal (plan 0098): the status above the title, then Details, Media (photos, clips, final video and CapCut as thumbnails that open a preview), Actions and a scrolling list of recent activity, newest first.
+
 1. **Next** assigns an eligible editor with the fewest open videos. Eligible editors are active staff with Highlight Editors access. Open videos include Ready for editing, Editing and Revision. Equal workloads use random selection. The initial request accepts no editor selection. Without an eligible editor, Next stays disabled and shows a Users access notice.
 2. Admins can **Change editor** only in Ready for Editing, Editing or Revision. The choices exclude the current editor. A handover keeps the stage, assets, links, revisions and original 24–48-hour deadline.
 3. Assigned editors work at `/video/editing`. They upload a final video (MP4, MOV or WebM, up to 2 GB) or supply its link. They must also supply a CapCut project ZIP (up to 500 MB) or link once per video (plan 0094). R2 multipart uploads use 50 MB parts under `videos/<contact>/edits/`.

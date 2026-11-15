@@ -41,7 +41,7 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard }
   /** Reloads the board; settles when the new data is in, with false if the reload failed. */
   onChanged: () => unknown;
   /** The modal of the open card, from the board's current data, so it follows the video to its new status after an action. */
-  renderCard: (videoId: string, columnTitle: string, close: () => void) => ReactNode;
+  renderCard: (videoId: string, close: () => void) => ReactNode;
 }) {
   const arrangement = useBoardArrangement(storageKey);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -100,7 +100,7 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard }
         ) : undefined} />
       {asking && <ConfirmModal open title={asking.drop.title} description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={busy} error={problem}
         onConfirm={() => void send()} onClose={close} />}
-      {openId && openColumn && renderCard(openId, openColumn.title, closeCard)}
+      {openId && openColumn && renderCard(openId, closeCard)}
     </>
   );
 }
@@ -122,18 +122,18 @@ function cardOf(video: EditorVideo): TaskCardData {
 /** Admin board. The modal has actions only where the admin has one: Review, active editing handovers and Final Check. */
 export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => unknown }) {
   return <VideoBoard storageKey="fxp.board.videos" label="Videos" columns={toColumns(ADMIN_COLUMNS, videos, cardOf)} drops={ADMIN_DROPS} onChanged={onChanged}
-    renderCard={(id, columnTitle, close) => {
+    renderCard={(id, close) => {
       const video = videos.find(item => item.id === id);
-      return video ? <VideoCardModal key={id} view={{ kind: "admin", video, editors }} columnTitle={columnTitle} onChanged={onChanged} onClose={close} /> : null;
+      return video ? <VideoCardModal key={id} view={{ kind: "admin", video, editors }} onChanged={onChanged} onClose={close} /> : null;
     }} />;
 }
 
 /** Editor board: the modal has start, final link and CapCut link. An editor never gets another editor's video from the server. */
 export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly EditorVideo[]; onChanged: () => unknown }) {
   return <VideoBoard storageKey="fxp.board.editing" label="Editing" columns={toColumns(EDITOR_COLUMNS, videos, cardOf)} drops={EDITOR_DROPS} onChanged={onChanged}
-    renderCard={(id, columnTitle, close) => {
+    renderCard={(id, close) => {
       const video = videos.find(item => item.id === id);
-      return video ? <VideoCardModal key={id} view={{ kind: "editor", video }} columnTitle={columnTitle} onChanged={onChanged} onClose={close} /> : null;
+      return video ? <VideoCardModal key={id} view={{ kind: "editor", video }} onChanged={onChanged} onClose={close} /> : null;
     }} />;
 }
 

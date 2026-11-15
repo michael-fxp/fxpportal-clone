@@ -94,3 +94,7 @@
 .ds-edit-group__fields>.wide{grid-column:1/-1}
 .ds-edit-group .wizard-field.is-dirty>label::after{content:"";display:inline-block;width:6px;height:6px;margin-left:8px;border-radius:50%;background:var(--accent,var(--focus));vertical-align:middle}
 @media(max-width:560px){.ds-edit-group__fields{grid-template-columns:minmax(0,1fr)}}
+/* ActivityTable with maxHeight (plan 0098): a capped log on the tinted surface that scrolls inside itself; the header stays in view and focus shows a ring. */
+.ds-activity-scroll{padding:8px 12px;border-radius:8px;background:var(--surface-subtle);overscroll-behavior:contain}
+.ds-activity-scroll:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-activity-scroll .ds-activity th{position:sticky;top:-8px;padding-top:8px;background:var(--surface-subtle)}

@@ -112,7 +112,7 @@ test("admin modal: Review has assign and missing files, Final Check has pass and
 test("admin modal: the sections in order, every fact and link, CV or No CV, and Open player first (acceptance 10)", () => {
   const html = adminDetail(video("revision", { editorName: "Carla", assignedAt: "2026-11-06T02:00:00.000Z", revisionCount: 2, latestNote: "Trim the intro", cvUrl: "https://example.com/cv.pdf", finalUrl: "https://example.com/f.mp4", capcutUrl: "https://example.com/cc",
     photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"] }));
-  assert.deepEqual([...html.matchAll(/<h3 class="modal-section__title">([^<]*)<\/h3>/g)].map(match => match[1]), ["Details", "Links", "Actions"]);
+  assert.deepEqual([...html.matchAll(/<h3 class="modal-section__title">([^<]*)<\/h3>/g)].map(match => match[1]), ["Details", "Media", "Actions"]);
   const details = section(html, "Details");
   assert.ok(details.indexOf('href="/players/c-revision"') > 0 && details.indexOf('href="/players/c-revision"') < details.indexOf("<dl"), "Open player comes first");
   assert.ok(details.includes("Open player"));
@@ -120,14 +120,23 @@ test("admin modal: the sections in order, every fact and link, CV or No CV, and 
     assert.ok(details.includes(`<dt>${term}</dt><dd>${value}</dd>`), term);
   }
   assert.match(details, /<dt>CV<\/dt><dd><a class="player-link" href="https:\/\/example\.com\/cv\.pdf" target="_blank" rel="noopener noreferrer">Open CV/);
-  const links = section(html, "Links");
+  const links = section(html, "Media");
   for (const [href, label] of [["https://example.com/f.mp4", "Final video"], ["https://example.com/cc", "CapCut"]]) {
-    assert.ok(links.includes(`<a class="player-link" href="${href}" target="_blank" rel="noopener noreferrer">${label}`), `${label} opens in a new tab`);
+    assert.ok(links.includes(`aria-label="${label}" title="${href}" data-media-kind="link"`), `${label} is a link tile, not a plain link (plan 0098)`);
+    assert.ok(!links.includes(`<a class="player-link" href="${href}"`), `${label} is not an <a>`);
   }
   for (const [href, label] of [["https://example.com/p1.jpg", "Photo 1"], ["https://example.com/p2.jpg", "Photo 2"], ["https://example.com/c.mp4", "Clip 1: Header goal clip"]]) {
     assert.ok(links.includes(`aria-label="${label}" title="${href}" data-media-kind="link"`), `${label} is a link thumbnail that opens a preview (issue #88)`);
   }
-  assert.ok(links.indexOf('class="ds-media-strip"') < links.indexOf("Final video"), "the thumbnails come before Final video and CapCut");
+  assert.ok(links.indexOf("Photo 1") < links.indexOf("Clip 1") && links.indexOf("Clip 1") < links.indexOf("Final video") && links.indexOf("Final video") < links.indexOf("CapCut"), "photos, clips, final, CapCut in one strip");
+  assert.equal(links.split('class="ds-media-strip"').length - 1, 1, "one strip");
+  // Retro 1: name and preview title say "Final video" once, for a link and an upload; the caption stays.
+  for (const finalUrl of ["https://example.com/f.mp4", `/api/player/video/files/${"a".repeat(32)}.mp4`]) {
+    const media = section(adminDetail(video("revision", { finalUrl })), "Media");
+    assert.ok(!media.includes("Final video: Final video") && !/Final video: /.test(media), `${finalUrl}: no doubled name`);
+    assert.match(media, /aria-label="Final video"/, `${finalUrl}: name is exactly "Final video"`);
+    assert.ok(media.includes('<span class="ds-media__title" title="Final video">Final video</span>'), `${finalUrl}: caption kept`);
+  }
   assert.ok(links.includes('class="ds-media__title" title="Header goal clip">Header goal clip</span>') && links.includes('class="ds-media__duration">1:15</span>') && links.includes("0:15 - 0:20 Strong finish"), "a clip shows its title, length and timestamps with its thumbnail (issue #88)");
   const bare = section(adminDetail(video("admin_review")), "Details");
   assert.ok(bare.includes("<dt>CV</dt><dd>No CV</dd>") && bare.includes("<dt>Editor</dt><dd>Unassigned</dd>"));
@@ -177,6 +186,7 @@ test("the activity pane: two headers, Manila time, actor and text, the note unde
   assert.ok(ready.includes('<time dateTime="2026-11-09T18:30:00.000Z">10 Nov 2026, 2:30 AM PHT</time>') || ready.includes('<time datetime="2026-11-09T18:30:00.000Z">10 Nov 2026, 2:30 AM PHT</time>'));
   assert.match(ready, /<p class="ds-activity__text">Grace: Returned to editor<\/p><blockquote class="ds-activity__detail">Trim the intro<\/blockquote>/);
   assert.ok(ready.indexOf("Returned to editor") < ready.indexOf("Editor assigned"), "the order the server gave: newest first");
+  assert.match(ready, /<div class="ds-activity-scroll" role="region" aria-label="Video activity" tabindex="0" style="max-height:320px;overflow-y:auto">/i, "capped at 320px, scrolls inside itself, reachable by keyboard (plan 0098)");
   assert.equal(ready.split("<blockquote").length - 1, 1);
   assert.ok(pane({ status: "ready", rows: [] }).includes("No activity yet."));
   assert.ok(pane({ status: "loading" }).includes("Loading activity…"));
@@ -196,8 +206,10 @@ test("each notice sits under the button that triggers it, in the source order of
   const boards = readFileSync("src/components/video-boards.tsx", "utf8");
   assert.ok(!source.includes("<svg") && !boards.includes("<svg"), "Phosphor icons through Icon only");
   assert.ok(!boards.includes("actions:") && !boards.includes("href:"), "a card carries no actions and no link");
-  assert.match(source, /<Modal open size="2xl" title=\{view\.video\.playerName\}/, "two panes, titled with the player's name");
-  assert.match(source, /aside=\{<VideoActivityPane /);
+  assert.match(source, /<Modal open size="2xl" title=\{view\.video\.playerName\}/, "titled with the player's name");
+  assert.ok(!source.includes("aside="), "one column, no right-hand pane (plan 0098)");
+  assert.match(source, /eyebrow=\{<StatusBadge>\{VIDEO_STATUS_LABEL\[view\.video\.status\]\}<\/StatusBadge>\}>\s*<VideoDetail view=\{view\} onDone=\{done\} \/>\s*<VideoActivityPane /, "badge-only header; Activity after the details (plan 0098)");
+  assert.ok(!source.includes("columnTitle") && !boards.includes("columnTitle"), "no column name in the header");
   assert.match(boards, /<VideoCardModal key=\{id\} /, "keyed by video, not by status, so the modal stays open through an action");
 });
 
@@ -235,4 +247,11 @@ test("active assigned admin cards offer handover; editor views never do, includi
   }
   const none = section(adminDetail(video("editing", { assignedEditorId: "e" })), "Actions");
   assert.ok(none.includes("No other eligible editors"));
+});
+
+test("plan 0098: Media empty text, and an uploaded CapCut zip stays a download link next to the tiles", () => {
+  const empty = section(adminDetail(video("admin_review", { photos: [], clips: [] })), "Media");
+  assert.ok(empty.includes("No photos, clips or video yet."));
+  const id = "d".repeat(32), zip = section(adminDetail(video("done", { photos: [], clips: [], capcutUrl: `/api/player/video/files/${id}.zip` })), "Media");
+  assert.ok(zip.includes("Download CapCut project") && zip.includes(' download=""') && !zip.includes("ds-media-strip") && !zip.includes("No photos"));
 });

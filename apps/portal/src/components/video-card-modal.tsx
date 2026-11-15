@@ -10,7 +10,7 @@ import { CAPCUT_ACCEPT, CAPCUT_TYPE_LABEL, FINAL_ACCEPT, FINAL_TYPE_LABEL, MAX_C
 import type { EditKind } from "@/lib/video-files";
 
 /**
- * The back of a video card (plan 0089), after Trello's: a two-pane modal with the video's details, links and actions on the left and its activity history on the right.
+ * The back of a video card (plan 0089), after Trello's: one column (plan 0098): the status above the title, then Details, Media, Actions and Activity.
  * Every fact, link, form and button that used to sit on the board's cards lives here; the forms are the ones plan 0076 built, with the same fields, words and requests, and each notice sits under its button.
  * `VideoDetail` and `VideoActivityPane` fetch nothing, so the markup tests render them directly; `VideoCardModal` adds the dialog and the history's loading.
  */
@@ -217,19 +217,22 @@ function videoActions(view: VideoCardView, onDone: () => void) {
   if (CAPCUT_STATUSES.includes(video.status)) return <CapcutForm video={video} onDone={onDone} />;
   return null;
 }
+// The caption goes in as children, not `title`: MediaThumbnail joins `label` and `title` for the name and preview title, so "Final video: Final video" (plan 0098 retro 1).
+const Caption = ({ text }: { text: string }) => <span className="ds-media__title" title={text}>{text}</span>;
+export const NO_MEDIA = "No photos, clips or video yet.";
 export const NOTHING_TO_DO = "Nothing to do at this step.";
 
-/** The left pane: Details, Links, Actions, in that order. Pure: it takes the video as the board has it and fetches nothing. */
+/** The card's body: Details, Media, Actions, in that order (Activity follows, plan 0098). Pure: it takes the video as the board has it and fetches nothing. */
 export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () => void }) {
   const { video } = view, admin = view.kind === "admin" ? view.video : null;
   // A Missing Files video's note is the move's note too, so it shows once, as Missing.
   const missing = admin && admin.status === "files_missing" ? admin.missingFilesNote : null;
   const revisions = revisionLabel(video.revisionCount);
-  // An uploaded final plays in its tile; an uploaded CapCut zip downloads (plan 0094). Links stay links (decision 5).
+  // Media (plan 0098): photos, clips, then the final video and CapCut as tiles. An uploaded final plays; an external final or CapCut is a link tile whose preview opens it in a new tab. An uploaded CapCut zip has no preview, so it stays a download link.
   const uploadedFinal = !!video.finalUrl && !!footageIdOf(video.finalUrl), uploadedCapcut = !!video.capcutUrl && !!footageIdOf(video.capcutUrl);
-  const links = [...(video.finalUrl && !uploadedFinal ? [<li key="final"><OpenLink href={video.finalUrl} label="Final video" /></li>] : []),
-    ...(video.capcutUrl ? [<li key="capcut">{uploadedCapcut ? <a className="player-link" href={video.capcutUrl} download>Download CapCut project <Icon name="download" size={14} /></a> : <OpenLink href={video.capcutUrl} label="CapCut" />}</li>] : [])];
-  const footage = video.photos.length + video.clips.length > 0;
+  const tiles = [...(video.finalUrl ? [<MediaThumbnail key="final" kind={uploadedFinal ? "clip" : "link"} url={video.finalUrl} label="Final video"><Caption text="Final video" /></MediaThumbnail>] : []),
+    ...(video.capcutUrl && !uploadedCapcut ? [<MediaThumbnail key="capcut" kind="link" url={video.capcutUrl} label="CapCut"><Caption text="CapCut" /></MediaThumbnail>] : [])];
+  const media = video.photos.length + video.clips.length + tiles.length > 0;
   const actions = videoActions(view, onDone);
   return (
     <>
@@ -246,8 +249,17 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
           {!missing && video.latestNote && <div className="video-detail__note"><dt>Note</dt><dd>{video.latestNote}</dd></div>}
         </dl>
       </ModalSection>
-      <ModalSection icon="paperclip" title="Links">
-        {footage || links.length || uploadedFinal ? <div className="video-card__form"><FootageStrip photos={video.photos} clips={video.clips} />{uploadedFinal && <MediaThumbnail kind="clip" url={video.finalUrl} label="Final video" title="Final video" />}{links.length > 0 && <ul className="video-detail__links">{links}</ul>}</div> : <p className="muted">No links yet.</p>}
+      <ModalSection icon="film" title="Media">
+        {media || uploadedCapcut
+          ? <div className="video-card__form">
+            {media && <MediaStrip label="Photos, clips and video">
+              {video.photos.map((url, index) => <MediaThumbnail key={url + index} kind={footageKind(url, true)} url={url} label={`Photo ${index + 1}`} />)}
+              {video.clips.map((clip, index) => <ClipItem key={clip.url + index} clip={clip} number={index + 1} />)}
+              {tiles}
+            </MediaStrip>}
+            {uploadedCapcut && <p><a className="player-link" href={video.capcutUrl!} download>Download CapCut project <Icon name="download" size={14} /></a></p>}
+          </div>
+          : <p className="muted">{NO_MEDIA}</p>}
       </ModalSection>
       <ModalSection icon="bolt" title="Actions">
         {actions ?? <p className="muted">{NOTHING_TO_DO}</p>}
@@ -258,13 +270,13 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
 
 export type VideoActivityState = { status: "loading" } | { status: "failed" } | { status: "ready"; rows: readonly VideoActivity[] };
 
-/** The right pane: the history as the server answered it for this viewer, in two columns. The retry's notice sits under its button. */
+/** The last section: the history, newest first as the API sends it, capped at 320px and scrolling inside itself (plan 0098), as the server answered it for this viewer, in two columns. The retry's notice sits under its button. */
 export function VideoActivityPane({ state, onRetry }: { state: VideoActivityState; onRetry: () => void }) {
   return (
     <ModalSection icon="clock" title="Activity">
       {state.status === "loading" && <p className="muted" role="status">Loading activity…</p>}
       {state.status === "failed" && <div className="video-card__form"><Button type="button" variant="secondary" size="small" onClick={onRetry}>Try again</Button><Alert tone="error">The activity could not be loaded.</Alert></div>}
-      {state.status === "ready" && <ActivityTable label="Video activity" emptyText="No activity yet."
+      {state.status === "ready" && <ActivityTable label="Video activity" maxHeight={320} emptyText="No activity yet."
         rows={state.rows.map(row => ({ id: row.id, time: manilaTime(row.at), dateTime: row.at, activity: `${row.actor}: ${row.text}`, detail: row.note ?? undefined }))} />}
     </ModalSection>
   );
@@ -289,14 +301,14 @@ export function useVideoActivity(videoId: string) {
  * The modal of one card. The board renders it from its current data and keys it by video ID, so after an action it stays open on the same video and shows the new status and that step's forms;
  * what was typed in a form that is still there stays. After an action the board reloads first, then the history is read again.
  */
-export function VideoCardModal({ view, columnTitle, onChanged, onClose }: { view: VideoCardView; columnTitle: string; onChanged: () => unknown; onClose: () => void }) {
+export function VideoCardModal({ view, onChanged, onClose }: { view: VideoCardView; onChanged: () => unknown; onClose: () => void }) {
   const activity = useVideoActivity(view.video.id), { load } = activity;
   const done = useCallback(() => { void (async () => { await onChanged(); await load(); })(); }, [onChanged, load]);
   return (
     <Modal open size="2xl" title={view.video.playerName} onClose={onClose}
-      eyebrow={<><span className="video-modal__list"><Icon name="board" size={14} />{columnTitle}</span><StatusBadge>{VIDEO_STATUS_LABEL[view.video.status]}</StatusBadge></>}
-      aside={<VideoActivityPane state={activity.state} onRetry={() => void load()} />}>
+      eyebrow={<StatusBadge>{VIDEO_STATUS_LABEL[view.video.status]}</StatusBadge>}>
       <VideoDetail view={view} onDone={done} />
+      <VideoActivityPane state={activity.state} onRetry={() => void load()} />
     </Modal>
   );
 }

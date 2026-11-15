@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PlayerVideoBoardView, PlayerVideoDetail, showsStatusBadge } from "../src/components/player-video-board";
+import { PlayerVideoBoardView, PlayerVideoDetail } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { VideoDetail } from "../src/components/video-card-modal";
 import type { AdminVideo, EditorVideo, PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
@@ -170,15 +171,15 @@ test("staff modal: an uploaded final plays, an uploaded CapCut zip downloads, li
   const id = "c".repeat(32);
   const render = (finalUrl: string, capcutUrl: string) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: { ...adminVideo, status: "final_review", finalUrl, capcutUrl }, editors: [] }, onDone: () => undefined }));
   const uploads = render(`/api/player/video/files/${id}.mp4`, `/api/player/video/files/${id}.zip`);
-  assert.ok(uploads.includes('aria-label="Final video: Final video"') && uploads.includes("Download CapCut project") && uploads.includes(" download=\"\""));
+  assert.ok(uploads.includes('aria-label="Final video"') && uploads.includes("Download CapCut project") && uploads.includes(" download=\"\""));
   const links = render("https://example.com/f.mp4", "https://www.capcut.com/s/x");
-  assert.ok(links.includes(">Final video <") && links.includes(">CapCut <") && !links.includes("Download CapCut project"));
+  assert.ok(links.includes('aria-label="Final video" title="https://example.com/f.mp4" data-media-kind="link"') && links.includes('aria-label="CapCut" title="https://www.capcut.com/s/x" data-media-kind="link"') && !links.includes("Download CapCut project"), "links are link tiles (plan 0098)");
 });
 
-test("plan 0096: the modal shows the status badge only when it differs from the column; Ready for your review once", () => {
-  assert.equal(showsStatusBadge("player_review"), false);
-  assert.equal(showsStatusBadge("uploaded"), true, "Uploaded, in the In review column");
-  assert.equal(showsStatusBadge("revision"), false);
+test("plan 0098: the player modal header is the status badge only, no column name", () => {
+  const source = readFileSync("src/components/player-video-board.tsx", "utf8");
+  assert.ok(source.includes("eyebrow={<StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge>}>"));
+  assert.ok(!source.includes("showsStatusBadge") && !source.includes("video-modal__list"));
 });
 
 test("plan 0096: the revision form adds clips (several at once, or a link), capped at 10 on the whole video", () => {
