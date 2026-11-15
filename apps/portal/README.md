@@ -60,6 +60,8 @@ pnpm secrets:upload --env staging   # or production; uploads only DOTENV_PRIVATE
 
 APIs enforce role, status and ownership on every request. Writes require the same origin unless explicitly machine-authenticated. Player Approver is a separate flag assigned to active admins in User Details. The last active admin and last active approver are protected.
 
+Admins have a User Manual at `/manual` (plan 0099): user management per role, in ASD-STE100 Simplified Technical English. Content: [`src/data/manual/user-management.ts`](src/data/manual/user-management.ts). Update it when account rules change.
+
 Roles/workspaces: [`src/lib/hubs.ts`](src/lib/hubs.ts). Navigation: [`src/lib/nav.ts`](src/lib/nav.ts).
 
 ## Core workflows

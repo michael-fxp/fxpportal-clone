@@ -40,6 +40,8 @@ const GROUPS: GroupSpec[] = [
     { label: "Messages", icon: "messages", ...soon },
   ] },
   { adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }] },
+  // Plan 0099: the User Manual is for admins only, in its own group under Users. The page layout also refuses everyone else.
+  { adminOnly: true, items: [{ label: "User Manual", icon: "book", href: "/manual", adminOnly: true }] },
   { pinned: true, items: [
     { label: "Workspaces", icon: "workspaces", href: "/workspaces" },
     { label: "Settings", icon: "settings", href: "/settings", roles: ROLES },
@@ -75,6 +77,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
+  if (path === "/manual") return [home, { label: "User Manual" }];
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/notifications") return [home, { label: "Notifications" }];
   if (path === "/player") return [{ label: role === "player" ? "Home" : "Player Portal" }];
