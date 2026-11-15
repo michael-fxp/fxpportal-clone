@@ -10,7 +10,7 @@ const systemClock: CountdownClock = { now: () => Date.now(), setTimeout: (run, m
 export type Countdown = {
   /** Whole seconds left, rounded up. */
   remaining: () => number;
-  /** Stops or resumes the count. Resuming after the deadline passed calls `onElapsed` once. */
+  /** Stops or resumes the count. A pause freezes the time left; resuming continues from it. Resuming when it was already due calls `onElapsed` once. */
   setPaused: (paused: boolean) => void;
   /** Back to the full time; counts on unless paused. */
   reset: () => void;
@@ -20,12 +20,12 @@ export type Countdown = {
 
 /**
  * A countdown with no React in it (plan 0099). One chained timeout per tick, never an interval. The time left comes from a wall-clock deadline,
- * so a throttled tab does not drift. While paused the shown time stops and nothing fires, but the deadline stands: if it passed during the pause,
- * resuming calls `onElapsed` once. At 0 it calls `onElapsed` once and stays at 0 until `reset`. Starts paused, at the full time.
+ * so a throttled tab does not drift. A pause freezes the time left and nothing fires; resuming sets the deadline to now + the frozen time left,
+ * so a pause never makes it due. If it was already due when the pause began, resuming calls `onElapsed` once. At 0 it calls `onElapsed` once and stays at 0 until `reset`. Starts paused, at the full time.
  */
 export function createCountdown({ seconds, onElapsed, onTick, clock = systemClock }: { seconds: number; onElapsed: () => void; onTick?: (remaining: number) => void; clock?: CountdownClock }): Countdown {
   const full = seconds * 1000;
-  let deadline = clock.now() + full, paused = true, fired = false, frozen = seconds, timer: unknown;
+  let deadline = clock.now() + full, paused = true, fired = false, frozen = seconds, frozenMs = full, timer: unknown;
   const stop = () => { if (timer !== undefined) clock.clearTimeout(timer); timer = undefined; };
   const live = () => Math.max(0, Math.ceil((deadline - clock.now()) / 1000));
   const remaining = () => (fired ? 0 : paused ? frozen : live());
@@ -43,9 +43,10 @@ export function createCountdown({ seconds, onElapsed, onTick, clock = systemCloc
     setPaused(next) {
       if (next === paused) return;
       paused = next;
-      if (next) { frozen = fired ? 0 : live(); stop(); } else { stop(); tick(); }
+      if (next) { frozenMs = fired ? 0 : Math.max(0, deadline - clock.now()); frozen = Math.ceil(frozenMs / 1000); stop(); }
+      else { deadline = clock.now() + frozenMs; stop(); tick(); }
     },
-    reset() { stop(); deadline = clock.now() + full; fired = false; frozen = seconds; onTick?.(seconds); if (!paused) tick(); },
+    reset() { stop(); deadline = clock.now() + full; fired = false; frozen = seconds; frozenMs = full; onTick?.(seconds); if (!paused) tick(); },
     dispose: () => { paused = true; stop(); },
   };
 }

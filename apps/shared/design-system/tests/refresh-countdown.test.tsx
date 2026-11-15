@@ -61,19 +61,33 @@ test("uses the wall clock: a late timeout does not drift", () => {
   assert.equal(countdown.remaining(), 240);
 });
 
-test("paused: the shown time stops and nothing fires; if the deadline passed, resuming fires once", () => {
+test("paused: the time left freezes and nothing fires; resuming continues from the frozen value", () => {
   const { clock, advance, pending } = fakeClock();
   let fired = 0;
   const countdown = createCountdown({ seconds: 300, clock, onElapsed: () => { fired++; } });
   countdown.setPaused(false);
-  advance(10_000); countdown.setPaused(true);
+  advance(48_000); assert.equal(formatCountdown(countdown.remaining()), "4:12");
+  countdown.setPaused(true);
   assert.equal(pending(), 0, "the timeout is cleared");
-  advance(5_000); assert.equal(countdown.remaining(), 290, "time stops");
-  countdown.setPaused(false); advance(0); assert.equal(fired, 0);
-  countdown.setPaused(true); advance(400_000);
-  assert.equal(fired, 0, "no fetch while paused"); assert.equal(countdown.remaining(), 285);
+  advance(60_000); assert.equal(formatCountdown(countdown.remaining()), "4:12", "time stops");
+  advance(400_000); assert.equal(fired, 0, "a pause never makes it due");
+  countdown.setPaused(false); assert.equal(formatCountdown(countdown.remaining()), "4:12", "resumes from the frozen value");
+  advance(1000); assert.equal(formatCountdown(countdown.remaining()), "4:11");
+  assert.equal(fired, 0);
+});
+
+test("paused when already due: fires once on resume, then reset starts again from the full time", () => {
+  const { clock, advance, jump } = fakeClock();
+  let fired = 0;
+  const countdown = createCountdown({ seconds: 300, clock, onElapsed: () => { fired++; } });
+  countdown.setPaused(false);
+  jump(300_000); // the deadline passed but the timeout has not run yet (throttled tab)
+  countdown.setPaused(true); assert.equal(countdown.remaining(), 0);
+  advance(60_000); assert.equal(fired, 0, "no fetch while paused");
   countdown.setPaused(false); assert.equal(fired, 1, "due: fires right after the pause ends");
   countdown.setPaused(true); countdown.setPaused(false); assert.equal(fired, 1, "once");
+  countdown.reset(); assert.equal(formatCountdown(countdown.remaining()), "5:00");
+  advance(1000); assert.equal(formatCountdown(countdown.remaining()), "4:59");
 });
 
 test("dispose clears the pending timeout", () => {
