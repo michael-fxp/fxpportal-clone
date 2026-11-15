@@ -16,7 +16,15 @@ import { SyncHistoryCard } from "./sync-history-card";
  * by email; at the bottom, the sync history. The preview is stateless: the admin's choices stay in the browser until Confirm sends them. Built from the design system; notices sit under their button.
  */
 type ImportState = { seeded: boolean; seed: { appliedAt: string; appliedBy: string } | null };
-type Report = { added: number; refreshed: number; alreadyAdded: string[]; skipped: number; copied?: number; copyTotal?: number };
+/** The accounts part of a report (plan 0097): password-less invited accounts and the invite links sent. */
+type SkipCounts = Record<"no_email" | "invalid_email" | "shared_email" | "has_account" | "status" | "guard", number>;
+type AccountPart = { accountsCreated?: number; accountsSkipped?: SkipCounts; invitesSent?: number; invitesPending?: number; accountsError?: true };
+type Report = { added: number; refreshed: number; alreadyAdded: string[]; skipped: number; copied?: number; copyTotal?: number } & AccountPart;
+const SKIP_LABELS: Record<keyof SkipCounts, string> = { no_email: "no email", invalid_email: "invalid email", shared_email: "email shared with another player", has_account: "already has an account", status: "paused", guard: "not allowed by the staging mail guard" };
+const skipText = (skipped: SkipCounts) => { const parts = (Object.keys(SKIP_LABELS) as (keyof SkipCounts)[]).filter(key => skipped[key] > 0).map(key => `${skipped[key]} ${SKIP_LABELS[key]}`); return parts.length ? parts.join(", ") : "none"; };
+/** The accounts sentence under an import result, or "" when the report has none. */
+const accountsText = (part: AccountPart) => part.accountsError ? " Player accounts could not be created; use Create accounts and send invites below."
+  : part.accountsCreated === undefined ? "" : ` Accounts created: ${part.accountsCreated}, invites sent: ${part.invitesSent ?? 0}${part.invitesPending ? `, invites pending: ${part.invitesPending} (send them below)` : ""}. Skipped: ${skipText(part.accountsSkipped!)}.`;
 
 const ACTION_LABELS: Record<PreviewAction, string> = { new: "New", refresh: "Refresh", no_change: "No change", skip: "Skip: not in a list" };
 const ACTION_TONES: Record<PreviewAction, StatusTone> = { new: "success", refresh: "info", no_change: "neutral", skip: "warning" };
@@ -106,6 +114,7 @@ export function PlayerImportPage() {
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && <EmailImportCard />}
+      {state.seeded && <PlayerAccountsCard />}
       {/* Sibling keys are prefixed: two bare counters both start at 0 and collide (plan 0084 retro, bug 1). */}
       <PlayerSyncCard key={`sync-${reload}`} seeded={state.seeded} onRun={() => setRuns(value => value + 1)} />
       {/* Always last on the page, below Last sync: every sync run, newest first. Read only. Sync now reloads it. */}
@@ -115,7 +124,7 @@ export function PlayerImportPage() {
 }
 
 const reportText = (seed: boolean, report: Report) =>
-  `${seed ? "Seed applied" : "Import applied"}: ${plural(report.added, "player")} added, ${report.refreshed} refreshed, ${report.alreadyAdded.length} already added by someone else (status kept), ${report.skipped} not written.${report.copyTotal !== undefined && (report.copied ?? 0) < report.copyTotal ? ` Copied ${report.copied ?? 0} of ${report.copyTotal} GHL contacts; run Sync now to copy the rest.` : ""}`;
+  `${seed ? "Seed applied" : "Import applied"}: ${plural(report.added, "player")} added, ${report.refreshed} refreshed, ${report.alreadyAdded.length} already added by someone else (status kept), ${report.skipped} not written.${accountsText(report)}${report.copyTotal !== undefined && (report.copied ?? 0) < report.copyTotal ? ` Copied ${report.copied ?? 0} of ${report.copyTotal} GHL contacts; run Sync now to copy the rest.` : ""}`;
 
 /** The preview table, its counts and filters, the Lark rows not applied (seed), and Confirm with its dialog and report. */
 function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPreview; onApplied: (report: Report) => void; onStale: (message: string) => void }) {
@@ -214,7 +223,7 @@ function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPr
 }
 
 type EmailMatch = { contactId: string; name: string; email: string; tags: string[]; ghlStatus: PlayerStatus | null; currentStatus: PlayerStatus | null };
-type EmailResult = { contactId: string; name: string; outcome: "added" | "refreshed" | "already_added"; status: PlayerStatus; message: string };
+type EmailResult = { contactId: string; name: string; outcome: "added" | "refreshed" | "already_added"; status: PlayerStatus; message: string } & AccountPart;
 
 /** Import by email (decision 14): find the player-type contact, check its card, then add it with a status or refresh it. */
 function EmailImportCard() {
@@ -263,10 +272,44 @@ function EmailImportCard() {
           {picked.currentStatus && <> · Already a player: {statusLabels[picked.currentStatus]}</>}
         </>} />
         {!picked.currentStatus && <FormField label="Status"><Dropdown name="status" options={STATUS_OPTIONS} value={status} onChange={value => setStatus(value as PlayerStatus)} /></FormField>}
-        <ActionStack notice={<>{applyError && <Alert tone="error">{applyError}</Alert>}{result && <Alert tone="success">{result.message} <Link className="link" href={`/players/${encodeURIComponent(result.contactId)}`}>Open Player Detail</Link></Alert>}</>}>
+        <ActionStack notice={<>{applyError && <Alert tone="error">{applyError}</Alert>}{result && <Alert tone="success">{result.message}{accountsText(result)} <Link className="link" href={`/players/${encodeURIComponent(result.contactId)}`}>Open Player Detail</Link></Alert>}</>}>
           <Button type="button" icon={picked.currentStatus ? "renew" : "user-plus"} loading={applying} disabled={!!result} onClick={() => void apply()}>{picked.currentStatus ? "Refresh list columns" : "Add player"}</Button>
         </ActionStack>
       </div>}
+    </Card>
+  );
+}
+
+type Backfill = { dryRun: boolean; accountsCreated: number; accountsSkipped: SkipCounts; pendingBefore: number; invites: { sent: number; notSent: number; refused: number; failed: number; notConfigured: number; remaining: number } | null };
+
+/**
+ * Player accounts (plan 0097): imported players get a password-less account and the invite link email; they set their own password. Check counts first (changes nothing);
+ * Create accounts and send invites makes the missing accounts and sends at most 25 links per press, so press again until none are pending.
+ */
+function PlayerAccountsCard() {
+  const [busy, setBusy] = useState<"" | "dry" | "run">(""), [error, setError] = useState(""), [result, setResult] = useState<Backfill | null>(null), [confirming, setConfirming] = useState(false);
+  async function run(dryRun: boolean) {
+    setBusy(dryRun ? "dry" : "run"); setError("");
+    try { setResult(await postJson<Backfill>("/api/players/import/accounts", { dryRun }, "The player accounts could not be checked. Try again.")); setConfirming(false); }
+    catch (failure) { setError(messageOf(failure, "The player accounts could not be checked. Try again.")); }
+    finally { setBusy(""); }
+  }
+  const text = (report: Backfill) => report.dryRun
+    ? `Check only, nothing changed: ${plural(report.accountsCreated, "account")} would be created and ${report.pendingBefore} existing ${report.pendingBefore === 1 ? "account is" : "accounts are"} waiting for an invite. Skipped: ${skipText(report.accountsSkipped)}.`
+    : `Accounts created: ${report.accountsCreated}. Invites sent: ${report.invites?.sent ?? 0}${report.invites?.failed ? `, failed: ${report.invites.failed} (use Resend invite in Users)` : ""}${report.invites?.refused || report.invites?.notConfigured ? `, not sent: ${(report.invites?.refused ?? 0) + (report.invites?.notConfigured ?? 0)}` : ""}. Invites pending: ${report.invites?.remaining ?? 0}${report.invites?.remaining ? ", press again to send the next batch" : ""}. Skipped: ${skipText(report.accountsSkipped)}.`;
+  return (
+    <Card>
+      <CardHeader title="Player accounts" />
+      <div className="fxp-stack">
+        <p className="muted">Imported players get a portal account without a password and an email with a one-time link to set their own. Players already imported before this can be given one here. Check the counts first; it changes nothing. Each press sends at most 25 emails.</p>
+        <ActionStack notice={<>{error && <Alert tone="error">{error}</Alert>}{result && <Alert tone={result.dryRun ? "info" : "success"}>{text(result)}</Alert>}</>}>
+          <Button type="button" variant="secondary" icon="eye" loading={busy === "dry"} disabled={!!busy} onClick={() => void run(true)}>Check counts</Button>
+          <Button type="button" icon="paper-plane" disabled={!!busy} onClick={() => { setError(""); setConfirming(true); }}>Create accounts and send invites</Button>
+        </ActionStack>
+      </div>
+      {confirming && <ConfirmModal open title="Create accounts and send invites" confirmLabel="Create and send" busy={busy === "run"} error={error}
+        description="Creates an account without a password for every imported player who qualifies, then emails up to 25 of them a one-time link to set their password. Existing accounts are not changed."
+        onConfirm={() => void run(false)} onClose={() => setConfirming(false)} />}
     </Card>
   );
 }

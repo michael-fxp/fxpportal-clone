@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PLAYER_STATUSES } from "@/lib/player-import";
 import { db } from "@/server/db";
+import { playerInviteDeps } from "@/server/player-invite-runtime";
 import { ghlConfig } from "@/server/ghl";
 import { applyImport, importAdmin, importFailure } from "@/server/player-import";
 
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
     const admin = await importAdmin(request);
     const input = body.safeParse(await request.json().catch(() => undefined));
     if (!input.success) return Response.json({ error: "Invalid request." }, { status: 400 });
-    return Response.json(await applyImport(await ghlConfig(), await db(), admin, input.data), { headers: { "cache-control": "no-store" } });
+    const database = await db();
+    return Response.json(await applyImport(await ghlConfig(), database, admin, input.data, await playerInviteDeps(database, request.url)), { headers: { "cache-control": "no-store" } });
   } catch (error) { return importFailure(error, "player_import_apply_unhandled", "The import could not be written. Try again."); }
 }

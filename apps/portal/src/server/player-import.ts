@@ -5,6 +5,9 @@ import { getAuth } from "./auth";
 import { GhlError, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { copyStatement, fieldStatements, writeChunks } from "./ghl-copy";
+import { accountsAfterImport } from "./player-accounts";
+import type { AccountReport } from "./player-accounts";
+import type { InviteDeps } from "./player-invite";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
 
@@ -65,7 +68,7 @@ export async function previewImport(config: GhlConfig, database: D1Database, lar
 export const APPLY_JSON_LIMIT = 1_800_000;
 
 /** `copied` of `copyTotal` rows got their GHL copy (plan 0084); fewer when a copy chunk failed, and Sync now fills the rest. */
-export type ApplyReport = { applyId: string; added: number; refreshed: number; alreadyAdded: string[]; skipped: number; copied: number; copyTotal: number };
+export type ApplyReport = { applyId: string; added: number; refreshed: number; alreadyAdded: string[]; skipped: number; copied: number; copyTotal: number } & Partial<AccountReport>;
 
 /** The pause reason of a paused player an import adds (decision 13). */
 export const importReason = (seed: boolean) => (seed ? "Imported (Lark)" : "Imported (GHL)");
@@ -77,7 +80,7 @@ export const importReason = (seed: boolean) => (seed ? "Imported (Lark)" : "Impo
  * Then (plan 0084, decision 6) `ghl_fields`, and the GHL copy of every added or refreshed row in byte-bounded, idempotent chunks after that transaction: a failed chunk
  * leaves the rows without a copy (Player Detail reads GHL live for them) and the report says how many were copied.
  */
-export async function applyImport(config: GhlConfig, database: D1Database, actor: { id: string }, request: ApplyRequest): Promise<ApplyReport> {
+export async function applyImport(config: GhlConfig, database: D1Database, actor: { id: string }, request: ApplyRequest, accounts?: InviteDeps): Promise<ApplyReport> {
   const newIds = request.newRows.map(row => row.contactId);
   if (new Set([...newIds, ...request.refreshIds]).size !== newIds.length + request.refreshIds.length) throw new ImportError("A contact can be added or refreshed, not both.", 400);
   await checkSeedGate(database, request.seed);
@@ -116,7 +119,10 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
   }
   const offset = request.seed ? 1 : 0, added = new Set((results[offset].results as { contact_id: string }[]).map(row => row.contact_id));
   const copies = await writeCopies(database, read.fields, [...newIds, ...request.refreshIds].map(id => fresh.get(id)!), now);
+  // Plan 0097: the players this apply added get a password-less invited account and the 0067 invite link, after the commit; a failure there never undoes the import.
+  const accountReport = accounts ? await accountsAfterImport(accounts, actor, [...added]) : {};
   return {
+    ...accountReport,
     applyId, added: added.size, refreshed: results[offset + 1].meta.changes ?? 0, alreadyAdded: newIds.filter(id => !added.has(id)),
     skipped: [...fresh.keys()].filter(id => !newIds.includes(id) && !request.refreshIds.includes(id)).length, copied: copies.written, copyTotal: copies.total,
   };
