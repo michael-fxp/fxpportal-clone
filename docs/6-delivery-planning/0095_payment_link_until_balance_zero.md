@@ -87,3 +87,17 @@ None; all decided.
 - Approved upload: link used, receipt prepended, version + 1, status and decision fields untouched; `linkPaymentEntry` takes `nextStatus` and guards on `status = 'approved'` and the new version. Approvers notified as for any non-pending upload.
 - Consequence of Q6 for priced rows in Pending Approval: while a link entry waits the button hides and a link made earlier is dead, so a replacement receipt needs the admin to reverse the waiting entry first. Three plan 0079 tests updated to this.
 - Tests: rule table in `payment-link-ui.test.ts`; three plan 0095 tests in `payment-links.test.ts` (send and page JSON for approved, upload stays approved, hide while waiting / return on reversal / hidden at zero, dead link at zero, On Hold, replaced, no price). No UI or migration change.
+
+## Retro
+
+### Round 1
+
+QA local 10/10 pass, no bugs; staging 35 passed, 7 failed, 50 skipped, the same 7 old specs as PR #107 (outdated selectors and routes, none touch the payment link).
+
+- Near-miss: Decision 6 changed behaviour outside the issue. In Pending Approval with a price, a waiting Provisional payment now hides the button and kills an earlier link, so three plan 0079 tests had to change. It was caught in As built, not in the plan's Acceptance.
+  - Root cause: the balance rule (price minus verified and Provisional) applies to every priced status, and the plan only reasoned about Approved.
+  - Carry forward: when a shared rule widens, list each status it touches in Acceptance and flag changed older tests as a behaviour change for the human.
+- Criteria 2, 7 (part), 9 and 10 passed via tests only (real mail, staff and other-closer logins not used in the browser); "can still sign in" in criterion 5 was not checked because the QA row had no player account. Carry forward: seed a row with a player account and a second closer for payment QA.
+- After a used link the button reads "Resend payment link" (existing label rule); fine, noted for the human.
+
+Fix list: No fixes needed. Minor: none. No deviation from scope.
