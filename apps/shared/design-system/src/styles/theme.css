@@ -24,7 +24,7 @@
 [data-theme=dark] .app-nav-item.is-disabled{color:var(--muted)}
 [data-theme=dark] .dash-bar>span{background:var(--muted)}
 [data-theme=dark] .dash-bar>[data-tone=gold]{background:var(--action)}
-[data-theme=dark] :is(.ds-record-table tbody tr:hover td,.ds-record-table tbody tr[data-selected=true] td){background:var(--surface-subtle)}
+[data-theme=dark] :is(.ds-record-table tbody tr:hover td,.ds-record-table tbody tr[data-selected=true] td,.ds-record-table tbody tr.ds-table-row--action:focus-visible td){background:var(--surface-subtle)}
 [data-theme=dark] :is(.ds-icon-action.btn){background:transparent;color:var(--text-secondary);border-color:var(--line)}
 [data-theme=dark] .ds-icon-action.btn:hover:not(:disabled):not(.is-disabled){background:var(--surface-subtle)}
 [data-theme=dark] :is(.fxp-dropdown__option[aria-selected=true],.fxp-dropdown__option[data-state=checked],.fxp-selection__chip,.fxp-selection__option[aria-selected=true],.app-avatar,.fxp-badge){background:var(--gold-surface);color:var(--gold-text);border-color:var(--line)}

@@ -1,0 +1,160 @@
+import { APPROVAL_REVIEW_LABEL } from "@/lib/approval-notice";
+import { roleLabels } from "@/lib/hubs";
+import { PROGRAMS } from "@/lib/onboarding";
+import { PAYMENT_LINK_BUTTON, PAYMENT_LINK_HOURS, PAYMENT_LINK_SUBJECT } from "@/lib/payment-link";
+import { INVITE_HOURS, PLAYER_INVITE_BUTTON, PLAYER_INVITE_SUBJECT, WELCOME_GUIDE_LABEL } from "@/lib/player-invite-mail";
+import { PAYMENT_CHECK_LABEL } from "@/lib/player-approvals";
+import { EMAIL_PREVIEW_CAPTION, shot } from "./types";
+import type { Manual } from "./types";
+
+/**
+ * User Manual, Onboarding (plan 0101, decision 1): the staff side, from the Onboard Player form to the first sign-in of the player, with each email at the step that sends it.
+ * Text is ASD-STE100. Subjects, button labels and hours come from the `lib` mail files, so the text does not drift. Update this file when a plan changes the onboarding flow.
+ */
+const ID = "onboarding";
+const image = (name: string, alt: string, caption?: string) => shot(ID, name, alt, caption);
+const hours = (value: number) => `${value} hours`;
+
+/** The subject of the review email. It ends with the name of the player (see `approvalMail`). */
+export const APPROVAL_SUBJECT_NEW = "New registration awaiting approval: <player name>";
+export const APPROVAL_SUBJECT_CORRECTED = "Corrected registration awaiting approval: <player name>";
+
+export const onboardingManual: Manual = {
+  id: ID,
+  title: "Onboarding",
+  summary: "Register a player, send the payment link, review and approve. The manual shows each email of the flow.",
+  lastChecked: "15 Nov 2026",
+  sections: [
+    {
+      title: "Before you start",
+      lines: [
+        `Only an ${roleLabels.admin} or a ${roleLabels.closer} can register a player.`,
+        "Get the name, the email and the WhatsApp number of the player.",
+        "If a parent fills in the form for the player, also get the name and the email of the parent.",
+        "Get the program and the payment details, if you have them.",
+      ],
+    },
+    {
+      title: "Fill in the Onboard Player form",
+      lines: [
+        "In the sidebar, click Onboard Player.",
+        "Type the first name and the last name of the player.",
+        `Select the program: ${PROGRAMS.join(", ")}.`,
+        "Select Player or Guardian. For Guardian, type the name and the email of the parent.",
+        "Type the email and the WhatsApp number of the player.",
+        "Type the payment details, if you have them. These fields are optional.",
+        "Tick the privacy statement box.",
+        "Click Save registration.",
+        "The portal does not accept a second open registration for the same player email.",
+      ],
+      image: image("onboarding-form", "The Onboard Player form with the steps at the top and the fields for the player details."),
+    },
+    {
+      title: "Find the registration",
+      lines: [
+        "Each registration has a status.",
+        "Awaiting payment: the player must pay and upload the receipt.",
+        "Pending review: a Player Approver must review the registration.",
+        "A registration with full payment of the price goes to Pending review immediately.",
+        "An admin opens the registration in Approvals.",
+        "A closer opens the registration in My Players. A closer sees only the own registrations.",
+      ],
+      image: image("approvals-list", "The Approvals page on the Awaiting payment tab with one registration. The Pending tab holds the registrations in Pending review."),
+    },
+    {
+      title: "Send the payment link",
+      lines: [
+        "Open the registration with the status Awaiting payment.",
+        "Click Send payment link.",
+        "Type the link of the payment provider, if you have one. It must start with https://. This field is optional.",
+        "Click Send link.",
+        "Only an admin or the closer who saved the registration can send the link.",
+        "If the link expires, click Resend payment link. The old link stops working.",
+      ],
+      image: image("payment-link-dialog", "The Send payment link window with the optional payment link field and the Send link button."),
+    },
+    {
+      title: "Email: payment link to the player",
+      lines: [
+        "The portal sends this email when you click Send link.",
+        "The player opens the link, reads the details, pays and uploads the payment receipt.",
+        "The link stops working after the upload.",
+      ],
+      facts: [
+        { label: "Subject", value: PAYMENT_LINK_SUBJECT },
+        { label: "To", value: "The player email of the registration" },
+        { label: "Button", value: PAYMENT_LINK_BUTTON },
+        { label: "Link valid for", value: hours(PAYMENT_LINK_HOURS) },
+      ],
+      image: image("email-payment-link", "The payment link email with the Upload receipt button.", EMAIL_PREVIEW_CAPTION),
+    },
+    {
+      title: "Email: registration to the Player Approvers",
+      lines: [
+        "The portal sends this email when the player uploads the receipt.",
+        "The portal also sends it when you save a registration that is paid in full.",
+        "Each Player Approver gets a separate email.",
+        "A corrected registration has a different subject.",
+      ],
+      facts: [
+        { label: "Subject", value: APPROVAL_SUBJECT_NEW },
+        { label: "Subject after a correction", value: APPROVAL_SUBJECT_CORRECTED },
+        { label: "To", value: "Each active admin with the Player Approver switch" },
+        { label: "Button", value: APPROVAL_REVIEW_LABEL },
+        { label: "Link valid for", value: "No limit. The approver must sign in." },
+      ],
+      image: image("email-approval", "The email to the Player Approvers with the player details and the Review registration button.", EMAIL_PREVIEW_CAPTION),
+    },
+    {
+      title: "Review the registration",
+      lines: [
+        "Click Review registration in the email, or open the registration in Approvals.",
+        "Make sure that the player details are correct.",
+        "Open the receipt and compare it with the payment.",
+        "In the Payments section, click Verify for each correct payment.",
+      ],
+      image: image("approval-detail", "The page of one registration with the steps, the player details, the receipt and the decision buttons."),
+    },
+    {
+      title: "Approve, request changes or put on hold",
+      lines: [
+        "Only a Player Approver can do this step.",
+        "To approve, click Approve.",
+        `Tick the box: ${PAYMENT_CHECK_LABEL}.`,
+        "Click Approve in the window.",
+        "The portal adds the player to Players and updates the contact of the player in GHL.",
+        "To ask for a correction, click Request changes. Type what the applicant must correct.",
+        "The closer opens the form again, corrects it and saves it again.",
+        "To stop the registration, click Put on hold. Type the reason.",
+      ],
+      image: image("approve-modal", "The Approve player window with the payment check box and the Approve button."),
+    },
+    {
+      title: "Email: activation link to the player",
+      lines: [
+        "The portal sends this email after the approval.",
+        "The portal makes the player account with the status Invited.",
+        `The email can also have the ${WELCOME_GUIDE_LABEL} link.`,
+        "The link works one time only.",
+      ],
+      facts: [
+        { label: "Subject", value: PLAYER_INVITE_SUBJECT },
+        { label: "To", value: "The player email of the registration" },
+        { label: "Button", value: PLAYER_INVITE_BUTTON },
+        { label: "Link valid for", value: hours(INVITE_HOURS) },
+      ],
+      image: image("email-player-invite", "The activation email to the player with the Activate portal button.", EMAIL_PREVIEW_CAPTION),
+    },
+    {
+      title: "The first sign-in of the player",
+      lines: [
+        `The player clicks ${PLAYER_INVITE_BUTTON} and sets a password.`,
+        "The status of the account becomes Active.",
+        "The player signs in with the email and the new password.",
+        "If the link expires, go to Users. Open the row menu of the player. Click Resend invite.",
+        "For more data, read the User management manual.",
+      ],
+      image: image("users-invited-player", "The Users page with a player account in the status Invited."),
+    },
+  ],
+};

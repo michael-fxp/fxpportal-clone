@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Button, IconButton } from "./button";
 import { Icon } from "./icons";
 import { cx } from "./utils";
@@ -29,6 +29,15 @@ export type DataTableProps<T> = {
   emptyMessage?: string;
   /** Under 640px, show each row as a card of label and value pairs instead of the sideways-scrolling table, and give the search its own row. */
   stackOnMobile?: boolean;
+  /** Makes each row open something (plan 0101): a click on the row (not on a button, link or input in it) or Enter on the focused row calls this. Rows join the Tab order. */
+  onRowClick?: (row: T) => void;
+  /** With `onRowClick`: the accessible name of each row, for example "Open User management". */
+  rowLabel?: (row: T) => string;
+};
+
+const fromControl = (target: EventTarget | null, row: Element) => {
+  const control = target instanceof Element ? target.closest("button,a,input,select,textarea,label,[role=menuitem]") : null;
+  return control !== null && row.contains(control);
 };
 
 /** Includes endpoints and the current neighborhood without rendering thousands of buttons. */
@@ -52,7 +61,7 @@ const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", 
 function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
-export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found.", stackOnMobile = false }: DataTableProps<T>) {
+export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found.", stackOnMobile = false, onRowClick, rowLabel }: DataTableProps<T>) {
   const id = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
@@ -95,7 +104,12 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
           </tr></thead>
           <tbody>{loading || error || !rows.length ? <tr><td colSpan={span} className="ds-table-state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="clear" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</td></tr> : rows.map(row => {
             const key = rowKey(row);
-            return <tr key={key} data-selected={selectable && selected.has(key) || undefined}>
+            const open = onRowClick ? {
+              tabIndex: 0, className: "ds-table-row--action", "aria-label": rowLabel?.(row),
+              onClick: (event: MouseEvent<HTMLTableRowElement>) => { if (!fromControl(event.target, event.currentTarget)) onRowClick(row); },
+              onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); onRowClick(row); } },
+            } : {};
+            return <tr key={key} data-selected={selectable && selected.has(key) || undefined} {...open}>
               {selectable && <td className="ds-table-check">{canSelect(row) && <input type="checkbox" aria-label={`Select row ${key}`} checked={selected.has(key)} onChange={() => toggle(key)} />}</td>}
               {columns.map(column => <td key={column.key} className={column.className}>{column.render(row)}</td>)}
               {rowActions && <td className="ds-table-actions">{rowActions(row)}</td>}

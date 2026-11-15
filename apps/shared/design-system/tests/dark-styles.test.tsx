@@ -78,3 +78,10 @@ test("cards with the page color and bordered fields keep a themed edge in dark m
     assert.match(rules(read("theme.css")).find(([sel]) => sel === selector)?.[1] ?? "", /border-color:var\(--line\)/, selector);
   }
 });
+
+test("a keyboard-focused action row has a dark theme background from a token, like hover and selected (plan 0101)", () => {
+  const focus = ".ds-record-table tbody tr.ds-table-row--action:focus-visible td";
+  const dark = rules(read("theme.css")).find(([sel]) => sel.startsWith("[data-theme=dark]") && sel.includes(focus));
+  assert.ok(dark, "dark rule for the focused row exists");
+  assert.match(dark[1], /background:var\(--surface-subtle\)/);
+});
