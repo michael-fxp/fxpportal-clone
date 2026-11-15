@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { submissionReference, withDefaults } from "@/lib/onboarding";
+import { submissionReference, whatsappNumber, withDefaults } from "@/lib/onboarding";
 import { RECEIPT_TYPES } from "@/lib/receipt";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { minorToDecimal, summarize } from "@/lib/payments";
@@ -11,7 +11,7 @@ import { APPROVAL_TAG, buildContact, parentEmailField } from "./onboarding-ghl";
 import type { ContactMatch } from "./onboarding-ghl";
 import { LEDGER_CURRENCY, LEDGER_PRICE, LEDGER_REPORTED, loadLedger } from "./payments-ledger";
 import { addPortalOnlyPlayer } from "./portal-only-players";
-import { GhlError, createContact, deleteContact, findContactByEmail, getContactFields, updateContact, updateTags } from "./ghl";
+import { GhlError, createContact, deleteContact, findContactByEmail, findContactByPhone, getContactFields, updateContact, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
 import { loadLinkTarget, parseSendBody, sendLink } from "./payment-links";
@@ -264,16 +264,22 @@ export async function getReceipt(request: Request, deps: ApprovalDeps, id: strin
 /** A contact this approval created. The caller decides whether it is undone (see undoCreatedContact). */
 type CreatedContact = { id: string; config: GhlConfig };
 
-/** The existing contact for this submission: the one with the player's email, else the one with the guardian's email, else none. Reads only. */
+/**
+ * The existing contact for this submission: the one with the player's email, else the guardian's email, else the WhatsApp number (issue #83), else none.
+ * Reads only. A phone match is handled like a guardian match: the number may be a parent's, so the contact keeps its own name and email.
+ */
 async function findContact(config: GhlConfig, answers: OnboardingAnswers): Promise<{ id?: string; matchedBy: ContactMatch }> {
   const byPlayer = await findContactByEmail(config, answers.playerEmail);
   if (byPlayer) return { id: byPlayer.id, matchedBy: "player" };
   const byGuardian = answers.guardianEmail ? await findContactByEmail(config, answers.guardianEmail) : undefined;
-  return byGuardian ? { id: byGuardian.id, matchedBy: "guardian" } : { matchedBy: "none" };
+  if (byGuardian) return { id: byGuardian.id, matchedBy: "guardian" };
+  const phone = whatsappNumber(answers);
+  const byPhone = phone ? await findContactByPhone(config, phone) : undefined;
+  return byPhone ? { id: byPhone.id, matchedBy: "phone" } : { matchedBy: "none" };
 }
 
 /**
- * The GHL side of an approval, in order: load the custom fields and look the contact up by player then parent email (a failure in either stops
+ * The GHL side of an approval, in order: load the custom fields and look the contact up by player email, parent email, then WhatsApp number (a failure in either stops
  * here, nothing written), update the matched contact or create one with the player email, then add the `pro_pathway` tag.
  * GHL's own upsert is not used, so the location's duplicate rule (which may merge on phone) cannot pick the contact. A custom field GHL refuses is
  * retried once without fields so the approval is not lost. If the tag fails after this approval created the contact, the contact is deleted again.

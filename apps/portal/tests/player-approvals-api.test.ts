@@ -45,7 +45,7 @@ function mockGhl(fail: (call: Call) => number | undefined = () => undefined, fie
     const status = fail(call);
     if (status) return new Response("upstream details", { status });
     if (call.path.startsWith("/locations/")) return Response.json({ customFields: fields });
-    if (url.pathname === LOOKUP) { const id = existing[url.searchParams.get("email") ?? ""]; return Response.json(id ? { contact: { id } } : {}); }
+    if (url.pathname === LOOKUP) { const id = existing[url.searchParams.get("email") ?? url.searchParams.get("number") ?? ""]; return Response.json(id ? { contact: { id } } : {}); }
     if (call.method === "POST" && url.pathname === "/contacts/") return Response.json({ contact: { id: "c1" } });
     return Response.json({});
   }) as unknown as typeof fetch;
@@ -53,8 +53,9 @@ function mockGhl(fail: (call: Call) => number | undefined = () => undefined, fie
   return { calls, ghl: async () => config };
 }
 const writes = (calls: Call[]) => calls.filter(call => call.method !== "GET").map(call => `${call.method} ${call.path}`);
-/** The emails looked up, in order. */
-const lookups = (calls: Call[]) => calls.filter(call => call.path.startsWith(LOOKUP)).map(call => new URLSearchParams(call.path.split("?")[1]).get("email"));
+/** The emails and phone numbers looked up, in order. */
+const lookups = (calls: Call[]) => calls.filter(call => call.path.startsWith(LOOKUP)).map(call => { const query = new URLSearchParams(call.path.split("?")[1]); return query.get("email") ?? query.get("number"); });
+const PHONE = "+12025550147";
 const CREATE = "POST /contacts/", TAG = "POST /contacts/c1/tags";
 
 type Options = { viewer?: ApprovalViewer | null; ghl?: ReturnType<typeof mockGhl>; files?: R2Bucket; database: D1Database };
@@ -247,7 +248,7 @@ test("approval: lookup by player email, then one create with only the names and 
     const first = await decideApproval(decide("a1", { decision: "approve", version: 1 }), approver, "a1");
     assert.equal(first.status, 200);
     assert.deepEqual(await first.json(), { ok: true, status: "approved", statusLabel: "Approved", version: 2 });
-    assert.deepEqual(lookups(ghl.calls), ["jaden.test@example.com"], "the player email is looked up; there is no guardian email to try");
+    assert.deepEqual(lookups(ghl.calls), ["jaden.test@example.com", PHONE], "the player email, then the WhatsApp number; there is no guardian email to try");
     assert.ok(ghl.calls.findIndex(call => call.path.startsWith(LOOKUP)) < ghl.calls.findIndex(call => call.method === "POST" && call.path === "/contacts/"), "the lookup comes before any write");
     assert.deepEqual(writes(ghl.calls), [CREATE, TAG], "no note is added");
     const create = ghl.calls.find(call => call.method === "POST" && call.path === "/contacts/")!.body!;
@@ -408,7 +409,7 @@ test("GHL not configured is a 503 and nothing is written; a custom field GHL ref
     assert.equal(creates.length, 2);
     assert.deepEqual(creates[0].body!.customFields, [{ id: "f_guard", field_value: "parent@example.com" }]);
     assert.equal("customFields" in creates[1].body!, false, "the retry sends no custom field");
-    assert.deepEqual(lookups(rejecting.calls), ["n1@example.com", "parent@example.com"], "the lookups are not repeated for the retry");
+    assert.deepEqual(lookups(rejecting.calls), ["n1@example.com", "parent@example.com", PHONE], "the lookups are not repeated for the retry");
     assert.deepEqual(writes(rejecting.calls), [CREATE, CREATE, TAG], "the retry is the only extra write");
   } finally { await proxy.dispose(); }
 });
@@ -453,8 +454,22 @@ test("guardian match: when only the parent email has a contact, it is updated wi
     await seed(database, bucket, { id: "gm2", email: "solo@example.com" });
     const solo = mockGhl(() => undefined, fields, { "parent@example.com": "c-parent" });
     assert.equal((await decideApproval(decide("gm2", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl: solo }), "gm2")).status, 200);
-    assert.deepEqual(lookups(solo.calls), ["solo@example.com"]);
+    assert.deepEqual(lookups(solo.calls), ["solo@example.com", PHONE]);
     assert.deepEqual(writes(solo.calls), [CREATE, TAG]);
+  } finally { await proxy.dispose(); }
+});
+
+test("phone match (issue #83): with no email match, the contact with the WhatsApp number is updated and tagged, not duplicated, and keeps its name and email", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "pm1", email: "new@example.com" });
+    const ghl = mockGhl(() => undefined, PROGRAM_STATUS, { [PHONE]: "c-phone" });
+    assert.equal((await decideApproval(decide("pm1", { decision: "approve", version: 1 }), deps({ database, files: bucket, ghl }), "pm1")).status, 200);
+    assert.deepEqual(lookups(ghl.calls), ["new@example.com", PHONE], "email first, then the WhatsApp number");
+    assert.deepEqual(writes(ghl.calls), ["PUT /contacts/c-phone", "POST /contacts/c-phone/tags"], "no new contact");
+    assert.deepEqual(ghl.calls.find(call => call.method === "PUT")!.body, { phone: PHONE }, "the matched contact keeps its own name and email");
+    assert.deepEqual(ghl.calls.find(call => call.path.endsWith("/tags"))!.body, { tags: ["pro_pathway"] });
+    assert.equal((await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id='pm1'").first<{ ghl_contact_id: string }>())?.ghl_contact_id, "c-phone");
   } finally { await proxy.dispose(); }
 });
 

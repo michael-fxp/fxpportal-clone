@@ -187,8 +187,13 @@ export type ContactInput = {
  * the portal decides between update and create itself rather than trusting the location's duplicate rule (which may merge on phone).
  * A token without contact read access is reported as a configuration problem (503), not as "no such contact".
  */
-export async function findContactByEmail(config: GhlConfig, email: string): Promise<{ id: string } | undefined> {
-  const query = new URLSearchParams({ locationId: config.locationId, email });
+export const findContactByEmail = (config: GhlConfig, email: string) => findDuplicate(config, "email", email);
+
+/** The contact of this location with exactly this phone number (E.164, for example +12025550147), or undefined. Same rules as `findContactByEmail` (issue #83). */
+export const findContactByPhone = (config: GhlConfig, phone: string) => findDuplicate(config, "number", phone);
+
+async function findDuplicate(config: GhlConfig, key: "email" | "number", value: string): Promise<{ id: string } | undefined> {
+  const query = new URLSearchParams({ locationId: config.locationId, [key]: value });
   let data: { contact?: { id?: string } | null };
   try { data = await ghl(config, `/contacts/search/duplicate?${query}`, {}, LOOKUP_FAILED) as typeof data; }
   catch (error) {
