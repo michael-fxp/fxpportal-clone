@@ -105,3 +105,16 @@ None; all decided.
 - Skip `status` = D1 status `paused`. The portal has no Dropped status (only Onboarding, Active, Paused, Completed), so nothing else is skipped for status.
 - A local run makes the invitation and prints the link (0067); it counts as `notSent`, not pending.
 - Tests: `apps/portal/tests/player-accounts.test.ts` (7 tests).
+
+## Retro
+
+### Round 1
+
+QA local 12/12 pass, no bugs; full portal suite 825 pass; staging 35 passed, 7 failed, 50 skipped, the same 7 old specs as earlier runs (none touch import or accounts).
+
+- Near-miss: the issue asked for a shared default password; the owner chose 0067 invite links instead (Decision 1). Criteria and code follow the owner, but the issue text is stale. Carry forward: record owner deviations from the issue on the issue itself.
+- Near-miss: Decision 4 named a "Dropped" status the portal does not have (only Onboarding, Active, Paused, Completed). Root cause: the plan took status names from the issue, not from D1. Carry forward: check status names against the schema while writing the plan.
+- Local runs print the invite link instead of sending, so the result shows "Invites sent: 0" and counts the link as not sent. Expected, but criterion 6 reads as if mail goes out. Carry forward: name the local print case in criteria that count mail.
+- Criteria 5, 7, 9, 10 and 11 passed via tests only (no GHL players, no throwaway staff login, no real mail locally). Real mail and the staging guard need the owner's staging run before production (Decision 7).
+
+Fix list: No fixes needed. Minor: none. No deviation from scope.
