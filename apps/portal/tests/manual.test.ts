@@ -21,10 +21,12 @@ import { STAFF_INVITE_SUBJECT } from "../src/lib/staff-auth-mail";
 const nav = (role: string) => buildNav({ role, hubs: STAFF_HUBS.map(hub => hub.key) });
 const items = (role: string) => nav(role).flatMap(group => group.items);
 
-test("admins see User Manual with the book icon, in its own group directly under Users", () => {
+test("admins see User Manual with the book icon, in its own pinned group directly above Workspaces (plan 0103)", () => {
   const groups = nav("admin");
-  const users = groups.findIndex(group => group.items.some(item => item.href === "/users"));
-  assert.deepEqual(groups[users + 1]?.items.map(item => [item.label, item.icon, item.href]), [["User Manual", "book", "/manual"]]);
+  const workspaces = groups.findIndex(group => group.items.some(item => item.href === "/workspaces"));
+  assert.deepEqual(groups[workspaces - 1]?.items.map(item => [item.label, item.icon, item.href]), [["User Manual", "book", "/manual"]]);
+  assert.equal(groups[workspaces - 1]?.pinned, true);
+  assert.match(readFileSync(resolve("../shared/design-system/src/styles/app.css"), "utf8"), /\.app-nav-group--pinned\+\.app-nav-group--pinned\{margin-top:0\}/);
 });
 
 test("staff, closers and players do not see User Manual in the sidebar or the page search", () => {
@@ -35,8 +37,10 @@ test("staff, closers and players do not see User Manual in the sidebar or the pa
   assert.ok(searchPages(nav("admin"), "manual").some(page => page.id === "/manual"));
 });
 
-test("the breadcrumb is Dashboard > User Manual", () => {
+test("the breadcrumb is Dashboard > User Manual, and Dashboard > User Manual > <title> on a manual page (plan 0103)", () => {
   assert.deepEqual(breadcrumbsFor("/manual", "admin"), [{ label: "Dashboard", href: "/" }, { label: "User Manual" }]);
+  assert.deepEqual(breadcrumbsFor("/manual/onboarding", "admin", "Onboarding"), [{ label: "Dashboard", href: "/" }, { label: "User Manual", href: "/manual" }, { label: "Onboarding" }]);
+  assert.deepEqual(breadcrumbsFor("/manual/onboarding", "admin").at(-1), { label: "Manual" });
 });
 
 test("the layout sends anyone but an admin to /forbidden", () => {
@@ -69,7 +73,7 @@ test("every role has one part with all five subsections, no empty step, labels f
 });
 
 test("the page does not show the default password value", () => {
-  const page = readFileSync(resolve("src/app/(app)/manual/page.tsx"), "utf8") + readFileSync(resolve("src/components/manual-index.tsx"), "utf8");
+  const page = readFileSync(resolve("src/app/(app)/manual/page.tsx"), "utf8") + readFileSync(resolve("src/app/(app)/manual/[id]/page.tsx"), "utf8") + readFileSync(resolve("src/components/manual-index.tsx"), "utf8") + readFileSync(resolve("src/components/manual-page.tsx"), "utf8");
   assert.ok(!page.includes("DEFAULT_PASSWORD") && !readFileSync(resolve("src/data/manual/user-management.ts"), "utf8").includes("DEFAULT_PASSWORD"));
 });
 
@@ -141,11 +145,16 @@ test("Onboarding goes from the form to the first sign-in, each email with its su
   }
 });
 
-test("the page renders the client index with ?open sync, and the screenshot script only runs locally and blocks writes", () => {
+test("a row opens /manual/<id>, ?open=<id> redirects there, an unknown id is a 404, and the screenshot script only runs locally and blocks writes (plan 0103)", () => {
   const index = readFileSync(resolve("src/components/manual-index.tsx"), "utf8");
-  assert.match(index, /params\.get\("open"\)/);
-  assert.match(index, /router\.back\(\)/);
+  assert.match(index, /router\.push\(`\/manual\/\$\{encodeURIComponent\(id\)\}`\)/);
   assert.match(index, /onRowClick=/);
+  assert.ok(!index.includes("Modal"), "no manual modal");
+  const page = readFileSync(resolve("src/app/(app)/manual/page.tsx"), "utf8");
+  assert.match(page, /if \(manual\) redirect\(`\/manual\/\$\{encodeURIComponent\(manual\.id\)\}`\)/);
+  const detail = readFileSync(resolve("src/app/(app)/manual/[id]/page.tsx"), "utf8");
+  assert.match(detail, /if \(!manual\) notFound\(\)/);
+  assert.match(readFileSync(resolve("src/components/manual-page.tsx"), "utf8"), /useCrumbTitle\(manual\.title\)/);
   const script = readFileSync(resolve("scripts/manual-screenshots.ts"), "utf8");
   assert.match(script, /only localhost is allowed/);
   assert.match(script, /"--local"/);

@@ -10,7 +10,7 @@ const soon = { disabled: true, hint: "Soon" } as const;
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Players (the page at /players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * Groups have no section headers, only the space between them. Admins get a player group under Dashboard (plan 0065): Players, with Onboard Player, Approvals, CV Review (plan 0075) and Videos (plan 0076) nested under it. The closers' group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone. Workspaces and Settings are pinned to the bottom of the sidebar.
+ * Groups have no section headers, only the space between them. Admins get a player group under Dashboard (plan 0065): Players, with Onboard Player, Approvals, CV Review (plan 0075) and Videos (plan 0076) nested under it. The closers' group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone. Workspaces and Settings are pinned to the bottom of the sidebar, with the admins' User Manual directly above them (plan 0103).
  * Players see Home and Settings (plan 0073); admins do not see Home, because `visible` shows admins every item and the group is hidden from them.
  * Closers see only what lists the closer role. Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
@@ -40,8 +40,8 @@ const GROUPS: GroupSpec[] = [
     { label: "Messages", icon: "messages", ...soon },
   ] },
   { adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }] },
-  // Plan 0099: the User Manual is for admins only, in its own group under Users. The page layout also refuses everyone else.
-  { adminOnly: true, items: [{ label: "User Manual", icon: "book", href: "/manual", adminOnly: true }] },
+  // Plans 0099 and 0103: the User Manual is for admins only, in its own pinned group directly above Workspaces. The page layout also refuses everyone else.
+  { pinned: true, adminOnly: true, items: [{ label: "User Manual", icon: "book", href: "/manual", adminOnly: true }] },
   { pinned: true, items: [
     { label: "Workspaces", icon: "workspaces", href: "/workspaces" },
     { label: "Settings", icon: "settings", href: "/settings", roles: ROLES },
@@ -78,6 +78,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
   if (path === "/manual") return [home, { label: "User Manual" }];
+  if (path.startsWith("/manual/")) return [home, { label: "User Manual", href: "/manual" }, { label: title?.trim() || "Manual" }];
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/notifications") return [home, { label: "Notifications" }];
   if (path === "/player") return [{ label: role === "player" ? "Home" : "Player Portal" }];

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ManualSteps } from "../src/components/manual-steps";
 import { RecordDataTable } from "../src/components/data-table";
 
-test("ManualSteps numbers each step, lists the lines and shows a lazy image that opens at full size", () => {
+test("ManualSteps numbers each step, lists the lines and shows a lazy image behind a button that opens it at full size (plan 0103)", () => {
   const html = renderToStaticMarkup(createElement(ManualSteps, { steps: [
     { title: "Open Users", lines: ["Go to Users.", "Click Invite user."], image: { src: "/manual/a.webp", alt: "The Users page", caption: "Users.", width: 1280, height: 800 } },
     { title: "Send", lines: ["Click Send."], facts: [{ label: "Subject", value: "Hello" }] },
@@ -14,7 +14,9 @@ test("ManualSteps numbers each step, lists the lines and shows a lazy image that
   assert.match(html, /<h3 class="modal-section__title">1\. Open Users<\/h3>/);
   assert.match(html, /<h3 class="modal-section__title">2\. Send<\/h3>/);
   assert.match(html, /<ol class="ds-manual-step__lines"><li>Go to Users\.<\/li><li>Click Invite user\.<\/li><\/ol>/);
-  assert.match(html, /<a href="\/manual\/a\.webp" target="_blank" rel="noopener" aria-label="Open the image at full size: The Users page"><img src="\/manual\/a\.webp" alt="The Users page" width="1280" height="800" loading="lazy" decoding="async"\/><\/a><figcaption>Users\.<\/figcaption>/);
+  assert.match(html, /<button type="button" class="ds-manual-step__zoom" aria-label="Open the image at full size: The Users page"><img src="\/manual\/a\.webp" alt="The Users page" width="1280" height="800" loading="lazy" decoding="async"\/><span class="ds-manual-step__zoom-icon" aria-hidden="true">/);
+  assert.match(html, /<\/button><figcaption>Users\.<\/figcaption>/);
+  assert.ok(!html.includes("target=\"_blank\""), "no new tab");
   assert.match(html, /<dl class="ds-manual-step__facts"><div><dt>Subject<\/dt><dd>Hello<\/dd><\/div><\/dl>/);
   assert.equal((html.match(/<img/g) ?? []).length, 1);
 });

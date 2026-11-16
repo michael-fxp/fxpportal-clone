@@ -42,7 +42,7 @@ test("navigation depends on role and hubs", () => {
     { label: "Videos", icon: "film", href: "/video", badge: undefined, disabled: undefined, hint: undefined, nested: true },
   ] }, "the player group: Players, with Onboard Player, Approvals, CV Review (plan 0075) and Videos (plan 0076) nested under it");
   assert.equal(adminGroups.at(-1)?.pinned, true, "the last group, Workspaces and Settings, is pinned to the bottom");
-  assert.deepEqual(adminGroups.filter(group => group.pinned).flatMap(group => group.items.map(item => item.label)), ["Workspaces", "Settings"]);
+  assert.deepEqual(adminGroups.filter(group => group.pinned).flatMap(group => group.items.map(item => item.label)), ["User Manual", "Workspaces", "Settings"], "the User Manual group sits directly above Workspaces (plan 0103)");
   assert.deepEqual(["My Players"].filter(label => admin.includes(label)), [], "the other closer-only items stay hidden from admins");
   assert.deepEqual(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 4 })[1].items.map(item => item.badge), [undefined, undefined, 4, undefined, undefined], "the pending count is the badge of Approvals");
   assert.deepEqual(adminGroups[0].items.map(item => item.href), ["/"], "Dashboard stands alone");

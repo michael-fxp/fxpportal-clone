@@ -18,7 +18,7 @@
 .app-user .ds-action-menu-wrap{display:block}
 .app-avatar{flex:none;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;background:#f3e3b6;color:#6f5310;font-size:13px;font-weight:700}
 .app-user__text{display:grid;min-width:0;flex:1}.app-user__text strong{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.app-user__text small{color:#6b7080;font-size:12px}
-.app-nav{display:flex;flex-direction:column;gap:16px}.app-sidebar__body>.app-nav{flex:1 0 auto}.app-nav-group{display:grid;gap:2px}.app-nav-group--pinned{margin-top:auto}
+.app-nav{display:flex;flex-direction:column;gap:16px}.app-sidebar__body>.app-nav{flex:1 0 auto}.app-nav-group{display:grid;gap:2px}.app-nav-group--pinned{margin-top:auto}.app-nav-group--pinned+.app-nav-group--pinned{margin-top:0}
 .app-nav-item{position:relative;display:flex;align-items:center;gap:10px;padding:6px 12px;border:1px solid transparent;border-radius:8px;color:#1c1c1e;text-decoration:none;font-size:14px;font-weight:400}.app-nav-item>svg{flex:none;width:18px;height:18px}
 .app-nav-item:hover:not(.is-disabled){background:var(--sidebar-active)}
 .app-nav-item.is-active{background:var(--sidebar-active);border-color:var(--sidebar-line);color:var(--ink);font-weight:500}
