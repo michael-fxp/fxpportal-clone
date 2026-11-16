@@ -48,9 +48,11 @@
 /* The pay page (plan 0088): one card; the receipt opens it with no space of its own above. */
 .pay-card>.receipt-slip{margin-top:0}.pay-card>.receipt-slip:last-child{margin-bottom:0}
 .pay-form>.section-title:first-child{margin-top:0}
-.player-detail__notice{display:grid;justify-items:end}
-.player-detail__notice>*{max-width:min(520px,100%)}
-@media(max-width:640px){.player-detail__notice{justify-items:stretch}}
+.player-detail__notice,.approval-detail__notice{display:grid;justify-items:end}
+.approval-detail__notice{gap:8px}
+.approval-detail__notice>p{margin:0;text-align:end}
+.player-detail__notice>*,.approval-detail__notice>*{max-width:min(520px,100%)}
+@media(max-width:640px){.player-detail__notice,.approval-detail__notice{justify-items:stretch}.approval-detail__notice>p{text-align:start}}
 /* Edit player modal: the tab strip, then one group of fields per heading; the save error sits under the footer's Save button. */
 .player-edit{display:grid;gap:20px}
 .player-edit__panel{display:grid;gap:24px}

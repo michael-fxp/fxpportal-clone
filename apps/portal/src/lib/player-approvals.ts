@@ -162,11 +162,11 @@ export function programPathway(groups: readonly GroupRows[]): string {
 /** What the review page's Application card lists: the Player group moves to the profile band (plan 0080). The API and the closer's page keep it. */
 export const applicationGroups = <Group extends { title: string }>(groups: readonly Group[]) => groups.filter(group => group.title !== "Player");
 /**
- * Whether the review page's status card has anything to show (plan 0080): an alert, the payment-link line, the buttons or the read-only note. The status itself is in the band,
- * so an approved or rejected submission with no link and no repeats has no card.
+ * Whether the review page's status card has anything to show (plan 0080): the repeat, parent-email or awaiting-payment alerts. The status, the action ButtonGroup, the payment
+ * link's state and the action notices are in or under the header band, so a submission with none of these alerts has no card.
  */
-export const showsStatusCard = (view: { status: ApprovalStatus; repeats: number; readOnly: boolean; hasLink: boolean; canSend: boolean; linkNotice: boolean; notice: boolean }) =>
-  view.readOnly || view.status === "pending_review" || view.status === "awaiting_payment" || view.repeats > 0 || view.hasLink || view.canSend || view.linkNotice || view.notice;
+export const showsStatusCard = (view: { status: ApprovalStatus; repeats: number; parentEmailMissing: boolean }) =>
+  view.status === "awaiting_payment" || view.repeats > 0 || (view.status === "pending_review" && view.parentEmailMissing);
 
 /** The rows of the review sections that hold a phone number, an amount or a date, for a page that shows figures in the monospace style. Names, emails and notes are never figures. */
 export const isFigureLine = (label: string) => /^(WhatsApp|Total program price|Amount paid|Payment date)/.test(label);
