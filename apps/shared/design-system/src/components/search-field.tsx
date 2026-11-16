@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Ref } from "react";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
@@ -27,6 +28,8 @@ export type SearchFieldProps = {
   invalid?: boolean; disabled?: boolean;
   /** Force a visual state, for documentation and visual tests. */
   state?: "hover" | "focus";
+  /** On narrow screens (the navbar breakpoint, 700px and below) show only a search icon button; a tap or the shortcut opens the field over the bar, and it closes again when it is left empty. */
+  collapsible?: boolean;
   id?: string; name?: string; className?: string; inputRef?: Ref<HTMLInputElement>;
 };
 
@@ -36,14 +39,16 @@ const defaultHint = (shortcut: string | null) => (shortcut === null ? null : sho
  * Pill search box with a search icon, an optional shortcut badge and a clear button once there is text.
  * Escape clears the text, or leaves the field when it is already empty.
  */
-export function SearchField({ value, onChange, onSubmit, placeholder = "Search", label = "Search", variant = "filled", shortcut = "/", hint, invalid = false, disabled = false, state, id: idProp, name, className, inputRef, results, onSelectResult, emptyText = "No matches" }: SearchFieldProps) {
+export function SearchField({ value, onChange, onSubmit, placeholder = "Search", label = "Search", variant = "filled", shortcut = "/", hint, invalid = false, disabled = false, state, id: idProp, name, className, inputRef, results, onSelectResult, emptyText = "No matches", collapsible = false }: SearchFieldProps) {
   const generated = useId(), id = idProp || "search-" + generated.replaceAll(":", "");
   const local = useRef<HTMLInputElement | null>(null);
-  const [focused, setFocused] = useState(false), [active, setActive] = useState(-1);
+  const [focused, setFocused] = useState(false), [active, setActive] = useState(-1), [open, setOpen] = useState(false);
+  /** Shows the field when it is collapsed to the icon, then focuses it in the same tap so phones raise the keyboard. */
+  const openAndFocus = () => { flushSync(() => setOpen(true)); local.current?.focus(); };
   const listed = !!results && focused && !disabled;
   const firstEnabled = (from: number, step: 1 | -1) => { if (!results?.length) return -1; for (let n = 0; n < results.length; n++) { const i = (from + step * (n + 1) + results.length * 2) % results.length; if (!results[i].disabled) return i; } return -1; };
   useEffect(() => { setActive(results ? firstEnabled(-1, 1) : -1); }, [value, results?.length]);
-  const choose = (item: SearchResult) => { if (item.disabled) return; onSelectResult?.(item.id); local.current?.blur(); setFocused(false); };
+  const choose = (item: SearchResult) => { if (item.disabled) return; onSelectResult?.(item.id); local.current?.blur(); setFocused(false); setOpen(false); };
   const badge = hint === undefined ? defaultHint(shortcut) : hint;
   useEffect(() => {
     if (!shortcut || disabled) return;
@@ -52,22 +57,24 @@ export function SearchField({ value, onChange, onSubmit, placeholder = "Search",
       if (event.key.toLowerCase() !== key.toLowerCase()) return;
       if (withMod ? !(event.metaKey || event.ctrlKey) : event.metaKey || event.ctrlKey || event.altKey || (event.target as HTMLElement).closest("input,textarea,select,[contenteditable]")) return;
       if (local.current?.offsetParent) { event.preventDefault(); local.current.focus(); }
+      else if (collapsible && local.current) { event.preventDefault(); openAndFocus(); }
     };
     document.addEventListener("keydown", focus);
     return () => document.removeEventListener("keydown", focus);
-  }, [shortcut, disabled]);
+  }, [shortcut, disabled, collapsible]);
   function setRefs(node: HTMLInputElement | null) {
     local.current = node;
     if (typeof inputRef === "function") inputRef(node); else if (inputRef) inputRef.current = node;
   }
   return (
-    <div className={cx("search-field", invalid && "is-invalid", className)} role="search" aria-label={label} data-variant={variant} data-state={state} data-filled={value ? "" : undefined} data-disabled={disabled ? "" : undefined}>
+    <div className={cx("search-field", invalid && "is-invalid", className)} role="search" aria-label={label} data-variant={variant} data-state={state} data-filled={value ? "" : undefined} data-disabled={disabled ? "" : undefined} data-collapsible={collapsible ? "" : undefined} data-open={collapsible && open ? "" : undefined}>
+      {collapsible && <button type="button" className="search-field__toggle app-icon-button" aria-label={label} aria-expanded={open} disabled={disabled} onClick={openAndFocus}><Icon name="search" size={20} /></button>}
       <Icon name="search" size={20} />
       <Label className="sr-only" htmlFor={id}>{label}</Label>
       <input ref={setRefs} id={id} name={name} type="search" value={value} placeholder={placeholder} disabled={disabled} aria-invalid={invalid || undefined} autoComplete="off"
         onChange={event => { setFocused(true); onChange(event.target.value); }}
         {...(results ? { role: "combobox", "aria-expanded": listed, "aria-controls": `${id}-results`, "aria-autocomplete": "list" as const, "aria-activedescendant": listed && active >= 0 ? `${id}-result-${active}` : undefined } : {})}
-        onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => setFocused(false), 120)}
+        onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => { setFocused(false); if (!local.current?.value || document.activeElement !== local.current) setOpen(false); }, 120)}
         onKeyDown={event => {
           if (results && event.key === "ArrowDown") { event.preventDefault(); setFocused(true); setActive(firstEnabled(active, 1)); }
           else if (results && event.key === "ArrowUp") { event.preventDefault(); setActive(firstEnabled(active, -1)); }

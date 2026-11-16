@@ -13,6 +13,9 @@
 .search-field__clear:hover{background:#6f6f75}.search-field__clear:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .search-field[data-disabled]{opacity:.55;cursor:not-allowed}.search-field[data-disabled] input{cursor:not-allowed}
 .search-field.is-invalid{--sf-border:#e5484d;box-shadow:0 0 0 4px rgba(229,72,77,.15)}
+/* Collapsible: a plain search icon button at 700px and below until it is opened (the navbar breakpoint). */
+.search-field .search-field__toggle{display:none}
+@media(max-width:700px){.search-field[data-collapsible]:not([data-open]){width:auto;height:auto;padding:0;border:0;background:transparent;box-shadow:none}.search-field[data-collapsible]:not([data-open])>:not(.search-field__toggle){display:none}.search-field[data-collapsible]:not([data-open])>.search-field__toggle{display:inline-flex}.search-field__toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}}
 @media(prefers-reduced-motion:reduce){.search-field{transition:none}}
 .search-field__results{display:grid;gap:2px;position:absolute;z-index:40;top:calc(100% + 8px);left:0;right:0;min-width:240px;max-height:320px;overflow:auto;margin:0;padding:6px;list-style:none;border-radius:14px;background:#fff;box-shadow:0 12px 32px rgba(16,24,40,.16),0 0 0 1px rgba(16,24,40,.06)}
 .search-field__results li{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;color:#1c1c1e;font-size:14px;cursor:pointer}

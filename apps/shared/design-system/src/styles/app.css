@@ -70,7 +70,7 @@
 
 /* Navbar. */
 .app-topbar{border-bottom:1px solid #e6e8ee}
-.navbar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;padding:0 clamp(20px,3vw,36px)}
+.navbar{position:relative;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;padding:0 clamp(20px,3vw,36px)}
 .navbar__start,.navbar__end{display:flex;align-items:center;gap:8px;min-width:0}
 .navbar__start{flex:1}.navbar__end{flex:none}
 .navbar__crumbs ol{display:flex;align-items:center;gap:8px;margin:0;padding:0;list-style:none;font-size:14px;color:#9aa0ad;white-space:nowrap;min-width:0}
@@ -79,7 +79,7 @@
 .navbar__crumbs a{color:#5f6572;text-decoration:none}.navbar__crumbs a:hover{color:var(--ink)}
 .navbar__crumbs [aria-current=page]{color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis}
 .navbar__search{width:240px;flex:none}
-@media(max-width:700px){.navbar__search{width:160px}.navbar__search kbd{display:none}.navbar__crumbs li:not(:last-child){display:none}.navbar__crumbs li+li::before{display:none}}
+@media(max-width:700px){.navbar__search{width:160px}.navbar__search[data-collapsible]:not([data-open]){width:auto}.navbar__search[data-collapsible][data-open]{position:absolute;z-index:30;left:12px;right:12px;top:12px;width:auto}.navbar__search kbd{display:none}.navbar__crumbs li:not(:last-child){display:none}.navbar__crumbs li+li::before{display:none}}
 
 /* Dashboard widgets. */
 .dash-stat.is-soon,.dash-panel.is-soon{position:relative;overflow:hidden}
