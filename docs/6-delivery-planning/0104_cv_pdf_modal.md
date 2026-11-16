@@ -75,7 +75,7 @@ Deviations:
 5. "Open in new tab" opens the PDF as today. "Download" saves the PDF with its file name.
 6. Escape, the close button and the backdrop close the modal. The focus goes back to the button.
 7. On `/player?tab=cv`, "Open my CV", "Open CV" and the PDF link open the same modal with the player's own CV.
-8. A signed-out user and a player who requests another contact's file still get 404 from the file routes (no change).
+8. The file routes still refuse access (no change): 401 for a signed-out user, 403 for a player who requests another contact's file.
 9. The public `/cv/<version>/<id>/file` link still opens the plain PDF with no sign-in.
 10. The browser console shows no CSP error and no request to a host other than the portal when the modal opens.
 11. A page without a CV (for example `/players`) does not load the PDF viewer code (network tab).
@@ -95,3 +95,7 @@ None; all decided.
 | 4 | Keep a new-tab path? | 1. "Open in new tab" and "Download" in the modal footer (Recommended). 2. Modal only. 3. Keep the old link next to a new "Preview" button. 4. Download only. | 1 | Fallback when render fails, and for native PDF tools. |
 | 5 | Where does `PdfModal` live? | 1. Design system (Recommended). 2. Portal component. 3. Extend DS `ImageModal`. 4. Generic DS `DocumentModal` for any file type. | 1 | AGENTS.md: reusable pieces in the DS. |
 | 6 | Page layout in the modal? | 1. All pages, scroll, fit width, zoom (Recommended). 2. One page with Next/Previous. 3. All pages, fixed width. 4. Thumbnails plus one page. | 1 | CVs are 1 to 3 pages; scroll is the fastest review. |
+
+## Retro
+
+Round 1 (local QA, 12/12 pass): one minor bug, no fixes needed. Criterion 8 said the file routes return 404; they return 401 signed out and 403 for another player's file. Root cause: the plan stated the status from memory, not from the route code. The routes are unchanged and correct; the criterion wording is fixed above.
