@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 import "../src/styles/index.css";
 import "./page.css";
 import {
-  ThemeProvider, ThemeSelector, ThemeToggle, themePreference, THEME_COOKIE, Button, buttonClass, ButtonGroup, ChecklistRow, Checkbox, CompoundField, ConfirmationPanel, ContextCard, Dropdown, Field, FormActions, FormField, FormSection, GuideDialog, Icon, PaymentChannelField, PhoneField, RepeatableRows,
+  ThemeProvider, ThemeSelector, ThemeToggle, themePreference, THEME_COOKIE, Button, buttonClass, ChoiceGroup, ChecklistRow, Checkbox, CompoundField, ConfirmationPanel, ContextCard, Dropdown, Field, FormActions, FormField, FormSection, GuideDialog, Icon, PaymentChannelField, PhoneField, RepeatableRows,
   ReviewCard, SelectionDropdown, TextareaField, UploadDropzone, Wizard, WizardProgress,
 } from "@fxp/design-system";
 import { FXP_POSITION_OPTIONS } from "./onboarding-fixtures";
@@ -287,7 +287,7 @@ function App() {
 
           <Section id="choice-title" title="Button group / Single choice">
             <div className="specimen">
-              <ButtonGroup id="channel-example" name="example_payment_channel" label="Payment channel" value={channel} onChange={setChannel} options={paymentChannels}
+              <ChoiceGroup id="channel-example" name="example_payment_channel" label="Payment channel" value={channel} onChange={setChannel} options={paymentChannels}
                 helper="Choose how you will pay. Click the link icon to open the payment provider’s website in a new tab." />
               <p className="palette-caption">Choose one option. Use Tab to enter the group and arrow keys to change the selection. The same component is used on Main. Arrow icons open provider homepages in a new tab; they do not select a channel. Bank transfer has no external link because no bank is specified.</p>
             </div>

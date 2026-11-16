@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Alert, Avatar, Button, ButtonGroup, ButtonGroupItem, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { publicCvFile } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
@@ -28,7 +28,7 @@ const timeline = (events: readonly ActivityEvent[], now: number): TimelineItem[]
 
 /** A disabled header button with a "Coming soon" tooltip (plans 0068 and 0088: Send Message is not built yet). */
 function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
-  return <Tooltip content="Coming soon"><Button type="button" variant="secondary" disabled icon={icon}>{label}</Button></Tooltip>;
+  return <Tooltip content="Coming soon"><ButtonGroupItem disabled icon={icon}>{label}</ButtonGroupItem></Tooltip>;
 }
 
 /**
@@ -72,11 +72,11 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           </>,
         ]}
         actionsEnd={admin}
-        actions={admin ? <>
+        actions={admin ? <ButtonGroup label="Player actions">
           <Soon label="Send Message" icon="paper-plane" />
-          <Button type="button" variant="secondary" icon="edit" aria-label="Edit player" title="Edit player" disabled={!detail.edit} onClick={() => setEditing(true)} />
-          <Button type="button" variant="secondary" icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</Button>
-        </> : undefined}
+          <ButtonGroupItem icon="edit" aria-label="Edit player" title="Edit player" disabled={!detail.edit} onClick={() => setEditing(true)} />
+          <ButtonGroupItem icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</ButtonGroupItem>
+        </ButtonGroup> : undefined}
         actionsNote={admin ? (detail.portalOnly ? <>From the portal registration: not in GHL</> : <GhlCopied copiedAt={detail.copiedAt ?? null} />) : undefined}
       />
       {/* Alerts go below the button that caused them: the sync and save results sit right under the header band. */}

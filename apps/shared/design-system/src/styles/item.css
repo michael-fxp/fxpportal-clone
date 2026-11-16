@@ -32,3 +32,23 @@
 /* SegmentedControl is a joined group whose chosen button stays filled, also on hover and when disabled. */
 .fxp-joined-group.ds-segmented>button[data-state=on],.fxp-joined-group.ds-segmented>button[data-state=on]:hover:not(:disabled){background:var(--gold-surface);color:var(--gold-text)}
 @media (forced-colors:active){.fxp-joined-group.ds-segmented>button[data-state=on]{outline:2px solid Highlight;outline-offset:-2px}}
+/* ButtonGroup (plan 0105): related actions in one rounded box with thin inset dividers. Theme tokens set every color (light and dark); no transitions or animations. */
+.ds-button-group{--bg-h:40px;--bg-seg:34px;--bg-radius:12px;--bg-bg:var(--surface);--bg-line:var(--line);--bg-ink:var(--ink);--bg-hover:var(--surface-subtle,var(--soft));--bg-press:var(--soft);--bg-divider:var(--line);display:inline-flex;align-items:center;gap:0;width:max-content;max-width:100%;height:var(--bg-h);padding:2px;border:1px solid var(--bg-line);border-radius:var(--bg-radius);background:var(--bg-bg);color:var(--bg-ink);vertical-align:middle}
+.ds-button-group--sm{--bg-h:32px;--bg-seg:26px;--bg-radius:10px}
+.ds-button-group--solid{--bg-bg:var(--ink);--bg-line:var(--ink);--bg-ink:var(--canvas);--bg-hover:color-mix(in srgb,var(--canvas) 14%,var(--ink));--bg-press:color-mix(in srgb,var(--canvas) 24%,var(--ink));--bg-divider:color-mix(in srgb,var(--canvas) 28%,var(--ink))}
+.ds-button-group>*{position:relative;display:inline-flex;flex:none;align-items:center}
+.ds-button-group>*+*::before{content:"";position:absolute;left:0;top:25%;bottom:25%;width:1px;background:var(--bg-divider);pointer-events:none}
+.ds-button-group .ds-button-group__item{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:var(--bg-seg);min-width:0;margin:0 1px;padding:0 14px;border:0;border-radius:calc(var(--bg-radius) - 3px);background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:500;line-height:1;white-space:nowrap;text-decoration:none;cursor:pointer;transition:none;animation:none}
+.ds-button-group--sm .ds-button-group__item{padding:0 10px;font-size:12px}
+.ds-button-group .ds-button-group__item--icon{width:var(--bg-seg);padding:0}
+.ds-button-group .ds-button-group__item>svg{flex:none}
+.ds-button-group .ds-button-group__item:hover:not(:disabled):not(.ds-button-group__text){background:var(--bg-hover)}
+.ds-button-group .ds-button-group__item:active:not(:disabled):not(.ds-button-group__text),.ds-button-group .ds-button-group__menu[data-state=open]{background:var(--bg-press)}
+.ds-button-group .ds-button-group__item:focus-visible{outline:2px solid var(--focus);outline-offset:1px;z-index:1}
+.ds-button-group .ds-button-group__item:disabled,.ds-button-group .ds-button-group__item[aria-disabled=true]{opacity:.5;cursor:not-allowed}
+.ds-button-group .ds-button-group__text{min-width:52px;cursor:default;font-variant-numeric:tabular-nums}
+.ds-button-group .ds-button-group__chevron{display:inline-flex}
+.ds-button-group .ds-tooltip-wrap{display:inline-flex}
+@media (forced-colors:active){.ds-button-group{border-color:ButtonText}.ds-button-group>*+*::before{background:ButtonText}}
+/* In the dark detail-header band the default group takes the band's colors. */
+.ds-detail-header__actions .ds-button-group--default{--bg-bg:transparent;--bg-line:var(--hero-line);--bg-ink:var(--hero-ink);--bg-hover:var(--hero-hover);--bg-press:var(--hero-hover);--bg-divider:var(--hero-line)}
