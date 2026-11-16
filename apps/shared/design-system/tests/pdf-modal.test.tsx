@@ -39,11 +39,15 @@ test("zoom and refresh icons are in the design system map", () => {
 test("ready frame: a 2xl PDF modal titled with the file name, zoom group with the dropdown on Fit to width, counter, and no footer links", () => {
   const html = renderToStaticMarkup(frame("ready"));
   assert.match(html, /role="dialog"[^>]*class="modal modal--2xl ds-pdf-modal"/);
-  assert.match(html, /class="modal__title"[^>]*>cv\.pdf<\/h2>/);
+  assert.match(html, /class="modal__title modal__title--truncate"[^>]*title="cv\.pdf"[^>]*>cv\.pdf<\/h2>/);
+  // One toolbar row (change 2): title, then the zoom, then close, all in the header.
+  assert.match(html, /class="modal__header"><div class="modal__heading">[\s\S]*<\/div><div class="modal__tools"><div class="ds-pdf-modal__zoom"[\s\S]*aria-label="Close"/);
   assert.match(html, /class="ds-pdf-modal__zoom" role="group" aria-label="Zoom"><button[^>]*aria-label="Zoom out"[\s\S]*fxp-dropdown ds-pdf-modal__zoom-select[\s\S]*aria-label="Zoom in"/);
   assert.match(html, /aria-label="Zoom level"/);
   assert.match(html, /class="fxp-dropdown__summary">Fit to width</);
-  assert.match(html, />Page 2 of 3</);
+  // The page counter sits at the bottom of the pages, after the scroll area, not in the toolbar.
+  assert.match(html, /class="ds-pdf-modal__viewport"><div class="ds-pdf-modal__scroll">[\s\S]*<\/div><span class="ds-pdf-modal__counter" aria-live="polite">Page 2 of 3<\/span><\/div>/);
+  assert.ok(!/modal__header[\s\S]*Page 2 of 3[\s\S]*modal__body/.test(html), "no counter in the header");
   assert.ok(!/Open in new tab|Download|modal__footer|download=/.test(html), "no Open in new tab, no Download, no footer");
   assert.ok(!html.includes("could not be shown") && !html.includes("Loading the PDF"));
 });
@@ -58,7 +62,8 @@ test("loading frame shows a status and disables zoom; error frame shows the erro
   assert.match(loading, /aria-label="Zoom out" disabled=""/);
   const error = renderToStaticMarkup(frame("error", { total: 0 }));
   assert.match(error, /The PDF could not be shown/);
-  assert.match(error, /class="ds-pdf-modal__scroll" hidden=""/);
+  assert.match(error, /class="ds-pdf-modal__viewport" hidden=""/);
+  assert.match(loading, /class="ds-pdf-modal__counter" aria-live="polite" hidden="">/);
   assert.match(error, />Try again</);
   assert.ok(!error.includes("Open in new tab"));
 });

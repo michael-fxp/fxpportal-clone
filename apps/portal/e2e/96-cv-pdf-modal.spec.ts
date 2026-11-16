@@ -102,6 +102,41 @@ test.describe("admin", () => {
     await expect(page.getByRole("button", { name: "Approve" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
+  // Change 2: one toolbar row on desktop (name left and cut with an ellipsis, zoom exactly centred, close right), two rows on a phone; the page counter at the bottom of the pages.
+  for (const { name, width, height } of [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", width: 375, height: 812 }]) {
+    test(`toolbar layout and page counter at the bottom (${name})`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.addInitScript(() => sessionStorage.clear());
+      const href = await ownCheckWithPdf(page);
+      test.skip(!href, "no CV in Own CV check with a PDF here");
+      await serveFixture(page, /\/api\/cv-review\/[^/]+\/file$/);
+      await page.goto(href!);
+      await page.getByRole("link", { name: "Open PDF" }).first().click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.locator(".ds-pdf-modal__page canvas")).toHaveCount(3);
+      const header = await dialog.locator(".modal__header").boundingBox(), title = dialog.locator(".modal__title");
+      const titleBox = await title.boundingBox(), zoom = await dialog.getByRole("group", { name: "Zoom" }).boundingBox(), close = await dialog.getByRole("button", { name: "Close" }).boundingBox();
+      await expect(title).toHaveAttribute("title", (await title.textContent())!);
+      expect(await title.evaluate(node => getComputedStyle(node).textOverflow)).toBe("ellipsis");
+      const middle = (box: { y: number; height: number }) => box.y + box.height / 2, centre = (box: { x: number; width: number }) => box.x + box.width / 2;
+      expect(Math.abs(centre(zoom!) - centre(header!))).toBeLessThan(2); // zoom centred in the toolbar
+      expect(Math.abs(middle(titleBox!) - middle(close!))).toBeLessThan(4); // title and close on one row
+      if (width > 640) { // desktop: one row, the name stops before the zoom
+        expect(Math.abs(middle(zoom!) - middle(close!))).toBeLessThan(4);
+        expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(zoom!.x);
+      } else expect(zoom!.y).toBeGreaterThanOrEqual(close!.y + close!.height); // phone: zoom on the second row
+      // The counter is not in the toolbar; it sits at the bottom of the pages.
+      await expect(dialog.locator(".modal__header").getByText(/Page \d of 3/)).toHaveCount(0);
+      const counter = dialog.locator(".ds-pdf-modal__counter"), scroll = await dialog.locator(".ds-pdf-modal__scroll").boundingBox();
+      await expect(counter).toHaveText("Page 1 of 3");
+      const counterBox = await counter.boundingBox();
+      expect(counterBox!.y).toBeGreaterThan(scroll!.y + scroll!.height - 60);
+      expect(Math.abs(centre(counterBox!) - centre(scroll!))).toBeLessThan(2);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    });
+  }
+
   test("a page without a CV does not load the PDF viewer or its worker", async ({ page }) => {
     const pdfjs: string[] = [];
     page.on("request", request => { if (/pdf\.worker|pdfjs|react-pdf/i.test(request.url())) pdfjs.push(request.url()); });

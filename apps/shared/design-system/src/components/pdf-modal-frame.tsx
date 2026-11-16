@@ -26,7 +26,9 @@ export const pdfPageLabel = (page: number, total: number) => total > 0 ? `Page $
 export type PdfModalState = "loading" | "ready" | "error";
 
 /**
- * The frame of `PdfModal` without pdf.js (plan 0104): a `2xl` `Modal` with a toolbar (zoom out, the zoom dropdown and zoom in in the middle, the page counter at the right) and the pages in a scroll area.
+ * The frame of `PdfModal` without pdf.js (plan 0104): a `2xl` `Modal` whose header is the one toolbar row (plan 0104, change 2): the file name at the left (one line, ellipsis, full name on hover),
+ * the zoom (zoom out, the zoom dropdown, zoom in) centred, the close button at the right; under 641px the zoom goes to a second row. The pages scroll below,
+ * with the page counter ("Page 2 of 3") floating at the bottom centre of the pages.
  * No footer: the PDF is read in the modal only. The error state shows a message and "Try again" (`onRetry`).
  */
 export function PdfModalFrame({ title, state, page, total, zoom, fitScale, onZoom, onRetry, onClose, children }: {
@@ -37,25 +39,26 @@ export function PdfModalFrame({ title, state, page, total, zoom, fitScale, onZoo
 }) {
   const ready = state === "ready", zoomIn = nextPdfZoom(zoom, 1, fitScale), zoomOut = nextPdfZoom(zoom, -1, fitScale);
   return (
-    <Modal open size="2xl" className="ds-pdf-modal" title={title} onClose={onClose}>
-      <div className="ds-pdf-modal__tools">
-        <div className="ds-pdf-modal__zoom" role="group" aria-label="Zoom">
-          <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom out" disabled={!ready || zoomOut === null} onClick={() => { if (zoomOut !== null) onZoom(zoomOut); }}><Icon name="zoom-out" size={18} /></button>
-          <Dropdown className="ds-pdf-modal__zoom-select" menuClassName="ds-pdf-modal__zoom-menu" aria-label="Zoom level" options={PDF_ZOOM_OPTIONS} value={String(zoom)} disabled={!ready}
-            onChange={value => onZoom(value === "fit" ? "fit" : Number(value))} />
-          <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom in" disabled={!ready || zoomIn === null} onClick={() => { if (zoomIn !== null) onZoom(zoomIn); }}><Icon name="zoom-in" size={18} /></button>
-        </div>
-        <span className="ds-pdf-modal__counter" aria-live="polite">{pdfPageLabel(page, total)}</span>
+    <Modal open size="2xl" className="ds-pdf-modal" title={title} truncateTitle onClose={onClose} headerTools={
+      <div className="ds-pdf-modal__zoom" role="group" aria-label="Zoom">
+        <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom out" disabled={!ready || zoomOut === null} onClick={() => { if (zoomOut !== null) onZoom(zoomOut); }}><Icon name="zoom-out" size={18} /></button>
+        <Dropdown className="ds-pdf-modal__zoom-select" menuClassName="ds-pdf-modal__zoom-menu" aria-label="Zoom level" options={PDF_ZOOM_OPTIONS} value={String(zoom)} disabled={!ready}
+          onChange={value => onZoom(value === "fit" ? "fit" : Number(value))} />
+        <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom in" disabled={!ready || zoomIn === null} onClick={() => { if (zoomIn !== null) onZoom(zoomIn); }}><Icon name="zoom-in" size={18} /></button>
       </div>
+    }>
       {state === "error" && (
         <div className="ds-pdf-modal__error">
           <Alert tone="error" title="The PDF could not be shown">Check your connection and try again. If it still fails, the file may be damaged.</Alert>
           {onRetry && <Button type="button" variant="secondary" icon="refresh" onClick={onRetry}>Try again</Button>}
         </div>
       )}
-      <div className="ds-pdf-modal__scroll" hidden={state === "error"}>
-        {state === "loading" && <div className="fxp-empty" role="status">Loading the PDF…</div>}
-        {children}
+      <div className="ds-pdf-modal__viewport" hidden={state === "error"}>
+        <div className="ds-pdf-modal__scroll">
+          {state === "loading" && <div className="fxp-empty" role="status">Loading the PDF…</div>}
+          {children}
+        </div>
+        <span className="ds-pdf-modal__counter" aria-live="polite" hidden={!total}>{pdfPageLabel(page, total)}</span>
       </div>
     </Modal>
   );

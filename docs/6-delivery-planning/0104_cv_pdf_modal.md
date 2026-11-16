@@ -1,6 +1,6 @@
 # Plan: CV PDF in a modal
 
-Status: built, not deployed (16 Nov 2026, branch `feat/0104-cv_pdf_modal`, portal 0.3.96; change 1 built 16 Nov 2026, portal 0.3.97).
+Status: built, not deployed (16 Nov 2026, branch `feat/0104-cv_pdf_modal`, portal 0.3.96; change 1 built 16 Nov 2026, portal 0.3.97; change 2 built 16 Nov 2026, portal 0.3.98).
 
 In the CV review flow, the CV PDF opens in a modal in the portal. The modal draws the pages with `react-pdf`. Today the PDF opens in a new tab.
 
@@ -50,6 +50,7 @@ Out: the public `/cv/...` link (it stays a plain PDF for clubs). Changes to the 
 - [x] Version 0.3.96, PLAN_STATUS
 - [x] `pnpm run check`
 - [x] Change 1: no footer links, centered zoom dropdown with Fit to width, Try again, version 0.3.97
+- [x] Change 2: one toolbar row (name, centred zoom, close; two rows under 641px), page counter at the bottom of the pages, version 0.3.98
 
 ## As built
 
@@ -62,6 +63,7 @@ Out: the public `/cv/...` link (it stays a plain PDF for clubs). Changes to the 
 - Icon `zoom-out` (Phosphor `MagnifyingGlassMinus`). Storybook: `Overlays/PdfModal` (viewer with a built-in sample PDF, and the error state).
 - Tests: DS `tests/pdf-modal.test.tsx`; portal `tests/cv-pdf-modal.test.ts` and updated `cv-ux` / `player-detail-ui`; e2e `e2e/96-cv-pdf-modal.spec.ts` (file routes answered with a made-up 3-page PDF from `e2e/support/fixture-pdf.ts`; the player test needs `FUTXPERFORM_PLAYER_EMAIL` and `FUTXPERFORM_PLAYER_PASSWORD`). Run against the local dev server with made-up local D1 data: 10 passed (desktop and 390px).
 - Change 1 (portal 0.3.97): `PdfModalFrame` has no footer and no `src`/`downloadName`; `PdfModal` has no `downloadName` or `onOpenInNewTab`. Toolbar: a 3-column grid with the zoom group (zoom out, DS `Dropdown` "Zoom level", zoom in) in the middle and the page counter at the right; under 760px the counter goes under the zoom group. Zoom is `PdfZoom` = `"fit" | number`: "fit" draws at the scroll area's width, a preset passes `scale` to react-pdf (share of the page's own size; page 1's `originalWidth` gives the fit scale for stepping). Error state: Alert and "Try again" (`refresh` icon), which remounts `Document`. DS `Dropdown` got an optional `menuClassName` for its portaled list, used to keep the zoom list compact. Admin: `onLoad` alone unlocks Approve in the modal.
+- Change 2 (portal 0.3.98): the modal header is the toolbar. DS `Modal` got `headerTools` (rendered between the title and the close button, in `.modal__tools`) and `truncateTitle` (one line, ellipsis, full title in the `title` attribute). `.ds-pdf-modal .modal__header` is a grid `minmax(0,1fr) auto minmax(0,1fr)` (title, zoom, close), so the zoom is exactly centred whatever the name's length; at 640px and under it is `"title close" "tools tools"`. The page counter moved out of the toolbar to a pill floating at the bottom centre of the pages (`.ds-pdf-modal__viewport` wraps the scroll area and the counter, still `aria-live=polite`, hidden until the document has loaded); the scroll area has extra bottom padding so the last page is not covered. Tab order: zoom out, zoom level, zoom in, close.
 
 Deviations:
 
@@ -100,9 +102,14 @@ None; all decided.
 | C1 | Change 1: what does the zoom dropdown offer, and what does 100% mean? | 1. "Fit to width" (default) plus 50, 75, 100, 125, 150, 200% of the PDF's own page size, with zoom out and zoom in on each side (Recommended). 2. Percent of the fit width, as before. 3. Dropdown only, no buttons. | 1 | 100% = actual size is what PDF viewers do; "Fit to width" keeps today's default. The buttons stay for one-click steps; from Fit to width they step to the next preset past the fit scale. DS `Dropdown` (Radix Select) gives keyboard support. |
 | C2 | Change 1: what unlocks Approve now that "Open in new tab" is gone from the modal? | 1. Only a successful load in the modal; a modifier or middle click on the "Open PDF" link still opens the browser viewer in a new tab and unlocks, as before (Recommended). 2. Only a load in the modal; the link's new tab no longer unlocks. 3. The click that opens the modal. | 1 | The modal unlocks only on proof the PDF showed. The link's new tab is the browser's own viewer (plan 0087 behaviour, outside the modal) and stays a fallback when pdf.js cannot draw a file; changing it was not asked. |
 | C3 | Change 1: what does the load-error state offer? | 1. A message and "Try again", which loads the document again in the same modal (Recommended). 2. Message only. 3. Keep a new-tab link in the error state only. | 1 | The human removed the new-tab path; a retry covers a network blip. Approve stays locked until a load succeeds. |
+| C4 | Change 2: where does the page number go? | 1. A small pill floating at the bottom centre of the pages, always in view, showing the page in view (Recommended). 2. "Page N of M" under each page. 3. A status bar under the scroll area. | 1 | One live counter, always visible while scrolling, no extra row of height and no repeated text for screen readers; 2 repeats it per page and 3 costs a row on a phone. |
+| C5 | Change 2: how is the toolbar laid out? | 1. Merge into the modal header: name left (ellipsis, full name on hover), zoom centred, close right; under 641px name and close on row 1, zoom centred on row 2 (Recommended, as asked). | 1 | As asked. Built in the DS `Modal` with `headerTools` and `truncateTitle`, so focus trap, Esc and the Close label stay Radix's. |
 
 ## Retro
 
 Round 1 (local QA, 12/12 pass): one minor bug, no fixes needed. Criterion 8 said the file routes return 404; they return 401 signed out and 403 for another player's file. Root cause: the plan stated the status from memory, not from the route code. The routes are unchanged and correct; the criterion wording is fixed above.
 
 Change 1 (16 Nov 2026, human change request on PR #120, portal 0.3.97): remove "Open in new tab" and "Download" from the modal; zoom in the middle of the toolbar as a dropdown with "Fit to width". Decided by the Senior Developer: C1 to C3 above. Root cause of the rework: decision 4 kept a new-tab fallback the human did not want; the plan asked no question about the toolbar layout. Local check (local D1 with made-up data, GHL read stub, no mail): e2e `96-cv-pdf-modal`: all 4 tests passed on desktop and 390px (admin as a seeded local admin, player as a seeded local player); Helium walk at 1440px and 375px: zoom group centered, dropdown opens with Fit to width checked, 100% draws the 612pt fixture at 612px, Try again loads the PDF after a 404 and then unlocks Approve. Only console errors: the 404s the walk caused on purpose.
+
+Change 2 (16 Nov 2026, human change request on PR #120, portal 0.3.98): page number at the bottom of the PDF, not in the toolbar; one toolbar row on desktop (name, centred zoom, close), two rows on a phone. Decided by the Senior Developer: C4 and C5 above. Root cause of the rework: the plan fixed no header layout, so change 1 kept the modal header and the zoom row apart.
+Local check (local D1 with made-up data, GHL read stub, no mail): e2e `96-cv-pdf-modal`: 13 passed, 2 skipped (no player sign-in), on desktop and mobile projects, including the new layout test at 1440px and 375px. Helium at 1440px and 375px with a 94-character file name: name cut with an ellipsis, zoom centred, two rows on the phone, counter at the bottom; 0 failed requests, 0 console errors. Screenshots: PR #120 comment "Screenshots: toolbar layout".
