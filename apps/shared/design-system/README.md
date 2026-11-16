@@ -44,9 +44,9 @@ Exports: [components](src/index.ts), [phone helpers](src/phone.ts), [tokens](src
 
 | Area | Main components |
 | --- | --- |
-| Actions | `Button`, `IconButton`, `JoinedButtonGroup`, `ActionMenu` |
+| Actions | `Button`, `IconButton`, `ButtonGroup`, `JoinedButtonGroup`, `ActionMenu` |
 | Fields | `Input`, `Textarea`, `Field`, `FormField`, `TextareaField`, `CompoundField`, `Checkbox`, `PhoneField`, `UploadDropzone` |
-| Choices and filters | `Dropdown`, `SelectionDropdown`, `ButtonGroup`, `Switch`, `SegmentedControl`, `RangeSlider`, `TagInput`, `SearchField` |
+| Choices and filters | `Dropdown`, `SelectionDropdown`, `ChoiceGroup`, `Switch`, `SegmentedControl`, `RangeSlider`, `TagInput`, `SearchField` |
 | Navigation and layout | `AppShell`, `SidebarNav`, `SidebarUser`, `Navbar`, `Breadcrumbs`, `Tabs`, `Card`, `DetailHeader`, `DetailColumns`, `Divider` |
 | Forms and flows | `WizardProgress`, `ProgressSteps`, `ReviewCard`, `ReviewSections`, `DecisionHistory`, `SuggestionChips` |
 | Feedback and dialogs | `Alert`, `Badge`, `Tooltip`, `Modal`, `ModalFooter`, `ModalSection`, `ConfirmModal`, `ReasonModal`, `ToastProvider`, `useToast`, loading/error/empty states |

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Alert, Badge, Button, Card, FormField, Input, Select, SelectionDropdown, Switch } from "@fxp/design-system";
+import { Alert, Badge, Button, ButtonGroup, ButtonGroupItem, Card, FormField, Input, Select, SelectionDropdown, Switch } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { allHubOptions, HUB_KEYS, hubOptions, MANAGED_ROLES, roleLabels, STAFF_HUBS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
@@ -89,11 +89,12 @@ export function UserDetail({ id }: { id: string }) {
             <Select value={u.status} disabled={busy} onChange={e => void update({ status: e.target.value }, e.target.value === "disabled" ? `Disable this account and revoke its sessions?${approverNote}` : "Change this account status?")}>{["invited", "active", "disabled"].map(x => <option key={x}>{x}</option>)}</Select>
           </FormField>
           <div className="actions">
-            <Button variant="secondary" disabled={busy} onClick={() => void revoke()}>Revoke sessions</Button>
-            {u.status === "invited" && <>
-              <Button variant="secondary" disabled={busy} onClick={() => void invite("resend")}>Resend invitation</Button>
-              <Button variant="destructive" disabled={busy} onClick={() => void invite("revoke")}>Revoke invitation</Button>
-            </>}
+            {/* Plan 0105: the safe account actions share one ButtonGroup; the destructive ones stay separate red buttons. */}
+            <ButtonGroup label="Account actions">
+              <ButtonGroupItem disabled={busy} onClick={() => void revoke()}>Revoke sessions</ButtonGroupItem>
+              {u.status === "invited" && <ButtonGroupItem disabled={busy} onClick={() => void invite("resend")}>Resend invitation</ButtonGroupItem>}
+            </ButtonGroup>
+            {u.status === "invited" && <Button variant="destructive" disabled={busy} onClick={() => void invite("revoke")}>Revoke invitation</Button>}
             <Button variant="destructive" disabled={busy || u.status === "disabled"} onClick={() => void update({ status: "disabled" }, `Disable this account and revoke its sessions?${approverNote}`)}>Disable account</Button>
           </div>
           {message && <Alert tone={message.includes("saved") || message.includes("revoked") || message.includes("resent") ? "info" : "error"}>{message}</Alert>}

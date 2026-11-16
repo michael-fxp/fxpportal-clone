@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Alert, Button, buttonClass, EmbeddedFrame, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, EmbeddedFrame, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_MESSAGES, CV_NOTE_MAX, CV_OWN_FILE, CV_PLAYER_LABEL, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
@@ -75,8 +75,10 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
       {oldLink && status !== "approved" && (
         <div className="cv-card__actions">
           <span className="cv-card__text">Your current CV</span>
-          <OpenLink href={oldLink}>Open CV</OpenLink>
-          {replacing && step === "start" && <Button type="button" variant="secondary" onClick={() => setStep("choose")}>Replace my CV</Button>}
+          <ButtonGroup label="Current CV">
+            <ButtonGroupLink href={oldLink} target="_blank" rel="noopener noreferrer">Open CV <Icon name="external-link" size={16} /></ButtonGroupLink>
+            {replacing && step === "start" && <ButtonGroupItem onClick={() => setStep("choose")}>Replace my CV</ButtonGroupItem>}
+          </ButtonGroup>
         </div>
       )}
 

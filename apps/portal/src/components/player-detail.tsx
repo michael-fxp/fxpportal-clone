@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Alert, Avatar, Button, ButtonGroup, ButtonGroupItem, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { publicCvFile } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
@@ -28,7 +28,7 @@ const timeline = (events: readonly ActivityEvent[], now: number): TimelineItem[]
 
 /** A disabled header button with a "Coming soon" tooltip (plans 0068 and 0088: Send Message is not built yet). */
 function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
-  return <Tooltip content="Coming soon"><Button type="button" variant="secondary" disabled icon={icon}>{label}</Button></Tooltip>;
+  return <Tooltip content="Coming soon"><ButtonGroupItem disabled icon={icon}>{label}</ButtonGroupItem></Tooltip>;
 }
 
 /**
@@ -37,7 +37,7 @@ function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
  * `audience="player"` is the player's own Home (plan 0073): no back link, no Send Message or Edit, five tabs (CV Upload and Video Highlights since plan 0091), a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
  * Plan 0084: admins also get "Copied from GHL <time>" and Refresh from GHL; `onRefreshed` is how it asks for fresh data.
  * Plan 0088: the header band is back on top (it was removed on 9 Nov 2026): initials, the name as the h1, one "position • age" line, the flag with the passport region and the pathway, the badge.
- * For an admin the band's right edge holds Send Message (coming soon), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
+ * For an admin the band's right edge holds Message (coming soon), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
  */
 export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, editing: editingAtStart = false }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; editing?: boolean }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
@@ -72,11 +72,11 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           </>,
         ]}
         actionsEnd={admin}
-        actions={admin ? <>
-          <Soon label="Send Message" icon="paper-plane" />
-          <Button type="button" variant="secondary" icon="edit" aria-label="Edit player" title="Edit player" disabled={!detail.edit} onClick={() => setEditing(true)} />
-          <Button type="button" variant="secondary" icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</Button>
-        </> : undefined}
+        actions={admin ? <ButtonGroup label="Player actions" stack>
+          <Soon label="Message" icon="paper-plane" />
+          <ButtonGroupItem icon="edit" disabled={!detail.edit} onClick={() => setEditing(true)}>Edit</ButtonGroupItem>
+          <ButtonGroupItem icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</ButtonGroupItem>
+        </ButtonGroup> : undefined}
         actionsNote={admin ? (detail.portalOnly ? <>From the portal registration: not in GHL</> : <GhlCopied copiedAt={detail.copiedAt ?? null} />) : undefined}
       />
       {/* Alerts go below the button that caused them: the sync and save results sit right under the header band. */}

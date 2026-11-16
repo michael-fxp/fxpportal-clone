@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { buttonClass, Card, FormField, RecordDataTable, Select, StatusBadge, Tabs } from "@fxp/design-system";
+import { ButtonGroup, buttonGroupItemClass, Card, FormField, RecordDataTable, Select, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { CLOSER_TABS, REGISTRATION_LABEL, REGISTRATION_TONE, formatMoney, submittedDate } from "@/lib/closers";
@@ -27,10 +27,10 @@ function columns(isAdmin: boolean): DataTableColumn<CloserPlayerRow>[] {
     { key: "invoice", header: "Invoice", render: () => NOT_TRACKED },
     { key: "submitted", header: "Submitted", render: row => submittedDate(row.submittedAt) },
     { key: "actions", header: "Actions", render: row => (
-      <span className="actions">
-        <Link className={buttonClass({ variant: "secondary", size: "small" })} href={`/closers/${row.id}`} aria-label={`View ${row.playerName || row.playerEmail}`}>View</Link>
-        {row.status === "changes_requested" && !isAdmin && <Link className={buttonClass({ size: "small" })} href={`/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</Link>}
-      </span>
+      <ButtonGroup label={`Actions for ${row.playerName || row.playerEmail}`} size="sm">
+        <Link className={buttonGroupItemClass()} href={`/closers/${row.id}`} aria-label={`View ${row.playerName || row.playerEmail}`}>View</Link>
+        {row.status === "changes_requested" && !isAdmin && <Link className={buttonGroupItemClass()} href={`/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</Link>}
+      </ButtonGroup>
     ) },
   ];
 }

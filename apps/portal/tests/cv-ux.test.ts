@@ -33,10 +33,10 @@ test("1: Approve is blocked with no PDF and until the PDF is opened; the reason 
   assert.match(source, /pdfModalLinkProps\(\(\) => setPdfOpen\(true\), setOpened\)/, "the click opens the modal; only a new tab unlocks on the click");
   assert.match(source, /<CvPdfModal [^\n]*src=\{fileHref\}[^\n]*onLoad=\{setOpened\} \/>/, "Approve unlocks on document load only (plan 0104, change 1: the modal has no Open in new tab)");
   assert.doesNotMatch(source, /onOpenInNewTab|downloadName/, "no new tab or download props on the modal");
-  assert.match(source, /variant=\{review\.hasFile \? "secondary" : "primary"\}[^\n]*>Fail the check/, "with no PDF, Fail the check is the primary action");
+  assert.match(source, /<ButtonGroup label="CV check" stack>[\s\S]*>Open PDF<\/ButtonGroupLink>[\s\S]*>Approve<\/ButtonGroupItem>[\s\S]*>Fail the check<\/ButtonGroupItem>[\s\S]*<\/ButtonGroup>/, "Open PDF, Approve and Fail the check are one ButtonGroup (plan 0105)");
   assert.match(source, /markCvOpened\(openedKey\)/); assert.match(await readFile("src/components/cv-review-page.tsx", "utf8"), /openPdfProps\(\(\) => markCvOpened\(cvOpenedKey\(row\.contactId, row\.updatedAt\)\)\)/, "the queue link unlocks too");
   assert.equal(source.match(/Fail the check to ask/g)?.length, 1, "the no-PDF instruction is said once");
-  assert.match(source, / : "primary"\} disabled=\{busy\} onClick=\{\(\) => setDialog\("fail"\)\}/, "Fail the check only waits on busy");
+  assert.match(source, /<ButtonGroupItem disabled=\{busy\} onClick=\{\(\) => setDialog\("fail"\)\}/, "Fail the check only waits on busy");
   const server = await readFile("src/server/cv.ts", "utf8");
   assert.doesNotMatch(server, /opened/i, "no server rule about opening the PDF");
 });

@@ -39,6 +39,7 @@ test("the sender's button says Send payment link, or Resend payment link when on
   assert.match(resend, /Resend payment link<\/button>/);
   assert.match(resend, /<svg[^>]*aria-hidden="true"/, "the icon is the design system's Icon, decorative");
   assert.match(html(createElement(PaymentLinkButton, { id: "s1", playerName: "Ana Player", endpoint: "/api/approvals" })), /Send payment link<\/button>/, "the Approvals review page uses its own endpoint");
+  assert.match(html(createElement(PaymentLinkButton, { id: "s1", playerName: "Ana Player", segment: true, onNotice: () => undefined })), /^<button type="button" class="ds-button-group__item"[^>]*>.*Send payment link<\/button>$/, "segment renders a ButtonGroup segment only (plan 0105)");
 });
 
 test("the payment URL: blank is none, only an https link without credentials is kept, and it is normalized", () => {

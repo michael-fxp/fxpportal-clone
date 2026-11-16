@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, buttonClass, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewUrl } from "@/lib/cv";
 import type { CvMailResult, CvReview } from "@/lib/cv";
@@ -102,9 +102,11 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
             <>
               <p className="cv-card__text">{review.hasFile ? "Open the PDF, check it is a real, readable CV, then approve it or fail the check." : "The player has no PDF on file yet."}</p>
               <div className="cv-card__actions">
-                {review.hasFile && <a className={buttonClass({ variant: opened ? "secondary" : "primary" })} href={fileHref} {...pdfLink}><Icon name="file-pdf" size={16} /> Open PDF</a>}
-                <Button type="button" variant={opened ? "primary" : "secondary"} disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</Button>
-                <Button type="button" variant={review.hasFile ? "secondary" : "primary"} disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</Button>
+                <ButtonGroup label="CV check" stack>
+                  {review.hasFile && <ButtonGroupLink href={fileHref} {...pdfLink} icon="file-pdf">Open PDF</ButtonGroupLink>}
+                  <ButtonGroupItem disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</ButtonGroupItem>
+                  <ButtonGroupItem disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</ButtonGroupItem>
+                </ButtonGroup>
               </div>
               {approveBlock && <p id="cv-approve-block" className="cv-review__hint"><Icon name="lock" size={14} /> {approveBlock}</p>}
             </>

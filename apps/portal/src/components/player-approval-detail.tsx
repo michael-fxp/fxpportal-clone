@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionGroup, Alert, Button, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, Figure, FileThumbnail, FileViewerModal, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { Alert, ButtonGroup, ButtonGroupItem, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, Figure, FileThumbnail, FileViewerModal, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/receipt";
 import { formatMinor } from "@/lib/payments";
@@ -133,7 +133,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog}
           before={detail.paymentLink.canSend ? (
             <PaymentLinkButton id={detail.id} endpoint="/api/approvals" playerName={detail.applicantName} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""}
-              variant={awaiting ? "primary" : "secondary"} onSent={() => setReload(value => value + 1)} onNotice={next => { setLinkNotice(next); setNotice(""); setStale(""); }} />
+              segment onSent={() => setReload(value => value + 1)} onNotice={next => { setLinkNotice(next); setNotice(""); setStale(""); }} />
           ) : undefined} />
         {linkNotice && <Alert tone="success">{linkNotice.text}{linkNotice.link && <> Local link: <a className="link" href={linkNotice.link}>{linkNotice.link}</a></>}</Alert>}
         {stale && <Alert tone="error">{stale}</Alert>}
@@ -176,18 +176,19 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
  * What the status card offers about deciding: a closer gets the read-only note (plan 0053) and never a button; an admin who is not the Player Approver gets the explanation;
  * the approver gets Approve, Request changes and Reject while the submission is pending.
  */
-export function DecisionControls({ pending, canDecide, readOnly, onDecide, before }: { pending: boolean; canDecide: boolean; readOnly: boolean; onDecide: (decision: Decision) => void; /** A button that goes first in the same ActionGroup (the payment link). */ before?: ReactNode }) {
-  const lead = before ? <ActionGroup label="Actions">{before}</ActionGroup> : null;
+export function DecisionControls({ pending, canDecide, readOnly, onDecide, before }: { pending: boolean; canDecide: boolean; readOnly: boolean; onDecide: (decision: Decision) => void; /** A segment that goes first in the same ButtonGroup (the payment link). */ before?: ReactNode }) {
+  const lead = before ? <ButtonGroup label="Actions" stack>{before}</ButtonGroup> : null;
   if (readOnly) return <>{lead}<Alert tone="neutral" title="Read only">{READ_ONLY_NOTE}</Alert></>;
   if (!pending) return lead;
   if (!canDecide) return <>{lead}<Alert tone="neutral" title="Player Approver only">You can still review details and verify payments.</Alert></>;
+  // One ButtonGroup (plan 0105, human request): the segments share one look, so each action's meaning is carried by its label and icon.
   return (
-    <ActionGroup label="Actions">
+    <ButtonGroup label="Actions" stack>
       {before}
-      <Button type="button" onClick={() => onDecide("approve")}>Approve</Button>
-      <Button type="button" variant="secondary" onClick={() => onDecide("request_changes")}>Request changes</Button>
-      <Button type="button" variant="destructive" onClick={() => onDecide("reject")}>Put on hold</Button>
-    </ActionGroup>
+      <ButtonGroupItem onClick={() => onDecide("approve")} icon="check-circle">Approve</ButtonGroupItem>
+      <ButtonGroupItem onClick={() => onDecide("request_changes")} icon="arrow-u-turn-left">Request changes</ButtonGroupItem>
+      <ButtonGroupItem onClick={() => onDecide("reject")} icon="pause">Put on hold</ButtonGroupItem>
+    </ButtonGroup>
   );
 }
 

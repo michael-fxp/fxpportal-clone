@@ -140,6 +140,8 @@ test("the review page: a closer sees the read-only note and no decision button; 
   assert.doesNotMatch(controls({ readOnly: true, canDecide: true }), /<button/, "even a mistaken canDecide cannot show a button to a read-only view");
   const approver = controls({ canDecide: true });
   assert.match(approver, />Approve<\/button>[\s\S]*>Request changes<\/button>[\s\S]*>Put on hold<\/button>/);
+  assert.match(approver, /^<div role="group" aria-label="Actions"[^>]*class="ds-button-group ds-button-group--md ds-button-group--default ds-button-group--stack"/, "the decisions are one ButtonGroup (plan 0105)");
+  assert.equal(approver.match(/class="ds-button-group__item"/g)?.length, 3, "three segments");
   assert.doesNotMatch(approver, /Read only/);
   assert.match(controls(), /Player Approver only/);
   assert.equal(controls({ pending: false }), "", "nothing to decide once decided");

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { ButtonGroup, Dropdown, PaymentChannelField, RangeSlider, RadioGroup, SegmentedControl, SelectionDropdown, Switch, TagInput } from "@fxp/design-system";
+import { ChoiceGroup, Dropdown, PaymentChannelField, RangeSlider, RadioGroup, SegmentedControl, SelectionDropdown, Switch, TagInput } from "@fxp/design-system";
 
 const channels = [
   { value: "zoho", label: "Zoho", icon: "zoho", url: "https://www.zoho.com/" },
@@ -71,13 +71,13 @@ export const PaymentMethodDropdown: Story = {
 };
 
 export const Buttons: Story = {
-  name: "ButtonGroup and RadioGroup",
+  name: "ChoiceGroup and RadioGroup",
   render: () => {
     function Demo() {
       const [choice, setChoice] = useState("monthly");
       return (
         <div className="story-stack">
-          <ButtonGroup name="billing" label="Billing" options={[{ value: "monthly", label: "Monthly" }, { value: "yearly", label: "Yearly" }, { value: "custom", label: "Custom", disabled: true }]} value={choice} onChange={setChoice} />
+          <ChoiceGroup name="billing" label="Billing" options={[{ value: "monthly", label: "Monthly" }, { value: "yearly", label: "Yearly" }, { value: "custom", label: "Custom", disabled: true }]} value={choice} onChange={setChoice} />
           <RadioGroup name="plan" options={[{ value: "basic", label: "Basic" }, { value: "pro", label: "Pro" }]} value={choice === "monthly" ? "basic" : "pro"} onChange={() => undefined} />
         </div>
       );

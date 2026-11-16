@@ -64,13 +64,13 @@ test("header (plan 0088): no back link, initials, the name as the only h1, one p
   assert.match(markup, />1-Window Pathway</);
   assert.match(html({ ...full, player: { ...full.player, window: "Double" } }), />2-Window Pathway</);
   assert.match(markup, /fxp-status--success">Active</);
-  // Right edge of the band: Send Message (coming soon), the pencil, Sync with GHL, then the copy line under them.
+  // Right edge of the band: one ButtonGroup (plan 0105) with Message (coming soon), Edit, Sync with GHL, then the copy line under them.
   const side = markup.match(/<div class="ds-detail-header__side">.*?<\/p><\/div>/)?.[0] ?? "";
-  assert.match(side, /^<div class="ds-detail-header__side"><div class="ds-detail-header__actions"><span class="ds-tooltip-wrap"><button class="btn btn-secondary" disabled="" type="button"><svg[^>]*>.*?<\/svg>Send Message<\/button><\/span><button class="btn btn-secondary" disabled="" type="button" aria-label="Edit player"[^>]*>.*?<\/button><button class="btn btn-secondary" type="button"><svg[^>]*>.*?<\/svg>Sync with GHL<\/button><\/div><p class="ds-detail-header__note">Read live from GHL<\/p><\/div>$/);
+  assert.match(side, /^<div class="ds-detail-header__side"><div class="ds-detail-header__actions"><div role="group" aria-label="Player actions" data-orientation="horizontal" class="ds-button-group ds-button-group--md ds-button-group--default ds-button-group--stack"><span class="ds-tooltip-wrap"><button type="button" class="ds-button-group__item" disabled=""><svg[^>]*>.*?<\/svg>Message<\/button><\/span><button type="button" class="ds-button-group__item" disabled=""><svg[^>]*>.*?<\/svg>Edit<\/button><button type="button" class="ds-button-group__item"><svg[^>]*>.*?<\/svg>Sync with GHL<\/button><\/div><\/div><p class="ds-detail-header__note">Read live from GHL<\/p><\/div>$/);
   // With a copy, the time; with an edit form, the pencil is enabled.
   const copied = html({ ...full, copiedAt: "2026-09-13T02:30:00.000Z", edit: { fields: [] } });
   assert.match(copied, /<p class="ds-detail-header__note">Copied from GHL <time dateTime="2026-09-13T02:30:00.000Z">[^<]+<\/time><\/p>/);
-  assert.match(copied, /<button class="btn btn-secondary" type="button" aria-label="Edit player"/);
+  assert.match(copied, /<button type="button" class="ds-button-group__item"><svg[^>]*>.*?<\/svg>Edit<\/button>/);
   // A player's own Home has none of it.
   assert.doesNotMatch(html(full, "overview", "player"), /ds-detail-header__side|Sync with GHL|Edit player|Copied from GHL/);
 });

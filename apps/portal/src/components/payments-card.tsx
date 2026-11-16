@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Alert, Button, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Divider, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Divider, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { MAX_INSTALLMENTS, NOTE_MAX, dayText as day, formatMinor, minorToDecimal, parseMinor } from "@/lib/payments";
@@ -145,10 +145,10 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
               <td>{row.note || dash}</td>
               <td>{row.kind === "price_change" ? dash : <StatusBadge tone={STATE[row.state].tone}>{STATE[row.state].label}</StatusBadge>}</td>
               <td>{row.enteredBy}</td>
-              <td><span className="actions">
-                {row.canVerify && <Button size="small" variant="secondary" onClick={() => { setNotice(""); setDialog({ type: "verify", row }); }} icon="check-circle">Verify</Button>}
-                {row.canReverse && <Button size="small" variant="secondary" onClick={() => { setNotice(""); setDialog({ type: "reverse", row }); }} icon={detail.can.admin ? "renew" : "x-circle"}>{reverseLabel}</Button>}
-              </span></td>
+              <td>{(row.canVerify || row.canReverse) && <ButtonGroup label="Payment actions" size="sm">
+                {row.canVerify && <ButtonGroupItem onClick={() => { setNotice(""); setDialog({ type: "verify", row }); }} icon="check-circle">Verify</ButtonGroupItem>}
+                {row.canReverse && <ButtonGroupItem onClick={() => { setNotice(""); setDialog({ type: "reverse", row }); }} icon={detail.can.admin ? "renew" : "x-circle"}>{reverseLabel}</ButtonGroupItem>}
+              </ButtonGroup>}</td>
             </tr>
           ))}
         </tbody>
