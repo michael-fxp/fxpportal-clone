@@ -9,7 +9,8 @@ import type { CvMailResult, CvReview } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { eventDate, relativeTime } from "@/lib/player-detail";
 import { cvProgress } from "@/lib/cv-progress";
-import { cvOpenedFor, cvOpenedKey, markCvOpened, openPdfProps, wasCvOpened } from "@/lib/cv-opened";
+import { cvOpenedFor, cvOpenedKey, markCvOpened, pdfModalLinkProps, wasCvOpened } from "@/lib/cv-opened";
+import { CvPdfModal } from "./cv-pdf-modal";
 import { CvDropzone } from "./cv-card";
 import { CvSteps } from "./cv-steps";
 import { useCrumbTitle } from "./crumb-title";
@@ -50,7 +51,9 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
   // Read after mount, not in a lazy initializer: the server renders "not opened", so reading storage during the first render would not match it (hydration mismatch).
   useEffect(() => { if (wasCvOpened(openedKey)) setOpenedFor(openedKey); }, [openedKey]);
   const opened = cvOpenedFor(openedFor, openedKey), setOpened = () => { setOpenedFor(openedKey); markCvOpened(openedKey); };
-  const pdfLink = openPdfProps(setOpened);
+  // Plan 0104: the PDF opens in a modal. Approve unlocks when the document has loaded in it, not on the click that opens the modal. The modal has no "Open in new tab" (change 1);
+  // a modifier or middle click on the Open PDF link still opens the browser's viewer in a new tab and unlocks, as before.
+  const [pdfOpen, setPdfOpen] = useState(false), pdfLink = pdfModalLinkProps(() => setPdfOpen(true), setOpened);
   const fileHref = `/api/cv-review/${id}/file`, approveBlock = cvApproveBlock(review.hasFile, opened);
 
   /** Calls a review route. Reloads the page's data on success; the notice stays, because this component does not remount. */
@@ -99,7 +102,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
             <>
               <p className="cv-card__text">{review.hasFile ? "Open the PDF, check it is a real, readable CV, then approve it or fail the check." : "The player has no PDF on file yet."}</p>
               <div className="cv-card__actions">
-                {review.hasFile && <a className={buttonClass({ variant: opened ? "secondary" : "primary" })} href={fileHref} {...pdfLink}><Icon name="file-pdf" size={16} /> Open PDF <Icon name="external-link" size={16} /></a>}
+                {review.hasFile && <a className={buttonClass({ variant: opened ? "secondary" : "primary" })} href={fileHref} {...pdfLink}><Icon name="file-pdf" size={16} /> Open PDF</a>}
                 <Button type="button" variant={opened ? "primary" : "secondary"} disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</Button>
                 <Button type="button" variant={review.hasFile ? "secondary" : "primary"} disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</Button>
               </div>
@@ -136,7 +139,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
         <dl className="player-info">
           <div><dt>Source</dt><dd>{review.source === "own" ? "Own CV, uploaded by the player" : "CV form"}</dd></div>
           <div><dt>CV review link</dt><dd>{review.reviewUrl ? <a className="player-link" href={review.reviewUrl} target="_blank" rel="noopener noreferrer">Open link <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">Not recorded</span>}</dd></div>
-          <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} {...pdfLink}>{review.fileName || "Open PDF"} <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
+          <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} {...pdfLink}><Icon name="file-pdf" size={16} /> {review.fileName || "Open PDF"}</a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
           <div><dt>Player</dt><dd><Link className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></Link></dd></div>
         </dl>
       </Card>
@@ -144,6 +147,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
         <h2 className="section-title">History</h2>
         <Timeline items={cvHistoryItems(review.history, now)} label="CV history" />
       </Card>
+      {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} onClose={() => setPdfOpen(false)} onLoad={setOpened} />}
       {/* A new PDF (new key) while the dialog is open relocks Approve: the dialog closes and its confirm is guarded too (plan 0087, final QA). */}
       {dialog === "approve" && !approveBlock && <ConfirmModal open title="Approve this CV?" description="The player sees it as Approved and can open it. This cannot be reopened here." confirmLabel="Approve" busy={busy} error={dialogError}
         onClose={closeDialog} onConfirm={() => { if (approveBlock) { closeDialog(); return; } void move({ to: "approved" }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}

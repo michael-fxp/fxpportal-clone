@@ -122,7 +122,7 @@ The player's Home has five tabs (plan 0091): Overview, Intake, CV Upload, Video 
 
 The old `?tab=assets` link opens CV Upload. Highlight video and Transfermarkt links appear at the end of Overview's Player Information. Admins keep the Assets tab at `/players/<id>`.
 
-- **CV:** upload a PDF up to 10 MB or use `CV_FORM_URL`. Admins review at `/cv-review`, then the player approves or requests changes. CV revisions are unlimited. Only the current approved PDF has a public link for clubs and partners. Drafts and older versions do not open.
+- **CV:** upload a PDF up to 10 MB or use `CV_FORM_URL`. Admins review at `/cv-review`, then the player approves or requests changes. CV revisions are unlimited. Only the current approved PDF has a public link for clubs and partners. Drafts and older versions do not open. In CV Review and on the player's CV tab the PDF opens in a modal (plan 0104, DS `PdfModal` with react-pdf); Approve unlocks once the PDF has loaded there. The pdf.js worker is copied to `public/pdfjs/` (git-ignored) by `scripts/copy-pdf-worker.mjs` on install, dev and build.
 ### Video workflow
 
 Players submit photo or clip links. Admins review them at `/video`.

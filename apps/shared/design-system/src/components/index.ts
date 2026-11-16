@@ -63,3 +63,4 @@ export * from "./not-found-panel";
 export * from "./notifications";
 export * from "./refresh-countdown";
 export * from "./manual-steps";
+export * from "./pdf-modal-frame";

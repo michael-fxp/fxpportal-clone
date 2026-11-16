@@ -1,11 +1,12 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.95",
+  "version": "0.3.98",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "dotenvx run -f .env.production -- next dev",
-    "build": "dotenvx run -f .env.production -- next build",
+    "dev": "node scripts/copy-pdf-worker.mjs && dotenvx run -f .env.production -- next dev",
+    "build": "node scripts/copy-pdf-worker.mjs && dotenvx run -f .env.production -- next build",
+    "postinstall": "node scripts/copy-pdf-worker.mjs",
     "preview": "dotenvx run -f .env.production -- opennextjs-cloudflare build && dotenvx run -f .env.production -- opennextjs-cloudflare preview",
     "deploy": "tsx scripts/opennext.ts deploy",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",

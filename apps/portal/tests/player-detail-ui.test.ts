@@ -222,7 +222,7 @@ test("the player's CV card (plan 0075): the choice, the old link with Replace my
   const ready = html(view({ ...base, status: "ready_for_player" }), "cv", "player");
   assert.match(ready, /Review your CV/); assert.match(ready, /Approve/); assert.match(ready, /Ask for a change/);
   const approved = html(view({ ...base, status: "approved" }, "https://example.test/old.pdf"), "cv", "player");
-  assert.match(approved, /Approved/); assert.match(approved, /href="\/api\/player\/cv\/file"[^>]*>Open CV/); assert.doesNotMatch(approved, /old\.pdf/, "the D1 CV wins once approved");
+  assert.match(approved, /Approved/); assert.match(approved, /href="\/api\/player\/cv\/file"[^>]*aria-haspopup="dialog">.*?<\/svg> Open CV<\/a>/, "Open CV opens the PDF modal (plan 0104)"); assert.doesNotMatch(approved, /old\.pdf/, "the D1 CV wins once approved");
   for (const markup of [none, old, during, frame, failed, ready, approved]) assert.doesNotMatch(markup, /cv-review|CV workflow/, "no staff link");
   assert.doesNotMatch(none, /Highlight video/, "the link rows moved to the Overview (plan 0091)");
 });

@@ -15,6 +15,8 @@ export type DropdownProps = {
   placeholder?: string; required?: boolean; disabled?: boolean;
   "aria-describedby"?: string; "aria-invalid"?: boolean; "aria-label"?: string;
   className?: string;
+  /** A class on the open list, which is portaled out of the trigger's parent (for example to size it for short options). */
+  menuClassName?: string;
 };
 
 /** True inside the open Radix Select of a `Dropdown`: the rows become Radix items. */
@@ -53,7 +55,7 @@ export function DropdownOptions({ id, items, current, index, iconSlot, onChoose 
  * validation for forms; Radix handles opening, arrow keys, Home/End, Enter/Space, Escape, type-to-select and placement.
  * An option can carry an `icon` (any node, for example a provider logo): it shows left of the label in the list and in the trigger.
  */
-export function Dropdown({ options, id: idProp, name, value, defaultValue = "", onChange, placeholder = "Select an option", required = false, disabled = false, className, ...aria }: DropdownProps) {
+export function Dropdown({ options, id: idProp, name, value, defaultValue = "", onChange, placeholder = "Select an option", required = false, disabled = false, className, menuClassName, ...aria }: DropdownProps) {
   const generated = useId(), id = idProp || "dropdown-" + generated.replaceAll(":", "");
   const items = normalizeOptions(options);
   const [inner, setInner] = useState(defaultValue);
@@ -95,7 +97,7 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
           <Chevron className="fxp-dropdown__arrow" />
         </SelectTrigger>
         {/* Radix Select swallows Tab and traps focus; like before, Tab closes the list and focus moves on from the trigger once it has closed. */}
-        <SelectContent ref={list} className={cx("fxp-dropdown__menu", withIcons && "fxp-dropdown__menu--icons")} viewportClassName="fxp-dropdown__list" side="bottom" sideOffset={6} collisionPadding={12}
+        <SelectContent ref={list} className={cx("fxp-dropdown__menu", withIcons && "fxp-dropdown__menu--icons", menuClassName)} viewportClassName="fxp-dropdown__list" side="bottom" sideOffset={6} collisionPadding={12}
           onKeyDown={event => {
             const target = tabTarget(event, list.current, trigger.current, { anywhere: true, backPastTrigger: true });
             if (!target) return;
