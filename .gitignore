@@ -35,3 +35,4 @@ Thumbs.db
 
 # Local end-of-day updates
 /docs/eod/
+/apps/portal/public/pdfjs/

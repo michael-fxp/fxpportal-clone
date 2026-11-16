@@ -1,0 +1,114 @@
+import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { statePath } from "./support/accounts";
+import { needs } from "./support/page";
+import { fixturePdf } from "./support/fixture-pdf";
+
+// Plan 0104: the CV PDF opens in a modal (react-pdf). Read only: the file routes are answered here with a made-up 3-page PDF, nothing is approved, sent or written to GHL.
+const PDF = fixturePdf(3);
+const serveFixture = (page: Page, pattern: RegExp, status = 200) => page.route(pattern, route => (route.request().method() === "GET"
+  ? route.fulfill(status === 200 ? { status, contentType: "application/pdf", body: PDF } : { status, contentType: "text/plain", body: "Not found" })
+  : route.abort()));
+/** Every request the page makes to a host other than the portal (acceptance 10). */
+const foreignRequests = (page: Page, origin: string) => { const seen: string[] = []; page.on("request", request => { const url = new URL(request.url()); if (!url.protocol.startsWith("data") && !url.protocol.startsWith("blob") && url.origin !== origin) seen.push(url.origin); }); return seen; };
+
+/** The first CV in "Own CV check" with a PDF, or null: its detail page shows Open PDF in the Next step card. */
+async function ownCheckWithPdf(page: Page) {
+  await page.goto("/cv-review");
+  const links = await page.locator('a.player-name-link[href^="/cv-review/"]').evaluateAll(nodes => nodes.map(node => (node as HTMLAnchorElement).getAttribute("href")!));
+  for (const href of links.slice(0, 12)) {
+    await page.goto(href);
+    if (await page.getByRole("link", { name: "Open PDF" }).first().isVisible().catch(() => false)) return href;
+  }
+  return null;
+}
+
+test.describe("admin", () => {
+  test.use({ storageState: statePath("admin") });
+  test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
+
+  test("Open PDF shows every page in a modal; Approve unlocks only once it has loaded; zoom, counter, footer links and Escape work", async ({ page, baseURL }) => {
+    await page.addInitScript(() => sessionStorage.clear());
+    const href = await ownCheckWithPdf(page);
+    test.skip(!href, "no CV in Own CV check with a PDF here");
+    await serveFixture(page, /\/api\/cv-review\/[^/]+\/file$/);
+    const consoleErrors: string[] = [];
+    page.on("console", message => { if (message.type() === "error" && /Content Security Policy|CSP/i.test(message.text())) consoleErrors.push(message.text()); });
+    await page.goto(href!);
+    await page.waitForLoadState("networkidle");
+    const approve = page.getByRole("button", { name: "Approve" });
+    await expect(approve).toHaveAttribute("aria-disabled", "true");
+    const open = page.getByRole("link", { name: "Open PDF" }).first();
+    const foreign = foreignRequests(page, new URL(baseURL!).origin); // from the click on: the page's own web fonts are not the modal's
+    await open.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${href}$`), { timeout: 1000 }); // same tab
+    await expect(dialog.locator(".ds-pdf-modal__page canvas")).toHaveCount(3);
+    await expect(dialog.getByText("Page 1 of 3")).toBeVisible();
+    const box = await dialog.locator(".ds-pdf-modal__page canvas").first().boundingBox(), area = await dialog.locator(".ds-pdf-modal__pages").boundingBox();
+    expect(Math.abs(box!.width - area!.width)).toBeLessThan(8); // fit width
+    await dialog.getByRole("button", { name: "Zoom in" }).click();
+    await expect(dialog.getByText("125%")).toBeVisible();
+    await expect.poll(async () => (await dialog.locator(".ds-pdf-modal__page canvas").first().boundingBox())!.width).toBeGreaterThan(box!.width * 1.2);
+    await dialog.getByRole("button", { name: "Zoom out" }).click();
+    await dialog.getByRole("button", { name: "Zoom out" }).click();
+    await expect(dialog.getByText("75%")).toBeVisible();
+    await dialog.locator(".ds-pdf-modal__page").nth(2).scrollIntoViewIfNeeded();
+    await expect(dialog.getByText("Page 3 of 3")).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "Open in new tab" })).toHaveAttribute("target", "_blank");
+    await expect(dialog.getByRole("link", { name: "Download" })).toHaveAttribute("download", /.+/);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+    await expect(approve).not.toHaveAttribute("aria-disabled", "true");
+    expect(consoleErrors).toEqual([]);
+    expect(foreign).toEqual([]);
+  });
+
+  test("a PDF that fails to load keeps Approve locked and offers Open in new tab", async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.clear());
+    const href = await ownCheckWithPdf(page);
+    test.skip(!href, "no CV in Own CV check with a PDF here");
+    await serveFixture(page, /\/api\/cv-review\/[^/]+\/file$/, 404);
+    await page.goto(href!);
+    await page.getByRole("link", { name: "Open PDF" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("The PDF could not be shown")).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "Open in new tab" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("button", { name: "Approve" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("a page without a CV does not load the PDF viewer or its worker", async ({ page }) => {
+    const pdfjs: string[] = [];
+    page.on("request", request => { if (/pdf\.worker|pdfjs|react-pdf/i.test(request.url())) pdfjs.push(request.url()); });
+    await page.goto("/players");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(pdfjs).toEqual([]);
+  });
+});
+
+// The player's own CV. Needs a player sign-in (FUTXPERFORM_PLAYER_EMAIL and FUTXPERFORM_PLAYER_PASSWORD) whose CV tab shows a PDF link; skipped otherwise.
+test.describe("player", () => {
+  const email = process.env.FUTXPERFORM_PLAYER_EMAIL, password = process.env.FUTXPERFORM_PLAYER_PASSWORD;
+  test("Open my CV, Open CV or the PDF link opens the player's CV in the modal", async ({ page }) => {
+    test.skip(!email || !password, "no player sign-in in the environment");
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(email!);
+    await page.locator('input[name="password"]').fill(password!);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 30_000 });
+    await serveFixture(page, /\/api\/player\/cv\/file$/);
+    await page.goto("/player?tab=cv");
+    const trigger = page.getByRole("link", { name: /^(Open my CV|Open CV|The CV you uploaded|Previous version)$/ }).filter({ has: page.locator("svg") }).and(page.locator('[href="/api/player/cv/file"]')).first();
+    test.skip(!(await trigger.isVisible().catch(() => false)), "this player has no CV PDF link");
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: "Your CV" });
+    await expect(dialog.locator(".ds-pdf-modal__page canvas")).toHaveCount(3);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+});

@@ -101,3 +101,23 @@
 .ds-manual-steps{display:grid;gap:22px}.ds-manual-step{align-items:start}.ds-manual-step__lines{margin:0;padding-left:20px;display:grid;gap:4px;line-height:1.5}.ds-manual-step__facts{display:grid;gap:4px;margin:10px 0 0;font-size:14px}.ds-manual-step__facts>div{display:grid;grid-template-columns:minmax(110px,30%) 1fr;gap:10px}.ds-manual-step__facts dt{color:var(--muted)}.ds-manual-step__facts dd{margin:0}.ds-manual-step__figure{margin:12px 0 0}.ds-manual-step__zoom{position:relative;display:block;width:100%;padding:0;background:none;cursor:zoom-in;border:1px solid var(--line);border-radius:12px;overflow:hidden}.ds-manual-step__zoom:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.ds-manual-step__figure img{display:block;width:100%;height:auto}.ds-manual-step__figure figcaption{margin-top:6px;color:var(--muted);font-size:12px}
 
 .ds-image-modal{margin:0;display:grid;gap:8px}.ds-image-modal img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px}.ds-image-modal figcaption{color:var(--muted);font-size:14px}.ds-manual-step__zoom-icon{position:absolute;right:8px;bottom:8px;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--surface);border:1px solid var(--line);color:var(--ink)}
+/* PdfModal (plan 0104): a tall 2xl modal, tools on top, the pages in their own scroll area, the footer always in view. Full screen under 760px. */
+.ds-pdf-modal{height:calc(100svh - 32px)}
+.ds-pdf-modal .modal__panel{display:flex;flex-direction:column;height:100%;box-sizing:border-box}
+.ds-pdf-modal .modal__body{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;margin-top:16px}
+.ds-pdf-modal .modal__title{overflow-wrap:anywhere}
+.ds-pdf-modal .modal__footer{margin-top:16px}.ds-pdf-modal .modal__footer>a{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.ds-pdf-modal__tools{display:flex;align-items:center;gap:8px}
+.ds-pdf-modal__tool{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);cursor:pointer}
+.ds-pdf-modal__tool:disabled{opacity:.45;cursor:not-allowed}
+.ds-pdf-modal__zoom{min-width:48px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+.ds-pdf-modal__counter{margin-left:auto;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.ds-pdf-modal__scroll{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface-subtle);padding:12px}
+.ds-pdf-modal__scroll[hidden]{display:none}
+.ds-pdf-modal__pages{display:grid;gap:12px;justify-items:safe center}
+.ds-pdf-modal__page canvas{display:block;max-width:none;box-shadow:0 1px 4px rgba(16,24,40,.16)}
+@media(max-width:759px){
+  .ds-pdf-modal.modal{width:100vw;max-width:100vw;height:100svh;max-height:100svh;border-radius:0}
+  .ds-pdf-modal .modal__panel{padding:16px}
+  .ds-pdf-modal__scroll{padding:8px}
+}

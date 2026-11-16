@@ -7,6 +7,8 @@ import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { cvProgress } from "@/lib/cv-progress";
+import { pdfModalLinkProps } from "@/lib/cv-opened";
+import { CvPdfModal } from "./cv-pdf-modal";
 import { CvSteps } from "./cv-steps";
 
 const FILE_ROUTE = CV_OWN_FILE;
@@ -16,6 +18,11 @@ type Step = "start" | "choose" | "own" | "upload";
 /** A button-styled link to a PDF or an outside page, in a new tab. */
 function OpenLink({ href, children, variant = "secondary", className }: { href: string; children: React.ReactNode; variant?: "primary" | "secondary"; className?: string }) {
   return <a className={buttonClass({ variant, className })} href={href} target="_blank" rel="noopener noreferrer">{children} <Icon name="external-link" size={16} /></a>;
+}
+
+/** A button-styled link that opens the player's own CV in the PDF modal (plan 0104); a modifier click or middle click still opens a new tab. */
+function PdfLink({ onOpen, children, variant = "secondary", className }: { onOpen: () => void; children: React.ReactNode; variant?: "primary" | "secondary"; className?: string }) {
+  return <a className={buttonClass({ variant, className })} href={FILE_ROUTE} {...pdfModalLinkProps(onOpen)}><Icon name="file-pdf" size={16} /> {children}</a>;
 }
 
 /** The PDF upload box of the player's card and of CV Review. A refused file goes to `onRefused`, so its reason shows with the form's other notices under the button. */
@@ -30,6 +37,7 @@ export function CvDropzone({ id, label, files, onFiles, onRefused, disabled }: {
 export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLink: string; onChanged?: () => void }) {
   const status: CvStatus = cv?.status ?? "not_started", replacing = !cv && Boolean(oldLink);
   const [step, setStep] = useState<Step>(status === "own_failed" ? "choose" : replacing ? "start" : "choose");
+  const [pdfOpen, setPdfOpen] = useState(false), openPdf = () => setPdfOpen(true);
   const [files, setFiles] = useState<File[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [revising, setRevising] = useState(false), [reviseError, setReviseError] = useState("");
 
   /** Calls a player route. The answer is ignored on success: `onChanged` reloads what the page shows. */
@@ -131,7 +139,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
       {status === "ready_for_player" && (
         <>
           <p className="cv-card__text">Your CV is ready. Have a look, then approve it or ask for a change.</p>
-          <OpenLink href={FILE_ROUTE} className="cv-card__open">Open my CV</OpenLink>
+          <PdfLink onOpen={openPdf} className="cv-card__open">Open my CV</PdfLink>
           <div className="cv-card__actions">
             <Button type="button" loading={busy} onClick={() => decision({ action: "approve" })} icon="check-circle">Approve</Button>
             <Button type="button" variant="secondary" disabled={busy} onClick={() => { setReviseError(""); setRevising(true); }} icon="edit">Ask for a change</Button>
@@ -143,12 +151,13 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
       )}
 
       {status === "approved" && (
-        <div className="cv-card__actions"><OpenLink href={FILE_ROUTE} variant="primary">Open CV</OpenLink></div>
+        <div className="cv-card__actions"><PdfLink onOpen={openPdf} variant="primary">Open CV</PdfLink></div>
       )}
 
       {cv?.hasFile && (status === "own_check" || status === "own_failed" || status === "revision_requested") && (
-        <dl className="cv-card__pdf"><dt>PDF</dt><dd><a className="player-link" href={FILE_ROUTE} target="_blank" rel="noopener noreferrer"><Icon name="file-pdf" size={16} /> {status === "own_check" ? "The CV you uploaded" : "Previous version"} <Icon name="external-link" size={16} /></a></dd></dl>
+        <dl className="cv-card__pdf"><dt>PDF</dt><dd><a className="player-link" href={FILE_ROUTE} {...pdfModalLinkProps(openPdf)}><Icon name="file-pdf" size={16} /> {status === "own_check" ? "The CV you uploaded" : "Previous version"}</a></dd></dl>
       )}
+      {pdfOpen && <CvPdfModal title="Your CV" src={FILE_ROUTE} onClose={() => setPdfOpen(false)} />}
     </section>
   );
 }

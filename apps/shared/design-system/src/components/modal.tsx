@@ -21,7 +21,7 @@ export type ModalTone = "brand" | "success" | "danger" | "info";
  * With `aside` the body is two panes, after the back of a Trello card (plan 0089): the children on the left, the aside on the right on a tinted surface, under a header that stays put.
  * Each pane scrolls on its own on desktop; under 760px they stack, aside below, and the modal scrolls as one. Use `size="2xl"` and `ModalSection` for the parts of each pane.
  */
-export function Modal({ open, onClose, title, description,  size = "md", footer, eyebrow, aside, asideLabel, children }: {
+export function Modal({ open, onClose, title, description,  size = "md", footer, eyebrow, aside, asideLabel, className, children }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode;
   /** No longer drawn (the header has no featured icon); kept so `ConfirmModal` can pick its confirm button from it. */
   tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl";
@@ -33,11 +33,13 @@ export function Modal({ open, onClose, title, description,  size = "md", footer,
   aside?: ReactNode;
   /** Names the right pane for screen readers when its content has no heading of its own. */
   asideLabel?: string;
+  /** Extra class on the dialog, for a modal with its own layout (for example `PdfModal`). */
+  className?: string;
 }) {
   const split = aside !== undefined && aside !== null && aside !== false;
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent className={cx("modal", `modal--${size}`, split && "modal--split")} overlayClassName="modal__backdrop" {...(description ? {} : { "aria-describedby": undefined })}>
+      <DialogContent className={cx("modal", `modal--${size}`, split && "modal--split", className)} overlayClassName="modal__backdrop" {...(description ? {} : { "aria-describedby": undefined })}>
         <div className="modal__panel">
           <div className="modal__header">
             <div className="modal__heading">
