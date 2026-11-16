@@ -45,11 +45,9 @@ export const READ_ONLY_NOTE = "Read only. The approver decides; the reason appea
 
 /**
  * The review page's header band (plans 0080 and 0088): initials, the applicant's name as the h1 (the email when there is no name), the pathway line from the submission's program,
- * the reference with when and by whom it was submitted, the email and WhatsApp number, and the status badge. Only what the page already has: no position, age or passport.
- * The page's action ButtonGroup (payment link, Approve, Request changes, Put on hold) sits on its right, with the payment link's state as the note under it.
+ * the reference with when and by whom it was submitted, the email and WhatsApp number, and the status badge. Only what the page already has: no position, age or passport, and no buttons.
  */
-export function ApprovalHeader({ detail, actions, actionsNote }: { detail: Pick<Detail, "applicantName" | "groups" | "reference" | "submittedAt" | "submittedBy" | "linked" | "status" | "statusLabel">;
-  /** The action ButtonGroup, on the right of the band like Player Detail's (human request); none when there is nothing to do. */ actions?: ReactNode; /** One line under the group: the payment link's state. */ actionsNote?: ReactNode }) {
+export function ApprovalHeader({ detail }: { detail: Pick<Detail, "applicantName" | "groups" | "reference" | "submittedAt" | "submittedBy" | "linked" | "status" | "statusLabel"> }) {
   const contact = playerContact(detail.groups), pathway = programPathway(detail.groups);
   return (
     <DetailHeader title={detail.applicantName || contact.email || "Player"}
@@ -58,8 +56,7 @@ export function ApprovalHeader({ detail, actions, actionsNote }: { detail: Pick<
         <><DetailHeaderMeta><Figure>{detail.reference}</Figure></DetailHeaderMeta><DetailHeaderMeta><span>Submitted <Figure>{submittedText(detail.submittedAt)}</Figure>{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</span></DetailHeaderMeta>{detail.linked && <DetailHeaderMeta>Linked to a GHL contact</DetailHeaderMeta>}</>,
         ...(contact.email || contact.whatsapp ? [<DetailHeaderContact key="contact" email={contact.email} phone={contact.whatsapp} />] : []),
       ]}
-      badges={<StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>}
-      actionsEnd={Boolean(actions)} actions={actions ?? undefined} actionsNote={actions ? actionsNote : undefined} />
+      badges={<StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>} />
   );
 }
 
@@ -118,37 +115,33 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   const pending = detail.status === "pending_review", awaiting = detail.status === "awaiting_payment", receiptUrl = `/api/approvals/${encodeURIComponent(id)}/receipt`;
   const activity = approvalActivity({ decisions: detail.decisions, payments, readOnly: detail.readOnly });
   const hasLink = detail.paymentLink.latest !== null && !detail.readOnly;
-  const actions = <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog}
-    before={detail.paymentLink.canSend ? (
-      <PaymentLinkButton id={detail.id} endpoint="/api/approvals" playerName={detail.applicantName} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""}
-        segment onSent={() => setReload(value => value + 1)} onNotice={next => { setLinkNotice(next); setNotice(""); setStale(""); }} />
-    ) : undefined} />;
-  const linkState = detail.paymentLink.latest && hasLink ? <>Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? <> · sent <Figure>{submittedText(detail.paymentLink.latest.sentAt)}</Figure></> : ""}{detail.paymentLink.latest.state === "sent" ? <> · expires <Figure>{submittedText(detail.paymentLink.latest.expiresAt)}</Figure></> : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</> : null;
-  const locked = detail.readOnly || (pending && !detail.canDecide);
-  const hasActions = !detail.readOnly && (detail.paymentLink.canSend || (pending && detail.canDecide));
   return (
     <div className="admin-grid">
-      <ApprovalHeader detail={detail} actions={hasActions ? actions : undefined} actionsNote={linkState} />
-      {/* Alerts go below the buttons that caused them: the lock note and every action's result sit right under the header band, on the right like Player Detail's. */}
-      {(!hasActions && linkState) || locked || linkNotice || stale || notice ? <div className="approval-detail__notice">
-        {!hasActions && linkState && <p className="muted">{linkState}</p>}
-        {locked && <DecisionNote pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} />}
-        {linkNotice && <Alert tone="success">{linkNotice.text}{linkNotice.link && <> Local link: <a className="link" href={linkNotice.link}>{linkNotice.link}</a></>}</Alert>}
-        {stale && <Alert tone="error">{stale}</Alert>}
-        {notice && <Alert tone="success">{notice}</Alert>}
-      </div> : null}
-      {/* A closer's read-only view has no payment-link state, so the steps would stall on Payment link; closers see them on their own player page. */}
-      {!detail.readOnly && <OnboardingSteps progress={onboardingProgress(detail.status, detail.paymentLink.latest?.state ?? null)} />}
+      <ApprovalHeader detail={detail} />
+      {/* The progress stepper and the actions card side by side (stepper left), stacked on narrow screens; with no actions card the stepper takes the full width. */}
+      <div className="approval-progress">
+        {/* A closer's read-only view has no payment-link state, so the steps would stall on Payment link; closers see them on their own player page. */}
+        {!detail.readOnly && <OnboardingSteps progress={onboardingProgress(detail.status, detail.paymentLink.latest?.state ?? null)} />}
+        {showsStatusCard({ status: detail.status, repeats: detail.repeats.length, readOnly: detail.readOnly, hasLink, canSend: detail.paymentLink.canSend, linkNotice: linkNotice !== null, notice: notice !== "" || stale !== "" }) && <Card className="approval-status-card">
+          {detail.repeats.length > 0 && (
+            <Alert tone="info" title="Repeat submissions">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map((item, index) => <span key={item.id}>{index > 0 && ", "}<Figure>{item.reference}</Figure> ({approvalStatusLabel(item.status)})</span>)}. Each one is kept separately.</Alert>
+          )}
+          {pending && detail.parentEmailMissing && <Alert tone="warning" title="No Parent Email field in GHL">The parent's email stays in the portal only.</Alert>}
+          {awaiting && !detail.readOnly && <Alert tone="info" title="Waiting for payment receipt">Send the payment link. Decisions open once the receipt is in.</Alert>}
+          {awaiting && detail.readOnly && <Alert tone="info" title="Waiting for payment receipt">To send the payment link, open the player in <Link className="link" href={`/closers/${encodeURIComponent(detail.id)}`}>My Players</Link>.</Alert>}
+          {detail.paymentLink.latest && hasLink && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? <> · sent <Figure>{submittedText(detail.paymentLink.latest.sentAt)}</Figure></> : ""}{detail.paymentLink.latest.state === "sent" ? <> · expires <Figure>{submittedText(detail.paymentLink.latest.expiresAt)}</Figure></> : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
+          <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog}
+            before={detail.paymentLink.canSend ? (
+              <PaymentLinkButton id={detail.id} endpoint="/api/approvals" playerName={detail.applicantName} resend={detail.paymentLink.latest !== null} initialUrl={detail.paymentLink.latest?.paymentUrl ?? ""}
+                segment onSent={() => setReload(value => value + 1)} onNotice={next => { setLinkNotice(next); setNotice(""); setStale(""); }} />
+            ) : undefined} />
+          {linkNotice && <Alert tone="success">{linkNotice.text}{linkNotice.link && <> Local link: <a className="link" href={linkNotice.link}>{linkNotice.link}</a></>}</Alert>}
+          {stale && <Alert tone="error">{stale}</Alert>}
+          {notice && <Alert tone="success">{notice}</Alert>}
+        </Card>}
+      </div>
       {!loading && !error && !detail.readOnly && detail.approvers && <PlayerApproverStatus approvers={detail.approvers} />}
       {error && <Alert tone="error">{error}</Alert>}
-      {showsStatusCard({ status: detail.status, repeats: detail.repeats.length, parentEmailMissing: detail.parentEmailMissing }) && <Card className="approval-status-card">
-        {detail.repeats.length > 0 && (
-          <Alert tone="info" title="Repeat submissions">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map((item, index) => <span key={item.id}>{index > 0 && ", "}<Figure>{item.reference}</Figure> ({approvalStatusLabel(item.status)})</span>)}. Each one is kept separately.</Alert>
-        )}
-        {pending && detail.parentEmailMissing && <Alert tone="warning" title="No Parent Email field in GHL">The parent's email stays in the portal only.</Alert>}
-        {awaiting && !detail.readOnly && <Alert tone="info" title="Waiting for payment receipt">Send the payment link. Decisions open once the receipt is in.</Alert>}
-        {awaiting && detail.readOnly && <Alert tone="info" title="Waiting for payment receipt">To send the payment link, open the player in <Link className="link" href={`/closers/${encodeURIComponent(detail.id)}`}>My Players</Link>.</Alert>}
-      </Card>}
       <DetailColumns aside={<PaymentsCard id={detail.id} variant="review" onLoaded={setPayments} />}>
         <Card>
           <h2 className="section-title">Application</h2>
@@ -183,29 +176,23 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
 }
 
 /**
- * The header band's action ButtonGroup (human request: on the right of the band, like Player Detail's): the payment link segment when this viewer may send it,
- * then Approve, Request changes and Put on hold for the approver while the submission is pending. A read-only view (plan 0053) never gets a button. Null when there is nothing to do.
+ * What the status card offers about deciding: a closer gets the read-only note (plan 0053) and never a button; an admin who is not the Player Approver gets the explanation;
+ * the approver gets Approve, Request changes and Reject while the submission is pending.
  */
 export function DecisionControls({ pending, canDecide, readOnly, onDecide, before }: { pending: boolean; canDecide: boolean; readOnly: boolean; onDecide: (decision: Decision) => void; /** A segment that goes first in the same ButtonGroup (the payment link). */ before?: ReactNode }) {
-  if (readOnly) return null;
-  const decide = pending && canDecide;
-  if (!decide && !before) return null;
+  const lead = before ? <ButtonGroup label="Actions" stack>{before}</ButtonGroup> : null;
+  if (readOnly) return <>{lead}<Alert tone="neutral" title="Read only">{READ_ONLY_NOTE}</Alert></>;
+  if (!pending) return lead;
+  if (!canDecide) return <>{lead}<Alert tone="neutral" title="Player Approver only">You can still review details and verify payments.</Alert></>;
   // One ButtonGroup (plan 0105, human request): the segments share one look, so each action's meaning is carried by its label and icon.
   return (
     <ButtonGroup label="Actions" stack>
       {before}
-      {decide && <ButtonGroupItem onClick={() => onDecide("approve")} icon="check-circle">Approve</ButtonGroupItem>}
-      {decide && <ButtonGroupItem onClick={() => onDecide("request_changes")} icon="arrow-u-turn-left">Request changes</ButtonGroupItem>}
-      {decide && <ButtonGroupItem onClick={() => onDecide("reject")} icon="pause">Put on hold</ButtonGroupItem>}
+      <ButtonGroupItem onClick={() => onDecide("approve")} icon="check-circle">Approve</ButtonGroupItem>
+      <ButtonGroupItem onClick={() => onDecide("request_changes")} icon="arrow-u-turn-left">Request changes</ButtonGroupItem>
+      <ButtonGroupItem onClick={() => onDecide("reject")} icon="pause">Put on hold</ButtonGroupItem>
     </ButtonGroup>
   );
-}
-
-/** Why there is no decision button, under the header band: a closer gets the read-only note (plan 0053); an admin who is not the Player Approver gets the explanation while pending. */
-export function DecisionNote({ pending, canDecide, readOnly }: { pending: boolean; canDecide: boolean; readOnly: boolean }) {
-  if (readOnly) return <Alert tone="neutral" title="Read only">{READ_ONLY_NOTE}</Alert>;
-  if (pending && !canDecide) return <Alert tone="neutral" title="Player Approver only">You can still review details and verify payments.</Alert>;
-  return null;
 }
 
 /**

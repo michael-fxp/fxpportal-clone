@@ -5,7 +5,7 @@ import * as React from "react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ApprovalHeader, ApproveDialog, DecisionControls, DecisionNote, READ_ONLY_NOTE } from "../src/components/player-approval-detail";
+import { ApprovalHeader, ApproveDialog, DecisionControls, READ_ONLY_NOTE } from "../src/components/player-approval-detail";
 import { PaymentLinkButton } from "../src/components/payment-link-button";
 import { approvalColumns, rowMenuItems } from "../src/components/player-approvals-page";
 import { OnboardingForm } from "../src/components/onboarding-form";
@@ -132,25 +132,20 @@ test("a closer's row adds Edit and resubmit only when the server says the submis
 
 test("the review page: a closer sees the read-only note and no decision button; the approver sees the buttons while pending; an admin who is not the approver sees the explanation", () => {
   const controls = (patch: Partial<Parameters<typeof DecisionControls>[0]> = {}) => html(createElement(DecisionControls, { pending: true, canDecide: false, readOnly: false, onDecide: () => undefined, ...patch }));
-  const note = (patch: Partial<Parameters<typeof DecisionNote>[0]> = {}) => html(createElement(DecisionNote, { pending: true, canDecide: false, readOnly: false, ...patch }));
   assert.equal(READ_ONLY_NOTE, "Read only. The approver decides; the reason appears here.");
-  const link = createElement(PaymentLinkButton, { id: "s1", endpoint: "/api/approvals", playerName: "P", segment: true, onNotice: () => undefined });
   for (const pending of [true, false]) {
-    assert.match(note({ readOnly: true, pending }), /Read only\. The approver decides; the reason appears here\./);
-    assert.equal(controls({ readOnly: true, pending }), "", `a closer gets no decision control (pending: ${pending})`);
-    assert.equal(controls({ readOnly: true, pending, canDecide: true, before: link }), "", "even a mistaken canDecide or link cannot show a button to a read-only view");
+    const closer = controls({ readOnly: true, pending });
+    assert.match(closer, /Read only\. The approver decides; the reason appears here\./);
+    assert.doesNotMatch(closer, /<button|Approve|Request changes|Reject|Player Approver/, `a closer gets no decision control (pending: ${pending})`);
   }
+  assert.doesNotMatch(controls({ readOnly: true, canDecide: true }), /<button/, "even a mistaken canDecide cannot show a button to a read-only view");
   const approver = controls({ canDecide: true });
   assert.match(approver, />Approve<\/button>[\s\S]*>Request changes<\/button>[\s\S]*>Put on hold<\/button>/);
   assert.match(approver, /^<div role="group" aria-label="Actions"[^>]*class="ds-button-group ds-button-group--md ds-button-group--default ds-button-group--stack"/, "the decisions are one ButtonGroup (plan 0105)");
   assert.equal(approver.match(/class="ds-button-group__item"/g)?.length, 3, "three segments");
-  assert.doesNotMatch(approver, /Read only|Player Approver/, "the buttons carry no note");
-  assert.equal(controls(), "", "an admin who is not the approver gets no group without a link");
-  assert.match(note(), /Player Approver only/);
-  assert.equal(note({ canDecide: true }), "");
+  assert.doesNotMatch(approver, /Read only/);
+  assert.match(controls(), /Player Approver only/);
   assert.equal(controls({ pending: false }), "", "nothing to decide once decided");
-  assert.equal(note({ pending: false }), "");
-  assert.equal(controls({ pending: false, before: link }).match(/<button/g)?.length, 1, "after a decision only the link segment remains");
 });
 
 test("the approver's actions are one joined ButtonGroup: the payment link segment first, then Approve, Request changes and Put on hold, no separate button and no portal CSS on the group", () => {
@@ -219,44 +214,27 @@ test("the review page's profile reads the email and WhatsApp number from the Pla
   assert.equal(groups[0].title, "Player", "the list itself is untouched: the API and the closer's page keep the Player group");
 });
 
-test("the review page's status card holds only its alerts: repeats, the parent email and awaiting payment (plan 0080; the actions moved to the header band)", () => {
-  const quiet = { status: "approved", repeats: 0, parentEmailMissing: false } as const;
-  for (const status of ["approved", "rejected", "changes_requested", "pending_review"] as const) assert.equal(showsStatusCard({ ...quiet, status }), false, status);
-  for (const patch of [{ status: "awaiting_payment" }, { repeats: 1 }, { status: "pending_review", parentEmailMissing: true }] as const) assert.equal(showsStatusCard({ ...quiet, ...patch }), true, JSON.stringify(patch));
-  assert.equal(showsStatusCard({ ...quiet, parentEmailMissing: true }), false, "the parent email warning is for a pending submission only");
+test("the review page's status card shows only with something in it: not on a decided submission with no link and no repeats (plan 0080)", () => {
+  const quiet = { status: "approved", repeats: 0, readOnly: false, hasLink: false, canSend: false, linkNotice: false, notice: false } as const;
+  assert.equal(showsStatusCard(quiet), false);
+  assert.equal(showsStatusCard({ ...quiet, status: "rejected" }), false);
+  assert.equal(showsStatusCard({ ...quiet, status: "changes_requested" }), false);
+  for (const patch of [{ status: "pending_review" }, { status: "awaiting_payment" }, { repeats: 1 }, { readOnly: true }, { hasLink: true }, { canSend: true }, { linkNotice: true }, { notice: true }] as const) assert.equal(showsStatusCard({ ...quiet, ...patch }), true, JSON.stringify(patch));
 });
 
-test("the action ButtonGroup is in the header band's actions slot, the card holding it is gone, and every notice sits right under the band (human request)", () => {
+test("every action notice is the status card's last part, after the buttons, and only the latest action's notice shows (plan 0080, decisions 7 and 8)", () => {
   const source = readFileSync("src/components/player-approval-detail.tsx", "utf8");
-  const page = source.slice(source.indexOf("export function PlayerApprovalDetail"), source.indexOf("export function DecisionControls"));
-  assert.match(page, /<ApprovalHeader detail=\{detail\} actions=\{hasActions \? actions : undefined\} actionsNote=\{linkState\} \/>/);
-  const card = page.slice(page.indexOf('<Card className="approval-status-card">'), page.indexOf("</Card>}"));
-  assert.doesNotMatch(card, /DecisionControls|DecisionNote|PaymentLinkButton|linkNotice|stale|notice &&|Payment link:/, "no button, lock or notice in the card");
-  const notices = page.slice(page.indexOf('<div className="approval-detail__notice">'), page.indexOf("</div> : null}"));
-  const order = ["<DecisionNote", "{linkNotice &&", "{stale &&", "{notice &&"].map(part => notices.indexOf(part));
-  assert.ok(order.every(at => at >= 0), "the lock and every notice are under the band");
-  assert.deepEqual(order, [...order].sort((a, b) => a - b));
-  assert.ok(page.indexOf("<ApprovalHeader") < page.indexOf('className="approval-detail__notice"') && page.indexOf('className="approval-detail__notice"') < page.indexOf("<OnboardingSteps"), "directly below the band");
-  assert.equal(source.split("{stale &&").length - 1, 1, "the stale refusal renders once");
-  assert.equal(source.split("{notice &&").length - 1, 1, "the decision notice renders once");
+  const card = source.slice(source.indexOf('<Card className="approval-status-card">'), source.indexOf("</Card>}"));
+  const order = ["<DecisionControls", "{linkNotice &&", "{stale &&", "{notice &&"].map(part => card.indexOf(part));
+  assert.ok(order.every(at => at >= 0), "all the notices are in the card");
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), "the notices follow the buttons");
+  assert.equal(source.split("{stale &&").length - 1, 1, "the stale refusal renders only in the card");
+  assert.equal(source.split("{notice &&").length - 1, 1, "the decision notice renders only in the card");
   // A decision that succeeds or gets a 409 clears the link notice; a failure shown in the dialog does not. Opening Send payment link clears the decision notices.
   assert.match(source, /response\.status === 409\) \{[^}]*setLinkNotice\(null\)/);
   assert.match(source, /setLinkNotice\(null\); setNotice\(DONE\[decision\]\)/);
   assert.equal(source.split("setLinkNotice(null)").length - 1, 2, "no other path clears the link notice");
   assert.match(source, /onNotice=\{next => \{ setLinkNotice\(next\); setNotice\(""\); setStale\(""\); \}\}/);
-  const css = readFileSync("src/app/globals.css", "utf8");
-  assert.match(css, /\.approval-detail__notice\{display:grid;justify-items:end\}|\.player-detail__notice,\.approval-detail__notice\{display:grid;justify-items:end\}/, "right-aligned like Player Detail's note");
-});
-
-test("the header band shows the actions on the right with the payment link state under them, and nothing when there are no actions", () => {
-  const base = { applicantName: "Ana", groups: [], reference: "R1", submittedAt: "2026-10-20T10:00:00.000Z", submittedBy: null, linked: false, status: "pending_review", statusLabel: "Pending Approval" } as const;
-  const group = createElement(DecisionControls, { pending: true, canDecide: true, readOnly: false, onDecide: () => undefined });
-  const withActions = html(createElement(ApprovalHeader, { detail: base, actions: group, actionsNote: "Payment link: Sent" }));
-  assert.match(withActions, /ds-detail-header--actions-end/);
-  assert.match(withActions, /class="ds-detail-header__actions"><div role="group" aria-label="Actions"/);
-  assert.match(withActions, /class="ds-detail-header__note">Payment link: Sent<\/p>/);
-  const none = html(createElement(ApprovalHeader, { detail: base, actionsNote: "Payment link: Sent" }));
-  assert.doesNotMatch(none, /ds-detail-header__(actions|side|note)|role="group"/);
 });
 
 /* Plan 0088: the header band is back on the review page, and the boxes inside its cards are gone. */
@@ -275,7 +253,7 @@ test("the review page's header: initials, the name as the only h1, the reference
   assert.match(markup, /<span class="fxp-figure">FXP-0001<\/span>/); assert.match(markup, /Submitted /); assert.match(markup, / by Cleo Closer/); assert.match(markup, /Linked to a GHL contact/);
   assert.match(markup, /Email: <\/span><span class="ds-detail-header__value">ana@example\.test/); assert.match(markup, /WhatsApp: /); assert.match(markup, /2025550143/);
   assert.match(markup, /fxp-status--warning">Pending Approval</);
-  assert.doesNotMatch(markup, /<button|ds-detail-header__actions|Send Message|Edit/, "no actions unless the page passes its group");
+  assert.doesNotMatch(markup, /<button|ds-detail-header__actions|Send Message|Edit/, "no actions");
   assert.doesNotMatch(markup, /internal note|Age \d|Passport|Position|Non-EU|player-flag/, "no position, age or passport, and nothing else from the answers");
   assert.match(header("Single Window", { applicantName: "", submittedBy: null, linked: false }), /class="ds-detail-header__title">ana@example\.test<\/h1>.*via the public form/s);
   assert.doesNotMatch(header("Single Window", { linked: false }), /Linked to a GHL contact/);
@@ -297,7 +275,7 @@ test("the header's pathway line comes from the submission's program: 1-Window, 2
 test("the review page uses the header in place of the screen-reader-only h1, first in the grid, and the flat Application and Activity history; its outer cards and headings stay (plan 0088)", () => {
   const source = readFileSync("src/components/player-approval-detail.tsx", "utf8");
   const page = source.slice(source.indexOf("export function PlayerApprovalDetail"), source.indexOf("export function DecisionControls"));
-  assert.match(page, /<div className="admin-grid">\s*<ApprovalHeader detail=\{detail\}/);
+  assert.match(page, /<div className="admin-grid">\s*<ApprovalHeader detail=\{detail\} \/>/);
   assert.doesNotMatch(page, /<h1/, "the header's title is the page's one h1");
   assert.ok(page.indexOf("<ApprovalHeader") < page.indexOf("<OnboardingSteps"), "above the steps card");
   assert.match(page, /<h2 className="section-title">Application<\/h2>\s*<ReviewSections variant="flat"/);
@@ -305,4 +283,16 @@ test("the review page uses the header in place of the screen-reader-only h1, fir
   for (const heading of ["Application", "Activity history"]) assert.match(page, new RegExp(`<Card>\\s*<h2 className="section-title">${heading}</h2>`), heading);
   assert.match(page, /<ReviewSections variant="flat"[\s\S]*?<h3>Payment receipt<\/h3>[\s\S]*?<\/ReviewSections>/, "the receipt is a flat section inside the Application card");
   assert.match(page, /<PaymentsCard id=\{detail\.id\} variant="review"/);
+});
+
+test("the review page puts the progress stepper and the actions card in one two-column row, stepper first, the header keeps no actions", () => {
+  const source = readFileSync("src/components/player-approval-detail.tsx", "utf8");
+  const page = source.slice(source.indexOf("export function PlayerApprovalDetail"), source.indexOf("export function DecisionControls"));
+  const row = page.slice(page.indexOf('<div className="approval-progress">'), page.indexOf("<DetailColumns"));
+  assert.ok(row.indexOf("<OnboardingSteps") > 0 && row.indexOf("<OnboardingSteps") < row.indexOf('<Card className="approval-status-card">'), "the stepper, then the actions card");
+  assert.ok(row.indexOf("<DecisionControls") > row.indexOf("approval-status-card") && row.indexOf("{notice &&") > row.indexOf("<DecisionControls"), "the notices sit under the group in the card");
+  assert.doesNotMatch(page.slice(0, page.indexOf('<div className="approval-progress">')), /DecisionControls|actions=/, "no actions in the header");
+  const css = readFileSync("src/app/globals.css", "utf8");
+  assert.match(css, /@media\(min-width:1100px\)\{\.approval-progress\{grid-template-columns:minmax\(0,1fr\) auto;align-items:stretch\}\.approval-progress>:only-child\{grid-column:1 \/ -1\}/, "two columns on desktop, full width with one card");
+  assert.match(css, /\.approval-progress>\.approval-status-card\{display:grid;align-content:center/, "the group centred in its card");
 });
