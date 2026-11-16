@@ -141,10 +141,10 @@
 .video-modal .video-detail__facts dt{font-size:13px;font-weight:400;color:var(--vm-label)}
 .video-modal .video-detail__facts dd{font-size:13px;font-weight:500;color:var(--ink)}
 .video-modal .video-detail__note{margin:8px -12px 0;padding:10px 12px;border-radius:8px;align-items:start}
-.video-modal :is(.field-help,.fxp-selection__help,.ds-textarea__count,.ds-char-count){font-size:13px}
+.video-modal :is(.field-help,.fxp-selection__help,.ds-textarea__count,.ds-char-count,.counter){font-size:13px}
 .video-modal .player-link{font-size:13px;font-weight:500}
 .video-modal .video-clip__timestamps{font-size:13px;color:var(--vm-label)}
-.video-modal :is(label,.field-label,.fxp-label,legend){font-size:13px;font-weight:500;color:var(--vm-label)}
+.modal.video-modal :is(label,.wizard-field>label,.wizard-field>span,.field-label,.fxp-label,legend),[data-theme=dark] .modal.video-modal :is(.wizard-field>label,.wizard-field>span){font-size:13px;font-weight:500;color:var(--vm-label)}
 .video-modal :is(input,textarea,.fxp-dropdown__trigger,.fxp-selection__trigger){font-size:13px}
 .video-modal .modal-section__body>.video-card__form>.fxp-alert:last-child{margin-bottom:0}
 .video-modal .video-card__form{gap:12px}
