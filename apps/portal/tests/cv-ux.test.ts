@@ -31,7 +31,8 @@ test("1: Approve is blocked with no PDF and until the PDF is opened; the reason 
   assert.match(source, /disabled=\{busy\} aria-disabled=\{approveBlock \? true : undefined\} aria-describedby=\{approveBlock \? "cv-approve-block" : undefined\} onClick=\{\(\) => \{ if \(!approveBlock\) setDialog\("approve"\); \}\}/, "Approve stays focusable, is aria-disabled and guarded, and points at the reason");
   assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 2, "both PDF links open the PDF modal (plan 0104)");
   assert.match(source, /pdfModalLinkProps\(\(\) => setPdfOpen\(true\), setOpened\)/, "the click opens the modal; only a new tab unlocks on the click");
-  assert.match(source, /<CvPdfModal [^\n]*src=\{fileHref\}[^\n]*onLoad=\{setOpened\} onOpenInNewTab=\{setOpened\}/, "Approve unlocks on document load or Open in new tab (plan 0104, decision 3)");
+  assert.match(source, /<CvPdfModal [^\n]*src=\{fileHref\}[^\n]*onLoad=\{setOpened\} \/>/, "Approve unlocks on document load only (plan 0104, change 1: the modal has no Open in new tab)");
+  assert.doesNotMatch(source, /onOpenInNewTab|downloadName/, "no new tab or download props on the modal");
   assert.match(source, /variant=\{review\.hasFile \? "secondary" : "primary"\}[^\n]*>Fail the check/, "with no PDF, Fail the check is the primary action");
   assert.match(source, /markCvOpened\(openedKey\)/); assert.match(await readFile("src/components/cv-review-page.tsx", "utf8"), /openPdfProps\(\(\) => markCvOpened\(cvOpenedKey\(row\.contactId, row\.updatedAt\)\)\)/, "the queue link unlocks too");
   assert.equal(source.match(/Fail the check to ask/g)?.length, 1, "the no-PDF instruction is said once");

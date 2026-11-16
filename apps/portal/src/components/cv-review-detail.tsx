@@ -51,7 +51,8 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
   // Read after mount, not in a lazy initializer: the server renders "not opened", so reading storage during the first render would not match it (hydration mismatch).
   useEffect(() => { if (wasCvOpened(openedKey)) setOpenedFor(openedKey); }, [openedKey]);
   const opened = cvOpenedFor(openedFor, openedKey), setOpened = () => { setOpenedFor(openedKey); markCvOpened(openedKey); };
-  // Plan 0104: the PDF opens in a modal. Approve unlocks when the document has loaded in it, or on "Open in new tab", not on the click that opens the modal.
+  // Plan 0104: the PDF opens in a modal. Approve unlocks when the document has loaded in it, not on the click that opens the modal. The modal has no "Open in new tab" (change 1);
+  // a modifier or middle click on the Open PDF link still opens the browser's viewer in a new tab and unlocks, as before.
   const [pdfOpen, setPdfOpen] = useState(false), pdfLink = pdfModalLinkProps(() => setPdfOpen(true), setOpened);
   const fileHref = `/api/cv-review/${id}/file`, approveBlock = cvApproveBlock(review.hasFile, opened);
 
@@ -146,7 +147,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
         <h2 className="section-title">History</h2>
         <Timeline items={cvHistoryItems(review.history, now)} label="CV history" />
       </Card>
-      {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} downloadName={review.fileName || undefined} onClose={() => setPdfOpen(false)} onLoad={setOpened} onOpenInNewTab={setOpened} />}
+      {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} onClose={() => setPdfOpen(false)} onLoad={setOpened} />}
       {/* A new PDF (new key) while the dialog is open relocks Approve: the dialog closes and its confirm is guarded too (plan 0087, final QA). */}
       {dialog === "approve" && !approveBlock && <ConfirmModal open title="Approve this CV?" description="The player sees it as Approved and can open it. This cannot be reopened here." confirmLabel="Approve" busy={busy} error={dialogError}
         onClose={closeDialog} onConfirm={() => { if (approveBlock) { closeDialog(); return; } void move({ to: "approved" }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}

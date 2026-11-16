@@ -1,6 +1,6 @@
 # Plan: CV PDF in a modal
 
-Status: built, not deployed (16 Nov 2026, branch `feat/0104-cv_pdf_modal`, portal 0.3.96).
+Status: built, not deployed (16 Nov 2026, branch `feat/0104-cv_pdf_modal`, portal 0.3.96; change 1 built 16 Nov 2026, portal 0.3.97).
 
 In the CV review flow, the CV PDF opens in a modal in the portal. The modal draws the pages with `react-pdf`. Today the PDF opens in a new tab.
 
@@ -49,6 +49,7 @@ Out: the public `/cv/...` link (it stays a plain PDF for clubs). Changes to the 
 - [x] Unit and e2e tests
 - [x] Version 0.3.96, PLAN_STATUS
 - [x] `pnpm run check`
+- [x] Change 1: no footer links, centered zoom dropdown with Fit to width, Try again, version 0.3.97
 
 ## As built
 
@@ -60,6 +61,7 @@ Out: the public `/cv/...` link (it stays a plain PDF for clubs). Changes to the 
 - Player `/player?tab=cv`: "Open my CV", "Open CV" (approved) and the PDF link ("The CV you uploaded" / "Previous version") open the modal, title "Your CV". The old GHL link "Open CV" (a replacement in progress) stays a new-tab link: it is not a portal file.
 - Icon `zoom-out` (Phosphor `MagnifyingGlassMinus`). Storybook: `Overlays/PdfModal` (viewer with a built-in sample PDF, and the error state).
 - Tests: DS `tests/pdf-modal.test.tsx`; portal `tests/cv-pdf-modal.test.ts` and updated `cv-ux` / `player-detail-ui`; e2e `e2e/96-cv-pdf-modal.spec.ts` (file routes answered with a made-up 3-page PDF from `e2e/support/fixture-pdf.ts`; the player test needs `FUTXPERFORM_PLAYER_EMAIL` and `FUTXPERFORM_PLAYER_PASSWORD`). Run against the local dev server with made-up local D1 data: 10 passed (desktop and 390px).
+- Change 1 (portal 0.3.97): `PdfModalFrame` has no footer and no `src`/`downloadName`; `PdfModal` has no `downloadName` or `onOpenInNewTab`. Toolbar: a 3-column grid with the zoom group (zoom out, DS `Dropdown` "Zoom level", zoom in) in the middle and the page counter at the right; under 760px the counter goes under the zoom group. Zoom is `PdfZoom` = `"fit" | number`: "fit" draws at the scroll area's width, a preset passes `scale` to react-pdf (share of the page's own size; page 1's `originalWidth` gives the fit scale for stepping). Error state: Alert and "Try again" (`refresh` icon), which remounts `Document`. DS `Dropdown` got an optional `menuClassName` for its portaled list, used to keep the zoom list compact. Admin: `onLoad` alone unlocks Approve in the modal.
 
 Deviations:
 
@@ -70,9 +72,9 @@ Deviations:
 
 1. On `/cv-review/<id>` with a PDF, "Open PDF" opens a modal in the same tab. The modal title is the file name. All pages of the CV show and fit the modal width.
 2. The PDF file name link under Details opens the same modal.
-3. Before the PDF opens, Approve is locked. After the modal shows the PDF, Approve unlocks. If the PDF fails to load, Approve stays locked and the modal shows an error and "Open in new tab".
-4. Zoom in and zoom out change the page size. The page counter shows the page in view and the total.
-5. "Open in new tab" opens the PDF as today. "Download" saves the PDF with its file name.
+3. Before the PDF opens, Approve is locked. After the modal shows the PDF, Approve unlocks. If the PDF fails to load, Approve stays locked and the modal shows an error and "Try again" (change 1).
+4. The zoom controls are in the middle of the toolbar: zoom out, a zoom dropdown ("Fit to width", the default, then 50%, 75%, 100%, 125%, 150%, 200%) and zoom in. Each changes the page size; the dropdown works with the keyboard. The page counter shows the page in view and the total.
+5. The modal has no "Open in new tab" and no "Download" (change 1).
 6. Escape, the close button and the backdrop close the modal. The focus goes back to the button.
 7. On `/player?tab=cv`, "Open my CV", "Open CV" and the PDF link open the same modal with the player's own CV.
 8. The file routes still refuse access (no change): 401 for a signed-out user, 403 for a player who requests another contact's file.
@@ -91,11 +93,16 @@ None; all decided.
 |---|---|---|---|---|
 | 1 | Where does the pdf.js worker come from? | 1. Self-host from `public/`, versioned file (Recommended). 2. `new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url)` bundled by Next. 3. CDN (unpkg/jsDelivr) with a CSP and SRI change. 4. No worker (main-thread fallback). | 1 | Same origin, no CSP change, no third party; works with OpenNext static assets. 2 is fragile with Turbopack/OpenNext. 3 adds a third party (security). 4 blocks the UI. |
 | 2 | Which screens get the modal? | 1. Admin CV review and player CV tab (Recommended). 2. Admin CV review only. 3. Both plus the public `/cv` link page. 4. Every PDF in the portal. | 1 | "CV review flow" covers both sides. Public link is for clubs and stays a plain PDF. |
-| 3 | What unlocks Approve? | 1. Document loaded in the modal, or "Open in new tab" (Recommended). 2. Click on Open PDF, as today. 3. Scroll to the last page. 4. Each page rendered. | 1 | Proves the PDF showed; 3 and 4 are friction. |
-| 4 | Keep a new-tab path? | 1. "Open in new tab" and "Download" in the modal footer (Recommended). 2. Modal only. 3. Keep the old link next to a new "Preview" button. 4. Download only. | 1 | Fallback when render fails, and for native PDF tools. |
+| 3 | What unlocks Approve? | 1. Document loaded in the modal, or "Open in new tab" (Recommended). 2. Click on Open PDF, as today. 3. Scroll to the last page. 4. Each page rendered. | 1, narrowed by C2 | Proves the PDF showed; 3 and 4 are friction. Change 1 removed "Open in new tab" from the modal, so in the modal only the load unlocks (C2). |
+| 4 | Keep a new-tab path? | 1. "Open in new tab" and "Download" in the modal footer (Recommended). 2. Modal only. 3. Keep the old link next to a new "Preview" button. 4. Download only. | 2 (change 1, human) | Was 1. The human asked to remove both buttons. The file routes stay. |
 | 5 | Where does `PdfModal` live? | 1. Design system (Recommended). 2. Portal component. 3. Extend DS `ImageModal`. 4. Generic DS `DocumentModal` for any file type. | 1 | AGENTS.md: reusable pieces in the DS. |
 | 6 | Page layout in the modal? | 1. All pages, scroll, fit width, zoom (Recommended). 2. One page with Next/Previous. 3. All pages, fixed width. 4. Thumbnails plus one page. | 1 | CVs are 1 to 3 pages; scroll is the fastest review. |
+| C1 | Change 1: what does the zoom dropdown offer, and what does 100% mean? | 1. "Fit to width" (default) plus 50, 75, 100, 125, 150, 200% of the PDF's own page size, with zoom out and zoom in on each side (Recommended). 2. Percent of the fit width, as before. 3. Dropdown only, no buttons. | 1 | 100% = actual size is what PDF viewers do; "Fit to width" keeps today's default. The buttons stay for one-click steps; from Fit to width they step to the next preset past the fit scale. DS `Dropdown` (Radix Select) gives keyboard support. |
+| C2 | Change 1: what unlocks Approve now that "Open in new tab" is gone from the modal? | 1. Only a successful load in the modal; a modifier or middle click on the "Open PDF" link still opens the browser viewer in a new tab and unlocks, as before (Recommended). 2. Only a load in the modal; the link's new tab no longer unlocks. 3. The click that opens the modal. | 1 | The modal unlocks only on proof the PDF showed. The link's new tab is the browser's own viewer (plan 0087 behaviour, outside the modal) and stays a fallback when pdf.js cannot draw a file; changing it was not asked. |
+| C3 | Change 1: what does the load-error state offer? | 1. A message and "Try again", which loads the document again in the same modal (Recommended). 2. Message only. 3. Keep a new-tab link in the error state only. | 1 | The human removed the new-tab path; a retry covers a network blip. Approve stays locked until a load succeeds. |
 
 ## Retro
 
 Round 1 (local QA, 12/12 pass): one minor bug, no fixes needed. Criterion 8 said the file routes return 404; they return 401 signed out and 403 for another player's file. Root cause: the plan stated the status from memory, not from the route code. The routes are unchanged and correct; the criterion wording is fixed above.
+
+Change 1 (16 Nov 2026, human change request on PR #120, portal 0.3.97): remove "Open in new tab" and "Download" from the modal; zoom in the middle of the toolbar as a dropdown with "Fit to width". Decided by the Senior Developer: C1 to C3 above. Root cause of the rework: decision 4 kept a new-tab fallback the human did not want; the plan asked no question about the toolbar layout. Local check (local D1 with made-up data, GHL read stub, no mail): e2e `96-cv-pdf-modal`: all 4 tests passed on desktop and 390px (admin as a seeded local admin, player as a seeded local player); Helium walk at 1440px and 375px: zoom group centered, dropdown opens with Fit to width checked, 100% draws the 612pt fixture at 612px, Try again loads the PDF after a 404 and then unlocks Approve. Only console errors: the 404s the walk caused on purpose.

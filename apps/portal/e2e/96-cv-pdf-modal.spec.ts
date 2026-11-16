@@ -27,7 +27,7 @@ test.describe("admin", () => {
   test.use({ storageState: statePath("admin") });
   test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
 
-  test("Open PDF shows every page in a modal; Approve unlocks only once it has loaded; zoom, counter, footer links and Escape work", async ({ page, baseURL }) => {
+  test("Open PDF shows every page in a modal; Approve unlocks only once it has loaded; zoom dropdown (Fit to width default), zoom buttons, counter, no footer links, Escape", async ({ page, baseURL }) => {
     await page.addInitScript(() => sessionStorage.clear());
     const href = await ownCheckWithPdf(page);
     test.skip(!href, "no CV in Own CV check with a PDF here");
@@ -48,16 +48,29 @@ test.describe("admin", () => {
     await expect(dialog.getByText("Page 1 of 3")).toBeVisible();
     const box = await dialog.locator(".ds-pdf-modal__page canvas").first().boundingBox(), area = await dialog.locator(".ds-pdf-modal__pages").boundingBox();
     expect(Math.abs(box!.width - area!.width)).toBeLessThan(8); // fit width
+    const level = dialog.getByRole("combobox", { name: "Zoom level" });
+    await expect(level).toHaveText("Fit to width");
+    // The dropdown with the keyboard: open it, pick 150%, and the page grows to 1.5 times its own width.
+    await level.focus();
+    await page.keyboard.press("Enter");
+    const list = page.getByRole("listbox");
+    await expect(list.getByRole("option", { name: "Fit to width" })).toBeVisible();
+    await list.getByRole("option", { name: "150%" }).click();
+    await expect(level).toHaveText("150%");
+    await expect.poll(async () => Math.round((await dialog.locator(".ds-pdf-modal__page canvas").first().boundingBox())!.width)).toBe(Math.round(612 * 1.5)); // the fixture page is 612pt wide
     await dialog.getByRole("button", { name: "Zoom in" }).click();
-    await expect(dialog.getByText("125%")).toBeVisible();
-    await expect.poll(async () => (await dialog.locator(".ds-pdf-modal__page canvas").first().boundingBox())!.width).toBeGreaterThan(box!.width * 1.2);
+    await expect(level).toHaveText("200%");
+    await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeDisabled();
     await dialog.getByRole("button", { name: "Zoom out" }).click();
     await dialog.getByRole("button", { name: "Zoom out" }).click();
-    await expect(dialog.getByText("75%")).toBeVisible();
+    await expect(level).toHaveText("125%");
+    await level.click();
+    await page.getByRole("listbox").getByRole("option", { name: "Fit to width" }).click();
+    await expect.poll(async () => Math.abs((await dialog.locator(".ds-pdf-modal__page canvas").first().boundingBox())!.width - area!.width)).toBeLessThan(8);
     await dialog.locator(".ds-pdf-modal__page").nth(2).scrollIntoViewIfNeeded();
     await expect(dialog.getByText("Page 3 of 3")).toBeVisible();
-    await expect(dialog.getByRole("link", { name: "Open in new tab" })).toHaveAttribute("target", "_blank");
-    await expect(dialog.getByRole("link", { name: "Download" })).toHaveAttribute("download", /.+/);
+    await expect(dialog.getByRole("link", { name: "Open in new tab" })).toHaveCount(0);
+    await expect(dialog.getByRole("link", { name: "Download" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(open).toBeFocused();
@@ -66,7 +79,7 @@ test.describe("admin", () => {
     expect(foreign).toEqual([]);
   });
 
-  test("a PDF that fails to load keeps Approve locked and offers Open in new tab", async ({ page }) => {
+  test("a PDF that fails to load keeps Approve locked and offers Try again, which loads it once the file is back", async ({ page }) => {
     await page.addInitScript(() => sessionStorage.clear());
     const href = await ownCheckWithPdf(page);
     test.skip(!href, "no CV in Own CV check with a PDF here");
@@ -75,9 +88,18 @@ test.describe("admin", () => {
     await page.getByRole("link", { name: "Open PDF" }).first().click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("The PDF could not be shown")).toBeVisible();
-    await expect(dialog.getByRole("link", { name: "Open in new tab" })).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "Open in new tab" })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(page.getByRole("button", { name: "Approve" })).toHaveAttribute("aria-disabled", "true");
+    // Open again while it still fails, then serve the file and Try again loads it in the same modal.
+    await page.getByRole("link", { name: "Open PDF" }).first().click();
+    await expect(dialog.getByText("The PDF could not be shown")).toBeVisible();
+    await page.unrouteAll({ behavior: "wait" });
+    await serveFixture(page, /\/api\/cv-review\/[^/]+\/file$/);
+    await dialog.getByRole("button", { name: "Try again" }).click();
+    await expect(dialog.locator(".ds-pdf-modal__page canvas")).toHaveCount(3);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("button", { name: "Approve" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
   test("a page without a CV does not load the PDF viewer or its worker", async ({ page }) => {

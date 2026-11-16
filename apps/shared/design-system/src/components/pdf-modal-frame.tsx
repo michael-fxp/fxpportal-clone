@@ -3,16 +3,22 @@ import type { ReactNode } from "react";
 import { Modal } from "./modal";
 import { Alert } from "./feedback";
 import { Icon } from "./icons";
-import { buttonClass } from "./button";
+import { Button } from "./button";
+import { Dropdown } from "./dropdown";
 
-/** Zoom steps of `PdfModal`, as a share of the fit-to-width page size (plan 0104). 1 is fit width. */
+/** A zoom of `PdfModal`: "fit" (page width fits the modal, the default) or a share of the PDF's own page size (1 is 100%). */
+export type PdfZoom = "fit" | number;
+/** The preset zoom levels of `PdfModal` besides "Fit to width" (plan 0104, change 1). */
 export const PDF_ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
-/** The next zoom step in or out from `zoom`, kept in the steps. */
-export function nextPdfZoom(zoom: number, direction: 1 | -1) {
-  const steps: readonly number[] = PDF_ZOOM_STEPS;
-  const index = steps.indexOf(zoom);
-  const from = index === -1 ? steps.indexOf(1) : index;
-  return steps[Math.min(steps.length - 1, Math.max(0, from + direction))]!;
+/** The zoom dropdown's options: "Fit to width" first, then the presets. */
+export const PDF_ZOOM_OPTIONS = [{ value: "fit", label: "Fit to width" }, ...PDF_ZOOM_STEPS.map(step => ({ value: String(step), label: `${Math.round(step * 100)}%` }))] as const;
+/** The scale `zoom` draws at: a preset as is, "fit" as `fitScale` (page fit width over the PDF's own width), or 1 before that is known. */
+export const pdfZoomScale = (zoom: PdfZoom, fitScale?: number) => zoom === "fit" ? fitScale ?? 1 : zoom;
+/** The next preset in or out from what is drawn now (from "fit", the preset past the fit scale), or null at the end of the presets. */
+export function nextPdfZoom(zoom: PdfZoom, direction: 1 | -1, fitScale?: number): number | null {
+  const scale = pdfZoomScale(zoom, fitScale), steps: readonly number[] = PDF_ZOOM_STEPS;
+  const next = direction === 1 ? steps.find(step => step > scale + 0.001) : [...steps].reverse().find(step => step < scale - 0.001);
+  return next ?? null;
 }
 /** The page counter text: "Page 2 of 3", or "" before the document has loaded. */
 export const pdfPageLabel = (page: number, total: number) => total > 0 ? `Page ${Math.min(Math.max(page, 1), total)} of ${total}` : "";
@@ -20,30 +26,33 @@ export const pdfPageLabel = (page: number, total: number) => total > 0 ? `Page $
 export type PdfModalState = "loading" | "ready" | "error";
 
 /**
- * The frame of `PdfModal` without pdf.js (plan 0104): a `2xl` `Modal` with the zoom tools and page counter on top, the pages in a scroll area and "Open in new tab" and "Download" in the footer.
- * The error state keeps "Open in new tab", so the PDF can still be read in the browser's own viewer.
+ * The frame of `PdfModal` without pdf.js (plan 0104): a `2xl` `Modal` with a toolbar (zoom out, the zoom dropdown and zoom in in the middle, the page counter at the right) and the pages in a scroll area.
+ * No footer: the PDF is read in the modal only. The error state shows a message and "Try again" (`onRetry`).
  */
-export function PdfModalFrame({ title, src, downloadName, state, page, total, zoom, onZoom, onClose, onOpenInNewTab, children }: {
-  title: string; src: string; downloadName?: string; state: PdfModalState; page: number; total: number; zoom: number;
-  onZoom: (zoom: number) => void; onClose: () => void; onOpenInNewTab?: () => void; children?: ReactNode;
+export function PdfModalFrame({ title, state, page, total, zoom, fitScale, onZoom, onRetry, onClose, children }: {
+  title: string; state: PdfModalState; page: number; total: number; zoom: PdfZoom;
+  /** The scale "Fit to width" draws at now, so zoom in and out step from what is on screen. */
+  fitScale?: number;
+  onZoom: (zoom: PdfZoom) => void; onRetry?: () => void; onClose: () => void; children?: ReactNode;
 }) {
-  const ready = state === "ready";
-  const footer = (
-    <>
-      <a className={buttonClass({ variant: "secondary" })} href={src} target="_blank" rel="noopener noreferrer" onClick={onOpenInNewTab}
-        onAuxClick={event => { if (event.button === 1) onOpenInNewTab?.(); }}>Open in new tab <Icon name="external-link" size={16} /></a>
-      <a className={buttonClass({ variant: "primary" })} href={src} download={downloadName || true}><Icon name="download" size={16} /> Download</a>
-    </>
-  );
+  const ready = state === "ready", zoomIn = nextPdfZoom(zoom, 1, fitScale), zoomOut = nextPdfZoom(zoom, -1, fitScale);
   return (
-    <Modal open size="2xl" className="ds-pdf-modal" title={title} onClose={onClose} footer={footer}>
+    <Modal open size="2xl" className="ds-pdf-modal" title={title} onClose={onClose}>
       <div className="ds-pdf-modal__tools">
-        <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom out" disabled={!ready || zoom <= PDF_ZOOM_STEPS[0]} onClick={() => onZoom(nextPdfZoom(zoom, -1))}><Icon name="zoom-out" size={18} /></button>
-        <span className="ds-pdf-modal__zoom" aria-live="polite">{Math.round(zoom * 100)}%</span>
-        <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom in" disabled={!ready || zoom >= PDF_ZOOM_STEPS[PDF_ZOOM_STEPS.length - 1]} onClick={() => onZoom(nextPdfZoom(zoom, 1))}><Icon name="zoom-in" size={18} /></button>
+        <div className="ds-pdf-modal__zoom" role="group" aria-label="Zoom">
+          <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom out" disabled={!ready || zoomOut === null} onClick={() => { if (zoomOut !== null) onZoom(zoomOut); }}><Icon name="zoom-out" size={18} /></button>
+          <Dropdown className="ds-pdf-modal__zoom-select" menuClassName="ds-pdf-modal__zoom-menu" aria-label="Zoom level" options={PDF_ZOOM_OPTIONS} value={String(zoom)} disabled={!ready}
+            onChange={value => onZoom(value === "fit" ? "fit" : Number(value))} />
+          <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom in" disabled={!ready || zoomIn === null} onClick={() => { if (zoomIn !== null) onZoom(zoomIn); }}><Icon name="zoom-in" size={18} /></button>
+        </div>
         <span className="ds-pdf-modal__counter" aria-live="polite">{pdfPageLabel(page, total)}</span>
       </div>
-      {state === "error" && <Alert tone="error" title="The PDF could not be shown">Open it in a new tab to read it in the browser.</Alert>}
+      {state === "error" && (
+        <div className="ds-pdf-modal__error">
+          <Alert tone="error" title="The PDF could not be shown">Check your connection and try again. If it still fails, the file may be damaged.</Alert>
+          {onRetry && <Button type="button" variant="secondary" icon="refresh" onClick={onRetry}>Try again</Button>}
+        </div>
+      )}
       <div className="ds-pdf-modal__scroll" hidden={state === "error"}>
         {state === "loading" && <div className="fxp-empty" role="status">Loading the PDF…</div>}
         {children}

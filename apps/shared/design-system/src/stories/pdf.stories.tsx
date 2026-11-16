@@ -19,10 +19,10 @@ function Demo() {
     <>
       <Button type="button" icon="file-pdf" onClick={() => setOpen(true)}>Open PDF</Button>
       <p>{loaded ? "Loaded: Approve would unlock." : "Not loaded yet."}</p>
-      {open && <PdfModal title="sample-cv.pdf" src={sample} downloadName="sample-cv.pdf" workerSrc={workerSrc} onClose={() => setOpen(false)} onLoad={() => setLoaded(true)} />}
+      {open && <PdfModal title="sample-cv.pdf" src={sample} workerSrc={workerSrc} onClose={() => setOpen(false)} onLoad={() => setLoaded(true)} />}
     </>
   );
 }
 
 export const Viewer: Story = { render: () => <Demo /> };
-export const LoadError: Story = { render: () => <PdfModalFrame title="missing.pdf" src="#" state="error" page={1} total={0} zoom={1} onZoom={() => {}} onClose={() => {}} /> };
+export const LoadError: Story = { render: () => <PdfModalFrame title="missing.pdf" state="error" page={1} total={0} zoom="fit" onZoom={() => {}} onRetry={() => {}} onClose={() => {}} /> };
