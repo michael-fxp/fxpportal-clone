@@ -6,6 +6,7 @@ import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ApprovalHeader, ApproveDialog, DecisionControls, READ_ONLY_NOTE } from "../src/components/player-approval-detail";
+import { PaymentLinkButton } from "../src/components/payment-link-button";
 import { approvalColumns, rowMenuItems } from "../src/components/player-approvals-page";
 import { OnboardingForm } from "../src/components/onboarding-form";
 import { APPROVAL_VIEWS, PAYMENT_CHECK_LABEL, applicationGroups, approvalStatusLabel, canDecide, canView, canViewApprovals, canViewReceipt, playerContact, programPathway, reviewGroups, showsStatusCard } from "../src/lib/player-approvals";
@@ -145,6 +146,23 @@ test("the review page: a closer sees the read-only note and no decision button; 
   assert.doesNotMatch(approver, /Read only/);
   assert.match(controls(), /Player Approver only/);
   assert.equal(controls({ pending: false }), "", "nothing to decide once decided");
+});
+
+test("the approver's actions are one joined ButtonGroup: the payment link segment first, then Approve, Request changes and Put on hold, no separate button and no portal CSS on the group", () => {
+  const link = createElement(PaymentLinkButton, { id: "s1", endpoint: "/api/approvals", playerName: "P", segment: true, onNotice: () => undefined });
+  const markup = html(createElement(DecisionControls, { pending: true, canDecide: true, readOnly: false, onDecide: () => undefined, before: link }));
+  assert.equal(markup.match(/class="ds-button-group[ "]/g)?.length, 1, "exactly one ds-button-group");
+  assert.match(markup, /^<div role="group" aria-label="Actions"[^>]*class="ds-button-group [^"]*"[^>]*>[\s\S]*<\/div>$/, "the group is the whole output");
+  const segments = [...markup.matchAll(/<button type="button" class="([^"]*)"[^>]*>([\s\S]*?)<\/button>/g)];
+  assert.deepEqual(segments.map(match => match[2]!.replace(/<svg[\s\S]*?<\/svg>/g, "")), ["Send payment link", "Approve", "Request changes", "Put on hold"]);
+  for (const [, className, label] of segments) {
+    assert.equal(className, "ds-button-group__item", `${label} is a segment`);
+    assert.match(label!, /^<svg/, "each segment has its icon before the label");
+  }
+  assert.doesNotMatch(markup, /class="[^"]*\b(btn|ds-button|fxp-action-group|approval-actions)[\s"]/, "no separate Button or action row");
+  const css = readFileSync("src/app/globals.css", "utf8");
+  assert.doesNotMatch(css, /ds-button-group/, "the portal leaves the group's look to the design system");
+  assert.doesNotMatch(css, /\.(approval-status-card|cv-card__actions)[^{},]*(\sbutton|\s\*|>\s*\*)[^{},]*\{/, "no card or row rule reaches into the segments");
 });
 
 const viewer = (patch: Partial<ApprovalViewer>): ApprovalViewer => ({ id: "u1", email: "u@example.com", name: "U", role: "admin", status: "active", mustChangePassword: false, hubs: [], isPlayerApprover: false, ...patch });
