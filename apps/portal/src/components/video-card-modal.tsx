@@ -281,7 +281,7 @@ export function VideoActivityPane({ state, onRetry }: { state: VideoActivityStat
     <ModalSection variant="plain" title="Activity">
       {state.status === "loading" && <p className="muted" role="status">Loading activity…</p>}
       {state.status === "failed" && <div className="video-card__form"><Button type="button" variant="secondary" size="small" onClick={onRetry}>Try again</Button><Alert tone="error">The activity could not be loaded.</Alert></div>}
-      {state.status === "ready" && <ActivityFeed label="Video activity" maxHeight={320} emptyText="No activity yet."
+      {state.status === "ready" && <ActivityFeed label="Video activity" emptyText="No activity yet."
         rows={state.rows.map(row => ({ id: row.id, time: manilaTime(row.at), dateTime: row.at, actor: row.actor, activity: row.text, detail: row.note ?? undefined }))} />}
     </ModalSection>
   );

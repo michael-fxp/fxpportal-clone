@@ -187,7 +187,8 @@ test("the activity pane: a feed (plan 0106) with Manila time, actor and text, th
   assert.ok(!ready.includes("<table") && !ready.includes("modal-section__icon"), "a feed, no icon tile");
   assert.match(ready, /<p class="ds-feed__text"><span class="ds-feed__actor">Grace<\/span> Returned to editor<span class="ds-feed__sep" aria-hidden="true"> · <\/span><time class="ds-feed__time" dateTime="2026-11-09T18:30:00.000Z">10 Nov 2026, 2:30 AM PHT<\/time><\/p><blockquote class="ds-feed__detail">Trim the intro<\/blockquote>/i);
   assert.ok(ready.indexOf("Returned to editor") < ready.indexOf("Editor assigned"), "the order the server gave: newest first");
-  assert.match(ready, /<div class="ds-feed-scroll" role="region" aria-label="Video activity" tabindex="0" style="max-height:320px;overflow-y:auto">/i, "capped at 320px, scrolls inside itself, reachable by keyboard (plan 0098)");
+  assert.match(ready, /<ol class="ds-feed" aria-label="Video activity">/i, "no height cap: the modal has one scrollbar");
+  assert.doesNotMatch(ready, /ds-feed-scroll|max-height/i, "the feed does not scroll inside itself");
   assert.equal(ready.split("<blockquote").length - 1, 1);
   assert.ok(pane({ status: "ready", rows: [] }).includes("No activity yet."));
   assert.ok(pane({ status: "loading" }).includes("Loading activity…"));
