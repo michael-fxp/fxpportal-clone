@@ -35,6 +35,10 @@
 /* The review page's status card (plan 0080): no heading, so its first and last parts sit on the card's padding. */
 .approval-status-card>:first-child{margin-top:0}
 .approval-status-card>:last-child{margin-bottom:0}
+/* Approval review: the progress stepper and the actions card in two columns (the stepper takes the room the actions leave), equal heights, the actions centred; stacked below 1100px. */
+.approval-progress{display:grid;gap:20px;min-width:0}.approval-progress:empty{display:none}
+.approval-progress>.approval-status-card{display:grid;align-content:center;gap:12px}.approval-progress>.approval-status-card>:is(.fxp-alert,p){margin-block:0}
+@media(min-width:1100px){.approval-progress{grid-template-columns:minmax(0,1fr) auto;align-items:stretch}.approval-progress>:only-child{grid-column:1 / -1}.approval-progress>.approval-status-card{max-width:560px}}
 @media(max-width:760px){.approval-actions .btn{flex:1 1 100%}}
 
 /* Player Detail (plan 0068): the dark header card, then the light card with the tabs. Overview: Player Information and Next Action side by side, Recent Activity below. */
