@@ -32,16 +32,13 @@ const view = (input: WizardInput, selected?: WizardStepId, extra: Partial<Player
 const stepStates = (html: string) => [...html.matchAll(/ds-step-list__step ds-step-list__step--(\w+)/g)].map(match => match[1]);
 const CONTINUE = />Continue<\/button>/;
 
-test("the wizard is full screen: logo, the X to Home, My profile, the step list with 5 steps and the content area", () => {
+test("the wizard is the player's Home, inside the portal shell: no top bar, logo or X of its own; the step list with 5 steps and the content area", () => {
   const html = view({ onboarding: "approved", cv: null, video: null });
-  assert.match(html, /<div class="ds-wizard-screen player-wizard">/);
-  assert.match(html, /<a class="ds-wizard__brand" href="\/player\/home"><img/);
-  assert.match(html, /<a class="ds-wizard__close" aria-label="Close setup" title="Close setup" href="\/player\/home">/);
-  assert.match(html, /<div class="ds-wizard__actions"><a class="player-wizard__profile" href="\/player\/profile">.*My profile<\/span><\/a><a class="ds-wizard__close"/, "My profile, then (with notifications) the bell, then X");
+  assert.match(html, /<div class="ds-wizard-screen ds-wizard-screen--embedded player-wizard">/);
+  assert.doesNotMatch(html, /ds-wizard__top|ds-wizard__close|ds-wizard__brand/, "the shell holds the bell and My profile");
   assert.match(html, /<nav class="ds-step-list" aria-label="Setup steps">/);
   assert.equal(stepStates(html).length, 5);
-  assert.match(html, /<main class="ds-wizard__main" id="main"><section class="ds-wizard-panel"/);
-  assert.doesNotMatch(html, /app-shell|sidebar/, "no portal shell");
+  assert.match(html, /<div class="ds-wizard__main"><section class="ds-wizard-panel"/, "no second main landmark inside the shell");
 });
 
 test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt the player is told how to pay, with Pay now when the sender gave one", () => {

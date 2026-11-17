@@ -11,12 +11,13 @@ const art = new URL("../assets/wizard-illustration.svg", import.meta.url).href;
  * Full-screen wizard frame (issue #143, after the reference image): one wide card with a top bar (logo left; `actions` and a close link right),
  * a left column with the step list (`steps`) above a brand illustration on a soft gradient, and the content area (`children`). No sidebar or navbar.
  * Below 760px the left column becomes a bar above the content and the illustration is hidden. Usable for any multi-step flow (the admin onboarding later).
+ * `embedded`: inside a page of the app shell (the player's Home): no top bar, no full-screen frame, and no `main` landmark (the shell has one).
  */
-export function WizardLayout({ steps, children, closeHref, closeLabel = "Close", logoHref, actions, Link = "a", className }: {
+export function WizardLayout({ steps, children, closeHref = "", closeLabel = "Close", logoHref, actions, Link = "a", className, embedded = false }: {
   steps: ReactNode;
   children: ReactNode;
-  /** Where the X button goes. */
-  closeHref: string;
+  /** Where the X button goes. Not used when `embedded`. */
+  closeHref?: string;
   closeLabel?: string;
   /** Where the logo goes; defaults to `closeHref`. */
   logoHref?: string;
@@ -24,24 +25,26 @@ export function WizardLayout({ steps, children, closeHref, closeLabel = "Close",
   actions?: ReactNode;
   Link?: ShellLink;
   className?: string;
+  /** Inside the app shell: no top bar or full-screen frame. */
+  embedded?: boolean;
 }) {
-  const Anchor = Link;
+  const Anchor = Link, Main = embedded ? "div" : "main";
   return (
-    <div className={cx("ds-wizard-screen", className)}>
+    <div className={cx("ds-wizard-screen", embedded && "ds-wizard-screen--embedded", className)}>
       <div className="ds-wizard">
-        <header className="ds-wizard__top">
+        {!embedded && <header className="ds-wizard__top">
           <Anchor className="ds-wizard__brand" href={logoHref ?? closeHref}><Logo width={40} alt="FutXPerform" /></Anchor>
           <div className="ds-wizard__actions">
             {actions}
             <Anchor className="ds-wizard__close" href={closeHref} aria-label={closeLabel} title={closeLabel}><Icon name="close" size={20} /></Anchor>
           </div>
-        </header>
+        </header>}
         <div className="ds-wizard__body">
           <aside className="ds-wizard__side">
             {steps}
             <img className="ds-wizard__art" src={art} alt="" width={240} height={200} />
           </aside>
-          <main className="ds-wizard__main" id="main">{children}</main>
+          <Main className="ds-wizard__main" id={embedded ? undefined : "main"}>{children}</Main>
         </div>
       </div>
     </div>

@@ -12,10 +12,8 @@ import { WIZARD_STEPS, nextOpenStep, stepFromQuery } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import type { VideoStatus } from "@/lib/video";
 import { CvCard } from "./cv-card";
-import { NotificationsBell } from "./notifications";
 import { PlayerVideoStep } from "./player-video-board";
 
-export const WIZARD_HOME = "/player/home", WIZARD_PROFILE = "/player/profile";
 const stepTitle = (id: WizardStepId) => WIZARD_STEPS.find(step => step.id === id)!.title;
 
 /** Q6: what happens next while the team works. No Continue goes with it. */
@@ -101,8 +99,8 @@ const DESCRIPTIONS: Record<WizardStepId, string> = {
  * The player wizard's markup (issue #143), without router hooks so the markup tests render it. `selected` is the step on screen; `onSelect` changes it.
  * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). Continue shows only on a done step with an open step after it (Q6).
  */
-export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, notifications = false }: {
-  detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void; notifications?: boolean;
+export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined }: {
+  detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void;
 }) {
   const step = steps.find(item => item.id === selected) ?? steps[0], next = step.phase === "done" ? nextOpenStep(steps, step.id) : undefined;
   const cvStatus: CvStatus = detail?.cv?.status ?? "not_started";
@@ -117,12 +115,8 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;
   else body = <VideoStep detail={detail} step={step} onChanged={onChanged} />;
   return (
-    <WizardLayout Link={Link as ShellLink} closeHref={WIZARD_HOME} closeLabel="Close setup" className="player-wizard"
-      actions={<>
-        <Link className="player-wizard__profile" href={WIZARD_PROFILE}><Icon name="user" size={18} /><span>My profile</span></Link>
-        {/* The bell sits directly left of X (issue #143 comment); the portal shell is not here to hold it. */}
-        {notifications && <NotificationsBell />}
-      </>}
+    // The player's Home (issue #143): the wizard sits inside the portal shell, which holds the bell and My profile.
+    <WizardLayout embedded Link={Link as ShellLink} className="player-wizard"
       steps={<StepList label="Setup steps" steps={steps} selected={step.id} onSelect={id => onSelect(id as WizardStepId)} />}>
       <WizardPanel key={step.id} eyebrow={eyebrow} title={step.title} description={DESCRIPTIONS[step.id]}
         action={next && <Button type="button" size="large" onClick={() => onSelect(next)}>Continue</Button>}>
@@ -133,13 +127,13 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
 }
 
 /** The page's client part: keeps the step in `?step=` (the browser's back button returns to the previous step) and reloads the server's data after a CV or video action. */
-export function PlayerWizard({ detail, failure, steps, notifications }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; notifications?: boolean }) {
+export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; failure?: string; steps: readonly WizardStep[] }) {
   const params = useSearchParams(), router = useRouter();
   const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps);
   function select(id: WizardStepId) {
     if (id === selected && params.get("step") === id) return;
     window.history.pushState(null, "", `?step=${id}`);
-    document.getElementById("main")?.scrollIntoView({ block: "start" });
+    document.querySelector(".player-wizard")?.scrollIntoView({ block: "start" });
   }
-  return <ToastProvider><PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} notifications={notifications} /></ToastProvider>;
+  return <ToastProvider><PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} /></ToastProvider>;
 }

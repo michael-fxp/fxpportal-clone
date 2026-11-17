@@ -11,7 +11,7 @@ import type { PlayerCounts } from "@/server/players-store";
 export default async function Dashboard() {
   const current = await session(), user = current!.user;
   if (user.role === "closer") redirect("/closers");
-  if (user.role === "player") redirect("/player");
+  if (user.role === "player") redirect("/player/home");
   // Players card is live from the players in D1 (plan 0083) for people who can open Players: zeros before the seed, as after it; only a failed read leaves it on "Coming soon".
   let counts: PlayerCounts | null = null;
   if (user.role === "admin") {
