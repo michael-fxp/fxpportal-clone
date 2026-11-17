@@ -1,0 +1,18 @@
+# Plan: Player portal as a step wizard
+
+Status: built, not deployed (portal 0.3.110, branch `feat/player-wizard`).
+
+The contract is GitHub issue #143 and its comment on the notification bell (Spec, Acceptance criteria, Decisions Q1 to Q11). This file records what was built.
+
+## As built
+
+- Design system: `WizardLayout` (top bar with logo, `actions` and the X link; step column with the brand illustration on a soft gradient; content area), `WizardPanel` (heading, description, body, one wide action) and `StepList` (states current, pending, done, locked; below 760px a "Step N of M" bar with a dropdown). Illustration: static `assets/wizard-illustration.svg`, hidden below 760px. New icon `circle-dashed` (Phosphor `CircleDashed`). CSS `styles/wizard-layout.css`. Markup tests `tests/wizard-layout.test.tsx`.
+- Portal routes: `/player` moved to the `(wizard)` route group (same sign-in checks as `(app)`, no shell). `/player/home` (slim Home: current step, Continue setup, My profile) and `/player/profile` (Overview, Intake, Activity) are in `(app)`. Players' sidebar: Home and My profile. Old `/player?tab=overview|intake|activity` redirects to My profile; `/player/profile?tab=cv|assets|video` redirects to the wizard step.
+- Step logic: pure `src/lib/player-wizard.ts` with unit tests. Data: `getOwnPlayerDetail` adds `journey` (registration status, video status, the open payment link's provider Pay now URL). No table, no migration, no GHL write, no mail.
+- Steps reuse `CvCard` (CV step) and the video forms (`PlayerVideoStepView`, the same `SubmissionForm` and `PlayerVideoDetail`, in the content area instead of a modal). Waiting states show a status panel and no Continue; Continue shows only on a done step.
+- Notifications: the existing bell sits in the wizard top bar, directly left of X. Old notification links `/player?tab=video` open the Video highlights step.
+
+## Deviations
+
+- Acceptance "a button to `/pay/[token]`": not possible without a schema or flow change. `payment_links` stores only the SHA-256 of the token, so the portal cannot build the link. Step 1 tells the player to use the emailed payment link, and shows Pay now when the sender added a provider payment URL. Needs an owner decision (for example: a signed-in route that issues a fresh link).
+- A player with no registration in the portal (onboarded before it) has step 1 done. A GHL highlight video link (from before the portal) marks the video step done, as the board shows it complete.

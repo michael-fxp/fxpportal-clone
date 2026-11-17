@@ -16,6 +16,8 @@ export * from "./payment-channel-field";
 export * from "./wizard";
 export * from "./wizard-flow";
 export * from "./progress-steps";
+export * from "./step-list";
+export * from "./wizard-layout";
 export * from "./form-section";
 export * from "./surfaces";
 export * from "./navigation";

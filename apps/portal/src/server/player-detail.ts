@@ -61,7 +61,14 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
       WHERE s.player_account_id = ? AND s.ghl_contact_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(account.id, own.contactId).all<SubmissionRow>();
   const { detail, activityInput } = await compose(database, own.player, own.contactId, submissions);
-  const view = toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!(await videoSummary(database, own.contactId)) });
+  const video = await videoSummary(database, own.contactId);
+  const view = toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!video });
+  // Issue #143: the wizard's step states, from the D1 status columns only. The provider's Pay now link of the newest registration's open, unexpired link (the /pay token itself is stored hashed, so it cannot be linked here).
+  const current = submissions[0];
+  const open = current?.status === "awaiting_payment"
+    ? await database.prepare("SELECT payment_url FROM payment_links WHERE submission_id = ? AND sent_at IS NOT NULL AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1").bind(current.id, new Date().toISOString()).first<{ payment_url: string | null }>()
+    : null;
+  view.journey = { onboarding: current?.status ?? null, video: video?.status ?? null, payNowUrl: open?.payment_url ?? null, linkOpen: !!open };
   if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
   // Plan 0086 decision 2: the player's own intake is CV + highlights and Shortlist only; the Application form is never built for this audience, so it is not in the page or its payload.
   view.intake = intakeSections(own.contact, own.fields, "player");

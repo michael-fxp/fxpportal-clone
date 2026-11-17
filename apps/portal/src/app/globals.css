@@ -134,3 +134,12 @@
 .video-card__form--inline{gap:4px}
 .video-card__picker{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .video-card__help{margin:0;color:var(--muted);font-size:12px;font-weight:400;line-height:18px}
+/* Player wizard (issue #143): the top bar's My profile link, the step-1 pay box and the status panel. Layout is the design system's WizardLayout. */
+.player-wizard__profile{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 10px;border-radius:10px;color:var(--text-secondary);font-size:14px;font-weight:600;text-decoration:none}
+.player-wizard__profile:hover{background:var(--surface-subtle);color:var(--ink)}
+.player-wizard__profile:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.player-wizard__pay{display:grid;gap:12px;justify-items:start}
+@media(max-width:560px){.player-wizard__profile span{display:none}}
+/* Player Home (issue #143): the current step and two links. */
+.player-home__step{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:4px 0 12px;font-size:20px}
+.player-home__links{display:flex;flex-wrap:wrap;gap:10px}

@@ -1,0 +1,145 @@
+"use client";
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Alert, Button, EmptyState, Icon, Item, StatusBadge, StepList, ToastProvider, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
+import type { ShellLink } from "@fxp/design-system";
+import { CV_PLAYER_LABEL, CV_STATUS_TONE, publicCvFile } from "@/lib/cv";
+import type { CvStatus } from "@/lib/cv";
+import { approvalStatusLabel } from "@/lib/player-approvals";
+import type { PlayerDetail as Detail } from "@/lib/player-detail";
+import { WIZARD_STEPS, nextOpenStep, stepFromQuery } from "@/lib/player-wizard";
+import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
+import type { VideoStatus } from "@/lib/video";
+import { CvCard } from "./cv-card";
+import { NotificationsBell } from "./notifications";
+import { PlayerVideoStep } from "./player-video-board";
+
+export const WIZARD_HOME = "/player/home", WIZARD_PROFILE = "/player/profile";
+const stepTitle = (id: WizardStepId) => WIZARD_STEPS.find(step => step.id === id)!.title;
+
+/** Q6: what happens next while the team works. No Continue goes with it. */
+function StatusPanel({ title, children }: { title: string; children: ReactNode }) {
+  return <div role="status" className="player-wizard__status"><Item tone="info" icon="clock" title={title} description={children} /></div>;
+}
+
+const ONBOARDING_WAITING: Record<string, { title: string; text: string }> = {
+  pending_review: { title: "The team is checking your receipt", text: "We will email you when your registration is approved. Then your CV and video steps open." },
+  changes_requested: { title: "Your registration needs a change", text: "The team asked for a change to your registration. The person who registered you will contact you." },
+  rejected: { title: "Your registration is on hold", text: "Contact the FutXPerform team using the details in your Welcome guide." },
+};
+const CV_WAITING: Partial<Record<CvStatus, string>> = {
+  own_check: "We are doing a quick check of the CV you uploaded. We will let you know if it needs a change.",
+  for_review: "The team is preparing your CV. We will email you when it is ready to review.",
+  revision_requested: "The team is working on the change you asked for. We will email you when it is ready to review.",
+};
+const VIDEO_WAITING: Partial<Record<VideoStatus, string>> = {
+  uploaded: "An admin is checking your footage.", admin_review: "An admin is checking your footage. If a file is missing, we will tell you here.",
+  ready_for_editing: "Your footage was accepted. An editor makes your video next. We will tell you when it is ready for your review.",
+  editing: "An editor is making your video. We will tell you when it is ready for your review.",
+  final_review: "The team is doing a final check of your video. We will tell you when it is ready for your review.",
+  revision: "The editor is working on your changes. We will tell you when the new version is ready.",
+};
+
+/** Step 1 (Q2): a read-only summary of the registration, payment and receipt; the way to pay while it is not complete. */
+function OnboardingStep({ detail, step }: { detail?: Detail; step: WizardStep }) {
+  const journey = detail?.journey, status = journey?.onboarding ?? null;
+  if (!detail) return <StatusPanel title="Your profile is being set up">If you need anything in the meantime, contact the FutXPerform team using the details in your Welcome guide.</StatusPanel>;
+  const receipt = status === null ? "Not recorded in the portal" : status === "awaiting_payment" ? "Not uploaded" : "Uploaded";
+  const rows: [string, ReactNode][] = [
+    ["Registration", status === null ? "Completed before the portal" : approvalStatusLabel(status)],
+    ["Payment", detail.payment?.label ?? "No payment record"],
+    ["Receipt", receipt],
+  ];
+  const waiting = status ? ONBOARDING_WAITING[status] : undefined;
+  return (
+    <>
+      <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      {step.phase === "action" && (
+        <div className="player-wizard__pay">
+          <Item tone="warning" icon="receipt" title="Pay and upload your receipt" description={journey?.linkOpen
+            ? "Open the payment link in the email we sent you to upload your receipt."
+            : "Your payment link has expired or was used. Contact the FutXPerform team for a new one."} />
+          {journey?.payNowUrl && <a className={buttonClass({ variant: "secondary" })} href={journey.payNowUrl} target="_blank" rel="noopener noreferrer">Pay now <Icon name="external-link" size={16} /></a>}
+        </div>
+      )}
+      {step.phase === "waiting" && waiting && <StatusPanel title={waiting.title}>{waiting.text}</StatusPanel>}
+    </>
+  );
+}
+
+function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep; onChanged: () => void }) {
+  const status: CvStatus = detail?.cv?.status ?? "not_started", waiting = CV_WAITING[status];
+  if (!detail) return null;
+  return (
+    <>
+      {step.phase === "waiting" && waiting && <StatusPanel title={CV_PLAYER_LABEL[status]}>{waiting}</StatusPanel>}
+      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} publicLink={status === "approved" ? publicCvFile(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
+    </>
+  );
+}
+
+function VideoStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep; onChanged: () => void }) {
+  const status = detail?.journey?.video ?? null, waiting = status ? VIDEO_WAITING[status] : undefined;
+  return (
+    <>
+      {step.phase === "waiting" && waiting && <StatusPanel title="Your video is with the team">{waiting}</StatusPanel>}
+      <PlayerVideoStep onChanged={onChanged} />
+    </>
+  );
+}
+
+const DESCRIPTIONS: Record<WizardStepId, string> = {
+  onboarding: "Your registration, payment and approval. The next steps open once the team approves your registration.",
+  cv: "Upload your own CV, or create one with us. The team checks it before partners see it.",
+  video: "Send your photos and clips. An editor makes your highlight video, and you approve it.",
+  shortlist: "The clubs and agents interested in you.",
+  opportunities: "Trials and offers that match your profile.",
+};
+
+/**
+ * The player wizard's markup (issue #143), without router hooks so the markup tests render it. `selected` is the step on screen; `onSelect` changes it.
+ * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). Continue shows only on a done step with an open step after it (Q6).
+ */
+export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, notifications = false }: {
+  detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void; notifications?: boolean;
+}) {
+  const step = steps.find(item => item.id === selected) ?? steps[0], next = step.phase === "done" ? nextOpenStep(steps, step.id) : undefined;
+  const cvStatus: CvStatus = detail?.cv?.status ?? "not_started";
+  const eyebrow = step.phase === "done" ? <StatusBadge tone="success">Done</StatusBadge>
+    : step.id === "cv" && step.phase !== "locked" && detail?.cv ? <StatusBadge tone={CV_STATUS_TONE[cvStatus]}>{CV_PLAYER_LABEL[cvStatus]}</StatusBadge>
+    : step.phase === "locked" || step.phase === "soon" ? <StatusBadge tone="neutral">{step.phase === "soon" ? "Coming soon" : "Locked"}</StatusBadge> : undefined;
+  let body: ReactNode;
+  if (failure) body = <Alert tone="error">{failure}</Alert>;
+  else if (step.phase === "soon") body = <EmptyState><Icon name="clock" size={22} /><p><strong>{step.title}</strong> is coming soon.</p></EmptyState>;
+  else if (step.phase === "locked") body = <EmptyState><Icon name="lock" size={22} /><p>This step opens when <strong>{stepTitle("onboarding")}</strong> is done.</p></EmptyState>;
+  else if (step.id === "onboarding") body = <OnboardingStep detail={detail} step={step} />;
+  else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;
+  else body = <VideoStep detail={detail} step={step} onChanged={onChanged} />;
+  return (
+    <WizardLayout Link={Link as ShellLink} closeHref={WIZARD_HOME} closeLabel="Close setup" className="player-wizard"
+      actions={<>
+        <Link className="player-wizard__profile" href={WIZARD_PROFILE}><Icon name="user" size={18} /><span>My profile</span></Link>
+        {/* The bell sits directly left of X (issue #143 comment); the portal shell is not here to hold it. */}
+        {notifications && <NotificationsBell />}
+      </>}
+      steps={<StepList label="Setup steps" steps={steps} selected={step.id} onSelect={id => onSelect(id as WizardStepId)} />}>
+      <WizardPanel key={step.id} eyebrow={eyebrow} title={step.title} description={DESCRIPTIONS[step.id]}
+        action={next && <Button type="button" size="large" onClick={() => onSelect(next)}>Continue</Button>}>
+        {body}
+      </WizardPanel>
+    </WizardLayout>
+  );
+}
+
+/** The page's client part: keeps the step in `?step=` (the browser's back button returns to the previous step) and reloads the server's data after a CV or video action. */
+export function PlayerWizard({ detail, failure, steps, notifications }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; notifications?: boolean }) {
+  const params = useSearchParams(), router = useRouter();
+  const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps);
+  function select(id: WizardStepId) {
+    if (id === selected && params.get("step") === id) return;
+    window.history.pushState(null, "", `?step=${id}`);
+    document.getElementById("main")?.scrollIntoView({ block: "start" });
+  }
+  return <ToastProvider><PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} notifications={notifications} /></ToastProvider>;
+}

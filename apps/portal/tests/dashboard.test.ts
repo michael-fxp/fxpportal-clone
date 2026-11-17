@@ -122,17 +122,18 @@ test("Approvals: shown to admins and closers but not staff; only admins get the 
   assert.deepEqual(breadcrumbsFor("/approvals").map(crumb => crumb.label), ["Dashboard", "Approvals"]);
   assert.deepEqual(breadcrumbsFor("/approvals/abc123").map(crumb => crumb.label), ["Dashboard", "Approvals", "Review"]);
 });
-test("a player's root is Home at /player (plan 0073); admin, staff and closer sidebars and breadcrumbs do not change", () => {
-  assert.deepEqual(breadcrumbsFor("/player", "player"), [{ label: "Home" }]);
-  assert.deepEqual(breadcrumbsFor("/player/", "player"), [{ label: "Home" }]);
-  assert.deepEqual(breadcrumbsFor("/settings", "player"), [{ label: "Home", href: "/player" }, { label: "Settings" }]);
-  assert.deepEqual(buildNav({ role: "player", hubs: [] }).map(group => group.items.map(item => [item.label, item.icon, item.href])), [[["Home", "home", "/player"]], [["Settings", "settings", "/settings"]]]);
+test("a player's root is Home at /player/home (issue #143; /player before it, plan 0073); admin, staff and closer sidebars and breadcrumbs do not change", () => {
+  assert.deepEqual(breadcrumbsFor("/player/home", "player"), [{ label: "Home" }], "issue #143: Home moved to /player/home; /player is the wizard");
+  assert.deepEqual(breadcrumbsFor("/player/home/", "player"), [{ label: "Home" }]);
+  assert.deepEqual(breadcrumbsFor("/player/profile", "player"), [{ label: "Home", href: "/player/home" }, { label: "My profile" }]);
+  assert.deepEqual(breadcrumbsFor("/settings", "player"), [{ label: "Home", href: "/player/home" }, { label: "Settings" }]);
+  assert.deepEqual(buildNav({ role: "player", hubs: [] }).map(group => group.items.map(item => [item.label, item.icon, item.href])), [[["Home", "home", "/player/home"], ["My profile", "user", "/player/profile"]], [["Settings", "settings", "/settings"]]]);
   for (const role of ["admin", "staff", "closer"]) {
     assert.deepEqual(breadcrumbsFor("/settings", role), [{ label: "Dashboard", href: "/" }, { label: "Settings" }], role);
     assert.deepEqual(breadcrumbsFor("/player", role), [{ label: "Player Portal" }], role);
-    assert.ok(!buildNav({ role, hubs: ["closers"] }).flatMap(group => group.items).some(item => item.href === "/player"), `${role} has no Home item`);
+    assert.ok(!buildNav({ role, hubs: ["closers"] }).flatMap(group => group.items).some(item => item.href?.startsWith("/player/")), `${role} has no Home item`);
   }
-  assert.equal(findDestination(buildNav({ role: "player", hubs: [] }), "home")?.href, "/player");
+  assert.equal(findDestination(buildNav({ role: "player", hubs: [] }), "home")?.href, "/player/home");
   assert.equal(findDestination(buildNav({ role: "player", hubs: [] }), "players"), undefined);
 });
 test("the onboarding form lives at /onboarding and the old addresses are gone (plan 0065)", () => {

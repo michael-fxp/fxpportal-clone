@@ -15,7 +15,7 @@ const soon = { disabled: true, hint: "Soon" } as const;
  * Closers see only what lists the closer role. Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
 const GROUPS: GroupSpec[] = [
-  { hideForAdmin: true, items: [{ label: "Home", icon: "home", href: "/player", roles: ["player"] }] },
+  { hideForAdmin: true, items: [{ label: "Home", icon: "home", href: "/player/home", roles: ["player"] }, { label: "My profile", icon: "user", href: "/player/profile", roles: ["player"] }] },
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
   ] },
@@ -72,8 +72,8 @@ export function buildNav(user: { role: string; hubs: readonly string[] }, counts
 /** Breadcrumb trail for a path. The last crumb is the current page. `title` names a detail page once it is known (the player's name on /players/<id>, plan 0068). */
 export function breadcrumbsFor(pathname: string, role?: string, title?: string): Crumb[] {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  // A player's root is their own Home at /player (plan 0073); other roles do not change.
-  const home: Crumb = role === "player" ? { label: "Home", href: "/player" } : { label: "Dashboard", href: "/" };
+  // A player's root is their own Home at /player/home (issue #143; /player before it, plan 0073); other roles do not change.
+  const home: Crumb = role === "player" ? { label: "Home", href: "/player/home" } : { label: "Dashboard", href: "/" };
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
@@ -81,7 +81,9 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path.startsWith("/manual/")) return [home, { label: "User Manual", href: "/manual" }, { label: title?.trim() || "Manual" }];
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/notifications") return [home, { label: "Notifications" }];
-  if (path === "/player") return [{ label: role === "player" ? "Home" : "Player Portal" }];
+  if (path === "/player") return [{ label: role === "player" ? "Setup" : "Player Portal" }];
+  if (path === "/player/home") return [{ label: "Home" }];
+  if (path === "/player/profile") return [home, { label: "My profile" }];
   if (path === "/players") return [home, { label: "Players" }];
   if (path === "/players/import") return [home, { label: "Players", href: "/players" }, { label: "Import from GHL" }];
   if (path.startsWith("/players/")) return [home, { label: "Players", href: "/players" }, { label: title?.trim() || "Player" }];

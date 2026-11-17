@@ -111,8 +111,8 @@ test("the page rules refuse a player: no Approvals, Onboarding, Players, Closer 
   assert.equal(canOnboard("player"), false); assert.equal(canUseCloserDashboard("player"), false);
   assert.deepEqual(effectiveHubs("player", ["closers", "recruitment"]), []);
   assert.deepEqual(validateHubs("player", ["recruitment"]), []);
-  assert.deepEqual(buildNav({ role: "player", hubs: [] }).flatMap(group => group.items.map(item => item.label)), ["Home", "Settings"]);
-  assert.deepEqual(buildNav({ role: "player", hubs: [] }).flatMap(group => group.items.map(item => item.href)), ["/player", "/settings"]);
+  assert.deepEqual(buildNav({ role: "player", hubs: [] }).flatMap(group => group.items.map(item => item.label)), ["Home", "My profile", "Settings"]);
+  assert.deepEqual(buildNav({ role: "player", hubs: [] }).flatMap(group => group.items.map(item => item.href)), ["/player/home", "/player/profile", "/settings"]);
 });
 
 test("the player role is never assigned by hand: invite and role change refuse it, a player's default password is not reset", async () => {

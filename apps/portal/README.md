@@ -118,7 +118,9 @@ See [`player-approvals.ts`](src/server/player-approvals.ts), [`payment-links.ts`
 
 Players use `/player`. Profile access is resolved from their session and linked contact, never a client-supplied player ID.
 
-The player's Home has five tabs (plan 0091): Overview, Intake, CV Upload, Video Highlights and Activity. CV Upload contains the CV card. Video Highlights shows one video on a read-only board, with player-specific step names. Its card opens a modal with submission, approval and revision controls. An empty board has a "Send your footage" button that opens the submission form.
+Issue #143: `/player` is a full-screen wizard without the portal shell (route group `(wizard)`, DS `WizardLayout` and `StepList`). Five steps: Payment & approval, CV upload, Video highlights, Shortlist and Opportunities (the last two locked, "Coming soon"). Step states come from D1 `onboarding_submissions.status`, `player_cvs.status` and `player_videos.status` (`src/lib/player-wizard.ts`). CV and video both open once onboarding is approved. A step where the team works shows a status panel and no Continue. `?step=<id>` selects a step; the old `?tab=cv|assets|video` still works. The top bar holds My profile, the notifications bell and X, which goes to the slim Home at `/player/home`. My profile (`/player/profile`) has Overview, Intake and Activity.
+
+Before issue #143 the player's Home had five tabs (plan 0091): Overview, Intake, CV Upload, Video Highlights and Activity. CV Upload contained the CV card. Video Highlights showed one video on a read-only board, with player-specific step names. Its card opens a modal with submission, approval and revision controls. An empty board has a "Send your footage" button that opens the submission form.
 
 The old `?tab=assets` link opens CV Upload. Highlight video and Transfermarkt links appear at the end of Overview's Player Information. Admins keep the Assets tab at `/players/<id>`.
 
