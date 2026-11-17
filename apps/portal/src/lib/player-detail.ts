@@ -215,7 +215,7 @@ export type PlayerDetail = {
   /** The football intake field map (plan 0086), built on the server for the audience: three collections for staff, CV + highlights and Shortlist for the player. */
   intake?: IntakeCollection[];
   /** The player's own view only (issue #143): what the wizard's steps are worked out from. `payNowUrl` is the provider link the sender pasted on the newest payment link while it can be used; `linkState` is that link's state, null when no link was made yet. */
-  journey?: { onboarding: ApprovalStatus | null; video: VideoStatus | null; payNowUrl: string | null; linkState: PaymentLinkState | null };
+  journey?: { onboarding: ApprovalStatus | null; receipt: boolean; video: VideoStatus | null; payNowUrl: string | null; linkState: PaymentLinkState | null };
 };
 
 /** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */

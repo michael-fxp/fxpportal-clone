@@ -86,3 +86,11 @@ export function stepSearch(search: string, step: WizardStepId): string {
   params.delete("tab"); params.delete("step"); params.set("step", step);
   return `?${params.toString()}`;
 }
+
+/**
+ * Where Home sends an old profile link: `?tab=overview|intake|activity` goes to My profile, but only without a valid `?step=` (a valid step wins). Null: stay on Home.
+ */
+export function homeRedirect(query: { step?: string | null; tab?: string | null }): string | null {
+  if (WIZARD_STEPS.some(step => step.id === query.step)) return null;
+  return (PROFILE_TABS as readonly string[]).includes(query.tab ?? "") ? `/player/profile?tab=${query.tab}` : null;
+}

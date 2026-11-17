@@ -1,6 +1,6 @@
 # Plan: Player portal as a step wizard
 
-Status: built and on staging, not merged (portal 0.3.112, branch `feat/player-wizard`, PR #144).
+Status: 0.3.112, on staging, not merged ( branch `feat/player-wizard`, PR #144).
 
 The contract is GitHub issue #143 and its comment on the notification bell (Spec, Acceptance criteria, Decisions Q1 to Q11). This file records what was built.
 
@@ -22,7 +22,7 @@ Owner request: "Put the step by step wizard on Home page." The wizard moved from
 - `WizardLayout` has an `embedded` mode: no top bar, logo or X; no second `main` landmark. The shell holds the notifications bell and My profile (sidebar).
 - `/player` redirects to `/player/home` and keeps `?step=` and `?tab=`, so old links, emails and notifications still open the right step. Sign-in and the dashboard send players to Home.
 - The slim Home card and the wizard's own top bar are removed. Portal 0.3.111.
-- As built now: the wizard is embedded at `/player/home` inside the portal shell; `/player` redirects there and keeps the query; the shell has the bell and My profile. Links in notifications, CV mail and My profile go to `/player/home?step=cv|video`. Step 1 reads the newest payment link's state and says one of: no link yet, open the emailed link, the link is no longer valid, or the link has expired. Without `?step=` the page writes the shown step into the URL, so a refresh after a CV or video action keeps the step. Activation and password reset send players to `/player/home`. The CV step uses the player's prefilled CV form address. Merged with main; portal 0.3.112.
+- As built now: the wizard is embedded at `/player/home` inside the portal shell; `/player` redirects there and keeps the query; the shell has the bell and My profile. Links in notifications, CV mail and My profile go to `/player/home?step=cv|video`. Step 1 reads the newest payment link's state and says one of: no link yet, pay with the Pay now button below, open the emailed link, the link is no longer valid, or the link has expired. The Receipt row and the review message come from D1 (`files_json`): a fully paid registration without a receipt shows "None on file" and "The team is checking your registration". After a step change, focus moves to the step heading. A valid `?step=` wins over an old profile `?tab=`. Without a valid `?step=` (none, an old `?tab=` or an unknown value) the page writes the shown step into the URL, so a refresh after a CV or video action keeps the step. Activation and password reset send players to `/player/home`. The CV step uses the player's prefilled CV form address. Merged with main; portal 0.3.112.
 
 ## History
 

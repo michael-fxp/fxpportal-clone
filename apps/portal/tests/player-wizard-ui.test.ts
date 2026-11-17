@@ -24,7 +24,7 @@ const detail: PlayerDetail = {
   submission: null, closer: null, payment: { label: "Paid in full", priceMinor: 120000, verifiedMinor: 120000, remainingMinor: 0, currency: "USD" },
   pause: null, guardian: null, cv: null, activity: [],
   nextAction: { kind: "none", title: "No pending action", description: "Nothing is needed from you right now." },
-  journey: { onboarding: "approved", video: null, payNowUrl: null, linkState: null },
+  journey: { onboarding: "approved", receipt: true, video: null, payNowUrl: null, linkState: null },
 };
 const view = (input: WizardInput, selected?: WizardStepId, extra: Partial<PlayerDetail> = {}) => {
   const steps = wizardSteps(input), d = { ...detail, ...extra, cv: input.cv ? { status: input.cv, source: "own" as const, note: null, hasFile: true } : null, journey: { ...detail.journey!, ...extra.journey, onboarding: input.onboarding, video: input.video } };
@@ -43,7 +43,7 @@ test("the wizard is the player's Home, inside the portal shell: no top bar, logo
 });
 
 test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt the player is told how to pay, with Pay now when the sender gave one", () => {
-  const html = view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", video: null, payNowUrl: "https://pay.example.test/x", linkState: "sent" } });
+  const html = view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: "https://pay.example.test/x", linkState: "sent" } });
   assert.deepEqual(stepStates(html), ["current", "locked", "locked", "locked", "locked"]);
   assert.match(html, /<dt>Receipt<\/dt><dd>Not uploaded<\/dd>/);
   assert.match(html, /Pay and upload your receipt/);
@@ -56,15 +56,27 @@ test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt 
   assert.doesNotMatch(waiting, CONTINUE);
 });
 
+test("no receipt in D1 (a fully paid registration): the Receipt row says None on file and pending review says the team is checking the registration", () => {
+  const noReceipt = { journey: { onboarding: "pending_review" as const, receipt: false, video: null, payNowUrl: null, linkState: null } };
+  const waiting = view({ onboarding: "pending_review", cv: null, video: null }, undefined, noReceipt);
+  assert.match(waiting, /<dt>Receipt<\/dt><dd>None on file<\/dd>/);
+  assert.match(waiting, /role="status".*The team is checking your registration/);
+  assert.doesNotMatch(waiting, /checking your receipt|>Uploaded</);
+  const approved = view({ onboarding: "approved", cv: null, video: null }, "onboarding", { journey: { ...noReceipt.journey, onboarding: "approved" } });
+  assert.match(approved, /<dt>Receipt<\/dt><dd>None on file<\/dd>/);
+  const withReceipt = view({ onboarding: "approved", cv: null, video: null }, "onboarding");
+  assert.match(withReceipt, /<dt>Receipt<\/dt><dd>Uploaded<\/dd>/);
+});
+
 test("the payment message says one thing per link state: none yet, open, or no longer usable", () => {
-  const pay = (linkState: PaymentLinkState | null) => view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", video: null, payNowUrl: null, linkState } });
+  const pay = (linkState: PaymentLinkState | null) => view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState } });
   assert.match(pay(null), /The team will email you a payment link\./);
   assert.match(pay("sent"), /Open the payment link in the email we sent you to upload your receipt\./);
   for (const state of ["unsent", "send_failed"] as const) assert.match(pay(state), /The team will email you a payment link\./, state);
   for (const state of ["revoked", "used"] as const) assert.match(pay(state), /Your payment link is no longer valid\. The team will send you a new one\./, state);
   assert.match(pay("expired"), /Your payment link has expired\. Contact the FutXPerform team for a new one\./);
   assert.doesNotMatch(pay("expired"), />Pay now/);
-  const withButton = view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", video: null, payNowUrl: "https://pay.example.test/x", linkState: "unsent" } });
+  const withButton = view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: "https://pay.example.test/x", linkState: "unsent" } });
   assert.match(withButton, /Pay with the button below\. The team will email you a link to upload your receipt\./, "with Pay now the message does not say a link is still to come");
 });
 

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert, Button, EmptyState, Icon, Item, StatusBadge, StepList, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
@@ -51,13 +51,15 @@ function payMessage(state: PaymentLinkState | null, payNow = false): string {
 function OnboardingStep({ detail, step }: { detail?: Detail; step: WizardStep }) {
   const journey = detail?.journey, status = journey?.onboarding ?? null;
   if (!detail) return <StatusPanel title="Your profile is being set up">If you need anything in the meantime, contact the FutXPerform team using the details in your Welcome guide.</StatusPanel>;
-  const receipt = status === null ? "Not recorded in the portal" : status === "awaiting_payment" ? "Not uploaded" : "Uploaded";
+  // The receipt from D1 (files_json): a fully paid registration can reach review without one, so "Uploaded" is shown only when a file is stored. "None on file" matches the approvals page's "No receipt on file".
+  const hasReceipt = !!journey?.receipt;
+  const receipt = status === null ? "Not recorded in the portal" : hasReceipt ? "Uploaded" : status === "awaiting_payment" ? "Not uploaded" : "None on file";
   const rows: [string, ReactNode][] = [
     ["Registration", status === null ? "Completed before the portal" : approvalStatusLabel(status)],
     ["Payment", detail.payment?.label ?? "No payment record"],
     ["Receipt", receipt],
   ];
-  const waiting = status ? ONBOARDING_WAITING[status] : undefined;
+  const waiting = status === "pending_review" && !hasReceipt ? { ...ONBOARDING_WAITING.pending_review, title: "The team is checking your registration" } : status ? ONBOARDING_WAITING[status] : undefined;
   return (
     <>
       <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
@@ -140,9 +142,18 @@ export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; fail
   useEffect(() => {
     if (params.get("step") !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
   }, [params, selected]);
+  // After a step change by the player (Continue or the step list), focus goes to the new step's heading; not on first load or a refresh.
+  const focusHeading = useRef(false);
+  useEffect(() => {
+    if (!focusHeading.current) return;
+    focusHeading.current = false;
+    const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>(".player-wizard .ds-wizard-panel__title")?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [selected]);
   function select(id: WizardStepId) {
     if (id === selected && params.get("step") === id) return;
-    window.history.pushState(null, "", `?step=${id}`);
+    focusHeading.current = id !== selected;
+    window.history.pushState(null, "", stepSearch(window.location.search, id));
     document.querySelector(".player-wizard")?.scrollIntoView({ block: "start" });
   }
   return <PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} />;

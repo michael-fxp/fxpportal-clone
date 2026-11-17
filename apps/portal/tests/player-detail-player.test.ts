@@ -150,17 +150,29 @@ test("the wizard's journey (issue #143): the newest payment link's state, and Pa
       VALUES ('l1','s-a','h1','https://pay.example.test/x','closer-1','2026-09-02T10:00:00.000Z',?,?,?)`).bind(fields.expires ?? future, fields.sent === undefined ? "2026-09-02T10:00:00.000Z" : fields.sent, fields.revoked ?? null).run();
     const clear = () => database.prepare("DELETE FROM payment_links").run();
     await link({});
-    assert.deepEqual(await journey(), { onboarding: "approved", video: null, payNowUrl: null, linkState: null }, "not awaiting payment: no link is read");
+    assert.deepEqual(await journey(), { onboarding: "approved", receipt: false, video: null, payNowUrl: null, linkState: null }, "not awaiting payment: no link is read");
     await database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = 's-a'").run();
-    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", video: null, payNowUrl: "https://pay.example.test/x", linkState: "sent" }, "sent and open: Pay now");
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: "https://pay.example.test/x", linkState: "sent" }, "sent and open: Pay now");
     await clear(); await link({ expires: past });
-    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", video: null, payNowUrl: null, linkState: "expired" });
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState: "expired" });
     await clear(); await link({ revoked: "2026-09-03T10:00:00.000Z" });
-    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", video: null, payNowUrl: null, linkState: "revoked" });
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState: "revoked" });
     await clear(); await link({ sent: null });
     assert.equal((await journey())?.linkState, "unsent", "made but not sent yet");
     await clear();
-    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", video: null, payNowUrl: null, linkState: null }, "no link made yet");
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState: null }, "no link made yet");
+  } finally { await proxy.dispose(); }
+});
+
+test("the wizard's journey: receipt is true only when the registration's files_json holds a file (a fully paid registration can reach review without one)", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl(), journey = async () => { const seen = await getOwnPlayerDetail(stub.config, database, account("a", "ann@example.test")); assert.ok(seen.status === "ready"); return seen.detail.journey; };
+    await database.prepare("UPDATE onboarding_submissions SET status = 'pending_review', files_json = '[]' WHERE id = 's-a'").run();
+    assert.deepEqual(await journey(), { onboarding: "pending_review", receipt: false, video: null, payNowUrl: null, linkState: null }, "files_json '[]': no receipt");
+    await database.prepare(`UPDATE onboarding_submissions SET files_json = '[{"key":"receipts/s-a/r1","name":"receipt.pdf","size":2048,"type":"application/pdf"}]' WHERE id = 's-a'`).run();
+    assert.equal((await journey())?.receipt, true, "one stored receipt");
   } finally { await proxy.dispose(); }
 });
 

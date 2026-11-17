@@ -39,6 +39,8 @@ test.describe("player", () => {
     await page.goto("/player?tab=cv");
     await expect(page).toHaveURL(/\/player\/home\?step=cv$/);
     await expect(page.locator(".ds-wizard-panel__title")).toHaveText("CV upload");
+    await page.goto("/player/home?step=bogus");
+    await expect(page).toHaveURL(/step=(onboarding|cv|video)$/);
     await page.goto("/player/profile");
     await expect(page.getByRole("tab")).toHaveText(["Overview", "Intake", "Activity"]);
   });

@@ -56,8 +56,9 @@ test("WizardLayout: top bar with logo, actions left of the X link, step column w
 
 test("WizardPanel: heading, description, body and the wide action; no action, no action row", () => {
   const html = renderToStaticMarkup(h(WizardPanel, { title: "CV upload", description: "Add your CV.", action: h("button", null, "Continue") }, h("p", null, "BODY")));
-  assert.match(html, /^<section class="ds-wizard-panel" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title">CV upload<\/h1><p class="ds-wizard-panel__description">Add your CV\.<\/p><div class="ds-wizard-panel__body"><p>BODY<\/p><\/div><div class="ds-wizard-panel__action"><button>Continue<\/button><\/div><\/section>$/);
+  assert.match(html, /^<section class="ds-wizard-panel" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title" tabindex="-1">CV upload<\/h1><p class="ds-wizard-panel__description">Add your CV\.<\/p><div class="ds-wizard-panel__body"><p>BODY<\/p><\/div><div class="ds-wizard-panel__action"><button>Continue<\/button><\/div><\/section>$/);
   assert.doesNotMatch(renderToStaticMarkup(h(WizardPanel, { title: "Waiting" })), /ds-wizard-panel__action/);
+  assert.match(html, /<h1 [^>]*tabindex="-1"/, "the heading takes focus from script after a step change, not from Tab");
 });
 
 test("WizardLayout embedded (the player's Home inside the app shell): no top bar, logo or X, and no second main landmark", () => {

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PlayerWizard } from "@/components/player-wizard";
-import { PROFILE_TABS, wizardSteps } from "@/lib/player-wizard";
+import { homeRedirect, wizardSteps } from "@/lib/player-wizard";
 import { ownPlayerPage } from "@/server/own-player-page";
 
 export const dynamic = "force-dynamic";
@@ -12,10 +12,10 @@ export const metadata: Metadata = { title: "Home · FutXPerform" };
  * The steps come from the D1 statuses of the player's own registration, CV and video; the record comes from the session's account, never from the URL (plan 0073).
  * Without a record, step 1 says the profile is being set up and the other steps stay locked.
  */
-export default async function PlayerHome({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  // The old Home's Overview, Intake and Activity tabs are on My profile.
-  const { tab } = await searchParams;
-  if ((PROFILE_TABS as readonly string[]).includes(tab ?? "")) redirect(`/player/profile?tab=${tab}`);
+export default async function PlayerHome({ searchParams }: { searchParams: Promise<{ step?: string; tab?: string }> }) {
+  // The old Home's Overview, Intake and Activity tabs are on My profile; a valid ?step= wins over an old ?tab=.
+  const target = homeRedirect(await searchParams);
+  if (target) redirect(target);
   const { detail, failure } = await ownPlayerPage();
   const journey = detail?.journey;
   const steps = wizardSteps(detail

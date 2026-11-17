@@ -59,7 +59,7 @@ export function WizardPanel({ title, description, children, action, eyebrow }: {
   return (
     <section className="ds-wizard-panel" aria-labelledby="ds-wizard-panel-title">
       {eyebrow && <div className="ds-wizard-panel__eyebrow">{eyebrow}</div>}
-      <h1 id="ds-wizard-panel-title" className="ds-wizard-panel__title">{title}</h1>
+      <h1 id="ds-wizard-panel-title" className="ds-wizard-panel__title" tabIndex={-1}>{title}</h1>
       {description && <p className="ds-wizard-panel__description">{description}</p>}
       <div className="ds-wizard-panel__body">{children}</div>
       {action && <div className="ds-wizard-panel__action">{action}</div>}

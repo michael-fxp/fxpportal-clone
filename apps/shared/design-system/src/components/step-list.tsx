@@ -23,18 +23,18 @@ export function stepListShouldClose(open: boolean, event: { type: "keydown"; key
 }
 
 /**
- * A vertical step list for a wizard (issue #143): one button per step, with a marker for its state. `current` shows a coloured dot with the step
- * number, `pending` a dotted circle, `done` a check and `locked` a lock. `selected` is the step on screen (`aria-current="step"`); every step can be
- * pressed, so the app decides what a locked step shows. Each step states its state in text for assistive technology.
- * Below 760px the list collapses to a "Step N of M" bar that opens the same list as a dropdown.
- */
-/**
  * Focus out of the step list: it counts as leaving only when focus moves to a known element outside the list.
  * No new target (Safari and Firefox on macOS do not focus a clicked button) counts as inside, so the list does not close before a tap on a step lands;
  * a click outside is handled by the pointerdown listener.
  */
 export const focusStaysInside = (next: unknown, contains: (node: unknown) => boolean) => !next || contains(next);
 
+/**
+ * A vertical step list for a wizard (issue #143): one button per step, with a marker for its state. `current` shows a coloured dot with the step
+ * number, `pending` a dotted circle, `done` a check and `locked` a lock. `selected` is the step on screen (`aria-current="step"`); every step can be
+ * pressed, so the app decides what a locked step shows. Each step states its state in text for assistive technology.
+ * Below 760px the list collapses to a "Step N of M" bar that opens the same list as a dropdown.
+ */
 export function StepList({ steps, selected, onSelect, label = "Steps", className }: {
   steps: readonly StepListItem[];
   /** The id of the step on screen. */
@@ -66,11 +66,8 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
         {steps.map((step, position) => (
           <li key={step.id}>
             <button type="button" className={cx("ds-step-list__step", `ds-step-list__step--${step.state}`, step.id === selected && "is-selected")} aria-current={step.id === selected ? "step" : undefined}
-              onClick={() => {
-                setOpen(false); onSelect(step.id);
-                // On a phone the list is a dropdown: focus goes back to its toggle. On a wide screen the toggle is hidden (no offsetParent).
-                if (toggleRef.current?.offsetParent) toggleRef.current.focus();
-              }}>
+              // The app moves focus to the new step's content (for example the panel heading), on a phone and on a wide screen.
+              onClick={() => { setOpen(false); onSelect(step.id); }}>
               <Marker state={step.state} number={position + 1} />
               <span className="ds-step-list__title">{step.title}<span className="sr-only">, {STATE_TEXT[step.state]}</span></span>
             </button>

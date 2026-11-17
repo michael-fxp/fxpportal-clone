@@ -14,7 +14,7 @@
 /* WizardPanel: heading, description, body, and one wide action at the bottom. */
 .ds-wizard-panel{display:flex;flex-direction:column;flex:1;width:100%;max-width:720px;min-width:0}
 .ds-wizard-panel__eyebrow{margin-bottom:10px}
-.ds-wizard-panel__title{margin:0;color:var(--ink);font-size:clamp(24px,3vw,32px);font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.ds-wizard-panel__title{margin:0;color:var(--ink);font-size:clamp(24px,3vw,32px);font-weight:700;letter-spacing:-.02em;line-height:1.2}.ds-wizard-panel__title:focus{outline:none}
 .ds-wizard-panel__description{margin:10px 0 0;color:var(--muted);font-size:15px;line-height:1.55}
 .ds-wizard-panel__body{display:grid;gap:18px;align-content:start;flex:1;min-width:0;margin-top:28px}
 .ds-wizard-panel__action{margin-top:32px}
