@@ -6,6 +6,7 @@ import { CvReviewDetail } from "@/components/cv-review-detail";
 import { session } from "@/server/auth";
 import { readCvReview } from "@/server/cv";
 import { db } from "@/server/db";
+import { readProfileForContact } from "@/server/player-approvals";
 import { CONTACT_ID } from "@/server/own-contact";
 
 export const dynamic = "force-dynamic";
@@ -25,5 +26,6 @@ export default async function CvReviewPlayer({ params }: { params: Promise<{ id:
   const { id } = await params;
   const review = await loadReview(id);
   if (!review) notFound();
-  return <CvReviewDetail review={review} now={Date.now()} />;
+  const profile = await readProfileForContact(await db(), id);
+  return <CvReviewDetail review={review} profile={profile ?? null} now={Date.now()} />;
 }

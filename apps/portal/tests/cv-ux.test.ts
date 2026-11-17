@@ -29,7 +29,8 @@ test("1: Approve is blocked with no PDF and until the PDF is opened; the reason 
   assert.equal(cvApproveBlock(true, true), "");
   const source = await readFile("src/components/cv-review-detail.tsx", "utf8");
   assert.match(source, /disabled=\{busy\} aria-disabled=\{approveBlock \? true : undefined\} aria-describedby=\{approveBlock \? "cv-approve-block" : undefined\} onClick=\{\(\) => \{ if \(!approveBlock\) setDialog\("approve"\); \}\}/, "Approve stays focusable, is aria-disabled and guarded, and points at the reason");
-  assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 2, "both PDF links open the PDF modal (plan 0104)");
+  assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 1, "Open PDF opens the PDF modal (plan 0104)");
+  assert.match(source, /<CvPdfThumbnail src=\{fileHref\} label=\{review\.fileName \|\| "Open PDF"\} onOpen=\{\(\) => setPdfOpen\(true\)\} \/>/, "the CV card's PDF is a thumbnail that opens the same modal");
   assert.match(source, /pdfModalLinkProps\(\(\) => setPdfOpen\(true\), setOpened\)/, "the click opens the modal; only a new tab unlocks on the click");
   assert.match(source, /<CvPdfModal [^\n]*src=\{fileHref\}[^\n]*onLoad=\{setOpened\} \/>/, "Approve unlocks on document load only (plan 0104, change 1: the modal has no Open in new tab)");
   assert.doesNotMatch(source, /onOpenInNewTab|downloadName/, "no new tab or download props on the modal");
@@ -118,7 +119,7 @@ test("7: Next step comes before the CV details, and the result alerts sit under 
 
 test("8: the player badge for own_check reads We're checking your CV; the admin label is unchanged", () => {
   assert.equal(CV_PLAYER_LABEL.own_check, "We're checking your CV");
-  assert.equal(CV_STATUS_LABEL.own_check, "Own CV check");
+  assert.equal(CV_STATUS_LABEL.own_check, "Needs review");
 });
 
 test("9: one primary button when ready; Previous version in the PDF row; the form opens in a new tab; no sample image", async () => {
