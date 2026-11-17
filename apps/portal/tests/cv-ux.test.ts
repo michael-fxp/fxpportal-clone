@@ -130,8 +130,10 @@ test("9: one primary button when ready; Previous version in the PDF row; the for
   assert.match(ready, /btn-primary[^>]*>[\s\S]*?Approve/);
   assert.ok(ready.indexOf("Open my CV") < ready.indexOf("btn-primary"), "the PDF comes first in reading order");
   const revising = card(own("revision_requested", { source: "generated" }));
-  assert.match(revising, /<dl class="cv-card__pdf"><dt>PDF<\/dt><dd><a[^>]*href="\/api\/player\/cv\/file"[\s\S]*Previous version/);
-  assert.doesNotMatch(card(own("revision_requested", { hasFile: false })), /Previous version/);
+  assert.match(revising, /<div class="cv-card__pdf">/, "the PDF shows as a first-page thumbnail (drawn in the browser)");
+  assert.match(cardSource, /<CvPdfThumbnail src=\{FILE_ROUTE\} label=\{status === "own_check" \? "The CV you uploaded" : "Previous version"\} onOpen=\{openPdf\} \/>/);
+  assert.doesNotMatch(card(own("revision_requested", { hasFile: false })), /cv-card__pdf/);
+  assert.match(revising, /<section class="cv-card cv-card--player"/, "the player card: badge beside the title, text centred");
   assert.doesNotMatch(revising, /Open the PDF you last had/);
   const form = card({ ...own("form_sent", { hasFile: false, source: "generated" }), formUrl: "https://forms.example.test/cv" });
   assert.match(form, /<a class="[^"]*btn-secondary[^"]*cv-card__open[^"]*" href="https:\/\/forms\.example\.test\/cv" target="_blank"/);

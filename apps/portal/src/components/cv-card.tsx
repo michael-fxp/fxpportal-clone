@@ -8,7 +8,7 @@ import { failureMessage } from "@/lib/http";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { cvProgress } from "@/lib/cv-progress";
 import { pdfModalLinkProps } from "@/lib/cv-opened";
-import { CvPdfModal } from "./cv-pdf-modal";
+import { CvPdfModal, CvPdfThumbnail } from "./cv-pdf-modal";
 import { CvSteps } from "./cv-steps";
 
 const FILE_ROUTE = CV_OWN_FILE;
@@ -65,7 +65,7 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
   const needsChoice = status === "not_started" || status === "own_failed";
   return (
-    <section className="cv-card" aria-labelledby="cv-card-title">
+    <section className="cv-card cv-card--player" aria-labelledby="cv-card-title">
       <div className="cv-card__head">
         <h3 id="cv-card-title">Your CV</h3>
         {cv && <StatusBadge tone={CV_STATUS_TONE[status]}>{CV_PLAYER_LABEL[status]}</StatusBadge>}
@@ -157,7 +157,7 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
       )}
 
       {cv?.hasFile && (status === "own_check" || status === "own_failed" || status === "revision_requested") && (
-        <dl className="cv-card__pdf"><dt>PDF</dt><dd><a className="player-link" href={FILE_ROUTE} {...pdfModalLinkProps(openPdf)}><Icon name="file-pdf" size={16} /> {status === "own_check" ? "The CV you uploaded" : "Previous version"}</a></dd></dl>
+        <div className="cv-card__pdf"><CvPdfThumbnail src={FILE_ROUTE} label={status === "own_check" ? "The CV you uploaded" : "Previous version"} onOpen={openPdf} /></div>
       )}
       {pdfOpen && <CvPdfModal title="Your CV" src={FILE_ROUTE} copyLink={publicLink || FILE_ROUTE} onClose={() => setPdfOpen(false)} />}
     </section>

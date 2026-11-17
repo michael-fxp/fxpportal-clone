@@ -134,3 +134,11 @@
   .ds-pdf-modal .modal__header{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title close" "tools tools"}
   .ds-pdf-modal__zoom-select.fxp-dropdown{width:132px}
 }
+/* PdfThumbnail: a PDF's first page as a button that opens it. */
+.ds-pdf-thumbnail{display:inline-grid;justify-items:center;gap:8px;padding:0;border:0;background:none;color:var(--accent,var(--ink));font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.ds-pdf-thumbnail__page{display:block;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 1px 4px rgba(16,24,40,.16);transition:border-color .15s}
+.ds-pdf-thumbnail__page canvas{display:block}
+.ds-pdf-thumbnail:hover .ds-pdf-thumbnail__page{border-color:var(--accent,var(--ink))}
+.ds-pdf-thumbnail:focus-visible{outline:none}.ds-pdf-thumbnail:focus-visible .ds-pdf-thumbnail__page{outline:2px solid var(--accent,var(--ink));outline-offset:2px}
+.ds-pdf-thumbnail__placeholder{display:grid;place-items:center;background:var(--surface-subtle);color:var(--muted)}
+.ds-pdf-thumbnail__label{display:inline-flex;align-items:center;gap:6px}
