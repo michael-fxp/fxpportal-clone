@@ -116,9 +116,11 @@ test("admin modal: the sections in order, every fact and link, CV or No CV, and 
   const details = section(html, "Details");
   assert.ok(details.indexOf('href="/players/c-revision"') > 0 && details.indexOf('href="/players/c-revision"') < details.indexOf("<dl"), "Open player comes first");
   assert.ok(details.includes("Open player"));
-  for (const [term, value] of [["On-screen label", "Header goal"], ["Clip note", "Jersey 9"], ["Editor", "Carla"], ["Timeline", "24-48 hours, due Nov 07, 2026 to Nov 08, 2026"], ["Revisions", "2 of 3"], ["Note", "Trim the intro"]]) {
+  for (const [term, value] of [["Status", "Revision"], ["On-screen label", "Header goal"], ["Editor", "Carla"], ["Timeline", "24-48 hours, due Nov 07, 2026 to Nov 08, 2026"], ["Revisions", "2 of 3"], ["Note", "Trim the intro"]]) {
     assert.ok(details.includes(`<dt>${term}</dt><dd>${value}</dd>`), term);
   }
+  assert.ok(!details.includes("Clip note"), "the clip note is the modal's description (plan 0106)");
+  assert.match(details, /<dl class="ds-properties" style="--property-label-width:120px" aria-label="Video details">/, "Details are DS property rows (plan 0106)");
   assert.match(details, /<dt>CV<\/dt><dd><a class="player-link" href="https:\/\/example\.com\/cv\.pdf" target="_blank" rel="noopener noreferrer">Open CV/);
   const links = section(html, "Media");
   for (const [href, label] of [["https://example.com/f.mp4", "Final video"], ["https://example.com/cc", "CapCut"]]) {
@@ -170,23 +172,22 @@ test("editor modal: start, final and CapCut forms by step; the label, clip note 
   }
   assert.ok(section(editorDetail(video("done")), "Actions").includes("Nothing to do at this step."));
   const html = editorDetail(video("revision", { latestNote: "Trim the intro", revisionCount: 1, cvUrl: "https://example.com/cv.pdf", missingFilesNote: "Blurred photo" }));
-  assert.ok(html.includes("Header goal") && html.includes("Jersey 9") && html.includes("https://example.com/p.jpg") && html.includes("<dt>Note</dt><dd>Trim the intro</dd>"));
+  assert.ok(html.includes("Header goal") && html.includes("https://example.com/p.jpg") && html.includes("<dt>Note</dt><dd>Trim the intro</dd>"));
   for (const gone of ["/players/", "Open player", "<dt>CV</dt>", "cv.pdf", "No CV", "<dt>Missing</dt>", "Blurred photo", "c-revision"]) assert.ok(!html.includes(gone), `no ${gone}`);
   assert.ok(!section(editorDetail(video("editing")), "Actions").includes("Assign editor"), "the admin's forms are not the editor's");
 });
 
-test("the activity pane: two headers, Manila time, actor and text, the note under its row; loading and failure states, with the notice under Try again (acceptance 11)", () => {
+test("the activity pane: a feed (plan 0106) with Manila time, actor and text, the note under its row; loading and failure states, with the notice under Try again (acceptance 11)", () => {
   const pane = (state: VideoActivityState) => renderToStaticMarkup(createElement(VideoActivityPane, { state, onRetry: () => undefined }));
   const ready = pane({ status: "ready", rows: [
     { id: "2", at: "2026-11-09T18:30:00.000Z", actor: "Grace", text: "Returned to editor", note: "Trim the intro" },
     { id: "1", at: "2026-11-08T01:00:00.000Z", actor: "Grace", text: "Editor assigned", note: null },
   ] });
-  assert.ok(ready.includes('<h3 class="modal-section__title">Activity</h3>'));
-  assert.deepEqual([...ready.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map(match => match[1]), ["Time", "Activity"]);
-  assert.ok(ready.includes('<time dateTime="2026-11-09T18:30:00.000Z">10 Nov 2026, 2:30 AM PHT</time>') || ready.includes('<time datetime="2026-11-09T18:30:00.000Z">10 Nov 2026, 2:30 AM PHT</time>'));
-  assert.match(ready, /<p class="ds-activity__text">Grace: Returned to editor<\/p><blockquote class="ds-activity__detail">Trim the intro<\/blockquote>/);
+  assert.ok(ready.includes('<section class="modal-section modal-section--plain">') && ready.includes('<h3 class="modal-section__title">Activity</h3>'));
+  assert.ok(!ready.includes("<table") && !ready.includes("modal-section__icon"), "a feed, no icon tile");
+  assert.match(ready, /<p class="ds-feed__text"><span class="ds-feed__actor">Grace<\/span> Returned to editor<span class="ds-feed__sep" aria-hidden="true"> · <\/span><time class="ds-feed__time" dateTime="2026-11-09T18:30:00.000Z">10 Nov 2026, 2:30 AM PHT<\/time><\/p><blockquote class="ds-feed__detail">Trim the intro<\/blockquote>/i);
   assert.ok(ready.indexOf("Returned to editor") < ready.indexOf("Editor assigned"), "the order the server gave: newest first");
-  assert.match(ready, /<div class="ds-activity-scroll" role="region" aria-label="Video activity" tabindex="0" style="max-height:320px;overflow-y:auto">/i, "capped at 320px, scrolls inside itself, reachable by keyboard (plan 0098)");
+  assert.match(ready, /<div class="ds-feed-scroll" role="region" aria-label="Video activity" tabindex="0" style="max-height:320px;overflow-y:auto">/i, "capped at 320px, scrolls inside itself, reachable by keyboard (plan 0098)");
   assert.equal(ready.split("<blockquote").length - 1, 1);
   assert.ok(pane({ status: "ready", rows: [] }).includes("No activity yet."));
   assert.ok(pane({ status: "loading" }).includes("Loading activity…"));
@@ -208,7 +209,9 @@ test("each notice sits under the button that triggers it, in the source order of
   assert.ok(!boards.includes("actions:") && !boards.includes("href:"), "a card carries no actions and no link");
   assert.match(source, /<Modal open size="2xl" title=\{view\.video\.playerName\}/, "titled with the player's name");
   assert.ok(!source.includes("aside="), "one column, no right-hand pane (plan 0098)");
-  assert.match(source, /eyebrow=\{<StatusBadge>\{VIDEO_STATUS_LABEL\[view\.video\.status\]\}<\/StatusBadge>\}>\s*<VideoDetail view=\{view\} onDone=\{done\} \/>\s*<VideoActivityPane /, "badge-only header; Activity after the details (plan 0098)");
+  assert.match(source, /layout="panel"[^\n]*description=\{view\.video\.clipNote \|\| undefined\}/, "the panel layout, with the clip note as the description (plan 0106)");
+  assert.match(source, /eyebrow=\{<><span>\{view\.kind === "admin" \? "Videos" : "Editing"\}<\/span><span aria-hidden="true">\/<\/span><StatusBadge>\{VIDEO_STATUS_LABEL\[view\.video\.status\]\}<\/StatusBadge><\/>\}>\s*<VideoDetail view=\{view\} onDone=\{done\} \/>\s*<VideoActivityPane /, "breadcrumb and status badge above the title; Activity after the details (plan 0106)");
+  assert.ok(!source.includes("video-modal") && !readFileSync("src/app/globals.css", "utf8").includes(".video-modal"), "no .video-modal rules left (plan 0106)");
   assert.ok(!source.includes("columnTitle") && !boards.includes("columnTitle"), "no column name in the header");
   assert.match(boards, /<VideoCardModal key=\{id\} /, "keyed by video, not by status, so the modal stays open through an action");
 });
@@ -238,14 +241,16 @@ test("sidebar: Videos for admins only, Editing for admins and staff with the hub
 });
 
 
-test("active assigned admin cards offer handover; editor views never do, including an inactive current editor absent from options", () => {
+test("active assigned admin cards offer handover in the Editor row's ghost picker (plan 0106); editor views never do, including an inactive current editor absent from options", () => {
   for (const status of ["ready_for_editing", "editing", "revision"] as const) {
     const item = video(status, { assignedEditorId: "old", editorName: "Old editor" });
-    const actions = section(adminDetail(item, [{ id: "new", name: "Replacement" }]), "Actions");
-    assert.ok(actions.includes("Change editor") && actions.includes("original deadline stay the same"));
-    assert.ok(!section(editorDetail(item), "Actions").includes("Change editor"));
+    const details = section(adminDetail(item, [{ id: "new", name: "Replacement" }]), "Details");
+    const editorRow = details.slice(details.indexOf("<dt>Editor</dt>"), details.indexOf("</dd>", details.indexOf('class="video-card__help"')));
+    assert.ok(editorRow.includes('class="fxp-dropdown fxp-dropdown--ghost"') && editorRow.includes('aria-label="Change editor"') && editorRow.includes("Old editor") && editorRow.includes("original deadline stay the same"), status);
+    assert.ok(!section(adminDetail(item, [{ id: "new", name: "Replacement" }]), "Actions").includes("fxp-dropdown"), `${status}: the picker is not in Actions`);
+    assert.ok(!editorDetail(item).includes("fxp-dropdown--ghost"));
   }
-  const none = section(adminDetail(video("editing", { assignedEditorId: "e" })), "Actions");
+  const none = section(adminDetail(video("editing", { assignedEditorId: "e" })), "Details");
   assert.ok(none.includes("No other eligible editors"));
 });
 

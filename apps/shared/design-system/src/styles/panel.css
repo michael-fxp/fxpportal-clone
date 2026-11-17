@@ -1,0 +1,68 @@
+/* Plan 0106: an issue panel's look on design-system tokens. Ghost Dropdown, PropertyList, ActivityFeed, ModalSection plain and Modal layout="panel".
+   Scale: eyebrow 13/500 muted; title 24/600; description 14 muted; section heading 13/600 ink; property label 13 muted; value 14 ink; feed 13, time 12 muted. */
+
+/* Ghost Dropdown: the value reads as plain text with a chevron; hover and open get a soft fill; the focus ring stays. */
+.fxp-dropdown.fxp-dropdown--ghost{display:inline-flex;width:auto;max-width:calc(100% + 8px);margin-left:-8px;vertical-align:middle}
+.fxp-dropdown--ghost .fxp-dropdown__summary{min-width:0}
+.fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger{display:inline-flex;align-items:center;width:max-content;max-width:100%;min-height:32px;margin:0;padding:5px 30px 5px 8px;border:0;border-radius:6px;background:transparent;color:var(--ink);font-size:14px;font-weight:500;line-height:20px;box-shadow:none}
+.fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger:hover:not(:disabled),.fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger[aria-expanded=true]{background:var(--surface-subtle);box-shadow:none}
+.fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:1px}
+.fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger.is-placeholder{color:var(--muted)}
+.fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger:disabled{background:transparent;color:var(--muted);cursor:not-allowed}
+.fxp-dropdown--ghost .fxp-dropdown__arrow{right:8px;width:14px;height:14px;color:var(--muted)}
+.fxp-dropdown.fxp-dropdown--sm>.fxp-dropdown__trigger{min-height:28px;padding-top:4px;padding-bottom:4px;font-size:13px}
+.fxp-dropdown.fxp-dropdown--sm:not(.fxp-dropdown--ghost)>.fxp-dropdown__trigger{min-height:36px;padding:7px 36px 7px 12px;border-radius:8px}
+.fxp-dropdown__menu.fxp-dropdown__menu--ghost{width:auto;min-width:max(220px,var(--radix-select-trigger-width));max-width:calc(100vw - 24px);border-radius:10px;border-color:var(--line);box-shadow:0 12px 32px #10182820}
+.fxp-dropdown__menu--ghost .fxp-dropdown__list{padding:4px;gap:1px}
+.fxp-dropdown__menu--ghost .fxp-dropdown__option{min-height:34px;padding:7px 10px;border-radius:6px;font-size:14px;line-height:20px}
+.fxp-dropdown__menu--ghost .fxp-dropdown__check{width:16px;height:16px}
+[data-theme=dark] .fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger{background:transparent;color:var(--ink)}
+[data-theme=dark] .fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger:hover:not(:disabled),[data-theme=dark] .fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger[aria-expanded=true]{background:var(--surface-subtle)}
+[data-theme=dark] .fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger:disabled{color:var(--muted)}
+
+/* PropertyList: a fixed muted label column, values on the right; stacks under 560px. */
+.ds-properties{--property-label-width:140px;display:grid;gap:2px;margin:0;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.ds-property{display:grid;grid-template-columns:var(--property-label-width) minmax(0,1fr);gap:12px;align-items:center;min-height:34px}
+.ds-property>dt{display:flex;align-items:center;gap:6px;min-width:0;color:var(--muted);font-size:13px;font-weight:400}
+.ds-property__icon{flex:none}
+.ds-property>dd{margin:0;min-width:0;color:var(--ink);font-weight:500}
+.ds-property--note{align-items:start;margin:6px -12px 0;padding:10px 12px;border-radius:8px;background:var(--surface-subtle)}
+.ds-property--note>dd{font-weight:400}
+@media(max-width:560px){.ds-property{grid-template-columns:minmax(0,1fr);gap:2px;min-height:0;padding:4px 0}.ds-property--note{padding:10px 12px;margin:6px 0 0}.ds-property .fxp-dropdown.fxp-dropdown--ghost{margin-left:0}}
+
+/* ActivityFeed: a dot per event on a thin vertical rule; muted time after the text. */
+.ds-feed{position:relative;display:grid;gap:12px;margin:0;padding:0;list-style:none;font-size:13px;line-height:20px}
+.ds-feed::before{content:"";position:absolute;left:4px;top:8px;bottom:8px;width:1px;background:color-mix(in srgb,var(--line) 70%,transparent)}
+.ds-feed__item{position:relative;display:grid;grid-template-columns:9px minmax(0,1fr);gap:12px;align-items:start}
+.ds-feed__dot{position:relative;width:9px;height:9px;margin-top:6px;box-sizing:border-box;border:2px solid var(--surface,#fff);border-radius:50%;background:var(--muted)}
+.ds-feed__body{min-width:0}
+.ds-feed__text{margin:0;color:var(--muted);overflow-wrap:anywhere}
+.ds-feed__actor{color:var(--ink);font-weight:500}
+.ds-feed__time{color:var(--muted);font-size:12px;white-space:nowrap}
+.ds-feed__detail{margin:6px 0 0;padding:8px 12px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent);border-radius:8px;color:var(--ink);font-size:13px;line-height:20px;overflow-wrap:anywhere}
+.ds-feed-empty{margin:0;color:var(--muted);font-size:13px;line-height:20px}
+.ds-feed-scroll{margin-right:-8px;padding-right:8px}
+.ds-feed-scroll:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:2px;border-radius:6px}
+
+/* ModalSection plain: a faint hairline above, a small ink heading, no icon tile. */
+.modal-section.modal-section--plain{grid-template-columns:minmax(0,1fr);gap:12px}
+.modal-section__rule{height:1px;margin:0 0 8px;border:0;background:color-mix(in srgb,var(--line) 45%,transparent)}
+.modal-section--plain .modal-section__title{font-size:13px;font-weight:600;letter-spacing:0;line-height:20px;color:var(--ink)}
+.modal-section--plain .modal-section__body{grid-column:1;gap:12px;font-size:13px;line-height:20px}
+.modal-section--plain .modal-section__body>p,.modal-section--plain .muted{margin:0;font-size:13px;line-height:20px;color:var(--muted)}
+
+/* Modal layout="panel" (the PR #128 rules, now in the design system). */
+.modal--panel .modal__panel{padding:20px 24px 24px}
+.modal--panel .modal__heading{gap:10px}
+.modal--panel .modal__eyebrow{gap:6px;color:var(--muted);font-size:13px;font-weight:500;line-height:20px}
+.modal--panel .modal__title{font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.25;overflow-wrap:anywhere}
+.modal--panel .modal__description{margin:8px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+.modal--panel .modal__body{margin-top:20px;display:grid;gap:24px}
+.modal--panel .modal__body>.modal-section--plain:first-child .modal-section__rule{margin-bottom:4px}
+.modal--panel :is(.field-help,.fxp-selection__help,.ds-textarea__count,.ds-char-count,.counter){font-size:13px}
+.modal--panel .player-link{font-size:13px;font-weight:500}
+.modal.modal--panel :is(label,.wizard-field>label,.wizard-field>span,.field-label,.fxp-label,legend),[data-theme=dark] .modal.modal--panel :is(.wizard-field>label,.wizard-field>span){font-size:13px;font-weight:500;color:var(--muted)}
+.modal.modal--panel .wizard-field>.field.textarea-wrap>.counter{font-size:13px}
+.modal--panel :is(input,textarea,.fxp-dropdown:not(.fxp-dropdown--ghost)>.fxp-dropdown__trigger,.fxp-selection__trigger){font-size:13px}
+[data-theme=dark] .modal.modal--panel{border:1px solid color-mix(in srgb,var(--line) 45%,transparent)}
+@media(max-width:560px){.modal--panel .modal__panel{padding:16px}.modal--panel .modal__title{font-size:20px}}
