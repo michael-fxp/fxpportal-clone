@@ -58,7 +58,7 @@ test("seed creates a password-less invited account and sends one 0067 invite lin
     const auth = createAccountAuth(database, { APP_URL: ORIGIN });
     const ok = await auth.handler(new Request(`${ORIGIN}/api/auth/reset-password`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN }, body: JSON.stringify({ token: tokenOf(sent[0].text), newPassword: "a-new-secret-1" }) }));
     assert.equal(ok.status, 200);
-    assert.deepEqual(await ok.json(), { status: true, redirectTo: "/player" });
+    assert.deepEqual(await ok.json(), { status: true, redirectTo: "/player/home" });
     assert.equal((await account(database, "c-ann@example.test"))?.status, "active");
     const logs = log.lines.join("\n");
     assert.doesNotMatch(logs, /@example\.test|token=|accept-invite/, "no email, token or link in the logs");

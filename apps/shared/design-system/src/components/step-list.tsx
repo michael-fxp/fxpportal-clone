@@ -16,8 +16,8 @@ function Marker({ state, number }: { state: StepListState; number: number }) {
   );
 }
 
-/** The open dropdown closes on Escape, or on a press outside the list. Pure, so it is tested without a DOM. */
-export function stepListShouldClose(open: boolean, event: { type: "keydown"; key: string } | { type: "pointerdown"; inside: boolean }): boolean {
+/** The open dropdown closes on Escape, on a press outside the list, or when focus moves outside it. Pure, so it is tested without a DOM. */
+export function stepListShouldClose(open: boolean, event: { type: "keydown"; key: string } | { type: "pointerdown" | "focusout"; inside: boolean }): boolean {
   if (!open) return false;
   return event.type === "keydown" ? event.key === "Escape" : !event.inside;
 }
@@ -48,7 +48,8 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
   }, [open]);
   const index = Math.max(0, steps.findIndex(step => step.id === selected)), shown = steps[index];
   return (
-    <nav ref={navRef} className={cx("ds-step-list", open && "is-open", className)} aria-label={label}>
+    <nav ref={navRef} className={cx("ds-step-list", open && "is-open", className)} aria-label={label}
+      onBlur={event => { if (stepListShouldClose(open, { type: "focusout", inside: !!event.relatedTarget && event.currentTarget.contains(event.relatedTarget as Node) })) setOpen(false); }}>
       <button ref={toggleRef} type="button" className="ds-step-list__toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(value => !value)}>
         <span className="ds-step-list__count">Step {index + 1} of {steps.length}</span>
         {shown && <span className="ds-step-list__toggle-title">{shown.title}</span>}

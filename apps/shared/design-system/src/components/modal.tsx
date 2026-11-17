@@ -25,7 +25,7 @@ export type ModalTone = "brand" | "success" | "danger" | "info";
 export function Modal({ open, onClose, title, description,  size = "md", footer, eyebrow, aside, asideLabel, className, headerTools, truncateTitle = false, layout = "default", children }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode;
   /** No longer drawn (the header has no featured icon); kept so `ConfirmModal` can pick its confirm button from it. */
-  tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl";
+  tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl" | "full";
   /** Buttons row. Inside a form, render `ModalFooter` in the body instead so submit works. */
   footer?: ReactNode; children?: ReactNode;
   /** A line above the title that says where this record sits, such as its column and status. */
@@ -97,7 +97,7 @@ export function ModalFooter({ children, className }: { children: ReactNode; clas
  * `confirmDisabled` keeps the confirm button off until something in the children is done (for example a required tick); Cancel still works.
  */
 export function ConfirmModal({ open, title, description, tone = "brand", confirmLabel, size, busy = false, confirmDisabled = false, error, children, onConfirm, onClose }: {
-  open: boolean; size?: "md" | "lg" | "xl" | "2xl"; title: string; description?: ReactNode; tone?: ModalTone; confirmLabel: string;
+  open: boolean; size?: "md" | "lg" | "xl" | "2xl" | "full"; title: string; description?: ReactNode; tone?: ModalTone; confirmLabel: string;
   busy?: boolean; confirmDisabled?: boolean; error?: string; onConfirm: () => void; onClose: () => void;
   /** Structured content under the description (for example an `ItemGroup`), above the error. */
   children?: ReactNode;

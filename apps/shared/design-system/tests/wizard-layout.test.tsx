@@ -37,6 +37,8 @@ test("StepList: done shows a check, pending a dotted circle, locked a lock; each
 test("StepList: the open dropdown closes on Escape or a press outside, not on other keys or a press inside", () => {
   assert.equal(stepListShouldClose(true, { type: "keydown", key: "Escape" }), true);
   assert.equal(stepListShouldClose(true, { type: "keydown", key: "Enter" }), false);
+  assert.equal(stepListShouldClose(true, { type: "focusout", inside: false }), true, "focus left the list");
+  assert.equal(stepListShouldClose(true, { type: "focusout", inside: true }), false, "focus moved within the list");
   assert.equal(stepListShouldClose(true, { type: "pointerdown", inside: false }), true);
   assert.equal(stepListShouldClose(true, { type: "pointerdown", inside: true }), false);
   assert.equal(stepListShouldClose(false, { type: "keydown", key: "Escape" }), false, "a closed list stays closed");

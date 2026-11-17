@@ -59,8 +59,10 @@ test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt 
 test("the payment message says one thing per link state: none yet, open, or no longer usable", () => {
   const pay = (linkState: PaymentLinkState | null) => view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", video: null, payNowUrl: null, linkState } });
   assert.match(pay(null), /The team will email you a payment link\./);
-  for (const state of ["sent", "unsent", "send_failed"] as const) assert.match(pay(state), /Open the payment link in the email we sent you to upload your receipt\./, state);
-  for (const state of ["expired", "revoked", "used"] as const) assert.match(pay(state), /Your payment link has expired\. Contact the FutXPerform team for a new one\./, state);
+  assert.match(pay("sent"), /Open the payment link in the email we sent you to upload your receipt\./);
+  for (const state of ["unsent", "send_failed"] as const) assert.match(pay(state), /The team will email you a payment link\./, state);
+  for (const state of ["revoked", "used"] as const) assert.match(pay(state), /Your payment link is no longer valid\. The team will send you a new one\./, state);
+  assert.match(pay("expired"), /Your payment link has expired\. Contact the FutXPerform team for a new one\./);
   assert.doesNotMatch(pay("expired"), />Pay now/);
 });
 
@@ -103,4 +105,13 @@ test("the video step shows its forms in the content area, not in a modal", () =>
   assert.match(review, /Ready for your review/);
   assert.match(review, /Approve video<\/button>/);
   assert.doesNotMatch(review, /role="dialog"/);
+});
+
+test("the CV step uses the player's CV form address (cvForm) when there is no CV row yet", () => {
+  const url = "https://forms.example.test/cv?first=James";
+  const none = view({ onboarding: "approved", cv: null, video: null }, "cv", { cvForm: url });
+  assert.match(none, /aria-label="How to add your CV"/); assert.match(none, /Create one with us/);
+  const steps = wizardSteps({ onboarding: "approved", cv: "form_sent", video: null });
+  const sent = renderToStaticMarkup(createElement(PlayerWizardView, { detail: { ...detail, cvForm: url, cv: { status: "form_sent", source: "generated", note: null, hasFile: false } }, steps, selected: "cv", onSelect: () => undefined }));
+  assert.match(sent, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv\?first=James" title="CV form"/);
 });

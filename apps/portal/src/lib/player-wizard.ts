@@ -79,3 +79,10 @@ export function nextOpenStep(steps: readonly WizardStep[], id: WizardStepId): Wi
 
 /** Old `?tab=` values of the player's Home that now live on My profile. */
 export const PROFILE_TABS = ["overview", "intake", "activity"] as const;
+
+/** The search string with `step` set and `tab` dropped (the step supersedes the old tab); other params stay. */
+export function stepSearch(search: string, step: WizardStepId): string {
+  const params = new URLSearchParams(search);
+  params.delete("tab"); params.delete("step"); params.set("step", step);
+  return `?${params.toString()}`;
+}

@@ -28,7 +28,7 @@ export type DetailTab = typeof DETAIL_TABS[number]["value"];
 /** Who is reading the page: `admin` on /players/<id>, `player` on their own Home (plan 0073). */
 export type DetailAudience = "admin" | "player";
 /** The player's tabs, in this order (plan 0091). */
-/** Issue #143: CV Upload and Video Highlights moved into the wizard at /player; My profile keeps Overview, Intake and Activity. */
+/** Issue #143: CV Upload and Video Highlights moved into the wizard on the player Home (/player/home); My profile keeps Overview, Intake and Activity. */
 const PLAYER_DETAIL_TABS: readonly DetailTab[] = ["overview", "intake", "activity"];
 const PLAYER_ONLY_TABS: readonly DetailTab[] = ["cv", "video"];
 /** The tabs this audience has, in its order. */
@@ -186,6 +186,8 @@ export function nextActionFor(state: { submission: { id: string; status: Approva
 
 /** What the page and `GET /api/players/[id]` return. Dates are ISO strings; `activity` is newest first. */
 export type PlayerDetail = {
+  /** The player's own view only, while they choose or fill in the CV form: the form's address, prefilled from their contact. */
+  cvForm?: string;
   player: PlayerDetailFields;
   /** The newest registration in the portal for this player, if any (players onboarded before the portal have none). */
   submission: { id: string; status: ApprovalStatus; submittedAt: string } | null;

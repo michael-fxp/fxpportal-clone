@@ -1,4 +1,5 @@
 "use client";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert, Button, EmptyState, Icon, Item, StatusBadge, StepList, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
@@ -7,7 +8,7 @@ import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
 import { approvalStatusLabel } from "@/lib/player-approvals";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
-import { WIZARD_STEPS, nextOpenStep, stepFromQuery } from "@/lib/player-wizard";
+import { WIZARD_STEPS, nextOpenStep, stepFromQuery, stepSearch } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import type { VideoStatus } from "@/lib/video";
 import { CvCard } from "./cv-card";
@@ -38,11 +39,12 @@ const VIDEO_WAITING: Partial<Record<VideoStatus, string>> = {
   revision: "The editor is working on your changes. We will tell you when the new version is ready.",
 };
 
-/** One message per payment link state: none made yet, still usable, or no longer usable. */
+/** One message per payment link state: sent, not sent yet, no longer valid, or expired. */
 function payMessage(state: PaymentLinkState | null): string {
-  if (state === null) return "The team will email you a payment link.";
-  if (state === "sent" || state === "unsent" || state === "send_failed") return "Open the payment link in the email we sent you to upload your receipt.";
-  return "Your payment link has expired. Contact the FutXPerform team for a new one.";
+  if (state === "sent") return "Open the payment link in the email we sent you to upload your receipt.";
+  if (state === "revoked" || state === "used") return "Your payment link is no longer valid. The team will send you a new one.";
+  if (state === "expired") return "Your payment link has expired. Contact the FutXPerform team for a new one.";
+  return "The team will email you a payment link.";
 }
 
 /** Step 1 (Q2): a read-only summary of the registration, payment and receipt; the way to pay while it is not complete. */
@@ -76,7 +78,7 @@ function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep
   return (
     <>
       {step.phase === "waiting" && waiting && <StatusPanel title={CV_PLAYER_LABEL[status]}>{waiting}</StatusPanel>}
-      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} publicLink={status === "approved" ? publicCvFile(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
+      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} formUrl={detail.cvForm ?? detail.cv?.formUrl ?? ""} publicLink={status === "approved" ? publicCvFile(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
     </>
   );
 }
@@ -134,6 +136,10 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
 export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; failure?: string; steps: readonly WizardStep[] }) {
   const params = useSearchParams(), router = useRouter();
   const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps);
+  // No ?step= yet: write the step shown into the URL, so router.refresh() after a CV or video action keeps it on screen.
+  useEffect(() => {
+    if (!params.get("step")) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
+  }, [params, selected]);
   function select(id: WizardStepId) {
     if (id === selected && params.get("step") === id) return;
     window.history.pushState(null, "", `?step=${id}`);

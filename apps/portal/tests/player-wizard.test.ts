@@ -1,7 +1,7 @@
 // The player wizard's step states (issue #143), pure: from the D1 statuses of the registration, the CV and the video.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextOpenStep, openingStep, stepFromQuery, wizardSteps } from "../src/lib/player-wizard";
+import { nextOpenStep, openingStep, stepFromQuery, stepSearch, wizardSteps } from "../src/lib/player-wizard";
 
 const states = (input: Parameters<typeof wizardSteps>[0]) => wizardSteps(input).map(step => step.state);
 const phases = (input: Parameters<typeof wizardSteps>[0]) => wizardSteps(input).map(step => step.phase);
@@ -53,4 +53,10 @@ test("Continue goes to the next step the player can open", () => {
   assert.equal(nextOpenStep(steps, "onboarding"), "cv");
   assert.equal(nextOpenStep(steps, "cv"), "video");
   assert.equal(nextOpenStep(wizardSteps({ onboarding: "approved", cv: "approved", video: "done" }), "video"), undefined, "Shortlist and Opportunities are not built");
+});
+
+test("stepSearch writes the step, drops the old tab and keeps other params", () => {
+  assert.equal(stepSearch("", "cv"), "?step=cv");
+  assert.equal(stepSearch("?tab=assets&x=1", "video"), "?x=1&step=video");
+  assert.equal(stepSearch("?step=cv", "onboarding"), "?step=onboarding");
 });

@@ -26,7 +26,7 @@ export function ResetPasswordForm({ acceptInvite = false, linkToken }: { acceptI
       const res = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (res.ok && token) {
         const result = await res.clone().json().catch(() => null) as { redirectTo?: string } | null;
-        if (result?.redirectTo === "/player") { location.assign("/player"); return; }
+        if (result?.redirectTo === "/player/home") { location.assign("/player/home"); return; }
       }
       setMessage(res.ok ? (token ? "Password updated. You can now sign in." : "If that login exists, a reset link has been sent.") : "We couldn’t complete that request. Use a current link and try again.");
     } catch { setMessage("Unable to connect. Please try again."); }

@@ -1,16 +1,14 @@
 # Plan: Player portal as a step wizard
 
-Status: built, not deployed (portal 0.3.111, branch `feat/player-wizard`).
+Status: built and on staging, not merged (portal 0.3.112, branch `feat/player-wizard`, PR #144).
 
 The contract is GitHub issue #143 and its comment on the notification bell (Spec, Acceptance criteria, Decisions Q1 to Q11). This file records what was built.
 
 ## As built
 
 - Design system: `WizardLayout` (top bar with logo, `actions` and the X link; step column with the brand illustration on a soft gradient; content area), `WizardPanel` (heading, description, body, one wide action) and `StepList` (states current, pending, done, locked; below 760px a "Step N of M" bar with a dropdown). Illustration: static `assets/wizard-illustration.svg`, hidden below 760px. New icon `circle-dashed` (Phosphor `CircleDashed`). CSS `styles/wizard-layout.css`. Markup tests `tests/wizard-layout.test.tsx`.
-- Replaced by the 17 Nov change (below): Portal routes: `/player` moved to the `(wizard)` route group (same sign-in checks as `(app)`, no shell). `/player/home` (slim Home: current step, Continue setup, My profile) and `/player/profile` (Overview, Intake, Activity) are in `(app)`. Players' sidebar: Home and My profile. Old `/player?tab=overview|intake|activity` redirects to My profile; `/player/profile?tab=cv|assets|video` redirects to the wizard step.
 - Step logic: pure `src/lib/player-wizard.ts` with unit tests. Data: `getOwnPlayerDetail` adds `journey` (registration status, video status, the open payment link's provider Pay now URL). No table, no migration, no GHL write, no mail.
 - Steps reuse `CvCard` (CV step) and the video forms (`PlayerVideoStepView`, the same `SubmissionForm` and `PlayerVideoDetail`, in the content area instead of a modal). Waiting states show a status panel and no Continue; Continue shows only on a done step.
-- Replaced by the 17 Nov change (below): Notifications: the existing bell sits in the wizard top bar, directly left of X. Old notification links `/player?tab=video` open the Video highlights step.
 
 ## Deviations
 
@@ -24,4 +22,11 @@ Owner request: "Put the step by step wizard on Home page." The wizard moved from
 - `WizardLayout` has an `embedded` mode: no top bar, logo or X; no second `main` landmark. The shell holds the notifications bell and My profile (sidebar).
 - `/player` redirects to `/player/home` and keeps `?step=` and `?tab=`, so old links, emails and notifications still open the right step. Sign-in and the dashboard send players to Home.
 - The slim Home card and the wizard's own top bar are removed. Portal 0.3.111.
-- As built now: the wizard is embedded at `/player/home` inside the portal shell; `/player` redirects there and keeps the query; the shell has the bell and My profile. Links in notifications, CV mail and My profile go to `/player/home?step=cv|video`. Step 1 reads the newest payment link's state and says one of: no link yet, open the emailed link, or the link has expired.
+- As built now: the wizard is embedded at `/player/home` inside the portal shell; `/player` redirects there and keeps the query; the shell has the bell and My profile. Links in notifications, CV mail and My profile go to `/player/home?step=cv|video`. Step 1 reads the newest payment link's state and says one of: no link yet, open the emailed link, the link is no longer valid, or the link has expired. Without `?step=` the page writes the shown step into the URL, so a refresh after a CV or video action keeps the step. Activation and password reset send players to `/player/home`. The CV step uses the player's prefilled CV form address. Merged with main; portal 0.3.112.
+
+## History
+
+Replaced by the 17 Nov change (above):
+
+- Portal routes: `/player` moved to the `(wizard)` route group (same sign-in checks as `(app)`, no shell). `/player/home` (slim Home: current step, Continue setup, My profile) and `/player/profile` (Overview, Intake, Activity) are in `(app)`. Players' sidebar: Home and My profile. Old `/player?tab=overview|intake|activity` redirects to My profile; `/player/profile?tab=cv|assets|video` redirects to the wizard step.
+- Notifications: the existing bell sits in the wizard top bar, directly left of X. Old notification links `/player?tab=video` open the Video highlights step.

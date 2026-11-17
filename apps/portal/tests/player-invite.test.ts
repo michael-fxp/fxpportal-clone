@@ -303,7 +303,7 @@ test("accepting the link: the player sets a password, is signed in with the play
     await database.prepare("UPDATE auth_tokens SET expires_at=9999999999").run();
     const ok = await accept(database, second);
     assert.equal(ok.status, 200);
-    assert.deepEqual(await ok.clone().json(), { status: true, redirectTo: "/player" }, "a player lands on /player");
+    assert.deepEqual(await ok.clone().json(), { status: true, redirectTo: "/player/home" }, "a player lands on /player/home");
     const cookie = ok.headers.get("set-cookie")!.split(";")[0];
     const session = await auth(database).api.getSession({ headers: new Headers({ cookie }) });
     assert.deepEqual([session?.user.role, session?.user.status, session?.user.hubs, session?.user.mustChangePassword], ["player", "active", [], false]);
