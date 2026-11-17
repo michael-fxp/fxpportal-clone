@@ -25,12 +25,12 @@ const payments = (summary: Partial<PaymentsDetail["summary"]>): PaymentsDetail =
 /** The dialog with the figure markers taken out, so its wording can be read as text. */
 const dialog = (patch: Partial<Parameters<typeof ApproveDialog>[0]> = {}) => plain(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({}), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined, ...patch }));
 
-test("the Approve dialog says approval confirms the sale and payment information were reviewed, shows reported against verified, and needs the tick before Approve is enabled", () => {
+test("the Approve dialog says approval confirms the sale and payment information were reviewed, shows the reported amount, and needs the tick before Approve is enabled", () => {
   const markup = dialog();
   assert.match(markup, /Approving confirms that you reviewed the sale and the payment information/);
   assert.match(markup, /Emails the player[\s\S]*Updates GHL[\s\S]*tags it pro_pathway/, "the two things approval does");
   assert.doesNotMatch(markup, /Confirms the sale and payment information were reviewed|Nothing else changes/, "the simplified dialog drops the repeated cards");
-  assert.match(markup, /Reported USD 600, verified USD 0/);
+  assert.match(markup, /Amount[\s\S]*USD 600/);
   assert.ok(markup.includes(PAYMENT_CHECK_LABEL) && PAYMENT_CHECK_LABEL === "I verified the actual payment (not only the receipt)");
   assert.match(markup, /<input[^>]*type="checkbox"/);
   assert.doesNotMatch(markup.match(/<input[^>]*type="checkbox"[^>]*>/)![0], /checked/, "the tick starts empty");
@@ -41,18 +41,18 @@ test("the Approve dialog says approval confirms the sale and payment information
 
 test("the Approve dialog shows its amounts as figures, in the same words", () => {
   const markup = html(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({ verifiedMinor: 20000, provisionalMinor: 40000 }), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined }));
-  assert.match(markup, /Reported <span class="fxp-figure">USD 600<\/span>, verified <span class="fxp-figure">USD 200<\/span>/);
+  assert.match(markup, /Amount[\s\S]*<span class="fxp-figure">USD 600<\/span>/);
   assert.match(markup, /<span class="fxp-figure">USD 400<\/span> reported is not verified yet/);
 });
 
 test("with no verified payment the dialog says so and still offers the tick; with part or all verified it says what is left", () => {
   assert.match(dialog(), /No reported payment is verified yet[\s\S]*tick the box below to approve without a verified payment/);
   const partial = dialog({ payments: payments({ verifiedMinor: 20000, provisionalMinor: 40000 }) });
-  assert.match(partial, /Reported USD 600, verified USD 200/);
+  assert.match(partial, /Amount<\/p><p class="fxp-item__description">USD 600</);
   assert.match(partial, /USD 400 reported is not verified yet/);
   assert.doesNotMatch(partial, /No reported payment is verified yet/);
   const all = dialog({ payments: payments({ verifiedMinor: 60000, provisionalMinor: 0 }) });
-  assert.match(all, /Reported USD 600, verified USD 600/);
+  assert.match(all, /Amount<\/p><p class="fxp-item__description">USD 600</);
   assert.doesNotMatch(all, /is not verified yet|No reported payment/);
   const none = dialog({ payments: null });
   assert.match(none, /Payment figures are not available/);
