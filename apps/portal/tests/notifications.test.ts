@@ -60,7 +60,7 @@ test("each video move tells the right accounts and never the actor", () => run(a
   const first = (await listNotifications(database, "a1")).items.at(-1)!;
   assert.equal(first.title, "New footage from Pia (admin_review)", "the seed names the player with its status");
   assert.equal(first.href, "/video");
-  assert.equal((await listNotifications(database, "pl")).items[0].href, "/player?tab=video");
+  assert.equal((await listNotifications(database, "pl")).items[0].href, "/player/home?step=video");
 }));
 
 test("a player account moved to another contact is not told about its old contact's video (sol-loop S1)", () => run(async database => {
@@ -122,8 +122,8 @@ test("the routes read the session's own rows, check the origin and refuse other 
 const NOW = new Date(2026, 10, 12, 12, 0);
 const local = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, hour, minute).toISOString();
 const ITEMS = [
-  { id: "n1", title: "Your video is ready for review", body: "Approve it or ask for changes.", href: "/player?tab=video", createdAt: local(12, 11, 55), readAt: null, ...noticeLook("video_ready") },
-  { id: "n2", title: "Some files are missing", body: null, href: "/player?tab=video", createdAt: local(11, 9), readAt: local(11, 10), ...noticeLook("video_files_missing") },
+  { id: "n1", title: "Your video is ready for review", body: "Approve it or ask for changes.", href: "/player/home?step=video", createdAt: local(12, 11, 55), readAt: null, ...noticeLook("video_ready") },
+  { id: "n2", title: "Some files are missing", body: null, href: "/player/home?step=video", createdAt: local(11, 9), readAt: local(11, 10), ...noticeLook("video_files_missing") },
 ];
 
 test("each kind has its stage icon and tone, unknown kinds a neutral bell", () => {
@@ -166,7 +166,7 @@ test("bell: a labelled button with the unread count capped at 9+", () => {
 test("list: tone icon, unread marked, relative time with the full date, each links to its href", () => {
   const markup = renderToStaticMarkup(createElement(NotificationItems, { items: ITEMS, now: NOW, compact: true }));
   assert.match(markup, /<ul class="fxp-notices fxp-notices--compact">/);
-  assert.match(markup, /<li class="fxp-notices__item is-unread" data-notice-id="n1"><a href="\/player\?tab=video" class="fxp-notices__link"><span class="fxp-notices__icon fxp-notices__icon--info" aria-hidden="true">/);
+  assert.match(markup, /<li class="fxp-notices__item is-unread" data-notice-id="n1"><a href="\/player\/home\?step=video" class="fxp-notices__link"><span class="fxp-notices__icon fxp-notices__icon--info" aria-hidden="true">/);
   assert.match(markup, /<li class="fxp-notices__item" data-notice-id="n2">.*fxp-notices__icon--warning/);
   assert.equal(markup.split('<span class="sr-only">Unread: </span>').length - 1, 1);
   assert.match(markup, /<time dateTime="[^"]+" title="[^"]*2026[^"]*">5 min ago<\/time>/);

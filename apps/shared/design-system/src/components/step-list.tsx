@@ -1,12 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { cx } from "./utils";
 
 export type StepListState = "current" | "pending" | "done" | "locked";
 export type StepListItem = { id: string; title: string; state: StepListState };
 
-const STATE_TEXT: Record<StepListState, string> = { current: "Current step", pending: "Open", done: "Done", locked: "Locked" };
+const STATE_TEXT: Record<StepListState, string> = { current: "Next step", pending: "Open", done: "Done", locked: "Locked" };
 
 function Marker({ state, number }: { state: StepListState; number: number }) {
   return (
@@ -14,6 +14,12 @@ function Marker({ state, number }: { state: StepListState; number: number }) {
       {state === "current" ? number : state === "done" ? <Icon name="check-circle" size={18} weight="fill" /> : state === "locked" ? <Icon name="lock" size={16} /> : <Icon name="circle-dashed" size={18} />}
     </span>
   );
+}
+
+/** The open dropdown closes on Escape, or on a press outside the list. Pure, so it is tested without a DOM. */
+export function stepListShouldClose(open: boolean, event: { type: "keydown"; key: string } | { type: "pointerdown"; inside: boolean }): boolean {
+  if (!open) return false;
+  return event.type === "keydown" ? event.key === "Escape" : !event.inside;
 }
 
 /**
@@ -31,19 +37,32 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const listId = useId(), navRef = useRef<HTMLElement>(null), toggleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (stepListShouldClose(true, { type: "keydown", key: event.key })) { setOpen(false); toggleRef.current?.focus(); } };
+    const onPointer = (event: PointerEvent) => { if (stepListShouldClose(true, { type: "pointerdown", inside: !!navRef.current?.contains(event.target as Node) })) setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("pointerdown", onPointer); };
+  }, [open]);
   const index = Math.max(0, steps.findIndex(step => step.id === selected)), shown = steps[index];
   return (
-    <nav className={cx("ds-step-list", open && "is-open", className)} aria-label={label}>
-      <button type="button" className="ds-step-list__toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+    <nav ref={navRef} className={cx("ds-step-list", open && "is-open", className)} aria-label={label}>
+      <button ref={toggleRef} type="button" className="ds-step-list__toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(value => !value)}>
         <span className="ds-step-list__count">Step {index + 1} of {steps.length}</span>
         {shown && <span className="ds-step-list__toggle-title">{shown.title}</span>}
         <Icon name="chevron" size={16} />
       </button>
-      <ol className="ds-step-list__items" role="list">
+      <ol id={listId} className="ds-step-list__items" role="list">
         {steps.map((step, position) => (
           <li key={step.id}>
             <button type="button" className={cx("ds-step-list__step", `ds-step-list__step--${step.state}`, step.id === selected && "is-selected")} aria-current={step.id === selected ? "step" : undefined}
-              onClick={() => { setOpen(false); onSelect(step.id); }}>
+              onClick={() => {
+                setOpen(false); onSelect(step.id);
+                // On a phone the list is a dropdown: focus goes back to its toggle. On a wide screen the toggle is hidden (no offsetParent).
+                if (toggleRef.current?.offsetParent) toggleRef.current.focus();
+              }}>
               <Marker state={step.state} number={position + 1} />
               <span className="ds-step-list__title">{step.title}<span className="sr-only">, {STATE_TEXT[step.state]}</span></span>
             </button>

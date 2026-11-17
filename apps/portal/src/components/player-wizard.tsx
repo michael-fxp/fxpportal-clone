@@ -1,11 +1,10 @@
 "use client";
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Button, EmptyState, Icon, Item, StatusBadge, StepList, ToastProvider, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
-import type { ShellLink } from "@fxp/design-system";
+import { Alert, Button, EmptyState, Icon, Item, StatusBadge, StepList, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
 import { CV_PLAYER_LABEL, CV_STATUS_TONE, publicCvFile } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
+import type { PaymentLinkState } from "@/lib/payment-link";
 import { approvalStatusLabel } from "@/lib/player-approvals";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
 import { WIZARD_STEPS, nextOpenStep, stepFromQuery } from "@/lib/player-wizard";
@@ -39,6 +38,13 @@ const VIDEO_WAITING: Partial<Record<VideoStatus, string>> = {
   revision: "The editor is working on your changes. We will tell you when the new version is ready.",
 };
 
+/** One message per payment link state: none made yet, still usable, or no longer usable. */
+function payMessage(state: PaymentLinkState | null): string {
+  if (state === null) return "The team will email you a payment link.";
+  if (state === "sent" || state === "unsent" || state === "send_failed") return "Open the payment link in the email we sent you to upload your receipt.";
+  return "Your payment link has expired. Contact the FutXPerform team for a new one.";
+}
+
 /** Step 1 (Q2): a read-only summary of the registration, payment and receipt; the way to pay while it is not complete. */
 function OnboardingStep({ detail, step }: { detail?: Detail; step: WizardStep }) {
   const journey = detail?.journey, status = journey?.onboarding ?? null;
@@ -55,9 +61,7 @@ function OnboardingStep({ detail, step }: { detail?: Detail; step: WizardStep })
       <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {step.phase === "action" && (
         <div className="player-wizard__pay">
-          <Item tone="warning" icon="receipt" title="Pay and upload your receipt" description={journey?.linkOpen
-            ? "Open the payment link in the email we sent you to upload your receipt."
-            : "Your payment link has expired or was used. Contact the FutXPerform team for a new one."} />
+          <Item tone="warning" icon="receipt" title="Pay and upload your receipt" description={payMessage(journey?.linkState ?? null)} />
           {journey?.payNowUrl && <a className={buttonClass({ variant: "secondary" })} href={journey.payNowUrl} target="_blank" rel="noopener noreferrer">Pay now <Icon name="external-link" size={16} /></a>}
         </div>
       )}
@@ -116,7 +120,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else body = <VideoStep detail={detail} step={step} onChanged={onChanged} />;
   return (
     // The player's Home (issue #143): the wizard sits inside the portal shell, which holds the bell and My profile.
-    <WizardLayout embedded Link={Link as ShellLink} className="player-wizard"
+    <WizardLayout embedded className="player-wizard"
       steps={<StepList label="Setup steps" steps={steps} selected={step.id} onSelect={id => onSelect(id as WizardStepId)} />}>
       <WizardPanel key={step.id} eyebrow={eyebrow} title={step.title} description={DESCRIPTIONS[step.id]}
         action={next && <Button type="button" size="large" onClick={() => onSelect(next)}>Continue</Button>}>
@@ -135,5 +139,5 @@ export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; fail
     window.history.pushState(null, "", `?step=${id}`);
     document.querySelector(".player-wizard")?.scrollIntoView({ block: "start" });
   }
-  return <ToastProvider><PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} /></ToastProvider>;
+  return <PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} />;
 }

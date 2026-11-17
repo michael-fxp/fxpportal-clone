@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { StepList } from "../src/components/step-list";
+import { StepList, stepListShouldClose } from "../src/components/step-list";
 import { WizardLayout, WizardPanel } from "../src/components/wizard-layout";
 
 const steps = [
@@ -15,10 +15,11 @@ const steps = [
 
 test("StepList: a labelled nav with a mobile toggle and one button per step; the selected step has aria-current", () => {
   const html = renderToStaticMarkup(h(StepList, { steps, selected: "cv", onSelect: () => undefined, label: "Your steps" }));
-  assert.match(html, /^<nav class="ds-step-list" aria-label="Your steps"><button type="button" class="ds-step-list__toggle" aria-expanded="false"><span class="ds-step-list__count">Step 2 of 4<\/span><span class="ds-step-list__toggle-title">CV upload<\/span>/);
-  assert.match(html, /<ol class="ds-step-list__items" role="list">/);
+  assert.match(html, /^<nav class="ds-step-list" aria-label="Your steps"><button type="button" class="ds-step-list__toggle" aria-expanded="false" aria-controls="([^"]+)"><span class="ds-step-list__count">Step 2 of 4<\/span><span class="ds-step-list__toggle-title">CV upload<\/span>/);
+  const controls = html.match(/aria-controls="([^"]+)"/)?.[1];
+  assert.ok(controls && html.includes(`<ol id="${controls}" class="ds-step-list__items" role="list">`), "the toggle controls the list");
   assert.equal(html.match(/aria-current="step"/g)?.length, 1);
-  assert.match(html, /class="ds-step-list__step ds-step-list__step--current is-selected" aria-current="step"><span class="ds-step-list__marker ds-step-list__marker--current" aria-hidden="true">2<\/span><span class="ds-step-list__title">CV upload<span class="sr-only">, Current step<\/span>/);
+  assert.match(html, /class="ds-step-list__step ds-step-list__step--current is-selected" aria-current="step"><span class="ds-step-list__marker ds-step-list__marker--current" aria-hidden="true">2<\/span><span class="ds-step-list__title">CV upload<span class="sr-only">, Next step<\/span>/);
 });
 
 test("StepList: done shows a check, pending a dotted circle, locked a lock; each says its state in text", () => {
@@ -31,6 +32,14 @@ test("StepList: done shows a check, pending a dotted circle, locked a lock; each
   assert.match(html, /Shortlist<span class="sr-only">, Locked<\/span>/);
   assert.match(html, /Step 1 of 4/);
   assert.doesNotMatch(html, /disabled/, "every step can be pressed; the app decides what a locked step shows");
+});
+
+test("StepList: the open dropdown closes on Escape or a press outside, not on other keys or a press inside", () => {
+  assert.equal(stepListShouldClose(true, { type: "keydown", key: "Escape" }), true);
+  assert.equal(stepListShouldClose(true, { type: "keydown", key: "Enter" }), false);
+  assert.equal(stepListShouldClose(true, { type: "pointerdown", inside: false }), true);
+  assert.equal(stepListShouldClose(true, { type: "pointerdown", inside: true }), false);
+  assert.equal(stepListShouldClose(false, { type: "keydown", key: "Escape" }), false, "a closed list stays closed");
 });
 
 test("WizardLayout: top bar with logo, actions left of the X link, step column with the illustration, and the content area", () => {

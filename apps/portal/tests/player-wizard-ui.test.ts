@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PlayerWizardView } from "../src/components/player-wizard";
 import { PlayerVideoStepView } from "../src/components/player-video-board";
+import type { PaymentLinkState } from "../src/lib/payment-link";
 import type { PlayerDetail } from "../src/lib/player-detail";
 import { wizardSteps } from "../src/lib/player-wizard";
 import type { WizardInput, WizardStepId } from "../src/lib/player-wizard";
@@ -23,7 +24,7 @@ const detail: PlayerDetail = {
   submission: null, closer: null, payment: { label: "Paid in full", priceMinor: 120000, verifiedMinor: 120000, remainingMinor: 0, currency: "USD" },
   pause: null, guardian: null, cv: null, activity: [],
   nextAction: { kind: "none", title: "No pending action", description: "Nothing is needed from you right now." },
-  journey: { onboarding: "approved", video: null, payNowUrl: null, linkOpen: false },
+  journey: { onboarding: "approved", video: null, payNowUrl: null, linkState: null },
 };
 const view = (input: WizardInput, selected?: WizardStepId, extra: Partial<PlayerDetail> = {}) => {
   const steps = wizardSteps(input), d = { ...detail, ...extra, cv: input.cv ? { status: input.cv, source: "own" as const, note: null, hasFile: true } : null, journey: { ...detail.journey!, ...extra.journey, onboarding: input.onboarding, video: input.video } };
@@ -42,7 +43,7 @@ test("the wizard is the player's Home, inside the portal shell: no top bar, logo
 });
 
 test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt the player is told how to pay, with Pay now when the sender gave one", () => {
-  const html = view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", video: null, payNowUrl: "https://pay.example.test/x", linkOpen: true } });
+  const html = view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", video: null, payNowUrl: "https://pay.example.test/x", linkState: "sent" } });
   assert.deepEqual(stepStates(html), ["current", "locked", "locked", "locked", "locked"]);
   assert.match(html, /<dt>Receipt<\/dt><dd>Not uploaded<\/dd>/);
   assert.match(html, /Pay and upload your receipt/);
@@ -53,6 +54,14 @@ test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt 
   const waiting = view({ onboarding: "pending_review", cv: null, video: null });
   assert.match(waiting, /role="status".*The team is checking your receipt/);
   assert.doesNotMatch(waiting, CONTINUE);
+});
+
+test("the payment message says one thing per link state: none yet, open, or no longer usable", () => {
+  const pay = (linkState: PaymentLinkState | null) => view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", video: null, payNowUrl: null, linkState } });
+  assert.match(pay(null), /The team will email you a payment link\./);
+  for (const state of ["sent", "unsent", "send_failed"] as const) assert.match(pay(state), /Open the payment link in the email we sent you to upload your receipt\./, state);
+  for (const state of ["expired", "revoked", "used"] as const) assert.match(pay(state), /Your payment link has expired\. Contact the FutXPerform team for a new one\./, state);
+  assert.doesNotMatch(pay("expired"), />Pay now/);
 });
 
 test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, read only, with Continue", () => {

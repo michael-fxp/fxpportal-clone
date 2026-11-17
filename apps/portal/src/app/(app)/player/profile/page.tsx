@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
  */
 export default async function PlayerProfile({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
-  if (tab === "cv" || tab === "assets") redirect("/player?step=cv");
-  if (tab === "video") redirect("/player?step=video");
+  if (tab === "cv" || tab === "assets") redirect("/player/home?step=cv");
+  if (tab === "video") redirect("/player/home?step=video");
   const { detail, failure } = await ownPlayerPage();
   if (detail) return <PlayerDetail detail={detail} now={Date.now()} audience="player" />;
   return (
