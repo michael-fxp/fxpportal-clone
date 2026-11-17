@@ -45,3 +45,10 @@ test("WizardPanel: heading, description, body and the wide action; no action, no
   assert.match(html, /^<section class="ds-wizard-panel" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title">CV upload<\/h1><p class="ds-wizard-panel__description">Add your CV\.<\/p><div class="ds-wizard-panel__body"><p>BODY<\/p><\/div><div class="ds-wizard-panel__action"><button>Continue<\/button><\/div><\/section>$/);
   assert.doesNotMatch(renderToStaticMarkup(h(WizardPanel, { title: "Waiting" })), /ds-wizard-panel__action/);
 });
+
+test("WizardLayout embedded (the player's Home inside the app shell): no top bar, logo or X, and no second main landmark", () => {
+  const html = renderToStaticMarkup(h(WizardLayout, { steps: h("p", null, "STEPS"), embedded: true }, h("p", null, "BODY")));
+  assert.match(html, /<div class="ds-wizard-screen ds-wizard-screen--embedded"><div class="ds-wizard"><div class="ds-wizard__body">/);
+  assert.doesNotMatch(html, /ds-wizard__top|ds-wizard__close|<main/);
+  assert.match(html, /<div class="ds-wizard__main"><p>BODY<\/p><\/div>/);
+});

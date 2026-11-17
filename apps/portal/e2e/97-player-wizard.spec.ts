@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { statePath } from "./support/accounts";
 
 /*
- * Issue #143: the player wizard at /player. Read only: it opens steps and pages, it sends nothing.
+ * Issue #143: the player wizard on the player's Home (/player/home; /player redirects there). Read only: it opens steps and pages, it sends nothing.
  * Needs a player sign-in (FUTXPERFORM_PLAYER_EMAIL and FUTXPERFORM_PLAYER_PASSWORD); skipped otherwise. The admin part checks that /players is unchanged.
  */
 const email = process.env.FUTXPERFORM_PLAYER_EMAIL, password = process.env.FUTXPERFORM_PLAYER_PASSWORD;
@@ -18,11 +18,10 @@ test.describe("player", () => {
     await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 30_000 });
   });
 
-  test("the wizard is full screen with the logo, X, the bell, 5 steps and the content; Shortlist is Coming soon", async ({ page }, info) => {
-    await page.goto("/player");
+  test("Home is the wizard inside the portal shell: the shell's bell, 5 steps and the content; Shortlist is Coming soon", async ({ page }, info) => {
+    await page.goto("/player/home");
     await expect(page.locator(".ds-wizard")).toBeVisible();
-    await expect(page.locator(".app-shell, .sidebar")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Close setup" })).toHaveAttribute("href", "/player/home");
+    await expect(page.locator(".ds-wizard__top, .ds-wizard__close")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /notifications/i }).first()).toBeVisible();
     const nav = page.getByRole("navigation", { name: "Setup steps" });
     await expect(nav.locator(".ds-step-list__step")).toHaveCount(5);
@@ -36,13 +35,11 @@ test.describe("player", () => {
     await expect(page.getByText("is coming soon.")).toBeVisible();
   });
 
-  test("X goes to Home, which links to the wizard and My profile; My profile has Overview, Intake and Activity", async ({ page }) => {
-    await page.goto("/player");
-    await page.getByRole("link", { name: "Close setup" }).click();
-    await expect(page).toHaveURL(/\/player\/home$/);
-    await expect(page.getByRole("link", { name: /Continue setup/ })).toHaveAttribute("href", /^\/player\?step=/);
-    await page.getByRole("main").getByRole("link", { name: /My profile/ }).click();
-    await expect(page).toHaveURL(/\/player\/profile$/);
+  test("/player and its old links go to Home with the step kept; My profile has Overview, Intake and Activity", async ({ page }) => {
+    await page.goto("/player?tab=cv");
+    await expect(page).toHaveURL(/\/player\/home\?tab=cv$/);
+    await expect(page.locator(".ds-wizard-panel__title")).toHaveText("CV upload");
+    await page.goto("/player/profile");
     await expect(page.getByRole("tab")).toHaveText(["Overview", "Intake", "Activity"]);
   });
 });

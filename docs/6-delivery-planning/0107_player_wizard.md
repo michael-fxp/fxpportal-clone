@@ -16,3 +16,11 @@ The contract is GitHub issue #143 and its comment on the notification bell (Spec
 
 - Acceptance "a button to `/pay/[token]`": not possible without a schema or flow change. `payment_links` stores only the SHA-256 of the token, so the portal cannot build the link. Step 1 tells the player to use the emailed payment link, and shows Pay now when the sender added a provider payment URL. Needs an owner decision (for example: a signed-in route that issues a fresh link).
 - A player with no registration in the portal (onboarded before it) has step 1 done. A GHL highlight video link (from before the portal) marks the video step done, as the board shows it complete.
+
+## Change, 17 Nov 2026: the wizard is on Home
+
+Owner request: "Put the step by step wizard on Home page." The wizard moved from a full-screen page at `/player` to the player's Home at `/player/home`, inside the portal shell. This replaces Q1 (b).
+
+- `WizardLayout` has an `embedded` mode: no top bar, logo or X; no second `main` landmark. The shell holds the notifications bell and My profile (sidebar).
+- `/player` redirects to `/player/home` and keeps `?step=` and `?tab=`, so old links, emails and notifications still open the right step. Sign-in and the dashboard send players to Home.
+- The slim Home card and the wizard's own top bar are removed. Portal 0.3.111.
