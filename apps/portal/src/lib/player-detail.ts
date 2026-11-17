@@ -185,6 +185,8 @@ export function nextActionFor(state: { submission: { id: string; status: Approva
 
 /** What the page and `GET /api/players/[id]` return. Dates are ISO strings; `activity` is newest first. */
 export type PlayerDetail = {
+  /** The player's own view only, while they choose or fill in the CV form: the form's address, prefilled from their contact. */
+  cvForm?: string;
   player: PlayerDetailFields;
   /** The newest registration in the portal for this player, if any (players onboarded before the portal have none). */
   submission: { id: string; status: ApprovalStatus; submittedAt: string } | null;

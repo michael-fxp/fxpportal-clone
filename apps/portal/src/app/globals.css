@@ -70,7 +70,7 @@
 .player-overview__heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .player-overview__heading .section-title{margin-bottom:6px}
 .player-info{display:grid;gap:12px;margin:0}
-.player-info>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;min-width:0}
+.player-info>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;min-width:0}.player-info>.player-info__top{align-items:start}.player-info__top .ds-pdf-thumbnail{justify-items:start}
 .player-info dt{color:var(--muted);font-size:14px}
 .player-info dd{margin:0;color:var(--ink);font-size:14px;font-weight:500;overflow-wrap:anywhere}
 .player-info__empty{color:var(--muted);font-weight:400;font-style:italic}
@@ -143,3 +143,7 @@
 /* Player Home (issue #143): the current step and two links. */
 .player-home__step{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:4px 0 12px;font-size:20px}
 .player-home__links{display:flex;flex-wrap:wrap;gap:10px}
+/* CV Upload tab: the two ways to add a CV as a centred segment, then the dropzone or the form (17 Nov 2026). */
+.cv-choice{display:grid;gap:14px;min-width:0}
+.cv-choice__switch{display:flex;justify-content:center}
+.cv-choice__bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}

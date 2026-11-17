@@ -6,6 +6,7 @@ import { intakeSections } from "@/lib/intake-fields";
 import type { GhlPlayerDetail } from "@/lib/players";
 import { editForm, editSpecs } from "@/lib/player-edit";
 import { cvFormUrl, cvSummary } from "./cv";
+import { cvFormPrefilled } from "@/lib/cv";
 import type { GhlConfig } from "./ghl";
 import { playerProfile } from "./ghl-copy";
 import { readGuardian } from "./guardian";
@@ -70,6 +71,7 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
     : null;
   view.journey = { onboarding: current?.status ?? null, video: video?.status ?? null, payNowUrl: open?.payment_url ?? null, linkOpen: !!open };
   if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
+  if (!view.cv || view.cv.status === "own_failed" || view.cv.status === "form_sent") view.cvForm = cvFormPrefilled(await cvFormUrl(), own.contact);
   // Plan 0086 decision 2: the player's own intake is CV + highlights and Shortlist only; the Application form is never built for this audience, so it is not in the page or its payload.
   view.intake = intakeSections(own.contact, own.fields, "player");
   return { status: "ready", detail: view };
