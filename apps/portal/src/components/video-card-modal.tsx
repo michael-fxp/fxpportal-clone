@@ -83,13 +83,16 @@ function AssignForm({ video, editors, onDone }: { video: AdminVideo; editors: re
 
 /** The Editor row's picker (plan 0106): a ghost dropdown that reads as the current editor, and Change editor once another editor is chosen. Same request as before. */
 function ChangeEditorForm({ video, editors, onDone }: { video: AdminVideo; editors: readonly VideoEditor[]; onDone: () => void }) {
-  const [editorId, setEditorId] = useState(""), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
+  const current = video.assignedEditorId ?? "";
+  const [editorId, setEditorId] = useState(current), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
   const options = editors.filter(editor => editor.id !== video.assignedEditorId);
+  // The current editor is the selected value (ink, not a muted placeholder), listed first even when no longer eligible.
+  const choices = [{ value: current, label: video.editorName ?? "Unassigned" }, ...options.map(editor => ({ value: editor.id, label: editor.name }))];
   return (
     <form className="video-card__form video-card__form--inline" onSubmit={event => { event.preventDefault(); void action.run({ action: "reassign", editorId, expectedEditorId: video.assignedEditorId, expectedStatus: video.status }); }}>
       <div className="video-card__picker">
-        <Dropdown variant="ghost" aria-label="Change editor" options={options.map(editor => ({ value: editor.id, label: editor.name }))} value={editorId} onChange={setEditorId} placeholder={video.editorName ?? "Unassigned"} disabled={action.busy || !options.length} />
-        {options.some(editor => editor.id === editorId) && <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Change editor</Button>}
+        <Dropdown variant="ghost" aria-label="Change editor" options={choices} value={editorId} onChange={setEditorId} disabled={action.busy || !options.length} />
+        {editorId !== current && options.some(editor => editor.id === editorId) && <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Change editor</Button>}
       </div>
       <Notice text={action.problem} />
       <p className="video-card__help">{options.length ? "The current stage and original deadline stay the same." : "No other eligible editors. Add Highlight Editors access to an active staff member in Users."}</p>

@@ -22,13 +22,16 @@
 
 /* PropertyList: a fixed muted label column, values on the right; stacks under 560px. */
 .ds-properties{--property-label-width:140px;display:grid;gap:2px;margin:0;font-size:14px;line-height:20px;overflow-wrap:anywhere}
-.ds-property{display:grid;grid-template-columns:var(--property-label-width) minmax(0,1fr);gap:12px;align-items:center;min-height:34px}
-.ds-property>dt{display:flex;align-items:center;gap:6px;min-width:0;color:var(--muted);font-size:13px;font-weight:400}
+/* Rows align to the top: the label sits on the value's first line (padding centres a 20px line in 32px), so help text or a button below a value does not move the label. */
+.ds-property{display:grid;grid-template-columns:var(--property-label-width) minmax(0,1fr);gap:12px;align-items:start;min-height:34px}
+.ds-property>dt{display:flex;align-items:center;gap:6px;min-width:0;padding:6px 0;color:var(--muted);font-size:13px;font-weight:400}
 .ds-property__icon{flex:none}
-.ds-property>dd{margin:0;min-width:0;color:var(--ink);font-weight:500}
+.ds-property>dd{margin:0;padding:6px 0;min-width:0;color:var(--ink);font-weight:500}
 .ds-property--note{align-items:start;margin:6px -12px 0;padding:10px 12px;border-radius:8px;background:var(--surface-subtle)}
 .ds-property--note>dd{font-weight:400}
-@media(max-width:560px){.ds-property{grid-template-columns:minmax(0,1fr);gap:2px;min-height:0;padding:4px 0}.ds-property--note{padding:10px 12px;margin:6px 0 0}.ds-property .fxp-dropdown.fxp-dropdown--ghost{margin-left:0}}
+.ds-property--note>:is(dt,dd){padding:0}
+.ds-property .fxp-dropdown.fxp-dropdown--ghost{margin-block:-6px}
+@media(max-width:560px){.ds-property{grid-template-columns:minmax(0,1fr);gap:2px;min-height:0;padding:4px 0}.ds-property--note{padding:10px 12px;margin:6px 0 0}.ds-property>:is(dt,dd){padding:0}.ds-property .fxp-dropdown.fxp-dropdown--ghost{margin:0}.ds-property .fxp-dropdown.fxp-dropdown--ghost>.fxp-dropdown__trigger{padding-left:0}}
 
 /* ActivityFeed: a dot per event on a thin vertical rule; muted time after the text. */
 .ds-feed{position:relative;display:grid;gap:12px;margin:0;padding:0;list-style:none;font-size:13px;line-height:20px}

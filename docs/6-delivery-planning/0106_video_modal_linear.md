@@ -98,3 +98,23 @@ Deploy: staging only. Do not merge; do not release to production.
 ## To confirm
 
 None; all decided.
+
+## Retro
+
+### Round 1 (QA on PR #130, 17 Nov 2026: 11/11 PASS, 3 bugs)
+
+| # | Bug | Severity | Root cause | Why missed |
+|---|---|---|---|---|
+| 1 | Light theme shows current editor in muted grey | minor | Current editor passed to ghost `Dropdown` as `placeholder`, so trigger gets `is-placeholder` (muted). Dark theme overrides to ink, hiding it there. | Plan: did not say the value must be a selected value, not a placeholder. Code: reused placeholder for display. Tests: pins check markup, not the selected state; build checked mostly in dark. |
+| 2 | Editor label ~14px lower than value | minor | Editor row aligns label to the centre of the whole value block (picker + Change editor + help line), not to its first line. | Plan: no row-alignment rule for multi-line values. Code: `PropertyRow` aligns centre, not top/baseline. Tests: no layout check for multi-line rows. |
+| 3 | 375px: editor value indented 8px | cosmetic | Ghost picker uses -8px margin plus 8px padding so text lines up with other values; the stacked rule under 560px removes the margin but keeps the padding. | Plan: 375px acceptance only checked stacking and overflow. Code: breakpoint resets half of the offset pair. Tests: none for narrow layout. |
+
+Decision: all three go on the fix list. They are in the reworked component, inside plan scope (DS `Dropdown` ghost, `PropertyRow`, `panel.css`, `VideoCardModal`), and the human asked for a polished modal. No deviation.
+
+Fix list (round 1):
+
+1. Editor value in ink in both themes: pass the current editor as the selected `value` (not `placeholder`); trigger has no `is-placeholder`; "Change editor" shows only when a different editor is chosen. Add a test pin.
+2. Editor label on the same line as the editor name: property rows align the label to the first line of the value (top/baseline), so the help line and button sit below without moving the label. Other rows unchanged.
+3. At 375px the editor name lines up with the other stacked values: under 560px reset both the ghost offset and its padding (or keep both), so text starts at the same x as other values; hover fill stays intact.
+
+Lessons: check new DS variants in both themes; check rows with multi-line values; check offset pairs at every breakpoint.

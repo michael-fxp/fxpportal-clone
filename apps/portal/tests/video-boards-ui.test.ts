@@ -249,6 +249,8 @@ test("active assigned admin cards offer handover in the Editor row's ghost picke
     assert.ok(editorRow.includes('class="fxp-dropdown fxp-dropdown--ghost"') && editorRow.includes('aria-label="Change editor"') && editorRow.includes("Old editor") && editorRow.includes("original deadline stay the same"), status);
     assert.ok(!section(adminDetail(item, [{ id: "new", name: "Replacement" }]), "Actions").includes("fxp-dropdown"), `${status}: the picker is not in Actions`);
     assert.ok(!editorDetail(item).includes("fxp-dropdown--ghost"));
+    assert.ok(!editorRow.includes("is-placeholder") && editorRow.includes('<option value="old" selected="">Old editor</option>'), `${status}: current editor is the selected value (retro 0106 #1)`);
+    assert.ok(!editorRow.includes(">Change editor</button>"), `${status}: no Change editor until another editor is chosen`);
   }
   const none = section(adminDetail(video("editing", { assignedEditorId: "e" })), "Details");
   assert.ok(none.includes("No other eligible editors"));

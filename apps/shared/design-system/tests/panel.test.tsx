@@ -58,3 +58,16 @@ test("ModalSection plain: a decorative hairline, a small heading and the body, n
   const plainDefault = renderToStaticMarkup(createElement(ModalSection, { icon: "film", title: "Media" }, "x"));
   assert.ok(plainDefault.startsWith('<section class="modal-section"><span class="modal-section__icon"'));
 });
+
+test("retro 0106 round 1: a chosen ghost value is ink (no is-placeholder); rows align labels to the value's first line; under 560px the ghost offset and padding reset together", () => {
+  const chosen = renderToStaticMarkup(createElement(Dropdown, { options, id: "d", variant: "ghost", value: "a", "aria-label": "Editor" }));
+  assert.ok(!chosen.includes("is-placeholder") && chosen.includes(">Carla</span>"), "selected value, not placeholder");
+  const css = readFileSync(new URL("../src/styles/panel.css", import.meta.url), "utf8");
+  assert.match(css, /\.ds-property\{[^}]*align-items:start/);
+  assert.match(css, /\.ds-property>dt\{[^}]*padding:6px 0/);
+  assert.match(css, /\.ds-property>dd\{[^}]*padding:6px 0/);
+  const narrow = css.slice(css.indexOf("@media(max-width:560px){.ds-property"));
+  const rules = narrow.slice(0, narrow.indexOf("\n"));
+  assert.match(rules, /\.ds-property \.fxp-dropdown\.fxp-dropdown--ghost\{margin:0\}/);
+  assert.match(rules, /\.ds-property \.fxp-dropdown\.fxp-dropdown--ghost>\.fxp-dropdown__trigger\{padding-left:0\}/);
+});
