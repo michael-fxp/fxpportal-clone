@@ -194,3 +194,11 @@ test("a PDF key change while the Approve dialog is open closes it, and its confi
   const opened = cvOpenedKey("c1", "2026-11-10T10:00:00.000Z"), relocked = cvApproveBlock(true, cvOpenedFor(opened, cvOpenedKey("c1", "2026-11-11T08:00:00.000Z")));
   assert.match(relocked, /Open the PDF first/, "a new upload while the dialog is open blocks the approve");
 });
+
+test("the CV PDF modal copies an approved CV's public link (version = times approved), else the admins' file route", async () => {
+  const { cvCopyLink } = await import("../src/components/cv-review-detail");
+  const approved = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i), from: "ready_for_player", to: "approved", note: null, actorName: null, at: "" })) as never;
+  assert.equal(cvCopyLink({ contactId: "c 1", status: "approved", history: approved(2) }), "/cv/0002/c%201/file");
+  assert.equal(cvCopyLink({ contactId: "c1", status: "approved", history: [] }), "/cv/0001/c1/file");
+  assert.equal(cvCopyLink({ contactId: "c1", status: "own_check", history: [] }), "/api/cv-review/c1/file");
+});
