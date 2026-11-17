@@ -210,7 +210,7 @@ export function ApproveDialog({ name, parentEmailMissing, payments, busy, error,
       description={`Approve ${name}? Approving confirms that you reviewed the sale and the payment information.`} onConfirm={onApprove} onClose={onClose}>
       <ItemGroup aria-label="What approval does">
         {summary
-          ? <Item size="sm" variant="outline" icon="receipt" title={<>Reported <Figure>{money(summary.reportedMinor)}</Figure>, verified <Figure>{money(summary.verifiedMinor)}</Figure></>} />
+          ? <Item size="sm" variant="outline" icon="receipt" title="Amount" description={<Figure>{money(summary.reportedMinor)}</Figure>} />
           : <Item size="sm" variant="outline" tone="warning" icon="warning" title="Payment figures are not available" description="Reload the page to see what is reported and verified." />}
         {summary && summary.verifiedMinor === 0 && <Item size="sm" variant="outline" tone="warning" icon="warning" title="No reported payment is verified yet"
           description="Verify it in the Payments section first, or tick the box below to approve without a verified payment." />}
