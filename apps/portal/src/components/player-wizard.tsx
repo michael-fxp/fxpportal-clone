@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert, Button, EmptyState, Icon, Item, StatusBadge, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
@@ -13,6 +13,7 @@ import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import type { VideoStatus } from "@/lib/video";
 import { CvCard } from "./cv-card";
 import { PlayerVideoStep } from "./player-video-board";
+import { FOCUS_STEP_KEY, SidebarStepsContext, focusHeading, stepsDiffer } from "./player-sidebar-steps";
 
 const stepTitle = (id: WizardStepId) => WIZARD_STEPS.find(step => step.id === id)!.title;
 
@@ -142,14 +143,26 @@ export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; fail
     if (params.get("step") !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
   }, [params, selected]);
   // After a step change (Continue, the sidebar's step list, Back or Forward), focus goes to the new step's heading; not on first load or a refresh.
-  const shown = useRef(selected);
+  // Opened from a step in the sidebar on another page: focus the heading once on mount.
+  const shown = useRef<WizardStepId | null>(null);
   useEffect(() => {
-    if (shown.current === selected) return;
+    let opened = false;
+    if (shown.current === null) {
+      try { opened = sessionStorage.getItem(FOCUS_STEP_KEY) === "1"; sessionStorage.removeItem(FOCUS_STEP_KEY); } catch { /* storage blocked */ }
+    }
+    const changed = shown.current !== null && shown.current !== selected;
     shown.current = selected;
-    document.querySelector(".player-wizard")?.scrollIntoView({ block: "start" });
-    const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>(".player-wizard .ds-wizard-panel__title")?.focus({ preventScroll: true }));
+    if (!changed && !opened) return;
+    const frame = requestAnimationFrame(focusHeading);
     return () => cancelAnimationFrame(frame);
   }, [selected]);
+  // The sidebar's steps come from the shared layout, which in-app navigation does not re-render: when they differ from this page's, refresh once so both agree.
+  const sidebarSteps = useContext(SidebarStepsContext), refreshed = useRef(false);
+  useEffect(() => {
+    if (refreshed.current || !stepsDiffer(sidebarSteps, steps)) return;
+    refreshed.current = true;
+    router.refresh();
+  }, [sidebarSteps, steps, router]);
   function select(id: WizardStepId) {
     if (id !== selected) window.history.pushState(null, "", stepSearch(window.location.search, id));
   }

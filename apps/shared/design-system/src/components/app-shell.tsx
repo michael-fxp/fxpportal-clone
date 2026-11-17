@@ -81,6 +81,9 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
   );
 }
 
+/** Whether the app shell's sidebar is collapsed to icons (false outside a shell). */
+export const useSidebarCollapsed = () => useContext(Shell).collapsed;
+
 /** Button for the navbar that opens the sidebar drawer. It shows only below 900 px; on wider screens the sidebar collapses from the button in its own brand row. */
 export function SidebarToggle() {
   const { openMenu } = useContext(Shell);

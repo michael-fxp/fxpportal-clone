@@ -48,6 +48,7 @@ test.describe("player", () => {
     if (test.info().project.name === "mobile") await page.getByRole("button", { name: "Open menu" }).click();
     await page.getByRole("navigation", { name: "Setup steps" }).getByRole("button", { name: /^Video highlights/ }).click();
     await expect(page).toHaveURL(/\/player\/home\?step=video$/);
+    await expect(page.locator(".ds-wizard-panel__title")).toBeFocused();
   });
 });
 

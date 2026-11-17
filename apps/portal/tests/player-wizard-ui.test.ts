@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StepList } from "@fxp/design-system";
 import { PlayerWizardView } from "../src/components/player-wizard";
-import { sidebarStepTarget } from "../src/components/player-sidebar-steps";
+import { sidebarStepTarget, stepsDiffer } from "../src/components/player-sidebar-steps";
 import { shellBrand } from "../src/components/portal-shell";
 import { PlayerVideoStepView } from "../src/components/player-video-board";
 import type { PaymentLinkState } from "../src/lib/payment-link";
@@ -48,7 +48,7 @@ test("the wizard is the player's Home, inside the portal shell: no top bar, logo
   assert.match(sidebar, /^<nav class="ds-step-list ds-step-list--sidebar player-sidebar-steps" aria-label="Setup steps"><ol class="ds-step-list__items" role="list">/, "the full list, with no Step N of M dropdown toggle");
   assert.equal(stepStates(sidebar).length, 5);
   assert.equal([...sidebar.matchAll(/data-close-drawer="true"/g)].length, 5, "a press closes the phone drawer");
-  assert.match(sidebar, /aria-current="step" title="CV upload"/);
+  assert.match(sidebar, /aria-current="step" data-close-drawer="true"/);
 });
 
 test("the sidebar: players see FUTXPERFORM; a step opens Home on that step, or only changes ?step= when Home is on screen", () => {
@@ -57,6 +57,13 @@ test("the sidebar: players see FUTXPERFORM; a step opens Home on that step, or o
   assert.deepEqual(sidebarStepTarget("/player/profile", "", "video"), { push: "router", url: "/player/home?step=video" });
   assert.deepEqual(sidebarStepTarget("/settings", "?x=1", "cv"), { push: "router", url: "/player/home?step=cv" });
   assert.deepEqual(sidebarStepTarget("/player/home", "?step=cv", "video"), { push: "history", url: "?step=video" });
+});
+
+test("Home refreshes the sidebar when the layout's steps are out of date (an approval while the player was on another page)", () => {
+  const before = wizardSteps({ onboarding: "pending_review", cv: null, video: null }), after = wizardSteps({ onboarding: "approved", cv: null, video: null });
+  assert.equal(stepsDiffer(before, after), true);
+  assert.equal(stepsDiffer(after, wizardSteps({ onboarding: "approved", cv: null, video: null })), false);
+  assert.equal(stepsDiffer(undefined, after), false, "no sidebar steps (not read): nothing to refresh");
 });
 
 test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt the player is told how to pay, with Pay now when the sender gave one", () => {

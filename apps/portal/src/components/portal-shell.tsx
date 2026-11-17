@@ -8,7 +8,7 @@ import type { ShellLink, SidebarGroupData } from "@fxp/design-system";
 import { breadcrumbsFor, findDestination, searchPages } from "@/lib/nav";
 import { CrumbTitleContext } from "./crumb-title";
 import { NotificationsBell } from "./notifications";
-import { PlayerSidebarSteps } from "./player-sidebar-steps";
+import { PlayerSidebarSteps, SidebarStepsContext } from "./player-sidebar-steps";
 import type { WizardStep } from "@/lib/player-wizard";
 
 /** The sidebar's brand text: players see the wordmark in capitals (issue #143); other roles keep the product name. */
@@ -38,7 +38,7 @@ export function PortalShell({ user, groups, defaultCollapsed, notifications = fa
           actions={notifications ? <NotificationsBell /> : <button type="button" className="app-icon-button" disabled aria-label="Notifications (none yet)" title="No notifications yet"><Icon name="bell" /></button>} />}
         sidebar={<>{steps && <PlayerSidebarSteps steps={steps} />}<SidebarNav groups={groups} /></>}
         sidebarFooter={<SidebarUser name={user.name} email={user.email} role={user.role} badges={user.badges} menu={[{ label: "Sign out", tone: "danger", onSelect: () => void signOut() }]} />}>
-        <CrumbTitleContext.Provider value={setCrumbTitle}>{children}</CrumbTitleContext.Provider>
+        <CrumbTitleContext.Provider value={setCrumbTitle}><SidebarStepsContext.Provider value={steps}>{children}</SidebarStepsContext.Provider></CrumbTitleContext.Provider>
       </AppShell>
     </ToastProvider>
   );

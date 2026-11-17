@@ -68,12 +68,13 @@ test("WizardLayout embedded (the player's Home inside the app shell): no top bar
   assert.match(html, /<div class="ds-wizard__main"><p>BODY<\/p><\/div>/);
 });
 
-test("StepList sidebar variant: the full list with no dropdown toggle; each step has its title as a tooltip and closes the phone drawer", () => {
+test("StepList sidebar variant: the full list with no dropdown toggle; each step closes the phone drawer; a tooltip only while the sidebar is collapsed", () => {
   const html = renderToStaticMarkup(h(StepList, { steps, selected: "cv", onSelect: () => undefined, label: "Setup steps", variant: "sidebar" }));
   assert.match(html, /^<nav class="ds-step-list ds-step-list--sidebar" aria-label="Setup steps"><ol class="ds-step-list__items" role="list">/);
   assert.doesNotMatch(html, /ds-step-list__toggle|aria-controls/);
   assert.equal((html.match(/data-close-drawer="true"/g) ?? []).length, 4);
-  assert.match(html, /aria-current="step" title="CV upload" data-close-drawer="true"/);
+  assert.match(html, /aria-current="step" data-close-drawer="true"/);
+  assert.doesNotMatch(html, /title="/, "expanded: the title is on screen, no tooltip");
   const plain = renderToStaticMarkup(h(StepList, { steps, selected: "cv", onSelect: () => undefined }));
   assert.doesNotMatch(plain, /data-close-drawer|title="/, "the default list is unchanged");
 });

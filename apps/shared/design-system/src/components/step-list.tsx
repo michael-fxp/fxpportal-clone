@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { cx } from "./utils";
+import { useSidebarCollapsed } from "./app-shell";
 
 export type StepListState = "current" | "pending" | "done" | "locked";
 export type StepListItem = { id: string; title: string; state: StepListState };
@@ -35,7 +36,7 @@ export const focusStaysInside = (next: unknown, contains: (node: unknown) => boo
  * pressed, so the app decides what a locked step shows. Each step states its state in text for assistive technology.
  * Below 760px the list collapses to a "Step N of M" bar that opens the same list as a dropdown.
  * `variant="sidebar"`: the list sits in the app shell's sidebar (the player's Home): never a dropdown (below 900px the sidebar is itself a drawer, and pressing a step closes it),
- * and only the markers show while the sidebar is collapsed to icons.
+ * and only the markers show while the sidebar is collapsed to icons (each step's title is then its tooltip).
  */
 export function StepList({ steps, selected, onSelect, label = "Steps", className, variant = "default" }: {
   steps: readonly StepListItem[];
@@ -46,7 +47,7 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
   className?: string;
   variant?: "default" | "sidebar";
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), collapsed = useSidebarCollapsed();
   const listId = useId(), navRef = useRef<HTMLElement>(null), toggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -68,7 +69,7 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
       <ol id={variant === "default" ? listId : undefined} className="ds-step-list__items" role="list">
         {steps.map((step, position) => (
           <li key={step.id}>
-            <button type="button" className={cx("ds-step-list__step", `ds-step-list__step--${step.state}`, step.id === selected && "is-selected")} aria-current={step.id === selected ? "step" : undefined} title={variant === "sidebar" ? step.title : undefined} data-close-drawer={variant === "sidebar" || undefined}
+            <button type="button" className={cx("ds-step-list__step", `ds-step-list__step--${step.state}`, step.id === selected && "is-selected")} aria-current={step.id === selected ? "step" : undefined} title={variant === "sidebar" && collapsed ? step.title : undefined} data-close-drawer={variant === "sidebar" || undefined}
               // The app moves focus to the new step's content (for example the panel heading), on a phone and on a wide screen.
               onClick={() => { setOpen(false); onSelect(step.id); }}>
               <Marker state={step.state} number={position + 1} />
