@@ -40,11 +40,11 @@ const VIDEO_WAITING: Partial<Record<VideoStatus, string>> = {
 };
 
 /** One message per payment link state: sent, not sent yet, no longer valid, or expired. */
-function payMessage(state: PaymentLinkState | null): string {
+function payMessage(state: PaymentLinkState | null, payNow = false): string {
   if (state === "sent") return "Open the payment link in the email we sent you to upload your receipt.";
   if (state === "revoked" || state === "used") return "Your payment link is no longer valid. The team will send you a new one.";
   if (state === "expired") return "Your payment link has expired. Contact the FutXPerform team for a new one.";
-  return "The team will email you a payment link.";
+  return payNow ? "Pay with the button below. The team will email you a link to upload your receipt." : "The team will email you a payment link.";
 }
 
 /** Step 1 (Q2): a read-only summary of the registration, payment and receipt; the way to pay while it is not complete. */
@@ -63,7 +63,7 @@ function OnboardingStep({ detail, step }: { detail?: Detail; step: WizardStep })
       <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {step.phase === "action" && (
         <div className="player-wizard__pay">
-          <Item tone="warning" icon="receipt" title="Pay and upload your receipt" description={payMessage(journey?.linkState ?? null)} />
+          <Item tone="warning" icon="receipt" title="Pay and upload your receipt" description={payMessage(journey?.linkState ?? null, !!journey?.payNowUrl)} />
           {journey?.payNowUrl && <a className={buttonClass({ variant: "secondary" })} href={journey.payNowUrl} target="_blank" rel="noopener noreferrer">Pay now <Icon name="external-link" size={16} /></a>}
         </div>
       )}
@@ -136,9 +136,9 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
 export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; failure?: string; steps: readonly WizardStep[] }) {
   const params = useSearchParams(), router = useRouter();
   const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps);
-  // No ?step= yet: write the step shown into the URL, so router.refresh() after a CV or video action keeps it on screen.
+  // No valid ?step= (none, an old ?tab= or an unknown value): write the step shown into the URL, so router.refresh() after a CV or video action keeps it on screen.
   useEffect(() => {
-    if (!params.get("step")) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
+    if (params.get("step") !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
   }, [params, selected]);
   function select(id: WizardStepId) {
     if (id === selected && params.get("step") === id) return;

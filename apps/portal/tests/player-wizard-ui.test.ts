@@ -64,6 +64,8 @@ test("the payment message says one thing per link state: none yet, open, or no l
   for (const state of ["revoked", "used"] as const) assert.match(pay(state), /Your payment link is no longer valid\. The team will send you a new one\./, state);
   assert.match(pay("expired"), /Your payment link has expired\. Contact the FutXPerform team for a new one\./);
   assert.doesNotMatch(pay("expired"), />Pay now/);
+  const withButton = view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", video: null, payNowUrl: "https://pay.example.test/x", linkState: "unsent" } });
+  assert.match(withButton, /Pay with the button below\. The team will email you a link to upload your receipt\./, "with Pay now the message does not say a link is still to come");
 });
 
 test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, read only, with Continue", () => {

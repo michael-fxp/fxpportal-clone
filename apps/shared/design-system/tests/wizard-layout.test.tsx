@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { StepList, stepListShouldClose } from "../src/components/step-list";
+import { StepList, focusStaysInside, stepListShouldClose } from "../src/components/step-list";
 import { WizardLayout, WizardPanel } from "../src/components/wizard-layout";
 
 const steps = [
@@ -42,6 +42,9 @@ test("StepList: the open dropdown closes on Escape or a press outside, not on ot
   assert.equal(stepListShouldClose(true, { type: "pointerdown", inside: false }), true);
   assert.equal(stepListShouldClose(true, { type: "pointerdown", inside: true }), false);
   assert.equal(stepListShouldClose(false, { type: "keydown", key: "Escape" }), false, "a closed list stays closed");
+  assert.equal(focusStaysInside(null, () => false), true, "no new target (Safari or Firefox on macOS click): the list stays open so the tap lands");
+  assert.equal(focusStaysInside("outside", () => false), false, "focus moved to an element outside the list");
+  assert.equal(focusStaysInside("inside", () => true), true);
 });
 
 test("WizardLayout: top bar with logo, actions left of the X link, step column with the illustration, and the content area", () => {

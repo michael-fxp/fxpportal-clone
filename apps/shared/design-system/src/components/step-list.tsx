@@ -28,6 +28,13 @@ export function stepListShouldClose(open: boolean, event: { type: "keydown"; key
  * pressed, so the app decides what a locked step shows. Each step states its state in text for assistive technology.
  * Below 760px the list collapses to a "Step N of M" bar that opens the same list as a dropdown.
  */
+/**
+ * Focus out of the step list: it counts as leaving only when focus moves to a known element outside the list.
+ * No new target (Safari and Firefox on macOS do not focus a clicked button) counts as inside, so the list does not close before a tap on a step lands;
+ * a click outside is handled by the pointerdown listener.
+ */
+export const focusStaysInside = (next: unknown, contains: (node: unknown) => boolean) => !next || contains(next);
+
 export function StepList({ steps, selected, onSelect, label = "Steps", className }: {
   steps: readonly StepListItem[];
   /** The id of the step on screen. */
@@ -49,7 +56,7 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
   const index = Math.max(0, steps.findIndex(step => step.id === selected)), shown = steps[index];
   return (
     <nav ref={navRef} className={cx("ds-step-list", open && "is-open", className)} aria-label={label}
-      onBlur={event => { if (stepListShouldClose(open, { type: "focusout", inside: !!event.relatedTarget && event.currentTarget.contains(event.relatedTarget as Node) })) setOpen(false); }}>
+      onBlur={event => { if (stepListShouldClose(open, { type: "focusout", inside: focusStaysInside(event.relatedTarget, node => event.currentTarget.contains(node as Node)) })) setOpen(false); }}>
       <button ref={toggleRef} type="button" className="ds-step-list__toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(value => !value)}>
         <span className="ds-step-list__count">Step {index + 1} of {steps.length}</span>
         {shown && <span className="ds-step-list__toggle-title">{shown.title}</span>}
