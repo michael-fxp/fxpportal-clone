@@ -305,7 +305,7 @@ export function VideoCardModal({ view, onChanged, onClose }: { view: VideoCardVi
   const activity = useVideoActivity(view.video.id), { load } = activity;
   const done = useCallback(() => { void (async () => { await onChanged(); await load(); })(); }, [onChanged, load]);
   return (
-    <Modal open size="2xl" title={view.video.playerName} onClose={onClose}
+    <Modal open size="2xl" title={view.video.playerName} className="video-modal" onClose={onClose}
       eyebrow={<StatusBadge>{VIDEO_STATUS_LABEL[view.video.status]}</StatusBadge>}>
       <VideoDetail view={view} onDone={done} />
       <VideoActivityPane state={activity.state} onRetry={() => void load()} />

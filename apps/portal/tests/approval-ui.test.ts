@@ -284,3 +284,15 @@ test("the review page uses the header in place of the screen-reader-only h1, fir
   assert.match(page, /<ReviewSections variant="flat"[\s\S]*?<h3>Payment receipt<\/h3>[\s\S]*?<\/ReviewSections>/, "the receipt is a flat section inside the Application card");
   assert.match(page, /<PaymentsCard id=\{detail\.id\} variant="review"/);
 });
+
+test("the review page puts the progress stepper and the actions card in one two-column row, stepper first, the header keeps no actions", () => {
+  const source = readFileSync("src/components/player-approval-detail.tsx", "utf8");
+  const page = source.slice(source.indexOf("export function PlayerApprovalDetail"), source.indexOf("export function DecisionControls"));
+  const row = page.slice(page.indexOf('<div className="approval-progress">'), page.indexOf("<DetailColumns"));
+  assert.ok(row.indexOf("<OnboardingSteps") > 0 && row.indexOf("<OnboardingSteps") < row.indexOf('<Card className="approval-status-card">'), "the stepper, then the actions card");
+  assert.ok(row.indexOf("<DecisionControls") > row.indexOf("approval-status-card") && row.indexOf("{notice &&") > row.indexOf("<DecisionControls"), "the notices sit under the group in the card");
+  assert.doesNotMatch(page.slice(0, page.indexOf('<div className="approval-progress">')), /DecisionControls|actions=/, "no actions in the header");
+  const css = readFileSync("src/app/globals.css", "utf8");
+  assert.match(css, /@media\(min-width:1100px\)\{\.approval-progress\{grid-template-columns:minmax\(0,1fr\) auto;align-items:stretch\}\.approval-progress>:only-child\{grid-column:1 \/ -1\}/, "two columns on desktop, full width with one card");
+  assert.match(css, /\.approval-progress>\.approval-status-card\{display:grid;align-content:center/, "the group centred in its card");
+});
