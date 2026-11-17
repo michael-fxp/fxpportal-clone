@@ -6,3 +6,6 @@ import dynamic from "next/dynamic";
  * so pages without a CV never get pdf.js. The worker is the self-hosted `/pdfjs/pdf.worker.<version>.min.mjs` (scripts/copy-pdf-worker.mjs).
  */
 export const CvPdfModal = dynamic(() => import("@fxp/design-system/pdf").then(module => module.PdfModal), { ssr: false });
+
+/** The CV's first page as a button that opens the modal (player CV card). Browser only, like the modal. */
+export const CvPdfThumbnail = dynamic(() => import("@fxp/design-system/pdf").then(module => module.PdfThumbnail), { ssr: false });

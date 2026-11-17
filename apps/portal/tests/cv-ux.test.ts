@@ -29,7 +29,8 @@ test("1: Approve is blocked with no PDF and until the PDF is opened; the reason 
   assert.equal(cvApproveBlock(true, true), "");
   const source = await readFile("src/components/cv-review-detail.tsx", "utf8");
   assert.match(source, /disabled=\{busy\} aria-disabled=\{approveBlock \? true : undefined\} aria-describedby=\{approveBlock \? "cv-approve-block" : undefined\} onClick=\{\(\) => \{ if \(!approveBlock\) setDialog\("approve"\); \}\}/, "Approve stays focusable, is aria-disabled and guarded, and points at the reason");
-  assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 2, "both PDF links open the PDF modal (plan 0104)");
+  assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 1, "Open PDF opens the PDF modal (plan 0104)");
+  assert.match(source, /<CvPdfThumbnail src=\{fileHref\} label=\{review\.fileName \|\| "Open PDF"\} onOpen=\{\(\) => setPdfOpen\(true\)\} \/>/, "the CV card's PDF is a thumbnail that opens the same modal");
   assert.match(source, /pdfModalLinkProps\(\(\) => setPdfOpen\(true\), setOpened\)/, "the click opens the modal; only a new tab unlocks on the click");
   assert.match(source, /<CvPdfModal [^\n]*src=\{fileHref\}[^\n]*onLoad=\{setOpened\} \/>/, "Approve unlocks on document load only (plan 0104, change 1: the modal has no Open in new tab)");
   assert.doesNotMatch(source, /onOpenInNewTab|downloadName/, "no new tab or download props on the modal");
@@ -118,7 +119,7 @@ test("7: Next step comes before the CV details, and the result alerts sit under 
 
 test("8: the player badge for own_check reads We're checking your CV; the admin label is unchanged", () => {
   assert.equal(CV_PLAYER_LABEL.own_check, "We're checking your CV");
-  assert.equal(CV_STATUS_LABEL.own_check, "Own CV check");
+  assert.equal(CV_STATUS_LABEL.own_check, "Needs review");
 });
 
 test("9: one primary button when ready; Previous version in the PDF row; the form opens in a new tab; no sample image", async () => {
@@ -130,8 +131,10 @@ test("9: one primary button when ready; Previous version in the PDF row; the for
   assert.match(ready, /btn-primary[^>]*>[\s\S]*?Approve/);
   assert.ok(ready.indexOf("Open my CV") < ready.indexOf("btn-primary"), "the PDF comes first in reading order");
   const revising = card(own("revision_requested", { source: "generated" }));
-  assert.match(revising, /<dl class="cv-card__pdf"><dt>PDF<\/dt><dd><a[^>]*href="\/api\/player\/cv\/file"[\s\S]*Previous version/);
-  assert.doesNotMatch(card(own("revision_requested", { hasFile: false })), /Previous version/);
+  assert.match(revising, /<div class="cv-card__pdf">/, "the PDF shows as a first-page thumbnail (drawn in the browser)");
+  assert.match(cardSource, /<CvPdfThumbnail src=\{FILE_ROUTE\} label=\{status === "own_check" \? "The CV you uploaded" : "Previous version"\} onOpen=\{openPdf\} \/>/);
+  assert.doesNotMatch(card(own("revision_requested", { hasFile: false })), /cv-card__pdf/);
+  assert.match(revising, /<section class="cv-card cv-card--flat cv-card--player"/, "the player card: badge beside the title, text centred");
   assert.doesNotMatch(revising, /Open the PDF you last had/);
   const form = card({ ...own("form_sent", { hasFile: false, source: "generated" }), formUrl: "https://forms.example.test/cv" });
   assert.match(form, /<a class="[^"]*btn-secondary[^"]*cv-card__open[^"]*" href="https:\/\/forms\.example\.test\/cv" target="_blank"/);

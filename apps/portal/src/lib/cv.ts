@@ -16,7 +16,7 @@ export type CvActor = "player" | "admin";
 
 /** The words admins read. They reuse plans 0021 and 0029. */
 export const CV_STATUS_LABEL: Record<CvStatus, string> = {
-  not_started: "Not started", own_check: "Own CV check", own_failed: "Check failed", form_sent: "Form sent", for_review: "For Review", ready_for_player: "Sent to Player", revision_requested: "For Revision", approved: "Approved",
+  not_started: "Not started", own_check: "Needs review", own_failed: "Check failed", form_sent: "Form sent", for_review: "For Review", ready_for_player: "Sent to Player", revision_requested: "For Revision", approved: "Approved",
 };
 /** The words a player reads. "Form sent" is an admin's word: the portal cannot tell whether the form was filled. */
 export const CV_PLAYER_LABEL: Record<CvStatus, string> = {
@@ -27,7 +27,7 @@ export const CV_STATUS_TONE: Record<CvStatus, StatusTone> = {
 };
 
 const MOVES: Record<CvActor, Partial<Record<CvStatus, readonly CvStoredStatus[]>>> = {
-  player: { not_started: ["own_check", "form_sent"], own_failed: ["own_check", "form_sent"], ready_for_player: ["approved", "revision_requested"] },
+  player: { not_started: ["own_check", "form_sent"], own_failed: ["own_check", "form_sent"], form_sent: ["own_check"], ready_for_player: ["approved", "revision_requested"] },
   admin: { own_check: ["approved", "own_failed"], form_sent: ["for_review"], for_review: ["ready_for_player"], revision_requested: ["ready_for_player"] },
 };
 /** May this actor make this move? An admin cannot approve for a player, and a player cannot pass their own check. */
@@ -61,6 +61,18 @@ export function cvFormAddress(raw: string | undefined, environment: AppEnvironme
   const address = safeUrl(raw);
   if (!address) return "";
   return address.startsWith("https://") || environment === "local" ? address : "";
+}
+/** The CV form's fields this fills from the player's GHL contact, by the form's query keys (GHL forms read `first_name`, `last_name`, `email`, `phone` and `date_of_birth`). */
+export type CvPrefill = { firstName?: string; lastName?: string; email?: string; phone?: string; dateOfBirth?: string | number | null };
+/** Day of a GHL date of birth as YYYY-MM-DD, or "" when it is not a date. */
+const birthDay = (value: CvPrefill["dateOfBirth"]) => { if (value === null || value === undefined || value === "") return ""; const date = new Date(value); return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10); };
+/** The form's address with the player's details added, so the form opens filled in. Empty values are left out; "" stays "" (no form). Owner decision 17 Nov 2026: prefill, even though the values travel in the address. */
+export function cvFormPrefilled(address: string, data: CvPrefill): string {
+  if (!address) return "";
+  const url = new URL(address);
+  const values: [string, string][] = [["first_name", data.firstName ?? ""], ["last_name", data.lastName ?? ""], ["email", data.email ?? ""], ["phone", data.phone ?? ""], ["date_of_birth", birthDay(data.dateOfBirth)]];
+  for (const [key, value] of values) if (value.trim()) url.searchParams.set(key, value.trim());
+  return url.toString();
 }
 export const CV_FORM_UNSET_MESSAGE = "The CV form is not available right now. Upload your own CV, or try again later.";
 
