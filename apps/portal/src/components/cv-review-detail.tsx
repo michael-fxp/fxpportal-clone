@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
-import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewUrl } from "@/lib/cv";
+import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewFile, cvReviewUrl, publicCvFile } from "@/lib/cv";
 import type { CvMailResult, CvReview } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { eventDate, relativeTime } from "@/lib/player-detail";
@@ -41,6 +41,11 @@ export const CV_FAIL_REASONS = [
 export const cvApproveBlock = (hasFile: boolean, opened: boolean) => !hasFile ? "There is no PDF to check yet, so it cannot be approved. Fail the check to ask the player to upload it." : !opened ? "Open the PDF first. Approve unlocks once you have looked at it." : "";
 
 /** One player's CV (plan 0075), admins only: name, status, CV review link, PDF, upload, actions and history. The buttons follow the status; the server allows or refuses each move. */
+/** The link the PDF modal copies: an approved CV's public link (its version is how many times it was approved), else the admins' file route. */
+export const cvCopyLink = (review: Pick<CvReview, "contactId" | "status" | "history">) => review.status === "approved"
+  ? publicCvFile(Math.max(1, review.history.filter(event => event.to === "approved").length), review.contactId)
+  : cvReviewFile(review.contactId);
+
 export function CvReviewDetail({ review, now }: { review: CvReview; now: number }) {
   const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review;
   useCrumbTitle(review.playerName);
@@ -149,7 +154,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
         <h2 className="section-title">History</h2>
         <Timeline items={cvHistoryItems(review.history, now)} label="CV history" />
       </Card>
-      {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} onClose={() => setPdfOpen(false)} onLoad={setOpened} />}
+      {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} copyLink={cvCopyLink(review)} onClose={() => setPdfOpen(false)} onLoad={setOpened} />}
       {/* A new PDF (new key) while the dialog is open relocks Approve: the dialog closes and its confirm is guarded too (plan 0087, final QA). */}
       {dialog === "approve" && !approveBlock && <ConfirmModal open title="Approve this CV?" description="The player sees it as Approved and can open it. This cannot be reopened here." confirmLabel="Approve" busy={busy} error={dialogError}
         onClose={closeDialog} onConfirm={() => { if (approveBlock) { closeDialog(); return; } void move({ to: "approved" }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}

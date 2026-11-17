@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Modal } from "./modal";
 import { Alert } from "./feedback";
@@ -25,16 +26,34 @@ export const pdfPageLabel = (page: number, total: number) => total > 0 ? `Page $
 
 export type PdfModalState = "loading" | "ready" | "error";
 
+/** `link` as a full address on this site (a path such as "/cv/0001/c1/file" gets the page's origin), for the clipboard. */
+export const absoluteLink = (link: string, origin: string) => new URL(link, origin).toString();
+
+/** The toolbar's copy-link button: copies `link` as a full address and shows a check for 2 seconds; if the browser refuses, it says so on the button. */
+function CopyLinkButton({ link }: { link: string }) {
+  const [copied, setCopied] = useState<"" | "done" | "failed">("");
+  useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(""), 2000); return () => clearTimeout(timer); }, [copied]);
+  const label = copied === "done" ? "Link copied" : copied === "failed" ? "Could not copy the link" : "Copy link";
+  return (
+    <button type="button" className="ds-pdf-modal__tool" aria-label={label} title={label} data-copied={copied || undefined}
+      onClick={() => { void navigator.clipboard.writeText(absoluteLink(link, window.location.origin)).then(() => setCopied("done"), () => setCopied("failed")); }}>
+      <Icon name={copied === "done" ? "check" : "link"} size={18} />
+    </button>
+  );
+}
+
 /**
  * The frame of `PdfModal` without pdf.js (plan 0104): a `2xl` `Modal` whose header is the one toolbar row (plan 0104, change 2): the file name at the left (one line, ellipsis, full name on hover),
  * the zoom (zoom out, the zoom dropdown, zoom in) centred, the close button at the right; under 641px the zoom goes to a second row. The pages scroll below,
  * with the page counter ("Page 2 of 3") floating at the bottom centre of the pages.
  * No footer: the PDF is read in the modal only. The error state shows a message and "Try again" (`onRetry`).
  */
-export function PdfModalFrame({ title, state, page, total, zoom, fitScale, onZoom, onRetry, onClose, children }: {
+export function PdfModalFrame({ title, state, page, total, zoom, fitScale, copyLink, onZoom, onRetry, onClose, children }: {
   title: string; state: PdfModalState; page: number; total: number; zoom: PdfZoom;
   /** The scale "Fit to width" draws at now, so zoom in and out step from what is on screen. */
   fitScale?: number;
+  /** A link to the PDF to copy (a path or a full address). Given, a copy-link button sits after zoom in. */
+  copyLink?: string;
   onZoom: (zoom: PdfZoom) => void; onRetry?: () => void; onClose: () => void; children?: ReactNode;
 }) {
   const ready = state === "ready", zoomIn = nextPdfZoom(zoom, 1, fitScale), zoomOut = nextPdfZoom(zoom, -1, fitScale);
@@ -45,6 +64,7 @@ export function PdfModalFrame({ title, state, page, total, zoom, fitScale, onZoo
         <Dropdown className="ds-pdf-modal__zoom-select" menuClassName="ds-pdf-modal__zoom-menu" aria-label="Zoom level" options={PDF_ZOOM_OPTIONS} value={String(zoom)} disabled={!ready}
           onChange={value => onZoom(value === "fit" ? "fit" : Number(value))} />
         <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom in" disabled={!ready || zoomIn === null} onClick={() => { if (zoomIn !== null) onZoom(zoomIn); }}><Icon name="zoom-in" size={18} /></button>
+        {copyLink && <CopyLinkButton link={copyLink} />}
       </div>
     }>
       {state === "error" && (
