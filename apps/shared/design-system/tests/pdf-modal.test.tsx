@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PDF_ZOOM_OPTIONS, PdfModalFrame, nextPdfZoom, pdfPageLabel, pdfZoomScale } from "../src/components/pdf-modal-frame";
+import { PDF_ZOOM_OPTIONS, PdfModalFrame, absoluteLink, nextPdfZoom, pdfPageLabel, pdfZoomScale } from "../src/components/pdf-modal-frame";
 import { Icon } from "../src/components/icons";
 
 const frame = (state: "loading" | "ready" | "error", extra: Partial<Parameters<typeof PdfModalFrame>[0]> = {}) => createElement(PdfModalFrame, { title: "cv.pdf", state, page: 2, total: 3, zoom: "fit", fitScale: 1.1, onZoom: () => {}, onRetry: () => {}, onClose: () => {}, ...extra });
@@ -71,4 +71,12 @@ test("loading frame shows a status and disables zoom; error frame shows the erro
 test("zoom buttons stop at the ends of the presets", () => {
   assert.match(renderToStaticMarkup(frame("ready", { zoom: 2 })), /aria-label="Zoom in" disabled=""/);
   assert.match(renderToStaticMarkup(frame("ready", { zoom: 0.5 })), /aria-label="Zoom out" disabled=""/);
+});
+
+test("copy link: a button after zoom in only when a link is given; a path is copied as a full address", () => {
+  const without = renderToStaticMarkup(frame("ready")), withLink = renderToStaticMarkup(frame("ready", { copyLink: "/cv/0001/c1/file" }));
+  assert.doesNotMatch(without, /Copy link/);
+  assert.match(withLink, /aria-label="Zoom in"[\s\S]*?<\/button><button type="button" class="ds-pdf-modal__tool" aria-label="Copy link"/);
+  assert.equal(absoluteLink("/cv/0001/c1/file", "https://portal.example.test"), "https://portal.example.test/cv/0001/c1/file");
+  assert.equal(absoluteLink("https://other.example.test/x.pdf", "https://portal.example.test"), "https://other.example.test/x.pdf");
 });

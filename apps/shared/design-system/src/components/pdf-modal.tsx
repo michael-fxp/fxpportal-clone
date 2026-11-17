@@ -18,8 +18,10 @@ export const pdfWorkerSrc = (base = "/pdfjs") => `${base}/pdf.worker.${pdfjs.ver
  * `onLoad` runs once the document has loaded (not on the click that opened the modal). A load error shows a message and "Try again", which loads the document again.
  * Browser only: import it with `next/dynamic` and `ssr: false`, from `@fxp/design-system/pdf`, so the viewer loads only when a modal opens.
  */
-export function PdfModal({ open = true, title, src, workerSrc, onClose, onLoad }: {
+export function PdfModal({ open = true, title, src, copyLink, workerSrc, onClose, onLoad }: {
   open?: boolean; title: string; src: string;
+  /** A link to copy from the toolbar (see `PdfModalFrame`). */
+  copyLink?: string;
   /** The worker URL. Defaults to the self-hosted, versioned worker under `/pdfjs`. */
   workerSrc?: string;
   onClose: () => void; onLoad?: () => void;
@@ -63,7 +65,7 @@ export function PdfModal({ open = true, title, src, workerSrc, onClose, onLoad }
   const sizing = zoom === "fit" ? { width: fitWidth } : { scale: zoom };
   const retry = () => { setState("loading"); setTotal(0); setPage(1); setAttempt(value => value + 1); };
   return (
-    <PdfModalFrame title={title} state={state} page={page} total={total} zoom={zoom} fitScale={fitScale} onZoom={setZoom} onRetry={retry} onClose={onClose}>
+    <PdfModalFrame title={title} copyLink={copyLink} state={state} page={page} total={total} zoom={zoom} fitScale={fitScale} onZoom={setZoom} onRetry={retry} onClose={onClose}>
       <div ref={measure} className="ds-pdf-modal__pages">
         <Document key={attempt} file={src} suspense={false} loading={null} error={null}
           onLoadSuccess={document => { setTotal(document.numPages); setState("ready"); onLoad?.(); }}

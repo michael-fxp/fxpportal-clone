@@ -34,7 +34,7 @@ export function CvDropzone({ id, label, files, onFiles, onRefused, disabled }: {
  * The player's CV card on the Assets tab (plan 0075). Every move is the server's to allow; this only offers the buttons for the current status. `onChanged` fetches the page's data again, so the status, Next Action and the frame all come from the server.
  * An old GHL link stays beside the flow until a new CV is approved (decision 7). Notices sit under the button that triggers them.
  */
-export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLink: string; onChanged?: () => void }) {
+export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: PlayerCv | null; oldLink: string; /** The approved CV's public link, copied from the PDF modal. */ publicLink?: string; onChanged?: () => void }) {
   const status: CvStatus = cv?.status ?? "not_started", replacing = !cv && Boolean(oldLink);
   const [step, setStep] = useState<Step>(status === "own_failed" ? "choose" : replacing ? "start" : "choose");
   const [pdfOpen, setPdfOpen] = useState(false), openPdf = () => setPdfOpen(true);
@@ -159,7 +159,7 @@ export function CvCard({ cv, oldLink, onChanged }: { cv: PlayerCv | null; oldLin
       {cv?.hasFile && (status === "own_check" || status === "own_failed" || status === "revision_requested") && (
         <dl className="cv-card__pdf"><dt>PDF</dt><dd><a className="player-link" href={FILE_ROUTE} {...pdfModalLinkProps(openPdf)}><Icon name="file-pdf" size={16} /> {status === "own_check" ? "The CV you uploaded" : "Previous version"}</a></dd></dl>
       )}
-      {pdfOpen && <CvPdfModal title="Your CV" src={FILE_ROUTE} onClose={() => setPdfOpen(false)} />}
+      {pdfOpen && <CvPdfModal title="Your CV" src={FILE_ROUTE} copyLink={publicLink || FILE_ROUTE} onClose={() => setPdfOpen(false)} />}
     </section>
   );
 }
