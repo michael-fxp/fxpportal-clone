@@ -70,7 +70,7 @@
 .player-overview__heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .player-overview__heading .section-title{margin-bottom:6px}
 .player-info{display:grid;gap:12px;margin:0}
-.player-info>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;min-width:0}
+.player-info>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;min-width:0}.player-info>.player-info__top{align-items:start}.player-info__top .ds-pdf-thumbnail{justify-items:start}
 .player-info dt{color:var(--muted);font-size:14px}
 .player-info dd{margin:0;color:var(--ink);font-size:14px;font-weight:500;overflow-wrap:anywhere}
 .player-info__empty{color:var(--muted);font-weight:400;font-style:italic}

@@ -16,7 +16,7 @@ export type CvActor = "player" | "admin";
 
 /** The words admins read. They reuse plans 0021 and 0029. */
 export const CV_STATUS_LABEL: Record<CvStatus, string> = {
-  not_started: "Not started", own_check: "Own CV check", own_failed: "Check failed", form_sent: "Form sent", for_review: "For Review", ready_for_player: "Sent to Player", revision_requested: "For Revision", approved: "Approved",
+  not_started: "Not started", own_check: "Needs review", own_failed: "Check failed", form_sent: "Form sent", for_review: "For Review", ready_for_player: "Sent to Player", revision_requested: "For Revision", approved: "Approved",
 };
 /** The words a player reads. "Form sent" is an admin's word: the portal cannot tell whether the form was filled. */
 export const CV_PLAYER_LABEL: Record<CvStatus, string> = {
