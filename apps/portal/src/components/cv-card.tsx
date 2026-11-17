@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, EmbeddedFrame, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
-import { CV_ACCEPT, CV_MESSAGES, CV_NOTE_MAX, CV_OWN_FILE, CV_PLAYER_LABEL, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, EmbeddedFrame, Icon, Modal, ReasonModal, SegmentedControl, StatusBadge, UploadDropzone } from "@fxp/design-system";
+import { CV_ACCEPT, CV_FORM_UNSET_MESSAGE, CV_MESSAGES, CV_NOTE_MAX, CV_OWN_FILE, CV_PLAYER_LABEL, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
@@ -13,7 +13,9 @@ import { CvSteps } from "./cv-steps";
 
 const FILE_ROUTE = CV_OWN_FILE;
 
-type Step = "start" | "choose" | "own" | "upload";
+type Step = "start" | "choose";
+type Mode = "own" | "form";
+const CV_MODES = [{ value: "own", label: "Upload my own CV" }, { value: "form", label: "Create one with us" }] as const;
 
 /** A button-styled link to a PDF or an outside page, in a new tab. */
 function OpenLink({ href, children, variant = "secondary", className }: { href: string; children: React.ReactNode; variant?: "primary" | "secondary"; className?: string }) {
@@ -34,10 +36,11 @@ export function CvDropzone({ id, label, files, onFiles, onRefused, disabled }: {
  * The player's CV card on the Assets tab (plan 0075). Every move is the server's to allow; this only offers the buttons for the current status. `onChanged` fetches the page's data again, so the status, Next Action and the frame all come from the server.
  * An old GHL link stays beside the flow until a new CV is approved (decision 7). Notices sit under the button that triggers them.
  */
-export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: PlayerCv | null; oldLink: string; /** The approved CV's public link, copied from the PDF modal. */ publicLink?: string; onChanged?: () => void }) {
+export function CvCard({ cv, oldLink, formUrl = cv?.formUrl ?? "", publicLink = "", onChanged }: { cv: PlayerCv | null; oldLink: string; formUrl?: string; /** The approved CV's public link, copied from the PDF modal. */ publicLink?: string; onChanged?: () => void }) {
   const status: CvStatus = cv?.status ?? "not_started", replacing = !cv && Boolean(oldLink);
   const [step, setStep] = useState<Step>(status === "own_failed" ? "choose" : replacing ? "start" : "choose");
   const [pdfOpen, setPdfOpen] = useState(false), openPdf = () => setPdfOpen(true);
+  const [mode, setMode] = useState<Mode>(status === "form_sent" ? "form" : "own"), [full, setFull] = useState(false), [saving, setSaving] = useState(false);
   const [files, setFiles] = useState<File[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [revising, setRevising] = useState(false), [reviseError, setReviseError] = useState("");
 
   /** Calls a player route. The answer is ignored on success: `onChanged` reloads what the page shows. */
@@ -52,6 +55,12 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
     finally { setBusy(false); }
   }
   const chooseForm = () => send("/api/player/cv/choice", {}, "Your choice could not be saved.");
+  /** Picking the form records the choice once (the admin's queue lists the player); going back to upload needs no call. */
+  async function pick(next: Mode) {
+    setError(""); setSaving(false);
+    if (next === "form" && status !== "form_sent" && formUrl && !(await chooseForm())) return;
+    setMode(next);
+  }
   async function upload() {
     const file = files[0];
     if (!file) { setError(current => cvNoFileNotice(current, CV_MESSAGES.missing)); return; }
@@ -65,7 +74,7 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
   const needsChoice = status === "not_started" || status === "own_failed";
   return (
-    <section className="cv-card cv-card--player" aria-labelledby="cv-card-title">
+    <section className="cv-card cv-card--flat cv-card--player" aria-labelledby="cv-card-title">
       <div className="cv-card__head">
         <h3 id="cv-card-title">Your CV</h3>
         {cv && <StatusBadge tone={CV_STATUS_TONE[status]}>{CV_PLAYER_LABEL[status]}</StatusBadge>}
@@ -84,50 +93,44 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
       {status === "own_failed" && cv?.note && <><p className="cv-card__text">The team checked your CV and left you this note.</p><p className="cv-card__note">{cv.note}</p></>}
 
-      {needsChoice && step === "choose" && (
-        <>
-          <p className="cv-card__text">{status === "own_failed" ? "Upload it again, or create one with us." : "Upload your own CV, or create one with us."}</p>
-          <div className="cv-card__actions">
-            <Button type="button" onClick={() => { setError(""); setStep(status === "own_failed" ? "upload" : "own"); }} icon="upload">{status === "own_failed" ? "Upload my CV again" : "Upload my own CV"}</Button>
-            <Button type="button" variant="secondary" loading={busy} onClick={chooseForm}>Create one with us</Button>
+      {(needsChoice || status === "form_sent") && step !== "start" && (
+        <div className="cv-choice">
+          <div className="cv-choice__switch">
+            <SegmentedControl label="How to add your CV" clearable={false} disabled={busy} options={CV_MODES} value={mode} onChange={next => { if (next) void pick(next); }} />
           </div>
+          {mode === "own" && (
+            <>
+              <p className="cv-card__text">{status === "own_failed" ? "Upload your CV again as one PDF." : saving ? "Save your CV from the form as a PDF, then add it here." : "Partners will see the CV you upload, so it needs to be ready to send: one PDF with your details, clubs and contact information."}</p>
+              <CvDropzone id="cv-file" label="Your CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setFiles([]); setError(message); }} disabled={busy} />
+              <div className="cv-card__actions"><Button type="button" loading={busy} onClick={upload} icon="upload">Upload</Button></div>
+            </>
+          )}
+          {mode === "form" && (formUrl
+            ? (
+              <>
+                <div className="cv-choice__bar">
+                  <p className="cv-card__text">Your details are filled in. Finish the form, save your CV, then upload it.</p>
+                  <div className="cv-card__actions">
+                    <Button type="button" variant="secondary" size="small" icon="fullscreen" onClick={() => setFull(true)}>Full screen</Button>
+                    <Button type="button" size="small" icon="upload" onClick={() => { setError(""); setSaving(true); setMode("own"); }}>Save and upload</Button>
+                  </div>
+                </div>
+                <EmbeddedFrame src={formUrl} title="CV form" />
+                <OpenLink href={formUrl} className="cv-card__open">Open the form in a new tab</OpenLink>
+                {full && (
+                  <Modal open size="full" title="CV form" onClose={() => setFull(false)}
+                    headerTools={<Button type="button" size="small" icon="upload" onClick={() => { setFull(false); setError(""); setSaving(true); setMode("own"); }}>Save and upload</Button>}>
+                    <EmbeddedFrame src={formUrl} title="CV form, full screen" />
+                  </Modal>
+                )}
+              </>
+            )
+            : <Alert tone="warning" title="CV form unavailable">{CV_FORM_UNSET_MESSAGE}</Alert>)}
           {error && <Alert tone="error">{error}</Alert>}
-        </>
-      )}
-
-      {needsChoice && step === "own" && (
-        <>
-          <p className="cv-card__text">Partners will see the CV you upload, so it needs to be ready to send: one PDF with your details, clubs and contact information.</p>
-          <div className="cv-card__actions">
-            <Button type="button" onClick={() => { setError(""); setStep("upload"); }}>Continue</Button>
-            <Button type="button" variant="secondary" loading={busy} onClick={chooseForm}>Create one with us instead</Button>
-          </div>
-          {error && <Alert tone="error">{error}</Alert>}
-        </>
-      )}
-
-      {needsChoice && step === "upload" && (
-        <>
-          <CvDropzone id="cv-file" label="Your CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setFiles([]); setError(message); }} disabled={busy} />
-          <div className="cv-card__actions">
-            <Button type="button" loading={busy} onClick={upload}>Upload</Button>
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => { setError(""); setStep("choose"); }}>Back</Button>
-          </div>
-          {error && <Alert tone="error">{error}</Alert>}
-        </>
+        </div>
       )}
 
       {status === "own_check" && <p className="cv-card__text">We are doing a quick check of the CV you uploaded. We will let you know if it needs a change.</p>}
-
-      {status === "form_sent" && (cv?.formUrl
-        ? (
-          <>
-            <p className="cv-card__text">Fill in the CV form here. The team prepares your CV from it.</p>
-            <EmbeddedFrame src={cv.formUrl} title="CV form" />
-            <OpenLink href={cv.formUrl} className="cv-card__open">Open the form in a new tab</OpenLink>
-          </>
-        )
-        : <Alert tone="warning" title="CV form unavailable">Try again later, or contact the FutXPerform team.</Alert>)}
 
       {status === "for_review" && <p className="cv-card__text">The team is preparing your CV. We will email you when it is ready to review.</p>}
 
