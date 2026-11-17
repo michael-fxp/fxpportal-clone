@@ -9,6 +9,7 @@ import { contactName } from "@/lib/email-lookup";
 import { suggestFields, suggestFillHint, suggestPatch } from "@/lib/contact-suggest";
 import type { SuggestField } from "@/lib/contact-suggest";
 import { useContactSuggest } from "./use-contact-suggest";
+import { EmailVerification, normalEmail } from "./email-verification";
 
 /**
  * The onboarding form (Onboard Player): contact details, the optional payment details and consent, validated on submit and sent as one multipart request (the answers, and `from` for a
@@ -24,6 +25,9 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  // Plan 0106: the player email verified with a code, and the one-time token the save sends. It counts only while the email is the one verified.
+  const [verification, setVerification] = useState<{ email: string; token: string } | null>(null);
+  const emailVerified = verification !== null && verification.email === normalEmail(answers.playerEmail);
   const [restored, setRestored] = useState(false), [focusTick, setFocusTick] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   // Set once the registration is saved and the page is leaving: no draft is written again and the button stays busy until the next page loads.
@@ -110,6 +114,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
       return;
     }
     setErrors({});
+    if (!emailVerified) { setFormError("Verify the player's email before you submit."); return; }
     void send();
   }
 
@@ -121,6 +126,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
       const body = new FormData();
       body.set("answers", JSON.stringify(answers));
       if (replaces) body.set("from", replaces);
+      if (verification) body.set("emailVerification", verification.token);
       try { response = await fetch("/api/onboarding", { method: "POST", body }); }
       catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
       const data = await response.json().catch(() => ({})) as { ok?: boolean; id?: string; error?: string; fields?: FieldErrors; duplicate?: { reviewPath?: string } };
@@ -134,6 +140,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
       if (response.status === 401) { setFormError("Your session has ended. Sign in again, then submit."); return; }
       // The same player is already registered (pending or approved): the message names the status and the closer, and an admin also gets the link to that submission.
       if (response.status === 409 && data.duplicate) { setFormError(data.error || "This player is already registered."); setFormLink(data.duplicate.reviewPath ?? ""); return; }
+      // The verification was spent or ran out (an hour after verify): verify again.
+      if (response.status === 422 && data.fields?.playerEmail) { setVerification(null); setErrors(data.fields); setFormError(data.error || "Verify the player's email first."); return; }
       if (response.status === 403) { setFormError("Only admins and closers can onboard players."); return; }
       if ((response.status === 400 || response.status === 413 || response.status === 415) && data.fields && Object.keys(data.fields).length) { setErrors(data.fields); setFocusTick(tick => tick + 1); }
       setFormError(response.status === 429 ? "Too many submissions this hour. Try again later."
@@ -161,12 +169,13 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
   );
   // The emails the suggestions belong to are EmailLookupFields; the other one is a plain email entry.
   const emailField = (name: "playerEmail" | "guardianEmail", label: string, placeholder: string, wide: boolean) => {
-    const value = answers[name];
+    const value = answers[name], locked = name === "playerEmail" && emailVerified;
     return (
       <FormField label={label} required error={err(name)} wide={wide}>
         {fields.includes(name)
-          ? <EmailLookupField name={name} placeholder={placeholder} maxLength={254} value={value} onChange={next => type(name, next)} onSelectMatch={pick} {...suggestFor(name)} />
-          : <Input name={name} type="email" autoComplete="email" placeholder={placeholder} maxLength={254} value={value} onChange={event => update({ [name]: event.target.value })} />}
+          ? <EmailLookupField name={name} placeholder={placeholder} maxLength={254} value={value} readOnly={locked} onChange={next => { if (!locked) type(name, next); }} onSelectMatch={pick} {...suggestFor(name)} />
+          : <Input name={name} type="email" autoComplete="email" placeholder={placeholder} maxLength={254} value={value} readOnly={locked} onChange={event => { if (!locked) update({ [name]: event.target.value }); }} />}
+        {name === "playerEmail" && <EmailVerification email={value} verified={emailVerified} onVerified={setVerification} onChangeEmail={() => setVerification(null)} />}
       </FormField>
     );
   };
@@ -212,7 +221,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
             {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
           </div>
           {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Approvals</a></>}</p>}
-          <FormActions align="start" submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored} />
+          <FormActions align="start" submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored} submitProps={{ disabled: busy || !restored || !emailVerified }} />
+          {!emailVerified && <p className="email-verification__hint">Verify the player&apos;s email before you submit.</p>}
           <DraftStatus>{draftStatus}</DraftStatus>
         </FormSection>
       </form>

@@ -124,3 +124,9 @@
 .manual-summary{display:block;min-width:16em;white-space:normal}
 .manual-title{margin:0 0 .5rem}
 .manual-lede{margin:0;color:var(--muted);max-width:75ch;line-height:1.5}
+/* Plan 0106: the player email check under the email field. Notices sit under the button that caused them. */
+.email-verification{display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-top:10px}.email-verification>.btn{align-self:flex-start}
+.email-verification--done{flex-direction:row;flex-wrap:wrap;align-items:center;gap:12px}
+.email-verification__done{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:600;color:var(--success,#15803d)}
+.email-verification__hint{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.email-badge{display:inline-flex;align-items:center;gap:4px}

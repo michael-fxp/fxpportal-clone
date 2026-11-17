@@ -19,7 +19,7 @@ import { PaymentsCard } from "./payments-card";
 import { PlayerApproverStatus } from "./player-approver-status";
 
 type Detail = {
-  id: string; reference: string; status: ApprovalStatus; statusLabel: string; version: number; submittedAt: string; decidedAt: string | null; decisionReason: string | null;
+  id: string; reference: string; status: ApprovalStatus; statusLabel: string; version: number; submittedAt: string; decidedAt: string | null; /** Plan 0106. */ emailVerifiedAt?: string | null; decisionReason: string | null;
   reviewer: string | null; linked: boolean; submittedBy: { name: string; email: string } | null; applicantName: string;
   groups: { title: string; rows: { label: string; value: string }[] }[];
   receipt: ApprovalFile | null; hasReceipt: boolean;
@@ -47,7 +47,7 @@ export const READ_ONLY_NOTE = "Read only. The approver decides; the reason appea
  * The review page's header band (plans 0080 and 0088): initials, the applicant's name as the h1 (the email when there is no name), the pathway line from the submission's program,
  * the reference with when and by whom it was submitted, the email and WhatsApp number, and the status badge. Only what the page already has: no position, age or passport, and no buttons.
  */
-export function ApprovalHeader({ detail }: { detail: Pick<Detail, "applicantName" | "groups" | "reference" | "submittedAt" | "submittedBy" | "linked" | "status" | "statusLabel"> }) {
+export function ApprovalHeader({ detail }: { detail: Pick<Detail, "applicantName" | "groups" | "reference" | "submittedAt" | "submittedBy" | "linked" | "status" | "statusLabel" | "emailVerifiedAt"> }) {
   const contact = playerContact(detail.groups), pathway = programPathway(detail.groups);
   return (
     <DetailHeader title={detail.applicantName || contact.email || "Player"}
@@ -56,7 +56,7 @@ export function ApprovalHeader({ detail }: { detail: Pick<Detail, "applicantName
         <><DetailHeaderMeta><Figure>{detail.reference}</Figure></DetailHeaderMeta><DetailHeaderMeta><span>Submitted <Figure>{submittedText(detail.submittedAt)}</Figure>{detail.submittedBy ? <> by {detail.submittedBy.name}</> : " via the public form"}</span></DetailHeaderMeta>{detail.linked && <DetailHeaderMeta>Linked to a GHL contact</DetailHeaderMeta>}</>,
         ...(contact.email || contact.whatsapp ? [<DetailHeaderContact key="contact" email={contact.email} phone={contact.whatsapp} />] : []),
       ]}
-      badges={<StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>} />
+      badges={<><StatusBadge tone={APPROVAL_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{detail.statusLabel}</StatusBadge>{detail.emailVerifiedAt && <> <StatusBadge tone="success" icon="check-circle">Email verified</StatusBadge></>}</>} />
   );
 }
 

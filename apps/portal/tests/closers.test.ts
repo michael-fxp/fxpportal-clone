@@ -8,7 +8,7 @@ import { POST as submitOnboarding } from "../src/app/api/onboarding/route";
 import { REGISTRATION_LABEL, REGISTRATION_TONE, formatMoney, isOutstanding, remainingBalance, startingTab } from "../src/lib/closers";
 import type { CloserListing, CloserPlayerDetail } from "../src/lib/closers";
 import { applyMigrationFile, openPortalDb, carryOverPasswords } from "./portal-db";
-import { validAnswers } from "./onboarding-fixtures";
+import { seedVerificationForCookie, validAnswers } from "./onboarding-fixtures";
 
 /*
  * Closer Dashboard (plan 0031), checked through the real route handlers with a real session cookie from the local D1. No GHL call is made.
@@ -174,7 +174,8 @@ test("a closer corrects a sent-back submission: only their own, only while chang
       await seed(database, [{ id: "c1", by: "ann", status: "changes_requested" }, { id: "p1", by: "ann", status: "pending_review" }]);
       // The route needs a content length, so the form is encoded first.
       const post = async (cookie: string, from?: string) => {
-        const probe = new Request(`${ORIGIN}/x`, { method: "POST", body: (() => { const form = new FormData(); form.set("answers", JSON.stringify(validAnswers({ playerEmail: "fixed@example.test" }))); if (from !== undefined) form.set("from", from); return form; })() });
+        const token = await seedVerificationForCookie(database, cookie, "fixed@example.test"); // plan 0106
+        const probe = new Request(`${ORIGIN}/x`, { method: "POST", body: (() => { const form = new FormData(); form.set("answers", JSON.stringify(validAnswers({ playerEmail: "fixed@example.test" }))); if (from !== undefined) form.set("from", from); form.set("emailVerification", token); return form; })() });
         const bytes = new Uint8Array(await probe.arrayBuffer());
         return submitOnboarding(new Request(`${ORIGIN}/api/onboarding`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": probe.headers.get("content-type")!, "content-length": String(bytes.length) }, body: bytes }));
       };

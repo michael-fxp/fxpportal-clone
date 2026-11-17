@@ -21,7 +21,7 @@ import { GET as signInHistory } from "../src/app/api/sign-in-sessions/route";
 import { GET as cvFile, POST as cvUpload } from "../src/app/api/cv-review/[id]/file/route";
 import { POST as cvStatus } from "../src/app/api/cv-review/[id]/status/route";
 import { openPortalDb, carryOverPasswords } from "./portal-db";
-import { validAnswers } from "./onboarding-fixtures";
+import { seedVerificationForCookie, validAnswers } from "./onboarding-fixtures";
 
 /*
  * Route-level checks for the closer role (plan 0026). Each test calls the Next route handler itself, with the Worker's bindings
@@ -138,6 +138,7 @@ test("a closer submits onboarding through the real route and is recorded as the 
       const closer = await signedIn(database, "closer-a", "closer"), staff = await signedIn(database, "staff-b", "staff");
       const form = new FormData();
       form.set("answers", JSON.stringify(validAnswers()));
+      form.set("emailVerification", await seedVerificationForCookie(database, closer, validAnswers().playerEmail)); // plan 0106
       const encoded = new Response(form), bytes = new Uint8Array(await encoded.arrayBuffer());
       const submit = (cookie: string) => new Request(`${ORIGIN}/api/onboarding`, {
         method: "POST", body: bytes, headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": encoded.headers.get("content-type")!, "content-length": String(bytes.byteLength) },

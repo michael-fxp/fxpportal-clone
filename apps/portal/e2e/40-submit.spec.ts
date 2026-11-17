@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { actorRole, statePath } from "./support/accounts";
-import { choose, field, form, openOnboarding } from "./support/page";
+import { choose, field, form, openOnboarding, verifyPlayerEmail } from "./support/page";
 import { testPlayer } from "./support/identity";
 
 /**
@@ -19,6 +19,7 @@ test("a registration is saved with the required details, with no payment method 
   await choose(page, "program", testPlayer.program);
   await choose(page, "respondentRole", "Player");
   await field(page, "playerEmail").fill(testPlayer.email);
+  await verifyPlayerEmail(page);
   await page.locator("#whatsapp").fill(testPlayer.whatsapp);
   await choose(page, "paymentPlan", "Full");
   await choose(page, "currency", /USD/);

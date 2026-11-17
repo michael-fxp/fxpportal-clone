@@ -36,3 +36,29 @@ export async function openRowMenu(row: Locator, item: string | RegExp) {
   await rowMenuTrigger(row).click();
   await row.getByRole("menuitem", { name: item }).click();
 }
+
+/**
+ * Plan 0106: verifies the player email on the form. A local run answers the code in the send response (no mail), so the test reads it there. Against staging or production the code
+ * goes by email and cannot be read here: the call fails with a clear message, so run these specs on a local server (FUTXPERFORM_PORTAL_URL=http://localhost:3000).
+ */
+export async function verifyPlayerEmail(page: Page, options: { wrongFirst?: boolean } = {}) {
+  const send = async () => {
+    const sent = page.waitForResponse(response => response.url().endsWith("/api/onboarding/email-code") && response.request().method() === "POST");
+    await form(page).getByRole("button", { name: /^(Send code|Resend code)$/ }).click({ timeout: 70_000 });
+    return sent;
+  };
+  let response = await send();
+  // One code a minute per email: a spec that sends again for the same email waits for the countdown, then sends once more.
+  if (response.status() === 429) response = await send();
+  const data = await response.json() as { code?: string };
+  if (!data.code) throw new Error("No code in the response: email verification needs a local run for e2e (plan 0106).");
+  const input = field(page, "emailCode");
+  if (options.wrongFirst) {
+    await input.fill(data.code === "000000" ? "111111" : "000000");
+    await form(page).getByRole("button", { name: "Verify" }).click();
+    await expect(form(page).getByText(/That code is not correct\. 4 tries left\./)).toBeVisible();
+  }
+  await input.fill(data.code);
+  await form(page).getByRole("button", { name: "Verify" }).click();
+  await expect(form(page).getByText("Email verified", { exact: true })).toBeVisible();
+}

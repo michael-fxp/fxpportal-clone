@@ -23,7 +23,7 @@ export const onboardingManual: Manual = {
   id: ID,
   title: "Onboarding",
   summary: "Register a player, send the payment link, review and approve. The manual shows each email of the flow.",
-  lastChecked: "15 Nov 2026",
+  lastChecked: "17 Nov 2026",
   sections: [
     {
       title: "Before you start",
@@ -42,9 +42,13 @@ export const onboardingManual: Manual = {
         `Select the program: ${PROGRAMS.join(", ")}.`,
         "Select Player or Guardian. For Guardian, type the name and the email of the parent.",
         "Type the email and the WhatsApp number of the player.",
+        "Click Send code. The portal sends a 6-digit code to the email of the player. The code expires in 10 minutes.",
+        "Ask the player for the code. Type the code in Verification code and click Verify.",
+        "When the code is correct, the form shows Email verified. To use a different email, click Change email and verify again.",
+        "If the player gets no code, examine the email with the player. Then click Change email or Resend code.",
         "Type the payment details, if you have them. These fields are optional.",
         "Tick the privacy statement box.",
-        "Click Save registration.",
+        "Click Save registration. You cannot save the registration before the email is verified.",
         "The portal does not accept a second open registration for the same player email.",
       ],
       image: image("onboarding-form", "The Onboard Player form with the steps at the top and the fields for the player details."),

@@ -65,6 +65,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           <>
             <DetailHeaderMeta>{headline || "Position and age not recorded"}</DetailHeaderMeta>
             {badge && <span className="player-detail__badge"><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>}
+            {detail.submission?.emailVerified && <span className="player-detail__badge"><StatusBadge tone="success" icon="check-circle">Email verified</StatusBadge></span>}
           </>,
           <>
             <DetailHeaderMeta>{flag ? <span className="player-flag" role="img" aria-label={country}>{flag}</span> : country ? <Icon name="flag" size={16} /> : null}{player.passportRegion || "Passport not recorded"}</DetailHeaderMeta>

@@ -3,10 +3,10 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { MAX_REQUEST_BYTES } from "../src/lib/onboarding";
-import { RATE_LIMIT, handleOnboarding, withinRateLimit } from "../src/server/onboarding";
+import { RATE_LIMIT, withinRateLimit } from "../src/server/onboarding";
 import type { OnboardingActor, OnboardingDeps } from "../src/server/onboarding";
 import { openPortalDb } from "./portal-db";
-import { receiptFile, validAnswers } from "./onboarding-fixtures";
+import { receiptFile, validAnswers, verifiedOnboarding as handleOnboarding } from "./onboarding-fixtures";
 
 const ORIGIN = "https://portal.test", URL_ = `${ORIGIN}/api/onboarding`;
 const FIXED_ID = "11111111-2222-3333-4444-555555555555";

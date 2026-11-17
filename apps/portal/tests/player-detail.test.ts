@@ -195,7 +195,7 @@ test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by th
     const ghl = mockGhl({ c1: { ...james, tags: ["program_paused", "pro_pathway", "shortlist_completed"], customFields: [...james.customFields, { id: "ps", value: "Pause" }, { id: "vd", value: "https://example.test/v" }] } });
     const detail = await getPlayerDetail(ghl.config, database, "c1");
     assert.ok(detail);
-    assert.deepEqual(detail.submission, { id: "s-new", status: "approved", submittedAt: "2026-09-01T10:00:00.000Z" }, "the newest registration of this contact");
+    assert.deepEqual(detail.submission, { id: "s-new", status: "approved", submittedAt: "2026-09-01T10:00:00.000Z", emailVerified: false }, "the newest registration of this contact");
     assert.deepEqual(detail.closer, { name: "Jaden L." });
     assert.deepEqual(detail.payment, { label: "Deposit paid", priceMinor: 120000, verifiedMinor: 40000, remainingMinor: 80000, currency: "USD" });
     assert.deepEqual(detail.pause, { reason: "Injured", startedAt: "2026-09-05T10:00:00.000Z" });

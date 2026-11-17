@@ -18,7 +18,7 @@ import { resendMailer } from "../src/server/approval-notice";
 import { setPassword } from "../src/server/credentials";
 import { createContact, deleteContact, ghlConfig, updateContact, updateTags } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
-import { handleOnboarding } from "../src/server/onboarding";
+import { verifiedOnboarding as handleOnboarding } from "./onboarding-fixtures";
 import { inviteApprovedPlayer } from "../src/server/player-invite";
 import { validAnswers } from "./onboarding-fixtures";
 import { patchUser } from "../src/server/user-admin";

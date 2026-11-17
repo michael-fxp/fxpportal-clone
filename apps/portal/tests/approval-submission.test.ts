@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findDuplicate, handleOnboarding } from "../src/server/onboarding";
+import { findDuplicate } from "../src/server/onboarding";
 import type { OnboardingActor, OnboardingDeps } from "../src/server/onboarding";
 import { approverAddresses, notifyApprovers, resendMailer } from "../src/server/approval-notice";
 import type { Mailer } from "../src/server/approval-notice";
@@ -10,7 +10,7 @@ import type { Mail } from "../src/lib/approval-notice";
 import type { OnboardingAnswers } from "../src/lib/onboarding";
 import { LEDGER_CHECK_SQL } from "../src/server/payments-ledger";
 import { openPortalDb } from "./portal-db";
-import { receiptUploaded, validAnswers } from "./onboarding-fixtures";
+import { receiptUploaded, validAnswers, verifiedOnboarding as handleOnboarding } from "./onboarding-fixtures";
 
 /*
  * Plan 0039, the submission side: one registration per player (awaiting payment, pending or approved blocks, rejected does not, a correction replaces its own), the 409 the form shows,

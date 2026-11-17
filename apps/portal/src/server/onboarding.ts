@@ -10,6 +10,7 @@ import type { ApprovalStatus } from "@/lib/player-approvals";
 import { requireSameOrigin } from "./security";
 import { openingLedger, postEntries } from "./payments-ledger";
 import type { OpeningLedger } from "./payments-ledger";
+import { MESSAGES as CODE_MESSAGES, findVerification } from "./email-verification";
 
 /**
  * The Player Details submission (plan 0022; closers added by plan 0026; receipt removed by plan 0067): multipart with the answers (a JSON string) and, for a correction, `from`. There is no file:
@@ -55,7 +56,7 @@ export function paidInFull(answers: Pick<OnboardingAnswers, "paymentPlan" | "tot
 const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 const generic = (status: number, error = "The application could not be sent. Check the form and try again.") => json({ error }, status);
 /** The only parts a submission may carry. Anything else is not our form (a `receipt` part included: the player uploads that). `from` is the submission being corrected (plan 0031). */
-const FORM_PARTS = new Set(["answers", "from"]);
+const FORM_PARTS = new Set(["answers", "from", "emailVerification"]);
 const SUBMISSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 const fail = (stage: string, status: number) => console.error(JSON.stringify({ event: "onboarding_failed", stage, status }));
 
@@ -152,6 +153,14 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   // Staging's submissions stay made up (plan 0081): a real contact can be viewed there but not onboarded. Refused before any row or file is written.
   if (!stagingEmailAllowed(deps.environment ?? "local", answers.playerEmail) || (answers.guardianEmail && !stagingEmailAllowed(deps.environment ?? "local", answers.guardianEmail))) return json({ error: STAGING_EMAIL_MESSAGE }, 400);
 
+  // Plan 0106: the player email must have been verified by this actor with a code, less than an hour ago, and the token not used yet. A correction needs a new one too.
+  let verification: { id: string; verifiedAt: string } | null;
+  try {
+    const token = form.get("emailVerification");
+    verification = typeof token === "string" ? await findVerification(deps.database, { token, actorId: actor.id, email: answers.playerEmail, now: now() }) : null;
+  } catch { fail("verification_lookup", 500); return generic(500, "The application could not be sent. Try again."); }
+  if (!verification) return json({ error: CODE_MESSAGES.required, fields: { playerEmail: CODE_MESSAGES.required } }, 422);
+
   // A correction names the submission the approver sent back. It must be this account's own, still waiting for changes, and not corrected already.
   let replaces: string | null = null;
   const from = form.get("from");
@@ -184,12 +193,14 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   const status = paidInFull(answers) ? "pending_review" : "awaiting_payment";
   const saved = async () => (await deps.database.prepare("SELECT 1 AS found FROM onboarding_submissions WHERE id = ?").bind(id).first()) !== null;
   try {
-    const insert = deps.database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from)
-      SELECT ?,?,?,?,?,?,?,'[]',?,1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING})`)
-      .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), status, actor.id, actor.email, replaces, answers.playerEmail.toLowerCase());
+    const insert = deps.database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from,player_email_verified_at)
+      SELECT ?,?,?,?,?,?,?,'[]',?,1,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING}) AND EXISTS (SELECT 1 FROM email_verifications WHERE id = ? AND used_at IS NULL)`)
+      .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), status, actor.id, actor.email, replaces, verification.verifiedAt, answers.playerEmail.toLowerCase(), verification.id);
+    // The token is spent in the same batch, only once the new row exists (plan 0106).
+    const consume = deps.database.prepare("UPDATE email_verifications SET used_at = ?, used_by_submission_id = ? WHERE id = ? AND used_at IS NULL AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ?)").bind(at, id, verification.id, id);
     // A correction replaces the submission it names, so a payment link that one still had open stops working (only once the new row exists).
     const revoke = replaces ? [deps.database.prepare("UPDATE payment_links SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ?)").bind(at, replaces, id)] : [];
-    const posted = await postEntries(deps.database, ledger.entries, { before: [insert], after: [...ledger.after, ...revoke] });
+    const posted = await postEntries(deps.database, ledger.entries, { before: [insert], after: [...ledger.after, ...revoke, consume] });
     if (posted.conflict) throw new Error("ledger conflict");
     // The batch went through. Only a refused insert with no ledger line behind it leaves no row; a read that cannot say is taken as "saved", because the batch did commit.
     raced = !(await saved().catch(() => true));
@@ -203,6 +214,11 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   if (raced) {
     fail("duplicate_race", 409);
     const duplicate = await findDuplicate(deps.database, answers.playerEmail).catch(() => null);
+    if (!duplicate) {
+      // The token was spent by another save at the same moment (plan 0106): the email must be verified again.
+      const spent = await deps.database.prepare("SELECT 1 AS found FROM email_verifications WHERE id = ? AND used_at IS NOT NULL").bind(verification.id).first().catch(() => null);
+      if (spent) return json({ error: CODE_MESSAGES.required, fields: { playerEmail: CODE_MESSAGES.required } }, 422);
+    }
     return duplicate ? duplicateResponse(duplicate, actor) : generic(409, "Another registration for this player was saved at the same moment. Check the dashboard and try again.");
   }
   // A registration waiting for its receipt is announced by the payment link's upload (payment-links.ts). One paid in full is announced now, after the save.

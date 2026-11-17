@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { actorRole, statePath } from "./support/accounts";
-import { choose, field, form, needs, openOnboarding, openRowMenu, rowMenuTrigger } from "./support/page";
+import { choose, field, form, needs, openOnboarding, openRowMenu, rowMenuTrigger, verifyPlayerEmail } from "./support/page";
 import { testPlayer } from "./support/identity";
 
 /**
@@ -30,6 +30,7 @@ async function fillRegistration(page: Page, email: string) {
   await choose(page, "program", testPlayer.program);
   await choose(page, "respondentRole", "Player");
   await field(page, "playerEmail").fill(email);
+  await verifyPlayerEmail(page);
   await page.locator("#whatsapp").fill(testPlayer.whatsapp);
   await choose(page, "paymentPlan", "Full");
   await choose(page, "currency", /USD/);

@@ -192,9 +192,9 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
     const { user, owner } = denial;
     if (!ID.test(id)) return denied(404, "Submission not found.");
     const db = deps.database;
-    const row = await db.prepare(`SELECT s.id, s.status, s.version, s.answers_json, s.files_json, s.submitted_at, s.updated_at, s.decided_at, s.decision_reason, s.ghl_contact_id, s.submitted_by_email,
+    const row = await db.prepare(`SELECT s.id, s.status, s.version, s.answers_json, s.files_json, s.submitted_at, s.updated_at, s.decided_at, s.decision_reason, s.ghl_contact_id, s.submitted_by_email, s.player_email_verified_at,
         a.name AS reviewer_name, sb.name AS submitter_name FROM onboarding_submissions s LEFT JOIN account a ON a.id = s.reviewed_by_user_id LEFT JOIN account sb ON sb.id = s.submitted_by_user_id WHERE s.id = ?${owner ? " AND s.submitted_by_user_id = ?" : ""}`).bind(id, ...(owner ? [owner] : []))
-      .first<SubmissionRow & { submitted_at: string; updated_at: string; decided_at: string | null; decision_reason: string | null; ghl_contact_id: string | null; reviewer_name: string | null; submitted_by_email: string | null; submitter_name: string | null }>();
+      .first<SubmissionRow & { submitted_at: string; updated_at: string; decided_at: string | null; decision_reason: string | null; ghl_contact_id: string | null; reviewer_name: string | null; submitted_by_email: string | null; submitter_name: string | null; player_email_verified_at: string | null }>();
     if (!row) return denied(404, "Submission not found.");
     const [repeats, decisions] = await Promise.all([
       db.prepare(`SELECT id, status, submitted_at FROM onboarding_submissions WHERE player_email = (SELECT player_email FROM onboarding_submissions WHERE id = ?) AND id <> ?${owner ? " AND submitted_by_user_id = ?" : ""} ORDER BY submitted_at DESC`)
@@ -217,6 +217,8 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
       id: row.id, reference: submissionReference(row.id), status: row.status, statusLabel: approvalStatusLabel(row.status), version: row.version,
       submittedAt: row.submitted_at, updatedAt: row.updated_at, decidedAt: row.decided_at, decisionReason: row.decision_reason, reviewer: owner ? null : row.reviewer_name,
       linked: row.ghl_contact_id !== null,
+      // When the player email was verified with a code on the form (plan 0106); null for older registrations.
+      emailVerifiedAt: row.player_email_verified_at,
       // Who entered it: an admin since plan 0022; null for older submissions that came from the public form.
       submittedBy: row.submitted_by_email ? { name: row.submitter_name ?? row.submitted_by_email, email: row.submitted_by_email } : null,
       applicantName: applicantName(answers), answers, groups: reviewGroups(answers, ledger), parentEmailMissing,

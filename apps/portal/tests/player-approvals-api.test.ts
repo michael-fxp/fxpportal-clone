@@ -11,7 +11,7 @@ import type { OnboardingAnswers } from "../src/lib/onboarding";
 import { openPortalDb } from "./portal-db";
 import { formatMoney } from "../src/lib/closers";
 import { approvalStatusLabel } from "../src/lib/player-approvals";
-import { handleOnboarding } from "../src/server/onboarding";
+import { verifiedOnboarding as handleOnboarding } from "./onboarding-fixtures";
 import { addPayment, approvePaymentSchedule, editPrice, listPayments, verifyPayment } from "../src/server/payments";
 import type { PaymentsDeps } from "../src/server/payments";
 import { LEDGER_CHECK_SQL } from "../src/server/payments-ledger";

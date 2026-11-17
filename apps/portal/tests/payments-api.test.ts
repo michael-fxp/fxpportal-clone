@@ -23,7 +23,7 @@ import { LEDGER_CHECK_SQL, loadInstallments, loadLedger } from "../src/server/pa
 import { inlineSql, runBackfill } from "../src/server/payments-backfill";
 import { openPortalDb, carryOverPasswords } from "./portal-db";
 import { issuePaymentLink, uploadReceipt } from "../src/server/payment-links";
-import { receiptFile, receiptUploaded, validAnswers } from "./onboarding-fixtures";
+import { receiptFile, receiptUploaded, seedVerificationForCookie, validAnswers } from "./onboarding-fixtures";
 
 /*
  * Payments API (plan 0037) through the real route handlers with real sessions from the local D1: access, admin-only actions, the schedule, opening
@@ -73,6 +73,7 @@ async function submitNew(database: D1Database, cookie: string, tag: string, patc
   const form = new FormData();
   form.set("answers", JSON.stringify(validAnswers({ playerEmail: `${tag}@example.test`, currency: "USD", totalPrice: "1200", amountPaid: "500", paymentPlan: "full", ...patch })));
   if (from !== undefined) form.set("from", from);
+  form.set("emailVerification", await seedVerificationForCookie(database, cookie, `${tag}@example.test`)); // plan 0106
   const probe = new Request(`${ORIGIN}/x`, { method: "POST", body: form }), bytes = new Uint8Array(await probe.arrayBuffer());
   const response = await submitOnboarding(new Request(`${ORIGIN}/api/onboarding`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": probe.headers.get("content-type")!, "content-length": String(bytes.length) }, body: bytes }));
   const row = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_email = ?").bind(`${tag}@example.test`).first<{ id: string }>();

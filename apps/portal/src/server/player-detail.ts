@@ -18,8 +18,8 @@ import { doneVideoLink, videoSummary } from "./videos";
 
 export { CONTACT_ID };
 
-type SubmissionRow = { id: string; status: ApprovalStatus; submitted_at: string; resubmitted_from: string | null; closer_name: string | null; submitted_by_email: string | null; player_account_id: string | null };
-const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, s.submitted_by_email, s.player_account_id, c.name AS closer_name";
+type SubmissionRow = { id: string; status: ApprovalStatus; submitted_at: string; resubmitted_from: string | null; closer_name: string | null; submitted_by_email: string | null; player_account_id: string | null; player_email_verified_at?: string | null };
+const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, s.submitted_by_email, s.player_account_id, s.player_email_verified_at, c.name AS closer_name";
 
 /**
  * One player for the Player Detail page (plan 0068), keyed by GHL contact ID, or undefined when GHL has no such player of the required type.
@@ -92,7 +92,7 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
   const current = submissions[0];
   const summary = current ? summarize(await loadLedger(database, current.id)) : null;
   const label = paymentStatusLabel(summary);
-  const submission = current ? { id: current.id, status: current.status, submittedAt: current.submitted_at } : null;
+  const submission = current ? { id: current.id, status: current.status, submittedAt: current.submitted_at, emailVerified: Boolean(current.player_email_verified_at) } : null;
   const open = pauses.find(row => row.resumed_at === null);
   const activityInput: ActivityInput = {
     submissions: submissions.map(row => ({ id: row.id, submittedAt: row.submitted_at, resubmittedFrom: row.resubmitted_from, closerName: row.closer_name ?? row.submitted_by_email })),

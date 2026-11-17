@@ -589,7 +589,7 @@ test("a correction (Edit and resubmit) revokes the payment link the replaced sub
     await saved(database, "old", "changes_requested", "ann", "fix@example.test");
     const { mailer } = fakeMailer();
     await link(database, mailer, "old");
-    const { handleOnboarding } = await import("../src/server/onboarding");
+    const { verifiedOnboarding: handleOnboarding } = await import("./onboarding-fixtures");
     const form = new FormData(); form.set("answers", JSON.stringify(validAnswers({ playerEmail: "fix@example.test" }))); form.set("from", "old");
     const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
     const response = await handleOnboarding(new Request(`${ORIGIN}/api/onboarding`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } }), { database, session: async () => ANN, newId: () => "new-1" });

@@ -186,7 +186,7 @@ export function nextActionFor(state: { submission: { id: string; status: Approva
 export type PlayerDetail = {
   player: PlayerDetailFields;
   /** The newest registration in the portal for this player, if any (players onboarded before the portal have none). */
-  submission: { id: string; status: ApprovalStatus; submittedAt: string } | null;
+  submission: { id: string; status: ApprovalStatus; submittedAt: string; /** The player email was verified with a code on the form (plan 0106). */ emailVerified?: boolean } | null;
   /** The closer or admin who submitted that registration. */
   closer: { name: string } | null;
   payment: { label: PaymentLabel; priceMinor: number; verifiedMinor: number; remainingMinor: number; currency: string } | null;
