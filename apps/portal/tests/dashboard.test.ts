@@ -127,13 +127,16 @@ test("a player's root is Home at /player/home (issue #143; /player before it, pl
   assert.deepEqual(breadcrumbsFor("/player/home/", "player"), [{ label: "Home" }]);
   assert.deepEqual(breadcrumbsFor("/player/profile", "player"), [{ label: "Home", href: "/player/home" }, { label: "My profile" }]);
   assert.deepEqual(breadcrumbsFor("/settings", "player"), [{ label: "Home", href: "/player/home" }, { label: "Settings" }]);
-  assert.deepEqual(buildNav({ role: "player", hubs: [] }).map(group => group.items.map(item => [item.label, item.icon, item.href])), [[["Home", "home", "/player/home"], ["My profile", "user", "/player/profile"]], [["Settings", "settings", "/settings"]]]);
+  assert.deepEqual(buildNav({ role: "player", hubs: [] }).map(group => group.items.map(item => [item.label, item.icon, item.href])), [[["My profile", "user", "/player/profile"], ["Settings", "settings", "/settings"]]], "issue #143: no Home item (the sidebar's steps open it); My profile above Settings, pinned");
+  assert.equal(buildNav({ role: "player", hubs: [] })[0].pinned, true);
+  assert.ok(!buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items).some(item => item.label === "My profile"), "admins see every item but My profile");
   for (const role of ["admin", "staff", "closer"]) {
     assert.deepEqual(breadcrumbsFor("/settings", role), [{ label: "Dashboard", href: "/" }, { label: "Settings" }], role);
     assert.deepEqual(breadcrumbsFor("/player", role), [{ label: "Player Portal" }], role);
     assert.ok(!buildNav({ role, hubs: ["closers"] }).flatMap(group => group.items).some(item => item.href?.startsWith("/player/")), `${role} has no Home item`);
   }
-  assert.equal(findDestination(buildNav({ role: "player", hubs: [] }), "home")?.href, "/player/home");
+  assert.equal(findDestination(buildNav({ role: "player", hubs: [] }), "profile")?.href, "/player/profile");
+  assert.equal(findDestination(buildNav({ role: "player", hubs: [] }), "home"), undefined, "issue #143: Home has no sidebar item; the brand, the Home crumb and the step list open it");
   assert.equal(findDestination(buildNav({ role: "player", hubs: [] }), "players"), undefined);
 });
 test("the onboarding form lives at /onboarding and the old addresses are gone (plan 0065)", () => {

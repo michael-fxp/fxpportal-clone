@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Button, EmptyState, Icon, Item, StatusBadge, StepList, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
+import { Alert, Button, EmptyState, Icon, Item, StatusBadge, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
 import { CV_PLAYER_LABEL, CV_STATUS_TONE, publicCvFile } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
@@ -123,9 +123,8 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;
   else body = <VideoStep detail={detail} step={step} onChanged={onChanged} />;
   return (
-    // The player's Home (issue #143): the wizard sits inside the portal shell, which holds the bell and My profile.
-    <WizardLayout embedded className="player-wizard"
-      steps={<StepList label="Setup steps" steps={steps} selected={step.id} onSelect={id => onSelect(id as WizardStepId)} />}>
+    // The player's Home (issue #143): the wizard sits inside the portal shell; its step list is at the top of the sidebar (PlayerSidebarSteps), so the card shows only the step's content.
+    <WizardLayout embedded className="player-wizard">
       <WizardPanel key={step.id} eyebrow={eyebrow} title={step.title} description={DESCRIPTIONS[step.id]}
         action={next && <Button type="button" size="large" onClick={() => onSelect(next)}>Continue</Button>}>
         {body}
@@ -142,19 +141,17 @@ export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; fail
   useEffect(() => {
     if (params.get("step") !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
   }, [params, selected]);
-  // After a step change by the player (Continue or the step list), focus goes to the new step's heading; not on first load or a refresh.
-  const focusHeading = useRef(false);
+  // After a step change (Continue, the sidebar's step list, Back or Forward), focus goes to the new step's heading; not on first load or a refresh.
+  const shown = useRef(selected);
   useEffect(() => {
-    if (!focusHeading.current) return;
-    focusHeading.current = false;
+    if (shown.current === selected) return;
+    shown.current = selected;
+    document.querySelector(".player-wizard")?.scrollIntoView({ block: "start" });
     const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>(".player-wizard .ds-wizard-panel__title")?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [selected]);
   function select(id: WizardStepId) {
-    if (id === selected && params.get("step") === id) return;
-    focusHeading.current = id !== selected;
-    window.history.pushState(null, "", stepSearch(window.location.search, id));
-    document.querySelector(".player-wizard")?.scrollIntoView({ block: "start" });
+    if (id !== selected) window.history.pushState(null, "", stepSearch(window.location.search, id));
   }
   return <PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} />;
 }

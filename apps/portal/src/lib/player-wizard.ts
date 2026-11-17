@@ -61,6 +61,13 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
   });
 }
 
+/** The steps of the signed-in player's own record (the wizard and the sidebar). Without a record, step 1 says the profile is being set up and the other steps stay locked. */
+export function playerWizardSteps(detail?: { journey?: { onboarding: ApprovalStatus | null; video: VideoStatus | null } | null; cv?: { status: CvStoredStatus } | null; player: { videoUrl?: string | null } }): WizardStep[] {
+  return wizardSteps(detail
+    ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, video: detail.journey?.video ?? null, ghlVideo: !!detail.player.videoUrl }
+    : { onboarding: "pending_review", cv: null, video: null });
+}
+
 /** The step the wizard opens on: the first that is not done (Q: "On open"). */
 export const openingStep = (steps: readonly WizardStep[]): WizardStepId => (steps.find(step => step.phase !== "done") ?? steps[steps.length - 1]).id;
 
