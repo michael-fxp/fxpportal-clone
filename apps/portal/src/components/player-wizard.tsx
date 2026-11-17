@@ -1,14 +1,14 @@
 "use client";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Button, EmptyState, Icon, Item, StatusBadge, StepList, ToastProvider, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
-import type { ShellLink } from "@fxp/design-system";
+import { Alert, Button, EmptyState, Icon, Item, StatusBadge, StepList, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
 import { CV_PLAYER_LABEL, CV_STATUS_TONE, publicCvFile } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
+import type { PaymentLinkState } from "@/lib/payment-link";
 import { approvalStatusLabel } from "@/lib/player-approvals";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
-import { WIZARD_STEPS, nextOpenStep, stepFromQuery } from "@/lib/player-wizard";
+import { WIZARD_STEPS, nextOpenStep, stepFromQuery, stepSearch } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import type { VideoStatus } from "@/lib/video";
 import { CvCard } from "./cv-card";
@@ -39,25 +39,33 @@ const VIDEO_WAITING: Partial<Record<VideoStatus, string>> = {
   revision: "The editor is working on your changes. We will tell you when the new version is ready.",
 };
 
+/** One message per payment link state: sent, not sent yet, no longer valid, or expired. */
+function payMessage(state: PaymentLinkState | null, payNow = false): string {
+  if (state === "sent") return "Open the payment link in the email we sent you to upload your receipt.";
+  if (state === "revoked" || state === "used") return "Your payment link is no longer valid. The team will send you a new one.";
+  if (state === "expired") return "Your payment link has expired. Contact the FutXPerform team for a new one.";
+  return payNow ? "Pay with the button below. The team will email you a link to upload your receipt." : "The team will email you a payment link.";
+}
+
 /** Step 1 (Q2): a read-only summary of the registration, payment and receipt; the way to pay while it is not complete. */
 function OnboardingStep({ detail, step }: { detail?: Detail; step: WizardStep }) {
   const journey = detail?.journey, status = journey?.onboarding ?? null;
   if (!detail) return <StatusPanel title="Your profile is being set up">If you need anything in the meantime, contact the FutXPerform team using the details in your Welcome guide.</StatusPanel>;
-  const receipt = status === null ? "Not recorded in the portal" : status === "awaiting_payment" ? "Not uploaded" : "Uploaded";
+  // The receipt from D1 (files_json): a fully paid registration can reach review without one, so "Uploaded" is shown only when a file is stored. "None on file" matches the approvals page's "No receipt on file".
+  const hasReceipt = !!journey?.receipt;
+  const receipt = status === null ? "Not recorded in the portal" : hasReceipt ? "Uploaded" : status === "awaiting_payment" ? "Not uploaded" : "None on file";
   const rows: [string, ReactNode][] = [
     ["Registration", status === null ? "Completed before the portal" : approvalStatusLabel(status)],
     ["Payment", detail.payment?.label ?? "No payment record"],
     ["Receipt", receipt],
   ];
-  const waiting = status ? ONBOARDING_WAITING[status] : undefined;
+  const waiting = status === "pending_review" && !hasReceipt ? { ...ONBOARDING_WAITING.pending_review, title: "The team is checking your registration" } : status ? ONBOARDING_WAITING[status] : undefined;
   return (
     <>
       <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {step.phase === "action" && (
         <div className="player-wizard__pay">
-          <Item tone="warning" icon="receipt" title="Pay and upload your receipt" description={journey?.linkOpen
-            ? "Open the payment link in the email we sent you to upload your receipt."
-            : "Your payment link has expired or was used. Contact the FutXPerform team for a new one."} />
+          <Item tone="warning" icon="receipt" title="Pay and upload your receipt" description={payMessage(journey?.linkState ?? null, !!journey?.payNowUrl)} />
           {journey?.payNowUrl && <a className={buttonClass({ variant: "secondary" })} href={journey.payNowUrl} target="_blank" rel="noopener noreferrer">Pay now <Icon name="external-link" size={16} /></a>}
         </div>
       )}
@@ -116,7 +124,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else body = <VideoStep detail={detail} step={step} onChanged={onChanged} />;
   return (
     // The player's Home (issue #143): the wizard sits inside the portal shell, which holds the bell and My profile.
-    <WizardLayout embedded Link={Link as ShellLink} className="player-wizard"
+    <WizardLayout embedded className="player-wizard"
       steps={<StepList label="Setup steps" steps={steps} selected={step.id} onSelect={id => onSelect(id as WizardStepId)} />}>
       <WizardPanel key={step.id} eyebrow={eyebrow} title={step.title} description={DESCRIPTIONS[step.id]}
         action={next && <Button type="button" size="large" onClick={() => onSelect(next)}>Continue</Button>}>
@@ -130,10 +138,23 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
 export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; failure?: string; steps: readonly WizardStep[] }) {
   const params = useSearchParams(), router = useRouter();
   const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps);
+  // No valid ?step= (none, an old ?tab= or an unknown value): write the step shown into the URL, so router.refresh() after a CV or video action keeps it on screen.
+  useEffect(() => {
+    if (params.get("step") !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
+  }, [params, selected]);
+  // After a step change by the player (Continue or the step list), focus goes to the new step's heading; not on first load or a refresh.
+  const focusHeading = useRef(false);
+  useEffect(() => {
+    if (!focusHeading.current) return;
+    focusHeading.current = false;
+    const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>(".player-wizard .ds-wizard-panel__title")?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [selected]);
   function select(id: WizardStepId) {
     if (id === selected && params.get("step") === id) return;
-    window.history.pushState(null, "", `?step=${id}`);
+    focusHeading.current = id !== selected;
+    window.history.pushState(null, "", stepSearch(window.location.search, id));
     document.querySelector(".player-wizard")?.scrollIntoView({ block: "start" });
   }
-  return <ToastProvider><PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} /></ToastProvider>;
+  return <PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} />;
 }

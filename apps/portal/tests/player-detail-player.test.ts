@@ -140,6 +140,42 @@ test("the player's Highlight video link comes from D1 only once the video is don
   } finally { await proxy.dispose(); }
 });
 
+test("the wizard's journey (issue #143): the newest payment link's state, and Pay now only while that link can be used; no link read unless awaiting payment", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl(), journey = async () => { const seen = await getOwnPlayerDetail(stub.config, database, account("a", "ann@example.test")); assert.ok(seen.status === "ready"); return seen.detail.journey; };
+    const future = "2099-01-01T00:00:00.000Z", past = "2020-01-01T00:00:00.000Z";
+    const link = (fields: { sent?: string | null; expires?: string; revoked?: string | null }) => database.prepare(`INSERT INTO payment_links(id,submission_id,token_hash,payment_url,created_by_user_id,created_at,expires_at,sent_at,revoked_at)
+      VALUES ('l1','s-a','h1','https://pay.example.test/x','closer-1','2026-09-02T10:00:00.000Z',?,?,?)`).bind(fields.expires ?? future, fields.sent === undefined ? "2026-09-02T10:00:00.000Z" : fields.sent, fields.revoked ?? null).run();
+    const clear = () => database.prepare("DELETE FROM payment_links").run();
+    await link({});
+    assert.deepEqual(await journey(), { onboarding: "approved", receipt: false, video: null, payNowUrl: null, linkState: null }, "not awaiting payment: no link is read");
+    await database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = 's-a'").run();
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: "https://pay.example.test/x", linkState: "sent" }, "sent and open: Pay now");
+    await clear(); await link({ expires: past });
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState: "expired" });
+    await clear(); await link({ revoked: "2026-09-03T10:00:00.000Z" });
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState: "revoked" });
+    await clear(); await link({ sent: null });
+    assert.equal((await journey())?.linkState, "unsent", "made but not sent yet");
+    await clear();
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState: null }, "no link made yet");
+  } finally { await proxy.dispose(); }
+});
+
+test("the wizard's journey: receipt is true only when the registration's files_json holds a file (a fully paid registration can reach review without one)", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl(), journey = async () => { const seen = await getOwnPlayerDetail(stub.config, database, account("a", "ann@example.test")); assert.ok(seen.status === "ready"); return seen.detail.journey; };
+    await database.prepare("UPDATE onboarding_submissions SET status = 'pending_review', files_json = '[]' WHERE id = 's-a'").run();
+    assert.deepEqual(await journey(), { onboarding: "pending_review", receipt: false, video: null, payNowUrl: null, linkState: null }, "files_json '[]': no receipt");
+    await database.prepare(`UPDATE onboarding_submissions SET files_json = '[{"key":"receipts/s-a/r1","name":"receipt.pdf","size":2048,"type":"application/pdf"}]' WHERE id = 's-a'`).run();
+    assert.equal((await journey())?.receipt, true, "one stored receipt");
+  } finally { await proxy.dispose(); }
+});
+
 test("Next Action in player words: payment owed, then the CV (plan 0075), then a missing video (plan 0076), else nothing; never a link to a staff page", () => {
   const player = { cvUrl: "https://example.test/cv", videoUrl: "https://example.test/v" };
   const cases = [
@@ -153,8 +189,8 @@ test("Next Action in player words: payment owed, then the CV (plan 0075), then a
     [playerNextAction({ status: "approved", payment: "Paid in full", player }), "No pending action", "Nothing is needed from you right now."],
   ] as const;
   // Plan 0091: CV items open CV Upload; a missing video opens Video Highlights.
-  const toAssets = { label: "Open CV upload", href: "/player?step=cv" }, toVideo = { label: "Open Video highlights", href: "/player?step=video" };
-  for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.deepEqual(action.action, title === "Add your CV" ? toAssets : title === "Highlight video missing" ? toVideo : undefined); assert.ok(!action.action?.href || action.action.href.startsWith("/player?step="), "only the wizard, never a staff page"); }
+  const toAssets = { label: "Open CV upload", href: "/player/home?step=cv" }, toVideo = { label: "Open Video highlights", href: "/player/home?step=video" };
+  for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.deepEqual(action.action, title === "Add your CV" ? toAssets : title === "Highlight video missing" ? toVideo : undefined); assert.ok(!action.action?.href || action.action.href.startsWith("/player/home?step="), "only the wizard, never a staff page"); }
   const withCv = (status: "own_check" | "own_failed" | "form_sent" | "for_review" | "ready_for_player" | "revision_requested" | "approved") => playerNextAction({ status: "approved", payment: "Paid in full", player, cv: { status } });
   for (const [status, title, button] of [["ready_for_player", "Review your CV", true], ["own_failed", "Your CV needs a change", true], ["form_sent", "Complete your CV form", true], ["own_check", "Your CV is with the team", false], ["for_review", "Your CV is with the team", false], ["revision_requested", "Your CV is with the team", false], ["approved", "No pending action", false]] as const) {
     assert.equal(withCv(status).title, title, status); assert.deepEqual(withCv(status).action, button ? toAssets : undefined, status);

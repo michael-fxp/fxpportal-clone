@@ -1,12 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { cx } from "./utils";
 
 export type StepListState = "current" | "pending" | "done" | "locked";
 export type StepListItem = { id: string; title: string; state: StepListState };
 
-const STATE_TEXT: Record<StepListState, string> = { current: "Current step", pending: "Open", done: "Done", locked: "Locked" };
+const STATE_TEXT: Record<StepListState, string> = { current: "Next step", pending: "Open", done: "Done", locked: "Locked" };
 
 function Marker({ state, number }: { state: StepListState; number: number }) {
   return (
@@ -15,6 +15,19 @@ function Marker({ state, number }: { state: StepListState; number: number }) {
     </span>
   );
 }
+
+/** The open dropdown closes on Escape, on a press outside the list, or when focus moves outside it. Pure, so it is tested without a DOM. */
+export function stepListShouldClose(open: boolean, event: { type: "keydown"; key: string } | { type: "pointerdown" | "focusout"; inside: boolean }): boolean {
+  if (!open) return false;
+  return event.type === "keydown" ? event.key === "Escape" : !event.inside;
+}
+
+/**
+ * Focus out of the step list: it counts as leaving only when focus moves to a known element outside the list.
+ * No new target (Safari and Firefox on macOS do not focus a clicked button) counts as inside, so the list does not close before a tap on a step lands;
+ * a click outside is handled by the pointerdown listener.
+ */
+export const focusStaysInside = (next: unknown, contains: (node: unknown) => boolean) => !next || contains(next);
 
 /**
  * A vertical step list for a wizard (issue #143): one button per step, with a marker for its state. `current` shows a coloured dot with the step
@@ -31,18 +44,29 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const listId = useId(), navRef = useRef<HTMLElement>(null), toggleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (stepListShouldClose(true, { type: "keydown", key: event.key })) { setOpen(false); toggleRef.current?.focus(); } };
+    const onPointer = (event: PointerEvent) => { if (stepListShouldClose(true, { type: "pointerdown", inside: !!navRef.current?.contains(event.target as Node) })) setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("pointerdown", onPointer); };
+  }, [open]);
   const index = Math.max(0, steps.findIndex(step => step.id === selected)), shown = steps[index];
   return (
-    <nav className={cx("ds-step-list", open && "is-open", className)} aria-label={label}>
-      <button type="button" className="ds-step-list__toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+    <nav ref={navRef} className={cx("ds-step-list", open && "is-open", className)} aria-label={label}
+      onBlur={event => { if (stepListShouldClose(open, { type: "focusout", inside: focusStaysInside(event.relatedTarget, node => event.currentTarget.contains(node as Node)) })) setOpen(false); }}>
+      <button ref={toggleRef} type="button" className="ds-step-list__toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(value => !value)}>
         <span className="ds-step-list__count">Step {index + 1} of {steps.length}</span>
         {shown && <span className="ds-step-list__toggle-title">{shown.title}</span>}
         <Icon name="chevron" size={16} />
       </button>
-      <ol className="ds-step-list__items" role="list">
+      <ol id={listId} className="ds-step-list__items" role="list">
         {steps.map((step, position) => (
           <li key={step.id}>
             <button type="button" className={cx("ds-step-list__step", `ds-step-list__step--${step.state}`, step.id === selected && "is-selected")} aria-current={step.id === selected ? "step" : undefined}
+              // The app moves focus to the new step's content (for example the panel heading), on a phone and on a wide screen.
               onClick={() => { setOpen(false); onSelect(step.id); }}>
               <Marker state={step.state} number={position + 1} />
               <span className="ds-step-list__title">{step.title}<span className="sr-only">, {STATE_TEXT[step.state]}</span></span>

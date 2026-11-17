@@ -5,6 +5,7 @@ import { cvNeedsAdmin } from "./cv";
 import type { PlayerCv } from "./cv";
 import type { GuardianDetails } from "./guardian";
 import type { IntakeCollection } from "./intake-fields";
+import type { PaymentLinkState } from "./payment-link";
 import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor } from "./payments";
 import type { ApprovalStatus } from "./player-approvals";
 import { tabLabels } from "./players";
@@ -27,7 +28,7 @@ export type DetailTab = typeof DETAIL_TABS[number]["value"];
 /** Who is reading the page: `admin` on /players/<id>, `player` on their own Home (plan 0073). */
 export type DetailAudience = "admin" | "player";
 /** The player's tabs, in this order (plan 0091). */
-/** Issue #143: CV Upload and Video Highlights moved into the wizard at /player; My profile keeps Overview, Intake and Activity. */
+/** Issue #143: CV Upload and Video Highlights moved into the wizard on the player Home (/player/home); My profile keeps Overview, Intake and Activity. */
 const PLAYER_DETAIL_TABS: readonly DetailTab[] = ["overview", "intake", "activity"];
 const PLAYER_ONLY_TABS: readonly DetailTab[] = ["cv", "video"];
 /** The tabs this audience has, in its order. */
@@ -213,13 +214,13 @@ export type PlayerDetail = {
   edit?: EditForm;
   /** The football intake field map (plan 0086), built on the server for the audience: three collections for staff, CV + highlights and Shortlist for the player. */
   intake?: IntakeCollection[];
-  /** The player's own view only (issue #143): what the wizard's steps are worked out from. `payNowUrl` is the provider link the sender pasted on the open payment link; `linkOpen` says a payment link email is still valid. */
-  journey?: { onboarding: ApprovalStatus | null; video: VideoStatus | null; payNowUrl: string | null; linkOpen: boolean };
+  /** The player's own view only (issue #143): what the wizard's steps are worked out from. `payNowUrl` is the provider link the sender pasted on the newest payment link while it can be used; `linkState` is that link's state, null when no link was made yet. */
+  journey?: { onboarding: ApprovalStatus | null; receipt: boolean; video: VideoStatus | null; payNowUrl: string | null; linkState: PaymentLinkState | null };
 };
 
 /** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */
 export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status"> | null; videoStarted?: boolean }): NextAction {
-  const { status, payment, player, cv, videoStarted = false } = state, toAssets = { label: "Open CV upload", href: "/player?step=cv" };
+  const { status, payment, player, cv, videoStarted = false } = state, toAssets = { label: "Open CV upload", href: "/player/home?step=cv" };
   if (status === "awaiting_payment" || payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." };
   if (cvMissing(cv, player)) return { kind: "assets", title: "Add your CV", description: "Upload your own CV, or create one with us.", action: toAssets };
   if (cv?.status === "ready_for_player") return { kind: "assets", title: "Review your CV", description: "Approve it, or ask for a change.", action: toAssets };
@@ -227,7 +228,7 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
   // The portal cannot tell whether the form was sent, so this stays until an admin moves it on.
   if (cv?.status === "form_sent") return { kind: "assets", title: "Complete your CV form", description: "Fill in the CV form, if you have not sent it yet.", action: toAssets };
   // Plan 0076: a player who has sent footage is not asked again; plan 0091 moved the form to the Video Highlights tab. The video has no CV gate (decision 6), so this comes before "with the team", which says nothing is needed.
-  if (!player.videoUrl && !videoStarted) return { kind: "assets", title: "Highlight video missing", description: "Send your footage in the Video highlights step.", action: { label: "Open Video highlights", href: "/player?step=video" } };
+  if (!player.videoUrl && !videoStarted) return { kind: "assets", title: "Highlight video missing", description: "Send your footage in the Video highlights step.", action: { label: "Open Video highlights", href: "/player/home?step=video" } };
   if (cv && cv.status !== "approved") return { kind: "assets", title: "Your CV is with the team", description: "Nothing is needed from you right now." };
   return { kind: "none", title: "No pending action", description: "Nothing is needed from you right now." };
 }

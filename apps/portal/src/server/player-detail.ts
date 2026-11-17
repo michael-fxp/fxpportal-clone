@@ -12,6 +12,7 @@ import { playerProfile } from "./ghl-copy";
 import { readGuardian } from "./guardian";
 import { CONTACT_ID, isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
+import { paymentLinkState } from "@/lib/payment-link";
 import { loadLedger } from "./payments-ledger";
 import { playerChanges } from "./player-edit";
 import { playerStatus } from "./players-store";
@@ -19,8 +20,9 @@ import { doneVideoLink, videoSummary } from "./videos";
 
 export { CONTACT_ID };
 
-type SubmissionRow = { id: string; status: ApprovalStatus; submitted_at: string; resubmitted_from: string | null; closer_name: string | null; submitted_by_email: string | null; player_account_id: string | null };
-const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, s.submitted_by_email, s.player_account_id, c.name AS closer_name";
+type SubmissionRow = { id: string; status: ApprovalStatus; submitted_at: string; resubmitted_from: string | null; closer_name: string | null; submitted_by_email: string | null; player_account_id: string | null; has_receipt: number };
+// `has_receipt`: the receipt is the only file a registration stores (`files_json`, written by the payment link upload); a fully paid registration can be sent for review without one.
+const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, s.submitted_by_email, s.player_account_id, c.name AS closer_name, json_array_length(COALESCE(s.files_json, '[]')) > 0 AS has_receipt";
 
 /**
  * One player for the Player Detail page (plan 0068), keyed by GHL contact ID, or undefined when GHL has no such player of the required type.
@@ -64,12 +66,14 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
   const { detail, activityInput } = await compose(database, own.player, own.contactId, submissions);
   const video = await videoSummary(database, own.contactId);
   const view = toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!video });
-  // Issue #143: the wizard's step states, from the D1 status columns only. The provider's Pay now link of the newest registration's open, unexpired link (the /pay token itself is stored hashed, so it cannot be linked here).
+  // Issue #143: the wizard's step states, from the D1 status columns only. The newest payment link's state, and its provider Pay now link while it can still be used (the /pay token itself is stored hashed, so it cannot be linked here).
   const current = submissions[0];
-  const open = current?.status === "awaiting_payment"
-    ? await database.prepare("SELECT payment_url FROM payment_links WHERE submission_id = ? AND sent_at IS NOT NULL AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1").bind(current.id, new Date().toISOString()).first<{ payment_url: string | null }>()
+  const link = current?.status === "awaiting_payment"
+    ? await database.prepare("SELECT sent_at, send_error, used_at, revoked_at, expires_at, payment_url FROM payment_links WHERE submission_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(current.id)
+      .first<{ sent_at: string | null; send_error: string | null; used_at: string | null; revoked_at: string | null; expires_at: string; payment_url: string | null }>()
     : null;
-  view.journey = { onboarding: current?.status ?? null, video: video?.status ?? null, payNowUrl: open?.payment_url ?? null, linkOpen: !!open };
+  const linkState = link ? paymentLinkState(link, Date.now()) : null, usable = linkState === "sent" || linkState === "unsent" || linkState === "send_failed";
+  view.journey = { onboarding: current?.status ?? null, receipt: !!current?.has_receipt, video: video?.status ?? null, payNowUrl: usable ? link?.payment_url ?? null : null, linkState };
   if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
   if (!view.cv || view.cv.status === "own_failed" || view.cv.status === "form_sent") view.cvForm = cvFormPrefilled(await cvFormUrl(), own.contact);
   // Plan 0086 decision 2: the player's own intake is CV + highlights and Shortlist only; the Application form is never built for this audience, so it is not in the page or its payload.

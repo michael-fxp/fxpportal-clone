@@ -8,7 +8,7 @@ export type Notice = { id: string; kind: string; title: string; body: string | n
 export type NoticeList = { unread: number; items: Notice[] };
 
 export const NOTICE_LIMIT = 50;
-export const PLAYER_VIDEO_HREF = "/player?tab=video";
+export const PLAYER_VIDEO_HREF = "/player/home?step=video";
 export const ADMIN_VIDEO_HREF = "/video";
 export const EDITOR_VIDEO_HREF = "/video/editing";
 

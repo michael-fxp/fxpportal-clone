@@ -155,8 +155,8 @@ test("plan 0091: the player's Overview ends Player Information with Highlight vi
   assert.match(row(html(full, "overview", "player"), "Transfermarkt"), /Not recorded/);
   const admin = labels(html(view));
   assert.ok(!admin.includes("Highlight video") && !admin.includes("Transfermarkt"), "admin Overview unchanged");
-  const noVideo = html({ ...view, nextAction: { kind: "assets", title: "Highlight video missing", description: "Send your footage in the Video highlights step.", action: { label: "Open Video highlights", href: "/player?step=video" } } }, "overview", "player");
-  assert.match(noVideo, /<a class="[^"]*player-next__button[^"]*" href="\/player\?step=video">Open Video highlights/, "issue #143: Next Action links to the wizard step");
+  const noVideo = html({ ...view, nextAction: { kind: "assets", title: "Highlight video missing", description: "Send your footage in the Video highlights step.", action: { label: "Open Video highlights", href: "/player/home?step=video" } } }, "overview", "player");
+  assert.match(noVideo, /<a class="[^"]*player-next__button[^"]*" href="\/player\/home\?step=video">Open Video highlights/, "issue #143: Next Action links to the wizard step");
 });
 
 test("issue #143: CV Upload and Video Highlights are wizard steps, not My profile tabs; an admin keeps Assets", () => {

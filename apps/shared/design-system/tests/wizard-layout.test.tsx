@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { StepList } from "../src/components/step-list";
+import { StepList, focusStaysInside, stepListShouldClose } from "../src/components/step-list";
 import { WizardLayout, WizardPanel } from "../src/components/wizard-layout";
 
 const steps = [
@@ -15,10 +15,11 @@ const steps = [
 
 test("StepList: a labelled nav with a mobile toggle and one button per step; the selected step has aria-current", () => {
   const html = renderToStaticMarkup(h(StepList, { steps, selected: "cv", onSelect: () => undefined, label: "Your steps" }));
-  assert.match(html, /^<nav class="ds-step-list" aria-label="Your steps"><button type="button" class="ds-step-list__toggle" aria-expanded="false"><span class="ds-step-list__count">Step 2 of 4<\/span><span class="ds-step-list__toggle-title">CV upload<\/span>/);
-  assert.match(html, /<ol class="ds-step-list__items" role="list">/);
+  assert.match(html, /^<nav class="ds-step-list" aria-label="Your steps"><button type="button" class="ds-step-list__toggle" aria-expanded="false" aria-controls="([^"]+)"><span class="ds-step-list__count">Step 2 of 4<\/span><span class="ds-step-list__toggle-title">CV upload<\/span>/);
+  const controls = html.match(/aria-controls="([^"]+)"/)?.[1];
+  assert.ok(controls && html.includes(`<ol id="${controls}" class="ds-step-list__items" role="list">`), "the toggle controls the list");
   assert.equal(html.match(/aria-current="step"/g)?.length, 1);
-  assert.match(html, /class="ds-step-list__step ds-step-list__step--current is-selected" aria-current="step"><span class="ds-step-list__marker ds-step-list__marker--current" aria-hidden="true">2<\/span><span class="ds-step-list__title">CV upload<span class="sr-only">, Current step<\/span>/);
+  assert.match(html, /class="ds-step-list__step ds-step-list__step--current is-selected" aria-current="step"><span class="ds-step-list__marker ds-step-list__marker--current" aria-hidden="true">2<\/span><span class="ds-step-list__title">CV upload<span class="sr-only">, Next step<\/span>/);
 });
 
 test("StepList: done shows a check, pending a dotted circle, locked a lock; each says its state in text", () => {
@@ -33,6 +34,19 @@ test("StepList: done shows a check, pending a dotted circle, locked a lock; each
   assert.doesNotMatch(html, /disabled/, "every step can be pressed; the app decides what a locked step shows");
 });
 
+test("StepList: the open dropdown closes on Escape or a press outside, not on other keys or a press inside", () => {
+  assert.equal(stepListShouldClose(true, { type: "keydown", key: "Escape" }), true);
+  assert.equal(stepListShouldClose(true, { type: "keydown", key: "Enter" }), false);
+  assert.equal(stepListShouldClose(true, { type: "focusout", inside: false }), true, "focus left the list");
+  assert.equal(stepListShouldClose(true, { type: "focusout", inside: true }), false, "focus moved within the list");
+  assert.equal(stepListShouldClose(true, { type: "pointerdown", inside: false }), true);
+  assert.equal(stepListShouldClose(true, { type: "pointerdown", inside: true }), false);
+  assert.equal(stepListShouldClose(false, { type: "keydown", key: "Escape" }), false, "a closed list stays closed");
+  assert.equal(focusStaysInside(null, () => false), true, "no new target (Safari or Firefox on macOS click): the list stays open so the tap lands");
+  assert.equal(focusStaysInside("outside", () => false), false, "focus moved to an element outside the list");
+  assert.equal(focusStaysInside("inside", () => true), true);
+});
+
 test("WizardLayout: top bar with logo, actions left of the X link, step column with the illustration, and the content area", () => {
   const html = renderToStaticMarkup(h(WizardLayout, { steps: h("p", null, "STEPS"), closeHref: "/home", actions: h("span", null, "BELL") }, h("p", null, "BODY")));
   assert.match(html, /<div class="ds-wizard-screen"><div class="ds-wizard"><header class="ds-wizard__top"><a class="ds-wizard__brand" href="\/home"><img src="[^"]*futxperform-logo\.webp"/);
@@ -42,8 +56,9 @@ test("WizardLayout: top bar with logo, actions left of the X link, step column w
 
 test("WizardPanel: heading, description, body and the wide action; no action, no action row", () => {
   const html = renderToStaticMarkup(h(WizardPanel, { title: "CV upload", description: "Add your CV.", action: h("button", null, "Continue") }, h("p", null, "BODY")));
-  assert.match(html, /^<section class="ds-wizard-panel" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title">CV upload<\/h1><p class="ds-wizard-panel__description">Add your CV\.<\/p><div class="ds-wizard-panel__body"><p>BODY<\/p><\/div><div class="ds-wizard-panel__action"><button>Continue<\/button><\/div><\/section>$/);
+  assert.match(html, /^<section class="ds-wizard-panel" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title" tabindex="-1">CV upload<\/h1><p class="ds-wizard-panel__description">Add your CV\.<\/p><div class="ds-wizard-panel__body"><p>BODY<\/p><\/div><div class="ds-wizard-panel__action"><button>Continue<\/button><\/div><\/section>$/);
   assert.doesNotMatch(renderToStaticMarkup(h(WizardPanel, { title: "Waiting" })), /ds-wizard-panel__action/);
+  assert.match(html, /<h1 [^>]*tabindex="-1"/, "the heading takes focus from script after a step change, not from Tab");
 });
 
 test("WizardLayout embedded (the player's Home inside the app shell): no top bar, logo or X, and no second main landmark", () => {

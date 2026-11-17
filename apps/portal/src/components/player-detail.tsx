@@ -34,7 +34,7 @@ function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
 /**
  * Player Detail (plan 0068), admin only and read only: the header, six tabs and the Overview. `tab` and `onTabChange` come from `PlayerDetail`, which keeps the tab in `?tab=`;
  * this part has no router hooks, so the markup tests render it directly; `onCvChanged` is how the CV card asks for fresh data. `now` is the request time, so the relative times match between server and browser.
- * `audience="player"` is the player's own Home (plan 0073): no back link, no Send Message or Edit, five tabs (CV Upload and Video Highlights since plan 0091), a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
+ * `audience="player"` is the player's My profile (plan 0073; the wizard took CV and video in issue #143): no back link, no Send Message or Edit, the player's profile tabs, a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
  * Plan 0084: admins also get "Copied from GHL <time>" and Refresh from GHL; `onRefreshed` is how it asks for fresh data.
  * Plan 0088: the header band is back on top (it was removed on 9 Nov 2026): initials, the name as the h1, one "position • age" line, the flag with the passport region and the pathway, the badge.
  * For an admin the band's right edge holds Message (coming soon), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
