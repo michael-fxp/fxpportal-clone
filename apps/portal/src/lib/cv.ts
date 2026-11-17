@@ -73,6 +73,10 @@ export const cvReviewFile = (contactId: string) => `/api/cv-review/${encodeURICo
  */
 export const publicCvFile = (version: number, contactId: string) => `/cv/${String(version).padStart(4, "0")}/${encodeURIComponent(contactId)}/file`;
 export const CV_VERSION = /^\d{4}$/;
+/** The link the CV PDF modal copies in CV Review: an approved CV's public link (its version is how many times it was approved), else the admins' file route. */
+export const cvCopyLink = (review: { contactId: string; status: CvStoredStatus; history: readonly { to: CvStoredStatus }[] }) => review.status === "approved"
+  ? publicCvFile(Math.max(1, review.history.filter(event => event.to === "approved").length), review.contactId)
+  : cvReviewFile(review.contactId);
 
 export const CV_ACCEPT = "application/pdf";
 export const CV_TYPE_LABEL = "PDF file";

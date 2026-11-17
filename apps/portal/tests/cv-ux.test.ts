@@ -194,7 +194,7 @@ test("a PDF key change while the Approve dialog is open closes it, and its confi
 });
 
 test("the CV PDF modal copies an approved CV's public link (version = times approved), else the admins' file route", async () => {
-  const { cvCopyLink } = await import("../src/components/cv-review-detail");
+  const { cvCopyLink } = await import("../src/lib/cv");
   const approved = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i), from: "ready_for_player", to: "approved", note: null, actorName: null, at: "" })) as never;
   assert.equal(cvCopyLink({ contactId: "c 1", status: "approved", history: approved(2) }), "/cv/0002/c%201/file");
   assert.equal(cvCopyLink({ contactId: "c1", status: "approved", history: [] }), "/cv/0001/c1/file");
