@@ -9,6 +9,7 @@ import type { IconName } from "./icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { cx } from "./utils";
 import { Label } from "./ui/label";
+import { Separator } from "./ui/separator";
 import { SuggestionChips, applySuggestion } from "./suggestion-chips";
 import type { Suggestion } from "./suggestion-chips";
 
@@ -21,7 +22,7 @@ export type ModalTone = "brand" | "success" | "danger" | "info";
  * With `aside` the body is two panes, after the back of a Trello card (plan 0089): the children on the left, the aside on the right on a tinted surface, under a header that stays put.
  * Each pane scrolls on its own on desktop; under 760px they stack, aside below, and the modal scrolls as one. Use `size="2xl"` and `ModalSection` for the parts of each pane.
  */
-export function Modal({ open, onClose, title, description,  size = "md", footer, eyebrow, aside, asideLabel, className, headerTools, truncateTitle = false, children }: {
+export function Modal({ open, onClose, title, description,  size = "md", footer, eyebrow, aside, asideLabel, className, headerTools, truncateTitle = false, layout = "default", children }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode;
   /** No longer drawn (the header has no featured icon); kept so `ConfirmModal` can pick its confirm button from it. */
   tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl";
@@ -39,11 +40,13 @@ export function Modal({ open, onClose, title, description,  size = "md", footer,
   headerTools?: ReactNode;
   /** Keep the title on one line, cut with an ellipsis, with the full title in its `title` attribute (for long file names). */
   truncateTitle?: boolean;
+  /** `panel` (plan 0106): an issue panel's type scale, with a larger title, a muted description, roomier padding and a subtle edge in dark theme. Pair with `ModalSection variant="plain"`. */
+  layout?: "default" | "panel";
 }) {
   const split = aside !== undefined && aside !== null && aside !== false;
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent className={cx("modal", `modal--${size}`, split && "modal--split", className)} overlayClassName="modal__backdrop" {...(description ? {} : { "aria-describedby": undefined })}>
+      <DialogContent className={cx("modal", `modal--${size}`, split && "modal--split", layout === "panel" && "modal--panel", className)} overlayClassName="modal__backdrop" {...(description ? {} : { "aria-describedby": undefined })}>
         <div className="modal__panel">
           <div className="modal__header">
             <div className="modal__heading">
@@ -68,10 +71,18 @@ export function Modal({ open, onClose, title, description,  size = "md", footer,
  * One titled part of a modal pane, laid out like a section of a Trello card back: the icon in a narrow gutter, the heading beside it and the content under the heading, in line with it.
  * The icon is decorative; the heading names the part.
  */
-export function ModalSection({ icon, title, children, className }: { icon: IconName; title: string; children: ReactNode; className?: string }) {
+export function ModalSection({ icon, title, variant = "default", children, className }: { title: string; children: ReactNode; className?: string } & ({ variant?: "default"; icon: IconName } | { variant: "plain"; icon?: IconName })) {
+  // `plain` (plan 0106): a hairline above, then a small text heading and the content under it; no icon tile.
+  if (variant === "plain") return (
+    <section className={cx("modal-section", "modal-section--plain", className)}>
+      <Separator decorative className="modal-section__rule" />
+      <h3 className="modal-section__title">{title}</h3>
+      <div className="modal-section__body">{children}</div>
+    </section>
+  );
   return (
     <section className={cx("modal-section", className)}>
-      <span className="modal-section__icon" aria-hidden="true"><Icon name={icon} size={18} /></span>
+      <span className="modal-section__icon" aria-hidden="true"><Icon name={icon!} size={18} /></span>
       <h3 className="modal-section__title">{title}</h3>
       <div className="modal-section__body">{children}</div>
     </section>

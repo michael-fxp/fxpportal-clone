@@ -59,13 +59,15 @@ test.describe("an admin", () => {
     if (active) {
       await page.locator(`[data-card-id="${active.id}"] [data-kanban-open]`).click();
       const dialog = page.getByRole("dialog");
-      await expect(dialog.getByRole("button", { name: "Change editor", exact: true })).toBeVisible();
-      await expect(dialog.getByText("The current stage and original deadline stay the same.")).toBeVisible();
-      await expect(dialog.getByRole("button", { name: "Change editor", exact: true })).toBeDisabled();
+      // Plan 0106: the Editor row's ghost picker carries the name; the Change editor button shows only once another editor is chosen.
+      const picker = dialog.getByRole("combobox", { name: "Change editor" });
+      await expect(picker).toBeVisible();
+      await expect(dialog.getByText(/The current stage and original deadline stay the same\.|No other eligible editors\./)).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Change editor", exact: true })).toHaveCount(0);
       await page.keyboard.press("Escape");
     }
   });
-  test("opens a card: the modal has the Time and Activity headers, and Esc gives focus back to the card's name (plan 0089)", async ({ page }) => {
+  test("opens a card: the modal has the Activity feed (plan 0106), and Esc gives focus back to the card's name (plan 0089)", async ({ page }) => {
     await page.goto("/video");
     const name = page.getByRole("region", { name: "Videos" }).locator("[data-kanban-open]").first();
     test.skip(await name.count() === 0, "no video on the board to open");
@@ -82,7 +84,7 @@ test.describe("an admin", () => {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
-    await expect(dialog.getByRole("columnheader")).toHaveText(["Time", "Activity"]);
+    await expect(dialog.getByRole("columnheader")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(name).toBeFocused();

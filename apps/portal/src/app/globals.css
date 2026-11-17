@@ -96,11 +96,6 @@
 .video-board__toolbar{display:grid;gap:8px;min-width:0}.video-board__toolbar-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.video-board__refresh{margin-inline-start:auto}
 .video-card__note{margin:0;font-size:13px;overflow-wrap:anywhere}
 /* The back of a video card (plan 0089): facts as label and value rows. */
-.video-detail__facts{display:grid;gap:8px;margin:0;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
-.video-detail__facts>div{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr);gap:12px}
-.video-detail__facts dt{color:var(--muted);font-size:13px}
-.video-detail__facts dd{margin:0;min-width:0}
-.video-detail__note{margin-top:4px;padding:10px 12px;border-radius:8px;background:var(--surface-subtle)}
 .modal .video-card__form{gap:10px}.modal .video-card__form+.video-card__form{padding-top:14px;border-top:1px solid var(--surface-subtle)}
 .video-player-card{display:grid;gap:12px;margin-top:24px;min-width:0;overflow-wrap:anywhere}
 .video-player-card p{margin:0}
@@ -128,33 +123,10 @@
 .manual-summary{display:block;min-width:16em;white-space:normal}
 .manual-title{margin:0 0 .5rem}
 .manual-lede{margin:0;color:var(--muted);max-width:75ch;line-height:1.5}
-/* Video detail modal, after Linear's issue panel: one 13px type size for every label, value, note and row; muted labels in a fixed column; 8px steps; sections spaced 28px with a 13px heading and no icon column. */
-.video-modal{--vm-label:var(--muted)}[data-theme=dark] .video-modal{border:1px solid color-mix(in srgb,var(--line) 45%,transparent)}
-.video-modal .modal__panel{padding:20px 24px 24px}
-.video-modal .modal__heading{gap:8px}
-.video-modal .modal__eyebrow{font-size:13px;font-weight:500}
-.video-modal .modal__title{font-size:20px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
-.video-modal .modal__body{margin-top:24px;display:grid;gap:28px}
-.video-modal .modal-section{grid-template-columns:minmax(0,1fr);gap:12px}
-.video-modal .modal-section__icon{display:none}
-.video-modal .modal-section__title{font-size:13px;font-weight:600;line-height:20px;color:var(--ink)}
-.video-modal .modal-section__body{grid-column:1;gap:12px;font-size:13px;line-height:20px}
-.video-modal .modal-section__body>p,.video-modal .muted{margin:0;font-size:13px;line-height:20px;color:var(--vm-label)}
-.video-modal .video-detail__facts{gap:4px;font-size:13px;line-height:20px}
-.video-modal .video-detail__facts>div{grid-template-columns:120px minmax(0,1fr);gap:16px;align-items:center;min-height:32px}
-.video-modal .video-detail__facts dt{font-size:13px;font-weight:400;color:var(--vm-label)}
-.video-modal .video-detail__facts dd{font-size:13px;font-weight:500;color:var(--ink)}
-.video-modal .video-detail__note{margin:8px -12px 0;padding:10px 12px;border-radius:8px;align-items:start}
-.video-modal :is(.field-help,.fxp-selection__help,.ds-textarea__count,.ds-char-count,.counter){font-size:13px}
-.video-modal .player-link{font-size:13px;font-weight:500}
-.video-modal .video-clip__timestamps{font-size:13px;color:var(--vm-label)}
-.modal.video-modal :is(label,.wizard-field>label,.wizard-field>span,.field-label,.fxp-label,legend),[data-theme=dark] .modal.video-modal :is(.wizard-field>label,.wizard-field>span){font-size:13px;font-weight:500;color:var(--vm-label)}
-.video-modal :is(input,textarea,.fxp-dropdown__trigger,.fxp-selection__trigger){font-size:13px}
-.video-modal .modal-section__body>.video-card__form>.fxp-alert:last-child{margin-bottom:0}
-.video-modal .video-card__form{gap:12px}
-.video-modal .video-card__form+.video-card__form{padding-top:16px;border-top:1px solid color-mix(in srgb,var(--line) 35%,transparent)}
-.video-modal .ds-activity{font-size:13px;line-height:20px}
-.video-modal .ds-activity time{font-size:13px;color:var(--vm-label)}
-.video-modal .ds-activity th{font-size:13px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--vm-label)}
-@media(max-width:560px){.video-modal .video-detail__facts>div{grid-template-columns:minmax(0,1fr);gap:0;min-height:0}}
-.modal.video-modal .wizard-field>.field.textarea-wrap>.counter{font-size:13px}
+/* Video modal (plan 0106): the panel look lives in the design system (Modal layout="panel", ModalSection plain, PropertyList, ActivityFeed); only the portal's own form classes are set here. */
+.modal--panel .modal-section__body>.video-card__form>.fxp-alert:last-child{margin-bottom:0}
+.modal--panel .video-card__form{gap:12px}
+.modal--panel .video-card__form+.video-card__form{padding-top:16px;border-top:1px solid color-mix(in srgb,var(--line) 35%,transparent)}
+.video-card__form--inline{gap:4px}
+.video-card__picker{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.video-card__help{margin:0;color:var(--muted);font-size:12px;font-weight:400;line-height:18px}

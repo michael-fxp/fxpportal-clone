@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { ActivityTable, Button, ConfirmModal, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, ModalSection, PaymentLinkDialog, ReasonModal } from "@fxp/design-system";
+import { ActivityFeed, ActivityTable, Button, ConfirmModal, Dropdown, PropertyList, PropertyRow, StatusBadge, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, ModalSection, PaymentLinkDialog, ReasonModal } from "@fxp/design-system";
 
 const meta = {
   title: "Overlays",
@@ -181,5 +181,49 @@ export const TwoPane: Story = {
     await expect(within(dialog).getByRole("table", { name: "Activity" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await expect(opener).toHaveFocus();
+  },
+};
+
+/** An issue panel (plan 0106): breadcrumb and status above a large title, a muted description, property rows with a ghost Dropdown, plain sections and an activity feed. */
+function PanelDemo() {
+  const [open, setOpen] = useState(false), [editor, setEditor] = useState("");
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Open issue panel</Button>
+      {open && (
+        <Modal open size="2xl" layout="panel" title="Ada Lovelace" description="Jersey 9, header goal in the second half." onClose={() => setOpen(false)}
+          eyebrow={<><span>Videos</span><span aria-hidden="true">/</span><StatusBadge>Editing</StatusBadge></>}>
+          <ModalSection variant="plain" title="Details">
+            <PropertyList aria-label="Video details">
+              <PropertyRow label="Status">Editing</PropertyRow>
+              <PropertyRow label="Editor"><Dropdown variant="ghost" aria-label="Editor" placeholder="Carla" value={editor} onChange={setEditor} options={[{ value: "dan", label: "Dan" }, { value: "eve", label: "Eve" }]} /></PropertyRow>
+              <PropertyRow label="Timeline">24-48 hours, due Nov 14</PropertyRow>
+              <PropertyRow label="Note" tone="note">Trim the intro.</PropertyRow>
+            </PropertyList>
+          </ModalSection>
+          <ModalSection variant="plain" title="Actions"><Button size="small" onClick={() => setOpen(false)}>Pass to player</Button></ModalSection>
+          <ModalSection variant="plain" title="Activity"><ActivityFeed label="Video activity" rows={[
+            { id: "2", time: "10 Nov, 2:30 AM", dateTime: "2026-11-09T18:30:00.000Z", actor: "Grace", activity: "Returned to editor", detail: "Trim the intro." },
+            { id: "1", time: "8 Nov, 9:00 AM", dateTime: "2026-11-08T01:00:00.000Z", actor: "Grace", activity: "Editor assigned" },
+          ]} /></ModalSection>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+export const IssuePanel: Story = {
+  name: "Modal (issue panel)",
+  render: () => <PanelDemo />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Open issue panel" }));
+    const dialog = within(document.body).getByRole("dialog", { name: "Ada Lovelace" });
+    await expect(within(dialog).getByRole("list", { name: "Video activity" })).toBeInTheDocument();
+    const picker = within(dialog).getByRole("combobox", { name: "Editor" });
+    picker.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(picker).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await expect(picker).toHaveTextContent(/Dan|Eve/);
   },
 };

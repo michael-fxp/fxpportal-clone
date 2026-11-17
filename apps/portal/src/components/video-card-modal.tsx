@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityTable, Alert, Button, Dropdown, FormField, Icon, Input, MediaStrip, MediaThumbnail, Modal, ModalSection, Progress, StatusBadge, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { ActivityFeed, Alert, Button, Dropdown, FormField, Icon, Input, MediaStrip, MediaThumbnail, Modal, ModalSection, Progress, PropertyList, PropertyRow, StatusBadge, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { UPLOAD_FAILED, uploadInParts } from "@/lib/chunked-upload";
 import { failureMessage } from "@/lib/http";
 import { manilaTime } from "@/lib/player-sync";
@@ -10,7 +10,7 @@ import { CAPCUT_ACCEPT, CAPCUT_TYPE_LABEL, FINAL_ACCEPT, FINAL_TYPE_LABEL, MAX_C
 import type { EditKind } from "@/lib/video-files";
 
 /**
- * The back of a video card (plan 0089), after Trello's: one column (plan 0098): the status above the title, then Details, Media, Actions and Activity.
+ * The back of a video card (plan 0089), after Trello's: one column (plan 0098), as an issue panel (plan 0106): a breadcrumb with the status above the title, the clip note under it, then Details, Media, Actions and Activity.
  * Every fact, link, form and button that used to sit on the board's cards lives here; the forms are the ones plan 0076 built, with the same fields, words and requests, and each notice sits under its button.
  * `VideoDetail` and `VideoActivityPane` fetch nothing, so the markup tests render them directly; `VideoCardModal` adds the dialog and the history's loading.
  */
@@ -81,17 +81,21 @@ function AssignForm({ video, editors, onDone }: { video: AdminVideo; editors: re
   );
 }
 
+/** The Editor row's picker (plan 0106): a ghost dropdown that reads as the current editor, and Change editor once another editor is chosen. Same request as before. */
 function ChangeEditorForm({ video, editors, onDone }: { video: AdminVideo; editors: readonly VideoEditor[]; onDone: () => void }) {
-  const [editorId, setEditorId] = useState(""), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
+  const current = video.assignedEditorId ?? "";
+  const [editorId, setEditorId] = useState(current), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
   const options = editors.filter(editor => editor.id !== video.assignedEditorId);
+  // The current editor is the selected value (ink, not a muted placeholder), listed first even when no longer eligible.
+  const choices = [{ value: current, label: video.editorName ?? "Unassigned" }, ...options.map(editor => ({ value: editor.id, label: editor.name }))];
   return (
-    <form className="video-card__form" onSubmit={event => { event.preventDefault(); void action.run({ action: "reassign", editorId, expectedEditorId: video.assignedEditorId, expectedStatus: video.status }); }}>
-      <FormField label="Change editor" help="The current stage and original deadline stay the same.">
-        <Dropdown options={options.map(editor => ({ value: editor.id, label: editor.name }))} value={editorId} onChange={setEditorId} placeholder="Choose an editor" disabled={action.busy || !options.length} />
-      </FormField>
-      <Button type="submit" size="small" variant="secondary" disabled={action.busy || !options.some(editor => editor.id === editorId)}>Change editor</Button>
+    <form className="video-card__form video-card__form--inline" onSubmit={event => { event.preventDefault(); void action.run({ action: "reassign", editorId, expectedEditorId: video.assignedEditorId, expectedStatus: video.status }); }}>
+      <div className="video-card__picker">
+        <Dropdown variant="ghost" aria-label="Change editor" options={choices} value={editorId} onChange={setEditorId} disabled={action.busy || !options.length} />
+        {editorId !== current && options.some(editor => editor.id === editorId) && <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Change editor</Button>}
+      </div>
       <Notice text={action.problem} />
-      {!options.length && <Alert tone="info">No other eligible editors. Add Highlight Editors access to an active staff member in Users.</Alert>}
+      <p className="video-card__help">{options.length ? "The current stage and original deadline stay the same." : "No other eligible editors. Add Highlight Editors access to an active staff member in Users."}</p>
     </form>
   );
 }
@@ -208,7 +212,6 @@ function videoActions(view: VideoCardView, onDone: () => void) {
   const { video } = view;
   if (view.kind === "admin") {
     if (video.status === "admin_review") return <><AssignForm video={view.video} editors={view.editors} onDone={onDone} /><MissingFilesForm video={view.video} onDone={onDone} /></>;
-    if (view.video.assignedEditorId && REASSIGN_STATUSES.some(status => status === video.status)) return <ChangeEditorForm key={view.video.assignedEditorId} video={view.video} editors={view.editors} onDone={onDone} />;
     if (video.status === "final_review") return <FinalCheckForm video={view.video} onDone={onDone} />;
     return null;
   }
@@ -217,6 +220,8 @@ function videoActions(view: VideoCardView, onDone: () => void) {
   if (CAPCUT_STATUSES.includes(video.status)) return <CapcutForm video={video} onDone={onDone} />;
   return null;
 }
+/** True when the admin can hand an assigned video to another editor: its Editor row is then the picker. */
+const reassignable = (view: VideoCardView): view is Extract<VideoCardView, { kind: "admin" }> => view.kind === "admin" && !!view.video.assignedEditorId && REASSIGN_STATUSES.some(status => status === view.video.status);
 // The caption goes in as children, not `title`: MediaThumbnail joins `label` and `title` for the name and preview title, so "Final video: Final video" (plan 0098 retro 1).
 const Caption = ({ text }: { text: string }) => <span className="ds-media__title" title={text}>{text}</span>;
 export const NO_MEDIA = "No photos, clips or video yet.";
@@ -236,20 +241,20 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
   const actions = videoActions(view, onDone);
   return (
     <>
-      <ModalSection icon="requests" title="Details">
+      <ModalSection variant="plain" title="Details">
         {admin && <p><a className="player-link" href={`/players/${encodeURIComponent(admin.contactId)}`}>Open player <Icon name="arrow-right" size={14} /></a></p>}
-        <dl className="video-detail__facts">
-          <div><dt>On-screen label</dt><dd>{video.onScreenLabel || "None"}</dd></div>
-          <div><dt>Clip note</dt><dd>{video.clipNote || "None"}</dd></div>
-          <div><dt>Editor</dt><dd>{video.editorName ?? "Unassigned"}</dd></div>
-          {video.assignedAt && <div><dt>Timeline</dt><dd>{assignmentTimeline(video.assignedAt)}</dd></div>}
-          {revisions && <div><dt>Revisions</dt><dd>{video.revisionCount} of 3</dd></div>}
-          {admin && <div><dt>CV</dt><dd>{admin.cvUrl ? <OpenLink href={admin.cvUrl} label="Open CV" /> : NO_CV}</dd></div>}
-          {missing && <div className="video-detail__note"><dt>Missing</dt><dd>{missing}</dd></div>}
-          {!missing && video.latestNote && <div className="video-detail__note"><dt>Note</dt><dd>{video.latestNote}</dd></div>}
-        </dl>
+        <PropertyList aria-label="Video details" labelWidth={120}>
+          <PropertyRow label="Status">{VIDEO_STATUS_LABEL[video.status]}</PropertyRow>
+          <PropertyRow label="On-screen label">{video.onScreenLabel || "None"}</PropertyRow>
+          <PropertyRow label="Editor">{reassignable(view) ? <ChangeEditorForm key={view.video.assignedEditorId} video={view.video} editors={view.editors} onDone={onDone} /> : video.editorName ?? "Unassigned"}</PropertyRow>
+          {video.assignedAt && <PropertyRow label="Timeline">{assignmentTimeline(video.assignedAt)}</PropertyRow>}
+          {revisions && <PropertyRow label="Revisions">{video.revisionCount} of 3</PropertyRow>}
+          {admin && <PropertyRow label="CV">{admin.cvUrl ? <OpenLink href={admin.cvUrl} label="Open CV" /> : NO_CV}</PropertyRow>}
+          {missing && <PropertyRow label="Missing" tone="note">{missing}</PropertyRow>}
+          {!missing && video.latestNote && <PropertyRow label="Note" tone="note">{video.latestNote}</PropertyRow>}
+        </PropertyList>
       </ModalSection>
-      <ModalSection icon="film" title="Media">
+      <ModalSection variant="plain" title="Media">
         {media || uploadedCapcut
           ? <div className="video-card__form">
             {media && <MediaStrip label="Photos, clips and video">
@@ -261,7 +266,7 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
           </div>
           : <p className="muted">{NO_MEDIA}</p>}
       </ModalSection>
-      <ModalSection icon="bolt" title="Actions">
+      <ModalSection variant="plain" title="Actions">
         {actions ?? <p className="muted">{NOTHING_TO_DO}</p>}
       </ModalSection>
     </>
@@ -270,14 +275,14 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
 
 export type VideoActivityState = { status: "loading" } | { status: "failed" } | { status: "ready"; rows: readonly VideoActivity[] };
 
-/** The last section: the history, newest first as the API sends it, capped at 320px and scrolling inside itself (plan 0098), as the server answered it for this viewer, in two columns. The retry's notice sits under its button. */
+/** The last section: the history, newest first as the API sends it, capped at 320px and scrolling inside itself (plan 0098), as the server answered it for this viewer, as a feed (plan 0106). The retry's notice sits under its button. */
 export function VideoActivityPane({ state, onRetry }: { state: VideoActivityState; onRetry: () => void }) {
   return (
-    <ModalSection icon="clock" title="Activity">
+    <ModalSection variant="plain" title="Activity">
       {state.status === "loading" && <p className="muted" role="status">Loading activity…</p>}
       {state.status === "failed" && <div className="video-card__form"><Button type="button" variant="secondary" size="small" onClick={onRetry}>Try again</Button><Alert tone="error">The activity could not be loaded.</Alert></div>}
-      {state.status === "ready" && <ActivityTable label="Video activity" maxHeight={320} emptyText="No activity yet."
-        rows={state.rows.map(row => ({ id: row.id, time: manilaTime(row.at), dateTime: row.at, activity: `${row.actor}: ${row.text}`, detail: row.note ?? undefined }))} />}
+      {state.status === "ready" && <ActivityFeed label="Video activity" maxHeight={320} emptyText="No activity yet."
+        rows={state.rows.map(row => ({ id: row.id, time: manilaTime(row.at), dateTime: row.at, actor: row.actor, activity: row.text, detail: row.note ?? undefined }))} />}
     </ModalSection>
   );
 }
@@ -305,8 +310,8 @@ export function VideoCardModal({ view, onChanged, onClose }: { view: VideoCardVi
   const activity = useVideoActivity(view.video.id), { load } = activity;
   const done = useCallback(() => { void (async () => { await onChanged(); await load(); })(); }, [onChanged, load]);
   return (
-    <Modal open size="2xl" title={view.video.playerName} className="video-modal" onClose={onClose}
-      eyebrow={<StatusBadge>{VIDEO_STATUS_LABEL[view.video.status]}</StatusBadge>}>
+    <Modal open size="2xl" title={view.video.playerName} layout="panel" onClose={onClose} description={view.video.clipNote || undefined}
+      eyebrow={<><span>{view.kind === "admin" ? "Videos" : "Editing"}</span><span aria-hidden="true">/</span><StatusBadge>{VIDEO_STATUS_LABEL[view.video.status]}</StatusBadge></>}>
       <VideoDetail view={view} onDone={done} />
       <VideoActivityPane state={activity.state} onRetry={() => void load()} />
     </Modal>
