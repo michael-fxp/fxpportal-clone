@@ -6,13 +6,13 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CvDropzone } from "../src/components/cv-card";
-import { CV_MESSAGES, CV_STATUS_LABEL, CV_STORED_STATUSES, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvNeedsAdmin, cvNoFileNotice, cvReviewUrl } from "../src/lib/cv";
+import { CV_MESSAGES, CV_STATUS_LABEL, CV_STORED_STATUSES, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvFormPrefilled, cvNeedsAdmin, cvNoFileNotice, cvReviewUrl } from "../src/lib/cv";
 import type { CvActor, CvStatus, CvStoredStatus } from "../src/lib/cv";
 import { CV_FAILED_SUBJECT, CV_READY_SUBJECT, cvTabLink, cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
 
 /* Plan 0075: the pure rules. Every (actor, from, to) is checked against the plan's table, so a move added by accident fails here. */
 const ALLOWED: Record<CvActor, [CvStatus, CvStoredStatus][]> = {
-  player: [["not_started", "own_check"], ["not_started", "form_sent"], ["own_failed", "own_check"], ["own_failed", "form_sent"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"]],
+  player: [["not_started", "own_check"], ["not_started", "form_sent"], ["own_failed", "own_check"], ["own_failed", "form_sent"], ["form_sent", "own_check"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"]],
   admin: [["own_check", "approved"], ["own_check", "own_failed"], ["form_sent", "for_review"], ["for_review", "ready_for_player"], ["revision_requested", "ready_for_player"]],
 };
 const pdfBytes = new TextEncoder().encode("%PDF-1.7 sample");
@@ -108,4 +108,12 @@ test("the emails link to the CV Upload tab (plan 0091) on APP_URL and never carr
     assert.ok(mail.html.includes("https://portal.example.test/player?tab=cv")); assert.ok(mail.text.includes("https://portal.example.test/player?tab=cv"));
     assert.doesNotMatch(mail.html, /<b>Ana/, "the name is escaped");
   }
+});
+
+test("the CV form opens prefilled from the player's contact: GHL query keys, empty values left out, the date as YYYY-MM-DD; no form stays no form", () => {
+  const url = new URL(cvFormPrefilled("https://forms.example.test/cv?x=1", { firstName: "Ann", lastName: " Lee ", email: "ann@example.test", phone: "", dateOfBirth: "2008-03-14T00:00:00.000Z" }));
+  assert.equal(url.origin + url.pathname, "https://forms.example.test/cv");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { x: "1", first_name: "Ann", last_name: "Lee", email: "ann@example.test", date_of_birth: "2008-03-14" });
+  assert.equal(cvFormPrefilled("", { firstName: "Ann" }), "");
+  assert.equal(new URL(cvFormPrefilled("https://forms.example.test/cv", { dateOfBirth: "not a date" })).search, "");
 });
