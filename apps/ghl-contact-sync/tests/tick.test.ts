@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CRON_HEADER, CRON_URL, tick } from "../src/tick";
+import { CRON_HEADER, CRON_URL, PAYMENT_SCHEDULE, SYNC_SCHEDULE, paymentTick, tick } from "../src/tick";
 import type { PortalFetcher } from "../src/tick";
 
 /* Plan 0083 PR C: the tick with a fake portal binding. No network. */
@@ -95,4 +95,15 @@ test("the entry point exports its default handler with scheduled() only; the han
   const unconfiguredRetries: number[] = [];
   await assert.rejects(quiet(() => entry.default.scheduled(controller(unconfiguredRetries), { PORTAL: done.portal as unknown as Fetcher })), /SYNC_CRON_SECRET/);
   assert.equal(unconfiguredRetries.length, 1, "no secret: noRetry() too");
+});
+
+test("plan 0108: the payment tick POSTs to the payment cron path with the secret, and throws on a failed run", async () => {
+  const { portal, requests } = fakePortal(200, { status: "done", reminders: 2 });
+  const { result } = await quiet(() => paymentTick(portal, "made-up-secret"));
+  assert.equal(new URL(requests[0].url).pathname, "/api/payment-flow/cron");
+  assert.equal(requests[0].headers.get(CRON_HEADER), "made-up-secret");
+  assert.deepEqual(result, { status: "done", reminders: 2 });
+  await assert.rejects(quiet(() => paymentTick(fakePortal(500, { status: "failed" }).portal, "s")));
+  await assert.rejects(quiet(() => paymentTick(fakePortal().portal, "")));
+  assert.equal(PAYMENT_SCHEDULE, "*/15 * * * *"); assert.equal(SYNC_SCHEDULE, "30 18 * * *");
 });

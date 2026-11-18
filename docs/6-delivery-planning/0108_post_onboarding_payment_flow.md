@@ -1,6 +1,6 @@
 # Plan: Post-onboarding payment flow (new onboarding flow from Jaden)
 
-Status: Plans 1 and 2 built on `feat/0108-post_onboarding_payment_flow`, not merged. Plan 3 not started.
+Status: Plans 1, 2 and 3 built on `feat/0108-post_onboarding_payment_flow` (portal 0.3.126), not merged, not deployed. The switch stays off until the owner turns it on.
 
 The contract is GitHub issue #145 (summary, flow, To confirm items 1 to 26, Approach, Risks, 20 acceptance criteria, Decisions). Every "Proposal" in the issue is treated as decided. Where the Player Payment Plan PDF (version 1.0, 17 Nov 2026) covers a point, the PDF rule applies. This file gives the schema, the migration, the routes, the permissions, the scheduled-job mechanics with the no-duplicate guard, and the test list. It covers the three plans of the issue's Delivery section.
 
@@ -98,7 +98,7 @@ A short transfer: the reviewer records the amount received; Funds received is re
 - Boards (item 18): `src/server/held-players.ts` `notHeldSql` removes the contacts of new-flow players before Funds received from `listCvQueue`, `listAdminVideos` and `listEditingVideos`. The contact is linked through the submission's `ghl_contact_id`, `player_account_contacts` or `player_cvs.player_account_id`. Nothing is moved: at Funds received the rows appear with their editor assignment. Old-flow rows are never held.
 - Seed: `card_requested` and `card_link_sent` states (with a placeholder invoice link). Seeded submission IDs now use hyphens (`seed-sub-proof-uploaded`), because `/approvals/[id]` refuses underscores. `--clear` also removes the old underscore rows.
 - Tests: `tests/card-request.test.ts` (AC 9, 10, 12, 13, 18 card parts), `tests/payment-flow-boards.test.ts` (gating, item 18), card transitions in `payment-plan.test.ts`, card copy and wording in `payment-flow-wording.test.ts`, seed card states in `payment-flow-seed.test.ts`.
-- Known gap: a new-flow player has no GHL contact (setup creates none). The wizard therefore shows "profile being set up" at Proof uploaded until a contact is linked. Creating or linking the contact belongs with the GHL work of plan 3.
+- Known gap (closed in plan 3): a new-flow player had no GHL contact, so the wizard showed "profile being set up" at Proof uploaded.
 
 ## Plan 3
 
@@ -109,6 +109,33 @@ A short transfer: the reviewer records the amount received; Funds received is re
 - WhatsApp through GHL: set-password link, reminders, "You're in" and the WhatsApp copy of the Acceptance Letter. The portal updates the GHL contact (custom field with the message values) and adds a tag; the GHL workflow sends. Evidence: `whatsapp_requested` with the template and time. Outside production the GHL call goes through the existing stub and guard.
 - Monthly report at `/approvals/report?month=YYYY-MM` (funds reviewers): card requests by reason and country, approved against declined, the share of players who pay by bank transfer.
 - Expired offer: "Offer expired" also blocks a new card request; in `card_link_sent` the admin records the cancelled invoice and the link goes away; the closer can set a new expiry date (plan 3 action at `/approvals/[id]`).
+
+### Plan 3 progress notes (built)
+
+- Contact (the plan 2 gap): `activatePlan` calls `linkFlowContact` (`src/server/payment-flow-contact.ts`) after the account. Live GHL: the contact with the player's email is updated, or one is created, and tagged `pro_pathway`. Read-only GHL (staging) or no GHL settings (local): a portal-only `skipped-<uuid>` contact and its `player_contacts` row (`addPortalOnlyFlowPlayer`, the migration 0028 statement for `flow_version = 2`). `portalProfile` accepts a new-flow registration in any status; the payment gate still decides when Steps 1 to 5 open, and `notHeldSql` still keeps the material off the boards until Funds received. A live GHL failure leaves the player unlinked; the scheduled job retries (20 a run). Event `contact_linked`.
+- Scheduled jobs: `src/server/payment-flow-jobs.ts` `runPaymentJobs`, behind `POST /api/payment-flow/cron` (`x-fxp-cron`, `SYNC_CRON_SECRET`, 401 otherwise; answers `{ status: "done", ...counts }`). `apps/ghl-contact-sync` has a second production schedule `*/15 * * * *` that calls `paymentTick`; the nightly `30 18 * * *` still runs the contact sync. Staging and local: no schedule; call the route by hand. Keys: `reminder:1d|3d:<sub>`, `reminder:expiry:<sub>:<date>`, `flag:closer:<sub>:<date>`, `flag:check|funds:<payment>`, `flag:card:<request>`, `flag:expired-invoice:<sub>:<date>`, `reminder:second_7d|second_2d|second_due:<sub>:<due>`, `flag:overdue:<sub>:<due>`. Claim, then stamp the column, then send. The 1-day reminder is sent only before day 3 and the second-payment reminders each in their own window, so a late run sends only the current one. A proof already sent for the second payment stops its reminders.
+- Flags: in-app notification and email to the funds reviewers (the Player Approvers when none is set), and to the closer who sent the setup for the closer flag (not the admins). Events `flag_raised` (kind, audience, seq), `reminder_sent`, `overdue_set`, `overdue_cleared`. Staff emails are not `email_sent` evidence (they are not messages to the player or payer).
+- Expired offer: the screen shows Offer expired; proof upload and card request are refused (plan 1 and 2 checks). `POST /api/approvals/[id]/expiry` (the closer who sent it, or any admin; a date today or later) sets a new date, resets the expiry reminder and closer flag, writes `offer_expiry_changed` and tells the player in-app. Card link sent at expiry: the funds reviewers get an `expired_invoice` flag to cancel the invoice; Invoice cancelled removes the link from the screen.
+- Second split payment: at Funds received the payment screen shows the second amount and due date (28 days after the first funds, or the approved date), the bank details for that amount and the upload; no card button. `uploadProof` takes it as `seq = 2` without a status change and alerts the reviewers ("Second payment proof"). `record_payment` with `seq: 2` (bank transfer only) records it, counts as checked and clears the overdue flag. A rejected second proof keeps access. At Funds received the player gets a "Your second payment" notice linking `/player/payment`.
+- WhatsApp: `requestWhatsapp` writes the values to the contact's "FXP WhatsApp Message" custom field (when the location has it), removes and re-adds `fxp-wa-<template>`; the GHL workflow sends. Templates: set_password (points to the email; the token never goes to GHL), acceptance_letter, reminder_1d, reminder_3d, reminder_expiry, youre_in, second_reminder_7d, second_reminder_2d, second_reminder_due. Every request writes `whatsapp_requested` (template, recipient, tag, result `requested` | `stubbed` | `no_contact` | `failed`, time). Read-only GHL or a portal-only contact: `stubbed`, nothing sent. Needs a human: the GHL custom field and one workflow per tag.
+- Monthly report: `/approvals/report?month=YYYY-MM` (funds reviewers; a button on Approvals). `src/server/payment-flow-report.ts`: card requests in the month by reason, by country with the reasons per country, approved (a Shopify link was sent) against declined, and of the players with Funds received in the month, the share who paid by bank transfer.
+- Evidence export: the new kinds are `plan_events`, so the export includes them with their times.
+- Tests: `payment-flow-cron.test.ts` (AC 14 to 17: every job run twice and concurrently, sends counted; funds flags per payment; no proof flag in card statuses; Contact first; expiry, new date, card link at expiry; second payment and overdue), `payment-flow-contact.test.ts` (contact at setup, steps open at Proof uploaded, CV information and footage, boards hold; live GHL tags and stub), `payment-flow-report.test.ts` (AC 19), wording and screen tests for the new copy, seed states. `apps/ghl-contact-sync`: `paymentTick` and the schedule.
+
+### Local demo (plan 3)
+
+From the repository root, with the encrypted env files and keys restored:
+
+```sh
+pnpm --filter @fxp/portal db:migrate:local
+pnpm --filter @fxp/portal bootstrap:admin                     # once: a local admin
+pnpm --filter @fxp/portal payments:seed --reviewer <admin email> --closer <admin or closer email> --password local-demo-pass
+GHL_READ_ONLY=true pnpm dev:portal                             # http://localhost:3000
+# Run the scheduled jobs once (twice sends nothing new):
+curl -X POST -H "x-fxp-cron: $(cd apps/portal && pnpm exec dotenvx get SYNC_CRON_SECRET -f .env.production)" http://localhost:3000/api/payment-flow/cron
+```
+
+The seed turns the switch on (`payment_flow_v2 = on`), stores placeholder bank details and rates, and makes one player per state, `pay-<state>@example.test` with the given password: terms, awaiting-payment, awaiting-payment-split, expired, proof-uploaded, card-requested, card-link-sent, funds-received, funds-received-split, second-proof-uploaded, overdue. Each has a portal-only contact. The player opens `/player/payment` (Proof uploaded and later also `/player/home` and the steps); the admin opens `/approvals/seed-sub-<state>` and `/approvals/report`. `--clear` removes the players and the report rows. To turn the switch on without the seed: `wrangler d1 execute portal-db-local --local --command "INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('payment_flow_v2', 'on', datetime('now'), 'local') ON CONFLICT(key) DO UPDATE SET value = 'on'"` or `PAYMENT_FLOW_V2=on`.
 
 ## Tests (acceptance criteria 1 to 20)
 
@@ -127,7 +154,7 @@ A short transfer: the reviewer records the amount received; Funds received is re
 | 11 | `payment-flow-api.test.ts`: "You're in" and Welcome Pack to player and payer copy | 1 (WhatsApp, boards 2/3) |
 | 12, 13 | `card-request.test.ts` | 2 |
 | 14, 15, 16, 17 | `payment-flow-cron.test.ts` (runs every job twice, counts sends) | 3 |
-| 18 | `payment-flow-api.test.ts`: export holds every in-scope event with times | 1 (card, WhatsApp, invoice events 2/3) |
+| 18 | `payment-flow-api.test.ts`: export holds every in-scope event with times; `payment-flow-cron.test.ts`: overdue, flags, second payment events | 1 (card, WhatsApp, invoice events 2/3) |
 | 19 | `payment-flow-report.test.ts` | 3 |
 | 20 | `payment-flow-migration.test.ts`: rows, indexes, child tables kept; an old open link still uploads; old decision route refuses a new-flow record | 1 |
 

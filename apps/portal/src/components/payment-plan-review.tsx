@@ -15,6 +15,7 @@ const when = (iso: string | null) => iso ? new Date(iso).toLocaleString(undefine
 export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
+  const [expiry, setExpiry] = useState(""), [second, setSecond] = useState({ amount: "", receivedOn: "" });
   const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
   const { reviewer } = review;
   async function act(body: Record<string, unknown>, done: string) {
@@ -27,7 +28,17 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again." }); }
     finally { setBusy(false); }
   }
-  const open = review.payments.find(payment => payment.seq === 1 && !payment.rejectedAt);
+  const rejectable = review.payments.some(payment => payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt);
+  async function newExpiry() {
+    setBusy(true); setMessage(null);
+    try {
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/expiry`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: expiry }) });
+      const data = await response.json().catch(() => ({})) as { offerExpiresOn?: string; error?: string };
+      if (response.ok && data.offerExpiresOn) { setReview({ ...review, offerExpiresOn: data.offerExpiresOn }); setExpiry(""); setMessage({ tone: "info", text: "New expiry date saved. The player's payment screen is open until then." }); }
+      else setMessage({ tone: "error", text: data.error || "The new date could not be saved. Try again." });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again." }); }
+    finally { setBusy(false); }
+  }
   const setup = [
     { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows }, { label: "Payment option", value: review.paymentOption === "split" ? "Split" : "Pay in full" },
     { label: "Bank transfer price", value: review.price, figure: true }, { label: "Standard price", value: review.standardPrice, figure: true }, { label: "Saving", value: review.saving, figure: true },
@@ -43,6 +54,35 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {!reviewer && <Alert tone="info">Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.</Alert>}
       <Card><ReceiptSlip title="Payment plan" details={setup} total={{ label: "Amount due now", value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} /></Card>
+      {review.canSetExpiry && (
+        <Card>
+          <h2>Offer expiry</h2>
+          <p className="muted">The offer is open until the end of {review.offerExpiresOn}. After that the payment screen shows Offer expired. Set a new date to open it again.</p>
+          <form className="fxp-stack" aria-label="New expiry date" onSubmit={event => { event.preventDefault(); void newExpiry(); }}>
+            <FormField label="New expiry date"><DatePicker name="offerExpiresOn" value={expiry} onChange={setExpiry} /></FormField>
+            <Button type="submit" variant="secondary" disabled={busy || !expiry}>Set new expiry date</Button>
+          </form>
+        </Card>
+      )}
+      {review.second && (
+        <Card>
+          <h2>Second payment</h2>
+          <p>{review.second.amount} due {review.second.dueOn ?? "28 days after the first funds"}{review.second.recorded ? " · recorded" : ""}</p>
+          {review.second.overdueAt && <Alert tone={review.second.overdueClearedAt ? "info" : "warning"} title={review.second.overdueClearedAt ? "Overdue flag cleared" : "Payment overdue"}>
+            Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}
+          </Alert>}
+          {reviewer && !review.second.recorded && (
+            <form className="fxp-stack" aria-label="Record second payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 2, method: "bank_transfer", amount: second.amount, receivedOn: second.receivedOn }, "Second payment recorded."); }}>
+              <p className="muted">Bank transfer only. Check the bank for the reference {review.reference} first. The status stays Funds received.</p>
+              <div className="wizard-grid">
+                <FormField label="Amount received (EUR)"><Input name="secondAmount" inputMode="decimal" value={second.amount} onChange={event => setSecond({ ...second, amount: event.target.value })} /></FormField>
+                <FormField label="Date received"><DatePicker name="secondReceivedOn" value={second.receivedOn} onChange={value => setSecond({ ...second, receivedOn: value })} /></FormField>
+              </div>
+              <Button type="submit" variant="secondary" disabled={busy}>Record second payment</Button>
+            </form>
+          )}
+        </Card>
+      )}
       {review.split?.custom && (
         <Card>
           <h2>Split approval</h2>
@@ -106,7 +146,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             )}
           </div>
         ))}
-        {reviewer && open?.uploadedAt && !open.recordedAt && <FormField label="Reason (to reject a proof)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>}
+        {reviewer && rejectable && <FormField label="Reason (to reject a proof)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>}
         {reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status) && (
           <form className="fxp-stack" aria-label="Record payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 1, method, amount, receivedOn, ...(method === "card" ? { shopifyOrder: order } : {}) }, "Payment recorded."); }}>
             <h3>Record payment</h3>

@@ -4,8 +4,8 @@ import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } f
 import type { Mail } from "@/lib/approval-notice";
 import type { AppEnvironment } from "@/lib/version";
 import {
-  BANK_CURRENCIES, CARD_BUTTON_LABEL, bankDetailsSchema, cardReasonLabel, cardRequestSchema, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro, fxCurrencyFor, isPlanStatus, longDate, methodLabel,
-  nextPlanStatus, offerExpired, packageLabel, paymentReference, planActionSchema, playerGate, priceLine, publicCode, rateOk, secondDueText,
+  BANK_CURRENCIES, CARD_BUTTON_LABEL, PAYMENT_ONLY, bankDetailsSchema, cardReasonLabel, cardRequestSchema, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro, fxCurrencyFor, isPlanStatus, longDate, methodLabel,
+  nextPlanStatus, offerExpired, packageLabel, paymentReference, planActionSchema, playerGate, priceLine, publicCode, rateOk, secondDueOn, todayIn, secondDueText,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
@@ -17,6 +17,9 @@ import type { InviteDeps } from "./player-invite";
 import { readCapped } from "./onboarding";
 import { requireSameOrigin } from "./security";
 import { audit } from "./users";
+import { canUseCloserDashboard } from "@/lib/hubs";
+import type { GhlConfig } from "./ghl";
+import { linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 
 /**
  * The new onboarding payment flow on the server (issue #145, plan 0108, plan 1). The setup rows (saved by onboarding.ts), the activation (Acceptance Letter, account, set-password link),
@@ -43,6 +46,8 @@ export type FlowDeps = {
   newId?: () => string;
   /** Finishes background work after the response (`ctx.waitUntil`). Without it the handler waits. */
   defer?: (work: Promise<unknown>) => void;
+  /** GHL settings (phase 3): the player's contact and the WhatsApp requests. Without it, or read-only, the contact is portal-only and WhatsApp is stubbed. */
+  ghl?: () => Promise<GhlConfig>;
 };
 
 const log = (event: string) => console.error(JSON.stringify({ event }));
@@ -88,16 +93,16 @@ export function eventStatement(database: D1Database, input: { submissionId: stri
   return database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)")
     .bind((input.newId ?? (() => crypto.randomUUID()))(), input.submissionId, input.at, input.kind, input.actor ?? null, JSON.stringify(input.detail ?? {}));
 }
-const record = (deps: FlowDeps, submissionId: string, kind: string, detail: Record<string, unknown> = {}, actor: string | null = null) =>
+export const record = (deps: FlowDeps, submissionId: string, kind: string, detail: Record<string, unknown> = {}, actor: string | null = null) =>
   eventStatement(deps.database, { submissionId, kind, at: iso((deps.now ?? Date.now)()), actor, detail, newId: deps.newId }).run().then(() => undefined, () => log("payment_event_failed"));
 
 /** Sends one email for a submission and writes it to the evidence log (item 11: every email the portal sends to the player or the payer, with the content). Never throws. */
-async function sendLogged(deps: FlowDeps, submissionId: string, recipient: Recipient, mail: Mail, template: string): Promise<boolean> {
+export async function sendLogged(deps: FlowDeps, submissionId: string, recipient: Recipient, mail: Mail, template: string): Promise<boolean> {
   if (!deps.mailer) { log("payment_mail_unconfigured"); await record(deps, submissionId, "email_skipped", { template, recipient, reason: "not_configured" }); return false; }
   if (!mailAllowed(deps.environment, deps.testRecipients, mail.to)) { log("payment_mail_refused"); await record(deps, submissionId, "email_skipped", { template, recipient, reason: "mail_guard" }); return false; }
   try {
     await deps.mailer(mail);
-    if (recipient !== "admin") await record(deps, submissionId, "email_sent", { template, recipient, subject: mail.subject, text: mail.text, attachments: (mail.attachments ?? []).map(file => file.filename) });
+    if (recipient === "player" || recipient === "payer") await record(deps, submissionId, "email_sent", { template, recipient, subject: mail.subject, text: mail.text, attachments: (mail.attachments ?? []).map(file => file.filename) });
     return true;
   } catch { log("payment_mail_failed"); await record(deps, submissionId, "email_failed", { template, recipient }); return false; }
 }
@@ -139,14 +144,15 @@ const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.p
   p.payer_name, p.payer_email, p.payer_whatsapp, p.split_approved_at, p.split_declined_at, p.split_decline_reason, p.activated_at, p.letter_sent_at, p.invite_sent_at, p.terms_accepted_at, p.terms_version,
   p.fx_currency, p.fx_rate, p.fx_fixed_at, p.funds_received_at, p.first_funds_on, p.paid_in_full_card, p.welcome_sent_at
   FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id`;
+export type { PlanRow };
 export const loadPlan = (database: D1Database, submissionId: string) => database.prepare(`${PLAN_SELECT} WHERE s.id = ? AND s.flow_version = 2`).bind(submissionId).first<PlanRow>();
-const nameOf = (plan: PlanRow) => { try { return applicantName(JSON.parse(plan.answers_json) as { firstName: string; lastName: string }); } catch { return ""; } };
+export const nameOf = (plan: Pick<PlanRow, "answers_json">) => { try { return applicantName(JSON.parse(plan.answers_json) as { firstName: string; lastName: string }); } catch { return ""; } };
 const letterPlan = (plan: PlanRow) => ({
   paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, savingMinor: plan.saving_minor,
   splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on,
 });
-const dueOf = (plan: PlanRow, seq: 1 | 2) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1 }, seq);
-const payerIsSeparate = (plan: PlanRow) => plan.payer_email.trim().toLowerCase() !== plan.player_email.trim().toLowerCase();
+export const dueOf = (plan: PlanRow, seq: 1 | 2) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1 }, seq);
+export const payerIsSeparate = (plan: Pick<PlanRow, "payer_email" | "player_email">) => plan.payer_email.trim().toLowerCase() !== plan.player_email.trim().toLowerCase();
 
 /* ---------- Activation: letter, account, set-password link (items 3, 4, 24) ---------- */
 
@@ -168,6 +174,8 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
     const playerName = nameOf(plan);
     // The account first, so the letter's next steps are true when it arrives.
     const account = await ensurePlayerAccount(deps, plan, playerName);
+    // Phase 3: the player's contact, so Steps 1 to 5 work from Proof uploaded (portal-only outside live GHL). A live GHL failure is retried by the scheduled job.
+    await linkFlowContact(deps, submissionId);
     if (account) {
       await record(deps, submissionId, "account_created", { existing: account.existing });
       if (account.status !== "active") {
@@ -175,6 +183,8 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
         const result = await issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO });
         if (result === "sent") await database.prepare("UPDATE payment_plans SET invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
         await record(deps, submissionId, result === "sent" ? "email_sent" : "email_skipped", { template: "set_password", recipient: "player", result });
+        // The WhatsApp copy points to the email: the set-password link is a secret and never goes to GHL.
+        await requestWhatsapp(deps, submissionId, "set_password", { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href });
       }
     }
     const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
@@ -182,6 +192,8 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
     const sent = await sendLogged(deps, submissionId, "player", { ...letterMail({ ...input, to: plan.player_email, copy: false }), attachments: [attachment] }, "acceptance_letter");
     if (payerIsSeparate(plan)) await sendLogged(deps, submissionId, "payer", { ...letterMail({ ...input, to: plan.payer_email, copy: true }), attachments: [attachment] }, "acceptance_letter_copy");
     if (sent) await database.prepare("UPDATE payment_plans SET letter_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
+    // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email).
+    await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference });
     await record(deps, submissionId, "letter_generated", { sent });
     return "activated";
   } catch { log("payment_activation_failed"); return "failed"; }
@@ -210,21 +222,21 @@ async function ensurePlayerAccount(deps: FlowDeps, plan: PlanRow, name: string) 
 /* ---------- Reviewer alerts (item 16) ---------- */
 
 /** In-app notice and email to every funds reviewer; the Player Approvers when no reviewer is set yet. Never throws. */
-export async function alertReviewers(deps: FlowDeps, plan: PlanRow, kind: "proof" | "split" | "card", reason?: string) {
+export async function alertReviewers(deps: FlowDeps, plan: PlanRow, kind: "proof" | "split" | "card", reason?: string, seq: 1 | 2 = 1) {
   try {
     const database = deps.database, at = iso((deps.now ?? Date.now)());
     let { results } = await database.prepare("SELECT id, email FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1").all<{ id: string; email: string }>();
     if (!results.length) results = (await database.prepare("SELECT id, email FROM account WHERE role = 'admin' AND status = 'active' AND is_player_approver = 1").all<{ id: string; email: string }>()).results;
     if (!results.length) { log("payment_alert_no_recipient"); return; }
     const name = nameOf(plan) || "A player", href = `/approvals/${plan.submission_id}`;
-    const title = kind === "proof" ? `Proof of payment from ${name}` : kind === "split" ? `Split to approve for ${name}` : `Card request from ${name}`;
+    const title = kind === "proof" ? `${seq === 2 ? "Second payment proof" : "Proof of payment"} from ${name}` : kind === "split" ? `Split to approve for ${name}` : `Card request from ${name}`;
     const body = kind === "proof" ? "Check the bank for the payment reference, then record the payment." : kind === "split" ? "The split is not the default. Nothing goes to the player until you approve it."
       : "Approve with a Shopify invoice link, decline with a reason, or contact the player first. Target: 12 hours.";
     await database.batch(results.map(row => database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), row.id, `payment_${kind}`, title, body, href, at)));
     const reviewUrl = new URL(href, deps.baseUrl).href;
-    await Promise.all(results.map(row => sendLogged(deps, plan.submission_id, "admin", reviewerAlertMail({ to: row.email, kind, playerName: name, reviewUrl, amountMinor: kind === "proof" ? dueOf(plan, 1) : undefined, reason }), `alert_${kind}`)));
-    await record(deps, plan.submission_id, "reviewer_alerted", { kind, recipients: results.length });
+    await Promise.all(results.map(row => sendLogged(deps, plan.submission_id, "admin", reviewerAlertMail({ to: row.email, kind, playerName: name, reviewUrl, amountMinor: kind === "proof" ? dueOf(plan, seq) : undefined, reason, seq }), `alert_${kind}`)));
+    await record(deps, plan.submission_id, "reviewer_alerted", { kind, recipients: results.length, ...(kind === "proof" ? { seq } : {}) });
   } catch { log("payment_alert_failed"); }
 }
 
@@ -260,6 +272,8 @@ export type PaymentScreen = {
   amountStillDue: string | null; rejection: string | null;
   /** Plan 2: the card request. `split` adds the switch notice to the form; `invoiceUrl` shows in Card link sent; `declined` is the reason of the last declined request (Awaiting payment). */
   card: { split: boolean; invoiceUrl: string | null; declined: string | null; returned: boolean };
+  /** Phase 3: the second split payment at Funds received (upload from this screen, no card button), null otherwise. */
+  second: { amount: string; dueText: string; banks: BankBlock[]; canUpload: boolean; uploaded: boolean; recorded: boolean; rejection: string | null } | null;
 };
 
 /**
@@ -286,6 +300,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     ? { first: euro(plan.split_first_minor), secondText: secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }) } : null;
   const amounts = split ? [plan.split_first_minor!, plan.split_second_minor!] : [dueOf(plan, 1)];
   const due = dueOf(plan, 1), received = firstOpen?.amount_minor ?? 0;
+  const second = await secondPayment(database, plan);
   const lastCard = await database.prepare("SELECT action, decline_reason, invoice_url, invoice_cancelled_at, closed_at FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1")
     .bind(plan.submission_id).first<{ action: string | null; decline_reason: string | null; invoice_url: string | null; invoice_cancelled_at: string | null; closed_at: string | null }>();
   return {
@@ -306,6 +321,11 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
       declined: status === "awaiting_payment" && lastCard?.action === "declined" ? lastCard.decline_reason : null,
       returned: status === "awaiting_payment" && lastCard?.action === "returned",
     },
+    second: second ? {
+      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${longDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }),
+      banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, fxRate: plan.fx_currency ? plan.fx_rate : null, amountsMinor: [second.amountMinor] }),
+      canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
+    } : null,
   };
 }
 
@@ -373,6 +393,20 @@ export async function acceptTerms(request: Request, deps: FlowDeps, user: Player
   } catch { log("payment_terms_failed"); return json({ error: "Your acceptance could not be saved. Try again." }, 500); }
 }
 
+/** A split's second payment (phase 3), once the first funds are in: null when there is none (pay in full, a card switch, or not yet Funds received). */
+export type SecondPayment = { amountMinor: number; dueOn: string | null; uploadedAt: string | null; recordedAt: string | null; rejection: string | null; canUpload: boolean };
+export const hasSecondPayment = (plan: Pick<PlanRow, "payment_option" | "paid_in_full_card" | "split_second_minor">) => plan.payment_option === "split" && plan.paid_in_full_card !== 1 && (plan.split_second_minor ?? 0) > 0;
+export async function secondPayment(database: D1Database, plan: PlanRow): Promise<SecondPayment | null> {
+  if (plan.status !== "funds_received" || !hasSecondPayment(plan)) return null;
+  const { results } = await database.prepare("SELECT uploaded_at, recorded_at, rejected_at, reject_reason FROM plan_payments WHERE submission_id = ? AND seq = 2 ORDER BY created_at DESC, rowid DESC")
+    .bind(plan.submission_id).all<{ uploaded_at: string | null; recorded_at: string | null; rejected_at: string | null; reject_reason: string | null }>();
+  const open = results.find(row => !row.rejected_at), rejected = results.find(row => row.rejected_at);
+  return {
+    amountMinor: plan.split_second_minor!, dueOn: secondDueOn({ splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }),
+    uploadedAt: open?.uploaded_at ?? null, recordedAt: open?.recorded_at ?? null, rejection: !open && rejected ? rejected.reject_reason : null, canUpload: !open,
+  };
+}
+
 const PROOF_PARTS = new Set(["proof"]);
 /**
  * POST /api/player/payment/proof (multipart, `proof`). The first payment's proof in Awaiting payment, before the offer expires. An invalid file is refused with a message and the
@@ -387,8 +421,10 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)();
     if (!plan.terms_accepted_at) return json({ error: "Accept the Program Terms first." }, 409);
-    if (plan.status !== "awaiting_payment") return json({ error: "A proof of payment cannot be sent now." }, 409);
-    if (offerExpired(plan.offer_expires_on, deps.zone, nowMs)) return json({ error: "Offer expired. Contact your closer." }, 409);
+    // Phase 3 (item 9): at Funds received a split takes its second proof here; the status stays and the offer expiry does not apply (the second payment stays payable).
+    const second = plan.status === "funds_received" ? await secondPayment(deps.database, plan) : null, seq = second ? 2 : 1;
+    if (second ? !second.canUpload : plan.status !== "awaiting_payment") return json({ error: "A proof of payment cannot be sent now." }, 409);
+    if (!second && offerExpired(plan.offer_expires_on, deps.zone, nowMs)) return json({ error: "Offer expired. Contact your closer." }, 409);
     const contentType = request.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().startsWith("multipart/form-data")) return json({ error: "Attach your proof of payment." }, 400);
     const length = Number(request.headers.get("content-length"));
@@ -406,9 +442,20 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     if (!deps.files) { log("payment_proof_files_unconfigured"); return json({ error: "Proofs cannot be uploaded right now. Try again later." }, 503); }
     const type = RECEIPT_TYPES.find(item => item.kind === checked.kind)!, key = `plans/${plan.submission_id}/${crypto.randomUUID().replaceAll("-", "")}.${type.ext}`;
     try { await deps.files.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: type.mime } }); } catch { log("payment_proof_storage_failed"); return json({ error: "Your proof could not be sent. Try again later." }, 500); }
-    const at = iso(nowMs), paymentId = (deps.newId ?? (() => crypto.randomUUID()))(), next = nextPlanStatus(plan.status, "upload_first_proof")!;
+    const at = iso(nowMs), paymentId = (deps.newId ?? (() => crypto.randomUUID()))(), next = second ? "funds_received" : nextPlanStatus(plan.status, "upload_first_proof")!;
     let done = false;
-    try {
+    if (second) {
+      try {
+        const results = await deps.database.batch([
+          deps.database.prepare(`INSERT INTO plan_payments(id, submission_id, seq, file_key, file_type, file_size, uploaded_at, created_at)
+            SELECT ?,?,2,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'funds_received' AND flow_version = 2)
+            AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND seq = 2 AND rejected_at IS NULL)`).bind(paymentId, plan.submission_id, key, type.mime, file.size, at, at, plan.submission_id, plan.submission_id),
+          deps.database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM plan_payments WHERE id = ?)")
+            .bind(crypto.randomUUID(), plan.submission_id, at, "proof_uploaded", user.id, JSON.stringify({ seq: 2, type: type.mime, size: file.size }), paymentId),
+        ]);
+        done = results[0].meta.changes === 1;
+      } catch { log("payment_proof_database_failed"); }
+    } else try {
       const results = await deps.database.batch([
         deps.database.prepare(`INSERT INTO plan_payments(id, submission_id, seq, file_key, file_type, file_size, uploaded_at, created_at)
           SELECT ?,?,1,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2)`).bind(paymentId, plan.submission_id, key, type.mime, file.size, at, at, plan.submission_id),
@@ -419,8 +466,8 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
       done = results[0].meta.changes === 1 && results[1].meta.changes === 1;
     } catch { log("payment_proof_database_failed"); }
     if (!done) { await deps.files.delete(key).catch(() => log("payment_proof_cleanup_failed")); return json({ error: "A proof of payment cannot be sent now." }, 409); }
-    await later(deps, alertReviewers(deps, (await loadPlan(deps.database, plan.submission_id))!, "proof"));
-    return json({ ok: true, status: next, playerText: PLAYER_STATUS_TEXT[next] });
+    await later(deps, alertReviewers(deps, (await loadPlan(deps.database, plan.submission_id))!, "proof", undefined, seq));
+    return json({ ok: true, status: next, ...(second ? { seq: 2 } : {}), playerText: second ? "Second payment sent, we're verifying" : PLAYER_STATUS_TEXT[next] });
   } catch { log("payment_proof_unhandled"); return json({ error: "Your proof could not be sent. Try again later." }, 500); }
 }
 
@@ -441,6 +488,10 @@ export type PlanReview = {
   /** Plan 2: the newest card request (open or closed), null when none. */
   card: CardRequestView | null;
   paidInFullCard: boolean;
+  /** Phase 3: the second split payment once the first funds are in (null otherwise), with the overdue flag (item 10). */
+  second: { amount: string; dueOn: string | null; recorded: boolean; overdueAt: string | null; overdueClearedAt: string | null } | null;
+  /** Phase 3 (item 6): the closer or an admin can set a new expiry date while the offer is unpaid. */
+  canSetExpiry: boolean;
 };
 export type CardRequestView = {
   id: string; open: boolean; reason: string; reasonLabel: string; otherText: string | null; tickTerms: boolean; tickCardholder: boolean; requestedAt: string;
@@ -460,11 +511,13 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   if (!ID.test(id)) return null;
   const plan = await loadPlan(database, id);
   if (!plan || (viewer.owner && plan.submitted_by_user_id !== viewer.owner)) return null;
-  const [{ results: payments }, { results: events }, card] = await Promise.all([
+  const [{ results: payments }, { results: events }, card, flags, second] = await Promise.all([
     database.prepare("SELECT * FROM plan_payments WHERE submission_id = ? ORDER BY seq, created_at").bind(id).all<{ id: string; seq: number; file_type: string | null; file_size: number | null; uploaded_at: string | null; checked_at: string | null;
       rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null }>(),
     database.prepare("SELECT at, kind, detail_json FROM plan_events WHERE submission_id = ? ORDER BY at, rowid").bind(id).all<{ at: string; kind: string; detail_json: string }>(),
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
+    database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ overdue_flag_at: string | null; overdue_cleared_at: string | null }>(),
+    secondPayment(database, plan),
   ]);
   const due = dueOf(plan, 1), open = payments.find(row => row.seq === 1 && !row.rejected_at), received = open?.amount_minor ?? 0;
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor ? {
@@ -485,6 +538,8 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     events: events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; }),
     reviewer: viewer.reviewer,
     card: card ? cardView(card) : null, paidInFullCard: plan.paid_in_full_card === 1,
+    second: second ? { amount: euro(second.amountMinor), dueOn: second.dueOn, recorded: !!second.recordedAt, overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null } : null,
+    canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status),
   };
 }
 
@@ -580,7 +635,27 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
       return review();
     }
     if (body.action === "record_payment") {
-      if (body.seq === 2) return json({ error: "The second payment is recorded from plan 3." }, 409);
+      if (body.seq === 2) {
+        // Phase 3 (item 9): the second split payment, at Funds received, by bank transfer. The status stays; recording it counts as checked and clears the overdue flag (item 10).
+        if (plan.status !== "funds_received" || !hasSecondPayment(plan)) return json({ error: "There is no second payment to record." }, 409);
+        if (body.method !== "bank_transfer") return json({ error: "Split payments are bank transfer only." }, 409);
+        const open = await database.prepare("SELECT id, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = 2 AND rejected_at IS NULL").bind(id).first<{ id: string; recorded_at: string | null }>();
+        if (open?.recorded_at) return stale();
+        const paymentId = open?.id ?? crypto.randomUUID();
+        const results = await database.batch([
+          open
+            ? database.prepare("UPDATE plan_payments SET method = ?, amount_minor = ?, received_on = ?, recorded_at = ?, recorded_by = ?, checked_at = COALESCE(checked_at, ?), checked_by = COALESCE(checked_by, ?) WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL")
+              .bind(body.method, body.amount, body.receivedOn, at, actor, at, actor, paymentId)
+            : database.prepare("INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, received_on, recorded_at, recorded_by, checked_at, checked_by, created_at) VALUES (?,?,2,?,?,?,?,?,?,?,?)")
+              .bind(paymentId, id, body.method, body.amount, body.receivedOn, at, actor, at, actor, at),
+          event("payment_recorded", { paymentId, seq: 2, method: body.method, amount: euro(body.amount), receivedOn: body.receivedOn }),
+          database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'overdue_cleared',?,'{}' FROM payment_plans WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL")
+            .bind(crypto.randomUUID(), id, at, actor, id),
+          database.prepare("UPDATE payment_plans SET overdue_cleared_at = ?, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL").bind(at, at, id),
+        ]);
+        if (results[0].meta.changes !== 1) return stale();
+        return review();
+      }
       if (!["proof_uploaded", "card_link_sent"].includes(plan.status)) return stale();
       if (body.method === "card" && plan.status !== "card_link_sent") return json({ error: "Card payments are recorded after a card link was sent." }, 409);
       // Card link sent is paid through Shopify only; a transfer in progress means a return to bank transfer first (item 7).
@@ -726,8 +801,11 @@ export async function welcome(deps: FlowDeps, submissionId: string) {
     await sendLogged(deps, submissionId, "player", youreInMail({ to: plan.player_email, playerName: name, copy: false, baseUrl: deps.baseUrl, welcomePackUrl: pack }), "youre_in");
     if (payerIsSeparate(plan)) await sendLogged(deps, submissionId, "payer", youreInMail({ to: plan.payer_email, playerName: name, copy: true, baseUrl: deps.baseUrl, welcomePackUrl: pack }), "youre_in_copy");
     await record(deps, submissionId, "welcome_pack", { made: !!pack });
+    await requestWhatsapp(deps, submissionId, "youre_in", { name, portalUrl: new URL("/login", deps.baseUrl).href, ...(pack ? { welcomePackUrl: pack } : {}) });
     if (plan.player_account_id) await deps.database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), plan.player_account_id, "payment_funds_received", "You're in", "We received your payment. The team starts work now.", "/player/home", at).run();
+    if (plan.player_account_id && hasSecondPayment(plan)) await deps.database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), plan.player_account_id, "payment_second", "Your second payment", "Your payment screen shows the due date and the bank details. Upload the proof there.", "/player/payment", at).run();
   } catch { log("payment_welcome_failed"); }
 }
 
@@ -741,6 +819,37 @@ export async function proofFile(request: Request, deps: FlowDeps, user: Paramete
   const object = await deps.files.get(row.file_key);
   if (!object) return json({ error: "Not found." }, 404);
   return new Response(object.body, { headers: { "content-type": row.file_type, "content-disposition": "inline", "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" } });
+}
+
+/* ---------- New offer expiry date (phase 3, item 6) ---------- */
+
+/**
+ * POST /api/approvals/[id]/expiry `{ offerExpiresOn: "YYYY-MM-DD" }`: the closer who sent the setup, or an admin, sets a new expiry date for an unpaid offer (Awaiting payment, Card
+ * requested, Card link sent), today or later in the business time zone. The 24-hour expiry reminder and the closer flag start again for the new date (their keys hold the date).
+ * The player gets an in-app notice; the change is in the evidence log.
+ */
+export async function setOfferExpiry(request: Request, deps: FlowDeps, user: { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null, id: string): Promise<Response> {
+  try {
+    try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
+    if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
+    if (!canUseCloserDashboard(user.role) || user.mustChangePassword) return json({ error: "Only the closer or an admin can change the offer." }, 403);
+    if (!ID.test(id)) return json({ error: "Registration not found." }, 404);
+    const plan = await loadPlan(deps.database, id);
+    if (!plan || (user.role !== "admin" && plan.submitted_by_user_id !== user.id)) return json({ error: "Registration not found." }, 404);
+    if (!(PAYMENT_ONLY as readonly string[]).includes(plan.status)) return json({ error: "The offer is paid. Its expiry date cannot change." }, 409);
+    const body = await request.json().catch(() => null) as { offerExpiresOn?: unknown } | null;
+    const nowMs = (deps.now ?? Date.now)(), today = todayIn(deps.zone, nowMs), date = typeof body?.offerExpiresOn === "string" ? body.offerExpiresOn.trim() : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || date < today) return json({ error: "Choose a new expiry date, today or later.", fields: { offerExpiresOn: "Choose a date, today or later." } }, 400);
+    const at = iso(nowMs);
+    const results = await deps.database.batch([
+      deps.database.prepare("UPDATE payment_plans SET offer_expires_on = ?, reminder_expiry_at = NULL, closer_flag_at = NULL, updated_at = ? WHERE submission_id = ? AND offer_expires_on = ?").bind(date, at, id, plan.offer_expires_on),
+      eventStatement(deps.database, { submissionId: id, kind: "offer_expiry_changed", at, actor: user.id, detail: { from: plan.offer_expires_on, to: date } }),
+    ]);
+    if (results[0].meta.changes !== 1) return json({ error: "This registration changed since you opened it. Reload and try again." }, 409);
+    if (plan.player_account_id) await deps.database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), plan.player_account_id, "payment_offer", "Your offer is open again", `Your offer is now open until ${longDate(date)}.`, "/player/payment", at).run().catch(() => log("payment_notice_failed"));
+    return json({ ok: true, offerExpiresOn: date });
+  } catch { log("payment_expiry_failed"); return json({ error: "The new date could not be saved. Try again." }, 500); }
 }
 
 /* ---------- Evidence export (item 18) ---------- */

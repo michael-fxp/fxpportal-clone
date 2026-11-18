@@ -20,6 +20,13 @@ export const PORTAL_ONLY_INSERT = `INSERT INTO player_contacts (contact_id, firs
     '${PORTAL_ONLY_SOURCE}', coalesce(s.decided_at, s.updated_at, s.submitted_at), coalesce(s.decided_at, s.updated_at, s.submitted_at)
   FROM onboarding_submissions s WHERE s.status = 'approved' AND s.ghl_contact_id LIKE 'skipped-%'`;
 
+/**
+ * Plan 0108 (phase 3): a new-flow player gets a portal-only contact at setup when GHL is read-only or not configured, so Steps 1 to 5 work at Proof uploaded. Same row, any new-flow
+ * status; the boards still hold the player's material until Funds received (held-players.ts).
+ */
+export const PORTAL_ONLY_FLOW_INSERT = `${PORTAL_ONLY_INSERT.replace("WHERE s.status = 'approved' AND", "WHERE s.flow_version = 2 AND")} AND s.id = ? ON CONFLICT (contact_id) DO NOTHING`;
+export const addPortalOnlyFlowPlayer = (database: D1Database, submissionId: string) => database.prepare(PORTAL_ONLY_FLOW_INSERT).bind(submissionId);
+
 /** The statement for one submission, for the approval batch: adds nothing unless that submission is now approved with a `skipped-` ID. */
 export const addPortalOnlyPlayer = (database: D1Database, submissionId: string) =>
   database.prepare(`${PORTAL_ONLY_INSERT} AND s.id = ? ON CONFLICT (contact_id) DO NOTHING`).bind(submissionId);

@@ -48,13 +48,13 @@ type ApprovedRow = { answers_json: string; player_email: string };
 
 /**
  * The profile built from the portal's own data when GHL has no contact: the newest approved registration stored against this contact ID. With an account, only that account's
- * registrations whose player email is the account's (the email check of a real contact, on the registration instead). Fields GHL alone holds (date of birth, positions, passport, club) stay empty.
+ * registrations whose player email is the account's; a new-flow registration (plan 0108) counts from setup, the payment gate decides when it opens (the email check of a real contact, on the registration instead). Fields GHL alone holds (date of birth, positions, passport, club) stay empty.
  */
 export async function portalProfile(database: D1Database, contactId: string, account?: OwnAccount): Promise<PlayerProfile | undefined> {
   const row = account
-    ? await database.prepare("SELECT answers_json, player_email FROM onboarding_submissions WHERE ghl_contact_id = ? AND status = 'approved' AND player_account_id = ? AND lower(trim(player_email)) = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1")
+    ? await database.prepare("SELECT answers_json, player_email FROM onboarding_submissions WHERE ghl_contact_id = ? AND (status = 'approved' OR flow_version = 2) AND player_account_id = ? AND lower(trim(player_email)) = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1")
       .bind(contactId, account.id, account.email.trim().toLowerCase()).first<ApprovedRow>()
-    : await database.prepare("SELECT answers_json, player_email FROM onboarding_submissions WHERE ghl_contact_id = ? AND status = 'approved' ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(contactId).first<ApprovedRow>();
+    : await database.prepare("SELECT answers_json, player_email FROM onboarding_submissions WHERE ghl_contact_id = ? AND (status = 'approved' OR flow_version = 2) ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(contactId).first<ApprovedRow>();
   if (!row) return undefined;
   let stored: Partial<OnboardingAnswers> = {};
   try { stored = JSON.parse(row.answers_json) as Partial<OnboardingAnswers>; } catch { /* an unreadable row still has its email */ }

@@ -33,3 +33,27 @@ export async function tick(portal: PortalFetcher, secret: string | undefined): P
   log({ event: "ghl_contact_sync_done", http: response.status, status, seen, added, skipped });
   return summary;
 }
+
+/**
+ * Plan 0108 (phase 3): the new payment flow's scheduled jobs (reminders, flags, the overdue flag). Every 15 minutes in production; the portal claims each send, so a repeat sends
+ * nothing twice. Same binding and secret as the contact sync. Throws on a non-2xx or a missing `done`, so the failed run shows in the logs; the next run retries.
+ */
+export const PAYMENT_CRON_URL = "https://portal.internal/api/payment-flow/cron";
+/** The production schedules (wrangler.jsonc): the nightly contact sync and the payment jobs. */
+export const SYNC_SCHEDULE = "30 18 * * *";
+export const PAYMENT_SCHEDULE = "*/15 * * * *";
+
+export async function paymentTick(portal: PortalFetcher, secret: string | undefined): Promise<Record<string, unknown>> {
+  if (!secret?.trim()) {
+    log({ event: "payment_jobs_unconfigured" });
+    throw new Error("SYNC_CRON_SECRET is not set on this Worker.");
+  }
+  const response = await portal.fetch(new Request(PAYMENT_CRON_URL, { method: "POST", headers: { [CRON_HEADER]: secret.trim() } }));
+  const summary = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok || summary.status !== "done") {
+    log({ event: "payment_jobs_failed", http: response.status, status: summary.status });
+    throw new Error(`The portal answered ${response.status} to the payment jobs.`);
+  }
+  log({ ...summary, event: "payment_jobs_done", http: response.status, status: undefined });
+  return summary;
+}

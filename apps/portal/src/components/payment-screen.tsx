@@ -7,7 +7,7 @@ import { CardRequestForm, ProofForm, SignOutLink, TermsForm } from "./payment-fo
  * The player's payment page at /player/payment (plan 0108): first the Program Terms and the refund policy until accepted, then "Complete your payment": the offer expiry at the top,
  * the package and price with the saving line, the split, the bank details in the PDF order with the amount to transfer, the reference, the proof upload and the small
  * "Can't pay by bank transfer?" button with the card request form (plan 2). Card requested and Card link sent show only their own panel (no upload); Card link sent shows the
- * Shopify invoice link. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
+ * Shopify invoice link. Funds received shows the second split payment (phase 3): due date, bank details, its own proof upload. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
  */
 export function PaymentScreenView({ screen, playerName }: { screen: Screen; playerName: string }) {
   if (screen.state === "terms") {
@@ -45,6 +45,19 @@ export function PaymentScreenView({ screen, playerName }: { screen: Screen; play
         <ConfirmationPanel status="Funds received" title="You're in" description="We received your payment. The team starts work now.">
           <a className={buttonClass()} href="/player/home">Open your portal</a>
         </ConfirmationPanel>
+      )}
+      {paid && screen.second && (
+        <Card className="pay-card">
+          <h2 className="section-title">Second payment</h2>
+          {screen.second.recorded ? <Alert tone="success" title="Second payment received">Thank you. Your payment is complete.</Alert> : <>
+            <p>{screen.second.dueText}</p>
+            {screen.second.rejection && <Alert tone="error" title="We could not confirm your second payment">{screen.second.rejection}</Alert>}
+            {screen.second.uploaded && <Alert tone="info" title="Second payment sent, we're verifying">The team is checking your payment with the bank. Your portal stays open.</Alert>}
+            <BankDetailsList accounts={screen.second.banks.map(block => ({ currency: block.currency, primary: block.primary, amounts: block.amounts, rows: BANK_FIELDS.map(field => ({ label: field.label, value: block.details[field.key] ?? "" })) }))}
+              reference={screen.reference} referenceHelp="Quote the same reference as your first payment." />
+            {screen.second.canUpload && <><Divider variant="dashed" /><ProofForm /></>}
+          </>}
+        </Card>
       )}
       {requested && (
         <ConfirmationPanel status="Card requested" title="Card requested" description={`The team reviews your request and replies within 12 hours. Card payment is at the standard price of ${screen.standardPrice}, paid in full.`} />

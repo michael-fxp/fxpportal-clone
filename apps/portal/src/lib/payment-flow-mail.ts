@@ -9,7 +9,7 @@ import type { LetterPlan } from "./payment-plan";
  */
 
 /** Who an email is for, as the evidence log records it. */
-export type Recipient = "player" | "payer" | "admin";
+export type Recipient = "player" | "payer" | "admin" | "closer";
 
 /** The Acceptance Letter: one paragraph of plain sentences, also used for the PDF (acceptance-letter.ts). */
 export type LetterInput = LetterPlan & { playerName: string; package: string; windows: string; offerExpiresOn: string; reference: string };
@@ -69,11 +69,11 @@ export function proofRejectedMail(input: { to: string; playerName: string; reaso
 }
 
 /** Alerts to the funds reviewers (item 16): a proof to check, a split to approve, a card request to review (plan 2). No amount, reference or file name in the subject. */
-export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" | "card"; playerName: string; reviewUrl: string; amountMinor?: number; reason?: string }): Mail {
+export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" | "card"; playerName: string; reviewUrl: string; amountMinor?: number; reason?: string; seq?: 1 | 2 }): Mail {
   const name = bodyLine(input.playerName) || "A player";
-  const subject = input.kind === "proof" ? `Proof of payment to check: ${name}` : input.kind === "split" ? `Split to approve: ${name}` : `Card request to review: ${name}`;
+  const subject = input.kind === "proof" ? `${input.seq === 2 ? "Second payment proof" : "Proof of payment"} to check: ${name}` : input.kind === "split" ? `Split to approve: ${name}` : `Card request to review: ${name}`;
   const lead = input.kind === "proof"
-    ? `${name} uploaded a proof of payment${input.amountMinor ? ` (amount due ${euro(input.amountMinor)})` : ""}. Check the bank for the payment reference, then record the payment.`
+    ? `${name} uploaded a proof of ${input.seq === 2 ? "the second payment" : "payment"}${input.amountMinor ? ` (amount due ${euro(input.amountMinor)})` : ""}. Check the bank for the payment reference, then record the payment.`
     : input.kind === "split" ? `${name}'s setup has a split with amounts or a due date that are not the default. Nothing is sent to the player until you approve it.`
     : `${name} asked to pay by card${input.reason ? ` (reason: ${bodyLine(input.reason)})` : ""}. Approve with a Shopify invoice link at the standard price, decline with a reason, or contact the player first.`;
   const label = input.kind === "proof" ? "Check the proof" : input.kind === "split" ? "Review the split" : "Review the card request";
@@ -111,4 +111,52 @@ export function cardReturnedMail(input: { to: string; playerName: string; baseUr
   const screen = new URL("/player/payment", input.baseUrl).href;
   const html = emailLayout({ preheader: "Pay by bank transfer.", logoUrl: emailLogoUrl(screen), blocks: [emailParagraph(lead), emailButton(screen, "Open your payment screen")] });
   return { to: input.to, subject: CARD_RETURNED_SUBJECT, html, text: [lead, `Open your payment screen: ${screen}`].join("\n\n") };
+}
+
+/*
+ * Phase 3: reminders to the payer (To confirm items 5 and 9) and flags to staff (items 5, 15, 16, 10). Reminders follow the wording rule with no card mention: they also go out in
+ * Card requested and Card link sent, so they point to the payment screen without naming the method. Staff flags may name card (they are not player copy).
+ */
+export type ReminderKind = "1d" | "3d" | "expiry" | "second_7d" | "second_2d" | "second_due";
+export const REMINDER_SUBJECT: Record<ReminderKind, string> = {
+  "1d": "Complete your FutXPerform payment", "3d": "Your FutXPerform place is waiting", expiry: "Your FutXPerform offer ends tomorrow",
+  second_7d: "Your second payment is due in 7 days", second_2d: "Your second payment is due in 2 days", second_due: "Your second payment is due today",
+};
+export function payerReminderMail(input: { to: string; kind: ReminderKind; playerName: string; payer: boolean; amount: string; date: string; baseUrl: string }): Mail {
+  const name = bodyLine(input.playerName) || "the player";
+  const who = input.payer ? `${name}'s` : "your";
+  const second = input.kind.startsWith("second_");
+  const lead = second
+    ? `This is a reminder that ${who} second payment of ${input.amount} is due on ${longDate(input.date)}. Use the same reference as the first payment.`
+    : input.kind === "expiry"
+      ? `${input.payer ? `${name}'s` : "Your"} FutXPerform offer ends at the end of ${longDate(input.date)}. Complete the payment of ${input.amount} before then to keep the place.`
+      : `${input.payer ? `${name}'s` : "Your"} FutXPerform place is waiting. Complete the payment of ${input.amount} before the offer ends on ${longDate(input.date)}.`;
+  const next = second ? "The payment screen shows the bank details and the reference. Upload the proof of payment there after the transfer." : "Sign in to the portal: the payment screen shows how to pay and the reference. Contact FXP first about any payment issue.";
+  const link = new URL("/player/payment", input.baseUrl).href;
+  const html = emailLayout({ preheader: REMINDER_SUBJECT[input.kind], logoUrl: emailLogoUrl(link), blocks: [emailParagraph(lead), emailParagraph(next), emailButton(link, "Open the payment screen")] });
+  return { to: input.to, subject: REMINDER_SUBJECT[input.kind], html, text: [lead, next, `Open the payment screen: ${link}`].join("\n\n") };
+}
+
+export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice";
+export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string> = {
+  check: (name, seq) => `${seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
+  funds: (name, seq) => `${seq === 2 ? "Second payment" : "Funds"} not received 3 days after the proof: ${name}`,
+  card: name => `Card request not acted on in 12 hours: ${name}`,
+  closer: name => `Offer ends in 24 hours with no payment: ${name}`,
+  overdue: name => `Second payment 4 days overdue: ${name}`,
+  expired_invoice: name => `Offer expired with an open card link: ${name}`,
+};
+export const FLAG_BODY: Record<FlagKind, string> = {
+  check: "Open the proof and select Proof checked, or reject it with a reason.",
+  funds: "Check the bank for the payment reference. Record the payment when it arrives, or contact the player.",
+  card: "Approve with a Shopify invoice link, decline with a reason, or contact the player first.",
+  closer: "The offer ends at the end of tomorrow. Contact the player, or set a new expiry date on the registration.",
+  overdue: "The player is flagged as payment overdue. The flag clears when the second payment is recorded.",
+  expired_invoice: "Cancel the unpaid Shopify invoice, then record Invoice cancelled. The portal removes the link.",
+};
+export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number }): Mail {
+  const name = bodyLine(input.playerName) || "A player";
+  const subject = FLAG_TITLE[input.kind](name, input.seq), body = FLAG_BODY[input.kind];
+  const html = emailLayout({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), blocks: [emailParagraph(subject), emailParagraph(body), emailButton(input.reviewUrl, "Open the registration")] });
+  return { to: input.to, subject, html, text: [subject, body, `Open the registration: ${input.reviewUrl}`].join("\n\n") };
 }

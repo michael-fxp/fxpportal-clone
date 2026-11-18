@@ -25,7 +25,8 @@
       "services": [{ "binding": "PORTAL", "service": "portal-staging" }],
     },
     "production": {
-      "triggers": { "crons": ["30 18 * * *"] },
+      // Plan 0108: also the payment jobs every 15 minutes (POST /api/payment-flow/cron); src/index.ts picks the job by the schedule.
+      "triggers": { "crons": ["30 18 * * *", "*/15 * * * *"] },
       "services": [{ "binding": "PORTAL", "service": "portal-production" }],
     },
   },

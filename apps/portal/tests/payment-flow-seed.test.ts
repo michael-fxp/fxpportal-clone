@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PLACEHOLDER_INVOICE_URL, SEED_STATES, clearSeedPlayerSql, seedEmail, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
+import { PLACEHOLDER_INVOICE_URL, SEED_STATES, clearSeedPlayerSql, clearSeedReportSql, seedReportSql, seedEmail, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { newFlowEnabled, playerRedirect, readPaymentSettings } from "../src/server/payment-flow";
 import { openPortalDb } from "./portal-db";
 
@@ -29,7 +29,15 @@ test("the local seed turns the flow on, stores placeholder banks and puts one pl
     ]);
     assert.ok(SEED_STATES.every(state => /^[A-Za-z0-9-]{1,64}$/.test(seedSubmissionId(state))), "the review page accepts every seeded ID");
     assert.ok(SEED_STATES.every(state => seedEmail(state).endsWith("@example.test")));
+    // Phase 3: every seeded player has a portal-only contact and its Players row; the split states have the second payment; the report rows; clear removes all of it.
+    const contacts = (await database.prepare("SELECT COUNT(*) n FROM player_contacts WHERE contact_id LIKE 'skipped-seed-%'").first<{ n: number }>())?.n;
+    assert.equal(contacts, SEED_STATES.length);
+    assert.equal(await redirect("funds_received_split"), null); assert.equal(await redirect("expired"), "/player/payment");
+    await run(database, seedReportSql("2026-11-18T00:00:00.000Z")); await run(database, seedReportSql("2026-11-18T00:00:00.000Z"));
+    assert.equal((await database.prepare("SELECT COUNT(*) n FROM card_requests WHERE submission_id LIKE 'seed-report-%'").first<{ n: number }>())?.n, 5);
+    await run(database, clearSeedReportSql());
     for (const state of SEED_STATES) await run(database, clearSeedPlayerSql(state));
+    assert.equal((await database.prepare("SELECT COUNT(*) n FROM player_contacts WHERE contact_id LIKE 'skipped-seed-%'").first<{ n: number }>())?.n, 0);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM onboarding_submissions WHERE flow_version = 2").first<{ n: number }>())?.n, 0);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM card_requests").first<{ n: number }>())?.n, 0);
   } finally { await proxy.dispose(); }

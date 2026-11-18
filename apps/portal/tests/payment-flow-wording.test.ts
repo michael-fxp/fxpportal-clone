@@ -51,7 +51,7 @@ const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
   packageLabel: "One Window", windows: "Winter 2027", price: "€2,500", standardPrice: "€2,630", saving: "€130", priceLine: "", split: { first: "€1,250", secondText: "€1,250 due 28 days after we receive your first payment" },
   banks: [{ currency: "EUR", primary: true, amounts: ["€1,250", "€1,250"], details: { accountName: "FXP", bankName: "Bank", accountNumber: "DE00", routing: "", address: "" } }],
   reference: "FXP-7K2Q9M", canUpload: true, canRequestCard: true, cardButtonLabel: CARD_BUTTON_LABEL, amountStillDue: null, rejection: null,
-  card: { split: true, invoiceUrl: null, declined: null, returned: false }, ...patch,
+  card: { split: true, invoiceUrl: null, declined: null, returned: false }, second: null, ...patch,
 });
 const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
@@ -110,4 +110,26 @@ test("wording rule on the card screens: card allowed, never extra or 5% more; th
   // Back in Awaiting payment after a decline: the default screen again, card only on the button (the reason is the admin's own words).
   const declined = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ card: { split: true, invoiceUrl: null, declined: "Use Wise", returned: false } }), playerName: "Test" })));
   assert.ok(declined.includes("Use Wise")); assert.deepEqual(wordingProblems(declined.replace(CARD_BUTTON_LABEL, "")), []);
+});
+
+test("phase 3: payer reminders never name card, extra or 5% more; staff flags never say extra or 5% more", async () => {
+  const { payerReminderMail, staffFlagMail, REMINDER_SUBJECT } = await import("../src/lib/payment-flow-mail");
+  for (const kind of Object.keys(REMINDER_SUBJECT) as (keyof typeof REMINDER_SUBJECT)[]) for (const payer of [true, false]) {
+    const mail = payerReminderMail({ to: "p@example.test", kind, playerName: "Pia", payer, amount: "€1,250", date: "2026-11-30", baseUrl: "https://portal.test" });
+    assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`), [], `${kind} ${payer}`);
+    assert.ok(!/FXP-/.test(mail.subject), "no reference in a subject");
+  }
+  for (const kind of ["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const) {
+    const mail = staffFlagMail({ to: "a@example.test", kind, playerName: "Pia", reviewUrl: "https://portal.test/approvals/x", seq: 2 });
+    assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`, true), []);
+  }
+});
+
+test("AC16: at Funds received the screen shows the second payment with its due date, the bank details and the upload, and no card button", () => {
+  const second = { amount: "€1,250", dueText: "€1,250 due on 22 November 2026", banks: screen().banks, canUpload: true, uploaded: false, recorded: false, rejection: null };
+  const text = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "funds_received", playerText: "You're in", canUpload: false, canRequestCard: false, second }), playerName: "Test" })));
+  for (const part of ["You're in", "Second payment", "€1,250 due on 22 November 2026", "FXP-7K2Q9M", "Upload proof of payment"]) assert.ok(text.includes(part), part);
+  assert.deepEqual(wordingProblems(text), []);
+  const checking = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "funds_received", playerText: "You're in", canUpload: false, canRequestCard: false, second: { ...second, canUpload: false, uploaded: true } }), playerName: "Test" })));
+  assert.ok(checking.includes("Second payment sent, we're verifying")); assert.ok(!checking.includes("Upload proof of payment"));
 });

@@ -1,0 +1,95 @@
+import { withDefaults } from "@/lib/onboarding";
+import type { OnboardingAnswers } from "@/lib/onboarding";
+import { APPROVAL_TAG, buildContact } from "./onboarding-ghl";
+import { createContact, findContactByEmail, getContactFields, updateContact, updateTags } from "./ghl";
+import type { GhlConfig } from "./ghl";
+import { isPortalOnly } from "./own-contact";
+import { addPortalOnlyFlowPlayer } from "./portal-only-players";
+
+/**
+ * Plan 0108, phase 3: the new-flow player's contact and the WhatsApp messages the portal asks GHL to send.
+ *
+ * Contact (closes the phase 2 gap): at setup the player gets a contact, so Steps 1 to 5 work from Proof uploaded. Live GHL: the contact with the player's email is updated, or a
+ * contact is created, and tagged `pro_pathway`, as an old-flow approval does. Read-only GHL (staging) or no GHL settings (local): a portal-only `skipped-<uuid>` contact and its
+ * Players row, as migration 0028 does for approvals. A live GHL failure leaves the player unlinked; the scheduled job retries. The boards hold the material until Funds received.
+ *
+ * WhatsApp (To confirm items 11 and 24): the portal writes the message values into the contact's "FXP WhatsApp Message" custom field (when the location has it) and re-adds the
+ * template's tag (`fxp-wa-<template>`), which a GHL workflow sends. Read-only GHL, no settings or a portal-only contact: nothing leaves the portal (stubbed). Each request is in the
+ * evidence log as `whatsapp_requested` with the template, the time and the result. Never the phone number or the message values in a log line.
+ */
+export type ContactDeps = { database: D1Database; ghl?: () => Promise<GhlConfig>; now?: () => number; newId?: () => string };
+
+export const WHATSAPP_FIELD_LABEL = "FXP WhatsApp Message";
+export const WHATSAPP_TEMPLATES = ["set_password", "acceptance_letter", "reminder_1d", "reminder_3d", "reminder_expiry", "youre_in", "second_reminder_7d", "second_reminder_2d", "second_reminder_due"] as const;
+export type WhatsappTemplate = typeof WHATSAPP_TEMPLATES[number];
+export const whatsappTag = (template: WhatsappTemplate) => `fxp-wa-${template.replaceAll("_", "-")}`;
+
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const iso = (deps: ContactDeps) => new Date((deps.now ?? Date.now)()).toISOString();
+const event = (deps: ContactDeps, submissionId: string, kind: string, detail: Record<string, unknown>) =>
+  deps.database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,NULL,?)")
+    .bind((deps.newId ?? (() => crypto.randomUUID()))(), submissionId, iso(deps), kind, JSON.stringify(detail)).run().then(() => undefined, () => log("payment_event_failed"));
+
+/** Live GHL settings, or undefined when there are none or GHL is read-only (writes are not sent there). */
+async function liveGhl(deps: ContactDeps): Promise<GhlConfig | undefined> {
+  if (!deps.ghl) return undefined;
+  try { const config = await deps.ghl(); return config.readOnly ? undefined : config; } catch { return undefined; }
+}
+
+/** The submission's contact ID, linking one first when none is stored. Null when live GHL failed (retried by the job). Never throws. */
+export async function linkFlowContact(deps: ContactDeps, submissionId: string): Promise<string | null> {
+  try {
+    const database = deps.database;
+    const row = await database.prepare("SELECT ghl_contact_id, answers_json, player_email FROM onboarding_submissions WHERE id = ? AND flow_version = 2").bind(submissionId).first<{ ghl_contact_id: string | null; answers_json: string; player_email: string }>();
+    if (!row) return null;
+    if (row.ghl_contact_id) return row.ghl_contact_id;
+    const config = await liveGhl(deps);
+    let contactId: string;
+    if (!config) contactId = `skipped-${crypto.randomUUID()}`;
+    else {
+      let stored: Partial<OnboardingAnswers> = {};
+      try { stored = JSON.parse(row.answers_json) as Partial<OnboardingAnswers>; } catch { /* the email is enough */ }
+      const answers = withDefaults({ ...stored, playerEmail: stored.playerEmail || row.player_email });
+      try {
+        const fields = await getContactFields(config);
+        const found = await findContactByEmail(config, answers.playerEmail);
+        const { contact } = buildContact(answers, fields, { matchedBy: found ? "player" : "none", withFields: false });
+        if (found) { await updateContact(config, found.id, contact); contactId = found.id; }
+        else contactId = (await createContact(config, contact)).id;
+        await updateTags(config, contactId, "add", [APPROVAL_TAG]);
+      } catch { log("payment_contact_ghl_failed"); return null; }
+    }
+    const linked = await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = ? WHERE id = ? AND ghl_contact_id IS NULL").bind(contactId, submissionId).run();
+    if (linked.meta.changes !== 1) return (await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(submissionId).first<{ ghl_contact_id: string | null }>())?.ghl_contact_id ?? null;
+    if (isPortalOnly(contactId)) await addPortalOnlyFlowPlayer(database, submissionId).run();
+    await event(deps, submissionId, "contact_linked", { portalOnly: isPortalOnly(contactId) });
+    return contactId;
+  } catch { log("payment_contact_link_failed"); return null; }
+}
+
+/** The values a GHL workflow puts in the WhatsApp message. Links only to portal pages (never a set-password token); no bank details. */
+export type WhatsappValues = Record<string, string>;
+
+/** Asks GHL to send one WhatsApp template, and records the request. Answers the result. Never throws. */
+export async function requestWhatsapp(deps: ContactDeps, submissionId: string, template: WhatsappTemplate, values: WhatsappValues, recipient: "player" | "payer" = "player"): Promise<"requested" | "stubbed" | "no_contact" | "failed"> {
+  let result: "requested" | "stubbed" | "no_contact" | "failed" = "failed";
+  try {
+    const contactId = await linkFlowContact(deps, submissionId);
+    const config = contactId && !isPortalOnly(contactId) ? await liveGhl(deps) : undefined;
+    if (!contactId) result = "no_contact";
+    else if (!config) result = "stubbed";
+    else {
+      const tag = whatsappTag(template);
+      try {
+        const field = (await getContactFields(config)).find(item => item.name?.trim().toLowerCase() === WHATSAPP_FIELD_LABEL.toLowerCase());
+        if (field) await updateContact(config, contactId, { customFields: [{ id: field.id, field_value: JSON.stringify({ template, recipient, ...values }) }] });
+        // Removing first makes the tag new again, so the workflow's "tag added" trigger fires for a repeat template (the next reminder).
+        await updateTags(config, contactId, "remove", [tag]).catch(() => undefined);
+        await updateTags(config, contactId, "add", [tag]);
+        result = "requested";
+      } catch { log("payment_whatsapp_failed"); result = "failed"; }
+    }
+  } catch { log("payment_whatsapp_failed"); result = "failed"; }
+  await event(deps, submissionId, "whatsapp_requested", { template, recipient, tag: whatsappTag(template), result, requestedAt: iso(deps) });
+  return result;
+}

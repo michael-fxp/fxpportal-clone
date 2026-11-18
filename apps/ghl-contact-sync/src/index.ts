@@ -1,5 +1,5 @@
 import { setting } from "./env";
-import { tick } from "./tick";
+import { PAYMENT_SCHEDULE, paymentTick, tick } from "./tick";
 
 /** The Worker's bindings (wrangler.jsonc). */
 interface Env {
@@ -20,7 +20,9 @@ export default {
   async scheduled(controller, env) {
     try {
       // Inside the try: a missing or wrong DOTENV_PRIVATE_KEY throws here and the run fails without a retry, like any other failed run.
-      await tick(env.PORTAL, setting(env, "SYNC_CRON_SECRET"));
+      // Plan 0108: the 15-minute schedule runs the payment jobs; every other schedule (the nightly one) runs the contact sync.
+      if (controller.cron === PAYMENT_SCHEDULE) await paymentTick(env.PORTAL, setting(env, "SYNC_CRON_SECRET"));
+      else await tick(env.PORTAL, setting(env, "SYNC_CRON_SECRET"));
     } catch (error) {
       // No retry by the runtime: a failed run shows in the logs and the next night's run is the retry.
       controller.noRetry();
