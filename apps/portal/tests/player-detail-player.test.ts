@@ -3,7 +3,9 @@ import test from "node:test";
 import { playerNextAction, toPlayerView } from "../src/lib/player-detail";
 import { resetFieldCache } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
-import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
+import { getOwnPlayerDetail, getOwnPlayerSteps, getPlayerDetail } from "../src/server/player-detail";
+import { resolveOwnContact } from "../src/server/own-contact";
+import { playerWizardSteps } from "../src/lib/player-wizard";
 import { postEntries } from "../src/server/payments-ledger";
 import { seedVideoSql } from "../src/server/videos";
 import { openPortalDb } from "./portal-db";
@@ -248,4 +250,50 @@ test("a player approved while GHL was read-only (skipped- contact) gets their 36
     const admin = await getPlayerDetail(stub.config, database, "skipped-aaa");
     assert.ok(admin?.portalOnly && admin.edit === undefined && admin.player.email === "Christian@example.test");
   } finally { await proxy.dispose(); }
+});
+
+test("the sidebar's steps (issue #143) are Home's steps: same gate and statuses, for every account state; only GHL reads", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl();
+    const same = async (who: ReturnType<typeof account>, label: string) => {
+      const own = await getOwnPlayerDetail(stub.config, database, who);
+      assert.deepEqual(await getOwnPlayerSteps(stub.config, database, who), playerWizardSteps(own.status === "ready" ? own.detail : undefined), label);
+    };
+    await same(account("a", "ann@example.test"), "approved, no CV or video row: the contact's video link makes the video step done");
+    assert.equal((await getOwnPlayerSteps(stub.config, database, account("a", "ann@example.test"))).find(step => step.id === "video")?.phase, "done", "the contact's video link (no video row) makes the step done, as on Home");
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('ca','a','Ann','own','own_check','cv/x.pdf','x.pdf','t','t')").run();
+    await database.exec(seedVideoSql({ statuses: ["editing"], contactId: "ca", editorId: "a", suffix: "e" }).replaceAll("\n", " "));
+    await same(account("a", "ann@example.test"), "approved, CV and video waiting");
+    await database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = 's-a'").run();
+    await same(account("a", "ann@example.test"), "awaiting payment");
+    await same(account("none", "nia@example.test"), "not linked");
+    await same(account("lee", "lee@example.test"), "a contact of another type");
+    await same(account("cy", "cy@example.test"), "email mismatch: a profile being set up, never the contact's states");
+    await same(account("sib1", "sib@example.test"), "a sibling on the same contact");
+    assert.ok(stub.calls.every(call => call.startsWith("GET ")), "no GHL write");
+  } finally { await proxy.dispose(); }
+});
+
+test("one resolve per request (issue #143): quiet logs nothing, and an already resolved contact gives the same record and steps with no second read", async () => {
+  const { proxy, database } = await openPortalDb();
+  const warn = console.warn, warned: unknown[] = [];
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl();
+    console.warn = (...args: unknown[]) => { warned.push(args); };
+    assert.deepEqual(await resolveOwnContact(stub.config, database, account("cy", "cy@example.test"), { quiet: true }), { status: "mismatch" });
+    assert.equal(warned.length, 0, "quiet: no event");
+    await resolveOwnContact(stub.config, database, account("cy", "cy@example.test"));
+    assert.equal(warned.length, 1, "not quiet: the event as before");
+    console.warn = warn;
+    const who = account("a", "ann@example.test"), resolved = await resolveOwnContact(stub.config, database, who, { quiet: true });
+    const before = stub.calls.length;
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, who, resolved), await getOwnPlayerDetail(stub.config, database, who));
+    assert.deepEqual(await getOwnPlayerSteps(stub.config, database, who, resolved), await getOwnPlayerSteps(stub.config, database, who));
+    const calls = stub.calls.length - before;
+    await getOwnPlayerDetail(stub.config, database, who, resolved); await getOwnPlayerSteps(stub.config, database, who, resolved);
+    assert.ok(stub.calls.length - before - calls < calls, "with the resolved contact, fewer GHL reads than resolving again");
+  } finally { console.warn = warn; await proxy.dispose(); }
 });

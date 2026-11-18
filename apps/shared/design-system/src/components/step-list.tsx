@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { cx } from "./utils";
+import { useSidebarCollapsed } from "./app-shell";
 
 export type StepListState = "current" | "pending" | "done" | "locked";
 export type StepListItem = { id: string; title: string; state: StepListState };
@@ -34,16 +35,19 @@ export const focusStaysInside = (next: unknown, contains: (node: unknown) => boo
  * number, `pending` a dotted circle, `done` a check and `locked` a lock. `selected` is the step on screen (`aria-current="step"`); every step can be
  * pressed, so the app decides what a locked step shows. Each step states its state in text for assistive technology.
  * Below 760px the list collapses to a "Step N of M" bar that opens the same list as a dropdown.
+ * `variant="sidebar"`: the list sits in the app shell's sidebar (the player's Home): never a dropdown (below 900px the sidebar is itself a drawer, and pressing a step closes it),
+ * and only the markers show while the sidebar is collapsed to icons (each step's title is then its tooltip).
  */
-export function StepList({ steps, selected, onSelect, label = "Steps", className }: {
+export function StepList({ steps, selected, onSelect, label = "Steps", className, variant = "default" }: {
   steps: readonly StepListItem[];
   /** The id of the step on screen. */
   selected: string;
   onSelect: (id: string) => void;
   label?: string;
   className?: string;
+  variant?: "default" | "sidebar";
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), collapsed = useSidebarCollapsed();
   const listId = useId(), navRef = useRef<HTMLElement>(null), toggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -55,17 +59,17 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
   }, [open]);
   const index = Math.max(0, steps.findIndex(step => step.id === selected)), shown = steps[index];
   return (
-    <nav ref={navRef} className={cx("ds-step-list", open && "is-open", className)} aria-label={label}
+    <nav ref={navRef} className={cx("ds-step-list", variant === "sidebar" && "ds-step-list--sidebar", open && "is-open", className)} aria-label={label}
       onBlur={event => { if (stepListShouldClose(open, { type: "focusout", inside: focusStaysInside(event.relatedTarget, node => event.currentTarget.contains(node as Node)) })) setOpen(false); }}>
-      <button ref={toggleRef} type="button" className="ds-step-list__toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(value => !value)}>
+      {variant === "default" && <button ref={toggleRef} type="button" className="ds-step-list__toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(value => !value)}>
         <span className="ds-step-list__count">Step {index + 1} of {steps.length}</span>
         {shown && <span className="ds-step-list__toggle-title">{shown.title}</span>}
         <Icon name="chevron" size={16} />
-      </button>
-      <ol id={listId} className="ds-step-list__items" role="list">
+      </button>}
+      <ol id={variant === "default" ? listId : undefined} className="ds-step-list__items" role="list">
         {steps.map((step, position) => (
           <li key={step.id}>
-            <button type="button" className={cx("ds-step-list__step", `ds-step-list__step--${step.state}`, step.id === selected && "is-selected")} aria-current={step.id === selected ? "step" : undefined}
+            <button type="button" className={cx("ds-step-list__step", `ds-step-list__step--${step.state}`, step.id === selected && "is-selected")} aria-current={step.id === selected ? "step" : undefined} title={variant === "sidebar" && collapsed ? step.title : undefined} data-close-drawer={variant === "sidebar" || undefined}
               // The app moves focus to the new step's content (for example the panel heading), on a phone and on a wide screen.
               onClick={() => { setOpen(false); onSelect(step.id); }}>
               <Marker state={step.state} number={position + 1} />

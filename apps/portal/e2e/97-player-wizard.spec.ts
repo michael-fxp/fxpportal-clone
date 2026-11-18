@@ -18,21 +18,22 @@ test.describe("player", () => {
     await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 30_000 });
   });
 
-  test("Home is the wizard inside the portal shell: the shell's bell, 5 steps and the content; Shortlist is Coming soon", async ({ page }, info) => {
+  test("Home is the wizard inside the portal shell: FUTXPERFORM, the 5 steps at the top of the sidebar, no Home item, My profile above Settings; Shortlist is Coming soon", async ({ page }, info) => {
     await page.goto("/player/home");
     await expect(page.locator(".ds-wizard")).toBeVisible();
-    await expect(page.locator(".ds-wizard__top, .ds-wizard__close")).toHaveCount(0);
+    await expect(page.locator(".ds-wizard__top, .ds-wizard__close, .ds-wizard__side")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /notifications/i }).first()).toBeVisible();
-    const nav = page.getByRole("navigation", { name: "Setup steps" });
+    const sidebar = page.locator("#app-sidebar");
+    await expect(sidebar.locator(".app-sidebar__label").first()).toHaveText("FUTXPERFORM");
+    await expect(sidebar.locator(".app-nav-item .app-sidebar__label")).toHaveText(["My profile", "Settings"]);
+    if (info.project.name === "mobile") await page.getByRole("button", { name: "Open menu" }).click();
+    const nav = sidebar.getByRole("navigation", { name: "Setup steps" });
     await expect(nav.locator(".ds-step-list__step")).toHaveCount(5);
-    if (info.project.name === "mobile") {
-      await expect(nav.getByRole("button", { name: /^Step \d of 5/ })).toBeVisible();
-      await expect(page.locator(".ds-wizard__art")).toBeHidden();
-      await nav.getByRole("button", { name: /^Step \d of 5/ }).click();
-    }
     await nav.getByRole("button", { name: /^Shortlist/ }).click();
     await expect(page).toHaveURL(/step=shortlist/);
     await expect(page.getByText("is coming soon.")).toBeVisible();
+    await expect(page.locator(".ds-wizard-panel__title")).toBeFocused();
+    if (info.project.name === "mobile") await expect(sidebar).not.toBeInViewport();
   });
 
   test("/player and its old links go to Home with the step kept; My profile has Overview, Intake and Activity", async ({ page }) => {
@@ -43,6 +44,11 @@ test.describe("player", () => {
     await expect(page).toHaveURL(/step=(onboarding|cv|video)$/);
     await page.goto("/player/profile");
     await expect(page.getByRole("tab")).toHaveText(["Overview", "Intake", "Activity"]);
+    // From another page a sidebar step opens Home on that step.
+    if (test.info().project.name === "mobile") await page.getByRole("button", { name: "Open menu" }).click();
+    await page.getByRole("navigation", { name: "Setup steps" }).getByRole("button", { name: /^Video highlights/ }).click();
+    await expect(page).toHaveURL(/\/player\/home\?step=video$/);
+    await expect(page.locator(".ds-wizard-panel__title")).toBeFocused();
   });
 });
 

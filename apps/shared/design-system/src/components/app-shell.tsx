@@ -31,7 +31,7 @@ export type SidebarGroupData = {
 
 /**
  * Application frame: a collapsible sidebar plus the page area. The sidebar collapses from the button in its brand row; the state is kept in a cookie so the server can render the right
- * width on the next visit. Below 900 px the sidebar is a drawer opened from the navbar's `SidebarToggle`.
+ * width on the next visit. Below 900 px the sidebar is a drawer opened from the navbar's `SidebarToggle`; a link or an element with `data-close-drawer` in the sidebar body closes it.
  */
 export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, sidebarFooter, navbar, contained = false, contentTag = "main", children }: {
   brand: string; brandHref?: string; pathname: string; Link?: ShellLink; defaultCollapsed?: boolean; cookieName?: string;
@@ -68,7 +68,7 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
             <button type="button" className="app-icon-button app-sidebar__collapse" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="app-sidebar" aria-expanded={!collapsed} onClick={toggle}><Icon name={collapsed ? "chevrons-right" : "chevrons-left"} size={14} /></button>
             <button type="button" className="app-icon-button app-sidebar__close" aria-label="Close menu" onClick={() => setOpen(false)}><Icon name="close" /></button>
           </div>
-          <div className="app-sidebar__body" onClick={event => { if ((event.target as HTMLElement).closest("a")) setOpen(false); }}>{sidebar}</div>
+          <div className="app-sidebar__body" onClick={event => { if ((event.target as HTMLElement).closest("a, [data-close-drawer]")) setOpen(false); }}>{sidebar}</div>
           {sidebarFooter && <div className="app-sidebar__footer">{sidebarFooter}</div>}
         </aside>
         <div className="app-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
@@ -80,6 +80,9 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
     </Shell.Provider>
   );
 }
+
+/** Whether the app shell's sidebar is collapsed to icons (false outside a shell). */
+export const useSidebarCollapsed = () => useContext(Shell).collapsed;
 
 /** Button for the navbar that opens the sidebar drawer. It shows only below 900 px; on wider screens the sidebar collapses from the button in its own brand row. */
 export function SidebarToggle() {

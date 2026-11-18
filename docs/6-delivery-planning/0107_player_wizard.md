@@ -1,6 +1,6 @@
 # Plan: Player portal as a step wizard
 
-Status: 0.3.112, on staging, not merged ( branch `feat/player-wizard`, PR #144).
+Status: 0.3.113, on staging, not merged ( branch `feat/player-wizard`, PR #144).
 
 The contract is GitHub issue #143 and its comment on the notification bell (Spec, Acceptance criteria, Decisions Q1 to Q11). This file records what was built.
 
@@ -23,6 +23,18 @@ Owner request: "Put the step by step wizard on Home page." The wizard moved from
 - `/player` redirects to `/player/home` and keeps `?step=` and `?tab=`, so old links, emails and notifications still open the right step. Sign-in and the dashboard send players to Home.
 - The slim Home card and the wizard's own top bar are removed. Portal 0.3.111.
 - As built now: the wizard is embedded at `/player/home` inside the portal shell; `/player` redirects there and keeps the query; the shell has the bell and My profile. Links in notifications, CV mail and My profile go to `/player/home?step=cv|video`. Step 1 reads the newest payment link's state and says one of: no link yet, pay with the Pay now button below, open the emailed link, the link is no longer valid, or the link has expired. The Receipt row and the review message come from D1 (`files_json`): a fully paid registration without a receipt shows "None on file" and "The team is checking your registration". After a step change, focus moves to the step heading. A valid `?step=` wins over an old profile `?tab=`. Without a valid `?step=` (none, an old `?tab=` or an unknown value) the page writes the shown step into the URL, so a refresh after a CV or video action keeps the step. Activation and password reset send players to `/player/home`. The CV step uses the player's prefilled CV form address. Merged with main; portal 0.3.112.
+
+## Change, 18 Nov 2026: the steps are in the sidebar
+
+Owner request: sidebar shows "FUTXPERFORM", the steps at the top, no Home item, My profile above Settings; the main area shows the forms.
+
+- Players' sidebar: brand text "FUTXPERFORM" (other roles keep "FutXPerform"); the brand opens `/player/home`. Under the brand, the five wizard steps (DS `StepList` with `variant="sidebar"`: always the full list, markers only while the sidebar is collapsed to icons). Then My profile and Settings, pinned to the bottom in that order. No Home item: the brand, the Home crumb and the steps open Home. Admins do not see My profile (nav item flag `hideForAdmin`).
+- The layout computes the steps with `getOwnPlayerSteps`: the same gate as Home (`resolveOwnContact`: linked, valid contact, email match, portal-only check) and the same D1 status columns, without the rest of the record. The profile is the D1 contact copy; GHL is read only when a player has no copy, as on Home. A test checks that the sidebar's steps equal Home's for each account state. If the steps cannot be read, the sidebar shows no step list. A shared layout is not re-rendered on in-app navigation, so Home compares its steps with the sidebar's and refreshes once when they differ (not when Home's own read failed).
+- A step on Home changes only `?step=` (no page load) and focus goes to the step heading; the step already on screen also focuses its heading. From My profile or Settings a step opens `/player/home?step=<id>` and focus goes to the heading there too. The step tooltip shows only while the sidebar is collapsed to icons. Home is not in the navbar's "Go to page" search any more. Back and Forward also move focus to the heading.
+- Main area: `WizardLayout` without `steps` has no step column and no illustration; it shows only the selected step's content and Continue. One `main` landmark (the shell's).
+- Below 900px the sidebar is the shell's drawer (Open menu); pressing a step closes it (`data-close-drawer`, handled by `AppShell`). The 760px "Step N of M" dropdown is not used on Home.
+- One contact resolve per request: the layout and the page share it (React `cache`, keyed by account id, email and name), so a page load reads the profile once. It is quiet; the page (Home or My profile) logs a refusal once, the layout alone does not. A failed sidebar read (no list) also makes Home refresh once, which brings the list back.
+- Portal 0.3.113.
 
 ## History
 

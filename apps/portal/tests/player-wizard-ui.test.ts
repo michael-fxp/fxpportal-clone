@@ -3,7 +3,10 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { StepList } from "@fxp/design-system";
 import { PlayerWizardView } from "../src/components/player-wizard";
+import { sidebarStepTarget, stepsDiffer } from "../src/components/player-sidebar-steps";
+import { shellBrand } from "../src/components/portal-shell";
 import { PlayerVideoStepView } from "../src/components/player-video-board";
 import type { PaymentLinkState } from "../src/lib/payment-link";
 import type { PlayerDetail } from "../src/lib/player-detail";
@@ -11,8 +14,9 @@ import { wizardSteps } from "../src/lib/player-wizard";
 import type { WizardInput, WizardStepId } from "../src/lib/player-wizard";
 
 /*
- * Issue #143: the player wizard as markup (no browser here): the frame, the step list, each step's content, waiting panels without Continue and the Coming soon steps.
- * The 390px "Step N of 5" bar and the notification bell are checked in the browser (e2e 97-player-wizard).
+ * Issue #143: the player wizard as markup (no browser here): the frame, the sidebar's step list, each step's content, waiting panels without Continue and the Coming soon steps.
+ * `view` gives the wizard's markup followed by the sidebar's step list (PlayerSidebarSteps renders the same StepList; its router hooks need a browser).
+ * The sidebar drawer at 390px and the notification bell are checked in the browser (e2e 97-player-wizard).
  */
 Object.assign(globalThis, { React });
 
@@ -28,18 +32,38 @@ const detail: PlayerDetail = {
 };
 const view = (input: WizardInput, selected?: WizardStepId, extra: Partial<PlayerDetail> = {}) => {
   const steps = wizardSteps(input), d = { ...detail, ...extra, cv: input.cv ? { status: input.cv, source: "own" as const, note: null, hasFile: true } : null, journey: { ...detail.journey!, ...extra.journey, onboarding: input.onboarding, video: input.video } };
-  return renderToStaticMarkup(createElement(PlayerWizardView, { detail: d, steps, selected: selected ?? steps.find(step => step.phase !== "done")!.id, onSelect: () => undefined }));
+  const shown = selected ?? steps.find(step => step.phase !== "done")!.id;
+  return renderToStaticMarkup(createElement(PlayerWizardView, { detail: d, steps, selected: shown, onSelect: () => undefined }))
+    + renderToStaticMarkup(createElement(StepList, { variant: "sidebar", label: "Setup steps", steps, selected: shown, onSelect: () => undefined, className: "player-sidebar-steps" }));
 };
 const stepStates = (html: string) => [...html.matchAll(/ds-step-list__step ds-step-list__step--(\w+)/g)].map(match => match[1]);
 const CONTINUE = />Continue<\/button>/;
 
-test("the wizard is the player's Home, inside the portal shell: no top bar, logo or X of its own; the step list with 5 steps and the content area", () => {
-  const html = view({ onboarding: "approved", cv: null, video: null });
-  assert.match(html, /<div class="ds-wizard-screen ds-wizard-screen--embedded player-wizard">/);
-  assert.doesNotMatch(html, /ds-wizard__top|ds-wizard__close|ds-wizard__brand/, "the shell holds the bell and My profile");
-  assert.match(html, /<nav class="ds-step-list" aria-label="Setup steps">/);
-  assert.equal(stepStates(html).length, 5);
-  assert.match(html, /<div class="ds-wizard__main"><section class="ds-wizard-panel"/, "no second main landmark inside the shell");
+test("the wizard is the player's Home, inside the portal shell: no top bar, logo, X or step list of its own; the steps are at the top of the sidebar", () => {
+  const steps = wizardSteps({ onboarding: "approved", cv: null, video: null });
+  const wizard = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected: "cv", onSelect: () => undefined }));
+  assert.match(wizard, /<div class="ds-wizard-screen ds-wizard-screen--embedded player-wizard"><div class="ds-wizard"><div class="ds-wizard__body ds-wizard__body--single"><div class="ds-wizard__main"><section class="ds-wizard-panel"/, "content only, and no second main landmark inside the shell");
+  assert.doesNotMatch(wizard, /ds-wizard__top|ds-wizard__close|ds-wizard__brand|ds-wizard__side|ds-step-list/, "the shell holds the bell, My profile and the step list");
+  const sidebar = view({ onboarding: "approved", cv: null, video: null }).slice(wizard.length);
+  assert.match(sidebar, /^<nav class="ds-step-list ds-step-list--sidebar player-sidebar-steps" aria-label="Setup steps"><ol class="ds-step-list__items" role="list">/, "the full list, with no Step N of M dropdown toggle");
+  assert.equal(stepStates(sidebar).length, 5);
+  assert.equal([...sidebar.matchAll(/data-close-drawer="true"/g)].length, 5, "a press closes the phone drawer");
+  assert.match(sidebar, /aria-current="step" data-close-drawer="true"/);
+});
+
+test("the sidebar: players see FUTXPERFORM; a step opens Home on that step, or only changes ?step= when Home is on screen", () => {
+  assert.equal(shellBrand("player"), "FUTXPERFORM");
+  for (const role of ["admin", "staff", "closer"]) assert.equal(shellBrand(role), "FutXPerform", role);
+  assert.deepEqual(sidebarStepTarget("/player/profile", "", "video"), { push: "router", url: "/player/home?step=video" });
+  assert.deepEqual(sidebarStepTarget("/settings", "?x=1", "cv"), { push: "router", url: "/player/home?step=cv" });
+  assert.deepEqual(sidebarStepTarget("/player/home", "?step=cv", "video"), { push: "history", url: "?step=video" });
+});
+
+test("Home refreshes the sidebar when the layout's steps are out of date (an approval while the player was on another page)", () => {
+  const before = wizardSteps({ onboarding: "pending_review", cv: null, video: null }), after = wizardSteps({ onboarding: "approved", cv: null, video: null });
+  assert.equal(stepsDiffer(before, after), true);
+  assert.equal(stepsDiffer(after, wizardSteps({ onboarding: "approved", cv: null, video: null })), false);
+  assert.equal(stepsDiffer(undefined, after), true, "the layout could not read the steps (no list) and Home could: refresh once to bring the list back");
 });
 
 test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt the player is told how to pay, with Pay now when the sender gave one", () => {

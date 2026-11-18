@@ -22,6 +22,8 @@
 /* Embedded in an app-shell page (the player's Home): the card sits in the page, no full-screen frame. */
 .ds-wizard-screen--embedded{min-height:0;padding:0;background:none}
 .ds-wizard-screen--embedded .ds-wizard{min-height:min(640px,calc(100svh - 140px));max-width:none}
+/* No step column (the steps are in the app shell's sidebar): the content takes the card. */
+.ds-wizard__body--single{grid-template-columns:minmax(0,1fr)}
 /* StepList */
 .ds-step-list{min-width:0}
 .ds-step-list__toggle{display:none}
@@ -53,3 +55,9 @@
   .ds-step-list__items{display:none;position:absolute;z-index:20;top:100%;right:8px;left:8px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 12px 32px -12px rgba(16,24,40,.3)}
   .ds-step-list.is-open .ds-step-list__items{display:grid}
 }
+/* StepList in the app shell's sidebar: always the full list, never the dropdown. Collapsed to icons: markers only (the title stays for assistive technology). */
+.ds-step-list--sidebar .ds-step-list__toggle{display:none}
+.ds-step-list--sidebar .ds-step-list__items{display:grid;position:static;padding:0;border:0;box-shadow:none;background:none}
+.app-shell[data-collapsed] .ds-step-list--sidebar .ds-step-list__step{justify-content:center;padding:9px 0}
+.app-shell[data-collapsed] .ds-step-list--sidebar .ds-step-list__title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:900px){.app-shell[data-collapsed] .ds-step-list--sidebar .ds-step-list__step{justify-content:flex-start;padding:7px 8px}.app-shell[data-collapsed] .ds-step-list--sidebar .ds-step-list__title{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal}}

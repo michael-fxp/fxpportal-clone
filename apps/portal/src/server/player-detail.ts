@@ -11,8 +11,10 @@ import type { GhlConfig } from "./ghl";
 import { playerProfile } from "./ghl-copy";
 import { readGuardian } from "./guardian";
 import { CONTACT_ID, isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
-import type { OwnAccount } from "./own-contact";
+import type { OwnAccount, OwnContact } from "./own-contact";
 import { paymentLinkState } from "@/lib/payment-link";
+import { playerWizardSteps } from "@/lib/player-wizard";
+import type { WizardStep } from "@/lib/player-wizard";
 import { loadLedger } from "./payments-ledger";
 import { playerChanges } from "./player-edit";
 import { playerStatus } from "./players-store";
@@ -56,8 +58,9 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
  * D1 rows are only the submissions linked to this account for this contact, so a sibling's registration on a shared contact never shows. `toPlayerView` then takes out every staff-only value on the server.
  * The CV form's address (plan 0075) is added after that, and only in `form_sent`, so a reload shows the form again and admins never get it.
  */
-export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<{ status: "ready"; detail: PlayerDetail } | { status: "not_linked" | "not_ready" | "mismatch" }> {
-  const own = await resolveOwnContact(config, database, account);
+export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database, account: OwnAccount, resolved?: OwnContact): Promise<{ status: "ready"; detail: PlayerDetail } | { status: "not_linked" | "not_ready" | "mismatch" }> {
+  // `resolved`: the contact already resolved in this request (the player pages share one with the sidebar's steps).
+  const own = resolved ?? await resolveOwnContact(config, database, account);
   if (own.status !== "ready") return own;
   const { results: submissions } = await database.prepare(`SELECT ${SUBMISSION_COLUMNS}
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
@@ -79,6 +82,22 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
   // Plan 0086 decision 2: the player's own intake is CV + highlights and Shortlist only; the Application form is never built for this audience, so it is not in the page or its payload.
   view.intake = intakeSections(own.contact, own.fields, "player");
   return { status: "ready", detail: view };
+}
+
+/**
+ * The wizard steps of the signed-in player's own record, for the sidebar on every player page (issue #143). The same gate as `getOwnPlayerDetail` (`resolveOwnContact`:
+ * linked, valid contact ID, email match, the portal-only check) and the same status columns, without the rest of the record. The profile is the D1 contact copy when there
+ * is one; GHL is read only when there is no copy, as for Home. Not ready: the steps of a profile being set up, as Home shows them.
+ */
+export async function getOwnPlayerSteps(config: GhlConfig, database: D1Database, account: OwnAccount, resolved?: OwnContact): Promise<WizardStep[]> {
+  const own = resolved ?? await resolveOwnContact(config, database, account);
+  if (own.status !== "ready") return playerWizardSteps(undefined);
+  const [submission, cv, video] = await Promise.all([
+    database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id, own.contactId).first<{ status: ApprovalStatus }>(),
+    cvSummary(database, own.contactId),
+    videoSummary(database, own.contactId),
+  ]);
+  return playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null }, cv, player: own.player });
 }
 
 /** The page's data from one player's GHL fields, the player's D1 status and the given registrations (newest first). */

@@ -105,14 +105,14 @@ test("a player gets 403 from every API route that is not public, whatever the me
   } finally { await proxy.dispose(); }
 });
 
-test("the page rules refuse a player: no Approvals, Onboarding, Players, Closer Dashboard or receipts, no decision; the role has no hubs and sees only Home and Settings (plan 0073)", () => {
+test("the page rules refuse a player: no Approvals, Onboarding, Players, Closer Dashboard or receipts, no decision; the role has no hubs and sees only My profile and Settings (plan 0073; issue #143: Home has no item)", () => {
   const player: ApprovalViewer = { id: "p", email: "p@example.test", name: "P", role: "player", status: "active", mustChangePassword: false, hubs: [], isPlayerApprover: false };
   assert.equal(canView(player), false); assert.equal(canViewApprovals(player), false); assert.equal(canDecide({ ...player, isPlayerApprover: true }), false); assert.equal(canViewReceipt(player), false);
   assert.equal(canOnboard("player"), false); assert.equal(canUseCloserDashboard("player"), false);
   assert.deepEqual(effectiveHubs("player", ["closers", "recruitment"]), []);
   assert.deepEqual(validateHubs("player", ["recruitment"]), []);
-  assert.deepEqual(buildNav({ role: "player", hubs: [] }).flatMap(group => group.items.map(item => item.label)), ["Home", "My profile", "Settings"]);
-  assert.deepEqual(buildNav({ role: "player", hubs: [] }).flatMap(group => group.items.map(item => item.href)), ["/player/home", "/player/profile", "/settings"]);
+  assert.deepEqual(buildNav({ role: "player", hubs: [] }).flatMap(group => group.items.map(item => item.label)), ["My profile", "Settings"]);
+  assert.deepEqual(buildNav({ role: "player", hubs: [] }).flatMap(group => group.items.map(item => item.href)), ["/player/profile", "/settings"]);
 });
 
 test("the player role is never assigned by hand: invite and role change refuse it, a player's default password is not reset", async () => {

@@ -14,7 +14,8 @@ const art = new URL("../assets/wizard-illustration.svg", import.meta.url).href;
  * `embedded`: inside a page of the app shell (the player's Home): no top bar, no full-screen frame, and no `main` landmark (the shell has one).
  */
 export function WizardLayout({ steps, children, closeHref = "", closeLabel = "Close", logoHref, actions, Link = "a", className, embedded = false }: {
-  steps: ReactNode;
+  /** The step list. Leave it out when the steps are somewhere else (the player's Home has them in the sidebar); the content then takes the full width. */
+  steps?: ReactNode;
   children: ReactNode;
   /** Where the X button goes. Not used when `embedded`. */
   closeHref?: string;
@@ -39,11 +40,11 @@ export function WizardLayout({ steps, children, closeHref = "", closeLabel = "Cl
             <Anchor className="ds-wizard__close" href={closeHref} aria-label={closeLabel} title={closeLabel}><Icon name="close" size={20} /></Anchor>
           </div>
         </header>}
-        <div className="ds-wizard__body">
-          <aside className="ds-wizard__side">
+        <div className={cx("ds-wizard__body", !steps && "ds-wizard__body--single")}>
+          {steps && <aside className="ds-wizard__side">
             {steps}
             <img className="ds-wizard__art" src={art} alt="" width={240} height={200} />
-          </aside>
+          </aside>}
           <Main className="ds-wizard__main" id={embedded ? undefined : "main"}>{children}</Main>
         </div>
       </div>

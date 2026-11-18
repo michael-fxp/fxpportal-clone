@@ -1,9 +1,17 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { PlayerDetail } from "@/lib/player-detail";
 import { session } from "./auth";
 import { db } from "./db";
 import { GhlError, ghlConfig } from "./ghl";
-import { getOwnPlayerDetail } from "./player-detail";
+import { OWN_CONTACT_EVENTS, resolveOwnContact } from "./own-contact";
+import { getOwnPlayerDetail, getOwnPlayerSteps } from "./player-detail";
+import type { WizardStep } from "@/lib/player-wizard";
+
+/** The signed-in player's contact, resolved once per request for the sidebar's steps and the page (one profile read). Quiet: the page (Home or My profile) logs a refusal once; the layout alone (Settings and other pages) does not. */
+// Keyed by plain values: React's cache compares arguments by identity, and each session() call may answer a new object.
+const resolveOnce = cache(async (id: string, email: string, name: string) => resolveOwnContact(await ghlConfig(), await db(), { id, email, name }, { quiet: true }));
+const ownContact = (account: { id: string; email: string; name: string }) => resolveOnce(account.id, account.email, account.name);
 
 /**
  * The signed-in player's own record for the wizard, Home and My profile (issue #143; plan 0073 before it). Anyone who is not a player goes to their own home.
@@ -13,10 +21,28 @@ export async function ownPlayerPage(): Promise<{ detail?: PlayerDetail; failure:
   const current = await session();
   if (current?.user.role !== "player") redirect("/");
   try {
-    const own = await getOwnPlayerDetail(await ghlConfig(), await db(), current.user);
+    const resolved = await ownContact(current.user);
+    if (resolved.status !== "ready") console.warn(JSON.stringify({ event: OWN_CONTACT_EVENTS[resolved.status] }));
+    const own = await getOwnPlayerDetail(await ghlConfig(), await db(), current.user, resolved);
     return own.status === "ready" ? { detail: own.detail, failure: "" } : { failure: "" };
   } catch (error) {
     if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_home_page_failed" }));
     return { failure: error instanceof GhlError ? error.message : "Your profile could not be loaded. Try again." };
   }
 }
+
+/**
+ * The signed-in player's wizard steps for the sidebar (issue #143), on every player page: `getOwnPlayerSteps` (the same gate and status columns as Home, not the full record).
+ * Cached per request. undefined for anyone who is not a player, or when the steps could not be read (the sidebar then shows no step list rather than wrong states).
+ */
+export const ownPlayerSteps = cache(async (): Promise<WizardStep[] | undefined> => {
+  const current = await session();
+  if (current?.user.role !== "player") return undefined;
+  try {
+    return await getOwnPlayerSteps(await ghlConfig(), await db(), current.user, await ownContact(current.user));
+  } catch (error) {
+    // As ownPlayerPage: a GHL failure (a player with no D1 copy while GHL is down) is not logged; Home shows it.
+    if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_sidebar_steps_failed" }));
+    return undefined;
+  }
+});
