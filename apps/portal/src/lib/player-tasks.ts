@@ -1,0 +1,46 @@
+import { z } from "zod";
+
+/**
+ * Steps 1 to 5 of the new payment flow (issue #145, plan 0108, review item 10): welcome video, confirm details, tick the rules, CV information and footage. The last two are
+ * the existing CV and video steps. The first three are stored here (D1 `player_tasks`, migration 0034), one row per registration and task, with the time; the rules row keeps
+ * the rules version and the ticked rules. Pure: shared by the API, the wizard and the tests. The steps open at Proof uploaded (bank transfer) or Funds received (card).
+ */
+export const PLAYER_TASKS = ["welcome_video", "confirm_details", "rules"] as const;
+export type PlayerTask = typeof PLAYER_TASKS[number];
+
+/** The portal setting with the welcome video's embed link (https). Without it the step shows a placeholder and can still be marked watched. */
+export const WELCOME_VIDEO_SETTING = "welcome_video_url";
+/** Only an https link is embedded. */
+export const welcomeVideoUrl = (value: string | null | undefined) => {
+  const text = value?.trim() ?? "";
+  try { return new URL(text).protocol === "https:" ? text : null; } catch { return null; }
+};
+
+/**
+ * The rules the player ticks. PLACEHOLDER copy until the owner supplies the final rules (plan 0108 progress notes); change `RULES_VERSION` with the text, and a player
+ * who ticked an older version keeps that record.
+ */
+export const RULES_VERSION = "2026-11-18-placeholder";
+export const PLAYER_RULES = [
+  { id: "true_information", text: "Everything I send for my CV and my profile is true and up to date." },
+  { id: "own_footage", text: "The footage I send is of me, and I have the right to share it." },
+  { id: "reply", text: "I reply to the FutXPerform team within 48 hours when they ask me for something." },
+  { id: "no_direct_contact", text: "I do not contact clubs or agents that FutXPerform introduces me to outside the agreed process." },
+  { id: "conduct", text: "I behave professionally with clubs, agents and the team, online and in person." },
+] as const;
+
+/** The body of POST /api/player/tasks. The rules need every rule ticked; confirm details may say what is wrong instead. */
+export const playerTaskSchema = z.discriminatedUnion("task", [
+  z.strictObject({ task: z.literal("welcome_video") }),
+  z.strictObject({ task: z.literal("confirm_details") }),
+  z.strictObject({ task: z.literal("rules"), version: z.literal(RULES_VERSION), ticked: z.array(z.string().max(60)).max(PLAYER_RULES.length) })
+    .refine(value => PLAYER_RULES.every(rule => value.ticked.includes(rule.id)) && value.ticked.length === PLAYER_RULES.length, { message: "Tick every rule to continue.", path: ["ticked"] }),
+]);
+export type PlayerTaskBody = z.infer<typeof playerTaskSchema>;
+
+/** What the wizard needs for the three stored tasks: when each was done (null: not yet), the welcome video link and the details the player confirms. */
+export type PlayerTasksView = {
+  welcome: string | null; details: string | null; rules: string | null;
+  videoUrl: string | null;
+  confirm: { label: string; value: string }[];
+};

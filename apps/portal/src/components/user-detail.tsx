@@ -6,7 +6,7 @@ import { allHubOptions, HUB_KEYS, hubOptions, MANAGED_ROLES, roleLabels, STAFF_H
 import type { HubKey, Role } from "@/lib/hubs";
 
 type AuditEvent = { id: string; action: string; created_at: string; actor_name?: string | null; actor_email?: string | null };
-type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; audit?: AuditEvent[] };
+type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; canSetFundsReviewer?: boolean; audit?: AuditEvent[] };
 const JSON_HEADERS = { "content-type": "application/json" };
 
 /** What shows until the account has loaded: "Loading user…" or the reason it could not be loaded. */
@@ -94,8 +94,9 @@ export function UserDetail({ id }: { id: string }) {
               <div>
                 <strong>Funds reviewer</strong>
                 <p className="muted">Head of Ops and Lore only. Grants Funds received, proof checks, payment records, split approvals, payment settings and evidence exports for the new payment flow.</p>
+                {!u.canSetFundsReviewer && <p className="muted">Only another funds reviewer can change this. Nobody can change their own permission.</p>}
               </div>
-              <Switch label="Funds reviewer" checked={u.isFundsReviewer === true} disabled={busy || u.status !== "active"} onChange={value => void setFundsReviewer(value)} />
+              <Switch label="Funds reviewer" checked={u.isFundsReviewer === true} disabled={busy || u.status !== "active" || !u.canSetFundsReviewer} onChange={value => void setFundsReviewer(value)} />
             </div>
           )}
           <SelectionDropdown label="Workspace access" multiple maxSelections={locked ? HUB_KEYS.length : STAFF_HUBS.length} options={locked ? allHubOptions : hubOptions} disabled={locked || busy}

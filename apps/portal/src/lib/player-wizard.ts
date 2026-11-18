@@ -1,6 +1,7 @@
 import type { StepListState } from "@fxp/design-system";
 import type { CvStoredStatus } from "./cv";
-import type { ApprovalStatus } from "./player-approvals";
+import type { RegistrationStatus } from "./player-approvals";
+import type { PlayerTasksView } from "./player-tasks";
 import type { VideoStatus } from "./video";
 
 /**
@@ -15,20 +16,36 @@ export const WIZARD_STEPS = [
   { id: "shortlist", title: "Shortlist" },
   { id: "opportunities", title: "Opportunities" },
 ] as const;
-export type WizardStepId = typeof WIZARD_STEPS[number]["id"];
+/**
+ * The new payment flow's Steps 1 to 5 (plan 0108, review item 10), shown instead of the steps above once a new-flow registration reaches Proof uploaded or Funds received.
+ * All five are open together (the player starts work during the payment check); CV information and footage are the existing CV and video steps.
+ */
+export const NEW_FLOW_STEPS = [
+  { id: "welcome", title: "Welcome video" },
+  { id: "details", title: "Confirm your details" },
+  { id: "rules", title: "Rules" },
+  { id: "cv", title: "CV information" },
+  { id: "video", title: "Footage" },
+] as const;
+export type WizardStepId = typeof WIZARD_STEPS[number]["id"] | typeof NEW_FLOW_STEPS[number]["id"];
+export const wizardStepTitle = (id: WizardStepId) => [...WIZARD_STEPS, ...NEW_FLOW_STEPS].find(step => step.id === id)!.title;
+/** The new-flow statuses in which Steps 1 to 5 are open. */
+export const NEW_FLOW_OPEN: readonly string[] = ["proof_uploaded", "funds_received"];
 
 /** What a step's content shows: work for the player (`action`), work for the team (`waiting`, a status panel with no Continue, Q6), `done` (read only), `locked`, or `soon`. */
 export type WizardPhase = "action" | "waiting" | "done" | "locked" | "soon";
 
 export type WizardInput = {
   /** The newest registration's status; null for a player onboarded before the portal (no registration in D1), who has nothing left to do in step 1. */
-  onboarding: ApprovalStatus | null;
+  onboarding: RegistrationStatus | null;
   /** null: no CV record yet (not started). */
   cv: CvStoredStatus | null;
   /** null: no portal video yet. */
   video: VideoStatus | null;
   /** The player's GHL record already has a highlight video link (a video made before the portal): the video step is done, as the board shows it complete. */
   ghlVideo?: boolean;
+  /** A new-flow registration at Proof uploaded or Funds received: the three stored tasks (done or not). Absent or null: the old steps. */
+  tasks?: Pick<PlayerTasksView, "welcome" | "details" | "rules"> | null;
 };
 
 export type WizardStep = { id: WizardStepId; title: string; state: StepListState; phase: WizardPhase };
@@ -36,8 +53,9 @@ export type WizardStep = { id: WizardStepId; title: string; state: StepListState
 const CV_WAITING: readonly CvStoredStatus[] = ["own_check", "for_review", "revision_requested"];
 const VIDEO_WAITING: readonly VideoStatus[] = ["uploaded", "admin_review", "ready_for_editing", "editing", "final_review", "revision"];
 
-export function onboardingPhase(status: ApprovalStatus | null): WizardPhase {
-  if (status === null || status === "approved") return "done";
+export function onboardingPhase(status: RegistrationStatus | null): WizardPhase {
+  // A new-flow registration past the payment check is never "waiting" here (review item 10): the work steps are open.
+  if (status === null || status === "approved" || NEW_FLOW_OPEN.includes(status)) return "done";
   return status === "awaiting_payment" ? "action" : "waiting";
 }
 export function cvPhase(status: CvStoredStatus | null): WizardPhase {
@@ -51,6 +69,12 @@ export function videoPhase(status: VideoStatus | null, ghlVideo = false): Wizard
 
 /** The five steps with their list state and content phase. `current` is the first open step that is not done. */
 export function wizardSteps(input: WizardInput): WizardStep[] {
+  if (input.tasks) {
+    const tasks = input.tasks, task = (done: string | null): WizardPhase => done ? "done" : "action";
+    const phases: WizardPhase[] = [task(tasks.welcome), task(tasks.details), task(tasks.rules), cvPhase(input.cv), videoPhase(input.video, input.ghlVideo)];
+    const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
+    return NEW_FLOW_STEPS.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : index === current ? "current" : "pending" }));
+  }
   const first = onboardingPhase(input.onboarding), open = first === "done";
   const phases: WizardPhase[] = [first, open ? cvPhase(input.cv) : "locked", open ? videoPhase(input.video, input.ghlVideo) : "locked", "soon", "soon"];
   const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
@@ -62,9 +86,9 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
 }
 
 /** The steps of the signed-in player's own record (the wizard and the sidebar). Without a record, step 1 says the profile is being set up and the other steps stay locked. */
-export function playerWizardSteps(detail?: { journey?: { onboarding: ApprovalStatus | null; video: VideoStatus | null } | null; cv?: { status: CvStoredStatus } | null; player: { videoUrl?: string | null } }): WizardStep[] {
+export function playerWizardSteps(detail?: { journey?: { onboarding: RegistrationStatus | null; video: VideoStatus | null; tasks?: WizardInput["tasks"] } | null; cv?: { status: CvStoredStatus } | null; player: { videoUrl?: string | null } }): WizardStep[] {
   return wizardSteps(detail
-    ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, video: detail.journey?.video ?? null, ghlVideo: !!detail.player.videoUrl }
+    ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, video: detail.journey?.video ?? null, ghlVideo: !!detail.player.videoUrl, tasks: detail.journey?.tasks ?? null }
     : { onboarding: "pending_review", cv: null, video: null });
 }
 
@@ -72,6 +96,7 @@ export function playerWizardSteps(detail?: { journey?: { onboarding: ApprovalSta
 export const openingStep = (steps: readonly WizardStep[]): WizardStepId => (steps.find(step => step.phase !== "done") ?? steps[steps.length - 1]).id;
 
 const OLD_TABS: Record<string, WizardStepId> = { cv: "cv", assets: "cv", video: "video" };
+const ALL_STEP_IDS: readonly string[] = [...WIZARD_STEPS, ...NEW_FLOW_STEPS].map(step => step.id);
 /** The step named in the address: `?step=<id>`, or the old `?tab=cv|assets|video` of links and notifications sent before the wizard; else the opening step. */
 export function stepFromQuery(query: { step?: string | null; tab?: string | null }, steps: readonly WizardStep[]): WizardStepId {
   const asked = query.step ?? (query.tab ? OLD_TABS[query.tab] : undefined);
@@ -98,6 +123,6 @@ export function stepSearch(search: string, step: WizardStepId): string {
  * Where Home sends an old profile link: `?tab=overview|intake|activity` goes to My profile, but only without a valid `?step=` (a valid step wins). Null: stay on Home.
  */
 export function homeRedirect(query: { step?: string | null; tab?: string | null }): string | null {
-  if (WIZARD_STEPS.some(step => step.id === query.step)) return null;
+  if (ALL_STEP_IDS.includes(query.step ?? "")) return null;
   return (PROFILE_TABS as readonly string[]).includes(query.tab ?? "") ? `/player/profile?tab=${query.tab}` : null;
 }

@@ -46,6 +46,16 @@ export function seedSettingsSql(now: string, reviewerEmail?: string): string {
   ].join(";\n");
 }
 
+/**
+ * The first funds reviewer on staging or production (review item 1): the route lets only a funds reviewer grant the flag, so the first one comes from here
+ * (`pnpm --filter @fxp/portal funds-reviewer:bootstrap --email <admin email> --env staging|production`). One statement: it sets the flag on that active admin only while no
+ * active funds reviewer exists, so it cannot be used to add a second one. Later reviewers are granted on the user page by an existing reviewer.
+ */
+export function bootstrapFundsReviewerSql(email: string): string {
+  return `UPDATE account SET is_funds_reviewer = 1, updatedAt = CURRENT_TIMESTAMP WHERE email = ${quoted(email.trim().toLowerCase())} COLLATE NOCASE AND role = 'admin' AND status = 'active'
+    AND NOT EXISTS (SELECT 1 FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1)`;
+}
+
 const DAY = 86_400_000;
 const shift = (iso: string, days: number) => new Date(Date.parse(iso) + days * DAY).toISOString();
 /**
@@ -84,7 +94,7 @@ export function seedPlayerSql(state: SeedState, input: { passwordHash: string; n
   const card = shape.card, cardAt = card ? shift(at, -(shape.cardHoursAgo ?? 1) / 24) : null;
   const payment = (seq: 1 | 2, daysAgo: number, recorded: boolean, amount: number) => {
     const uploaded = shift(at, -daysAgo);
-    return `INSERT INTO plan_payments (id, submission_id, seq, uploaded_at, created_at${recorded ? ", method, amount_minor, received_on, recorded_at, checked_at" : ""}) VALUES (${quoted(`seed-pp-${state}-${seq}`)}, ${quoted(submission)}, ${seq}, ${quoted(uploaded)}, ${quoted(uploaded)}${recorded ? `, 'bank_transfer', ${amount}, ${quoted(fundsAt!.slice(0, 10))}, ${quoted(fundsAt!)}, ${quoted(fundsAt!)}` : ""})`;
+    return `INSERT INTO plan_payments (id, submission_id, seq, uploaded_at, created_at${recorded ? ", method, amount_minor, received_on, recorded_at, checked_at" : ""}) VALUES (${quoted(`seed-pp-${state.replace(/_/g, "-")}-${seq}`)}, ${quoted(submission)}, ${seq}, ${quoted(uploaded)}, ${quoted(uploaded)}${recorded ? `, 'bank_transfer', ${amount}, ${quoted(fundsAt!.slice(0, 10))}, ${quoted(fundsAt!)}, ${quoted(fundsAt!)}` : ""})`;
   };
   return [
     ...clearSeedPlayerSql(state).split(";\n"),
@@ -110,7 +120,7 @@ export function clearSeedPlayerSql(state: SeedState): string {
     // Rows from the first seed version used underscores in the submission ID.
     ...(legacy !== submission ? [`DELETE FROM plan_events WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM onboarding_submissions WHERE id = ${quoted(legacy)}`] : []),
     `DELETE FROM scheduled_sends WHERE key LIKE ${quoted(`%:${submission}%`)} OR key IN (SELECT 'flag:check:' || id FROM plan_payments WHERE submission_id = ${quoted(submission)}) OR key IN (SELECT 'flag:funds:' || id FROM plan_payments WHERE submission_id = ${quoted(submission)}) OR key IN (SELECT 'flag:card:' || id FROM card_requests WHERE submission_id = ${quoted(submission)})`,
-    `DELETE FROM plan_events WHERE submission_id = ${quoted(submission)}`, `DELETE FROM card_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(submission)}`,
+    `DELETE FROM player_tasks WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_events WHERE submission_id = ${quoted(submission)}`, `DELETE FROM card_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(submission)}`,
     `DELETE FROM player_contacts WHERE contact_id = ${quoted(seedContactId(state))}`,
     `DELETE FROM notifications WHERE account_id = ${quoted(id)}`, `DELETE FROM onboarding_submissions WHERE id = ${quoted(submission)}`, `DELETE FROM credential WHERE userId = ${quoted(id)}`, `DELETE FROM session WHERE userId = ${quoted(id)}`, `DELETE FROM account WHERE id = ${quoted(id)}`,
   ].join(";\n");

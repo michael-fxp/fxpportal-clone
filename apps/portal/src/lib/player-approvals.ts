@@ -22,17 +22,38 @@ export type DecidedStatus = Exclude<ApprovalStatus, "pending_review" | "awaiting
 /**
  * Issue #85: the `rejected` status is shown as On hold (the stored value stays `rejected`). An on-hold registration is anonymised after 180 days (on-hold-purge.ts).
  */
+/**
+ * The new payment flow's own statuses (plan 0108; `awaiting_payment` and `rejected` are shared with the old flow). Lists that show registrations of both flows label them too.
+ */
+export const NEW_FLOW_STATUSES = ["proof_uploaded", "card_requested", "card_link_sent", "funds_received"] as const;
+export type NewFlowStatus = typeof NEW_FLOW_STATUSES[number];
+/** Any stored registration status, old or new flow. */
+export type RegistrationStatus = ApprovalStatus | NewFlowStatus;
+export const NEW_FLOW_LABEL: Record<NewFlowStatus, string> = { proof_uploaded: "Proof uploaded", card_requested: "Card requested", card_link_sent: "Card link sent", funds_received: "Funds received" };
+
+/**
+ * Review item 8: the new-flow registrations a funds reviewer has to act on, as one queue tab: a first proof (Proof uploaded), or a second split payment proof that is not recorded yet.
+ * Its rows open the payment plan review at /approvals/[id].
+ */
+export const PAYMENTS_TO_CHECK = "payments_to_check";
+export const APPROVAL_VIEW_VALUES = [...APPROVAL_STATUSES, PAYMENTS_TO_CHECK] as const;
+export type ApprovalView = typeof APPROVAL_VIEW_VALUES[number];
+
 /** Tab labels, in the order the queue shows them. `status` is the badge text a person reads (the stored value stays `pending_review`, plan 0039). */
-export const APPROVAL_VIEWS: readonly { value: ApprovalStatus; label: string; status: string }[] = [
+export const APPROVAL_VIEWS: readonly { value: ApprovalView; label: string; status: string }[] = [
   { value: "pending_review", label: "Pending", status: "Pending Approval" },
   { value: "awaiting_payment", label: "Awaiting payment", status: "Awaiting payment" },
+  { value: PAYMENTS_TO_CHECK, label: "Payments to check", status: "Payments to check" },
   { value: "approved", label: "Approved", status: "Approved" },
   { value: "changes_requested", label: "Changes requested", status: "Changes requested" },
   { value: "rejected", label: "On hold", status: "On hold" },
 ];
-export const approvalStatusLabel = (status: string) => APPROVAL_VIEWS.find(view => view.value === status)?.status ?? status;
+export const approvalStatusLabel = (status: string) => APPROVAL_VIEWS.find(view => view.value === status && view.value !== PAYMENTS_TO_CHECK)?.status ?? NEW_FLOW_LABEL[status as NewFlowStatus] ?? status;
 /** The badge colour of each status. */
-export const APPROVAL_TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "neutral" };
+export const APPROVAL_TONE: Record<RegistrationStatus, StatusTone> = {
+  awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "neutral",
+  proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success",
+};
 /** Date and time in the viewer's locale and zone. */
 export const submittedText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -103,7 +124,7 @@ export const FINAL_APPROVER_MESSAGE = "Designate another Player Approver before 
 
 /** The fields of one submission as the queue shows it. Amounts are decimal strings in the major unit ("1200" or "1200.50"), blank when not given; show them with `formatMoney`. */
 export type ApprovalRow = {
-  id: string; playerName: string; playerEmail: string; program: string; submittedAt: string; status: ApprovalStatus;
+  id: string; playerName: string; playerEmail: string; program: string; submittedAt: string; status: RegistrationStatus;
   /** Other submissions by the same email (earlier or later). Shown as a repeat, never merged. */
   repeatCount: number;
   currency: string;

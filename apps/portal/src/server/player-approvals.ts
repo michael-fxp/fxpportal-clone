@@ -3,8 +3,8 @@ import { submissionReference, whatsappNumber, withDefaults } from "@/lib/onboard
 import { RECEIPT_TYPES } from "@/lib/receipt";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { minorToDecimal, summarize } from "@/lib/payments";
-import { APPROVAL_STATUSES, DECISION_STATUS, approvalStatusLabel, applicantName, canDecide, canViewApprovals, canViewReceipt, decisionSchema, inlineDisposition, reviewGroups } from "@/lib/player-approvals";
-import type { ApprovalFile, ApprovalRow, ApprovalStatus, ApprovalViewer, DecidedStatus, PlayerApprover } from "@/lib/player-approvals";
+import { APPROVAL_VIEW_VALUES, PAYMENTS_TO_CHECK, DECISION_STATUS, approvalStatusLabel, applicantName, canDecide, canViewApprovals, canViewReceipt, decisionSchema, inlineDisposition, reviewGroups } from "@/lib/player-approvals";
+import type { ApprovalFile, ApprovalRow, ApprovalStatus, ApprovalViewer, DecidedStatus, PlayerApprover, RegistrationStatus } from "@/lib/player-approvals";
 import { canSendPaymentLink, linkBalanceMinor, paymentLinkState } from "@/lib/payment-link";
 import type { PaymentLinkInfo, PaymentLinkSummary } from "@/lib/payment-link";
 import { APPROVAL_TAG, buildContact, parentEmailField } from "./onboarding-ghl";
@@ -109,8 +109,17 @@ const SEARCH = `(lower(s.player_email) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.gu
  * so it falls back to its own answers.
  */
 
+/** Review item 8: the "Payments to check" tab (see PAYMENTS_TO_CHECK). */
+const PAYMENTS_TO_CHECK_SQL = `(s.flow_version = 2 AND (s.status = 'proof_uploaded' OR (s.status = 'funds_received' AND EXISTS (SELECT 1 FROM plan_payments pp
+  WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.uploaded_at IS NOT NULL AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL))))`;
+/** A new-flow row's price (the standard price once a card payment is recorded), recorded total and payment option, as newFlowSummary works them out. */
+const NEW_FLOW_MONEY = `(SELECT CASE WHEN EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = p.submission_id AND pp.recorded_at IS NOT NULL AND pp.rejected_at IS NULL AND pp.method = 'card')
+    THEN p.standard_price_minor ELSE p.bt_price_minor END FROM payment_plans p WHERE p.submission_id = s.id) AS nf_price,
+  (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.recorded_at IS NOT NULL AND pp.rejected_at IS NULL) AS nf_paid,
+  (SELECT p.payment_option FROM payment_plans p WHERE p.submission_id = s.id) AS nf_option`;
+
 const listQuery = z.object({
-  view: z.enum(APPROVAL_STATUSES).default("pending_review"),
+  view: z.enum(APPROVAL_VIEW_VALUES).default("pending_review"),
   q: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
@@ -129,8 +138,9 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
     // A closer's scope is part of every query below: the rows, the total, the tab counts and the repeat count (which must not reveal another closer's submissions of the same email).
     // An on-hold registration anonymised after 180 days (issue #85) is left out of the queue and its counts.
     const scope = ` AND s.purged_at IS NULL${owner ? " AND s.submitted_by_user_id = ?" : ""}`;
-    const where = `s.status = ?${scope}${term ? ` AND ${SEARCH}` : ""}`;
-    const binds: (string | number)[] = [view, ...(owner ? [owner] : []), ...(term ? [term, term, term, term] : [])];
+    const toCheck = view === PAYMENTS_TO_CHECK;
+    const where = `${toCheck ? PAYMENTS_TO_CHECK_SQL : "s.status = ?"}${scope}${term ? ` AND ${SEARCH}` : ""}`;
+    const binds: (string | number)[] = [...(toCheck ? [] : [view]), ...(owner ? [owner] : []), ...(term ? [term, term, term, term] : [])];
     const db = deps.database;
     const receiptAllowed = canViewReceipt(user);
     const [{ results }, count, counts, approvers] = await Promise.all([
@@ -139,17 +149,24 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
           json_extract(s.answers_json, '$.amountPaid') AS amount_paid, json_extract(s.answers_json, '$.paymentPlan') AS payment_plan, s.files_json,
           ${LEDGER_CURRENCY} AS ledger_currency, ${LEDGER_PRICE} AS ledger_price, ${LEDGER_REPORTED} AS ledger_reported,
           (SELECT COUNT(*) FROM onboarding_submissions o WHERE o.player_email = s.player_email AND o.id <> s.id${owner ? " AND o.submitted_by_user_id = ?" : ""}) AS repeats,
-          EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced
+          EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced, s.flow_version, ${NEW_FLOW_MONEY}
         FROM onboarding_submissions s WHERE ${where} ORDER BY s.submitted_at DESC, s.id DESC LIMIT ? OFFSET ?`).bind(...(owner ? [owner] : []), ...binds, pageSize, (page - 1) * pageSize)
-        .all<{ id: string; player_email: string; status: ApprovalStatus; submitted_at: string; first_name: string; last_name: string; program: string; currency: string | null; total_price: string | null; amount_paid: string | null;
-          payment_plan: string | null; files_json: string; ledger_currency: string | null; ledger_price: number; ledger_reported: number; repeats: number; replaced: number }>(),
+        .all<{ id: string; player_email: string; status: RegistrationStatus; submitted_at: string; first_name: string; last_name: string; program: string; currency: string | null; total_price: string | null; amount_paid: string | null;
+          payment_plan: string | null; files_json: string; ledger_currency: string | null; ledger_price: number; ledger_reported: number; repeats: number; replaced: number; flow_version: number; nf_price: number | null; nf_paid: number; nf_option: string | null }>(),
       db.prepare(`SELECT COUNT(*) AS n FROM onboarding_submissions s WHERE ${where}`).bind(...binds).first<{ n: number }>(),
-      db.prepare(`SELECT s.status, COUNT(*) AS n FROM onboarding_submissions s WHERE 1 = 1${scope} GROUP BY s.status`).bind(...(owner ? [owner] : [])).all<{ status: ApprovalStatus; n: number }>(),
+      db.prepare(`SELECT s.status, COUNT(*) AS n FROM onboarding_submissions s WHERE 1 = 1${scope} GROUP BY s.status
+        UNION ALL SELECT '${PAYMENTS_TO_CHECK}', COUNT(*) FROM onboarding_submissions s WHERE ${PAYMENTS_TO_CHECK_SQL}${scope}`).bind(...(owner ? [owner, owner] : [])).all<{ status: string; n: number }>(),
       // The approver names are for the people who work the queue; a closer is sent none.
       owner ? Promise.resolve(undefined) : currentApprovers(db),
     ]);
     const rows: ApprovalRow[] = results.map(row => {
       const ledger = row.ledger_currency !== null && row.ledger_price > 0, file = receiptAllowed ? storedFile(row.files_json) : undefined;
+      // A new-flow registration keeps its money in payment_plans and plan_payments (the same rule as newFlowSummary).
+      if (row.flow_version === 2 && row.nf_price !== null) return {
+        id: row.id, playerName: applicantName({ firstName: row.first_name ?? "", lastName: row.last_name ?? "" }), playerEmail: row.player_email,
+        program: row.program ?? "", submittedAt: row.submitted_at, status: row.status, repeatCount: row.repeats, currency: "EUR", totalPrice: minorToDecimal(row.nf_price),
+        amountReported: row.nf_paid > 0 ? minorToDecimal(row.nf_paid) : "", paymentPlan: row.nf_option ?? "", receipt: null,
+      };
       return {
         id: row.id, playerName: applicantName({ firstName: row.first_name ?? "", lastName: row.last_name ?? "" }), playerEmail: row.player_email,
         program: row.program ?? "", submittedAt: row.submitted_at, status: row.status, repeatCount: row.repeats,
@@ -160,8 +177,8 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
         ...(owner ? { canResubmit: row.status === "changes_requested" && row.replaced === 0 } : {}),
       };
     });
-    const byStatus = Object.fromEntries(APPROVAL_STATUSES.map(status => [status, 0])) as Record<ApprovalStatus, number>;
-    for (const row of counts.results) byStatus[row.status] = row.n;
+    const byStatus = Object.fromEntries(APPROVAL_VIEW_VALUES.map(status => [status, 0])) as Record<string, number>;
+    for (const row of counts.results) if (row.status in byStatus) byStatus[row.status] = row.n;
     return json({ rows, total: count?.n ?? 0, page, pageSize, counts: byStatus, ...(approvers ? { approvers, approverConfigured: approvers.length > 0 } : {}) }, 200);
   } catch {
     log("player_approvals_list_failed");

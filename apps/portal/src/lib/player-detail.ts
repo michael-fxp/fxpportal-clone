@@ -1,3 +1,4 @@
+import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
@@ -7,7 +8,7 @@ import type { GuardianDetails } from "./guardian";
 import type { IntakeCollection } from "./intake-fields";
 import type { PaymentLinkState } from "./payment-link";
 import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor } from "./payments";
-import type { ApprovalStatus } from "./player-approvals";
+import type { ApprovalStatus, RegistrationStatus } from "./player-approvals";
 import { tabLabels } from "./players";
 import type { Player, PlayerDetailFields, PlayerTab } from "./players";
 import type { VideoStatus, VideoSummary } from "./video";
@@ -215,7 +216,9 @@ export type PlayerDetail = {
   /** The football intake field map (plan 0086), built on the server for the audience: three collections for staff, CV + highlights and Shortlist for the player. */
   intake?: IntakeCollection[];
   /** The player's own view only (issue #143): what the wizard's steps are worked out from. `payNowUrl` is the provider link the sender pasted on the newest payment link while it can be used; `linkState` is that link's state, null when no link was made yet. */
-  journey?: { onboarding: ApprovalStatus | null; receipt: boolean; video: VideoStatus | null; payNowUrl: string | null; linkState: PaymentLinkState | null };
+  journey?: { onboarding: RegistrationStatus | null; receipt: boolean; video: VideoStatus | null; payNowUrl: string | null; linkState: PaymentLinkState | null;
+    /** A new-flow registration at Proof uploaded or Funds received (plan 0108, review item 10): Steps 1 to 5's stored tasks. Absent or null: the old steps. */
+    tasks?: PlayerTasksView | null };
 };
 
 /** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */

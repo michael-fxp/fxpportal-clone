@@ -1,6 +1,6 @@
 import type { IconName, StatusTone } from "@fxp/design-system";
 import type { PaymentLinkInfo } from "./payment-link";
-import type { ApprovalStatus } from "./player-approvals";
+import type { RegistrationStatus } from "./player-approvals";
 
 /**
  * Closer Dashboard (plan 0031): the tabs, the row the dashboard shows and the balance rule. Pure, shared by the API and the pages.
@@ -43,13 +43,20 @@ export function formatMoney(amount: string | number | undefined, currency: strin
 }
 
 /** Outstanding payments: an approved sale that still has a balance above zero. */
-export const isOutstanding = (status: ApprovalStatus, money: Pick<Money, "totalPrice" | "amountPaid">) => status === "approved" && (remainingBalance(money) ?? 0) > 0;
+export const isOutstanding = (status: RegistrationStatus, money: Pick<Money, "totalPrice" | "amountPaid">) => (status === "approved" || status === "funds_received") && (remainingBalance(money) ?? 0) > 0;
 
 /** Registration status as the Construction doc names it, with the review state the portal has (a waiting submission reads "Pending Approval", plan 0039). */
-export const REGISTRATION_LABEL: Record<ApprovalStatus, string> = { awaiting_payment: "Awaiting payment", pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "On hold" };
+export const REGISTRATION_LABEL: Record<RegistrationStatus, string> = {
+  awaiting_payment: "Awaiting payment", pending_review: "Pending Approval", approved: "Approved", changes_requested: "Changes requested", rejected: "On hold",
+  // The new payment flow (plan 0108), with the staff labels of the payment plan review.
+  proof_uploaded: "Proof uploaded", card_requested: "Card requested", card_link_sent: "Card link sent", funds_received: "Funds received",
+};
 
 /** Badge colour of each registration status, in the table and on the dashboard. */
-export const REGISTRATION_TONE: Record<ApprovalStatus, StatusTone> = { awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "neutral" };
+export const REGISTRATION_TONE: Record<RegistrationStatus, StatusTone> = {
+  awaiting_payment: "neutral", pending_review: "warning", approved: "success", changes_requested: "info", rejected: "neutral",
+  proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success",
+};
 
 /** Date of a submission in the viewer's locale. */
 export const submittedDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
@@ -70,7 +77,7 @@ export function dashboardCards(counts: CloserListing["counts"] | undefined): { t
 
 /** One row of the dashboard. */
 export type CloserPlayerRow = {
-  id: string; playerName: string; playerEmail: string; program: string; status: ApprovalStatus; submittedAt: string;
+  id: string; playerName: string; playerEmail: string; program: string; status: RegistrationStatus; submittedAt: string;
   currency: string; totalPrice: string; amountPaid: string;
   /** Remaining balance in the major unit, or null when the price or the amount paid is not given. */
   remaining: number | null;
@@ -89,7 +96,7 @@ export type CloserListing = {
 
 /** One submission for the player view. Receipts are not included: they stay admin-only (plan 0026). */
 export type CloserPlayerDetail = {
-  id: string; status: ApprovalStatus; submittedAt: string; decidedAt: string | null;
+  id: string; status: RegistrationStatus; submittedAt: string; decidedAt: string | null;
   /** The approver's reason when changes were requested or the submission was rejected. */
   decisionReason: string | null;
   closerName: string; canResubmit: boolean;

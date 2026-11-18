@@ -1,6 +1,6 @@
 # Plan: Post-onboarding payment flow (new onboarding flow from Jaden)
 
-Status: Plans 1, 2 and 3 built on `feat/0108-post_onboarding_payment_flow` (portal 0.3.126), not merged, not deployed. The switch stays off until the owner turns it on.
+Status: Plans 1, 2 and 3 built on `feat/0108-post_onboarding_payment_flow` (portal 0.3.126), PR #150 review fixes done (migration 0034), not merged, not deployed. The switch stays off until the owner turns it on.
 
 The contract is GitHub issue #145 (summary, flow, To confirm items 1 to 26, Approach, Risks, 20 acceptance criteria, Decisions). Every "Proposal" in the issue is treated as decided. Where the Player Payment Plan PDF (version 1.0, 17 Nov 2026) covers a point, the PDF rule applies. This file gives the schema, the migration, the routes, the permissions, the scheduled-job mechanics with the no-duplicate guard, and the test list. It covers the three plans of the issue's Delivery section.
 
@@ -58,7 +58,7 @@ Back up D1 before the migration (`wrangler d1 export`). The migration designs th
 - Gating: the `(app)` layout sends a new-flow player in `awaiting_payment`, `card_requested` or `card_link_sent`, or one who has not accepted the terms, to `/player/payment`. A direct visit to any `(app)` page redirects. The player APIs for CV and footage refuse such a player (403).
 - `/approvals/[id]` for a new-flow record shows the payment plan review (the old decision card is not shown): setup, split approval, proofs with Proof checked and Reject proof (reason), Record payment (method, amount, date; Shopify order number for card), Funds received (needs the payment recorded in full), and the evidence export (`GET /api/approvals/[id]/evidence?format=csv|json`). All actions: `POST /api/approvals/[id]/plan`. Proof files: `GET /api/approvals/[id]/plan/proof/[paymentId]`.
 - `POST /api/approvals/[id]/decision` refuses every decision for a `flow_version = 2` record (409), and so does the old payment-link route.
-- `PUT /api/users/[id]/funds-reviewer`: an admin sets or removes the funds reviewer flag (active admins only).
+- `PUT /api/users/[id]/funds-reviewer`: a funds reviewer sets or removes the flag of another active admin (review fix 1; nobody changes their own). The first reviewer comes from `funds-reviewer:bootstrap` (staging, production) or `payments:seed --reviewer` (local).
 - `/settings` (funds reviewers): bank details per currency, FX rates and the new-flow switch (`GET|PUT /api/settings/payment`).
 
 ### Statuses and transitions (plan 1 part)
@@ -121,6 +121,26 @@ A short transfer: the reviewer records the amount received; Funds received is re
 - Monthly report: `/approvals/report?month=YYYY-MM` (funds reviewers; a button on Approvals). `src/server/payment-flow-report.ts`: card requests in the month by reason, by country with the reasons per country, approved (a Shopify link was sent) against declined, and of the players with Funds received in the month, the share who paid by bank transfer.
 - Evidence export: the new kinds are `plan_events`, so the export includes them with their times.
 - Tests: `payment-flow-cron.test.ts` (AC 14 to 17: every job run twice and concurrently, sends counted; funds flags per payment; no proof flag in card statuses; Contact first; expiry, new date, card link at expiry; second payment and overdue), `payment-flow-contact.test.ts` (contact at setup, steps open at Proof uploaded, CV information and footage, boards hold; live GHL tags and stub), `payment-flow-report.test.ts` (AC 19), wording and screen tests for the new copy, seed states. `apps/ghl-contact-sync`: `paymentTick` and the schedule.
+
+### Review fixes (PR #150, built)
+
+Migration `0034_payment_flow_fixes.sql`: the open-payment index becomes one *pending* (unrecorded) proof per payment, so a payment can be recorded in parts; `card_requests.claim_id`; `player_tasks`.
+
+1. Funds reviewer permission: only an active funds reviewer grants or removes `is_funds_reviewer`, only on another active admin (403 on your own account). The user page shows the switch only to such a viewer (`canSetFundsReviewer` in `GET /api/users/[id]`). First reviewers: locally `payments:seed --reviewer <email>`; staging and production `pnpm --filter @fxp/portal funds-reviewer:bootstrap --email <admin> --env staging|production` (`scripts/funds-reviewer-bootstrap.ts`), one conditional statement that works only while no active funds reviewer exists. No env allowlist.
+2. Short second payment: recorded parts add up; until they reach the second amount the payer sees "Amount still due", can upload another proof (one waiting at a time), the reminders ask for the amount still due, the overdue flag stays (it clears only when the payment is covered), and a recorded but short proof still gets the 3-day funds flag (also for the first payment in Proof uploaded).
+3. Card actions: the first statement of each batch updates the open request only while the registration still has the status and version the page read, and writes a random `claim_id`; every other write (status, split, events) checks it. Every card action moves the version. Two actions at once: one wins, the other is a 409 and changes nothing.
+4. Evidence only for the change that happened: proof upload, reject proof, decline split, record payment, Funds received and new expiry date now insert the event first as the claim (`INSERT ... SELECT ... WHERE <state read>`), and the other writes check for that event's id.
+5. Return to bank transfer is refused once a card payment is recorded (tick Funds received instead).
+6. Record payment never overwrites: a waiting proof is recorded once (`recorded_at IS NULL`); a short payment is topped up by a further part; a covered payment refuses another record.
+7. `notHeldSql` uses NOT EXISTS (a NULL contact no longer empties the boards); the caller passes a qualified column.
+8. Approvals: a "Payments to check" tab with its count: new-flow records at Proof uploaded, and at Funds received with a second proof not yet recorded. Rows show EUR price and recorded total.
+9. Closer Dashboard and labels: the new statuses have labels and tones everywhere (`NEW_FLOW_LABEL`, `REGISTRATION_LABEL`, onboarding progress). Pending holds Proof uploaded, Card requested and Card link sent; Approved holds Funds received; Outstanding holds Funds received with money still due. Money for `flow_version = 2` comes from `newFlowSummary` (`src/server/new-flow-summary.ts`; SQL twin in the tab filters and the Approvals list). No old payment link for a new-flow record.
+10. Steps 1 to 5: at Proof uploaded or Funds received (terms accepted) the wizard shows Welcome video, Confirm your details, Rules, CV information and Footage, all open; CV and footage are never locked and onboarding never shows "waiting". The welcome video embeds the https link in the `welcome_video_url` portal setting (placeholder until set) and has "I watched the welcome video"; the details step lists name, email, WhatsApp and payer with "My details are correct"; the rules are a checkbox list (every rule needed), stored with `RULES_VERSION`. `POST /api/player/tasks` stores each once in `player_tasks` and writes `task_completed` evidence. The rules text in `src/lib/player-tasks.ts` is PLACEHOLDER copy: needs the owner's final rules. Old-flow players keep the old five steps.
+11. Email evidence: every email to a new-flow player or payer is in `plan_events` (`email_sent`, template, recipient, subject, text, attachments): the flow's own emails (`sendLogged`), the set-password email (setup and a resend from Users) and the CV emails (`logPlayerMail`, `withMailEvidence` in `src/server/player-mail-evidence.ts`). Sign-in links (any token, invite or reset link) are stored as "[link removed]". No video email exists yet; a later sender uses `withMailEvidence`. WhatsApp entries are unchanged (template and time). Deviation (deliberate, security): the set-password link is never sent to GHL; the WhatsApp `set_password` message points to the email instead.
+12. `apps/portal/tsconfig.tsbuildinfo` is the origin/main version and is not committed with this work.
+13. Reminder clock: the 1-day and 3-day payer reminders count from `invite_sent_at`; when no set-password email was sent (an existing active account, or the mail was refused), they count from `activated_at` (the moment the letter and account went out).
+
+Tests: `tests/payment-flow-review-fixes.test.ts` (one test per item, including concurrent approve and decline, concurrent uploads, rejects, recordings, Funds received and split declines), plus updated `payment-flow-api`, `card-request`, `closers`, `player-approvals-api`, `approval-ui` and `payment-links` tests.
 
 ### Local demo (plan 3)
 

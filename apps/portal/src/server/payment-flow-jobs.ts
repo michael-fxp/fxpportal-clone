@@ -3,7 +3,7 @@ import { payerReminderMail, staffFlagMail, FLAG_BODY, FLAG_TITLE } from "@/lib/p
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappTemplate } from "./payment-flow-contact";
-import { dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, sendLogged } from "./payment-flow";
+import { dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 
 /**
@@ -115,14 +115,20 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   });
 
   // Proofs: not checked in 24 hours, funds not received 3 days after the upload. Per payment; seq 1 only in Proof uploaded, seq 2 only in Funds received (never the card statuses).
+  // A recorded proof still gets the funds flag while its payment is short (review item 2): the funds are not all in.
   await job("proofs", async () => {
-    const { results } = await database.prepare(`SELECT pp.id, pp.submission_id, pp.seq, pp.uploaded_at, pp.checked_at, pp.check_flag_at, pp.funds_flag_at FROM plan_payments pp JOIN onboarding_submissions s ON s.id = pp.submission_id
-      WHERE s.flow_version = 2 AND pp.uploaded_at IS NOT NULL AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL AND (pp.check_flag_at IS NULL OR pp.funds_flag_at IS NULL)
+    const { results } = await database.prepare(`SELECT pp.id, pp.submission_id, pp.seq, pp.uploaded_at, pp.checked_at, pp.check_flag_at, pp.funds_flag_at, pp.recorded_at FROM plan_payments pp JOIN onboarding_submissions s ON s.id = pp.submission_id
+      WHERE s.flow_version = 2 AND pp.uploaded_at IS NOT NULL AND pp.rejected_at IS NULL AND (pp.check_flag_at IS NULL OR pp.funds_flag_at IS NULL)
       AND ((pp.seq = 1 AND s.status = 'proof_uploaded') OR (pp.seq = 2 AND s.status = 'funds_received'))`)
-      .all<{ id: string; submission_id: string; seq: number; uploaded_at: string; checked_at: string | null; check_flag_at: string | null; funds_flag_at: string | null }>();
+      .all<{ id: string; submission_id: string; seq: 1 | 2; uploaded_at: string; checked_at: string | null; check_flag_at: string | null; funds_flag_at: string | null; recorded_at: string | null }>();
     for (const row of results) {
       const plan = await planOf(row.submission_id), uploaded = Date.parse(row.uploaded_at);
       if (!plan) continue;
+      if (row.recorded_at) {
+        const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ?").bind(row.submission_id, row.seq)
+          .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
+        if (recordedMinor(parts, row.seq) >= dueOf(plan, row.seq)) continue;
+      }
       const stamp = (column: string) => database.prepare(`UPDATE plan_payments SET ${column} = ? WHERE id = ? AND ${column} IS NULL`).bind(at, row.id);
       if (!row.checked_at && !row.check_flag_at && nowMs >= uploaded + DAY
         && await once(deps, `flag:check:${row.id}`, at, stamp("check_flag_at"), () => raiseFlag(deps, plan, "check", at, { seq: row.seq, paymentId: row.id }))) counts.checkFlags++;
@@ -145,23 +151,26 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   await job("second", async () => {
     const { results } = await database.prepare(`SELECT s.id, p.second_reminder_7d_at, p.second_reminder_2d_at, p.second_reminder_due_at, p.overdue_flag_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
       WHERE s.flow_version = 2 AND s.status = 'funds_received' AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.split_second_minor > 0
-      AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL)`)
+      AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < p.split_second_minor`)
       .all<{ id: string; second_reminder_7d_at: string | null; second_reminder_2d_at: string | null; second_reminder_due_at: string | null; overdue_flag_at: string | null }>();
     for (const row of results) {
       const plan = await planOf(row.id);
       if (!plan || !hasSecondPayment(plan)) continue;
       const due = secondDueOn({ splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on });
       if (!due) continue;
-      const proofSent = await database.prepare("SELECT 1 FROM plan_payments WHERE submission_id = ? AND seq = 2 AND rejected_at IS NULL").bind(row.id).first();
+      // A proof waiting to be recorded stops the reminders; a short recording does not (review item 2): the reminders ask for the amount still due.
+      const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = 2").bind(row.id)
+        .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
+      const proofSent = parts.some(part => !part.rejected_at && !part.recorded_at);
       const stamp = (column: string) => database.prepare(`UPDATE payment_plans SET ${column} = ? WHERE submission_id = ? AND ${column} IS NULL`).bind(at, row.id);
-      const amount = plan.split_second_minor!;
+      const amount = plan.split_second_minor! - recordedMinor(parts, 2);
       // One window each, so a late run sends only the reminder that is current; a proof already sent stops them.
       if (!proofSent) {
         const kind: ReminderKind | null = today >= addDays(due, -7) && today < addDays(due, -2) ? "second_7d" : today >= addDays(due, -2) && today < due ? "second_2d" : today >= due && today < addDays(due, 4) ? "second_due" : null;
         const column = kind === "second_7d" ? "second_reminder_7d_at" : kind === "second_2d" ? "second_reminder_2d_at" : "second_reminder_due_at";
         if (kind && !row[column as keyof typeof row] && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, stamp(column), () => remind(deps, plan, kind, amount, due))) counts.secondReminders++;
       }
-      // Item 10: the overdue flag at 4 days. Stored for the club presentation and Apply features; cleared when the second payment is recorded.
+      // Item 10: the overdue flag at 4 days. Stored for the club presentation and Apply features; cleared when the second payment is recorded in full.
       if (!row.overdue_flag_at && today >= addDays(due, 4) && await once(deps, `flag:overdue:${row.id}:${due}`, at, stamp("overdue_flag_at"), async () => {
         await record(deps, row.id, "overdue_set", { dueOn: due });
         await raiseFlag(deps, plan, "overdue", at, { seq: 2 });

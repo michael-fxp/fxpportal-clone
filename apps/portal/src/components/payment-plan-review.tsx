@@ -68,6 +68,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         <Card>
           <h2>Second payment</h2>
           <p>{review.second.amount} due {review.second.dueOn ?? "28 days after the first funds"}{review.second.recorded ? " · recorded" : ""}</p>
+          {review.second.stillDue && <Alert tone="warning" title="Short transfer">{review.second.stillDue} of the second payment is still due. Reminders and flags go on until it is recorded in full.</Alert>}
           {review.second.overdueAt && <Alert tone={review.second.overdueClearedAt ? "info" : "warning"} title={review.second.overdueClearedAt ? "Overdue flag cleared" : "Payment overdue"}>
             Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}
           </Alert>}

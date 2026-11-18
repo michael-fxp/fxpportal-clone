@@ -13,6 +13,7 @@ import { notHeldSql } from "./held-players";
 import { isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { envValue } from "./runtime-env";
+import { logPlayerMail } from "./player-mail-evidence";
 
 /*
  * The CV workflow's reads and moves (plan 0075). Every move is one D1 batch: the event and the change, both conditional on the status the move started from, so a double click or a stale page changes nothing and gets a 409.
@@ -132,7 +133,7 @@ export async function decideCv(config: GhlConfig, database: D1Database, account:
 /** The queue, newest change first. The page applies the default view's rule (`cvNeedsAdmin`). */
 /** New-flow players before Funds received are left out (plan 0108, item 18: `notHeldSql`). */
 export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
-  const { results } = await database.prepare(`SELECT contact_id, player_name, source, status, file_key, review_url, updated_at FROM player_cvs WHERE ${notHeldSql("contact_id")} ORDER BY updated_at DESC, contact_id`).all<Pick<CvRow, "contact_id" | "player_name" | "source" | "status" | "file_key" | "review_url" | "updated_at">>();
+  const { results } = await database.prepare(`SELECT contact_id, player_name, source, status, file_key, review_url, updated_at FROM player_cvs WHERE ${notHeldSql("player_cvs.contact_id")} ORDER BY updated_at DESC, contact_id`).all<Pick<CvRow, "contact_id" | "player_name" | "source" | "status" | "file_key" | "review_url" | "updated_at">>();
   return results.map(row => ({ contactId: row.contact_id, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at }));
 }
 
@@ -166,7 +167,10 @@ async function emailPlayer(database: D1Database, deps: CvMailDeps, contactId: st
     const player = isPortalOnly(contactId) ? (await portalProfile(database, contactId))?.player : await getPlayer(await deps.config(), contactId);
     if (!player?.email) return fail("cv_mail_no_address", "failed");
     if (!mailAllowed(deps.environment, deps.testRecipients, player.email)) return fail("cv_mail_refused", "refused");
-    await deps.mailer(make({ to: player.email, firstName: player.name.split(/\s+/)[0] ?? "", baseUrl: deps.baseUrl }));
+    const mail = make({ to: player.email, firstName: player.name.split(/\s+/)[0] ?? "", baseUrl: deps.baseUrl });
+    await deps.mailer(mail);
+    // A new-flow player's CV email goes to their evidence log (plan 0108, review item 11).
+    await logPlayerMail(database, mail, make === cvReadyMail ? "cv_ready" : "cv_failed");
     return "sent";
   } catch (error) { return error instanceof MailRefusedError ? fail("cv_mail_refused", "refused") : fail("cv_mail_failed", "failed"); }
 }

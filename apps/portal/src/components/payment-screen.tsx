@@ -51,6 +51,7 @@ export function PaymentScreenView({ screen, playerName }: { screen: Screen; play
           <h2 className="section-title">Second payment</h2>
           {screen.second.recorded ? <Alert tone="success" title="Second payment received">Thank you. Your payment is complete.</Alert> : <>
             <p>{screen.second.dueText}</p>
+            {screen.second.stillDue && <Alert tone="warning" title="Amount still due">We received part of your second payment. {screen.second.stillDue} is still due. Upload the proof of the rest below.</Alert>}
             {screen.second.rejection && <Alert tone="error" title="We could not confirm your second payment">{screen.second.rejection}</Alert>}
             {screen.second.uploaded && <Alert tone="info" title="Second payment sent, we're verifying">The team is checking your payment with the bank. Your portal stays open.</Alert>}
             <BankDetailsList accounts={screen.second.banks.map(block => ({ currency: block.currency, primary: block.primary, amounts: block.amounts, rows: BANK_FIELDS.map(field => ({ label: field.label, value: block.details[field.key] ?? "" })) }))}

@@ -3,6 +3,7 @@ import { userById, auditEvents } from "@/server/users";
 import { db } from "@/server/db";
 import { patchUser } from "@/server/user-admin";
 import { appEnvironment } from "@/server/environment";
+import { canSetFundsReviewer } from "@/server/payment-flow";
 
 async function admin(request: Request) {
   const a = await getAuth(), s = await a.api.getSession({ headers: request.headers });
@@ -12,9 +13,10 @@ async function admin(request: Request) {
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await admin(request);
+    const viewer = await admin(request);
     const id = (await params).id, user = await userById(id);
-    return user ? Response.json({ ...user, audit: await auditEvents(id) }) : new Response("Not found", { status: 404 });
+    // Review item 1: only another funds reviewer may change the flag, never on their own account.
+    return user ? Response.json({ ...user, canSetFundsReviewer: await canSetFundsReviewer(await db(), viewer.id, id).catch(() => false), audit: await auditEvents(id) }) : new Response("Not found", { status: 404 });
   } catch (e) { return e instanceof Response ? e : new Response("Error", { status: 500 }); }
 }
 

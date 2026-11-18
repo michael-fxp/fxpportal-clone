@@ -9,14 +9,14 @@ import { formatMoney } from "@/lib/closers";
 import { paymentPlanLabel } from "@/lib/onboarding";
 import { formatBytes } from "@/lib/receipt";
 import { APPROVAL_TONE, APPROVAL_VIEWS, approvalStatusLabel, receiptTypeLabel, submittedText } from "@/lib/player-approvals";
-import type { ApprovalRow, ApprovalStatus, PlayerApprover } from "@/lib/player-approvals";
+import type { ApprovalRow, ApprovalView, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
 import { PlayerApproverStatus } from "./player-approver-status";
 
 const PAGE_SIZES = [25, 50, 100] as const;
 /** `approvers` is left out for a closer (plan 0053). */
-type Listing = { rows: ApprovalRow[]; total: number; counts: Record<ApprovalStatus, number>; approvers?: PlayerApprover[] };
-const EMPTY: Listing = { rows: [], total: 0, counts: { pending_review: 0, awaiting_payment: 0, approved: 0, changes_requested: 0, rejected: 0 } };
+type Listing = { rows: ApprovalRow[]; total: number; counts: Record<ApprovalView, number>; approvers?: PlayerApprover[] };
+const EMPTY: Listing = { rows: [], total: 0, counts: { pending_review: 0, awaiting_payment: 0, payments_to_check: 0, approved: 0, changes_requested: 0, rejected: 0 } };
 
 export { submittedText };
 
@@ -47,7 +47,7 @@ export const approvalColumns = (onDetails: (row: ApprovalRow) => void, onProof: 
 /** Approvals queue: submissions by status, searchable and paged. Every row has an Action menu: its review page and its proof of payment. `readOnly` is a closer's view (plan 0053): their own submissions, no approver banner. */
 export function PlayerApprovalsPage({ readOnly = false }: { readOnly?: boolean }) {
   const focusRevision = usePageFocus(), router = useRouter();
-  const [view, setView] = useState<ApprovalStatus>("pending_review"), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
+  const [view, setView] = useState<ApprovalView>("pending_review"), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const [search, setSearch] = useState(""), [q, setQ] = useState("");
   const [data, setData] = useState<Listing>(EMPTY), [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const [proof, setProof] = useState<ApprovalRow | null>(null);
@@ -72,13 +72,13 @@ export function PlayerApprovalsPage({ readOnly = false }: { readOnly?: boolean }
     return () => controller.abort();
   }, [view, page, pageSize, q, retry, focusRevision]);
 
-  const tabs = APPROVAL_VIEWS.map(item => ({ value: item.value, label: `${item.label} (${data.counts[item.value]})` }));
+  const tabs = APPROVAL_VIEWS.map(item => ({ value: item.value, label: `${item.label} (${data.counts[item.value] ?? 0})` }));
   return (
     <div className="admin-grid">
       <h1 className="sr-only">Approvals</h1>
       {!readOnly && !loading && !error && data.approvers && <PlayerApproverStatus approvers={data.approvers} />}
       <Card className="users-table-card">
-        <RecordDataTable label="Player approvals" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as ApprovalStatus); setPage(1); }} label="Approval status" id="approvals-tabs" />}
+        <RecordDataTable label="Player approvals" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as ApprovalView); setPage(1); }} label="Approval status" id="approvals-tabs" />}
           columns={approvalColumns(row => router.push(`/approvals/${row.id}`), setProof, row => router.push(`/onboarding?from=${encodeURIComponent(row.id)}`))} rows={data.rows} rowKey={row => row.id}
           search={search} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}

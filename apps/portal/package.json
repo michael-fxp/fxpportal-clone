@@ -34,7 +34,8 @@
     "video:seed": "tsx scripts/video-seed.ts",
     "video:player": "tsx scripts/video-player.ts",
     "video:stub": "tsx scripts/verify/ghl-read-stub.ts",
-    "payments:seed": "tsx scripts/payment-flow-seed.ts"
+    "payments:seed": "tsx scripts/payment-flow-seed.ts",
+    "funds-reviewer:bootstrap": "tsx scripts/funds-reviewer-bootstrap.ts"
   },
   "dependencies": {
     "@better-auth/infra": "0.4.27",

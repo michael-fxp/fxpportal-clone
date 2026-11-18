@@ -3,6 +3,8 @@ import test from "node:test";
 import { PLACEHOLDER_INVOICE_URL, SEED_STATES, clearSeedPlayerSql, clearSeedReportSql, seedReportSql, seedEmail, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { newFlowEnabled, playerRedirect, readPaymentSettings } from "../src/server/payment-flow";
 import { openPortalDb } from "./portal-db";
+import { newFlowSummary } from "../src/server/player-detail";
+import { paymentStatusLabel } from "../src/lib/player-detail";
 
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 
@@ -28,6 +30,12 @@ test("the local seed turns the flow on, stores placeholder banks and puts one pl
       { submission_id: seedSubmissionId("card_requested"), invoice_url: null, paid_in_full_card: 1 },
     ]);
     assert.ok(SEED_STATES.every(state => /^[A-Za-z0-9-]{1,64}$/.test(seedSubmissionId(state))), "the review page accepts every seeded ID");
+    const paymentIds = (await database.prepare("SELECT id FROM plan_payments WHERE id LIKE 'seed-pp-%'").all<{ id: string }>()).results.map(row => row.id);
+    assert.ok(paymentIds.length > 0 && paymentIds.every(id => /^[A-Za-z0-9-]{1,64}$/.test(id)), "Proof checked and Reject proof accept every seeded payment ID");
+    // The player's Payment label reads the new-flow plan, not the old ledger: Funds received is not "No payment record".
+    assert.equal(paymentStatusLabel(await newFlowSummary(database, seedSubmissionId("funds_received"))), "Paid in full");
+    assert.equal(paymentStatusLabel(await newFlowSummary(database, seedSubmissionId("awaiting_payment"))), "Awaiting payment");
+    assert.equal(paymentStatusLabel(await newFlowSummary(database, seedSubmissionId("funds_received_split"))), "Deposit paid");
     assert.ok(SEED_STATES.every(state => seedEmail(state).endsWith("@example.test")));
     // Phase 3: every seeded player has a portal-only contact and its Players row; the split states have the second payment; the report rows; clear removes all of it.
     const contacts = (await database.prepare("SELECT COUNT(*) n FROM player_contacts WHERE contact_id LIKE 'skipped-seed-%'").first<{ n: number }>())?.n;

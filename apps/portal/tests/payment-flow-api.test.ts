@@ -133,15 +133,18 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€500");
     assert.equal((await paymentScreen(flow, player))?.amountStillDue, "€500", "the payer sees the amount still due");
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "card", amount: "2500", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 400, "card needs the Shopify order number");
-    assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 200);
+    // Review item 6: the recorded payment is never overwritten; the rest of a short transfer is recorded as its own part, and the parts add up.
+    assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "500", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 200);
+    assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 409, "recorded in full: a further record is refused");
+    assert.equal((await paymentScreen(flow, player))?.amountStillDue, null);
 
     // AC11: Funds received sends "You're in" to the player and a copy to the separate payer.
     sent.length = 0;
     const funds = await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "funds_received" }), flow, REVIEWER, id);
     assert.equal(funds.status, 200);
     assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(id).first<{ status: string }>())?.status, "funds_received");
-    const stored = await database.prepare("SELECT method, amount_minor, received_on FROM plan_payments WHERE submission_id = ?").bind(id).first();
-    assert.deepEqual(stored, { method: "bank_transfer", amount_minor: 250000, received_on: "2026-11-19" });
+    const { results: stored } = await database.prepare("SELECT method, amount_minor, received_on FROM plan_payments WHERE submission_id = ? ORDER BY created_at, amount_minor DESC").bind(id).all();
+    assert.deepEqual(stored, [{ method: "bank_transfer", amount_minor: 200000, received_on: "2026-11-19" }, { method: "bank_transfer", amount_minor: 50000, received_on: "2026-11-19" }]);
     assert.equal((await database.prepare("SELECT first_funds_on FROM payment_plans WHERE submission_id = ?").bind(id).first<{ first_funds_on: string }>())?.first_funds_on, "2026-11-19");
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [["paul.player@example.test", YOURE_IN_SUBJECT], ["parent@example.test", `${YOURE_IN_SUBJECT} (copy)`]]);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "funds_received" }), flow, REVIEWER, id)).status, 409, "a second tick changes nothing");
@@ -177,6 +180,9 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.match(text, new RegExp(TERMS_VERSION));
     const json = await (await getExport(REVIEWER, "json")).json() as { events: { kind: string; at: string }[] };
     assert.ok(json.events.every(event => event.at), "every event has a time");
+    // Review item 11: the set-password email is in the evidence with its subject and text; the sign-in link is removed (the token never reaches the log or GHL).
+    const invite = json.events.find(event => event.kind === "email_sent" && (event as unknown as { detail: string }).detail.includes("set_password")) as unknown as { detail: string } | undefined;
+    assert.ok(invite, "set_password email_sent"); assert.ok(invite.detail.includes(PLAYER_INVITE_SUBJECT)); assert.ok(invite.detail.includes("[link removed]")); assert.ok(!invite.detail.includes("token="));
 
     // Plan verification: nothing in the logs carries the reference, bank details or the file name.
     const all = logs.join("\n");

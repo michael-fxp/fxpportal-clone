@@ -1,0 +1,65 @@
+import { PLAYER_RULES, RULES_VERSION, WELCOME_VIDEO_SETTING, playerTaskSchema, welcomeVideoUrl } from "@/lib/player-tasks";
+import type { PlayerTask, PlayerTasksView } from "@/lib/player-tasks";
+import { NEW_FLOW_OPEN } from "@/lib/player-wizard";
+import { applicantName } from "@/lib/player-approvals";
+import { whatsappNumber } from "@/lib/onboarding";
+import type { OnboardingAnswers } from "@/lib/onboarding";
+import { requireSameOrigin } from "./security";
+
+/**
+ * Steps 1 to 5 of the new payment flow on the server (plan 0108, review item 10): the stored tasks (welcome video watched, details confirmed, rules ticked) for the wizard, and
+ * POST /api/player/tasks. Only for the signed-in player's own newest registration, a new-flow one at Proof uploaded or Funds received. Each completion is stored once (the first
+ * time wins) and written to the evidence log (`plan_events`, kind `task_completed`). Logs carry an event name only.
+ */
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const TASK_KEY: Record<PlayerTask, "welcome" | "details" | "rules"> = { welcome_video: "welcome", confirm_details: "details", rules: "rules" };
+
+type Registration = { id: string; flow_version: number; status: string; answers_json: string; payer_name: string | null; payer_email: string | null; payer_whatsapp: string | null; terms_accepted_at: string | null };
+/** The account's newest registration with its plan (null without one). */
+const newest = (database: D1Database, accountId: string) => database.prepare(`SELECT s.id, s.flow_version, s.status, s.answers_json, p.payer_name, p.payer_email, p.payer_whatsapp, p.terms_accepted_at
+  FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(accountId).first<Registration>();
+const open = (row: Registration | null): row is Registration => !!row && row.flow_version === 2 && NEW_FLOW_OPEN.includes(row.status) && !!row.terms_accepted_at;
+
+/** The wizard's view of the three stored tasks, or null when the old steps apply (an old-flow registration, or a new-flow one before the payment check). Never throws. */
+export async function playerTasks(database: D1Database, accountId: string): Promise<PlayerTasksView | null> {
+  try {
+    const row = await newest(database, accountId);
+    if (!open(row)) return null;
+    const [{ results }, setting] = await Promise.all([
+      database.prepare("SELECT task, completed_at FROM player_tasks WHERE submission_id = ?").bind(row.id).all<{ task: PlayerTask; completed_at: string }>(),
+      database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(WELCOME_VIDEO_SETTING).first<{ value: string }>(),
+    ]);
+    const done = Object.fromEntries(results.map(task => [TASK_KEY[task.task], task.completed_at])) as Partial<Record<"welcome" | "details" | "rules", string>>;
+    let answers: Partial<OnboardingAnswers> = {};
+    try { answers = JSON.parse(row.answers_json) as Partial<OnboardingAnswers>; } catch { /* shown empty */ }
+    const confirm = [
+      { label: "Name", value: applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) },
+      { label: "Email", value: answers.playerEmail ?? "" },
+      { label: "WhatsApp", value: whatsappNumber({ phoneCountry: answers.phoneCountry ?? "", whatsappNational: answers.whatsappNational ?? "" }) || answers.whatsappNational || "" },
+      ...(row.payer_name ? [{ label: "Payer", value: [row.payer_name, row.payer_email].filter(Boolean).join(", ") }] : []),
+    ];
+    return { welcome: done.welcome ?? null, details: done.details ?? null, rules: done.rules ?? null, videoUrl: welcomeVideoUrl(setting?.value), confirm };
+  } catch { log("player_tasks_read_failed"); return null; }
+}
+
+/** POST /api/player/tasks: `{ task: "welcome_video" | "confirm_details" }` or `{ task: "rules", version, ticked: [every rule id] }`. */
+export async function completePlayerTask(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string } | null): Promise<Response> {
+  try {
+    try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
+    if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
+    const parsed = playerTaskSchema.safeParse(await request.json().catch(() => undefined));
+    if (!parsed.success) return json({ error: parsed.error.issues[0]?.message ?? "Invalid request." }, 400);
+    const database = deps.database, row = await newest(database, user.id);
+    if (!open(row)) return json({ error: "This step opens after your payment is sent." }, 409);
+    const body = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString();
+    const detail = body.task === "rules" ? { version: RULES_VERSION, ticked: PLAYER_RULES.map(rule => rule.id) } : {};
+    // The evidence first, only while the task is not stored yet; then the task. A second click (or two at once) stores and logs nothing more.
+    const results = await database.batch([
+      database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'task_completed',?,? WHERE NOT EXISTS (SELECT 1 FROM player_tasks WHERE submission_id = ? AND task = ?)")
+        .bind(crypto.randomUUID(), row.id, at, user.id, JSON.stringify({ task: body.task, ...detail }), row.id, body.task),
+      database.prepare("INSERT INTO player_tasks(submission_id, account_id, task, completed_at, detail_json) VALUES (?,?,?,?,?) ON CONFLICT(submission_id, task) DO NOTHING").bind(row.id, user.id, body.task, at, JSON.stringify(detail)),
+    ]);
+    return json({ ok: true, task: body.task, stored: results[1].meta.changes === 1 });
+  } catch { log("player_task_failed"); return json({ error: "This step could not be saved. Try again." }, 500); }
+}

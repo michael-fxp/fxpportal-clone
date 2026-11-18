@@ -119,11 +119,13 @@ test("AC12 / AC13: the form's rules, the request switches a split to pay in full
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "2500", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 200);
     const short = await act("awaiting_payment_split", { action: "funds_received" });
     assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€130", "card is the standard price in full");
-    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "2630", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 200);
+    // The short card payment is not overwritten (review item 6): the rest is recorded as a second part, and the parts add up.
+    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "130", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 200);
+    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "1", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 409, "recorded in full: nothing more");
     assert.equal((await act("awaiting_payment_split", { action: "funds_received" }, OTHER_ADMIN)).status, 403);
     assert.equal((await act("awaiting_payment_split", { action: "funds_received" })).status, 200);
     assert.equal(await status("awaiting_payment_split"), "funds_received");
-    const paid = await database.prepare("SELECT method, amount_minor, received_on, shopify_order FROM plan_payments WHERE submission_id = ?").bind(sub("awaiting_payment_split")).first();
+    const paid = await database.prepare("SELECT method, SUM(amount_minor) AS amount_minor, received_on, shopify_order FROM plan_payments WHERE submission_id = ? AND recorded_at IS NOT NULL").bind(sub("awaiting_payment_split")).first();
     assert.deepEqual(paid, { method: "card", amount_minor: 263000, received_on: "2026-11-18", shopify_order: "#1001" });
     assert.ok((await database.prepare("SELECT closed_at FROM card_requests WHERE submission_id = ? AND action = 'approved'").bind(sub("awaiting_payment_split")).first<{ closed_at: string }>())?.closed_at);
     assert.equal(await playerRedirect(database, split), null, "a card player opens Steps 1 to 5 at Funds received");
