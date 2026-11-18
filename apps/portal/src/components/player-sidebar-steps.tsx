@@ -19,7 +19,7 @@ export const FOCUS_STEP_KEY = "fxp-wizard-focus";
  */
 export const stepsDiffer = (a: readonly WizardStep[] | undefined, b: readonly WizardStep[]) => !a || a.length !== b.length || a.some((step, index) => step.state !== b[index].state || step.phase !== b[index].phase);
 
-const focusHeading = () => {
+export const focusHeading = () => {
   document.querySelector(".player-wizard")?.scrollIntoView({ block: "start" });
   document.querySelector<HTMLElement>(".player-wizard .ds-wizard-panel__title")?.focus({ preventScroll: true });
 };
@@ -33,8 +33,6 @@ export function sidebarStepTarget(pathname: string, search: string, id: WizardSt
  * The player's wizard steps at the top of the sidebar (issue #143): the step on screen is marked only on Home. Pressing a step on Home changes `?step=`,
  * which the wizard reads; on another page (My profile, Settings) it opens Home on that step. Below 900px it is in the sidebar drawer, which closes on a press.
  */
-export { focusHeading };
-
 export function PlayerSidebarSteps({ steps }: { steps: readonly WizardStep[] }) {
   const pathname = usePathname(), params = useSearchParams(), router = useRouter();
   const home = pathname === PLAYER_HOME, selected = home ? stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps) : "";

@@ -289,11 +289,13 @@ test("one resolve per request (issue #143): quiet logs nothing, and an already r
     assert.equal(warned.length, 1, "not quiet: the event as before");
     console.warn = warn;
     const who = account("a", "ann@example.test"), resolved = await resolveOwnContact(stub.config, database, who, { quiet: true });
-    const before = stub.calls.length;
     assert.deepEqual(await getOwnPlayerDetail(stub.config, database, who, resolved), await getOwnPlayerDetail(stub.config, database, who));
     assert.deepEqual(await getOwnPlayerSteps(stub.config, database, who, resolved), await getOwnPlayerSteps(stub.config, database, who));
-    const calls = stub.calls.length - before;
+    // Ann has no D1 contact copy here, so each resolve reads her contact from GHL: with the resolved contact, neither function reads it again.
+    const contactReads = () => stub.calls.filter(call => call.endsWith("/contacts/ca")).length, start = contactReads();
     await getOwnPlayerDetail(stub.config, database, who, resolved); await getOwnPlayerSteps(stub.config, database, who, resolved);
-    assert.ok(stub.calls.length - before - calls < calls, "with the resolved contact, fewer GHL reads than resolving again");
+    assert.equal(contactReads(), start, "no contact read with the resolved contact");
+    await getOwnPlayerSteps(stub.config, database, who);
+    assert.equal(contactReads(), start + 1, "without it, the contact is read again");
   } finally { console.warn = warn; await proxy.dispose(); }
 });
