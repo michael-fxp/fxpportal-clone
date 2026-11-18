@@ -33,7 +33,7 @@ export type SidebarGroupData = {
  * Application frame: a collapsible sidebar plus the page area. The sidebar collapses from the button in its brand row; the state is kept in a cookie so the server can render the right
  * width on the next visit. Below 900 px the sidebar is a drawer opened from the navbar's `SidebarToggle`; a link or an element with `data-close-drawer` in the sidebar body closes it.
  */
-export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, sidebarFooter, navbar, contained = false, contentTag = "main", children }: {
+export function AppShell({ brand, brandHref = "/", pathname, Link = "a", defaultCollapsed = false, cookieName = "fxp_sidebar", sidebar, sidebarFooter, navbar, contained = false, inset = false, contentTag = "main", children }: {
   brand: string; brandHref?: string; pathname: string; Link?: ShellLink; defaultCollapsed?: boolean; cookieName?: string;
   /** Sidebar body: usually `SidebarNav`. */
   sidebar: ReactNode;
@@ -43,6 +43,8 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
   navbar?: ReactNode;
   /** Fill a fixed-height parent instead of the viewport (for the gallery). */
   contained?: boolean;
+  /** The page area (top bar and content) sits in a rounded card beside the sidebar, on the sidebar's colour (the player portal). A narrow screen keeps the full-width page. */
+  inset?: boolean;
   /** Element for the page area. Keep `main` for a page; use `div` when the shell is a demo inside another page with its own `main`. */
   contentTag?: "main" | "div"; children: ReactNode;
 }) {
@@ -61,7 +63,7 @@ export function AppShell({ brand, brandHref = "/", pathname, Link = "a", default
   }
   return (
     <Shell.Provider value={{ collapsed, pathname, Link, openMenu: () => setOpen(true) }}>
-      <div className={cx("app-shell", contained && "app-shell--contained")} data-collapsed={collapsed || undefined} data-open={open || undefined}>
+      <div className={cx("app-shell", contained && "app-shell--contained", inset && "app-shell--inset")} data-collapsed={collapsed || undefined} data-open={open || undefined}>
         <aside className="app-sidebar" id="app-sidebar" aria-label="Main navigation">
           <div className="app-sidebar__brand">
             <Link href={brandHref} className="app-sidebar__logo" aria-label={`${brand} home`}><Logo width={36} alt="" /><span className="app-sidebar__label">{brand}</span></Link>

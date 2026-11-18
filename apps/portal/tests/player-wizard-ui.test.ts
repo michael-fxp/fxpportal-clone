@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
@@ -35,10 +36,11 @@ const view = (input: WizardInput, selected?: WizardStepId, extra: Partial<Player
   const steps = wizardSteps(input), d = { ...detail, ...extra, cv: input.cv ? { status: input.cv, source: "own" as const, note: null, hasFile: true } : null, journey: { ...detail.journey!, ...extra.journey, onboarding: input.onboarding, video: input.video } };
   const shown = selected ?? steps.find(step => step.phase !== "done")!.id;
   return renderToStaticMarkup(createElement(PlayerWizardView, { detail: d, steps, selected: shown, onSelect: () => undefined }))
-    + renderToStaticMarkup(createElement(StepList, { variant: "sidebar", label: "Setup steps", steps, selected: shown, onSelect: () => undefined, className: "player-sidebar-steps" }));
+    + renderToStaticMarkup(createElement(StepList, { variant: "sidebar", numbered: true, label: "Setup steps", steps, selected: shown, onSelect: () => undefined, className: "player-sidebar-steps" }));
 };
 const stepStates = (html: string) => [...html.matchAll(/ds-step-list__step ds-step-list__step--(\w+)/g)].map(match => match[1]);
 const CONTINUE = />Continue<\/button>/;
+const css = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("the wizard is the player's Home, inside the portal shell: no top bar, logo, X or step list of its own; the steps are at the top of the sidebar", () => {
   const steps = wizardSteps({ onboarding: "approved", cv: null, video: null });
@@ -145,10 +147,12 @@ test("a done step opens again in read-only mode: the approved CV has no upload o
   assert.match(html, CONTINUE);
 });
 
-test("Shortlist and Opportunities show a Coming soon empty state", () => {
+test("Shortlist and Opportunities say Coming soon in a full-width card (owner, 18 Nov), with no badge, header or description", () => {
   for (const id of ["shortlist", "opportunities"] as const) {
     const html = view({ onboarding: "approved", cv: null, video: null }, id);
-    assert.match(html, /<div class="fxp-empty">.*is coming soon\.<\/p><\/div>/, id);
+    assert.match(html, /ds-wizard-panel--wide/, id);
+    assert.match(html, /<section class="[^"]*player-wizard__notice[^"]*"><svg[^]*is coming soon\.<\/p><\/section>/, id);
+    assert.doesNotMatch(html, /ds-wizard-panel__eyebrow|class="ds-wizard-panel__description"|fxp-empty/, id);
     assert.doesNotMatch(html, CONTINUE, id);
   }
 });
@@ -171,4 +175,31 @@ test("the CV step uses the player's CV form address (cvForm) when there is no CV
   const steps = wizardSteps({ onboarding: "approved", cv: "form_sent", video: null });
   const sent = renderToStaticMarkup(createElement(PlayerWizardView, { detail: { ...detail, cvForm: url, cv: { status: "form_sent", source: "generated", note: null, hasFile: false } }, steps, selected: "cv", onSelect: () => undefined }));
   assert.match(sent, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv\?first=James" title="CV form"/);
+});
+
+test("owner, 18 Nov: the player sidebar's steps are numbered, Continue keeps the button's own width, and the player shell is an inset card", () => {
+  const steps = wizardSteps({ onboarding: "approved", cv: null, video: null });
+  const wizard = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected: "onboarding", onSelect: () => undefined }));
+  const sidebar = view({ onboarding: "approved", cv: null, video: null }, "onboarding").slice(wizard.length);
+  assert.deepEqual([...sidebar.matchAll(/<span class="ds-step-list__number">(\d)(?:<!-- -->)?\. <\/span>([^<]+)/g)].map(match => `${match[1]}. ${match[2]}`),
+    ["1. Payment & approval", "2. CV upload", "3. Video highlights", "4. Shortlist", "5. Opportunities"].map(text => text.replace("&", "&amp;")));
+  assert.match(wizard, /ds-wizard-panel__action"><button class="btn btn-primary" type="button">Continue<\/button>/, "a default button, not the large one");
+  assert.doesNotMatch(css("../../shared/design-system/src/styles/wizard-layout.css"), /\.ds-wizard-panel__action>[^{]*\{width:100%/, "no rule stretches Continue");
+  assert.match(css("../src/app/globals.css"), /\.app-shell--inset \.player-next__button\.btn\{width:auto/, "the player's Next Action button keeps its width too");
+  assert.match(css("../src/components/portal-shell.tsx"), /inset=\{user\.key === "player"\}/, "only players get the inset card");
+  assert.match(css("../src/components/player-sidebar-steps.tsx"), /<StepList variant="sidebar" numbered /, "the portal's sidebar list is the numbered one rendered above");
+});
+
+test("owner, 18 Nov: no visible Done badge, title or description on any step (the breadcrumbs name it); Payment & approval sits in a card with Continue under it", () => {
+  const steps = wizardSteps({ onboarding: "approved", cv: null, video: null });
+  for (const selected of ["onboarding", "cv", "video", "shortlist"] as const) {
+    const html = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected, onSelect: () => undefined }));
+    assert.match(html, /class="ds-wizard-panel__title sr-only" tabindex="-1"/, `${selected}: the heading stays for screen readers and focus`);
+    assert.doesNotMatch(html, /ds-wizard-panel__eyebrow/, `${selected}: no badge above it`);
+    assert.doesNotMatch(html, /class="ds-wizard-panel__description"/, `${selected}: no visible description`);
+  }
+  const first = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected: "onboarding", onSelect: () => undefined }));
+  assert.match(first, /ds-wizard-panel--wide/);
+  assert.match(first, /<section class="[^"]*onboarding-step__main[^"]*"><dl class="player-info">[^]*<\/dl><\/section><\/div><div class="ds-wizard-panel__action"><button[^>]*>Continue/, "the rows in one card, Continue under it");
+  assert.match(css("../src/components/player-wizard.tsx"), /useCrumbTitle\(`\$\{steps\.indexOf\(step\) \+ 1\}\. \$\{step\.title\}`\)/, "the step names the last breadcrumb, numbered as in the sidebar");
 });

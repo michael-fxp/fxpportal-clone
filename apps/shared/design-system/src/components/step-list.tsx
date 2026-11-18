@@ -9,7 +9,7 @@ export type StepListItem = { id: string; title: string; state: StepListState };
 
 const STATE_TEXT: Record<StepListState, string> = { current: "Next step", pending: "Open", done: "Done", locked: "Locked" };
 
-function Marker({ state, number }: { state: StepListState; number: number }) {
+function Marker({ state, number }: { state: StepListState; number: number | null }) {
   return (
     <span className={cx("ds-step-list__marker", `ds-step-list__marker--${state}`)} aria-hidden="true">
       {state === "current" ? number : state === "done" ? <Icon name="check-circle" size={18} weight="fill" /> : state === "locked" ? <Icon name="lock" size={16} /> : <Icon name="circle-dashed" size={18} />}
@@ -38,7 +38,7 @@ export const focusStaysInside = (next: unknown, contains: (node: unknown) => boo
  * `variant="sidebar"`: the list sits in the app shell's sidebar (the player's Home): never a dropdown (below 900px the sidebar is itself a drawer, and pressing a step closes it),
  * and only the markers show while the sidebar is collapsed to icons (each step's title is then its tooltip).
  */
-export function StepList({ steps, selected, onSelect, label = "Steps", className, variant = "default" }: {
+export function StepList({ steps, selected, onSelect, label = "Steps", className, variant = "default", numbered = false }: {
   steps: readonly StepListItem[];
   /** The id of the step on screen. */
   selected: string;
@@ -46,6 +46,8 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
   label?: string;
   className?: string;
   variant?: "default" | "sidebar";
+  /** Puts the step's number before its title ("1. Payment & approval"), whatever its marker shows. */
+  numbered?: boolean;
 }) {
   const [open, setOpen] = useState(false), collapsed = useSidebarCollapsed();
   const listId = useId(), navRef = useRef<HTMLElement>(null), toggleRef = useRef<HTMLButtonElement>(null);
@@ -72,8 +74,9 @@ export function StepList({ steps, selected, onSelect, label = "Steps", className
             <button type="button" className={cx("ds-step-list__step", `ds-step-list__step--${step.state}`, step.id === selected && "is-selected")} aria-current={step.id === selected ? "step" : undefined} title={variant === "sidebar" && collapsed ? step.title : undefined} data-close-drawer={variant === "sidebar" || undefined}
               // The app moves focus to the new step's content (for example the panel heading), on a phone and on a wide screen.
               onClick={() => { setOpen(false); onSelect(step.id); }}>
-              <Marker state={step.state} number={position + 1} />
-              <span className="ds-step-list__title">{step.title}<span className="sr-only">, {STATE_TEXT[step.state]}</span></span>
+              {/* Numbered titles carry the number, so the current step's dot does not repeat it. */}
+              <Marker state={step.state} number={numbered ? null : position + 1} />
+              <span className="ds-step-list__title">{numbered && <span className="ds-step-list__number">{position + 1}. </span>}{step.title}<span className="sr-only">, {STATE_TEXT[step.state]}</span></span>
             </button>
           </li>
         ))}

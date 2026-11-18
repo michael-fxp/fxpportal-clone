@@ -4,6 +4,7 @@
 :root[data-theme=light]{color-scheme:light}
 /* Shared surfaces and menus retain their semantic roles in either theme. */
 [data-theme=dark] :is(.app-shell){background:var(--canvas)}
+@media(min-width:901px){[data-theme=dark] .app-shell.app-shell--inset{background:var(--sidebar)}}
 [data-theme=dark] :is(.dash-stat,.dash-panel,.form-card,.modal,.fxp-dialog,.ds-tags,.fxp-dropdown__trigger,.fxp-selection__control,.wizard-field input,.wizard-field textarea,.wizard-field select,.ds-table-pagination button,.ds-table-check input){background:var(--surface);color:var(--ink);border-color:var(--line)}
 [data-theme=dark] :is(.app-topbar,.dash-metrics .dash-metric+.dash-metric,.ds-record-table th,.ds-record-table td){border-color:var(--line)}
 [data-theme=dark] :is(.app-icon-button,.ds-action-trigger,.ds-action-menu button,.ds-table-person,.ds-table-date,.ds-table-tool.btn,.ds-table-page,.fxp-dropdown__trigger,.fxp-selection__trigger,.fxp-selection__option,.fxp-dropdown__option){color:var(--ink)}

@@ -46,5 +46,5 @@ export function PlayerSidebarSteps({ steps }: { steps: readonly WizardStep[] }) 
     // The step already on screen: the wizard does not change, so focus goes to its heading here (the drawer that held the button closes on a phone).
     else focusHeading();
   }
-  return <StepList variant="sidebar" label="Setup steps" steps={steps} selected={selected} onSelect={select} className="player-sidebar-steps" />;
+  return <StepList variant="sidebar" numbered label="Setup steps" steps={steps} selected={selected} onSelect={select} className="player-sidebar-steps" />;
 }

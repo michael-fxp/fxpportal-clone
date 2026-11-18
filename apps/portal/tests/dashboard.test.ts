@@ -124,6 +124,7 @@ test("Approvals: shown to admins and closers but not staff; only admins get the 
 });
 test("a player's root is Home at /player/home (issue #143; /player before it, plan 0073); admin, staff and closer sidebars and breadcrumbs do not change", () => {
   assert.deepEqual(breadcrumbsFor("/player/home", "player"), [{ label: "Home" }], "issue #143: Home is /player/home with the wizard; /player redirects there");
+  assert.deepEqual(breadcrumbsFor("/player/home", "player", "Payment & approval"), [{ label: "Home", href: "/player/home" }, { label: "Payment & approval" }], "owner, 18 Nov: the step on screen is the last crumb");
   assert.deepEqual(breadcrumbsFor("/player/home/", "player"), [{ label: "Home" }]);
   assert.deepEqual(breadcrumbsFor("/player/profile", "player"), [{ label: "Home", href: "/player/home" }, { label: "My profile" }]);
   assert.deepEqual(breadcrumbsFor("/settings", "player"), [{ label: "Home", href: "/player/home" }, { label: "Settings" }]);

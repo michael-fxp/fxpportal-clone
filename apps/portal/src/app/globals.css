@@ -79,6 +79,8 @@
 .player-next.is-done{border-color:var(--line);background:var(--surface-subtle)}
 .player-next .fxp-item{padding:0}
 .player-next__button.btn{width:100%}
+/* The player portal (inset shell): buttons keep their own width, as Continue does (owner, 18 Nov). */
+.app-shell--inset .player-next__button.btn{width:auto;justify-self:start}
 .player-flag{font-size:16px;line-height:1}
 .player-link{display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-weight:600;text-decoration:none}.player-link:hover{text-decoration:underline}
 .player-partners{margin:0;padding:0;list-style:none}
@@ -154,6 +156,9 @@
 .video-card__help{margin:0;color:var(--muted);font-size:12px;font-weight:400;line-height:18px}
 /* Player wizard on the player's Home (issue #143): the step-1 pay box. Layout is the design system's WizardLayout. */
 .player-wizard__pay{display:grid;gap:12px;justify-items:start}
+/* A locked or coming-soon step (owner, 18 Nov): its notice centred in a full-width card. */
+.player-wizard__notice{display:grid;justify-items:center;gap:8px;padding-block:40px;text-align:center;color:var(--muted)}
+.player-wizard__notice p{margin:0}.player-wizard__notice strong{color:var(--ink)}
 /* CV Upload tab: the two ways to add a CV as a centred segment, then the dropzone or the form (17 Nov 2026). */
 .cv-choice{display:grid;gap:14px;min-width:0}
 .cv-choice__switch{display:flex;justify-content:flex-start}

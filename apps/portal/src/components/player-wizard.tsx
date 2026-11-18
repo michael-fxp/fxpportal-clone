@@ -2,8 +2,8 @@
 import { useContext, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Button, Card, EmptyState, Icon, Item, ProgressSteps, StatusBadge, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
-import { CV_PLAYER_LABEL, CV_STATUS_TONE, publicCvFile } from "@/lib/cv";
+import { Alert, Button, Card, Icon, Item, ProgressSteps, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
+import { CV_PLAYER_LABEL, publicCvFile } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
 import { approvalStatusLabel } from "@/lib/player-approvals";
@@ -13,6 +13,7 @@ import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import type { VideoStatus } from "@/lib/video";
 import { videoProgress } from "@/lib/video-progress";
 import { CvCard } from "./cv-card";
+import { useCrumbTitle } from "./crumb-title";
 import { PlayerVideoStep } from "./player-video-board";
 import { FOCUS_STEP_KEY, SidebarStepsContext, focusHeading, stepsDiffer } from "./player-sidebar-steps";
 
@@ -117,25 +118,23 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void;
 }) {
   const step = steps.find(item => item.id === selected) ?? steps[0], next = step.phase === "done" ? nextOpenStep(steps, step.id) : undefined;
-  const cvStatus: CvStatus = detail?.cv?.status ?? "not_started";
-  const eyebrow = step.phase === "done" ? <StatusBadge tone="success">Done</StatusBadge>
-    : step.id === "cv" && step.phase !== "locked" && detail?.cv ? <StatusBadge tone={CV_STATUS_TONE[cvStatus]}>{CV_PLAYER_LABEL[cvStatus]}</StatusBadge>
-    : step.phase === "locked" || step.phase === "soon" ? <StatusBadge tone="neutral">{step.phase === "soon" ? "Coming soon" : "Locked"}</StatusBadge> : undefined;
-  // CV Upload and Video highlights share one layout (owner, 18 Nov): no visible heading, two full-width cards.
-  const cvCards = (step.id === "cv" || step.id === "video") && !failure && step.phase !== "locked" && step.phase !== "soon";
+  // Owner, 18 Nov: no visible eyebrow, title or description on any step; the breadcrumbs name the step (Home / Payment & approval). The heading stays for assistive technology and focus.
+  // Numbered as in the sidebar (owner, 18 Nov): Home / 1. Payment & approval.
+  useCrumbTitle(`${steps.indexOf(step) + 1}. ${step.title}`);
+  // Every step's content takes the full width in cards (owner, 18 Nov), a locked or coming-soon step's notice too.
+  const wide = !failure;
   let body: ReactNode;
   if (failure) body = <Alert tone="error">{failure}</Alert>;
-  else if (step.phase === "soon") body = <EmptyState><Icon name="clock" size={22} /><p><strong>{step.title}</strong> is coming soon.</p></EmptyState>;
-  else if (step.phase === "locked") body = <EmptyState><Icon name="lock" size={22} /><p>This step opens when <strong>{stepTitle("onboarding")}</strong> is done.</p></EmptyState>;
-  else if (step.id === "onboarding") body = <OnboardingStep detail={detail} step={step} />;
+  else if (step.phase === "soon") body = <Card className="player-wizard__notice"><Icon name="clock" size={22} /><p><strong>{step.title}</strong> is coming soon.</p></Card>;
+  else if (step.phase === "locked") body = <Card className="player-wizard__notice"><Icon name="lock" size={22} /><p>This step opens when <strong>{stepTitle("onboarding")}</strong> is done.</p></Card>;
+  else if (step.id === "onboarding") body = <Card className="onboarding-step__main"><OnboardingStep detail={detail} step={step} /></Card>;
   else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;
   else body = <VideoStep detail={detail} step={step} onChanged={onChanged} />;
   return (
     // The player's Home (issue #143): the wizard sits inside the portal shell; its step list is at the top of the sidebar (PlayerSidebarSteps), so the main area shows only the step's content.
     <WizardLayout embedded className="player-wizard">
-      {/* CV upload and Video highlights (owner, 18 Nov): no visible heading or description; the two cards take the full width. The heading stays for assistive technology and focus. */}
-      <WizardPanel key={step.id} eyebrow={cvCards ? undefined : eyebrow} title={step.title} description={DESCRIPTIONS[step.id]} headerHidden={cvCards} wide={cvCards}
-        action={next && <Button type="button" size="large" onClick={() => onSelect(next)}>Continue</Button>}>
+      <WizardPanel key={step.id} title={step.title} description={DESCRIPTIONS[step.id]} headerHidden wide={wide}
+        action={next && <Button type="button" onClick={() => onSelect(next)}>Continue</Button>}>
         {body}
       </WizardPanel>
     </WizardLayout>

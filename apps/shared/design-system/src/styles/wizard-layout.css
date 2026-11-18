@@ -18,7 +18,6 @@
 .ds-wizard-panel__description{margin:10px 0 0;color:var(--muted);font-size:15px;line-height:1.55}
 .ds-wizard-panel__body{display:grid;gap:18px;align-content:start;flex:1;min-width:0;margin-top:28px}
 .ds-wizard-panel__action{margin-top:32px}
-.ds-wizard-panel__action>.fxp-button,.ds-wizard-panel__action>a,.ds-wizard-panel__action>button{width:100%;justify-content:center}
 /* WizardPanel wide: the full content width, left aligned. Header hidden: the body starts at the top. */
 .ds-wizard-panel--wide{max-width:none}
 .ds-wizard-panel--header-hidden .ds-wizard-panel__body{margin-top:0}
@@ -42,6 +41,7 @@
 .ds-step-list__marker--current{border-radius:50%;background:var(--accent);color:#131313;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .ds-step-list__marker--done{color:var(--success)}
 .ds-step-list__title{min-width:0;overflow-wrap:anywhere}
+.ds-step-list__number{font-variant-numeric:tabular-nums}
 @media(max-width:760px){
   .ds-wizard-screen{padding:0}
   .ds-wizard{min-height:100svh;border:0;border-radius:0;box-shadow:none}

@@ -47,6 +47,13 @@
 .app-shell:has(.ds-kanban--fill) .app-main{min-height:0}
 .app-shell:has(.ds-kanban--fill) .app-content{display:flex;flex-direction:column;min-height:0}
 .app-shell:has(.ds-kanban--fill) .app-content>:has(>.ds-kanban--fill){display:flex;flex-direction:column;flex:1 1 0;min-height:0}
+/* Inset (the player portal): the page area is a card beside the sidebar, on the sidebar's colour; the sidebar loses its edge line. Wide screens only: a phone keeps the full-width page under the drawer. */
+@media(min-width:901px){
+ .app-shell.app-shell--inset{background:var(--sidebar)}
+ .app-shell--inset .app-sidebar{border-right-color:transparent}
+ .app-shell--inset .app-main{min-height:calc(100svh - 16px);margin:8px 8px 8px 0;border:1px solid var(--sidebar-line);border-radius:16px;background:var(--canvas);box-sizing:border-box}
+ .app-shell--inset .app-topbar{border-top-left-radius:15px;border-top-right-radius:15px}
+}
 @media(min-width:901px){
  .app-sidebar-toggle{display:none}
  .app-shell[data-collapsed] .app-sidebar{width:68px}

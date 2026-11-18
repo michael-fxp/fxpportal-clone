@@ -53,7 +53,7 @@ export function WizardLayout({ steps, children, closeHref = "", closeLabel = "Cl
 }
 
 /**
- * One step's content: a large heading, a one-line description, the body, and an optional wide primary action at the bottom (`action`, usually Continue).
+ * One step's content: a large heading, a one-line description, the body, and an optional primary action at the bottom at the button's own width (`action`, usually Continue).
  * Leave `action` out for a waiting state, so the player cannot go past work that is not complete.
  * `headerHidden`: the heading and description are only for assistive technology (the heading still takes focus after a step change); the body starts at the top.
  * `wide`: the body takes the full width of the content area, left aligned, instead of the 720px reading column.

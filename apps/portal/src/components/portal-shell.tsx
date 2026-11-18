@@ -33,7 +33,7 @@ export function PortalShell({ user, groups, defaultCollapsed, notifications = fa
   }
   return (
     <ToastProvider>
-      <AppShell brand={shellBrand(user.key)} brandHref={user.key === "player" ? "/player/home" : "/"} pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed}
+      <AppShell brand={shellBrand(user.key)} brandHref={user.key === "player" ? "/player/home" : "/"} pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed} inset={user.key === "player"}
         navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname, user.key, crumbTitle)}
           search={<SearchField className="navbar__search" collapsible value={jump} onChange={value => { setJump(value); setMissed(false); }} onSubmit={go} placeholder="Go to page" label="Go to page" invalid={missed}
             results={searchPages(groups, jump)} onSelectResult={href => { setJump(""); router.push(href); }} emptyText="No page matches" />}
