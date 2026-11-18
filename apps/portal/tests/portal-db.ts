@@ -15,8 +15,34 @@ export async function applyMigrationFile(database: D1Database, filename: string)
  * `upTo` stops after that migration file (for example "0007_onboarding_submissions.sql") so a test can seed the older shape first.
  * Each call gets a fresh, non-persistent database.
  */
+type PortalProxy = Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database; PORTAL_FILES: R2Bucket }>>>;
+
+const withLimit = <T>(work: Promise<T>, ms: number, label: string) => new Promise<T>((done, fail) => {
+  const timer = setTimeout(() => fail(new Error(`${label} took over ${ms} ms`)), ms);
+  work.then(value => { clearTimeout(timer); done(value); }, error => { clearTimeout(timer); fail(error); });
+});
+
+/**
+ * Starts wrangler's simulator with a time limit and one retry. When several test runs share the machine, a workerd start can stall
+ * with no pending handle, and node:test then waits forever on that promise. A stalled start is abandoned (disposed when it settles).
+ * `dispose` is bounded too, because a workerd that already exited can leave it pending.
+ */
+async function startProxy(): Promise<PortalProxy> {
+  for (let attempt = 1; ; attempt++) {
+    const start = getPlatformProxy<{ DB: D1Database; PORTAL_FILES: R2Bucket }>({ configPath: resolve("wrangler.jsonc"), persist: false });
+    try {
+      const proxy = await withLimit(start, 30_000, "wrangler simulator start");
+      const dispose = proxy.dispose.bind(proxy);
+      return Object.assign(proxy, { dispose: () => withLimit(dispose(), 15_000, "wrangler simulator dispose").catch(() => undefined) });
+    } catch (error) {
+      start.then(late => late.dispose(), () => undefined);
+      if (attempt >= 2) throw error;
+    }
+  }
+}
+
 export async function openPortalDb(upTo?: string) {
-  const proxy = await getPlatformProxy<{ DB: D1Database; PORTAL_FILES: R2Bucket }>({ configPath: resolve("wrangler.jsonc"), persist: false });
+  const proxy = await startProxy();
   const database = proxy.env.DB;
   const names = (await readdir(resolve("migrations"))).filter(name => name.endsWith(".sql")).sort().filter(name => !upTo || name <= upTo);
   for (const filename of names) await applyMigrationFile(database, filename);
