@@ -10,7 +10,7 @@ export const PLAYER_HOME = "/player/home";
 /** The sidebar's steps (from the layout), so Home can see that they are out of date. */
 export const SidebarStepsContext = createContext<readonly WizardStep[] | undefined>(undefined);
 
-/** Set before a step opens Home from another page: the wizard then focuses the step heading once on mount. */
+/** Set to the step id before a step opens Home from another page: the wizard focuses that step's heading once on mount, only if it is the step on screen. */
 export const FOCUS_STEP_KEY = "fxp-wizard-focus";
 
 /** Home's steps differ from the sidebar's (the layout computed them before a change and was not re-rendered). */
@@ -38,7 +38,7 @@ export function PlayerSidebarSteps({ steps }: { steps: readonly WizardStep[] }) 
   function select(id: string) {
     const target = sidebarStepTarget(pathname, window.location.search, id as WizardStepId);
     if (target.push === "router") {
-      try { sessionStorage.setItem(FOCUS_STEP_KEY, "1"); } catch { /* storage blocked: focus stays where it was */ }
+      try { sessionStorage.setItem(FOCUS_STEP_KEY, id); } catch { /* storage blocked: focus stays where it was */ }
       router.push(target.url);
     }
     else if (id !== selected) window.history.pushState(null, "", target.url);

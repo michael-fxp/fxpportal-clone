@@ -13,6 +13,8 @@ import { readGuardian } from "./guardian";
 import { CONTACT_ID, isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { paymentLinkState } from "@/lib/payment-link";
+import { playerWizardSteps } from "@/lib/player-wizard";
+import type { WizardStep } from "@/lib/player-wizard";
 import { loadLedger } from "./payments-ledger";
 import { playerChanges } from "./player-edit";
 import { playerStatus } from "./players-store";
@@ -79,6 +81,22 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
   // Plan 0086 decision 2: the player's own intake is CV + highlights and Shortlist only; the Application form is never built for this audience, so it is not in the page or its payload.
   view.intake = intakeSections(own.contact, own.fields, "player");
   return { status: "ready", detail: view };
+}
+
+/**
+ * The wizard steps of the signed-in player's own record, for the sidebar on every player page (issue #143). The same gate as `getOwnPlayerDetail` (`resolveOwnContact`:
+ * linked, valid contact ID, email match, the portal-only check) and the same status columns, without the rest of the record. The profile is the D1 contact copy when there
+ * is one; GHL is read only when there is no copy, as for Home. Not ready: the steps of a profile being set up, as Home shows them.
+ */
+export async function getOwnPlayerSteps(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<WizardStep[]> {
+  const own = await resolveOwnContact(config, database, account);
+  if (own.status !== "ready") return playerWizardSteps(undefined);
+  const [submission, cv, video] = await Promise.all([
+    database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id, own.contactId).first<{ status: ApprovalStatus }>(),
+    cvSummary(database, own.contactId),
+    videoSummary(database, own.contactId),
+  ]);
+  return playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null }, cv, player: own.player });
 }
 
 /** The page's data from one player's GHL fields, the player's D1 status and the given registrations (newest first). */

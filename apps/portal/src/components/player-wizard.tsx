@@ -143,26 +143,30 @@ export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; fail
     if (params.get("step") !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
   }, [params, selected]);
   // After a step change (Continue, the sidebar's step list, Back or Forward), focus goes to the new step's heading; not on first load or a refresh.
-  // Opened from a step in the sidebar on another page: focus the heading once on mount.
+  // Opened from a step in the sidebar on another page: focus the heading once on mount. The flag is removed inside the frame, so React's second dev run schedules it again.
   const shown = useRef<WizardStepId | null>(null);
   useEffect(() => {
     let opened = false;
-    if (shown.current === null) {
-      try { opened = sessionStorage.getItem(FOCUS_STEP_KEY) === "1"; sessionStorage.removeItem(FOCUS_STEP_KEY); } catch { /* storage blocked */ }
+    if (shown.current === null || shown.current === selected) {
+      try { opened = sessionStorage.getItem(FOCUS_STEP_KEY) === selected; } catch { /* storage blocked */ }
     }
     const changed = shown.current !== null && shown.current !== selected;
     shown.current = selected;
     if (!changed && !opened) return;
-    const frame = requestAnimationFrame(focusHeading);
+    const frame = requestAnimationFrame(() => {
+      try { sessionStorage.removeItem(FOCUS_STEP_KEY); } catch { /* storage blocked */ }
+      focusHeading();
+    });
     return () => cancelAnimationFrame(frame);
   }, [selected]);
   // The sidebar's steps come from the shared layout, which in-app navigation does not re-render: when they differ from this page's, refresh once so both agree.
   const sidebarSteps = useContext(SidebarStepsContext), refreshed = useRef(false);
   useEffect(() => {
-    if (refreshed.current || !stepsDiffer(sidebarSteps, steps)) return;
+    // Not when this page's record failed to load: its steps are then only a placeholder.
+    if (refreshed.current || failure || !stepsDiffer(sidebarSteps, steps)) return;
     refreshed.current = true;
     router.refresh();
-  }, [sidebarSteps, steps, router]);
+  }, [sidebarSteps, steps, failure, router]);
   function select(id: WizardStepId) {
     if (id !== selected) window.history.pushState(null, "", stepSearch(window.location.search, id));
   }

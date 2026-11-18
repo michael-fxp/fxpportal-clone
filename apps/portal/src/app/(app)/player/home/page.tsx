@@ -17,7 +17,7 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const target = homeRedirect(await searchParams);
   if (target) redirect(target);
   const { detail, failure } = await ownPlayerPage();
-  // The same steps as the sidebar's step list (the layout reads the record once per request: ownPlayerPage is cached).
+  // The same steps as the sidebar's step list (getOwnPlayerSteps uses the same gate and statuses).
   const steps = playerWizardSteps(detail);
   return <PlayerWizard detail={detail} failure={failure} steps={steps} />;
 }
