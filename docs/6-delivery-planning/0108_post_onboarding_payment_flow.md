@@ -145,7 +145,7 @@ Tests: `tests/payment-flow-review-fixes.test.ts` (one test per item, including c
 Round 2 (PR #150). Migration `0035_payment_void.sql`: `plan_payments.voided_at`, `void_reason`.
 
 1. Activation is recoverable: `activated_at` is written last, after the account is created and linked and every send step ran. The account and link steps are idempotent; each send (set-password email, letter, payer copy, WhatsApp copies, `account_created` event) is claimed once by its key `activation:<step>:<submission>` in `scheduled_sends`. A mailer failure releases that key. A retry (the next call, or the cron job's new `activations` step for plans unactivated 10 minutes after setup) finishes the rest and sends nothing twice.
-2. Reject proof only touches a proof not yet recorded (`recorded_at IS NULL` in the lookup, the claim and the update). New funds-reviewer action Void recorded part (`void_payment`, with reason; button on /approvals/[id]): evidence event `payment_voided` is the claim; the part stops counting (`rejected_at`, `voided_at`, `void_reason`); the version moves. A second-payment void reopens a cleared overdue flag when the payment is short again (`overdue_reopened`), and reminders and flags go on. A first-payment void is refused once Funds received is ticked, with a message. A void is not shown to the player as a rejection.
+2. Reject proof only touches a proof not yet recorded (`recorded_at IS NULL` in the lookup, the claim and the update). New funds-reviewer action Void recorded part (`void_payment`, with reason; button on /approvals/[id]): evidence event `payment_voided` is the claim; the part stops counting (`rejected_at`, `voided_at`, `void_reason`); the version moves. A second-payment void reopens a cleared overdue flag when the payment is short again (`overdue_reopened`); reminders already sent are not sent again (round 3, item 7). A first-payment void is refused once Funds received is ticked, with a message. A void is not shown to the player as a rejection.
 3. The overdue stamp is the claim and re-checks in the same statement that the recorded second-payment total is below the second amount (and the status is Funds received), so a payment recorded after the job read the row is never flagged.
 4. `first_funds_on` is the earliest qualifying funds date of the first payment's parts.
 5. Resend invite (Users) for a player whose newest registration is new-flow uses the setup wording (`SETUP_INVITE_INTRO`), never "registration is approved". Legacy unchanged.
@@ -156,6 +156,18 @@ Round 2 (PR #150). Migration `0035_payment_void.sql`: `plan_payments.voided_at`,
 10. Mail evidence stores the plain-text body only; the HTML is not stored, by design (same sentences, smaller rows).
 
 Tests: `tests/payment-flow-review-fixes-2.test.ts` (one test per item); `payment-flow-cron.test.ts` counts include `activations`.
+
+Round 3 (PR #150). Migration `0036_payment_flow_send_steps.sql`: `scheduled_sends.completed_at` (existing keys marked completed), `payment_plans.activation_attempts`, `activation_failed_at`.
+
+1. Activation steps are claimed and completed apart (`sendSteps` in `payment-flow.ts`): a key is claimed by its insert and completed (`completed_at`) only after its send succeeded; a failed send deletes its own key. A key another call holds and has not completed is not done, so that call does not stamp. `activated_at` is written by one conditional statement that checks every expected step key is completed. A claim never completed and older than 10 minutes (the lease) is taken over by the next call or the job.
+2. Activation job: least-tried, then oldest first (`activation_attempts`, `created_at`), each attempt counted. After 5 failures, or at once when the player's email belongs to a non-player account (`blocked`), the plan is no longer retried: `activation_failed_at`, an `activation_failed` evidence event (reason, attempts) and an in-app notice to the funds reviewers. A stuck plan does not stop the others in the same run.
+3. Welcome: each delivery (player email, payer copy, `welcome_pack` event, WhatsApp, in-app notices) is a step `welcome:<step>:<submission>`; `welcome_sent_at` is stamped only when all are completed. The job's new `welcomes` step retries plans at Funds received for more than 10 minutes without `welcome_sent_at`, sending only the unfinished steps.
+4. Record payment: the claim re-checks the recorded total this page read also when a proof waits, so a part voided (or recorded) in between makes it a 409. The overdue clear (event and stamp) is conditional on the recorded second-payment total after the write covering the second amount, in the same statement.
+5. Payment screen: after a short recorded part the bank instructions show the remaining balance (EUR, and the local amount at the fixed rate, rounded up), for the first and the second payment.
+6. Card request: the "no bank transfer part recorded" check is also in the request insert's WHERE.
+7. Wording: after a second-payment void only the overdue flag reopens; reminders and flags already sent are not sent again (their keys stay claimed).
+
+Tests: `tests/payment-flow-review-fixes-3.test.ts` (one test per item); `payment-flow-cron.test.ts` counts include `activationFailures` and `welcomes`.
 
 ### Local demo (plan 3)
 

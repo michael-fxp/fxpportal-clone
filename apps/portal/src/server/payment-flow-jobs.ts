@@ -3,7 +3,7 @@ import { payerReminderMail, staffFlagMail, FLAG_BODY, FLAG_TITLE } from "@/lib/p
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappTemplate } from "./payment-flow-contact";
-import { activatePlan, dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged } from "./payment-flow";
+import { activatePlan, dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcome } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 
 /**
@@ -22,8 +22,12 @@ import type { FlowDeps, PlanRow } from "./payment-flow";
  *   A card request switches a split to pay in full, which ends the split reminders.
  * - Players whose live GHL contact could not be made at setup are retried.
  * - Activations a transient failure left unfinished (review round 2, item 1) are retried after 10 minutes; each activation send has its own key, so nothing goes twice.
+ *   Round 3, item 2: oldest first and least-tried first; each attempt is counted. After ACTIVATION_MAX_ATTEMPTS failures, or at once on a permanent failure (the email belongs
+ *   to a non-player account), the plan is no longer retried: an `activation_failed` event and an in-app notice to the funds reviewers. A stuck plan never blocks the others.
+ * - Welcome deliveries left unfinished (round 3, item 3) are retried after 10 minutes; only the steps not yet completed are sent.
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number };
+export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number };
+export const ACTIVATION_MAX_ATTEMPTS = 5;
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const UNPAID = "('awaiting_payment', 'card_requested', 'card_link_sent')";
@@ -77,10 +81,30 @@ async function once(deps: FlowDeps, key: string, at: string, stamp: D1PreparedSt
 
 type UnpaidRow = { id: string; status: string; invite_sent_at: string | null; activated_at: string; offer_expires_on: string; reminder_1d_at: string | null; reminder_3d_at: string | null; reminder_expiry_at: string | null; closer_flag_at: string | null };
 
+/**
+ * Stops the activation retries for a plan (round 3, item 2): the stamp is the claim; then the `activation_failed` evidence event and an in-app notice to the funds reviewers.
+ */
+async function activationFailed(deps: FlowDeps, submissionId: string, at: string, reason: string, attempts: number): Promise<boolean> {
+  const database = deps.database;
+  const results = await database.batch([
+    database.prepare("UPDATE payment_plans SET activation_failed_at = ? WHERE submission_id = ? AND activated_at IS NULL AND activation_failed_at IS NULL").bind(at, submissionId),
+    database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'activation_failed',NULL,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND activation_failed_at = ?)")
+      .bind(crypto.randomUUID(), submissionId, at, JSON.stringify({ reason, attempts }), submissionId, at),
+  ]);
+  if (results[0].meta.changes !== 1) return false;
+  const plan = await loadPlan(database, submissionId), audience = await reviewers(database), name = (plan && nameOf(plan)) || "A player";
+  const body = reason === "not_player_account" ? "The player's email belongs to a staff account, so no player account was made. Fix the email, then set the player up again."
+    : "The account, letter or set-password email could not be sent after several tries. Check the email address and the mail service.";
+  if (audience.length) await database.batch(audience.map(row => database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(), row.id, "payment_activation_failed", `Setup not sent for ${name}`, body, `/approvals/${submissionId}`, at)));
+  else log("payment_flag_no_recipient");
+  return true;
+}
+
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0 };
   const plans = new Map<string, PlanRow | null>();
   const planOf = async (id: string) => { if (!plans.has(id)) plans.set(id, await loadPlan(database, id)); return plans.get(id) ?? null; };
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -194,10 +218,31 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   });
 
   // Unfinished activations (review round 2, item 1): eligible, not activated, saved more than 10 minutes ago (the setup call itself usually finishes it).
+  // Round 3, item 2: least-tried and oldest first, attempts counted, given up after ACTIVATION_MAX_ATTEMPTS or a permanent failure. One plan failing does not stop the next.
   await job("activations", async () => {
     const { results } = await database.prepare(`SELECT p.submission_id AS id FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.flow_version = 2 AND s.status = 'awaiting_payment'
-      AND p.activated_at IS NULL AND p.split_declined_at IS NULL AND (p.split_custom = 0 OR p.split_approved_at IS NOT NULL) AND p.created_at <= ? LIMIT 20`).bind(new Date(nowMs - 10 * 60_000).toISOString()).all<{ id: string }>();
-    for (const row of results) if (await activatePlan(deps, row.id) === "activated") counts.activations++;
+      AND p.activated_at IS NULL AND p.activation_failed_at IS NULL AND p.split_declined_at IS NULL AND (p.split_custom = 0 OR p.split_approved_at IS NOT NULL) AND p.created_at <= ?
+      ORDER BY p.activation_attempts, p.created_at, p.submission_id LIMIT 20`).bind(new Date(nowMs - 10 * 60_000).toISOString()).all<{ id: string }>();
+    for (const row of results) {
+      try {
+        const attempt = await database.prepare("UPDATE payment_plans SET activation_attempts = activation_attempts + 1 WHERE submission_id = ? AND activated_at IS NULL AND activation_failed_at IS NULL RETURNING activation_attempts")
+          .bind(row.id).first<{ activation_attempts: number }>();
+        if (!attempt) continue;
+        const result = await activatePlan(deps, row.id);
+        if (result === "activated") { counts.activations++; continue; }
+        if (result === "blocked" || (result === "failed" && attempt.activation_attempts >= ACTIVATION_MAX_ATTEMPTS)) {
+          if (await activationFailed(deps, row.id, at, result === "blocked" ? "not_player_account" : "retries_exhausted", attempt.activation_attempts)) counts.activationFailures++;
+        }
+      } catch { log("payment_job_activation_failed"); }
+    }
+  });
+
+  // Unfinished welcome deliveries (round 3, item 3): Funds received more than 10 minutes ago and `welcome_sent_at` not stamped. Only the open steps are sent.
+  await job("welcomes", async () => {
+    const { results } = await database.prepare(`SELECT p.submission_id AS id FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.flow_version = 2
+      AND p.funds_received_at IS NOT NULL AND p.welcome_sent_at IS NULL AND p.funds_received_at <= ? ORDER BY p.funds_received_at, p.submission_id LIMIT 20`)
+      .bind(new Date(nowMs - 10 * 60_000).toISOString()).all<{ id: string }>();
+    for (const row of results) if (await welcome(deps, row.id)) counts.welcomes++;
   });
 
   console.log(JSON.stringify({ event: "payment_jobs_done", ...counts }));
