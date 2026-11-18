@@ -103,7 +103,12 @@ export async function sendLogged(deps: FlowDeps, submissionId: string, recipient
 }
 /** As `sendLogged`, telling a skip (no mailer, mail guard: a retry would not help) from a failed send (the mailer threw: a retry may). The evidence stores the plain-text body only (HTML not stored, by design). */
 export async function sendLoggedResult(deps: FlowDeps, submissionId: string, recipient: Recipient, mail: Mail, template: string): Promise<"sent" | "skipped" | "failed"> {
-  if (!deps.mailer) { log("payment_mail_unconfigured"); await record(deps, submissionId, "email_skipped", { template, recipient, reason: "not_configured" }); return "skipped"; }
+  // Review round 6, item 1: in production a missing mailer is a failure (the step is released and retried), never a delivery. Outside production it is a skip on purpose.
+  if (!deps.mailer) {
+    log("payment_mail_unconfigured");
+    if (deps.environment === "production") { await record(deps, submissionId, "email_failed", { template, recipient, reason: "not_configured" }); return "failed"; }
+    await record(deps, submissionId, "email_skipped", { template, recipient, reason: "not_configured" }); return "skipped";
+  }
   if (!mailAllowed(deps.environment, deps.testRecipients, mail.to)) { log("payment_mail_refused"); await record(deps, submissionId, "email_skipped", { template, recipient, reason: "mail_guard" }); return "skipped"; }
   try {
     await deps.mailer(mail);
@@ -238,23 +243,32 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
         const inviteDeps: InviteDeps = { database, mailer: withMailEvidence(database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl, now: deps.now, contact: deps.contact };
         const result = await issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO });
         if (result === "sent") await database.prepare("UPDATE payment_plans SET invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
-        else await record(deps, submissionId, "email_skipped", { template: "set_password", recipient: "player", result });
-        return result !== "failed";
+        else await record(deps, submissionId, deps.environment === "production" ? "email_failed" : "email_skipped", { template: "set_password", recipient: "player", result });
+        // Review round 6, item 1: in production only a sent invitation completes the step (an unavailable mailer is retried); elsewhere the mail guard's skip is on purpose.
+        return deps.environment === "production" ? result === "sent" : result !== "failed";
       });
       // The WhatsApp copy points to the email: the set-password link is a secret and never goes to GHL.
       await once("whatsapp_set_password", async () => whatsappDone(await requestWhatsapp(deps, submissionId, "set_password", { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href })));
     }
     const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
+    // Review round 6, item 6: once Funds received is ticked the letter ("offer open until..., pay now") is never sent; its steps complete as skipped, with an evidence note.
+    const paidSkip = async (step: string) => {
+      const row = await database.prepare("SELECT funds_received_at FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ funds_received_at: string | null }>();
+      if (!row?.funds_received_at) return false;
+      await record(deps, submissionId, "letter_skipped", { step, reason: "funds_received" });
+      return true;
+    };
     const attachment = () => ({ filename: "FutXPerform-Acceptance-Letter.pdf", content: pdfBase64(acceptanceLetterPdf(input)) });
     await once("letter", async () => {
+      if (await paidSkip("letter")) return true;
       const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, to: plan.player_email, copy: false }), attachments: [attachment()] }, "acceptance_letter");
       if (result === "sent") await database.prepare("UPDATE payment_plans SET letter_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
       if (result !== "failed") await record(deps, submissionId, "letter_generated", { sent: result === "sent" });
       return result !== "failed";
     });
-    if (payerIsSeparate(plan)) await once("letter_copy", async () => await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, to: plan.payer_email, copy: true }), attachments: [attachment()] }, "acceptance_letter_copy") !== "failed");
+    if (payerIsSeparate(plan)) await once("letter_copy", async () => await paidSkip("letter_copy") || await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, to: plan.payer_email, copy: true }), attachments: [attachment()] }, "acceptance_letter_copy") !== "failed");
     // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email).
-    await once("whatsapp_letter", async () => whatsappDone(await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference })));
+    await once("whatsapp_letter", async () => await paidSkip("whatsapp_letter") || whatsappDone(await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference })));
     // A failed step (released) or one another call still holds leaves activation open for the retry.
     if (!steps.complete) return "failed";
     // Round 3, item 1: the stamp itself verifies every expected step is completed.
@@ -725,6 +739,13 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
     const claimEvent = (eventId: string, kind: string, detail: Record<string, unknown>, where: string, binds: unknown[]) =>
       database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE ${where}`).bind(eventId, id, at, kind, actor, JSON.stringify(detail), ...binds);
     const claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
+    /**
+     * Review round 6, item 4: the second due date counts from the earliest valid (not voided) recorded part of the first payment once those parts cover it, not only at the
+     * Funds received tick; a void that leaves it short clears it again. Runs after the claim (its id is the last bind), before Funds received only.
+     */
+    const firstFundsStatement = (cardOnly: boolean, eventId: string) => database.prepare(`UPDATE payment_plans SET first_funds_on = CASE WHEN ${recordedSql(1, cardOnly)} >= ?
+        THEN (SELECT MIN(received_on) FROM plan_payments WHERE submission_id = ? AND seq = 1 AND rejected_at IS NULL AND recorded_at IS NOT NULL${cardOnly ? " AND method = 'card'" : ""}) ELSE NULL END, updated_at = ?
+      WHERE submission_id = ? AND funds_received_at IS NULL AND ${claimed}`).bind(id, dueOf(plan, 1), id, at, id, eventId);
     const review = async () => json({ ok: true, review: await planReview(database, id, { id: actor, reviewer: true }) });
 
     if (body.action === "approve_split") {
@@ -829,8 +850,13 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
           AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND version = ? AND flow_version = 2)
           AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND ${payment.seq === 1 ? "funds_received_at IS NULL" : "funds_received_at IS NOT NULL"})`, [body.paymentId, id, id, from, plan.version, id]),
         database.prepare(`UPDATE plan_payments SET rejected_at = ?, rejected_by = ?, voided_at = ?, void_reason = ? WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL AND ${claimed}`).bind(at, actor, at, body.reason, body.paymentId, eventId),
-        // Every action moves the version, so a page opened before the void is stale.
-        database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),
+        // Every action moves the version, so a page opened before the void is stale. Review round 6, item 7: in Proof uploaded, a void that leaves nothing recorded and no proof
+        // waiting sends the player back to Awaiting payment (as a rejected first proof does), so the upload and the card rules apply again.
+        payment.seq === 1 && from === "proof_uploaded"
+          ? database.prepare(`UPDATE onboarding_submissions SET status = CASE WHEN ${recordedSql(1)} = 0 AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND seq = 1 AND rejected_at IS NULL AND recorded_at IS NULL)
+              THEN '${nextPlanStatus("proof_uploaded", "reject_first_proof")}' ELSE status END, version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(id, id, at, id, eventId)
+          : database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),
+        ...(payment.seq === 1 ? [firstFundsStatement(from === "card_link_sent", eventId)] : []),
         ...(payment.seq === 2 ? [
           database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'overdue_reopened',?,'{}' FROM payment_plans WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NOT NULL
             AND ${recordedSql(2)} < split_second_minor AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
@@ -881,7 +907,7 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
             AND ${recordedSql(2)} >= split_second_minor AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
           database.prepare(`UPDATE payment_plans SET overdue_cleared_at = ?, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL
             AND ${recordedSql(2)} >= split_second_minor AND ${claimed}`).bind(at, at, id, id, eventId),
-        ] : []),
+        ] : [firstFundsStatement(cardOnly, eventId)]),
       ]);
       if (results[0].meta.changes !== 1) return stale();
       return review();

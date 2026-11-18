@@ -119,22 +119,32 @@ export function cardReturnedMail(input: { to: string; playerName: string; baseUr
  */
 export type ReminderKind = "1d" | "3d" | "expiry" | "second_7d" | "second_2d" | "second_due";
 export const REMINDER_SUBJECT: Record<ReminderKind, string> = {
-  "1d": "Complete your FutXPerform payment", "3d": "Your FutXPerform place is waiting", expiry: "Your FutXPerform offer ends tomorrow",
+  "1d": "Complete your FutXPerform payment", "3d": "Your FutXPerform place is waiting", expiry: "Your FutXPerform offer ends soon",
   second_7d: "Your second payment is due in 7 days", second_2d: "Your second payment is due in 2 days", second_due: "Your second payment is due today",
 };
-export function payerReminderMail(input: { to: string; kind: ReminderKind; playerName: string; payer: boolean; amount: string; date: string; baseUrl: string }): Mail {
+/**
+ * Review round 6, item 2: the expiry reminder goes out in the last 24 hours, so on the expiry date itself or the day before. It names the date, or says "today" when `today` (the
+ * business-time-zone date it is sent) is the expiry date; it never says "tomorrow".
+ */
+export const expiryWhen = (date: string, today?: string) => today === date ? `today, ${longDate(date)}` : longDate(date);
+export function reminderSubject(kind: ReminderKind, date: string, today?: string): string {
+  if (kind !== "expiry") return REMINDER_SUBJECT[kind];
+  return today === date ? "Your FutXPerform offer ends today" : `Your FutXPerform offer ends on ${longDate(date)}`;
+}
+export function payerReminderMail(input: { to: string; kind: ReminderKind; playerName: string; payer: boolean; amount: string; date: string; baseUrl: string; today?: string }): Mail {
   const name = bodyLine(input.playerName) || "the player";
   const who = input.payer ? `${name}'s` : "your";
   const second = input.kind.startsWith("second_");
   const lead = second
     ? `This is a reminder that ${who} second payment of ${input.amount} is due on ${longDate(input.date)}. Use the same reference as the first payment.`
     : input.kind === "expiry"
-      ? `${input.payer ? `${name}'s` : "Your"} FutXPerform offer ends at the end of ${longDate(input.date)}. Complete the payment of ${input.amount} before then to keep the place.`
+      ? `${input.payer ? `${name}'s` : "Your"} FutXPerform offer ends at the end of ${expiryWhen(input.date, input.today)}. Complete the payment of ${input.amount} before then to keep the place.`
       : `${input.payer ? `${name}'s` : "Your"} FutXPerform place is waiting. Complete the payment of ${input.amount} before the offer ends on ${longDate(input.date)}.`;
   const next = second ? "The payment screen shows the bank details and the reference. Upload the proof of payment there after the transfer." : "Sign in to the portal: the payment screen shows how to pay and the reference. Contact FXP first about any payment issue.";
   const link = new URL("/player/payment", input.baseUrl).href;
-  const html = emailLayout({ preheader: REMINDER_SUBJECT[input.kind], logoUrl: emailLogoUrl(link), blocks: [emailParagraph(lead), emailParagraph(next), emailButton(link, "Open the payment screen")] });
-  return { to: input.to, subject: REMINDER_SUBJECT[input.kind], html, text: [lead, next, `Open the payment screen: ${link}`].join("\n\n") };
+  const subject = reminderSubject(input.kind, input.date, input.today);
+  const html = emailLayout({ preheader: subject, logoUrl: emailLogoUrl(link), blocks: [emailParagraph(lead), emailParagraph(next), emailButton(link, "Open the payment screen")] });
+  return { to: input.to, subject, html, text: [lead, next, `Open the payment screen: ${link}`].join("\n\n") };
 }
 
 export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice";
@@ -150,13 +160,16 @@ export const FLAG_BODY: Record<FlagKind, string> = {
   check: "Open the proof and select Proof checked, or reject it with a reason.",
   funds: "Check the bank for the payment reference. Record the payment when it arrives, or contact the player.",
   card: "Approve with a Shopify invoice link, decline with a reason, or contact the player first.",
-  closer: "The offer ends at the end of tomorrow. Contact the player, or set a new expiry date on the registration.",
+  closer: "The offer ends within 24 hours. Contact the player, or set a new expiry date on the registration.",
   overdue: "The player is flagged as payment overdue. The flag clears when the second payment is recorded.",
   expired_invoice: "Cancel the unpaid Shopify invoice, then record Invoice cancelled. The portal removes the link.",
 };
-export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number }): Mail {
+/** The flag body; the closer flag names the expiry date, or "today" (review round 6, item 2). */
+export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string }) => kind === "closer" && expiry
+  ? `The offer ends at the end of ${expiryWhen(expiry.date, expiry.today)}. Contact the player, or set a new expiry date on the registration.` : FLAG_BODY[kind];
+export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string } }): Mail {
   const name = bodyLine(input.playerName) || "A player";
-  const subject = FLAG_TITLE[input.kind](name, input.seq), body = FLAG_BODY[input.kind];
+  const subject = FLAG_TITLE[input.kind](name, input.seq), body = flagBody(input.kind, input.expiry);
   const html = emailLayout({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), blocks: [emailParagraph(subject), emailParagraph(body), emailButton(input.reviewUrl, "Open the registration")] });
   return { to: input.to, subject, html, text: [subject, body, `Open the registration: ${input.reviewUrl}`].join("\n\n") };
 }

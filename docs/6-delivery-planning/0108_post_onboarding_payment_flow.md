@@ -187,6 +187,18 @@ Round 5 (PR #150). No migration.
 
 Tests: `tests/payment-flow-review-fixes-5.test.ts` (one test per item; item 1 runs the full repro).
 
+Round 6 (PR #150). No migration.
+
+1. Unavailable mail in production: no mailer in production is a failed send (`email_failed`, reason `not_configured`), so the invite, letter and welcome steps are released and retried; the invite step completes in production only when sent. Outside production the mail guard's skip still completes on purpose.
+2. Expiry wording: the 24-hour expiry reminder goes out on the expiry date or the day before, so it never says "tomorrow". The subject and text name the date ("Your FutXPerform offer ends on 18 November 2026") or say "today" when sent on that date in BUSINESS_TIME_ZONE. The closer flag body does the same ("within 24 hours" when no date is known).
+3. Rejected top-up proof: in Proof uploaded with part recorded and the replacement proof rejected, the screen shows the reason and the amount still due beside the replacement upload ("Pay the rest"), with no "we're verifying" panel or heading.
+4. Second due date: `first_funds_on` is set from the earliest valid (not voided) recorded part once the recorded parts cover the first amount (record payment), and cleared or moved when a part is voided; Funds received still stamps it.
+5. WhatsApp `no_contact`: a failed try while the player has no GHL contact is not counted toward the 5 attempts (activation and welcome); the contacts job keeps retrying the link. After 24 hours without a contact the plan is given up with `reason: "no_contact"` and its own notice ("No GHL contact is linked...").
+6. Late Acceptance Letter: once Funds received is set the letter, payer copy and WhatsApp letter steps complete as skipped (`letter_skipped` event, reason `funds_received`); nothing says "pay now" to a paid player.
+7. Void the only recorded part: in Proof uploaded, a void that leaves nothing recorded and no proof waiting moves the status back to Awaiting payment in the same batch (the CASE of reject), so upload and the card rules apply again.
+
+Tests: `tests/payment-flow-review-fixes-6.test.ts` (one test per item; item 7 has two).
+
 ### Local demo (plan 3)
 
 From the repository root, with the encrypted env files and keys restored:

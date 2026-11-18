@@ -110,7 +110,12 @@ test("round 2 item 2: recorded money cannot be rejected; Void recorded part corr
     assert.equal(await count("proof_uploaded", "payment_voided"), 1);
     const review = await planReview(database, sub("proof_uploaded"), { id: "lore", reviewer: true });
     assert.equal(review?.payments[0].voidReason, "Typed 250, was 2500"); assert.ok(review?.payments[0].voidedAt); assert.equal(review?.amountStillDue, null);
-    assert.equal(review?.status, "proof_uploaded");
+    // Round 6, item 7: the only part voided and no proof waiting: back to Awaiting payment. The player sends the proof again (stored directly here), then the right amount is recorded.
+    assert.equal(review?.status, "awaiting_payment");
+    await database.batch([
+      database.prepare("INSERT INTO plan_payments(id, submission_id, seq, file_key, file_type, file_size, uploaded_at, created_at) VALUES ('p-again', ?, 1, 'k', 'application/pdf', 10, ?, ?)").bind(sub("proof_uploaded"), new Date(NOW).toISOString(), new Date(NOW).toISOString()),
+      database.prepare("UPDATE onboarding_submissions SET status = 'proof_uploaded', version = version + 1 WHERE id = ?").bind(sub("proof_uploaded")),
+    ]);
     assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-18" })).status, 200, "the right amount, a new part");
     assert.equal((await act("proof_uploaded", { action: "funds_received" })).status, 200);
     const part = (await database.prepare("SELECT id FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL").bind(sub("proof_uploaded")).first<{ id: string }>())!.id;
