@@ -250,6 +250,7 @@ The seed turns the switch on (`payment_flow_v2 = on`), stores placeholder bank d
 Round 9 (PR #150). No migration.
 
 - The `whatsapp` job closes a reminder's open WhatsApp copy instead of retrying it when the unpaid offer has expired (criterion 15), or when the second due date in the key no longer matches the plan's current second due date (a void moved it). Nothing is sent for such a copy. Test: `tests/payment-flow-review-fixes-9.test.ts`.
+- The `whatsapp` retry reads the plan-state snapshot before it works out the amount, and its claim re-checks that snapshot (round 8's guard). A card request, record or void between the read and the claim cancels the try; the next run recomputes the amount and sends.
 
 ## Tests (acceptance criteria 1 to 20)
 
