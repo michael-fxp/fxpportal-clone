@@ -11,7 +11,7 @@ const art = new URL("../assets/wizard-illustration.svg", import.meta.url).href;
  * Full-screen wizard frame (issue #143, after the reference image): one wide card with a top bar (logo left; `actions` and a close link right),
  * a left column with the step list (`steps`) above a brand illustration on a soft gradient, and the content area (`children`). No sidebar or navbar.
  * Below 760px the left column becomes a bar above the content and the illustration is hidden. Usable for any multi-step flow (the admin onboarding later).
- * `embedded`: inside a page of the app shell (the player's Home): no top bar, no full-screen frame, and no `main` landmark (the shell has one).
+ * `embedded`: inside a page of the app shell (the player's Home): no top bar, no full-screen frame, no card around the content, and no `main` landmark (the shell has one).
  */
 export function WizardLayout({ steps, children, closeHref = "", closeLabel = "Close", logoHref, actions, Link = "a", className, embedded = false }: {
   /** The step list. Leave it out when the steps are somewhere else (the player's Home has them in the sidebar); the content then takes the full width. */
@@ -26,7 +26,7 @@ export function WizardLayout({ steps, children, closeHref = "", closeLabel = "Cl
   actions?: ReactNode;
   Link?: ShellLink;
   className?: string;
-  /** Inside the app shell: no top bar or full-screen frame. */
+  /** Inside the app shell: no top bar, full-screen frame or card. */
   embedded?: boolean;
 }) {
   const Anchor = Link, Main = embedded ? "div" : "main";

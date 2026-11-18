@@ -19,10 +19,11 @@
 .ds-wizard-panel__body{display:grid;gap:18px;align-content:start;flex:1;min-width:0;margin-top:28px}
 .ds-wizard-panel__action{margin-top:32px}
 .ds-wizard-panel__action>.fxp-button,.ds-wizard-panel__action>a,.ds-wizard-panel__action>button{width:100%;justify-content:center}
-/* Embedded in an app-shell page (the player's Home): the card sits in the page, no full-screen frame. */
+/* Embedded in an app-shell page (the player's Home): no full-screen frame and no card; the step's content sits directly on the page, with the page's own padding. */
 .ds-wizard-screen--embedded{min-height:0;padding:0;background:none}
-.ds-wizard-screen--embedded .ds-wizard{min-height:min(640px,calc(100svh - 140px));max-width:none}
-/* No step column (the steps are in the app shell's sidebar): the content takes the card. */
+.ds-wizard-screen--embedded .ds-wizard{min-height:0;max-width:none;overflow:visible;border:0;border-radius:0;background:none;box-shadow:none}
+.ds-wizard-screen--embedded .ds-wizard__main{padding:0}
+/* No step column (the steps are in the app shell's sidebar): the content takes the full width. */
 .ds-wizard__body--single{grid-template-columns:minmax(0,1fr)}
 /* StepList */
 .ds-step-list{min-width:0}
@@ -40,7 +41,6 @@
 .ds-step-list__title{min-width:0;overflow-wrap:anywhere}
 @media(max-width:760px){
   .ds-wizard-screen{padding:0}
-  .ds-wizard-screen--embedded .ds-wizard{min-height:0;border:1px solid var(--line);border-radius:14px}
   .ds-wizard{min-height:100svh;border:0;border-radius:0;box-shadow:none}
   .ds-wizard__body{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   .ds-wizard__side{padding:0;border-right:0;border-bottom:1px solid var(--line);background:var(--surface)}
