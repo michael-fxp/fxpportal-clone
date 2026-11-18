@@ -199,6 +199,15 @@ Round 6 (PR #150). No migration.
 
 Tests: `tests/payment-flow-review-fixes-6.test.ts` (one test per item; item 7 has two).
 
+Round 7 (PR #150). No migration.
+
+1. GHL settings failure: `liveGhl` tells an intended stub (no GHL wired in, read-only GHL, settings missing outside production) from a failure (settings that cannot be read in production). On a failure the player stays unlinked (the contacts job retries) and the WhatsApp request answers `failed`, never a `skipped-` contact or a stubbed step; restored GHL links the contact and sends.
+2. Reminders after a proof: the claim of each unpaid reminder and of the closer flag re-checks, in the claim statement itself, an unpaid status (Awaiting payment, Card requested, Card link sent), no proof waiting or recorded, no Funds received and the expiry date the job read. The second-payment reminders re-check Funds received, the second payment still short and no second proof waiting.
+3. `no_contact` give-up timer: 24 hours from the first `no_contact` WhatsApp request of the setup (or welcome) templates since the last reviewer retry; without one, from the split approval or the plan's creation (Funds received for the welcome).
+4. Missing contact and mail failures: `activatePlan` answers `failed_no_contact` and `welcomeDelivery` (behind `welcome`) answers `failed_no_contact` only when the WhatsApp request that found no contact was the only failed step. Only then is the attempt given back; a mail or Welcome Pack failure keeps counting to the 5-try cap with the mail wording. The count after the give-back is read back from the database.
+
+Tests: `tests/payment-flow-review-fixes-7.test.ts` (item 2 has two tests); the round 6 item 5 test now moves the clock past 24 hours from the first try.
+
 ### Local demo (plan 3)
 
 From the repository root, with the encrypted env files and keys restored:

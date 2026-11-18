@@ -107,7 +107,7 @@ test("round 4 item 3: a WhatsApp request that failed or found no contact is a fa
     const id = sub("awaiting_payment");
     await resetActivation(database, id);
     await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = NULL WHERE id = ?").bind(id).run();
-    assert.equal(await quietly(() => activatePlan({ ...flow, ghl: async () => downGhl }, id)), "failed");
+    assert.equal(await quietly(() => activatePlan({ ...flow, ghl: async () => downGhl }, id)), "failed_no_contact", "round 7: no_contact was the only failed step");
     assert.equal(await col("awaiting_payment", "activated_at"), null);
     assert.equal(await key(`activation:whatsapp_letter:${id}`), null, "no_contact released the step");
     assert.ok((await key(`activation:letter:${id}`))?.completed_at, "the email step completed");

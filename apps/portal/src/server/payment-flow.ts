@@ -177,18 +177,21 @@ export const SEND_LEASE_MS = 10 * 60_000;
 export function sendSteps(database: D1Database, prefix: string, submissionId: string, nowMs: number) {
   // The claim token: the time (for the lease) and a nonce, so only this call completes or releases its own claim.
   const at = `${iso(nowMs)}#${crypto.randomUUID()}`, lease = iso(nowMs - SEND_LEASE_MS), keys: string[] = [];
-  const state = { complete: true };
-  const run = async (step: string, work: () => Promise<boolean>) => {
+  // Review round 7, item 4: which failures this call saw. `noContactOnly` is true only when every failed step was a WhatsApp request that found no GHL contact.
+  const state = { complete: true, failed: 0, noContact: 0, held: 0 };
+  const run = async (step: string, work: () => Promise<boolean | "no_contact">) => {
     const key = `${prefix}:${step}:${submissionId}`;
     keys.push(key);
     const claimed = (await database.prepare(`INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET sent_at = excluded.sent_at WHERE scheduled_sends.completed_at IS NULL AND scheduled_sends.sent_at <= ?`).bind(key, at, lease).run()).meta.changes === 1;
     if (!claimed) {
-      if (!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(key).first())) state.complete = false;
+      if (!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(key).first())) { state.complete = false; state.held++; }
       return;
     }
-    let ok = false;
-    try { ok = await work(); } catch { ok = false; }
+    let outcome: boolean | "no_contact" = false;
+    try { outcome = await work(); } catch { outcome = false; }
+    const ok = outcome === true;
+    if (!ok) { state.failed++; if (outcome === "no_contact") state.noContact++; }
     if (ok) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ? AND sent_at = ?").bind(iso(nowMs), key, at).run();
     else {
       state.complete = false;
@@ -197,7 +200,7 @@ export function sendSteps(database: D1Database, prefix: string, submissionId: st
   };
   /** SQL true only when every step run so far is completed. No binds (the keys are inlined as quoted literals). */
   const allDoneSql = () => `(SELECT COUNT(*) FROM scheduled_sends WHERE completed_at IS NOT NULL AND key IN (${keys.map(key => `'${key.replaceAll("'", "''")}'`).join(",")})) = ${keys.length}`;
-  return { run, allDoneSql, get complete() { return state.complete; } };
+  return { run, allDoneSql, get complete() { return state.complete; }, get noContactOnly() { return state.failed > 0 && state.failed === state.noContact && state.held === 0; } };
 }
 /** The new-flow statuses, as SQL. */
 export const FLOW_STATUSES_SQL = `(${PLAN_STATUSES.map(status => `'${status}'`).join(", ")})`;
@@ -209,6 +212,8 @@ const ACTIVATABLE = `activated_at IS NULL AND split_declined_at IS NULL AND (spl
   AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND flow_version = 2 AND status IN ${FLOW_STATUSES_SQL})`;
 /** Review round 4, item 3: a WhatsApp request that failed or found no contact is a failed step (retried); the staging or read-only stub is done on purpose. */
 const whatsappDone = (result: Awaited<ReturnType<typeof requestWhatsapp>>) => result === "requested" || result === "stubbed";
+/** Round 7, item 4: a step outcome that tells a no-contact failure apart from any other (only that one gives back the job's attempt). */
+const whatsappStep = (result: Awaited<ReturnType<typeof requestWhatsapp>>): boolean | "no_contact" => result === "no_contact" ? "no_contact" : whatsappDone(result);
 
 /**
  * Sends what setup promises, once: the player account (created or linked), the set-password link, the Acceptance Letter PDF by email (player, copy to a separate payer) and the
@@ -217,9 +222,10 @@ const whatsappDone = (result: Awaited<ReturnType<typeof requestWhatsapp>>) => re
  * Recoverable (review round 2, item 1; round 3, item 1): each send is a step (`activation:<step>:<submission>`, `sendSteps`): claimed once, completed only after it succeeded,
  * released when it failed. A step another call still holds is not done. `activated_at` is written by one conditional statement that checks every expected step is completed,
  * so a concurrent call never marks the plan activated while a send is unfinished; the retry job finishes it (an abandoned claim is taken over after the lease).
+ * "failed_no_contact" (round 7, item 4): the only failed steps were WhatsApp requests that found no GHL contact; any mail failure answers "failed".
  * "blocked": a permanent failure (the player's email belongs to a non-player account); retrying does not help.
  */
-export async function activatePlan(deps: FlowDeps, submissionId: string): Promise<"activated" | "waiting" | "done" | "failed" | "blocked"> {
+export async function activatePlan(deps: FlowDeps, submissionId: string): Promise<"activated" | "waiting" | "done" | "failed" | "failed_no_contact" | "blocked"> {
   try {
     const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), database = deps.database;
     const eligible = await database.prepare(`SELECT activated_at FROM payment_plans WHERE submission_id = ? AND ${ACTIVATABLE}`).bind(submissionId).first();
@@ -248,7 +254,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
         return deps.environment === "production" ? result === "sent" : result !== "failed";
       });
       // The WhatsApp copy points to the email: the set-password link is a secret and never goes to GHL.
-      await once("whatsapp_set_password", async () => whatsappDone(await requestWhatsapp(deps, submissionId, "set_password", { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href })));
+      await once("whatsapp_set_password", async () => whatsappStep(await requestWhatsapp(deps, submissionId, "set_password", { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href })));
     }
     const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
     // Review round 6, item 6: once Funds received is ticked the letter ("offer open until..., pay now") is never sent; its steps complete as skipped, with an evidence note.
@@ -268,9 +274,9 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
     });
     if (payerIsSeparate(plan)) await once("letter_copy", async () => await paidSkip("letter_copy") || await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, to: plan.payer_email, copy: true }), attachments: [attachment()] }, "acceptance_letter_copy") !== "failed");
     // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email).
-    await once("whatsapp_letter", async () => await paidSkip("whatsapp_letter") || whatsappDone(await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference })));
+    await once("whatsapp_letter", async () => await paidSkip("whatsapp_letter") || whatsappStep(await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference })));
     // A failed step (released) or one another call still holds leaves activation open for the retry.
-    if (!steps.complete) return "failed";
+    if (!steps.complete) return steps.noContactOnly ? "failed_no_contact" : "failed";
     // Round 3, item 1: the stamp itself verifies every expected step is completed.
     const done = await database.prepare(`UPDATE payment_plans SET activated_at = ?, updated_at = ? WHERE submission_id = ? AND ${ACTIVATABLE} AND ${steps.allDoneSql()}`).bind(at, at, submissionId).run();
     if (done.meta.changes === 1) return "activated";
@@ -1060,10 +1066,15 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
  * only what is not yet completed. Never throws. True when the welcome is complete.
  */
 export async function welcome(deps: FlowDeps, submissionId: string): Promise<boolean> {
+  return (await welcomeDelivery(deps, submissionId)) === "done";
+}
+
+/** `welcome` with the reason (round 7, item 4): "failed_no_contact" only when the WhatsApp request finding no GHL contact was the sole failed step. */
+export async function welcomeDelivery(deps: FlowDeps, submissionId: string): Promise<"done" | "failed" | "failed_no_contact"> {
   try {
     const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), database = deps.database;
     const plan = await loadPlan(database, submissionId);
-    if (!plan || !plan.funds_received_at || plan.welcome_sent_at) return false;
+    if (!plan || !plan.funds_received_at || plan.welcome_sent_at) return "failed";
     const name = nameOf(plan), steps = sendSteps(database, "welcome", submissionId, nowMs);
     // The pack link is made once per attempt, only when a step that carries it is still open. Review round 4, item 1: the generator returns undefined on a failure; a step
     // that carries the pack then fails (its key is released and the welcomes job retries it), so no email goes out without the pack. Without a generator (tests, no Worker
@@ -1077,15 +1088,15 @@ export async function welcome(deps: FlowDeps, submissionId: string): Promise<boo
     await steps.run("youre_in", async () => await sendLoggedResult(deps, submissionId, "player", youreInMail({ to: plan.player_email, playerName: name, copy: false, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl() }), "youre_in") !== "failed");
     if (payerIsSeparate(plan)) await steps.run("youre_in_copy", async () => await sendLoggedResult(deps, submissionId, "payer", youreInMail({ to: plan.payer_email, playerName: name, copy: true, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl() }), "youre_in_copy") !== "failed");
     await steps.run("pack_event", async () => { await eventStatement(database, { submissionId, kind: "welcome_pack", at, detail: { made: !!(await packUrl()) }, newId: deps.newId }).run(); return true; });
-    await steps.run("whatsapp", async () => { const url = await packUrl(); return whatsappDone(await requestWhatsapp(deps, submissionId, "youre_in", { name, portalUrl: new URL("/login", deps.baseUrl).href, ...(url ? { welcomePackUrl: url } : {}) })); });
+    await steps.run("whatsapp", async () => { const url = await packUrl(); return whatsappStep(await requestWhatsapp(deps, submissionId, "youre_in", { name, portalUrl: new URL("/login", deps.baseUrl).href, ...(url ? { welcomePackUrl: url } : {}) })); });
     if (plan.player_account_id) await steps.run("notice", async () => { await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), plan.player_account_id, "payment_funds_received", "You're in", "We received your payment. The team starts work now.", "/player/home", at).run(); return true; });
     if (plan.player_account_id && hasSecondPayment(plan)) await steps.run("notice_second", async () => { await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), plan.player_account_id, "payment_second", "Your second payment", "Your payment screen shows the due date and the bank details. Upload the proof there.", "/player/payment", at).run(); return true; });
-    if (!steps.complete) return false;
+    if (!steps.complete) return steps.noContactOnly ? "failed_no_contact" : "failed";
     const done = await database.prepare(`UPDATE payment_plans SET welcome_sent_at = ? WHERE submission_id = ? AND welcome_sent_at IS NULL AND funds_received_at IS NOT NULL AND ${steps.allDoneSql()}`).bind(at, submissionId).run();
-    return done.meta.changes === 1;
-  } catch { log("payment_welcome_failed"); return false; }
+    return done.meta.changes === 1 ? "done" : "failed";
+  } catch { log("payment_welcome_failed"); return "failed"; }
 }
 
 /** GET /api/approvals/[id]/plan/proof/[paymentId]: the stored proof for a funds reviewer, inline, private. */

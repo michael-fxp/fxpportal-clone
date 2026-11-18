@@ -3,7 +3,7 @@ import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/pa
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappTemplate } from "./payment-flow-contact";
-import { FLOW_STATUSES_SQL, activatePlan, dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcome } from "./payment-flow";
+import { FLOW_STATUSES_SQL, activatePlan, dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 
 /**
@@ -43,10 +43,43 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 const UNPAID = "('awaiting_payment', 'card_requested', 'card_link_sent')";
 const log = (event: string) => console.error(JSON.stringify({ event }));
 
-/** Claims a send. True only for the one caller whose insert added the key. */
-export async function claim(database: D1Database, key: string, at: string): Promise<boolean> {
-  const result = await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(key, at).run();
+/** A condition the claim re-checks in its own statement (review round 7, item 2): SQL and its binds. */
+type Guard = { sql: string; binds: unknown[] };
+/** Claims a send. True only for the one caller whose insert added the key (and, with a guard, only while the guard still holds when the insert runs). */
+export async function claim(database: D1Database, key: string, at: string, guard?: Guard): Promise<boolean> {
+  const result = guard
+    ? await database.prepare(`INSERT INTO scheduled_sends(key, sent_at) SELECT ?, ? WHERE ${guard.sql} ON CONFLICT(key) DO NOTHING`).bind(key, at, ...guard.binds).run()
+    : await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(key, at).run();
   return result.meta.changes === 1;
+}
+
+/**
+ * Round 7, item 2: the unpaid reminders and the closer flag send only while the offer is still unpaid, with no proof waiting or recorded, no funds received, and the expiry
+ * date the job read (a changed date never sends a stale reminder). Binds: the submission id, the expiry date.
+ */
+const unpaidGuard = (id: string, expiresOn: string): Guard => ({
+  sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status IN ${UNPAID}
+    AND p.funds_received_at IS NULL AND p.offer_expires_on = ? AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.rejected_at IS NULL))`,
+  binds: [id, expiresOn],
+});
+/** Round 7, item 2: the second-payment reminders send only while the plan is in Funds received, the second payment is still short, and no second proof waits. Binds: the id. */
+const secondGuard = (id: string): Guard => ({
+  sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status = 'funds_received'
+    AND p.payment_option = 'split' AND p.paid_in_full_card = 0
+    AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < p.split_second_minor
+    AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL))`,
+  binds: [id],
+});
+
+/**
+ * Round 7, item 3: when the no-contact give-up timer starts. The first WhatsApp request (of these templates) that found no contact since the last reviewer retry; without one,
+ * the fallback time (the split approval or the plan's creation for setup, Funds received for the welcome).
+ */
+async function noContactSince(database: D1Database, id: string, templates: readonly string[], retriedKind: string, fallback: string): Promise<number> {
+  const row = await database.prepare(`SELECT MIN(at) AS at FROM plan_events WHERE submission_id = ? AND kind = 'whatsapp_requested' AND json_extract(detail_json, '$.result') = 'no_contact'
+    AND json_extract(detail_json, '$.template') IN (${templates.map(() => "?").join(",")}) AND at > COALESCE((SELECT MAX(at) FROM plan_events WHERE submission_id = ? AND kind = ?), '')`)
+    .bind(id, ...templates, id, retriedKind).first<{ at: string | null }>();
+  return Date.parse(row?.at ?? fallback);
 }
 
 /** Active funds reviewers (else Player Approvers, as the proof alert does). */
@@ -82,8 +115,8 @@ async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountM
 }
 
 /** Claims the key, stamps the column (when given) and runs the send. A failed send is logged; the key stays claimed. */
-async function once(deps: FlowDeps, key: string, at: string, stamp: D1PreparedStatement | null, send: () => Promise<void>): Promise<boolean> {
-  if (!(await claim(deps.database, key, at))) return false;
+async function once(deps: FlowDeps, key: string, at: string, stamp: D1PreparedStatement | null, send: () => Promise<void>, guard?: Guard): Promise<boolean> {
+  if (!(await claim(deps.database, key, at, guard))) return false;
   if (stamp) await stamp.run().catch(() => log("payment_job_stamp_failed"));
   try { await send(); } catch { log("payment_job_send_failed"); }
   return true;
@@ -154,17 +187,18 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         }
         continue;
       }
+      const guard = unpaidGuard(row.id, row.offer_expires_on);
       const amount = dueOf(plan, 1), sentAt = Date.parse(row.invite_sent_at ?? row.activated_at);
       // The last 24 hours: today + 24 hours is after the expiry date in the business time zone.
       const lastDay = todayIn(deps.zone, nowMs + DAY) > row.offer_expires_on;
       if (!row.reminder_1d_at && nowMs >= sentAt + DAY && nowMs < sentAt + 3 * DAY
-        && await once(deps, `reminder:1d:${row.id}`, at, stamp("reminder_1d_at"), () => remind(deps, plan, "1d", amount, row.offer_expires_on))) counts.reminders++;
+        && await once(deps, `reminder:1d:${row.id}`, at, stamp("reminder_1d_at"), () => remind(deps, plan, "1d", amount, row.offer_expires_on), guard)) counts.reminders++;
       if (!row.reminder_3d_at && nowMs >= sentAt + 3 * DAY
-        && await once(deps, `reminder:3d:${row.id}`, at, stamp("reminder_3d_at"), () => remind(deps, plan, "3d", amount, row.offer_expires_on))) counts.reminders++;
+        && await once(deps, `reminder:3d:${row.id}`, at, stamp("reminder_3d_at"), () => remind(deps, plan, "3d", amount, row.offer_expires_on), guard)) counts.reminders++;
       if (lastDay && await once(deps, `reminder:expiry:${row.id}:${row.offer_expires_on}`, at, database.prepare("UPDATE payment_plans SET reminder_expiry_at = ? WHERE submission_id = ?").bind(at, row.id),
-        () => remind(deps, plan, "expiry", amount, row.offer_expires_on))) counts.reminders++;
+        () => remind(deps, plan, "expiry", amount, row.offer_expires_on), guard)) counts.reminders++;
       if (lastDay && await once(deps, `flag:closer:${row.id}:${row.offer_expires_on}`, at, database.prepare("UPDATE payment_plans SET closer_flag_at = ? WHERE submission_id = ?").bind(at, row.id),
-        () => raiseFlag(deps, plan, "closer", at, {}, { date: row.offer_expires_on, today }))) counts.closerFlags++;
+        () => raiseFlag(deps, plan, "closer", at, {}, { date: row.offer_expires_on, today }), guard)) counts.closerFlags++;
     }
   });
 
@@ -222,7 +256,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       if (!proofSent) {
         const kind: ReminderKind | null = today >= addDays(due, -7) && today < addDays(due, -2) ? "second_7d" : today >= addDays(due, -2) && today < due ? "second_2d" : today >= due && today < addDays(due, 4) ? "second_due" : null;
         const column = kind === "second_7d" ? "second_reminder_7d_at" : kind === "second_2d" ? "second_reminder_2d_at" : "second_reminder_due_at";
-        if (kind && !row[column as keyof typeof row] && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, stamp(column), () => remind(deps, plan, kind, amount, due))) counts.secondReminders++;
+        if (kind && !row[column as keyof typeof row] && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, stamp(column), () => remind(deps, plan, kind, amount, due), secondGuard(row.id))) counts.secondReminders++;
       }
       // Item 10: the overdue flag at 4 days. Stored for the club presentation and Apply features; cleared when the second payment is recorded in full.
       // Review round 2, item 3: the stamp is the claim and re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.
@@ -249,9 +283,9 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   // Unfinished activations (review round 2, item 1): eligible, not activated, saved more than 10 minutes ago (the setup call itself usually finishes it).
   // Round 3, item 2: least-tried and oldest first, attempts counted, given up after ACTIVATION_MAX_ATTEMPTS or a permanent failure. One plan failing does not stop the next.
   await job("activations", async () => {
-    const { results } = await database.prepare(`SELECT p.submission_id AS id, p.created_at FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.flow_version = 2 AND s.status IN ${FLOW_STATUSES_SQL}
+    const { results } = await database.prepare(`SELECT p.submission_id AS id, p.created_at, p.split_approved_at FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.flow_version = 2 AND s.status IN ${FLOW_STATUSES_SQL}
       AND p.activated_at IS NULL AND p.activation_failed_at IS NULL AND p.split_declined_at IS NULL AND (p.split_custom = 0 OR p.split_approved_at IS NOT NULL) AND p.created_at <= ?
-      ORDER BY p.activation_attempts, p.created_at, p.submission_id LIMIT 20`).bind(new Date(nowMs - 10 * 60_000).toISOString()).all<{ id: string; created_at: string }>();
+      ORDER BY p.activation_attempts, p.created_at, p.submission_id LIMIT 20`).bind(new Date(nowMs - 10 * 60_000).toISOString()).all<{ id: string; created_at: string; split_approved_at: string | null }>();
     for (const row of results) {
       try {
         const attempt = await database.prepare("UPDATE payment_plans SET activation_attempts = activation_attempts + 1 WHERE submission_id = ? AND activated_at IS NULL AND activation_failed_at IS NULL RETURNING activation_attempts")
@@ -259,12 +293,14 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         if (!attempt) continue;
         const result = await activatePlan(deps, row.id);
         if (result === "activated") { counts.activations++; continue; }
-        if (result === "failed" && await contactMissing(row.id)) {
-          await database.prepare("UPDATE payment_plans SET activation_attempts = activation_attempts - 1 WHERE submission_id = ? AND activation_attempts > 0").bind(row.id).run();
-          if (nowMs - Date.parse(row.created_at) >= NO_CONTACT_GIVE_UP_MS && await activationFailed(deps, row.id, at, "no_contact", attempt.activation_attempts - 1)) counts.activationFailures++;
+        // Round 7, item 4: only a try whose sole failure was the missing contact is given back; a mail failure keeps counting. The stored count is read back.
+        if (result === "failed_no_contact" && await contactMissing(row.id)) {
+          const back = await database.prepare("UPDATE payment_plans SET activation_attempts = activation_attempts - 1 WHERE submission_id = ? AND activation_attempts > 0 RETURNING activation_attempts").bind(row.id).first<{ activation_attempts: number }>();
+          const since = await noContactSince(database, row.id, ["set_password", "acceptance_letter"], "activation_retried", row.split_approved_at ?? row.created_at);
+          if (nowMs - since >= NO_CONTACT_GIVE_UP_MS && await activationFailed(deps, row.id, at, "no_contact", back?.activation_attempts ?? 0)) counts.activationFailures++;
           continue;
         }
-        if (result === "blocked" || (result === "failed" && attempt.activation_attempts >= ACTIVATION_MAX_ATTEMPTS)) {
+        if (result === "blocked" || ((result === "failed" || result === "failed_no_contact") && attempt.activation_attempts >= ACTIVATION_MAX_ATTEMPTS)) {
           if (await activationFailed(deps, row.id, at, result === "blocked" ? "not_player_account" : "retries_exhausted", attempt.activation_attempts)) counts.activationFailures++;
         }
       } catch { log("payment_job_activation_failed"); }
@@ -283,10 +319,13 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         const attempt = await database.prepare("UPDATE payment_plans SET welcome_attempts = welcome_attempts + 1 WHERE submission_id = ? AND welcome_sent_at IS NULL AND welcome_failed_at IS NULL RETURNING welcome_attempts")
           .bind(row.id).first<{ welcome_attempts: number }>();
         if (!attempt) continue;
-        if (await welcome(deps, row.id)) { counts.welcomes++; continue; }
-        if (await contactMissing(row.id)) {
-          await database.prepare("UPDATE payment_plans SET welcome_attempts = welcome_attempts - 1 WHERE submission_id = ? AND welcome_attempts > 0").bind(row.id).run();
-          if (nowMs - Date.parse(row.funds_received_at) >= NO_CONTACT_GIVE_UP_MS && await welcomeFailed(deps, row.id, at, attempt.welcome_attempts - 1, "no_contact")) counts.welcomeFailures++;
+        const result = await welcomeDelivery(deps, row.id);
+        if (result === "done") { counts.welcomes++; continue; }
+        // Round 7, item 4: as activations, only a no-contact-only failure is given back; a mail or Welcome Pack failure keeps counting.
+        if (result === "failed_no_contact" && await contactMissing(row.id)) {
+          const back = await database.prepare("UPDATE payment_plans SET welcome_attempts = welcome_attempts - 1 WHERE submission_id = ? AND welcome_attempts > 0 RETURNING welcome_attempts").bind(row.id).first<{ welcome_attempts: number }>();
+          const since = await noContactSince(database, row.id, ["youre_in"], "welcome_retried", row.funds_received_at);
+          if (nowMs - since >= NO_CONTACT_GIVE_UP_MS && await welcomeFailed(deps, row.id, at, back?.welcome_attempts ?? 0, "no_contact")) counts.welcomeFailures++;
           continue;
         }
         if (attempt.welcome_attempts >= WELCOME_MAX_ATTEMPTS && await welcomeFailed(deps, row.id, at, attempt.welcome_attempts)) counts.welcomeFailures++;

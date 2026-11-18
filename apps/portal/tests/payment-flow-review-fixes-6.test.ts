@@ -139,7 +139,7 @@ test("round 6 item 4: the second due date counts from the valid recorded parts o
 });
 
 test("round 6 item 5: a no_contact failure is not counted toward the attempts and is given up with its own reason and wording", async () => {
-  const { proxy, database, flow, col } = await setupDb(["awaiting_payment"]);
+  const { proxy, database, flow, col, setClock } = await setupDb(["awaiting_payment"]);
   try {
     resetFieldCache();
     const id = sub("awaiting_payment"), down: FlowDeps = { ...flow, ghl: async () => downGhl };
@@ -149,8 +149,8 @@ test("round 6 item 5: a no_contact failure is not counted toward the attempts an
     for (let attempt = 0; attempt < 6; attempt++) await quietly(() => runPaymentJobs(down));
     assert.equal(await col("awaiting_payment", "activation_attempts"), 0, "no_contact tries are not counted");
     assert.equal(await col("awaiting_payment", "activation_failed_at"), null);
-    // After a day still without a contact: given up with reason no_contact.
-    await database.prepare("UPDATE payment_plans SET created_at = '2026-11-01T00:00:00Z' WHERE submission_id = ?").bind(id).run();
+    // After a day still without a contact (round 7, item 3: counted from the first no_contact try): given up with reason no_contact.
+    setClock(NOW + 25 * HOUR);
     await quietly(() => runPaymentJobs(down));
     assert.ok(await col("awaiting_payment", "activation_failed_at"));
     const event = await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'activation_failed'").bind(id).first<{ detail_json: string }>();

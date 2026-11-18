@@ -11,13 +11,13 @@ import { addPortalOnlyFlowPlayer } from "./portal-only-players";
  *
  * Contact (closes the phase 2 gap): at setup the player gets a contact, so Steps 1 to 5 work from Proof uploaded. Live GHL: the contact with the player's email is updated, or a
  * contact is created, and tagged `pro_pathway`, as an old-flow approval does. Read-only GHL (staging) or no GHL settings (local): a portal-only `skipped-<uuid>` contact and its
- * Players row, as migration 0028 does for approvals. A live GHL failure leaves the player unlinked; the scheduled job retries. The boards hold the material until Funds received.
+ * Players row, as migration 0028 does for approvals. A live GHL failure, or GHL settings that cannot be read in production (round 7), leaves the player unlinked; the scheduled job retries. The boards hold the material until Funds received.
  *
  * WhatsApp (To confirm items 11 and 24): the portal writes the message values into the contact's "FXP WhatsApp Message" custom field (when the location has it) and re-adds the
  * template's tag (`fxp-wa-<template>`), which a GHL workflow sends. Read-only GHL, no settings or a portal-only contact: nothing leaves the portal (stubbed). Each request is in the
  * evidence log as `whatsapp_requested` with the template, the time and the result. Never the phone number or the message values in a log line.
  */
-export type ContactDeps = { database: D1Database; ghl?: () => Promise<GhlConfig>; now?: () => number; newId?: () => string };
+export type ContactDeps = { database: D1Database; ghl?: () => Promise<GhlConfig>; now?: () => number; newId?: () => string; environment?: string };
 
 export const WHATSAPP_FIELD_LABEL = "FXP WhatsApp Message";
 export const WHATSAPP_TEMPLATES = ["set_password", "acceptance_letter", "reminder_1d", "reminder_3d", "reminder_expiry", "youre_in", "second_reminder_7d", "second_reminder_2d", "second_reminder_due"] as const;
@@ -30,10 +30,14 @@ const event = (deps: ContactDeps, submissionId: string, kind: string, detail: Re
   deps.database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,NULL,?)")
     .bind((deps.newId ?? (() => crypto.randomUUID()))(), submissionId, iso(deps), kind, JSON.stringify(detail)).run().then(() => undefined, () => log("payment_event_failed"));
 
-/** Live GHL settings, or undefined when there are none or GHL is read-only (writes are not sent there). */
-async function liveGhl(deps: ContactDeps): Promise<GhlConfig | undefined> {
-  if (!deps.ghl) return undefined;
-  try { const config = await deps.ghl(); return config.readOnly ? undefined : config; } catch { return undefined; }
+/**
+ * Live GHL settings; "stub" when the portal is meant to write nothing to GHL (no GHL wired in, read-only GHL, or settings missing outside production); "failed" when the settings
+ * could not be read in production (review round 7, item 1): a failure is retried, never turned into a permanent portal-only contact or a stubbed WhatsApp step.
+ */
+async function liveGhl(deps: ContactDeps): Promise<GhlConfig | "stub" | "failed"> {
+  if (!deps.ghl) return "stub";
+  try { const config = await deps.ghl(); return config.readOnly ? "stub" : config; }
+  catch { if (deps.environment !== "production") return "stub"; log("payment_ghl_config_failed"); return "failed"; }
 }
 
 /** The submission's contact ID, linking one first when none is stored. Null when live GHL failed (retried by the job). Never throws. */
@@ -44,8 +48,9 @@ export async function linkFlowContact(deps: ContactDeps, submissionId: string): 
     if (!row) return null;
     if (row.ghl_contact_id) return row.ghl_contact_id;
     const config = await liveGhl(deps);
+    if (config === "failed") return null;
     let contactId: string;
-    if (!config) contactId = `skipped-${crypto.randomUUID()}`;
+    if (config === "stub") contactId = `skipped-${crypto.randomUUID()}`;
     else {
       let stored: Partial<OnboardingAnswers> = {};
       try { stored = JSON.parse(row.answers_json) as Partial<OnboardingAnswers>; } catch { /* the email is enough */ }
@@ -75,9 +80,10 @@ export async function requestWhatsapp(deps: ContactDeps, submissionId: string, t
   let result: "requested" | "stubbed" | "no_contact" | "failed" = "failed";
   try {
     const contactId = await linkFlowContact(deps, submissionId);
-    const config = contactId && !isPortalOnly(contactId) ? await liveGhl(deps) : undefined;
-    if (!contactId) result = "no_contact";
-    else if (!config) result = "stubbed";
+    const config = contactId && !isPortalOnly(contactId) ? await liveGhl(deps) : "stub";
+    if (!contactId) result = (await liveGhl(deps)) === "failed" ? "failed" : "no_contact";
+    else if (config === "failed") result = "failed";
+    else if (config === "stub") result = "stubbed";
     else {
       const tag = whatsappTag(template);
       try {
