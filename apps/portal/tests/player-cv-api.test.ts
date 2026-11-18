@@ -117,7 +117,7 @@ test("a failed check needs a note, emails the player once without the note, and 
     const failed = await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "own_failed", note: "Please add your position." }), params("c-ann"));
     assert.equal(failed.status, 200); assert.equal((await failed.json() as { mail: string }).mail, "sent");
     assert.equal(mails.length, 1); assert.deepEqual(mails[0].to, ["ann@example.test"]);
-    assert.ok(mails[0].html.includes(`${LOCAL}/player?tab=cv`)); assert.ok(!mails[0].html.includes("add your position"), "the note stays in the portal");
+    assert.ok(mails[0].html.includes(`${LOCAL}/player/home?step=cv`)); assert.ok(!mails[0].html.includes("add your position"), "the note stays in the portal");
     const own = await getOwnPlayerDetail(await ghlConfig(), database, { id: "ann", email: "ann@example.test", name: "ann" });
     assert.ok(own.status === "ready"); assert.equal(own.detail.cv?.note, "Please add your position."); assert.equal(own.detail.nextAction.title, "Your CV needs a change");
     assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 200);

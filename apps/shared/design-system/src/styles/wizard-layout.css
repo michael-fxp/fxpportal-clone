@@ -1,0 +1,66 @@
+/* WizardLayout and StepList (issue #143): a full-screen wizard card after the reference image. Top bar, step column with an illustration, content area. */
+.ds-wizard-screen{min-height:100svh;padding:clamp(0px,3vw,40px);box-sizing:border-box;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 16%,var(--canvas,#f6f4ef)) 0%,var(--canvas,#f6f4ef) 55%,color-mix(in srgb,var(--success) 10%,var(--canvas,#f6f4ef)) 100%);color:var(--ink)}
+.ds-wizard{display:flex;flex-direction:column;max-width:1160px;min-height:calc(100svh - 2 * clamp(0px,3vw,40px));margin:0 auto;overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--surface);box-shadow:0 24px 60px -32px rgba(16,24,40,.28)}
+.ds-wizard__top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px clamp(16px,3vw,32px);border-bottom:1px solid var(--line)}
+.ds-wizard__brand{display:inline-flex;align-items:center;border-radius:8px}
+.ds-wizard__actions{display:flex;align-items:center;gap:8px}
+.ds-wizard__close{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:10px;color:var(--muted)}
+.ds-wizard__close:hover{background:var(--surface-subtle);color:var(--ink)}
+.ds-wizard__close:focus-visible,.ds-wizard__brand:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-wizard__body{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);flex:1;min-height:0}
+.ds-wizard__side{display:flex;flex-direction:column;justify-content:space-between;gap:24px;padding:40px 24px 28px;border-right:1px solid var(--line);background:linear-gradient(180deg,var(--surface) 0%,var(--surface) 40%,color-mix(in srgb,var(--accent) 14%,var(--surface)) 78%,color-mix(in srgb,var(--success) 12%,var(--surface)) 100%)}
+.ds-wizard__art{display:block;width:100%;max-width:220px;height:auto;margin:0 auto}
+.ds-wizard__main{display:flex;min-width:0;padding:clamp(24px,5vw,64px) clamp(18px,6vw,96px)}
+/* WizardPanel: heading, description, body, and one wide action at the bottom. */
+.ds-wizard-panel{display:flex;flex-direction:column;flex:1;width:100%;max-width:720px;min-width:0}
+.ds-wizard-panel__eyebrow{margin-bottom:10px}
+.ds-wizard-panel__title{margin:0;color:var(--ink);font-size:clamp(24px,3vw,32px);font-weight:700;letter-spacing:-.02em;line-height:1.2}.ds-wizard-panel__title:focus{outline:none}
+.ds-wizard-panel__description{margin:10px 0 0;color:var(--muted);font-size:15px;line-height:1.55}
+.ds-wizard-panel__body{display:grid;gap:18px;align-content:start;flex:1;min-width:0;margin-top:28px}
+.ds-wizard-panel__action{margin-top:32px}
+.ds-wizard-panel__action>.fxp-button,.ds-wizard-panel__action>a,.ds-wizard-panel__action>button{width:100%;justify-content:center}
+/* WizardPanel wide: the full content width, left aligned. Header hidden: the body starts at the top. */
+.ds-wizard-panel--wide{max-width:none}
+.ds-wizard-panel--header-hidden .ds-wizard-panel__body{margin-top:0}
+/* Embedded in an app-shell page (the player's Home): no full-screen frame and no card; the step's content sits directly on the page, with the page's own padding. */
+.ds-wizard-screen--embedded{min-height:0;padding:0;background:none}
+.ds-wizard-screen--embedded .ds-wizard{min-height:0;max-width:none;overflow:visible;border:0;border-radius:0;background:none;box-shadow:none}
+.ds-wizard-screen--embedded .ds-wizard__main{padding:0}
+/* No step column (the steps are in the app shell's sidebar): the content takes the full width. */
+.ds-wizard__body--single{grid-template-columns:minmax(0,1fr)}
+/* StepList */
+.ds-step-list{min-width:0}
+.ds-step-list__toggle{display:none}
+.ds-step-list__items{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.ds-step-list__step{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer}
+.ds-step-list__step:hover{background:var(--surface-subtle);color:var(--ink)}
+.ds-step-list__step:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.ds-step-list__step.is-selected{background:var(--surface-subtle);color:var(--ink);font-weight:650}
+.ds-step-list__step--current,.ds-step-list__step--done{color:var(--ink)}
+.ds-step-list__step--locked{color:color-mix(in srgb,var(--muted) 75%,transparent)}
+.ds-step-list__marker{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;color:var(--muted)}
+.ds-step-list__marker--current{border-radius:50%;background:var(--accent);color:#131313;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.ds-step-list__marker--done{color:var(--success)}
+.ds-step-list__title{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .ds-wizard-screen{padding:0}
+  .ds-wizard{min-height:100svh;border:0;border-radius:0;box-shadow:none}
+  .ds-wizard__body{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .ds-wizard__side{padding:0;border-right:0;border-bottom:1px solid var(--line);background:var(--surface)}
+  .ds-wizard__art{display:none}
+  .ds-wizard__main{padding:24px 18px 32px}
+  .ds-step-list{position:relative}
+  .ds-step-list__toggle{display:flex;align-items:center;gap:10px;width:100%;padding:12px 18px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+  .ds-step-list__toggle:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+  .ds-step-list__count{font-weight:700}
+  .ds-step-list__toggle-title{flex:1;min-width:0;overflow:hidden;color:var(--muted);text-overflow:ellipsis;white-space:nowrap}
+  .ds-step-list.is-open .ds-step-list__toggle svg{transform:rotate(180deg)}
+  .ds-step-list__items{display:none;position:absolute;z-index:20;top:100%;right:8px;left:8px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 12px 32px -12px rgba(16,24,40,.3)}
+  .ds-step-list.is-open .ds-step-list__items{display:grid}
+}
+/* StepList in the app shell's sidebar: always the full list, never the dropdown. Collapsed to icons: markers only (the title stays for assistive technology). */
+.ds-step-list--sidebar .ds-step-list__toggle{display:none}
+.ds-step-list--sidebar .ds-step-list__items{display:grid;position:static;padding:0;border:0;box-shadow:none;background:none}
+.app-shell[data-collapsed] .ds-step-list--sidebar .ds-step-list__step{justify-content:center;padding:9px 0}
+.app-shell[data-collapsed] .ds-step-list--sidebar .ds-step-list__title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:900px){.app-shell[data-collapsed] .ds-step-list--sidebar .ds-step-list__step{justify-content:flex-start;padding:7px 8px}.app-shell[data-collapsed] .ds-step-list--sidebar .ds-step-list__title{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal}}

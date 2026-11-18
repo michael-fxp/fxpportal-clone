@@ -12,7 +12,7 @@ const serveFixture = (page: Page, pattern: RegExp, status = 200) => page.route(p
 /** Every request the page makes to a host other than the portal (acceptance 10). */
 const foreignRequests = (page: Page, origin: string) => { const seen: string[] = []; page.on("request", request => { const url = new URL(request.url()); if (!url.protocol.startsWith("data") && !url.protocol.startsWith("blob") && url.origin !== origin) seen.push(url.origin); }); return seen; };
 
-/** The first CV in "Own CV check" with a PDF, or null: its detail page shows Open PDF in the Next step card. */
+/** The first CV in "Needs review" with a PDF, or null: its detail page shows Open PDF in the Next step card. */
 async function ownCheckWithPdf(page: Page) {
   await page.goto("/cv-review");
   const links = await page.locator('a.player-name-link[href^="/cv-review/"]').evaluateAll(nodes => nodes.map(node => (node as HTMLAnchorElement).getAttribute("href")!));
@@ -30,7 +30,7 @@ test.describe("admin", () => {
   test("Open PDF shows every page in a modal; Approve unlocks only once it has loaded; zoom dropdown (Fit to width default), zoom buttons, counter, no footer links, Escape", async ({ page, baseURL }) => {
     await page.addInitScript(() => sessionStorage.clear());
     const href = await ownCheckWithPdf(page);
-    test.skip(!href, "no CV in Own CV check with a PDF here");
+    test.skip(!href, "no CV in Needs review with a PDF here");
     await serveFixture(page, /\/api\/cv-review\/[^/]+\/file$/);
     const consoleErrors: string[] = [];
     page.on("console", message => { if (message.type() === "error" && /Content Security Policy|CSP/i.test(message.text())) consoleErrors.push(message.text()); });
@@ -82,7 +82,7 @@ test.describe("admin", () => {
   test("a PDF that fails to load keeps Approve locked and offers Try again, which loads it once the file is back", async ({ page }) => {
     await page.addInitScript(() => sessionStorage.clear());
     const href = await ownCheckWithPdf(page);
-    test.skip(!href, "no CV in Own CV check with a PDF here");
+    test.skip(!href, "no CV in Needs review with a PDF here");
     await serveFixture(page, /\/api\/cv-review\/[^/]+\/file$/, 404);
     await page.goto(href!);
     await page.getByRole("link", { name: "Open PDF" }).first().click();
@@ -108,7 +108,7 @@ test.describe("admin", () => {
       await page.setViewportSize({ width, height });
       await page.addInitScript(() => sessionStorage.clear());
       const href = await ownCheckWithPdf(page);
-      test.skip(!href, "no CV in Own CV check with a PDF here");
+      test.skip(!href, "no CV in Needs review with a PDF here");
       await serveFixture(page, /\/api\/cv-review\/[^/]+\/file$/);
       await page.goto(href!);
       await page.getByRole("link", { name: "Open PDF" }).first().click();
@@ -158,7 +158,7 @@ test.describe("player", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 30_000 });
     await serveFixture(page, /\/api\/player\/cv\/file$/);
-    await page.goto("/player?tab=cv");
+    await page.goto("/player?step=cv");
     const trigger = page.getByRole("link", { name: /^(Open my CV|Open CV|The CV you uploaded|Previous version)$/ }).filter({ has: page.locator("svg") }).and(page.locator('[href="/api/player/cv/file"]')).first();
     test.skip(!(await trigger.isVisible().catch(() => false)), "this player has no CV PDF link");
     await trigger.click();

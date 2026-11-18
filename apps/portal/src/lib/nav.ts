@@ -2,7 +2,7 @@ import type { Crumb, SidebarGroupData, SidebarItemData } from "@fxp/design-syste
 import { CLOSER_DASHBOARD_ROLES, ROLES } from "./hubs";
 import type { HubKey, Role } from "./hubs";
 
-type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
+type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Not shown to admins, though they see every other item. */ hideForAdmin?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
 type GroupSpec = { pinned?: boolean; adminOnly?: boolean; /** Hidden from admins (closers only). */ hideForAdmin?: boolean; items: NavSpec[] };
 
 const soon = { disabled: true, hint: "Soon" } as const;
@@ -11,11 +11,10 @@ const soon = { disabled: true, hint: "Soon" } as const;
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
  * Players (the page at /players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
  * Groups have no section headers, only the space between them. Admins get a player group under Dashboard (plan 0065): Players, with Onboard Player, Approvals, CV Review (plan 0075) and Videos (plan 0076) nested under it. The closers' group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone. Workspaces and Settings are pinned to the bottom of the sidebar, with the admins' User Manual directly above them (plan 0103).
- * Players see Home and Settings (plan 0073); admins do not see Home, because `visible` shows admins every item and the group is hidden from them.
+ * Players see My profile and Settings, pinned to the bottom in that order (issue #143). Their Home has no item: the wizard's steps at the top of the sidebar open it. Admins do not see My profile (`hideForAdmin`).
  * Closers see only what lists the closer role. Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
  */
 const GROUPS: GroupSpec[] = [
-  { hideForAdmin: true, items: [{ label: "Home", icon: "home", href: "/player", roles: ["player"] }] },
   { items: [
     { label: "Dashboard", icon: "dashboard", href: "/" },
   ] },
@@ -44,13 +43,14 @@ const GROUPS: GroupSpec[] = [
   { pinned: true, adminOnly: true, items: [{ label: "User Manual", icon: "book", href: "/manual", adminOnly: true }] },
   { pinned: true, items: [
     { label: "Workspaces", icon: "workspaces", href: "/workspaces" },
+    { label: "My profile", icon: "user", href: "/player/profile", roles: ["player"], hideForAdmin: true },
     { label: "Settings", icon: "settings", href: "/settings", roles: ROLES },
   ] },
 ];
 
 /** Admins see everything. A closer sees only items that list the closer role. Staff see items with no role list, unless admin-only or outside their hubs. */
 function visible(item: NavSpec, user: { role: string; hubs: readonly string[] }) {
-  if (user.role === "admin") return true;
+  if (user.role === "admin") return !item.hideForAdmin;
   if (item.roles) return (item.roles as readonly string[]).includes(user.role);
   return user.role === "staff" && !item.adminOnly && (!item.hub || user.hubs.includes(item.hub));
 }
@@ -72,8 +72,8 @@ export function buildNav(user: { role: string; hubs: readonly string[] }, counts
 /** Breadcrumb trail for a path. The last crumb is the current page. `title` names a detail page once it is known (the player's name on /players/<id>, plan 0068). */
 export function breadcrumbsFor(pathname: string, role?: string, title?: string): Crumb[] {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  // A player's root is their own Home at /player (plan 0073); other roles do not change.
-  const home: Crumb = role === "player" ? { label: "Home", href: "/player" } : { label: "Dashboard", href: "/" };
+  // A player's root is their own Home at /player/home (issue #143; /player before it, plan 0073); other roles do not change.
+  const home: Crumb = role === "player" ? { label: "Home", href: "/player/home" } : { label: "Dashboard", href: "/" };
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
@@ -81,7 +81,9 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path.startsWith("/manual/")) return [home, { label: "User Manual", href: "/manual" }, { label: title?.trim() || "Manual" }];
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/notifications") return [home, { label: "Notifications" }];
-  if (path === "/player") return [{ label: role === "player" ? "Home" : "Player Portal" }];
+  if (path === "/player") return [{ label: "Player Portal" }];
+  if (path === "/player/home") return [{ label: "Home" }];
+  if (path === "/player/profile") return [home, { label: "My profile" }];
   if (path === "/players") return [home, { label: "Players" }];
   if (path === "/players/import") return [home, { label: "Players", href: "/players" }, { label: "Import from GHL" }];
   if (path.startsWith("/players/")) return [home, { label: "Players", href: "/players" }, { label: title?.trim() || "Player" }];

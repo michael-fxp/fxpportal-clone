@@ -270,3 +270,30 @@ export function PlayerVideoBoard() {
   if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
   return <PlayerVideoBoardView card={data} onChanged={load} />;
 }
+
+/**
+ * Issue #143: the wizard's Video highlights step. The same forms and requests as the board's modals, shown in the content area instead of in a modal:
+ * the submit form before footage is sent, then the video's status with what its step needs (`PlayerVideoDetail`). Fetches nothing, for the markup tests.
+ */
+export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCardData; onChanged: () => unknown }) {
+  const status = playerBoardStatus(card), cvUrl = card.state === "not_ready" ? "" : card.cvUrl;
+  return (
+    <section className="video-player-card player-video-step" aria-labelledby="player-video-step-title">
+      <h2 id="player-video-step-title" className="sr-only">Your video</h2>
+      {card.state === "not_ready" && <p className="muted">Your profile is being set up. You can send your footage here once it is ready.</p>}
+      {status && <p><StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge></p>}
+      {(card.state === "form" || card.state === "video") && (cvUrl
+        ? <p>Your CV goes with your footage: <OpenLink href={cvUrl} label="Open CV" /></p>
+        : card.state === "form" && <p className="muted">No CV on file yet. You can still send your footage.</p>)}
+      {card.state === "form" && <><p>Upload or link 2 or 3 photos and your video clips. An admin checks them before an editor starts.</p><SubmissionForm onDone={() => void onChanged()} /></>}
+      {(card.state === "video" || card.state === "complete") && <PlayerVideoDetail key={status ?? "complete"} card={card} onDone={() => void onChanged()} />}
+    </section>
+  );
+}
+
+/** The step's loader: the player's own video, as the board loads it. `onChanged` runs after a reload, so the wizard can refresh its step states. */
+export function PlayerVideoStep({ onChanged }: { onChanged?: () => void }) {
+  const { data, problem, load } = useBoard<PlayerVideoCardData>("/api/player/video", "Your video could not be loaded.");
+  if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
+  return <PlayerVideoStepView card={data} onChanged={async () => { await load(); onChanged?.(); }} />;
+}

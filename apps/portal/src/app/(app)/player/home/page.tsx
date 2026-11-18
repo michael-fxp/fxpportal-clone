@@ -1,0 +1,23 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { PlayerWizard } from "@/components/player-wizard";
+import { homeRedirect, playerWizardSteps } from "@/lib/player-wizard";
+import { ownPlayerPage } from "@/server/own-player-page";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Home · FutXPerform" };
+
+/**
+ * The player's Home is the step-by-step wizard (issue #143), inside the portal shell: the step list is at the top of the sidebar, and this page shows the selected step's content.
+ * The steps come from the D1 statuses of the player's own registration, CV and video (the video link from the D1 contact copy first, GHL only without a copy); the record comes from the session's account, never from the URL (plan 0073).
+ * Without a record, step 1 says the profile is being set up and the other steps stay locked.
+ */
+export default async function PlayerHome({ searchParams }: { searchParams: Promise<{ step?: string; tab?: string }> }) {
+  // The old Home's Overview, Intake and Activity tabs are on My profile; a valid ?step= wins over an old ?tab=.
+  const target = homeRedirect(await searchParams);
+  if (target) redirect(target);
+  const { detail, failure } = await ownPlayerPage();
+  // The same steps as the sidebar's step list (getOwnPlayerSteps uses the same gate and statuses).
+  const steps = playerWizardSteps(detail);
+  return <PlayerWizard detail={detail} failure={failure} steps={steps} />;
+}

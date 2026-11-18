@@ -228,7 +228,7 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
         if (results[0].meta.changes !== 1) return Response.json({ error: "Invalid or expired link" }, { status: 400 });
         // A player who accepts the activation link is signed in and sent to the player page (plan 0059). Everyone else signs in with the new password, as before.
         if (token.kind === "invite" && token.role === "player") {
-          return Response.json({ status: true, redirectTo: "/player" }, { headers: { "set-cookie": await sessionCookie(token.account_id) } });
+          return Response.json({ status: true, redirectTo: "/player/home" }, { headers: { "set-cookie": await sessionCookie(token.account_id) } });
         }
         return Response.json({ status: true }, { headers: { "set-cookie": await clearedSessionCookie() } });
       }
