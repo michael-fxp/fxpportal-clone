@@ -151,3 +151,64 @@ test("criterion 3 retry: when the set-password WhatsApp fails, the later retry i
     assert.equal(live?.n, 1, "only the fresh link is live");
   } finally { resetFieldCache(); await proxy.dispose(); }
 });
+
+/** A live GHL fake whose writes can be switched off, recording the writes it accepted. */
+function fakeGhl() {
+  const state = { up: true, calls: [] as { method: string; body: string }[] };
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
+    if (!state.up) return new Response("down", { status: 500 });
+    state.calls.push({ method, body: String(init?.body ?? "") });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
+    return Response.json({});
+  }) as typeof fetch;
+  return { state, config: async (): Promise<GhlConfig> => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }) };
+}
+const linksIn = (sent: Mail[]) => sent.filter(mail => mail.to === ACCOUNT.email).map(mail => `${mail.text ?? ""}${mail.html ?? ""}`.match(/https:\/\/portal\.test\/accept-invite\?token=[A-Za-z0-9_-]+/)?.[0]).filter(Boolean) as string[];
+const liveInvites = async (database: D1Database) => (await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ? AND revoked_at IS NULL AND accepted_at IS NULL").bind(ACCOUNT.id).first<{ n: number }>())?.n;
+
+test("round 12: when the set-password email fails, WhatsApp makes no invitation of its own; the retry sends one link by both channels", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    const mailer = flow.mailer!;
+    flow.mailer = async mail => { if (mail.to === ACCOUNT.email && /accept-invite/.test(`${mail.text ?? ""}${mail.html ?? ""}`)) throw new Error("mail down"); return mailer(mail); };
+    assert.notEqual(await quietly(() => activatePlan(flow, ID)), "activated");
+    assert.equal(linksIn(sent).length, 0); assert.equal(await liveInvites(database), 0, "no live link anywhere");
+    assert.ok(!ghl.state.calls.some(call => call.body.includes("set_password")), "no set-password WhatsApp without an emailed link");
+    flow.mailer = mailer; flow.now = () => NOW + 11 * 60_000; resetFieldCache();
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    const links = linksIn(sent);
+    assert.equal(links.length, 1);
+    assert.ok(ghl.state.calls.some(call => call.method === "PUT" && call.body.includes("set_password") && call.body.includes(links[0]!)));
+    assert.equal(await liveInvites(database), 1);
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 12: a WhatsApp that cannot deliver sends no stream of set-password emails", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    // The contact links, then GHL goes down before the WhatsApp request.
+    await quietly(() => activatePlan({ ...flow, ghl: async () => { const config = await ghl.config(); ghl.state.up = false; return config; } }, ID));
+    for (const minutes of [11, 22, 33]) { flow.now = () => NOW + minutes * 60_000; resetFieldCache(); await quietly(() => activatePlan(flow, ID)); }
+    assert.equal(linksIn(sent).length, 1, "one set-password email while WhatsApp stays down");
+    assert.equal(await liveInvites(database), 1, "and its link stays live");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 12: while another call holds the email step, WhatsApp makes no invitation (no link revoked in flight)", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    // Another activation holds the email step (claimed a moment ago, not completed).
+    await database.prepare("INSERT INTO scheduled_sends (key, sent_at) VALUES (?, ?)").bind(`activation:invite:${ID}`, `${new Date(NOW).toISOString()}#other`).run();
+    assert.notEqual(await quietly(() => activatePlan(flow, ID)), "activated");
+    assert.equal(linksIn(sent).length, 0);
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ?").bind(ACCOUNT.id).first<{ n: number }>())?.n, 0, "no invitation made");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});

@@ -87,8 +87,22 @@ async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ i
   } catch { log("payment_contact_link_failed"); return none; }
 }
 
-/** The values a GHL workflow puts in the WhatsApp message. Links only to portal pages (never a set-password token); no bank details. */
+/** The values a GHL workflow puts in the WhatsApp message: portal links, and for `set_password` the live set-password link (owner decision 19 Nov 2026); no bank details. */
 export type WhatsappValues = Record<string, string>;
+
+/**
+ * Round 12: can a WhatsApp request reach a live GHL contact now? "stub" when the contact is portal-only or GHL is read-only or absent (nothing would be sent);
+ * "no_contact" / "failed" as `requestWhatsapp` would answer. Lets a caller skip work (a fresh set-password link) that a request could not deliver.
+ */
+export async function whatsappReadiness(deps: ContactDeps, submissionId: string): Promise<"live" | "stub" | "no_contact" | "failed"> {
+  try {
+    const linked = await linkContact(deps, submissionId);
+    if (linked.id === null) return linked.reason === "ghl_failed" ? "failed" : "no_contact";
+    if (isPortalOnly(linked.id)) return "stub";
+    const config = await liveGhl(deps);
+    return config === "stub" ? "stub" : config === "failed" ? "failed" : "live";
+  } catch { return "failed"; }
+}
 
 /** Asks GHL to send one WhatsApp template, and records the request. Answers the result. Never throws. */
 export async function requestWhatsapp(deps: ContactDeps, submissionId: string, template: WhatsappTemplate, values: WhatsappValues, recipient: "player" | "payer" = "player"): Promise<"requested" | "stubbed" | "no_contact" | "failed"> {

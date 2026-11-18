@@ -260,6 +260,10 @@ Round 11 (PR #150, owner decision 19 Nov 2026). No migration.
 
 - Criterion 3: the WhatsApp `set_password` message carries the same set-password link as the email (`setPasswordUrl` in the GHL message field). The owner accepted that the live 24-hour link is stored in GHL. `issueInvitation` hands the link out through `onLink` only when it is live (emailed, or printed locally). The link lives only in memory, so a WhatsApp retry in a later run issues a fresh invitation (new email, old link revoked) and sends that link. Outside production, a guard-refused address has no link and the step is skipped as the email is. The evidence log still never holds the link. Tests: `tests/payment-flow-contact.test.ts` (same link; retry with a fresh link).
 
+Round 12 (PR #150). No migration.
+
+- The WhatsApp `set_password` step never makes an invitation while the email step (`activation:invite:<id>`) is unfinished or held by another call, so no link being emailed is revoked and a failed email never leaves WhatsApp with a link the email step later replaces. In a later run it re-issues a link only when `whatsappReadiness` says GHL can deliver (`live`); otherwise it records the request without a link (stubbed, no contact or failed) and the normal retry and give-up rules apply, so a stuck WhatsApp sends no stream of set-password emails. Tests: `tests/payment-flow-contact.test.ts` (round 12).
+
 ## Tests (acceptance criteria 1 to 20)
 
 | AC | Test (node test runner unless noted) | Plan |
