@@ -83,3 +83,8 @@ test("WizardLayout without steps: no step column or illustration; the content ta
   const html = renderToStaticMarkup(h(WizardLayout, { embedded: true }, h("p", null, "Body")));
   assert.equal(html, '<div class="ds-wizard-screen ds-wizard-screen--embedded"><div class="ds-wizard"><div class="ds-wizard__body ds-wizard__body--single"><div class="ds-wizard__main"><p>Body</p></div></div></div></div>');
 });
+
+test("WizardPanel headerHidden and wide: the heading and description only for assistive technology (the heading keeps focus), the full width, no eyebrow", () => {
+  const html = renderToStaticMarkup(h(WizardPanel, { title: "CV upload", description: "Upload your CV.", eyebrow: h("span", null, "Badge"), headerHidden: true, wide: true }, h("p", null, "Body")));
+  assert.equal(html, '<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">CV upload</h1><p class="ds-wizard-panel__description sr-only">Upload your CV.</p><div class="ds-wizard-panel__body"><p>Body</p></div></section>');
+});

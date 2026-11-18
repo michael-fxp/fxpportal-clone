@@ -133,7 +133,7 @@ test("9: one primary button when ready; Previous version in the PDF row; the for
   assert.match(revising, /<div class="cv-card__pdf">/, "the PDF shows as a first-page thumbnail (drawn in the browser)");
   assert.match(cardSource, /<CvPdfThumbnail src=\{FILE_ROUTE\} label=\{status === "own_check" \? "The CV you uploaded" : "Previous version"\} onOpen=\{openPdf\} \/>/);
   assert.doesNotMatch(card(own("revision_requested", { hasFile: false })), /cv-card__pdf/);
-  assert.match(revising, /<section class="cv-card cv-card--flat cv-card--player"/, "the player card: badge beside the title, text centred");
+  assert.match(revising, /^<div class="cv-card--player"><section class="form-card cv-card__progress">[^]*<section class="form-card cv-card__main">/, "the player's CV: a progress card, then a main card, left aligned (issue #143)");
   assert.doesNotMatch(revising, /Open the PDF you last had/);
   const form = card({ ...own("form_sent", { hasFile: false, source: "generated" }), formUrl: "https://forms.example.test/cv" });
   assert.match(form, /<a class="[^"]*btn-secondary[^"]*cv-card__open[^"]*" href="https:\/\/forms\.example\.test\/cv" target="_blank"/);

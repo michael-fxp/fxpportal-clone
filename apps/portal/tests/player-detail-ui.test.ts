@@ -212,7 +212,7 @@ test("the player's CV card (plan 0075, the wizard's CV step since issue #143): t
   const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false, formUrl: "https://forms.example.test/cv" }));
   assert.match(frame, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv" title="CV form" referrerPolicy="no-referrer" sandbox="allow-forms allow-scripts allow-same-origin allow-popups">/);
   assert.doesNotMatch(frame, /allow-top-navigation/);
-  assert.match(frame, /Open the form in a new tab/); assert.match(frame, /Full screen/); assert.match(frame, /Save and upload/); assert.match(frame, /aria-label="How to add your CV"/); assert.match(frame, /<h3 id="cv-card-title">Your CV<\/h3>/, "the card heading sits beside the badge");
+  assert.match(frame, /Open the form in a new tab/); assert.match(frame, /Full screen/); assert.match(frame, /Save and upload/); assert.match(frame, /aria-label="How to add your CV"/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__progress">/, "two cards: the progress, then the main card (issue #143)"); assert.doesNotMatch(frame, /cv-card-title/);
   const failed = html(view({ ...base, status: "own_failed", note: "Add your position." }));
   assert.match(failed, /Add your position\./); assert.match(failed, /Upload your CV again/); assert.match(failed, /Create one with us/);
   const ready = html(view({ ...base, status: "ready_for_player" }));

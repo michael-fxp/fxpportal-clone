@@ -19,6 +19,9 @@
 .ds-wizard-panel__body{display:grid;gap:18px;align-content:start;flex:1;min-width:0;margin-top:28px}
 .ds-wizard-panel__action{margin-top:32px}
 .ds-wizard-panel__action>.fxp-button,.ds-wizard-panel__action>a,.ds-wizard-panel__action>button{width:100%;justify-content:center}
+/* WizardPanel wide: the full content width, left aligned. Header hidden: the body starts at the top. */
+.ds-wizard-panel--wide{max-width:none}
+.ds-wizard-panel--header-hidden .ds-wizard-panel__body{margin-top:0}
 /* Embedded in an app-shell page (the player's Home): no full-screen frame and no card; the step's content sits directly on the page, with the page's own padding. */
 .ds-wizard-screen--embedded{min-height:0;padding:0;background:none}
 .ds-wizard-screen--embedded .ds-wizard{min-height:0;max-width:none;overflow:visible;border:0;border-radius:0;background:none;box-shadow:none}

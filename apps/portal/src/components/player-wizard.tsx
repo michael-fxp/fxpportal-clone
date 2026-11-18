@@ -116,6 +116,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   const eyebrow = step.phase === "done" ? <StatusBadge tone="success">Done</StatusBadge>
     : step.id === "cv" && step.phase !== "locked" && detail?.cv ? <StatusBadge tone={CV_STATUS_TONE[cvStatus]}>{CV_PLAYER_LABEL[cvStatus]}</StatusBadge>
     : step.phase === "locked" || step.phase === "soon" ? <StatusBadge tone="neutral">{step.phase === "soon" ? "Coming soon" : "Locked"}</StatusBadge> : undefined;
+  const cvCards = step.id === "cv" && !failure && step.phase !== "locked" && step.phase !== "soon";
   let body: ReactNode;
   if (failure) body = <Alert tone="error">{failure}</Alert>;
   else if (step.phase === "soon") body = <EmptyState><Icon name="clock" size={22} /><p><strong>{step.title}</strong> is coming soon.</p></EmptyState>;
@@ -126,7 +127,8 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   return (
     // The player's Home (issue #143): the wizard sits inside the portal shell; its step list is at the top of the sidebar (PlayerSidebarSteps), so the main area shows only the step's content.
     <WizardLayout embedded className="player-wizard">
-      <WizardPanel key={step.id} eyebrow={eyebrow} title={step.title} description={DESCRIPTIONS[step.id]}
+      {/* CV upload (owner, 18 Nov): no visible heading or description; the two CV cards take the full width. The heading stays for assistive technology and focus. */}
+      <WizardPanel key={step.id} eyebrow={cvCards ? undefined : eyebrow} title={step.title} description={DESCRIPTIONS[step.id]} headerHidden={cvCards} wide={cvCards}
         action={next && <Button type="button" size="large" onClick={() => onSelect(next)}>Continue</Button>}>
         {body}
       </WizardPanel>

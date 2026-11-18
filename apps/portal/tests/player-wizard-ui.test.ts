@@ -42,7 +42,7 @@ const CONTINUE = />Continue<\/button>/;
 test("the wizard is the player's Home, inside the portal shell: no top bar, logo, X or step list of its own; the steps are at the top of the sidebar", () => {
   const steps = wizardSteps({ onboarding: "approved", cv: null, video: null });
   const wizard = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected: "cv", onSelect: () => undefined }));
-  assert.match(wizard, /<div class="ds-wizard-screen ds-wizard-screen--embedded player-wizard"><div class="ds-wizard"><div class="ds-wizard__body ds-wizard__body--single"><div class="ds-wizard__main"><section class="ds-wizard-panel"/, "content only, and no second main landmark inside the shell");
+  assert.match(wizard, /<div class="ds-wizard-screen ds-wizard-screen--embedded player-wizard"><div class="ds-wizard"><div class="ds-wizard__body ds-wizard__body--single"><div class="ds-wizard__main"><section class="ds-wizard-panel[ "]/, "content only, and no second main landmark inside the shell");
   assert.doesNotMatch(wizard, /ds-wizard__top|ds-wizard__close|ds-wizard__brand|ds-wizard__side|ds-step-list/, "the shell holds the bell, My profile and the step list");
   const sidebar = view({ onboarding: "approved", cv: null, video: null }).slice(wizard.length);
   assert.match(sidebar, /^<nav class="ds-step-list ds-step-list--sidebar player-sidebar-steps" aria-label="Setup steps"><ol class="ds-step-list__items" role="list">/, "the full list, with no Step N of M dropdown toggle");
@@ -107,7 +107,9 @@ test("the payment message says one thing per link state: none yet, open, or no l
 test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, read only, with Continue", () => {
   const html = view({ onboarding: "approved", cv: null, video: null });
   assert.deepEqual(stepStates(html), ["done", "current", "pending", "locked", "locked"]);
-  assert.match(html, /<h3 id="cv-card-title">Your CV<\/h3>/, "the CV step holds the CV card");
+  assert.match(html, /<div class="cv-card--player"><section class="form-card cv-card__progress"><ol class="progress-steps"[^]*<section class="form-card cv-card__main">/, "the CV step: the progress card, then the main card");
+  assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">CV upload<\/h1><p class="ds-wizard-panel__description sr-only">/, "no visible heading or description; full width");
+  assert.doesNotMatch(html, /Your CV<\/h3>|ds-wizard-panel__eyebrow/);
   const first = view({ onboarding: "approved", cv: null, video: null }, "onboarding");
   assert.match(first, /<dt>Registration<\/dt><dd>Approved<\/dd>/);
   assert.match(first, /ds-wizard-panel__action"><button[^>]*>Continue<\/button>/);
