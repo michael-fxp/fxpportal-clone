@@ -305,6 +305,8 @@ Round 14 (PR #150). No migration.
 
 Plan verification: the server recalculates the price; bank details, references and file names never in logs (log capture test); direct route enforcement (`payment-flow-gate.test.ts`); old decision route refuses new-flow records.
 
+Acceptance coverage (PR #150 audit, 19 Nov 2026): `apps/portal/tests/payment-flow-acceptance.test.ts` closes the sub-points the files above covered only in part, one test each: AC2 default split through the API (no approval wait), AC5 approved date on the payment screen, AC6 closer setup copy without "card" except the closer line, AC8 CV and footage kept after a reject, AC11 `youre_in` WhatsApp and items sent after Funds received on the boards, AC13 card request stops the split reminders, AC15 second payment payable after the offer expiry, AC16 `second_2d` and `second_due` once each, AC18 `cv_approved` and `video_done` in the export. Out of scope: AC18 messages from a separate payer (inbound replies are excluded by To confirm item 11). Human checks: AC10 bank reference matching, AC10/13 Shopify payment check, ops checklist.
+
 ## Risks
 
 - The migration rebuilds `onboarding_submissions`. Back up D1 first. The migration test checks every row, index and child table.
