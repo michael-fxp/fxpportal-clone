@@ -150,7 +150,9 @@ export async function resendPlayerInvitation(deps: InviteDeps, accountId: string
   const { database } = deps, submissionId = newest.id;
   const outcome = await withInviteLock(database, account.id, (deps.now ?? Date.now)(), async () => {
     const result = await issueInvitation(deps, account, { withPdf: false, intro: SETUP_INVITE_INTRO, onLink: async (href, id) => { await storeInviteLink(database, submissionId, href, id); } });
-    if (result === "sent") {
+    // Review round 14: no set-password WhatsApp for a registration that was put on hold (rejected); the email still goes, as it does for a legacy player.
+    const open = await database.prepare("SELECT 1 FROM onboarding_submissions WHERE id = ? AND status <> 'rejected'").bind(submissionId).first();
+    if (result === "sent" && open) {
       await requestSetPasswordWhatsapp({ database, ghl: deps.ghl, now: deps.now, environment: deps.environment }, submissionId, account.id,
         { name: account.name, portalUrl: new URL("/login", deps.baseUrl).href }).catch(() => log("player_invite_whatsapp_failed"));
     }

@@ -275,6 +275,13 @@ Round 13 (PR #150). Migration `0038_payment_flow_invite_link.sql`: `payment_plan
 - Residual windows: (1) between the `stillValid` check and GHL accepting the write (one HTTP round trip), a writer outside the lock (Users > Revoke, a legacy approval or import invitation) can revoke the link; the next locked writer's own WhatsApp request then carries its new link. (2) A lock older than the lease (a request hung over 10 minutes) can be taken over. (3) GHL processes the field write and the tag separately; two requests close together could reach the workflow out of order (unchanged from round 11).
 - The round 11 test "the later retry issues a fresh link" is replaced: a retry now re-uses the live link. Tests: `tests/payment-flow-contact.test.ts` (round 13: writes rejected across 4 attempts give one email and the same link later; Users resend during setup's email is refused and nothing is revoked; an unlocked writer mid-email never leads to a revoked link in WhatsApp; ordinary resend updates WhatsApp; a used link sends nothing; export and review payload never hold the link).
 
+
+Round 14 (PR #150). No migration.
+
+- `requestWhatsapp` no longer ignores a failed tag removal: re-adding a tag that is still on the contact fires no "tag added" trigger, so the request now fails and is retried instead of being marked sent. Test: `tests/payment-flow-contact.test.ts` (round 14).
+- Users → Resend sends the set-password WhatsApp only while the registration is not on hold (`rejected`); the email still goes.
+- Kept on purpose: the invitation lock lease stays 10 minutes (a shorter lease could let another caller take over a send in progress). After Users → Revoke, an unfinished activation that retries sets the account back to invited and sends a new link; revoke a new-flow player by putting the registration on hold.
+
 ## Tests (acceptance criteria 1 to 20)
 
 | AC | Test (node test runner unless noted) | Plan |

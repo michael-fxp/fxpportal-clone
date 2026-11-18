@@ -322,3 +322,25 @@ test("round 13: the stored link is never in the evidence export or the admin rev
     assert.ok(review.length > 2 && !review.includes(token) && !review.includes("accept-invite"), "no link in the review payload");
   } finally { resetFieldCache(); await proxy.dispose(); }
 });
+
+test("round 14: a failed tag removal fails the WhatsApp request (retried), since re-adding a tag that is still there fires nothing", async () => {
+  let deleteUp = false;
+  const calls: string[] = [];
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
+    calls.push(method);
+    if (method === "DELETE" && !deleteUp) return new Response("down", { status: 500 });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
+    return Response.json({});
+  }) as typeof fetch;
+  resetFieldCache();
+  const { proxy, database, flow } = await unactivated(async () => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }));
+  try {
+    await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = 'ghl-1' WHERE id = ?").bind(ID).run();
+    assert.equal(await quietly(() => requestWhatsapp(flow, ID, "reminder_expiry", { name: "Pay" })), "failed");
+    assert.ok(!calls.includes("POST"), "the tag is not re-added after a failed removal");
+    deleteUp = true; resetFieldCache();
+    assert.equal(await quietly(() => requestWhatsapp(flow, ID, "reminder_expiry", { name: "Pay" })), "requested");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});

@@ -122,8 +122,9 @@ export async function requestWhatsapp(deps: ContactDeps, submissionId: string, t
         const field = (await getContactFields(config)).find(item => item.name?.trim().toLowerCase() === WHATSAPP_FIELD_LABEL.toLowerCase());
         if (stillValid && !(await stillValid())) throw new Error("superseded");
         if (field) await updateContact(config, contactId, { customFields: [{ id: field.id, field_value: JSON.stringify({ template, recipient, ...values }) }] });
-        // Removing first makes the tag new again, so the workflow's "tag added" trigger fires for a repeat template (the next reminder).
-        await updateTags(config, contactId, "remove", [tag]).catch(() => undefined);
+        // Removing first makes the tag new again, so the workflow's "tag added" trigger fires for a repeat template (the next reminder). Round 14: a failed removal fails
+        // the request (retried), because re-adding a tag that is still there fires nothing. GHL answers success for a tag the contact does not have.
+        await updateTags(config, contactId, "remove", [tag]);
         await updateTags(config, contactId, "add", [tag]);
         result = "requested";
       } catch { log("payment_whatsapp_failed"); result = "failed"; }
