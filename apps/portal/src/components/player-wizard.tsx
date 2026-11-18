@@ -164,7 +164,7 @@ export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; fail
     });
     return () => cancelAnimationFrame(frame);
   }, [selected]);
-  // The sidebar's steps come from the shared layout, which in-app navigation does not re-render: when they differ from this page's, refresh once so both agree.
+  // The sidebar's steps come from the shared layout, which in-app navigation does not re-render: when they differ from this page's, refresh once so both agree (at most once per Home visit, also when the sidebar could not read its steps).
   const sidebarSteps = useContext(SidebarStepsContext), refreshed = useRef(false);
   useEffect(() => {
     // Not when this page's record failed to load: its steps are then only a placeholder.
