@@ -1,6 +1,6 @@
 # Plan: Player portal as a step wizard
 
-Status: 0.3.113, on staging, not merged ( branch `feat/player-wizard`, PR #144).
+Status: 0.3.114, on staging, not merged ( branch `feat/player-wizard`, PR #144).
 
 The contract is GitHub issue #143 and its comment on the notification bell (Spec, Acceptance criteria, Decisions Q1 to Q11). This file records what was built.
 
@@ -34,7 +34,7 @@ Owner request: sidebar shows "FUTXPERFORM", the steps at the top, no Home item, 
 - Main area: `WizardLayout` without `steps` has no step column and no illustration; it shows only the selected step's content and Continue. One `main` landmark (the shell's).
 - Below 900px the sidebar is the shell's drawer (Open menu); pressing a step closes it (`data-close-drawer`, handled by `AppShell`). The 760px "Step N of M" dropdown is not used on Home.
 - One contact resolve per request: the layout and the page share it (React `cache`, keyed by account id, email and name), so a page load reads the profile once. It is quiet; the page (Home or My profile) logs a refusal once, the layout alone does not. A failed sidebar read (no list) also makes Home refresh once, which brings the list back.
-- Portal 0.3.113.
+- Portal 0.3.113; council round 6 fixes, portal 0.3.114.
 
 ## History
 
