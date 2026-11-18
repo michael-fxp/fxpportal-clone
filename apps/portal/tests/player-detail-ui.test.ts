@@ -208,7 +208,7 @@ test("the player's CV card (plan 0075, the wizard's CV step since issue #143): t
   const old = html(view(null, "https://example.test/old.pdf"));
   assert.match(old, /href="https:\/\/example\.test\/old\.pdf"/); assert.match(old, /Replace my CV/); assert.doesNotMatch(old, /Upload my own CV/);
   const during = html(view({ ...base, status: "own_check" }, "https://example.test/old.pdf"));
-  assert.match(during, /quick check of the CV you uploaded/); assert.doesNotMatch(during, /Own CV check/); assert.match(during, /href="https:\/\/example\.test\/old\.pdf"/, "the old link stays during a replacement");
+  assert.match(during, /quick check of the CV you uploaded/); assert.doesNotMatch(during, /Needs review/); assert.match(during, /href="https:\/\/example\.test\/old\.pdf"/, "the old link stays during a replacement");
   const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false, formUrl: "https://forms.example.test/cv" }));
   assert.match(frame, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv" title="CV form" referrerPolicy="no-referrer" sandbox="allow-forms allow-scripts allow-same-origin allow-popups">/);
   assert.doesNotMatch(frame, /allow-top-navigation/);
@@ -227,7 +227,7 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
   const cv = { status: "own_check", source: "own", note: null, hasFile: true, contactId: "c1", reviewUrl: null } as const;
   const waiting = html({ ...full, cv }, "assets");
   assert.match(row(waiting, "CV"), /href="https:\/\/example\.test\/cv"/);
-  assert.match(waiting, /Own CV check/); assert.match(waiting, /Check the player&#x27;s PDF/); assert.doesNotMatch(waiting, /Quick check of your CV/); assert.match(waiting, /href="\/cv-review\/c1"/);
+  assert.match(waiting, /Needs review/); assert.match(waiting, /Check the player&#x27;s PDF/); assert.doesNotMatch(waiting, /Quick check of your CV/); assert.match(waiting, /href="\/cv-review\/c1"/);
   assert.doesNotMatch(waiting, /Upload my own CV|<iframe/);
   assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /\/cv\/0001\/[^"]+\/file/);
   assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);
