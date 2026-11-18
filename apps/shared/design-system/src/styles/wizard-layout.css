@@ -23,7 +23,7 @@
 .ds-wizard-screen--embedded{min-height:0;padding:0;background:none}
 .ds-wizard-screen--embedded .ds-wizard{min-height:0;max-width:none;overflow:visible;border:0;border-radius:0;background:none;box-shadow:none}
 .ds-wizard-screen--embedded .ds-wizard__main{padding:0}
-/* No step column (the steps are in the app shell's sidebar): the content takes the card. */
+/* No step column (the steps are in the app shell's sidebar): the content takes the full width. */
 .ds-wizard__body--single{grid-template-columns:minmax(0,1fr)}
 /* StepList */
 .ds-step-list{min-width:0}

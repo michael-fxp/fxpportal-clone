@@ -26,7 +26,7 @@ export function WizardLayout({ steps, children, closeHref = "", closeLabel = "Cl
   actions?: ReactNode;
   Link?: ShellLink;
   className?: string;
-  /** Inside the app shell: no top bar or full-screen frame. */
+  /** Inside the app shell: no top bar, full-screen frame or card. */
   embedded?: boolean;
 }) {
   const Anchor = Link, Main = embedded ? "div" : "main";
