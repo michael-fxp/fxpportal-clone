@@ -244,17 +244,27 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
     await linkFlowContact(deps, submissionId);
     await once("account", async () => { await eventStatement(database, { submissionId, kind: "account_created", at, detail: { existing: account.existing }, newId: deps.newId }).run(); return true; });
     if (account.status !== "active") {
+      // Owner decision (19 Nov 2026, criterion 3): the WhatsApp copy carries the same set-password link as the email. The link exists only in memory (D1 keeps its hash),
+      // so a WhatsApp retry in a later run issues a fresh invitation: the email and WhatsApp then carry the new link, and the old one is revoked.
+      let inviteLink: string | undefined;
       await once("invite", async () => {
         // The set-password email is logged with its subject and text, the link removed (review item 11).
         const inviteDeps: InviteDeps = { database, mailer: withMailEvidence(database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl, now: deps.now, contact: deps.contact };
-        const result = await issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO });
+        const result = await issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, onLink: href => { inviteLink = href; } });
         if (result === "sent") await database.prepare("UPDATE payment_plans SET invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
         else await record(deps, submissionId, deps.environment === "production" ? "email_failed" : "email_skipped", { template: "set_password", recipient: "player", result });
         // Review round 6, item 1: in production only a sent invitation completes the step (an unavailable mailer is retried); elsewhere the mail guard's skip is on purpose.
         return deps.environment === "production" ? result === "sent" : result !== "failed";
       });
-      // The WhatsApp copy points to the email: the set-password link is a secret and never goes to GHL.
-      await once("whatsapp_set_password", async () => whatsappStep(await requestWhatsapp(deps, submissionId, "set_password", { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href })));
+      await once("whatsapp_set_password", async () => {
+        if (!inviteLink) {
+          const inviteDeps: InviteDeps = { database, mailer: withMailEvidence(database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl, now: deps.now, contact: deps.contact };
+          await issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, onLink: href => { inviteLink = href; } });
+        }
+        // No live link: in production (the mailer failed) the step fails and is retried; elsewhere the mail guard refused the address on purpose, so the step is skipped as the email was.
+        if (!inviteLink) return deps.environment !== "production";
+        return whatsappStep(await requestWhatsapp(deps, submissionId, "set_password", { name: playerName, setPasswordUrl: inviteLink, portalUrl: new URL("/login", deps.baseUrl).href }));
+      });
     }
     const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
     // Review round 6, item 6: once Funds received is ticked the letter ("offer open until..., pay now") is never sent; its steps complete as skipped, with an evidence note.

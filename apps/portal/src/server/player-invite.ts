@@ -41,7 +41,7 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
  * Creates a fresh invitation for the account (older open ones revoked) and sends it, with the Welcome PDF link when `withPdf` is true. Returns what happened; throws only when the database fails.
  * Staging (and any non-local run outside production) makes no invitation at all for an address the guard refuses or without mail settings; a local run always makes it and prints the link.
  */
-export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string }): Promise<InviteResult> {
+export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; onLink?: (href: string) => void }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
   if (!local) {
     if (!deps.mailer) { log("player_invite_mail_unconfigured"); return "not_configured"; }
@@ -62,12 +62,15 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
     // Only a local run gets here: nothing is emailed, so the link is printed for the developer.
     console.log(JSON.stringify({ event: "player_invite_local_link", link: link.href }));
     await note("UPDATE invitations SET send_error='not_sent_environment' WHERE id=?").catch(() => undefined);
+    options.onLink?.(link.href);
     return "not_sent";
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
     await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: link.href, welcomePdfUrl, contact: deps.contact, intro: options.intro }));
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
+    // Plan 0108 (owner decision 19 Nov 2026): the payment flow sends this same link by WhatsApp too. Only a link that is live (emailed, or printed locally) is handed out.
+    options.onLink?.(link.href);
     return "sent";
   } catch {
     log("player_invite_send_failed");

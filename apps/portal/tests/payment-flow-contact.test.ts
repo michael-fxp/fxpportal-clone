@@ -93,3 +93,61 @@ test("live GHL: the contact is found by email and tagged; each WhatsApp message 
     assert.deepEqual(calls, [], "read-only GHL: nothing sent");
   } finally { resetFieldCache(); await proxy.dispose(); }
 });
+
+test("owner decision 19 Nov 2026 (criterion 3): the set-password WhatsApp carries the same link as the email; the evidence never holds the link", async () => {
+  const calls: { method: string; body: string }[] = [];
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    calls.push({ method: (init?.method ?? "GET").toUpperCase(), body: String(init?.body ?? "") });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
+    return Response.json({});
+  }) as typeof fetch;
+  resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(async () => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }));
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    const email = sent.find(mail => mail.to === ACCOUNT.email && /accept-invite\?token=/.test(`${mail.text ?? ""}${mail.html ?? ""}`));
+    assert.ok(email, "the set-password email went out");
+    const link = `${email.text ?? ""}${email.html ?? ""}`.match(/https:\/\/portal\.test\/accept-invite\?token=[A-Za-z0-9_-]+/)?.[0];
+    assert.ok(link);
+    const field = calls.find(call => call.method === "PUT" && call.body.includes("set_password"));
+    assert.ok(field, "the set-password WhatsApp message was written to the GHL field");
+    assert.ok(field.body.includes(link), "WhatsApp carries the same link as the email");
+    const evidence = (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ?").bind(ID).all<{ detail_json: string }>()).results.map(row => row.detail_json).join("\n");
+    assert.ok(!evidence.includes("token="), "no link in the evidence log");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("criterion 3 retry: when the set-password WhatsApp fails, the later retry issues a fresh link and sends the same one by email and WhatsApp", async () => {
+  let up = false;
+  const calls: { method: string; body: string }[] = [];
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
+    if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
+    if (!up && method !== "GET") return new Response("down", { status: 500 });
+    calls.push({ method, body: String(init?.body ?? "") });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    return Response.json({});
+  }) as typeof fetch;
+  resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(async () => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }));
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    const links = () => sent.filter(mail => mail.to === ACCOUNT.email).map(mail => `${mail.text ?? ""}${mail.html ?? ""}`.match(/https:\/\/portal\.test\/accept-invite\?token=[A-Za-z0-9_-]+/)?.[0]).filter(Boolean) as string[];
+    assert.notEqual(await quietly(() => activatePlan(flow, ID)), "activated", "GHL down: the WhatsApp step fails");
+    assert.equal(links().length, 1);
+    up = true; resetFieldCache();
+    // The step's claim is released on failure; a later run (after the lease) retries only the unfinished steps.
+    flow.now = () => NOW + 11 * 60_000;
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    const all = links();
+    assert.equal(all.length, 2, "a fresh set-password email went out with the retry");
+    const field = calls.find(call => call.method === "PUT" && call.body.includes("set_password"));
+    assert.ok(field && field.body.includes(all[1]!), "WhatsApp carries the fresh link");
+    assert.ok(!field.body.includes(all[0]!), "not the revoked first link");
+    const live = await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ? AND revoked_at IS NULL AND accepted_at IS NULL").bind(ACCOUNT.id).first<{ n: number }>();
+    assert.equal(live?.n, 1, "only the fresh link is live");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
