@@ -1,4 +1,4 @@
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ComponentProps } from "react";
+import type { AnchorHTMLAttributes, ComponentProps } from "react";
 import { Icon, type IconName } from "./icons";
 import { Button as ButtonPrimitive, buttonVariants } from "./ui/button";
 
@@ -23,7 +23,7 @@ export function Button({ variant = "primary", size = "medium", loading = false, 
 }
 
 /** Round, borderless button for a single glyph such as ×. Needs an accessible name. */
-export function IconButton({ type = "button", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { "aria-label": string }) {
+export function IconButton({ type = "button", ...props }: ComponentProps<"button"> & { "aria-label": string }) {
   return <ButtonPrimitive variant={null} size="icon" type={type} {...props} />;
 }
 

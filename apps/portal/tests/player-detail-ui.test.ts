@@ -3,7 +3,9 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { CvCard } from "../src/components/cv-card";
 import { PlayerDetailView, RECENT_ACTIVITY } from "../src/components/player-detail";
+import { publicCvFile } from "../src/lib/cv";
 import type { DetailTab, PlayerDetail } from "../src/lib/player-detail";
 
 /*
@@ -153,29 +155,22 @@ test("plan 0091: the player's Overview ends Player Information with Highlight vi
   assert.match(row(html(full, "overview", "player"), "Transfermarkt"), /Not recorded/);
   const admin = labels(html(view));
   assert.ok(!admin.includes("Highlight video") && !admin.includes("Transfermarkt"), "admin Overview unchanged");
-  const noVideo = html({ ...view, nextAction: { kind: "assets", title: "Highlight video missing", description: "Send your footage on the Video Highlights tab.", action: { label: "Open Video Highlights", tab: "video" } } }, "overview", "player");
-  assert.match(noVideo, /<button[^>]*class="[^"]*player-next__button[^"]*"[^>]*>Open Video Highlights/, "Next Action has a button to the tab");
+  const noVideo = html({ ...view, nextAction: { kind: "assets", title: "Highlight video missing", description: "Send your footage in the Video highlights step.", action: { label: "Open Video highlights", href: "/player/home?step=video" } } }, "overview", "player");
+  assert.match(noVideo, /<a class="[^"]*player-next__button[^"]*" href="\/player\/home\?step=video">Open Video highlights/, "issue #143: Next Action links to the wizard step");
 });
 
-test("plan 0091: CV Upload holds the CV card under a hidden heading, Video Highlights loads the board, ?tab=assets opens CV Upload, and the admin keeps Assets", () => {
+test("issue #143: CV Upload and Video Highlights are wizard steps, not My profile tabs; an admin keeps Assets", () => {
   const view: PlayerDetail = { ...full, submission: null, cv: null, player: { ...full.player, cvUrl: "" } };
-  const cv = html(view, "cv", "player");
-  assert.match(cv, /id="player-panel" role="tabpanel" aria-labelledby="player-tabs-tab-cv"/);
-  assert.match(cv, /<h2 id="player-cv-title" class="sr-only">CV Upload<\/h2>/);
-  assert.match(cv, /Upload my own CV/);
-  assert.doesNotMatch(cv, /Highlight video|Transfermarkt/, "only the CV card");
-  const old = html(view, "assets", "player");
-  assert.match(old, /id="player-tabs-tab-cv" role="tab" tabindex="0" aria-selected="true"/, "the old address opens CV Upload");
-  assert.match(old, /Upload my own CV/);
-  const video = html(view, "video", "player");
-  assert.match(video, /aria-labelledby="player-tabs-tab-video"/);
-  assert.match(video, /Loading videos…/, "the board loads its own data");
-  assert.doesNotMatch(video, /Upload my own CV/);
+  for (const tab of ["cv", "video", "assets"] as const) {
+    const markup = html(view, tab, "player");
+    assert.match(markup, /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/, tab);
+    assert.doesNotMatch(markup, /Upload my own CV|Loading videos/, tab);
+  }
   assert.match(html(full, "cv"), /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/, "an admin's ?tab=cv opens Overview");
   assert.match(html(full, "assets"), /id="player-assets-title" class="section-title">Assets/);
 });
 
-test("the player's own Home (plans 0073 and 0088): no back link, the same header with no buttons, the player's tabs, no hidden tab's content, no staff links", () => {
+test("the player's My profile (issue #143; plans 0073 and 0088): no back link, the same header with no buttons, the player's tabs, no hidden tab's content, no staff links", () => {
   const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." } };
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
@@ -183,7 +178,7 @@ test("the player's own Home (plans 0073 and 0088): no back link, the same header
   assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/); assert.match(markup, />1-Window Pathway</);
   assert.doesNotMatch(markup, /ds-detail-header__actions|ds-tooltip-wrap/, "no Send Message or Edit for the player");
   assert.equal(markup.match(/<h1/g)?.length, 1);
-  assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Intake", "CV Upload", "Video Highlights", "Activity"]);
+  assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Intake", "Activity"]);
   assert.doesNotMatch(markup, /player-next__button/, "no action button");
   assert.match(markup, /Payment outstanding/);
   const labels = [...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);
@@ -194,7 +189,6 @@ test("the player's own Home (plans 0073 and 0088): no back link, the same header
     assert.doesNotMatch(shown, /Loading payments|Partner access|coming soon/, hidden);
   }
   assert.match(html(view, "activity", "player"), /aria-label="All activity"/);
-  assert.match(html(view, "cv", "player"), /Open CV/);
 });
 
 test("the player's badge shows only for a Players list: never the raw Program Status or Not in a list", () => {
@@ -204,24 +198,26 @@ test("the player's badge shows only for a Players list: never the raw Program St
   assert.match(html({ ...full, player: { ...full.player, list: null, programStatus: "" } }), />Not in a list</, "the admin page keeps it");
 });
 
-test("the player's CV card (plan 0075): the choice, the old link with Replace my CV, the frame with its new-tab link, Approved with Open CV; no staff link", () => {
-  const view = (cv: PlayerDetail["cv"], cvUrl = ""): PlayerDetail => ({ ...full, submission: null, cv, player: { ...full.player, cvUrl } });
+test("the player's CV card (plan 0075, the wizard's CV step since issue #143): the choice, the old link with Replace my CV, the frame with its new-tab link, Approved with Open CV; no staff link", () => {
+  // Issue #143: the card is the wizard's CV step now; it is rendered as that step renders it.
+  const view = (cv: PlayerDetail["cv"], cvUrl = "") => ({ cv, cvUrl });
+  const html = (state: { cv: PlayerDetail["cv"]; cvUrl: string }) => renderToStaticMarkup(createElement(CvCard, { cv: state.cv, oldLink: state.cvUrl, publicLink: state.cv?.status === "approved" ? publicCvFile(1, "c1") : "" }));
   const base = { source: "own", note: null, hasFile: true } as const;
-  const none = html(view(null), "cv", "player");
+  const none = html(view(null));
   assert.match(none, /Upload my own CV/); assert.match(none, /Create one with us/); assert.doesNotMatch(none, /Replace my CV/);
-  const old = html(view(null, "https://example.test/old.pdf"), "cv", "player");
+  const old = html(view(null, "https://example.test/old.pdf"));
   assert.match(old, /href="https:\/\/example\.test\/old\.pdf"/); assert.match(old, /Replace my CV/); assert.doesNotMatch(old, /Upload my own CV/);
-  const during = html(view({ ...base, status: "own_check" }, "https://example.test/old.pdf"), "cv", "player");
+  const during = html(view({ ...base, status: "own_check" }, "https://example.test/old.pdf"));
   assert.match(during, /quick check of the CV you uploaded/); assert.doesNotMatch(during, /Own CV check/); assert.match(during, /href="https:\/\/example\.test\/old\.pdf"/, "the old link stays during a replacement");
-  const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false, formUrl: "https://forms.example.test/cv" }), "cv", "player");
+  const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false, formUrl: "https://forms.example.test/cv" }));
   assert.match(frame, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv" title="CV form" referrerPolicy="no-referrer" sandbox="allow-forms allow-scripts allow-same-origin allow-popups">/);
   assert.doesNotMatch(frame, /allow-top-navigation/);
-  assert.match(frame, /Open the form in a new tab/); assert.match(frame, /Full screen/); assert.match(frame, /Save and upload/); assert.match(frame, /aria-label="How to add your CV"/); assert.match(frame, /<h3 id="cv-card-title">Your CV<\/h3>/, "the card heading sits beside the badge");
-  const failed = html(view({ ...base, status: "own_failed", note: "Add your position." }), "cv", "player");
+  assert.match(frame, /Open the form in a new tab/); assert.match(frame, /Full screen/); assert.match(frame, /Save and upload/); assert.match(frame, /aria-label="How to add your CV"/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__progress">/, "two cards: the progress, then the main card (issue #143)"); assert.doesNotMatch(frame, /cv-card-title/);
+  const failed = html(view({ ...base, status: "own_failed", note: "Add your position." }));
   assert.match(failed, /Add your position\./); assert.match(failed, /Upload your CV again/); assert.match(failed, /Create one with us/);
-  const ready = html(view({ ...base, status: "ready_for_player" }), "cv", "player");
+  const ready = html(view({ ...base, status: "ready_for_player" }));
   assert.match(ready, /Your CV is ready/); assert.match(ready, /Approve/); assert.match(ready, /Ask for a change/);
-  const approved = html(view({ ...base, status: "approved" }, "https://example.test/old.pdf"), "cv", "player");
+  const approved = html(view({ ...base, status: "approved" }, "https://example.test/old.pdf"));
   assert.match(approved, /Approved/); assert.match(approved, /href="\/api\/player\/cv\/file"[^>]*aria-haspopup="dialog">.*?<\/svg> Open CV<\/a>/, "Open CV opens the PDF modal (plan 0104)"); assert.doesNotMatch(approved, /old\.pdf/, "the D1 CV wins once approved");
   for (const markup of [none, old, during, frame, failed, ready, approved]) assert.doesNotMatch(markup, /cv-review|CV workflow/, "no staff link");
   assert.doesNotMatch(none, /Highlight video/, "the link rows moved to the Overview (plan 0091)");

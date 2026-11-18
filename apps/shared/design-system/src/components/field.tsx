@@ -82,13 +82,15 @@ type FormFieldProps = {
   /** Show "(optional)" after labels of non-required fields, as the onboarding wizard does. Default false. */
   markOptional?: boolean;
   wide?: boolean; className?: string;
+  /** The error is a live alert (default). Set false where focus moves to the first problem after a submit, so several errors are not read out at once. */
+  announce?: boolean;
 };
 
 /**
  * Wizard field: label above a control, with help and error text. The child control receives the
  * id and aria attributes. Wrap Input, Textarea, Select, Dropdown or PhoneField.
  */
-export function FormField({ label, children, help, error, required = false, markOptional = false, wide = false, className }: FormFieldProps) {
+export function FormField({ label, children, help, error, required = false, markOptional = false, wide = false, announce = true, className }: FormFieldProps) {
   const id = "fxp-" + useId().replaceAll(":", ""), helpId = id + "-help", errorId = id + "-error";
   const describedBy = [help ? helpId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
   const child = isValidElement(children)
@@ -105,7 +107,7 @@ export function FormField({ label, children, help, error, required = false, mark
       <Label htmlFor={forId}>{label}{required ? " *" : markOptional ? " (optional)" : ""}</Label>
       {child}
       {help && <p id={helpId} className="field-help">{help}</p>}
-      {error && <p id={errorId} className="field-error" role="alert">{error}</p>}
+      {error && <p id={errorId} className="field-error" role={announce ? "alert" : undefined}>{error}</p>}
     </div>
   );
 }

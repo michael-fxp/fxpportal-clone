@@ -55,8 +55,6 @@ export const kindOfId = (id: string): FootageKind | "capcut" => (id.endsWith(".z
 export type FootageUpload = { id: string; url: string; kind: FootageKind };
 
 export const ONE_MINUTE = 60;
-/** "1:05" for a clip's length. */
-export const clipLength = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 /**
  * The editor's files (plan 0094): the final video (MP4, MOV or WebM up to 2 GB) and the CapCut project as a zip (up to 500 MB), sent in 50 MB parts through R2 multipart,

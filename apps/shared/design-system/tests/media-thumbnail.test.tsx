@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MediaFace, MediaPreviewBody, MediaStrip, MediaThumbnail, mediaDuration, mediaProvider } from "../src/components/media-thumbnail";
+import { MediaFace, MediaPreviewBody, MediaStrip, MediaThumbnail, mediaDuration, mediaProvider, youtubeId, youtubeThumbnail } from "../src/components/media-thumbnail";
 
 const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
 const UPLOAD = "/api/player/video/files/abc";
@@ -73,4 +73,11 @@ test("the tile styles use theme tokens, show a focus ring and wrap", () => {
   assert.match(css, /\.ds-media-strip\{display:flex;flex-wrap:wrap/);
   assert.match(css, /\.ds-media__tile\{[^}]*border:1px solid var\(--line\);border-radius:calc\(var\(--radius\) \/ 2\);background:var\(--surface-subtle\)/);
   assert.match(css, /button\.ds-media__tile:focus-visible\{outline:2px solid var\(--focus\)/);
+});
+
+test("youtubeId: watch, youtu.be, shorts, embed and live links; anything else is empty", () => {
+  for (const url of ["https://www.youtube.com/watch?v=abcdefghijk", "https://youtu.be/abcdefghijk?t=3", "https://youtube.com/shorts/abcdefghijk", "https://m.youtube.com/embed/abcdefghijk", "https://www.youtube.com/live/abcdefghijk"]) assert.equal(youtubeId(url), "abcdefghijk", url);
+  for (const url of ["https://www.youtube.com/watch?v=short", "https://evil.test/watch?v=abcdefghijk", "https://notyoutube.com/abcdefghijk", "not a url", ""]) assert.equal(youtubeId(url), "", url);
+  assert.equal(youtubeThumbnail("https://youtu.be/abcdefghijk"), "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg");
+  assert.equal(youtubeThumbnail("https://drive.google.com/file/d/x"), "");
 });

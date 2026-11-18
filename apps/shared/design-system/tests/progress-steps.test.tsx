@@ -29,3 +29,13 @@ test("an error stop shows a cross, says it needs attention and is still the curr
   assert.match(html, /progress-step--error" aria-current="step"><span class="progress-step__marker" aria-hidden="true"><svg/);
   assert.match(html, /Details<span class="sr-only">, Needs attention<\/span>/);
 });
+
+test("a wizard's bar: stops it allows are buttons (never the current one), given states win, compact drops descriptions", () => {
+  const html = renderToStaticMarkup(createElement(ProgressSteps, { steps, current: 1, states: ["complete", "current", "error"], onSelect: () => {}, canSelect: (index: number) => index !== 2, size: "compact" }));
+  assert.match(html, /^<ol class="progress-steps progress-steps--compact"/);
+  assert.equal(html.match(/<button type="button" class="progress-step__button">/g)?.length, 1);
+  assert.match(html, /progress-step--complete"><button type="button" class="progress-step__button"><span class="progress-step__marker"/);
+  assert.match(html, /progress-step--error"><span class="progress-step__marker" aria-hidden="true"><svg/, "a stop the player may not open yet is plain text");
+  assert.doesNotMatch(html, /progress-step__description/);
+  assert.equal(html.match(/aria-current="step"/g)?.length, 1);
+});

@@ -5,7 +5,7 @@ import { bodyLine, emailButton, emailLayout, emailLogoUrl, emailNote, emailParag
 export const CV_MAIL_BUTTON = "Open my CV";
 export const CV_READY_SUBJECT = "Your CV is ready to review";
 export const CV_FAILED_SUBJECT = "Your CV needs a change";
-export const cvTabLink = (baseUrl: string) => new URL("/player?tab=cv", baseUrl).href;
+export const cvTabLink = (baseUrl: string) => new URL("/player/home?step=cv", baseUrl).href;
 
 function cvMail(input: { to: string; firstName: string; link: string; subject: string; intro: string; preheader: string }): Mail {
   const greeting = `Hi ${bodyLine(input.firstName) || "there"},`, help = "Sign in to the Player Portal to see it. Questions? Reply to the FutXPerform team.";

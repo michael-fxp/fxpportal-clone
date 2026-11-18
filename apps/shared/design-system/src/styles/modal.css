@@ -28,6 +28,8 @@
 .modal :is(.wizard-field>label,.wizard-field>span,.field-label,.fxp-label,.fxp-selection__label){margin-bottom:6px;color:var(--ink);font-size:14px;font-weight:500;line-height:1.4}
 .modal :is(.field-help,.fxp-selection__help){padding-inline:0;color:var(--muted);font-size:12px;line-height:1.5}
 .modal :is(.wizard-field input,.wizard-field textarea,.wizard-field select,.fxp-selection__trigger,.fxp-dropdown__trigger,.fxp-joined-group,.btn-secondary){border-color:var(--line)}
+/* An invalid field in a modal keeps its red border over the modal's field colour above. */
+.modal .wizard-field :is(input,select,textarea)[aria-invalid=true]{border-color:var(--error)}
 .modal .fxp-joined-group>button+button{border-left-color:var(--line)}
 [data-theme=dark] .modal :is(.wizard-field>label,.wizard-field>span){color:var(--ink)}
 /* Two-pane modal (plan 0089), after the back of a Trello card: a fixed header, the record's parts on the left and its history on a tinted pane on the right. Each pane scrolls on its own; under 760px they stack and the modal scrolls as one. */

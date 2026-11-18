@@ -116,9 +116,11 @@ See [`player-approvals.ts`](src/server/player-approvals.ts), [`payment-links.ts`
 
 ### Player CV and video
 
-Players use `/player`. Profile access is resolved from their session and linked contact, never a client-supplied player ID.
+Players use Home at `/player/home`. Profile access is resolved from their session and linked contact, never a client-supplied player ID.
 
-The player's Home has five tabs (plan 0091): Overview, Intake, CV Upload, Video Highlights and Activity. CV Upload contains the CV card. Video Highlights shows one video on a read-only board, with player-specific step names. Its card opens a modal with submission, approval and revision controls. An empty board has a "Send your footage" button that opens the submission form.
+Issue #143: the player's Home at `/player/home` is a step wizard inside the portal shell (DS `WizardLayout` in `embedded` mode and `StepList`). `/player` redirects to `/player/home` and keeps the query. Five steps: Payment & approval, CV upload, Video highlights, Shortlist and Opportunities (the last two locked, "Coming soon"). Step states come from D1 `onboarding_submissions.status`, `player_cvs.status` and `player_videos.status` (`src/lib/player-wizard.ts`). CV and video both open once onboarding is approved. A step where the team works shows a status panel and no Continue. `?step=<id>` selects a step; the old `?tab=cv|assets|video` still works. The steps are at the top of the players' sidebar, under the brand text FUTXPERFORM; the page shows only the selected step's content. The sidebar has no Home item and lists My profile above Settings. The portal shell holds the notifications bell. Step 1 says whether a payment link was sent, is still open or has expired. My profile (`/player/profile`) has Overview, Intake and Activity.
+
+Before issue #143 the player's Home had five tabs (plan 0091): Overview, Intake, CV Upload, Video Highlights and Activity. CV Upload contained the CV card. Video Highlights showed one video on a read-only board, with player-specific step names. Its card opens a modal with submission, approval and revision controls. An empty board has a "Send your footage" button that opens the submission form.
 
 The old `?tab=assets` link opens CV Upload. Highlight video and Transfermarkt links appear at the end of Overview's Player Information. Admins keep the Assets tab at `/players/<id>`.
 

@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { StepList } from "@fxp/design-system";
+import { PlayerWizardView } from "../src/components/player-wizard";
+import { sidebarStepTarget, stepsDiffer } from "../src/components/player-sidebar-steps";
+import { shellBrand } from "../src/components/portal-shell";
+import { PlayerVideoStepView } from "../src/components/player-video-board";
+import { videoProgress } from "../src/lib/video-progress";
+import type { PaymentLinkState } from "../src/lib/payment-link";
+import type { PlayerDetail } from "../src/lib/player-detail";
+import { wizardSteps } from "../src/lib/player-wizard";
+import type { WizardInput, WizardStepId } from "../src/lib/player-wizard";
+
+/*
+ * Issue #143: the player wizard as markup (no browser here): the frame, the sidebar's step list, each step's content, waiting panels without Continue and the Coming soon steps.
+ * `view` gives the wizard's markup followed by the sidebar's step list (PlayerSidebarSteps renders the same StepList; its router hooks need a browser).
+ * The sidebar drawer at 390px and the notification bell are checked in the browser (e2e 97-player-wizard).
+ */
+Object.assign(globalThis, { React });
+
+const detail: PlayerDetail = {
+  player: {
+    id: "c1", name: "James T.", window: "Single", passportRegion: "Non-EU", passportCountry: ["United States"], positions: ["ST"], partners: [],
+    cvUrl: "", videoUrl: "", tmUrl: "", age: 24, preferredCountries: [], club: "", paymentPlan: "", dateOfBirth: "2002-02-14", email: "james@example.test", phone: "", programStatus: "", list: "active",
+  },
+  submission: null, closer: null, payment: { label: "Paid in full", priceMinor: 120000, verifiedMinor: 120000, remainingMinor: 0, currency: "USD" },
+  pause: null, guardian: null, cv: null, activity: [],
+  nextAction: { kind: "none", title: "No pending action", description: "Nothing is needed from you right now." },
+  journey: { onboarding: "approved", receipt: true, video: null, payNowUrl: null, linkState: null },
+};
+const view = (input: WizardInput, selected?: WizardStepId, extra: Partial<PlayerDetail> = {}) => {
+  const steps = wizardSteps(input), d = { ...detail, ...extra, cv: input.cv ? { status: input.cv, source: "own" as const, note: null, hasFile: true } : null, journey: { ...detail.journey!, ...extra.journey, onboarding: input.onboarding, video: input.video } };
+  const shown = selected ?? steps.find(step => step.phase !== "done")!.id;
+  return renderToStaticMarkup(createElement(PlayerWizardView, { detail: d, steps, selected: shown, onSelect: () => undefined }))
+    + renderToStaticMarkup(createElement(StepList, { variant: "sidebar", label: "Setup steps", steps, selected: shown, onSelect: () => undefined, className: "player-sidebar-steps" }));
+};
+const stepStates = (html: string) => [...html.matchAll(/ds-step-list__step ds-step-list__step--(\w+)/g)].map(match => match[1]);
+const CONTINUE = />Continue<\/button>/;
+
+test("the wizard is the player's Home, inside the portal shell: no top bar, logo, X or step list of its own; the steps are at the top of the sidebar", () => {
+  const steps = wizardSteps({ onboarding: "approved", cv: null, video: null });
+  const wizard = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected: "cv", onSelect: () => undefined }));
+  assert.match(wizard, /<div class="ds-wizard-screen ds-wizard-screen--embedded player-wizard"><div class="ds-wizard"><div class="ds-wizard__body ds-wizard__body--single"><div class="ds-wizard__main"><section class="ds-wizard-panel[ "]/, "content only, and no second main landmark inside the shell");
+  assert.doesNotMatch(wizard, /ds-wizard__top|ds-wizard__close|ds-wizard__brand|ds-wizard__side|ds-step-list/, "the shell holds the bell, My profile and the step list");
+  const sidebar = view({ onboarding: "approved", cv: null, video: null }).slice(wizard.length);
+  assert.match(sidebar, /^<nav class="ds-step-list ds-step-list--sidebar player-sidebar-steps" aria-label="Setup steps"><ol class="ds-step-list__items" role="list">/, "the full list, with no Step N of M dropdown toggle");
+  assert.equal(stepStates(sidebar).length, 5);
+  assert.equal([...sidebar.matchAll(/data-close-drawer="true"/g)].length, 5, "a press closes the phone drawer");
+  assert.match(sidebar, /aria-current="step" data-close-drawer="true"/);
+});
+
+test("the sidebar: players see FUTXPERFORM; a step opens Home on that step, or only changes ?step= when Home is on screen", () => {
+  assert.equal(shellBrand("player"), "FUTXPERFORM");
+  for (const role of ["admin", "staff", "closer"]) assert.equal(shellBrand(role), "FutXPerform", role);
+  assert.deepEqual(sidebarStepTarget("/player/profile", "", "video"), { push: "router", url: "/player/home?step=video" });
+  assert.deepEqual(sidebarStepTarget("/settings", "?x=1", "cv"), { push: "router", url: "/player/home?step=cv" });
+  assert.deepEqual(sidebarStepTarget("/player/home", "?step=cv", "video"), { push: "history", url: "?step=video" });
+});
+
+test("Home refreshes the sidebar when the layout's steps are out of date (an approval while the player was on another page)", () => {
+  const before = wizardSteps({ onboarding: "pending_review", cv: null, video: null }), after = wizardSteps({ onboarding: "approved", cv: null, video: null });
+  assert.equal(stepsDiffer(before, after), true);
+  assert.equal(stepsDiffer(after, wizardSteps({ onboarding: "approved", cv: null, video: null })), false);
+  assert.equal(stepsDiffer(undefined, after), true, "the layout could not read the steps (no list) and Home could: refresh once to bring the list back");
+});
+
+test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt the player is told how to pay, with Pay now when the sender gave one", () => {
+  const html = view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: "https://pay.example.test/x", linkState: "sent" } });
+  assert.deepEqual(stepStates(html), ["current", "locked", "locked", "locked", "locked"]);
+  assert.match(html, /<dt>Receipt<\/dt><dd>Not uploaded<\/dd>/);
+  assert.match(html, /Pay and upload your receipt/);
+  assert.match(html, /href="https:\/\/pay\.example\.test\/x" target="_blank" rel="noopener noreferrer">Pay now/);
+  assert.doesNotMatch(html, CONTINUE);
+  const locked = view({ onboarding: "awaiting_payment", cv: null, video: null }, "cv");
+  assert.match(locked, /This step opens when <strong>Payment &amp; approval<\/strong> is done/);
+  const waiting = view({ onboarding: "pending_review", cv: null, video: null });
+  assert.match(waiting, /role="status".*The team is checking your receipt/);
+  assert.doesNotMatch(waiting, CONTINUE);
+});
+
+test("no receipt in D1 (a fully paid registration): the Receipt row says None on file and pending review says the team is checking the registration", () => {
+  const noReceipt = { journey: { onboarding: "pending_review" as const, receipt: false, video: null, payNowUrl: null, linkState: null } };
+  const waiting = view({ onboarding: "pending_review", cv: null, video: null }, undefined, noReceipt);
+  assert.match(waiting, /<dt>Receipt<\/dt><dd>None on file<\/dd>/);
+  assert.match(waiting, /role="status".*The team is checking your registration/);
+  assert.doesNotMatch(waiting, /checking your receipt|>Uploaded</);
+  const approved = view({ onboarding: "approved", cv: null, video: null }, "onboarding", { journey: { ...noReceipt.journey, onboarding: "approved" } });
+  assert.match(approved, /<dt>Receipt<\/dt><dd>None on file<\/dd>/);
+  const withReceipt = view({ onboarding: "approved", cv: null, video: null }, "onboarding");
+  assert.match(withReceipt, /<dt>Receipt<\/dt><dd>Uploaded<\/dd>/);
+});
+
+test("the payment message says one thing per link state: none yet, open, or no longer usable", () => {
+  const pay = (linkState: PaymentLinkState | null) => view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState } });
+  assert.match(pay(null), /The team will email you a payment link\./);
+  assert.match(pay("sent"), /Open the payment link in the email we sent you to upload your receipt\./);
+  for (const state of ["unsent", "send_failed"] as const) assert.match(pay(state), /The team will email you a payment link\./, state);
+  for (const state of ["revoked", "used"] as const) assert.match(pay(state), /Your payment link is no longer valid\. The team will send you a new one\./, state);
+  assert.match(pay("expired"), /Your payment link has expired\. Contact the FutXPerform team for a new one\./);
+  assert.doesNotMatch(pay("expired"), />Pay now/);
+  const withButton = view({ onboarding: "awaiting_payment", cv: null, video: null }, undefined, { journey: { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: "https://pay.example.test/x", linkState: "unsent" } });
+  assert.match(withButton, /Pay with the button below\. The team will email you a link to upload your receipt\./, "with Pay now the message does not say a link is still to come");
+});
+
+test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, read only, with Continue", () => {
+  const html = view({ onboarding: "approved", cv: null, video: null });
+  assert.deepEqual(stepStates(html), ["done", "current", "pending", "locked", "locked"]);
+  assert.match(html, /<div class="cv-card--player"><section class="form-card cv-card__progress"><ol class="progress-steps"[^]*<section class="form-card cv-card__main">/, "the CV step: the progress card, then the main card");
+  assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">CV upload<\/h1><p class="ds-wizard-panel__description sr-only">/, "no visible heading or description; full width");
+  assert.doesNotMatch(html, /Your CV<\/h3>|ds-wizard-panel__eyebrow/);
+  const first = view({ onboarding: "approved", cv: null, video: null }, "onboarding");
+  assert.match(first, /<dt>Registration<\/dt><dd>Approved<\/dd>/);
+  assert.match(first, /ds-wizard-panel__action"><button[^>]*>Continue<\/button>/);
+  assert.doesNotMatch(first, /Pay and upload/);
+});
+
+test("Video highlights uses the CV Upload layout: no visible heading, full width, the video progress card then the main card", () => {
+  const html = view({ onboarding: "approved", cv: null, video: "editing" }, "video");
+  assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">Video highlights<\/h1>/i);
+  assert.match(html, /<div class="video-step"><section class="form-card video-step__progress"><ol class="progress-steps" role="list" aria-label="Video progress">[^]*<section class="form-card video-step__main">/);
+  assert.match(html, /aria-current="step"[^]*?Editing<span class="sr-only">, Current step/);
+  assert.doesNotMatch(html, /ds-wizard-panel__eyebrow/);
+});
+
+test("videoProgress: footage not sent, team check, files missing as the one error, editing, your review, done", () => {
+  assert.deepEqual([null, "admin_review", "files_missing", "revision", "player_review", "done"].map(status => videoProgress(status as never).current), [0, 1, 1, 2, 3, 5]);
+  assert.equal(videoProgress("files_missing").error, true);
+  assert.equal(videoProgress("revision").steps[2].description, "Making your changes");
+  assert.equal(videoProgress(null, true).current, 5, "a GHL video link completes every step");
+});
+
+test("the CV waiting for the team check shows a status panel with what happens next and no Continue", () => {
+  const html = view({ onboarding: "approved", cv: "own_check", video: null }, "cv");
+  assert.match(html, /<div role="status" class="player-wizard__status">.*We are doing a quick check of the CV you uploaded/);
+  assert.doesNotMatch(html, CONTINUE);
+});
+
+test("a done step opens again in read-only mode: the approved CV has no upload or decision buttons, and Continue", () => {
+  const html = view({ onboarding: "approved", cv: "approved", video: null }, "cv");
+  assert.match(html, /Done<\/span>/);
+  assert.doesNotMatch(html, /Upload my own CV|Approve<\/button>|Ask for a change/);
+  assert.match(html, CONTINUE);
+});
+
+test("Shortlist and Opportunities show a Coming soon empty state", () => {
+  for (const id of ["shortlist", "opportunities"] as const) {
+    const html = view({ onboarding: "approved", cv: null, video: null }, id);
+    assert.match(html, /<div class="fxp-empty">.*is coming soon\.<\/p><\/div>/, id);
+    assert.doesNotMatch(html, CONTINUE, id);
+  }
+});
+
+test("the video step shows its forms in the content area, not in a modal", () => {
+  const form = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "" }, onChanged: () => undefined }));
+  assert.match(form, /Next: Clips<\/button>/);
+  assert.match(form, /aria-label="Footage steps"/);
+  assert.doesNotMatch(form, /role="dialog"|ds-kanban/);
+  const review = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "video", cvUrl: "", video: { status: "player_review", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionsLeft: 3, photos: [], clips: [], finalUrl: "https://example.test/final" } }, onChanged: () => undefined }));
+  assert.match(review, /Ready for your review/);
+  assert.match(review, /Approve video<\/button>/);
+  assert.doesNotMatch(review, /role="dialog"/);
+});
+
+test("the CV step uses the player's CV form address (cvForm) when there is no CV row yet", () => {
+  const url = "https://forms.example.test/cv?first=James";
+  const none = view({ onboarding: "approved", cv: null, video: null }, "cv", { cvForm: url });
+  assert.match(none, /aria-label="How to add your CV"/); assert.match(none, /Create one with us/);
+  const steps = wizardSteps({ onboarding: "approved", cv: "form_sent", video: null });
+  const sent = renderToStaticMarkup(createElement(PlayerWizardView, { detail: { ...detail, cvForm: url, cv: { status: "form_sent", source: "generated", note: null, hasFile: false } }, steps, selected: "cv", onSelect: () => undefined }));
+  assert.match(sent, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv\?first=James" title="CV form"/);
+});

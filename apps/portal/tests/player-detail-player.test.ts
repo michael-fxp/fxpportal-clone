@@ -3,7 +3,9 @@ import test from "node:test";
 import { playerNextAction, toPlayerView } from "../src/lib/player-detail";
 import { resetFieldCache } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
-import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
+import { getOwnPlayerDetail, getOwnPlayerSteps, getPlayerDetail } from "../src/server/player-detail";
+import { resolveOwnContact } from "../src/server/own-contact";
+import { playerWizardSteps } from "../src/lib/player-wizard";
 import { postEntries } from "../src/server/payments-ledger";
 import { seedVideoSql } from "../src/server/videos";
 import { openPortalDb } from "./portal-db";
@@ -140,6 +142,42 @@ test("the player's Highlight video link comes from D1 only once the video is don
   } finally { await proxy.dispose(); }
 });
 
+test("the wizard's journey (issue #143): the newest payment link's state, and Pay now only while that link can be used; no link read unless awaiting payment", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl(), journey = async () => { const seen = await getOwnPlayerDetail(stub.config, database, account("a", "ann@example.test")); assert.ok(seen.status === "ready"); return seen.detail.journey; };
+    const future = "2099-01-01T00:00:00.000Z", past = "2020-01-01T00:00:00.000Z";
+    const link = (fields: { sent?: string | null; expires?: string; revoked?: string | null }) => database.prepare(`INSERT INTO payment_links(id,submission_id,token_hash,payment_url,created_by_user_id,created_at,expires_at,sent_at,revoked_at)
+      VALUES ('l1','s-a','h1','https://pay.example.test/x','closer-1','2026-09-02T10:00:00.000Z',?,?,?)`).bind(fields.expires ?? future, fields.sent === undefined ? "2026-09-02T10:00:00.000Z" : fields.sent, fields.revoked ?? null).run();
+    const clear = () => database.prepare("DELETE FROM payment_links").run();
+    await link({});
+    assert.deepEqual(await journey(), { onboarding: "approved", receipt: false, video: null, payNowUrl: null, linkState: null }, "not awaiting payment: no link is read");
+    await database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = 's-a'").run();
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: "https://pay.example.test/x", linkState: "sent" }, "sent and open: Pay now");
+    await clear(); await link({ expires: past });
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState: "expired" });
+    await clear(); await link({ revoked: "2026-09-03T10:00:00.000Z" });
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState: "revoked" });
+    await clear(); await link({ sent: null });
+    assert.equal((await journey())?.linkState, "unsent", "made but not sent yet");
+    await clear();
+    assert.deepEqual(await journey(), { onboarding: "awaiting_payment", receipt: false, video: null, payNowUrl: null, linkState: null }, "no link made yet");
+  } finally { await proxy.dispose(); }
+});
+
+test("the wizard's journey: receipt is true only when the registration's files_json holds a file (a fully paid registration can reach review without one)", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl(), journey = async () => { const seen = await getOwnPlayerDetail(stub.config, database, account("a", "ann@example.test")); assert.ok(seen.status === "ready"); return seen.detail.journey; };
+    await database.prepare("UPDATE onboarding_submissions SET status = 'pending_review', files_json = '[]' WHERE id = 's-a'").run();
+    assert.deepEqual(await journey(), { onboarding: "pending_review", receipt: false, video: null, payNowUrl: null, linkState: null }, "files_json '[]': no receipt");
+    await database.prepare(`UPDATE onboarding_submissions SET files_json = '[{"key":"receipts/s-a/r1","name":"receipt.pdf","size":2048,"type":"application/pdf"}]' WHERE id = 's-a'`).run();
+    assert.equal((await journey())?.receipt, true, "one stored receipt");
+  } finally { await proxy.dispose(); }
+});
+
 test("Next Action in player words: payment owed, then the CV (plan 0075), then a missing video (plan 0076), else nothing; never a link to a staff page", () => {
   const player = { cvUrl: "https://example.test/cv", videoUrl: "https://example.test/v" };
   const cases = [
@@ -147,14 +185,14 @@ test("Next Action in player words: payment owed, then the CV (plan 0075), then a
     [playerNextAction({ status: "approved", payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
     [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
-    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send your footage on the Video Highlights tab."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send your footage in the Video highlights step."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" }, videoStarted: true }), "No pending action", "Nothing is needed from you right now."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { cvUrl: "", videoUrl: "" }, videoStarted: true }), "Add your CV", "Upload your own CV, or create one with us."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player }), "No pending action", "Nothing is needed from you right now."],
   ] as const;
   // Plan 0091: CV items open CV Upload; a missing video opens Video Highlights.
-  const toAssets = { label: "Open CV Upload", tab: "cv" }, toVideo = { label: "Open Video Highlights", tab: "video" };
-  for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.deepEqual(action.action, title === "Add your CV" ? toAssets : title === "Highlight video missing" ? toVideo : undefined); assert.equal(action.action?.href, undefined); }
+  const toAssets = { label: "Open CV upload", href: "/player/home?step=cv" }, toVideo = { label: "Open Video highlights", href: "/player/home?step=video" };
+  for (const [action, title, description] of cases) { assert.equal(action.title, title); assert.equal(action.description, description); assert.deepEqual(action.action, title === "Add your CV" ? toAssets : title === "Highlight video missing" ? toVideo : undefined); assert.ok(!action.action?.href || action.action.href.startsWith("/player/home?step="), "only the wizard, never a staff page"); }
   const withCv = (status: "own_check" | "own_failed" | "form_sent" | "for_review" | "ready_for_player" | "revision_requested" | "approved") => playerNextAction({ status: "approved", payment: "Paid in full", player, cv: { status } });
   for (const [status, title, button] of [["ready_for_player", "Review your CV", true], ["own_failed", "Your CV needs a change", true], ["form_sent", "Complete your CV form", true], ["own_check", "Your CV is with the team", false], ["for_review", "Your CV is with the team", false], ["revision_requested", "Your CV is with the team", false], ["approved", "No pending action", false]] as const) {
     assert.equal(withCv(status).title, title, status); assert.deepEqual(withCv(status).action, button ? toAssets : undefined, status);
@@ -212,4 +250,52 @@ test("a player approved while GHL was read-only (skipped- contact) gets their 36
     const admin = await getPlayerDetail(stub.config, database, "skipped-aaa");
     assert.ok(admin?.portalOnly && admin.edit === undefined && admin.player.email === "Christian@example.test");
   } finally { await proxy.dispose(); }
+});
+
+test("the sidebar's steps (issue #143) are Home's steps: same gate and statuses, for every account state; only GHL reads", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl();
+    const same = async (who: ReturnType<typeof account>, label: string) => {
+      const own = await getOwnPlayerDetail(stub.config, database, who);
+      assert.deepEqual(await getOwnPlayerSteps(stub.config, database, who), playerWizardSteps(own.status === "ready" ? own.detail : undefined), label);
+    };
+    await same(account("a", "ann@example.test"), "approved, no CV or video row: the contact's video link makes the video step done");
+    assert.equal((await getOwnPlayerSteps(stub.config, database, account("a", "ann@example.test"))).find(step => step.id === "video")?.phase, "done", "the contact's video link (no video row) makes the step done, as on Home");
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('ca','a','Ann','own','own_check','cv/x.pdf','x.pdf','t','t')").run();
+    await database.exec(seedVideoSql({ statuses: ["editing"], contactId: "ca", editorId: "a", suffix: "e" }).replaceAll("\n", " "));
+    await same(account("a", "ann@example.test"), "approved, CV and video waiting");
+    await database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = 's-a'").run();
+    await same(account("a", "ann@example.test"), "awaiting payment");
+    await same(account("none", "nia@example.test"), "not linked");
+    await same(account("lee", "lee@example.test"), "a contact of another type");
+    await same(account("cy", "cy@example.test"), "email mismatch: a profile being set up, never the contact's states");
+    await same(account("sib1", "sib@example.test"), "a sibling on the same contact");
+    assert.ok(stub.calls.every(call => call.startsWith("GET ")), "no GHL write");
+  } finally { await proxy.dispose(); }
+});
+
+test("one resolve per request (issue #143): quiet logs nothing, and an already resolved contact gives the same record and steps with no second read", async () => {
+  const { proxy, database } = await openPortalDb();
+  const warn = console.warn, warned: unknown[] = [];
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl();
+    console.warn = (...args: unknown[]) => { warned.push(args); };
+    assert.deepEqual(await resolveOwnContact(stub.config, database, account("cy", "cy@example.test"), { quiet: true }), { status: "mismatch" });
+    assert.equal(warned.length, 0, "quiet: no event");
+    await resolveOwnContact(stub.config, database, account("cy", "cy@example.test"));
+    assert.equal(warned.length, 1, "not quiet: the event as before");
+    console.warn = warn;
+    const who = account("a", "ann@example.test"), resolved = await resolveOwnContact(stub.config, database, who, { quiet: true });
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, who, resolved), await getOwnPlayerDetail(stub.config, database, who));
+    assert.deepEqual(await getOwnPlayerSteps(stub.config, database, who, resolved), await getOwnPlayerSteps(stub.config, database, who));
+    // Ann has no D1 contact copy here, so each resolve reads her contact from GHL: with the resolved contact, neither function reads it again.
+    const contactReads = () => stub.calls.filter(call => call.endsWith("/contacts/ca")).length, start = contactReads();
+    await getOwnPlayerDetail(stub.config, database, who, resolved); await getOwnPlayerSteps(stub.config, database, who, resolved);
+    assert.equal(contactReads(), start, "no contact read with the resolved contact");
+    await getOwnPlayerSteps(stub.config, database, who);
+    assert.equal(contactReads(), start + 1, "without it, the contact is read again");
+  } finally { console.warn = warn; await proxy.dispose(); }
 });

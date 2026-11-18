@@ -47,7 +47,8 @@ export function checkFiles(candidate: readonly Pick<File, "name" | "type" | "siz
   return "";
 }
 
-const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB");
+/** "240 KB" or "2.3 MB". */
+export const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB");
 
 /** Image upload field with drag and drop, previews, removal and validation. Files stay local; `onChange` receives the current File[]. */
 export function UploadDropzone({ label, id: idProp, accept = DEFAULT_ACCEPT, typeLabel = "JPG, PNG or WebP image", maxFiles = 1, maxBytes = 10 * 1024 * 1024, help = "", prompt = "", value, onChange, error: externalError = "", disabled = false, className, onReject, singleFileName = false }: UploadDropzoneProps) {

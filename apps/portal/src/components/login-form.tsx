@@ -1,8 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AuthForm, AuthFormLinks, Button, FormField, Input, PasswordField } from "@fxp/design-system";
+import { clearFootageDraft } from "@/lib/footage-draft";
 
 export function LoginForm() {
+  // The tab may change hands here: a footage draft from the last account never reaches the next (lib/footage-draft).
+  useEffect(() => clearFootageDraft(), []);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   async function submit(e: React.FormEvent<HTMLFormElement>) {

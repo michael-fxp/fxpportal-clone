@@ -4,9 +4,11 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PlayerVideoBoardView, PlayerVideoDetail } from "../src/components/player-video-board";
+import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart } from "../src/components/player-video-board";
+import type { Row } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { VideoDetail } from "../src/components/video-card-modal";
+import { FOOTAGE_LINK_MAX, footageLinkProblem, submissionSchema } from "../src/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
 
 // The design-system sources compiled by tsx use the classic JSX runtime and look up a global React.
@@ -88,7 +90,10 @@ test("a GHL video link and no portal video: one card in Done, and its modal open
 test("modal, files missing: the admin's note as a warning, and the form filled with the links sent", () => {
   const body = on("files_missing", { missingFilesNote: "Second photo is blurred" });
   assert.ok(body.includes("Second photo is blurred") && body.includes("What is missing"));
-  assert.ok(body.includes('value="https://example.com/p2.jpg"') && body.includes("Send for review"));  assert.ok(body.includes("Drag your photos here, or choose files") && body.includes("Drag your clips here, or choose files"), "each picker names what it takes (QA of PR #100)");
+  assert.ok(body.includes('value="https://example.com/p2.jpg"') && body.includes("Send for review"), "footage sent before opens on the review, every part filled in");
+  assert.ok(body.includes('aria-label="Edit photos"') && body.includes('aria-label="Edit clip 1"'), "each card offers Edit");
+  assert.equal(body.match(/progress-step--complete/g)?.length, 3, "Photos, Clips and Details are done, not Not started");
+  assert.ok(body.includes("Upload a file instead"), "a sent link stays editable in its slot, with the way back to a file");
 });
 
 test("modal, every status past the form: the player's words, the label, clip note and links, and nothing to do until Ready for your review", () => {
@@ -182,12 +187,177 @@ test("plan 0098: the player modal header is the status badge only, no column nam
   assert.ok(!source.includes("showsStatusBadge") && !source.includes("video-modal__list"));
 });
 
-test("plan 0096: the revision form adds clips (several at once, or a link), capped at 10 on the whole video", () => {
+test("plan 0096: the revision form adds clips one row at a time (a file or a link), capped at 10 on the whole video", () => {
   const body = on("player_review", { finalUrl: "https://example.com/final.mp4" });
-  for (const text of ["Add clips (optional)", "Forgot a clip? Add it here.", "Add a clip link", "Request a revision"]) assert.ok(body.includes(text), text);
-  const form = body.slice(body.indexOf("Add clips (optional)"));
-  assert.match(form, /<input[^>]*type="file"[^>]*multiple/, "several files at once");
+  for (const text of ["Add clips (optional)", "Forgot a clip? Add it here.", "Add a clip</button>", "Request a revision"]) assert.ok(body.includes(text), text);
+  assert.ok(!body.slice(body.indexOf("Add clips (optional)")).includes("ds-footage-row"), "no clip row until the player adds one");
   const clips = Array.from({ length: 10 }, (_, index) => ({ url: `https://example.com/c${index}.mp4`, title: `Clip ${index}`, timestamps: "", durationSeconds: null }));
   const full = on("player_review", { clips }), fullForm = full.slice(full.indexOf("Add clips (optional)"));
-  assert.match(fullForm, /<button[^>]*disabled=""[^>]*>[^]*?Add a clip link/, "no room for another clip");
+  assert.ok(!fullForm.includes("Add a clip</button>"), "no room for another clip");
+  assert.ok(fullForm.includes("Your video already has 10 clips, the most it can have.") && !fullForm.includes("Forgot a clip?"), "the intro says why there is no add button");
+  assert.match(body, /Say what should change<span class="sr-only">, still needed<\/span>[^]*role="status">1 thing left</, "the note the server needs is on the checklist");
+});
+
+test("the footage form: numbered rows (2 photos and 1 clip to start), one file slot each, clip hints by field, and the checklist above Send", () => {
+  const body = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "" }, onChanged: () => undefined }));
+  const titles = [...body.matchAll(/<h4 id="[^"]+" class="ds-footage-row__title" tabindex="-1">([^<]+)/g)].map(match => match[1]);
+  assert.deepEqual(titles, ["Photo 1", "Photo 2", "Clip 1"]);
+  assert.equal(body.match(/class="ds-file-slot"/g)?.length, 3, "one empty slot per row");
+  assert.equal(body.match(/>or paste a link</g)?.length, 3);
+  assert.ok(body.includes("JPG, PNG or WebP, up to 10 MB") && body.includes("MP4, MOV or WebM, up to 100 MB"), "each file slot names what it takes (QA of PR #100)");
+  assert.ok(body.includes("Add another photo") && body.includes("Add another clip"));
+  assert.ok(body.includes(CLIP_TITLE_HINT) && body.includes(CLIP_TIMESTAMPS_HINT), "the clip rule sits next to its fields");
+  assert.ok(!body.includes("A clip under 1 minute needs a title. A clip of 1 minute"), "no rule paragraph above the form");
+  assert.match(body, /<div class="ds-readiness">[^]*2 more photos needed[^]*At least 1 clip needed[^]*role="status">2 things left<\/p>/, "the checklist is on the review part");
+});
+
+test("the footage wizard: a numbered bar of 4 parts, Before you start on Photos, one part shown, Next without Back on the first", () => {
+  const body = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "" }, onChanged: () => undefined }));
+  assert.match(body, /<ol class="progress-steps progress-steps--compact footage-wizard__steps" role="list" aria-label="Footage steps">/);
+  assert.deepEqual([...body.matchAll(/<span class="progress-step__title">([^<]+)<span class="sr-only">/g)].map(match => match[1]), ["Photos", "Clips", "Details", "Review &amp; send"]);
+  assert.equal(body.match(/aria-current="step"/g)?.length, 1);
+  assert.match(body, /progress-step--current" aria-current="step"><span class="progress-step__marker" aria-hidden="true">1</);
+  assert.ok(!body.includes("progress-step__button"), "nothing to go back to yet, and later parts wait until Photos is ready");
+  const parts = [...body.matchAll(/<section class="footage-wizard__part"( hidden="")?>/g)].map(match => Boolean(match[1]));
+  assert.deepEqual(parts, [false, true, true, true], "only Photos is shown; the rest stay mounted but hidden");
+  assert.ok(body.indexOf("Before you start") < body.indexOf("Photo 1"), "Before you start sits above the photos");
+  assert.ok(body.indexOf("Before you start") < body.indexOf('class="footage-wizard__part" hidden'), "on the first part only");
+  assert.match(body, /aria-expanded="true"[^>]*>Hide<span class="sr-only"> before you start<\/span>/);
+  assert.match(body, />Next: Clips<\/button>/);
+  assert.match(body, /<button[^>]*hidden=""[^>]*>Back<\/button>/, "no Back on the first part");
+  assert.ok(!body.includes("Upload or link 2 or 3 photos"), "the old line above the form is now Before you start");
+});
+
+test("Before you start uses the fields' own rules and hints, not new words", () => {
+  const text = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "" }, onChanged: () => undefined }));
+  const panel = text.slice(text.indexOf('class="ds-prep"'), text.indexOf("</section>", text.indexOf('class="ds-prep"')));
+  assert.ok(panel.includes(fileHint("photo")) && panel.includes(fileHint("clip")));
+  assert.ok(panel.includes(`Title: ${CLIP_TITLE_HINT}`) && panel.includes(`Timestamps: ${CLIP_TIMESTAMPS_HINT}`));
+  assert.ok(panel.includes("2 or 3 photos") && panel.includes("1 to 10 clips"));
+  assert.equal(FOOTAGE_PREP.length, 4);
+});
+
+test("footagePartsReady and reachablePart: a later part opens only when every part before it is ready", () => {
+  const row = (extra: Partial<Row> = {}): Row => ({ key: Math.random().toString(36), source: "upload", url: "/api/files/footage/p", title: "", timestamps: "", durationSeconds: null, ...extra });
+  const empty = (): Row => row({ source: "empty", url: "" });
+  const photos = [row(), row()], clip = row({ url: "/api/files/footage/c", durationSeconds: 20, title: "Goal" });
+  assert.deepEqual(footagePartsReady([empty(), empty()], [empty()]), { photos: false, clips: false, details: true, review: false });
+  assert.deepEqual(footagePartsReady(photos, [clip]), { photos: true, clips: true, details: true, review: true });
+  assert.equal(footagePartsReady(photos, [row({ url: "/api/files/footage/c", durationSeconds: 20 })]).clips, false, "a short clip with no title is not ready");
+  const going = row({ url: "", upload: { id: 1, name: "p.jpg", progress: 40, problem: "" } });
+  assert.equal(footagePartsReady([row(), going], [clip]).photos, true, "a photo still uploading may finish on a later part");
+  assert.equal(footagePartsReady([row(), going], [clip]).review, false, "but Send waits for it");
+  assert.equal(footagePartsReady([row(), row({ url: "", upload: { id: 2, name: "p.jpg", progress: 0, problem: "Too large." } })], [clip]).photos, false, "a failed upload holds the part");
+  assert.equal(footagePartsReady([row(), row({ source: "link", url: "example.com/p.jpg" })], [clip]).photos, false, "a link that is not full holds the part");
+  const none = footagePartsReady([empty(), empty()], [empty()]), all = footagePartsReady(photos, [clip]);
+  assert.equal(reachablePart("review", none), "photos");
+  assert.equal(reachablePart("review", all), "review");
+  assert.equal(reachablePart("details", { ...all, clips: false }), "clips");
+  assert.equal(reachablePart("bogus", all), "photos");
+  assert.equal(reachablePart(null, all), "photos");
+  assert.deepEqual([...FOOTAGE_PARTS], ["photos", "clips", "details", "review"]);
+});
+
+test("forUpload: a late answer for an upload the player removed or replaced changes nothing", () => {
+  const rows = [{ key: "a", source: "upload", url: "", upload: { id: 2, name: "new.mp4", progress: 10, problem: "" }, title: "", timestamps: "", durationSeconds: null }] as Row[];
+  assert.equal(forUpload(rows, "a", 1, () => ({ url: "/api/files/footage/old" }))[0].url, "", "the replaced upload's answer is dropped");
+  assert.equal(forUpload(rows, "a", 2, () => ({ url: "/api/files/footage/new" }))[0].url, "/api/files/footage/new");
+  const cleared = [{ ...rows[0], source: "empty", upload: undefined }] as Row[];
+  assert.equal(forUpload(cleared, "a", 2, () => ({ url: "/api/files/footage/new" }))[0].url, "", "a removed file never comes back");
+});
+
+test("emptyToFlag: after Send, only empty boxes the list still needs are asked for; a file still uploading or a failed one is not", () => {
+  const row = (key: string, extra: Record<string, unknown> = {}) => ({ key, source: "empty", url: "", title: "", timestamps: "", durationSeconds: null, ...extra }) as Row;
+  const uploading = row("a", { source: "upload", upload: { id: 1, name: "p.jpg", progress: 30, problem: "" } });
+  assert.deepEqual([...emptyToFlag([uploading, row("b")], 2, "photo")], ["b"], "the uploading photo counts towards the two, so only the empty box is flagged");
+  assert.deepEqual([...emptyToFlag([row("a", { source: "upload", upload: { id: 2, name: "p.jpg", progress: 0, problem: "Too large." } }), row("b")], 2, "photo")], ["b"], "a failed upload keeps its own message");
+  assert.deepEqual([...emptyToFlag([row("a"), row("b", { source: "upload", url: "/api/files/footage/p" }), row("c", { source: "upload", url: "/api/files/footage/q" })], 2, "photo")], [], "enough photos elsewhere: an empty Photo 1 is not an error");
+});
+
+test("the form checks links by the server's own rule: a portal file link of the right kind passes, an over-long link is caught before Send", () => {
+  const link = (url: string) => ({ key: url.slice(0, 20), source: "link", url, title: "t", timestamps: "", durationSeconds: null }) as Row;
+  const portalPhoto = "/api/player/video/files/" + "a".repeat(32) + ".jpg";
+  assert.equal(footageLinkProblem(portalPhoto, "photo"), "");
+  const long = "https://example.com/" + "x".repeat(2000);
+  assert.equal(footageLinkProblem(long, "photo"), "long");
+  const items = footageReadiness([link(portalPhoto), link(long)], [link("https://example.com/c.mp4")]);
+  assert.deepEqual(items.filter(item => !item.done).map(item => item.label), ["1 more photo needed", "Photo 2 has a link that is too long"]);
+  const padded = "  https://example.com/" + "y".repeat(FOOTAGE_LINK_MAX - 20) + "  ";
+  assert.equal(footageLinkProblem(padded, "photo"), "", "spaces around a link do not count towards its length");
+  const tooLong = submissionSchema.safeParse({ photos: [long, "https://example.com/p2.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "t" }] });
+  assert.deepEqual(tooLong.success ? [] : tooLong.error.issues.map(issue => issue.message), ["Each photo link is too long."], "one message for a link that is too long");
+  for (const [value, ok] of [[portalPhoto, true], [long, false], ["example.com/p.jpg", false], [padded, true]] as const) assert.equal(submissionSchema.safeParse({ photos: [value, "https://example.com/p2.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "t" }] }).success, ok, value.slice(0, 40));
+});
+
+test("clip hints with a file in: a link and an upload whose length could not be read are told different things", () => {
+  const clip = (extra: Partial<PlayerVideo["clips"][number]>) => ({ url: "https://example.com/c.mp4", title: "", timestamps: "", durationSeconds: null, ...extra });
+  const linked = on("files_missing", { clips: [clip({})] });
+  assert.ok(linked.includes("Needed for a link. Say what happens in it.") && linked.includes("Optional for a link."), "a link");
+  const uploaded = on("files_missing", { clips: [clip({ url: "/api/player/video/files/" + "b".repeat(32) + ".mp4" })] });
+  assert.ok(uploaded.includes("We could not read this clip&#x27;s length, so add a title.") && uploaded.includes("Optional for this clip."), "an upload with no length");
+  assert.ok(!uploaded.includes("Needed for a link"), "an upload is never called a link");
+});
+
+test("footageReadiness: counts, each clip that needs a title or timestamps, links that are not full, uploads", () => {
+  const row = (extra: Record<string, unknown>) => ({ key: String(Math.random()), source: "upload", url: "", title: "", timestamps: "", durationSeconds: null, ...extra }) as never;
+  const photos = [row({ url: "/api/files/footage/p1" }), row({ source: "link", url: "example.com/p2.jpg" })];
+  const clips = [row({ url: "/api/files/footage/c1", durationSeconds: 20 }), row({ url: "/api/files/footage/c2", durationSeconds: 90 }), row({ upload: { name: "c3.mp4", progress: 40, problem: "", measured: true } })];
+  assert.deepEqual(footageReadiness(photos, clips).map(item => [item.label, item.done]), [
+    ["1 more photo needed", false], ["2 clips added", true], ["Photo 2 needs a full link", false], ["Clip 1 needs a title", false], ["Clip 2 needs timestamps", false], ["Clip 3 needs a title", false], ["1 upload still going", false],
+  ]);
+});
+
+test("a clip still uploading is checked from the length read off the file: Next cannot leave Clips without its title or timestamps (council round 5)", () => {
+  const photo = (): Row => ({ key: "p" + Math.random(), source: "upload", url: "/api/files/footage/p", title: "", timestamps: "", durationSeconds: null });
+  const going = (extra: Partial<Row>): Row => ({ key: "c" + Math.random(), source: "upload", url: "", title: "", timestamps: "", durationSeconds: null, upload: { id: 1, name: "c.mp4", progress: 30, problem: "", measured: true } as never, ...extra });
+  const photos = [photo(), photo()];
+  assert.equal(footagePartsReady(photos, [going({ durationSeconds: 20 })]).clips, false, "a short clip uploading still needs its title");
+  assert.equal(footagePartsReady(photos, [going({ durationSeconds: 20, title: "Goal" })]).clips, true, "with its title it may finish uploading on a later part");
+  assert.equal(footagePartsReady(photos, [going({ durationSeconds: 90 })]).clips, false, "a long one needs timestamps");
+  assert.equal(footagePartsReady(photos, [going({ durationSeconds: 90, timestamps: "0:05 - 0:10 Goal" })]).clips, true);
+  assert.equal(footagePartsReady(photos, [going({ upload: { id: 2, name: "c.mp4", progress: 0, problem: "Too large." } as never, title: "Goal" })]).clips, false, "a failed upload still holds the part");
+  const reading = going({ title: "Goal", upload: { id: 3, name: "c.mp4", progress: 5, problem: "" } as never });
+  assert.equal(footagePartsReady(photos, [reading]).clips, false, "while its length is read, a clip holds the part even with a title");
+  assert.ok(!footageReadiness(photos, [reading]).some(item => /needs (a title|timestamps)/.test(item.label)), "but asks for nothing until its rule is known");
+});
+
+test("the kept draft: finished files, links, titles and details come back; a file still uploading or failed comes back as an empty box", () => {
+  const row = (extra: Partial<Row>): Row => ({ key: "k" + Math.random(), source: "upload", url: "", title: "", timestamps: "", durationSeconds: null, ...extra });
+  const draft = footageDraft(
+    [row({ url: "/api/player/video/files/" + "a".repeat(32) + ".jpg", upload: { id: 3, name: "me.jpg", size: 2048, progress: 100, problem: "" } }), row({ upload: { id: 4, name: "late.jpg", progress: 30, problem: "" } })],
+    [row({ source: "link", url: "https://youtu.be/abcdefghijk", title: "Hat-trick" }), row({ upload: { id: 5, name: "bad.mp4", progress: 0, problem: "Too large." }, title: "Kept title" })],
+    "Alex, 9", "White shirt");
+  const back = JSON.parse(JSON.stringify(draft));
+  const photos = draftRows(back.photos), clips = draftRows(back.clips);
+  assert.deepEqual(photos.map(item => [item.source, item.url !== "", item.upload?.name ?? null]), [["upload", true, "me.jpg"], ["empty", false, null]]);
+  assert.deepEqual(clips.map(item => [item.source, item.url, item.title]), [["link", "https://youtu.be/abcdefghijk", "Hat-trick"], ["empty", "", "Kept title"]]);
+  assert.equal(back.onScreenLabel, "Alex, 9"); assert.equal(back.clipNote, "White shirt");
+  assert.ok(!JSON.stringify(back).includes("late.jpg") && !JSON.stringify(back).includes("Too large"), "nothing of an unfinished upload is kept");
+  assert.deepEqual(draftRows([{ source: "evil", url: "x" }, null, "x", { source: "link" }]), [], "anything that does not read as a row is ignored");
+  assert.deepEqual(draftRows("nope"), []);
+});
+
+test("the footage draft is dropped on Sign out and when the sign-in form opens, so the next account never sees it", async () => {
+  const { FOOTAGE_DRAFT_KEY, clearFootageDraft } = await import("../src/lib/footage-draft");
+  const store = new Map([[FOOTAGE_DRAFT_KEY, "{}"], ["other", "x"]]);
+  Object.assign(globalThis, { window: { sessionStorage: { removeItem: (key: string) => store.delete(key) } } });
+  try { clearFootageDraft(); } finally { delete (globalThis as { window?: unknown }).window; }
+  assert.deepEqual([...store.keys()], ["other"]);
+  const source = (name: string) => readFileSync(new URL(`../src/components/${name}`, import.meta.url), "utf8");
+  assert.match(source("portal-shell.tsx"), /async function signOut\(\) \{\s*clearFootageDraft\(\);/);
+  assert.match(source("login-form.tsx"), /useEffect\(\(\) => clearFootageDraft\(\), \[\]\)/);
+});
+
+test("a kept footage draft is read only by the account that wrote it", async () => {
+  const { readDraft } = await import("../src/components/player-video-board");
+  const { FOOTAGE_DRAFT_KEY } = await import("../src/lib/footage-draft");
+  const store = new Map([[FOOTAGE_DRAFT_KEY, JSON.stringify({ photos: [], clips: [], onScreenLabel: "A", clipNote: "", owner: "a@example.test" })]]);
+  Object.assign(globalThis, { window: { sessionStorage: { getItem: (key: string) => store.get(key) ?? null } } });
+  try {
+    assert.equal(readDraft("a@example.test")?.onScreenLabel, "A");
+    assert.equal(readDraft("b@example.test"), null, "another account never sees it");
+    assert.equal(readDraft(""), null, "outside the shell nothing is read");
+    store.set(FOOTAGE_DRAFT_KEY, JSON.stringify({ photos: [], clips: [], onScreenLabel: "old" }));
+    assert.equal(readDraft("a@example.test"), null, "a draft with no owner is not read");
+  } finally { delete (globalThis as { window?: unknown }).window; }
 });

@@ -235,8 +235,19 @@ export const completeSchema = z.strictObject({
 });
 export const PHOTOS_MIN = 2, PHOTOS_MAX = 3, CLIPS_MAX = 10, LABEL_MAX = 120, CLIP_TITLE_MAX = 120, TIMESTAMPS_MAX = 1000;
 /** A link of the player's own: a full http(s) link, or the portal link of a file they uploaded (issue #88) of the right kind. Whose file it is, is checked on the server when it is stored. */
-const footage = (name: string, kind: "photo" | "clip") => z.string().max(2000, `${name} is too long.`).trim()
-  .refine(value => { const id = footageIdOf(value); return id ? kindOfId(id) === kind : !!safeUrl(value); }, `${name} ${LINK_PROBLEM}.`)
+export const FOOTAGE_LINK_MAX = 2000;
+/**
+ * Whether the server takes a photo or clip value: the portal link of a file of that kind, or a full http(s) link, at most `FOOTAGE_LINK_MAX` characters.
+ * Shared by the schema below and the form, so the form's checklist never passes a link the server refuses, or blocks one it takes. "" when it is fine.
+ */
+export function footageLinkProblem(value: string, kind: "photo" | "clip"): "" | "long" | "link" {
+  // Counted after trimming, as the request is: spaces around a link never make it too long.
+  const trimmed = value.trim(), id = footageIdOf(trimmed);
+  if (trimmed.length > FOOTAGE_LINK_MAX) return "long";
+  return (id ? kindOfId(id) === kind : !!safeUrl(trimmed)) ? "" : "link";
+}
+const footage = (name: string, kind: "photo" | "clip") => z.string().trim().max(FOOTAGE_LINK_MAX, `${name} is too long.`)
+  .refine(value => footageLinkProblem(value, kind) !== "link", `${name} ${LINK_PROBLEM}.`)
   .transform(value => (footageIdOf(value) ? value : safeUrl(value)));
 const clipObject = z.strictObject({
   url: footage("Each clip link", "clip"),

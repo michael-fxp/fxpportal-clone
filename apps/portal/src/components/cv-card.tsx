@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, EmbeddedFrame, Icon, Modal, ReasonModal, SegmentedControl, StatusBadge, UploadDropzone } from "@fxp/design-system";
-import { CV_ACCEPT, CV_FORM_UNSET_MESSAGE, CV_MESSAGES, CV_NOTE_MAX, CV_OWN_FILE, CV_PLAYER_LABEL, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
+import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, EmbeddedFrame, Icon, Modal, ReasonModal, SegmentedControl, StatusBadge, UploadDropzone } from "@fxp/design-system";
+import { CV_ACCEPT, CV_FORM_UNSET_MESSAGE, CV_MESSAGES, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
@@ -74,12 +74,10 @@ export function CvCard({ cv, oldLink, formUrl = cv?.formUrl ?? "", publicLink = 
 
   const needsChoice = status === "not_started" || status === "own_failed";
   return (
-    <section className="cv-card cv-card--flat cv-card--player" aria-labelledby="cv-card-title">
-      <div className="cv-card__head">
-        <h3 id="cv-card-title">Your CV</h3>
-        {cv && <StatusBadge tone={CV_STATUS_TONE[status]}>{CV_PLAYER_LABEL[status]}</StatusBadge>}
-      </div>
-      <CvSteps bare progress={cvProgress(status, cv?.source ?? "own", "player")} />
+    // Issue #143 (owner, 18 Nov): two cards, full width and left aligned: the CV progress, then the work for the player.
+    <div className="cv-card--player">
+      <Card className="cv-card__progress"><CvSteps bare progress={cvProgress(status, cv?.source ?? "own", "player")} /></Card>
+      <Card className="cv-card__main">
 
       {oldLink && status !== "approved" && (
         <div className="cv-card__actions">
@@ -163,7 +161,8 @@ export function CvCard({ cv, oldLink, formUrl = cv?.formUrl ?? "", publicLink = 
         <div className="cv-card__pdf"><CvPdfThumbnail src={FILE_ROUTE} label={status === "own_check" ? "The CV you uploaded" : "Previous version"} onOpen={openPdf} /></div>
       )}
       {pdfOpen && <CvPdfModal title="Your CV" src={FILE_ROUTE} copyLink={publicLink || FILE_ROUTE} onClose={() => setPdfOpen(false)} />}
-    </section>
+      </Card>
+    </div>
   );
 }
 

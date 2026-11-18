@@ -19,8 +19,9 @@ export type OwnContact = { status: "ready"; contactId: string; player: GhlPlayer
  * Plan 0084 decision 4: the contact (and its email) comes from the D1 copy; with no `player_contacts` row or no copy yet, GHL is read live as before. So a GHL
  * email change reaches this check after a sync or a Refresh. GHL failures throw `GhlError`.
  */
-export async function resolveOwnContact(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<OwnContact> {
-  const refuse = (status: "not_linked" | "not_ready" | "mismatch", event: string): OwnContact => { console.warn(JSON.stringify({ event })); return { status }; };
+export async function resolveOwnContact(config: GhlConfig, database: D1Database, account: OwnAccount, options: { quiet?: boolean } = {}): Promise<OwnContact> {
+  // `quiet`: no event; the caller logs it once (the player pages resolve once per request for the sidebar and the page, issue #143).
+  const refuse = (status: "not_linked" | "not_ready" | "mismatch", event: string): OwnContact => { if (!options.quiet) console.warn(JSON.stringify({ event })); return { status }; };
   const contactId = await ownContactId(database, account.id);
   if (!contactId) return refuse("not_linked", "player_home_not_linked");
   if (!CONTACT_ID.test(contactId)) return refuse("not_ready", "player_home_not_ready");
@@ -35,6 +36,9 @@ export async function resolveOwnContact(config: GhlConfig, database: D1Database,
   if (!player.email || player.email.toLowerCase() !== account.email.trim().toLowerCase()) return refuse("mismatch", "player_home_contact_mismatch");
   return { status: "ready", contactId, player, copiedAt, contact, fields };
 }
+
+/** The event `resolveOwnContact` logs for each refusal. */
+export const OWN_CONTACT_EVENTS = { not_linked: "player_home_not_linked", not_ready: "player_home_not_ready", mismatch: "player_home_contact_mismatch" } as const;
 
 /** A contact ID approval stored while GHL was read-only (`createContact` answers `skipped-<uuid>`): GHL never had it, so it is never asked. */
 export const isPortalOnly = (contactId: string) => contactId.startsWith("skipped-");

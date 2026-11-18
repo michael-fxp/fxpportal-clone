@@ -63,15 +63,18 @@ export function RepeatRow({ title, onRemove, removeLabel = "Remove", children }:
   );
 }
 
-/** Summary card of label/value rows. `onEdit` adds an Edit button. */
-export function ReviewCard({ title, rows, emptyText = "Not supplied", onEdit }: { title: string; rows: readonly (readonly [string, string | undefined])[]; emptyText?: string; onEdit?: () => void }) {
+/** Summary card of label/value rows. `onEdit` adds an Edit button (`editLabel` is its accessible name, "Edit <title>" by default). `media` puts a picture or a strip of them beside the rows. */
+export function ReviewCard({ title, rows, emptyText = "Not supplied", onEdit, editLabel, media }: {
+  title: string; rows: readonly (readonly [string, ReactNode | undefined])[]; emptyText?: string; onEdit?: () => void; editLabel?: string; media?: ReactNode;
+}) {
+  const list = rows.length ? <dl>{rows.flatMap(([key, value]) => [<dt key={key + "-term"}>{key}</dt>, <dd key={key + "-value"}>{value || emptyText}</dd>])}</dl> : null;
   return (
-    <article className="review-card">
+    <article className={cx("review-card", media !== undefined && "review-card--media")}>
       <div className="review-title">
         <h3>{title}</h3>
-        {onEdit && <Button type="button" variant="secondary" size="small" aria-label={"Edit " + title} onClick={onEdit}>Edit</Button>}
+        {onEdit && <Button type="button" variant="secondary" size="small" icon="edit" aria-label={editLabel ?? "Edit " + title} onClick={onEdit}>Edit</Button>}
       </div>
-      <dl>{rows.flatMap(([key, value]) => [<dt key={key + "-term"}>{key}</dt>, <dd key={key + "-value"}>{value || emptyText}</dd>])}</dl>
+      {media !== undefined ? <div className="review-card__body"><div className="review-card__media">{media}</div>{list}</div> : list}
     </article>
   );
 }

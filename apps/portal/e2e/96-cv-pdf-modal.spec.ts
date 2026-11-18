@@ -158,7 +158,7 @@ test.describe("player", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 30_000 });
     await serveFixture(page, /\/api\/player\/cv\/file$/);
-    await page.goto("/player?tab=cv");
+    await page.goto("/player?step=cv");
     const trigger = page.getByRole("link", { name: /^(Open my CV|Open CV|The CV you uploaded|Previous version)$/ }).filter({ has: page.locator("svg") }).and(page.locator('[href="/api/player/cv/file"]')).first();
     test.skip(!(await trigger.isVisible().catch(() => false)), "this player has no CV PDF link");
     await trigger.click();

@@ -211,14 +211,14 @@ test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by th
   } finally { await proxy.dispose(); }
 });
 
-test("the tabs a player has (plans 0073 and 0091): Overview, Intake, CV Upload, Video Highlights, Activity; ?tab=assets opens CV Upload; anything else is Overview", () => {
-  assert.deepEqual(detailTabs("player").map(tab => tab.value), ["overview", "intake", "cv", "video", "activity"]);
-  assert.deepEqual(detailTabs("player").map(tab => tab.label), ["Overview", "Intake", "CV Upload", "Video Highlights", "Activity"]);
+test("the tabs on a player's My profile (issue #143; plans 0073 and 0091 before it): Overview, Intake, Activity; CV and video are wizard steps, so ?tab=cv|video|assets is Overview here", () => {
+  assert.deepEqual(detailTabs("player").map(tab => tab.value), ["overview", "intake", "activity"]);
+  assert.deepEqual(detailTabs("player").map(tab => tab.label), ["Overview", "Intake", "Activity"]);
   assert.deepEqual(detailTabs().map(tab => tab.value), ["overview", "intake", "assets", "opportunities", "activity", "social", "payments"], "admins keep their seven, in order (plan 0086 adds Intake)");
   assert.equal(detailTab("documents"), "overview", "Documents is gone (plan 0075)");
   for (const value of ["payments", "opportunities", "documents", "social", "x", null]) assert.equal(detailTab(value, "player"), "overview");
-  assert.equal(detailTab("assets", "player"), "cv", "old CV emails and bookmarks open CV Upload");
-  assert.equal(detailTab("cv", "player"), "cv"); assert.equal(detailTab("video", "player"), "video"); assert.equal(detailTab("activity", "player"), "activity");
+  for (const value of ["assets", "cv", "video"]) assert.equal(detailTab(value, "player"), "overview", `${value}: the My profile page sends it to the wizard first`);
+  assert.equal(detailTab("activity", "player"), "activity");
   for (const value of ["cv", "video"]) assert.equal(detailTab(value), "overview", `an admin cannot select ${value}`);
   assert.equal(detailTab("assets"), "assets", "unchanged for an admin");
   assert.equal(detailTab("payments"), "payments", "unchanged for an admin");

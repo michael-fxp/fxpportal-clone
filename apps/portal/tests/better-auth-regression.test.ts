@@ -200,7 +200,7 @@ test("0002: player activation signs in through the library with a signed cookie;
   await database.prepare("INSERT INTO invitations(id,user_id,expires_at) VALUES ('i','new-player',datetime('now','+1 day'))").run();
   await database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES (?,'new-player','invite',9999999999,1)").bind(await tokenHash(invite)).run();
   const accepted = await post(a, "reset-password", { token: invite, newPassword: "player-set-password-1" });
-  assert.deepEqual(await accepted.json(), { status: true, redirectTo: "/player" });
+  assert.deepEqual(await accepted.json(), { status: true, redirectTo: "/player/home" });
   const cookie = cookieOf(accepted);
   const session = await a.api.getSession({ headers: new Headers({ cookie }) });
   assert.deepEqual([session?.user.id, session?.user.status, session?.user.emailVerified], ["new-player", "active", 1]);

@@ -22,3 +22,22 @@
   .progress-step--complete:not(:last-child)::after{border-left-style:solid;border-left-color:var(--success)}
   .progress-step__text{padding-top:3px}
 }
+/* A stop the player can go back to (a form wizard's finished part): the marker and title are one button. */
+.progress-step__button{display:flex;flex-direction:inherit;align-items:inherit;gap:inherit;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:inherit;cursor:pointer}
+.progress-step__button:hover .progress-step__title{text-decoration:underline;text-underline-offset:3px}
+.progress-step__button:focus-visible{outline:none}
+.progress-step__button:focus-visible .progress-step__marker{outline:2px solid var(--focus);outline-offset:3px}
+.progress-step__button:focus-visible .progress-step__title{text-decoration:underline;text-underline-offset:3px}
+/* The compact bar of a form: smaller markers, titles only, and one row on every width. */
+.progress-steps--compact{--ps-marker:24px;padding:0}
+.progress-steps--compact .progress-step{gap:8px;padding:0 4px}
+.progress-steps--compact .progress-step__title{font-size:13px}
+@media(max-width:760px){
+  .progress-steps--compact{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0}
+  .progress-steps--compact .progress-step{flex-direction:column;align-items:center;gap:6px;padding:0 2px;text-align:center}
+  .progress-steps--compact .progress-step+.progress-step::before{content:"";position:absolute;top:calc(var(--ps-marker) / 2);right:50%;left:-50%;border-top:2px dotted var(--line)}
+  .progress-steps--compact .progress-step+.progress-step--after-complete::before{border-top-style:solid;border-top-color:var(--success)}
+  .progress-steps--compact .progress-step:not(:last-child)::after{content:none}
+  .progress-steps--compact .progress-step__text{padding-top:0}
+  .progress-steps--compact .progress-step__title{font-size:12px;line-height:1.25}
+}

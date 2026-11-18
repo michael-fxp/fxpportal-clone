@@ -31,6 +31,19 @@ export function mediaProvider(url: string): { provider: MediaProvider; host: str
   return { provider: "other", host };
 }
 
+/** The 11-character video ID of a YouTube link (watch, youtu.be, shorts, embed or live), or "" for any other link. */
+export function youtubeId(url: string): string {
+  let parsed: URL;
+  try { parsed = new URL(url.trim()); } catch { return ""; }
+  if (mediaProvider(parsed.href).provider !== "youtube") return "";
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const id = host === "youtu.be" ? parsed.pathname.split("/")[1] ?? "" : parsed.searchParams.get("v") ?? parsed.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/)?.[1] ?? "";
+  return /^[\w-]{11}$/.test(id) ? id : "";
+}
+
+/** YouTube's own still for a YouTube link (a public image on i.ytimg.com, loaded with no referrer), or "" when the link is not a YouTube video. */
+export const youtubeThumbnail = (url: string) => { const id = youtubeId(url); return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : ""; };
+
 /** A length in whole seconds as m:ss, such as 0:20 or 1:15. */
 export const mediaDuration = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
