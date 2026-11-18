@@ -9,6 +9,7 @@ import { newCvKey, storeCvFile } from "./cv-files";
 import { appEnvironment } from "./environment";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
+import { notHeldSql } from "./held-players";
 import { isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { envValue } from "./runtime-env";
@@ -129,8 +130,9 @@ export async function decideCv(config: GhlConfig, database: D1Database, account:
 }
 
 /** The queue, newest change first. The page applies the default view's rule (`cvNeedsAdmin`). */
+/** New-flow players before Funds received are left out (plan 0108, item 18: `notHeldSql`). */
 export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
-  const { results } = await database.prepare("SELECT contact_id, player_name, source, status, file_key, review_url, updated_at FROM player_cvs ORDER BY updated_at DESC, contact_id").all<Pick<CvRow, "contact_id" | "player_name" | "source" | "status" | "file_key" | "review_url" | "updated_at">>();
+  const { results } = await database.prepare(`SELECT contact_id, player_name, source, status, file_key, review_url, updated_at FROM player_cvs WHERE ${notHeldSql("contact_id")} ORDER BY updated_at DESC, contact_id`).all<Pick<CvRow, "contact_id" | "player_name" | "source" | "status" | "file_key" | "review_url" | "updated_at">>();
   return results.map(row => ({ contactId: row.contact_id, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at }));
 }
 

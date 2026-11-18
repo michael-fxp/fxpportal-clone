@@ -5,8 +5,9 @@ import { resolve } from "node:path";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { CARD_CARDHOLDER_TICK, CARD_REASONS, CARD_SPLIT_NOTICE, CARD_SUBMIT_LABEL, cardTermsText, cardTermsTickLabel } from "../src/lib/payment-plan";
 import { CARD_BUTTON_LABEL, CLOSER_CARD_LINE, PAYMENT_CLAUSE, PLAYER_STATUS_TEXT, PROGRAM_TERMS, TERMS_ACCEPT_LABEL, wordingProblems } from "../src/lib/payment-plan";
-import { SETUP_INVITE_INTRO, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "../src/lib/payment-flow-mail";
+import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "../src/lib/payment-flow-mail";
 import { acceptanceLetterPdf } from "../src/server/acceptance-letter";
 import { PaymentScreenView } from "../src/components/payment-screen";
 import type { PaymentScreen } from "../src/server/payment-flow";
@@ -37,7 +38,7 @@ test("AC6: no new text says extra or 5% more, and none mentions card outside the
 });
 
 test("AC6: the source of the new screens never says extra or 5% more", () => {
-  for (const file of ["src/components/payment-screen.tsx", "src/components/payment-forms.tsx", "src/components/payment-setup-section.tsx", "src/components/payment-plan-review.tsx", "src/lib/payment-flow-mail.ts", "src/lib/payment-plan.ts"]) {
+  for (const file of ["src/components/card-request-queue.tsx", "src/server/payment-flow.ts", "src/components/payment-screen.tsx", "src/components/payment-forms.tsx", "src/components/payment-setup-section.tsx", "src/components/payment-plan-review.tsx", "src/lib/payment-flow-mail.ts", "src/lib/payment-plan.ts"]) {
     // Comments describe the rule and are not shown to anyone; the rule's own patterns are left out.
     const source = readFileSync(resolve(file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "").replace(/export function wordingProblems[\s\S]*?\n}\n/, "");
     assert.doesNotMatch(source, /["'`>][^"'`<]*\bextra\b/i, file);
@@ -49,7 +50,8 @@ const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
   state: "payment", status: "awaiting_payment", statusLabel: "Awaiting payment", playerText: "Complete your payment", expiresOn: "2026-11-30", expiresText: "30 November 2026", expired: false,
   packageLabel: "One Window", windows: "Winter 2027", price: "€2,500", standardPrice: "€2,630", saving: "€130", priceLine: "", split: { first: "€1,250", secondText: "€1,250 due 28 days after we receive your first payment" },
   banks: [{ currency: "EUR", primary: true, amounts: ["€1,250", "€1,250"], details: { accountName: "FXP", bankName: "Bank", accountNumber: "DE00", routing: "", address: "" } }],
-  reference: "FXP-7K2Q9M", canUpload: true, canRequestCard: true, cardButtonLabel: CARD_BUTTON_LABEL, amountStillDue: null, rejection: null, ...patch,
+  reference: "FXP-7K2Q9M", canUpload: true, canRequestCard: true, cardButtonLabel: CARD_BUTTON_LABEL, amountStillDue: null, rejection: null,
+  card: { split: true, invoiceUrl: null, declined: null, returned: false }, ...patch,
 });
 const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
@@ -76,4 +78,36 @@ test("AC3 / AC6: the Acceptance Letter PDF is a PDF with the approved copy, the 
   assert.ok(text.includes("Your price: \\2002,500 by bank transfer."), "€ is byte 0x80 (octal 200)");
   assert.ok(text.includes("You save \\200130 on the standard price of \\2002,630."));
   assert.ok(!/card/i.test(text));
+});
+
+/* ---------- Plan 2: the card screens ---------- */
+
+/** Texts on the card request screens and the card mails: they may name card (PDF exception), never "extra" or "5% more". */
+const cardTexts = () => [
+  ...CARD_REASONS.map(reason => reason.label), cardTermsText("€2,630"), CARD_SPLIT_NOTICE, cardTermsTickLabel("€2,630"), CARD_CARDHOLDER_TICK, CARD_SUBMIT_LABEL,
+  ...(() => { const mail = cardLinkMail({ to: "p@example.test", playerName: "Test", standardPrice: "€2,630", invoiceUrl: "https://shop.test/i", baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; })(),
+  ...(() => { const mail = cardDeclinedMail({ to: "p@example.test", playerName: "Test", reason: "Use Wise", baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; })(),
+  ...(() => { const mail = cardReturnedMail({ to: "p@example.test", playerName: "Test", baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; })(),
+  reviewerAlertMail({ to: "a@example.test", kind: "card", playerName: "Test", reviewUrl: "https://portal.test/approvals/x", reason: "Transfer fees are too high" }).text,
+];
+
+test("AC12: the card form copy is the PDF text, verbatim with the standard price", () => {
+  assert.deepEqual(CARD_REASONS.map(reason => reason.label), ["My bank doesn't allow international transfers", "Transfer fees are too high", "I'd prefer to pay by card", "Other"]);
+  assert.equal(cardTermsText("€2,630"), "Card payment is available at the standard price of €2,630, paid in full. Split payments are bank transfer only.");
+  assert.equal(CARD_SPLIT_NOTICE, "Requesting card switches you to pay in full.");
+  assert.equal(cardTermsTickLabel("€2,630"), "I agree to the FXP Program Terms and refund policy, including that card payment is at the standard price of €2,630, paid in full, and I'll contact FXP first about any payment issue.");
+  assert.equal(CARD_CARDHOLDER_TICK, "I am the cardholder, or I have the cardholder's permission to make this payment.");
+  assert.equal(CARD_SUBMIT_LABEL, "Request card payment");
+});
+
+test("wording rule on the card screens: card allowed, never extra or 5% more; the card states never show the bank upload", () => {
+  for (const text of cardTexts()) assert.deepEqual(wordingProblems(text, true), [], text.slice(0, 120));
+  const requested = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "card_requested", playerText: "Card requested", canUpload: false, canRequestCard: false }), playerName: "Test" })));
+  assert.ok(requested.includes("Card requested")); assert.ok(!requested.includes("Upload proof of payment")); assert.ok(!requested.includes("FXP-7K2Q9M"), "no bank details");
+  assert.deepEqual(wordingProblems(requested, true), []);
+  const linked = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "card_link_sent", playerText: "Card link sent", canUpload: false, canRequestCard: false, card: { split: false, invoiceUrl: "https://shop.test/i", declined: null, returned: false } }), playerName: "Test" }));
+  assert.match(linked, /href="https:\/\/shop.test\/i"/); assert.ok(!visibleText(linked).includes("Upload proof of payment"));
+  // Back in Awaiting payment after a decline: the default screen again, card only on the button (the reason is the admin's own words).
+  const declined = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ card: { split: true, invoiceUrl: null, declined: "Use Wise", returned: false } }), playerName: "Test" })));
+  assert.ok(declined.includes("Use Wise")); assert.deepEqual(wordingProblems(declined.replace(CARD_BUTTON_LABEL, "")), []);
 });

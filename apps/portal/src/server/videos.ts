@@ -4,6 +4,7 @@ import { editKey, footageIdOf } from "@/lib/video-files";
 import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
+import { notHeldSql } from "./held-players";
 import { notifyVideoMove } from "./notifications";
 
 /**
@@ -55,10 +56,10 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
   });
 }
 
-/** Every video, for the admin board. */
+/** Every video, for the admin board, except new-flow players before Funds received (plan 0108, item 18). */
 export async function listAdminVideos(database: D1Database): Promise<AdminVideo[]> {
   const [rows, files] = await Promise.all([
-    database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} ${NEWEST_FIRST}`).all<VideoRow>(),
+    database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${notHeldSql("v.ghl_contact_id")} ${NEWEST_FIRST}`).all<VideoRow>(),
     database.prepare(`SELECT video_id, ${FILE_COLUMNS} FROM player_video_files ORDER BY created_at, rowid`).all<FileRow>(),
   ]);
   return toCards(rows.results, files.results);
@@ -66,7 +67,8 @@ export async function listAdminVideos(database: D1Database): Promise<AdminVideo[
 
 /** The editor board: an editor's own assigned videos; for an admin every assigned video. The contact ID and the admin's note to the player are left out here, on the server. */
 export async function listEditingVideos(database: D1Database, actor: VideoActor): Promise<EditorVideo[]> {
-  const own = actor.kind === "admin" ? "v.assigned_editor_id IS NOT NULL" : "v.assigned_editor_id = ?1";
+  // New-flow players before Funds received stay off both boards (plan 0108, item 18); the assignment step itself is unchanged.
+  const own = `${actor.kind === "admin" ? "v.assigned_editor_id IS NOT NULL" : "v.assigned_editor_id = ?1"} AND ${notHeldSql("v.ghl_contact_id")}`;
   const bind = <T extends D1PreparedStatement>(statement: T) => (actor.kind === "admin" ? statement : statement.bind(actor.id));
   const [rows, files] = await Promise.all([
     bind(database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${own} ${NEWEST_FIRST}`)).all<VideoRow>(),

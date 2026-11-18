@@ -1,9 +1,9 @@
 "use client";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert, Button, Checkbox, FormActions, UploadDropzone } from "@fxp/design-system";
+import { Alert, Button, Checkbox, Dropdown, FormActions, FormField, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile } from "@/lib/receipt";
-import { TERMS_ACCEPT_LABEL, TERMS_VERSION } from "@/lib/payment-plan";
+import { CARD_CARDHOLDER_TICK, CARD_REASONS, CARD_SPLIT_NOTICE, CARD_SUBMIT_LABEL, TERMS_ACCEPT_LABEL, TERMS_VERSION, cardTermsText, cardTermsTickLabel } from "@/lib/payment-plan";
 
 /** The terms acceptance on /player/payment (plan 0108, item 4). Sends the version the player read; the page reloads into the payment screen. */
 export function TermsForm() {
@@ -60,13 +60,51 @@ export function ProofForm() {
   );
 }
 
-/** The small secondary button under the upload (PDF). Plan 2 opens the request form from here; until then it tells the player how to reach the team. */
-export function CardRequestButton({ label }: { label: string }) {
-  const [open, setOpen] = useState(false);
+/**
+ * The small secondary button under the upload (PDF) and the card request form it opens (plan 2, PDF "Card request flow"): the four reasons with a text box for Other, the card terms
+ * with the standard price, the switch notice for a split, the two PDF checkboxes (both required) and "Request card payment". This is a card screen under the wording rule.
+ */
+export function CardRequestForm({ label, standardPrice, split }: { label: string; standardPrice: string; split: boolean }) {
+  const [open, setOpen] = useState(false), [reason, setReason] = useState(""), [otherText, setOtherText] = useState("");
+  const [tickTerms, setTickTerms] = useState(false), [tickCardholder, setTickCardholder] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const problems: Record<string, string> = {};
+    if (!reason) problems.reason = "Choose a reason.";
+    if (reason === "other" && !otherText.trim()) problems.otherText = "Tell us why you can't pay by bank transfer.";
+    if (!tickTerms || !tickCardholder) problems.ticks = "Tick both boxes to request card payment.";
+    setErrors(problems);
+    if (Object.keys(problems).length) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/player/payment/card", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reason, ...(reason === "other" ? { otherText } : {}), tickTerms: true, tickCardholder: true }) });
+      if (response.ok) { location.reload(); return; }
+      const data = await response.json().catch(() => ({})) as { error?: string };
+      setErrors({ form: data.error || "Your request could not be sent. Try again." });
+    } catch { setErrors({ form: "We could not reach the server. Check your connection and try again." }); }
+    finally { setBusy(false); }
+  }
   return (
     <div className="payment-alt">
       <Button variant="clear" size="small" onClick={() => setOpen(value => !value)} aria-expanded={open}>{label}</Button>
-      {open && <Alert tone="info">Contact FXP and the team will help you with another way to pay.</Alert>}
+      {open && (
+        <form className="pay-form" noValidate onSubmit={submit} aria-label="Card payment request">
+          <FormField label="Why can't you pay by bank transfer?" required error={errors.reason}>
+            <Dropdown name="reason" options={CARD_REASONS} value={reason} onChange={value => { setReason(value); setErrors({}); }} placeholder="Choose a reason" />
+          </FormField>
+          {reason === "other" && <FormField label="Tell us more" required error={errors.otherText}><TextareaField bare rows={2} maxLength={1000} value={otherText} onChange={event => setOtherText(event.target.value)} /></FormField>}
+          <p>{cardTermsText(standardPrice)}</p>
+          {split && <Alert tone="info">{CARD_SPLIT_NOTICE}</Alert>}
+          <Checkbox name="tickTerms" label={cardTermsTickLabel(standardPrice)} checked={tickTerms} onChange={event => { setTickTerms(event.target.checked); setErrors({}); }} />
+          <Checkbox name="tickCardholder" label={CARD_CARDHOLDER_TICK} checked={tickCardholder} onChange={event => { setTickCardholder(event.target.checked); setErrors({}); }} />
+          {errors.ticks && <p className="field-error" role="alert">{errors.ticks}</p>}
+          {errors.form && <Alert tone="error">{errors.form}</Alert>}
+          <FormActions align="start" submitLabel={busy ? "Sending…" : CARD_SUBMIT_LABEL} busy={busy} />
+        </form>
+      )}
     </div>
   );
 }

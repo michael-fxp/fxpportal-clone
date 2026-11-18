@@ -129,3 +129,18 @@ test("AC6: the Program Terms carry the PDF payment clause verbatim", () => {
   assert.equal(PAYMENT_CLAUSE, "Prices are shown as bank transfer prices, which include a saving on the standard price. Card payments are available on request, charged at the standard price and paid in full. Split payments are available by bank transfer only.");
   assert.ok(PROGRAM_TERMS.some(section => section.body === PAYMENT_CLAUSE));
 });
+
+test("plan 2 card transitions: request only from Awaiting payment; approve and decline from Card requested; return from either card status; the form needs a reason and both ticks", async () => {
+  const { nextPlanStatus: next, cardRequestSchema, invoiceUrlOk } = await import("../src/lib/payment-plan");
+  assert.equal(next("awaiting_payment", "request_card"), "card_requested");
+  for (const from of ["proof_uploaded", "card_requested", "card_link_sent", "funds_received"]) assert.equal(next(from, "request_card"), undefined, from);
+  assert.equal(next("card_requested", "approve_card"), "card_link_sent"); assert.equal(next("card_link_sent", "approve_card"), undefined);
+  assert.equal(next("card_requested", "decline_card"), "awaiting_payment"); assert.equal(next("card_link_sent", "decline_card"), undefined);
+  assert.equal(next("card_requested", "return_to_bank"), "awaiting_payment"); assert.equal(next("card_link_sent", "return_to_bank"), "awaiting_payment"); assert.equal(next("awaiting_payment", "return_to_bank"), undefined);
+  assert.equal(next("card_link_sent", "funds_received"), "funds_received"); assert.equal(next("card_requested", "funds_received"), undefined);
+  assert.ok(cardRequestSchema.safeParse({ reason: "fees", tickTerms: true, tickCardholder: true }).success);
+  assert.ok(!cardRequestSchema.safeParse({ reason: "fees", tickTerms: true, tickCardholder: false }).success);
+  assert.ok(!cardRequestSchema.safeParse({ reason: "other", tickTerms: true, tickCardholder: true }).success);
+  assert.ok(cardRequestSchema.safeParse({ reason: "other", otherText: "x", tickTerms: true, tickCardholder: true }).success);
+  assert.ok(invoiceUrlOk("https://shop.test/i")); assert.ok(!invoiceUrlOk("http://shop.test/i")); assert.ok(!invoiceUrlOk("javascript:alert(1)"));
+});

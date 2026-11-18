@@ -68,14 +68,47 @@ export function proofRejectedMail(input: { to: string; playerName: string; reaso
   return { to: input.to, subject: PROOF_REJECTED_SUBJECT, html, text: [lead, reason, next, `Open your payment screen: ${link}`].join("\n\n") };
 }
 
-/** Alerts to the funds reviewers (item 16): a proof to check, a split to approve. No amount, reference or file name in the subject. */
-export function reviewerAlertMail(input: { to: string; kind: "proof" | "split"; playerName: string; reviewUrl: string; amountMinor?: number }): Mail {
+/** Alerts to the funds reviewers (item 16): a proof to check, a split to approve, a card request to review (plan 2). No amount, reference or file name in the subject. */
+export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" | "card"; playerName: string; reviewUrl: string; amountMinor?: number; reason?: string }): Mail {
   const name = bodyLine(input.playerName) || "A player";
-  const subject = input.kind === "proof" ? `Proof of payment to check: ${name}` : `Split to approve: ${name}`;
+  const subject = input.kind === "proof" ? `Proof of payment to check: ${name}` : input.kind === "split" ? `Split to approve: ${name}` : `Card request to review: ${name}`;
   const lead = input.kind === "proof"
     ? `${name} uploaded a proof of payment${input.amountMinor ? ` (amount due ${euro(input.amountMinor)})` : ""}. Check the bank for the payment reference, then record the payment.`
-    : `${name}'s setup has a split with amounts or a due date that are not the default. Nothing is sent to the player until you approve it.`;
-  const label = input.kind === "proof" ? "Check the proof" : "Review the split";
-  const html = emailLayout({ preheader: lead, logoUrl: emailLogoUrl(input.reviewUrl), blocks: [emailParagraph(lead), emailButton(input.reviewUrl, label), emailNote("Target: a check within 24 hours.")] });
-  return { to: input.to, subject, html, text: [lead, `${label}: ${input.reviewUrl}`, "Target: a check within 24 hours."].join("\n\n") };
+    : input.kind === "split" ? `${name}'s setup has a split with amounts or a due date that are not the default. Nothing is sent to the player until you approve it.`
+    : `${name} asked to pay by card${input.reason ? ` (reason: ${bodyLine(input.reason)})` : ""}. Approve with a Shopify invoice link at the standard price, decline with a reason, or contact the player first.`;
+  const label = input.kind === "proof" ? "Check the proof" : input.kind === "split" ? "Review the split" : "Review the card request";
+  const note = input.kind === "card" ? "Target: act within 12 hours." : "Target: a check within 24 hours.";
+  const html = emailLayout({ preheader: lead, logoUrl: emailLogoUrl(input.reviewUrl), blocks: [emailParagraph(lead), emailButton(input.reviewUrl, label), emailNote(note)] });
+  return { to: input.to, subject, html, text: [lead, `${label}: ${input.reviewUrl}`, note].join("\n\n") };
+}
+
+/*
+ * Card request mails to the player (plan 2). These are card screens under the wording rule: they may name card, never "extra" or "5% more". The standard price is the card price.
+ */
+export const CARD_LINK_SUBJECT = "Your card payment link";
+export const CARD_DECLINED_SUBJECT = "About your card payment request";
+export const CARD_RETURNED_SUBJECT = "Pay by bank transfer";
+export function cardLinkMail(input: { to: string; playerName: string; standardPrice: string; invoiceUrl: string; baseUrl: string }): Mail {
+  const name = bodyLine(input.playerName) || "there";
+  const lead = `Hi ${name}, your card payment link is ready. Pay ${input.standardPrice}, the standard price, in full through the secure Shopify invoice.`;
+  const next = "We confirm your payment once Shopify shows it, then you're in. The link is also on your payment screen.";
+  const screen = new URL("/player/payment", input.baseUrl).href;
+  const html = emailLayout({ preheader: "Your card payment link is ready.", logoUrl: emailLogoUrl(screen), blocks: [emailParagraph(lead), emailButton(input.invoiceUrl, "Pay by card"), emailParagraph(next), emailLink(screen, "Open your payment screen")] });
+  return { to: input.to, subject: CARD_LINK_SUBJECT, html, text: [lead, `Pay by card: ${input.invoiceUrl}`, next, `Open your payment screen: ${screen}`].join("\n\n") };
+}
+export function cardDeclinedMail(input: { to: string; playerName: string; reason: string; baseUrl: string }): Mail {
+  const name = bodyLine(input.playerName) || "there";
+  const lead = `Hi ${name}, we cannot offer card payment for your program this time.`;
+  const reason = `Reason: ${bodyLine(input.reason)}`;
+  const next = "Your bank transfer payment screen is open again with your original payment option. Contact FXP first about any payment issue.";
+  const screen = new URL("/player/payment", input.baseUrl).href;
+  const html = emailLayout({ preheader: "About your card payment request.", logoUrl: emailLogoUrl(screen), blocks: [emailParagraph(lead), emailParagraph(reason), emailParagraph(next), emailButton(screen, "Open your payment screen")] });
+  return { to: input.to, subject: CARD_DECLINED_SUBJECT, html, text: [lead, reason, next, `Open your payment screen: ${screen}`].join("\n\n") };
+}
+export function cardReturnedMail(input: { to: string; playerName: string; baseUrl: string }): Mail {
+  const name = bodyLine(input.playerName) || "there";
+  const lead = `Hi ${name}, as agreed, you now pay by bank transfer. Your payment screen shows the bank details, your original payment option and your reference.`;
+  const screen = new URL("/player/payment", input.baseUrl).href;
+  const html = emailLayout({ preheader: "Pay by bank transfer.", logoUrl: emailLogoUrl(screen), blocks: [emailParagraph(lead), emailButton(screen, "Open your payment screen")] });
+  return { to: input.to, subject: CARD_RETURNED_SUBJECT, html, text: [lead, `Open your payment screen: ${screen}`].join("\n\n") };
 }

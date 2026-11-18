@@ -25,18 +25,27 @@ export const PAYMENT_ONLY: readonly PlanStatus[] = ["awaiting_payment", "card_re
 /** A new-flow registration in any of these is open: it blocks a second registration for the same email. */
 export const OPEN_PLAN_STATUSES: readonly PlanStatus[] = PLAN_STATUSES;
 
-export type PlanAction = "upload_first_proof" | "reject_first_proof" | "funds_received";
-/** The status after an action, or undefined when the action is not allowed from `from`. Plan 2 adds the card actions; the second payment never moves the status (item 9). */
+export type PlanAction = "upload_first_proof" | "reject_first_proof" | "funds_received" | "request_card" | "approve_card" | "decline_card" | "return_to_bank";
+/**
+ * The status after an action, or undefined when the action is not allowed from `from`. The second payment never moves the status (item 9). Card (plan 2, item 7): a request only from
+ * Awaiting payment; approve from Card requested; decline from Card requested; a return to bank transfer from Card requested, or from Card link sent once the invoice is cancelled
+ * (the caller checks the invoice). Contact first keeps the status.
+ */
 export function nextPlanStatus(from: string, action: PlanAction): PlanStatus | undefined {
   if (action === "upload_first_proof") return from === "awaiting_payment" ? "proof_uploaded" : undefined;
   if (action === "reject_first_proof") return from === "proof_uploaded" ? "awaiting_payment" : undefined;
   if (action === "funds_received") return from === "proof_uploaded" || from === "card_link_sent" ? "funds_received" : undefined;
+  if (action === "request_card") return from === "awaiting_payment" ? "card_requested" : undefined;
+  if (action === "approve_card") return from === "card_requested" ? "card_link_sent" : undefined;
+  if (action === "decline_card") return from === "card_requested" ? "awaiting_payment" : undefined;
+  if (action === "return_to_bank") return from === "card_requested" || from === "card_link_sent" ? "awaiting_payment" : undefined;
   return undefined;
 }
 
 /**
  * Where a signed-in player must go (direct route enforcement). Old-flow players and players with no new-flow record are never redirected. A new-flow player who has not accepted the
- * terms, or whose status allows only the payment screen, goes to `/player/payment`. Steps 1 to 5 open from Proof uploaded (bank transfer).
+ * terms, or whose status allows only the payment screen, goes to `/player/payment`. Steps 1 to 5 open from Proof uploaded (bank transfer) and from Funds received (card players never
+ * pass Proof uploaded, so they open only there). A rejected first proof is Awaiting payment again: locked, with what the player sent kept.
  */
 export function playerGate(record: { flowVersion: number; status: string; termsAccepted: boolean } | null): "/player/payment" | null {
   if (!record || record.flowVersion !== 2) return null;
@@ -272,6 +281,32 @@ export const CLOSER_CARD_LINE = "Card is possible, but it's the standard price a
 /** The one place on the default payment screen that may mention card (PDF exception). */
 export const CARD_BUTTON_LABEL = "Can't pay by bank transfer?";
 
+/* ---------- Card request (plan 2, PDF "Card request flow") ---------- */
+
+/** The four reasons, in the PDF order and wording. */
+export const CARD_REASONS = [
+  { value: "no_international", label: "My bank doesn't allow international transfers" }, { value: "fees", label: "Transfer fees are too high" },
+  { value: "prefer_card", label: "I'd prefer to pay by card" }, { value: "other", label: "Other" },
+] as const;
+export type CardReason = typeof CARD_REASONS[number]["value"];
+export const cardReasonLabel = (value: string | null) => CARD_REASONS.find(item => item.value === value)?.label ?? "";
+/** The card terms shown on the form (PDF, verbatim with the player's standard price). */
+export const cardTermsText = (standardPrice: string) => `Card payment is available at the standard price of ${standardPrice}, paid in full. Split payments are bank transfer only.`;
+/** Added for a split (PDF): the switch to pay in full happens at the request. */
+export const CARD_SPLIT_NOTICE = "Requesting card switches you to pay in full.";
+/** The two checkboxes, PDF labels verbatim. Both are required. */
+export const cardTermsTickLabel = (standardPrice: string) => `I agree to the FXP Program Terms and refund policy, including that card payment is at the standard price of ${standardPrice}, paid in full, and I'll contact FXP first about any payment issue.`;
+export const CARD_CARDHOLDER_TICK = "I am the cardholder, or I have the cardholder's permission to make this payment.";
+export const CARD_SUBMIT_LABEL = "Request card payment";
+export const cardRequestSchema = z.strictObject({
+  reason: z.enum(["no_international", "fees", "prefer_card", "other"], { message: "Choose a reason." }),
+  otherText: z.string().trim().max(1000, "Keep this under 1,000 characters.").optional(),
+  tickTerms: z.literal(true, { message: "Tick both boxes to request card payment." }),
+  tickCardholder: z.literal(true, { message: "Tick both boxes to request card payment." }),
+}).superRefine((value, ctx) => { if (value.reason === "other" && !value.otherText) ctx.addIssue({ code: "custom", path: ["otherText"], message: "Tell us why you can't pay by bank transfer." }); });
+/** A Shopify invoice link as the admin pastes it: https only (the database checks it too). */
+export const invoiceUrlOk = (value: string) => { try { const url = new URL(value); return url.protocol === "https:" && value.length <= 2000; } catch { return false; } };
+
 /* ---------- Wording rule (PDF) ---------- */
 
 /**
@@ -302,6 +337,11 @@ export const planActionSchema = z.discriminatedUnion("action", [
     amount: minorAmount, receivedOn: isoDay, shopifyOrder: z.string().trim().max(60).optional(),
   }).superRefine((value, ctx) => { if (value.method === "card" && !value.shopifyOrder) ctx.addIssue({ code: "custom", path: ["shopifyOrder"], message: "Enter the Shopify order number." }); }),
   z.strictObject({ action: z.literal("funds_received") }),
+  z.strictObject({ action: z.literal("approve_card"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…).") }),
+  z.strictObject({ action: z.literal("decline_card"), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
+  z.strictObject({ action: z.literal("contact_first") }),
+  z.strictObject({ action: z.literal("invoice_cancelled") }),
+  z.strictObject({ action: z.literal("return_to_bank") }),
 ]);
 export type PlanActionBody = z.infer<typeof planActionSchema>;
 

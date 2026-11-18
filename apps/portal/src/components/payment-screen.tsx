@@ -1,12 +1,13 @@
 import { Alert, BankDetailsList, Card, ConfirmationPanel, Divider, PriceWithSaving, buttonClass } from "@fxp/design-system";
 import { BANK_FIELDS, PROGRAM_TERMS } from "@/lib/payment-plan";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
-import { CardRequestButton, ProofForm, SignOutLink, TermsForm } from "./payment-forms";
+import { CardRequestForm, ProofForm, SignOutLink, TermsForm } from "./payment-forms";
 
 /**
  * The player's payment page at /player/payment (plan 0108): first the Program Terms and the refund policy until accepted, then "Complete your payment": the offer expiry at the top,
  * the package and price with the saving line, the split, the bank details in the PDF order with the amount to transfer, the reference, the proof upload and the small
- * "Can't pay by bank transfer?" button. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
+ * "Can't pay by bank transfer?" button with the card request form (plan 2). Card requested and Card link sent show only their own panel (no upload); Card link sent shows the
+ * Shopify invoice link. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
  */
 export function PaymentScreenView({ screen, playerName }: { screen: Screen; playerName: string }) {
   if (screen.state === "terms") {
@@ -28,6 +29,7 @@ export function PaymentScreenView({ screen, playerName }: { screen: Screen; play
   }));
   const rows = screen.split ? [{ label: "Pay now", value: screen.split.first }, { label: "Second payment", value: screen.split.secondText }] : [];
   const verifying = screen.status === "proof_uploaded", paid = screen.status === "funds_received";
+  const requested = screen.status === "card_requested", linkSent = screen.status === "card_link_sent", card = requested || linkSent;
   return (
     <div className="admin-grid">
       <h1>{screen.playerText}</h1>
@@ -44,16 +46,25 @@ export function PaymentScreenView({ screen, playerName }: { screen: Screen; play
           <a className={buttonClass()} href="/player/home">Open your portal</a>
         </ConfirmationPanel>
       )}
-      {!verifying && !paid && (
+      {requested && (
+        <ConfirmationPanel status="Card requested" title="Card requested" description={`The team reviews your request and replies within 12 hours. Card payment is at the standard price of ${screen.standardPrice}, paid in full.`} />
+      )}
+      {linkSent && (
+        <ConfirmationPanel status="Card link sent" title="Card link sent" description={`Pay ${screen.standardPrice}, the standard price, in full through the secure Shopify invoice. We confirm your payment once Shopify shows it.`}>
+          {screen.card.invoiceUrl ? <a className={buttonClass()} href={screen.card.invoiceUrl} target="_blank" rel="noopener noreferrer">Pay by card</a> : <p className="muted">Your card payment link is no longer open. Contact FXP.</p>}
+        </ConfirmationPanel>
+      )}
+      {!verifying && !paid && !card && (
         <Card className="pay-card">
           {screen.rejection && <Alert tone="error" title="We could not confirm your payment">{screen.rejection}</Alert>}
+          {screen.card.declined && <Alert tone="warning" title="Pay by bank transfer">{screen.card.declined}</Alert>}
           <p className="muted">{playerName ? `${playerName}, your` : "Your"} {screen.packageLabel} Program · {screen.windows}</p>
           <PriceWithSaving label="Your price by bank transfer" price={screen.price} saving={`You save ${screen.saving} on the standard price of ${screen.standardPrice}.`} rows={rows} />
           <Divider variant="dashed" />
           <BankDetailsList accounts={accounts} reference={screen.reference} referenceHelp="Quote this reference on every transfer. It is the same for both payments of a split." />
           <Divider variant="dashed" />
           {screen.canUpload ? <ProofForm /> : <p className="muted">{screen.expired ? "The offer has expired, so a proof of payment cannot be sent." : "A proof of payment cannot be sent right now."}</p>}
-          {screen.canRequestCard && <CardRequestButton label={screen.cardButtonLabel} />}
+          {screen.canRequestCard && <CardRequestForm label={screen.cardButtonLabel} standardPrice={screen.standardPrice} split={screen.card.split} />}
         </Card>
       )}
       <SignOutLink />

@@ -14,14 +14,15 @@ const when = (iso: string | null) => iso ? new Date(iso).toLocaleString(undefine
  */
 export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null), [busy, setBusy] = useState(false);
-  const [reason, setReason] = useState(""), [method, setMethod] = useState("bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
+  const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
+  const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
   const { reviewer } = review;
   async function act(body: Record<string, unknown>, done: string) {
     setBusy(true); setMessage(null);
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/plan`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string };
-      if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "info", text: done }); setReason(""); }
+      if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "info", text: done }); setReason(""); setCardReason(""); if (data.review.status === "card_link_sent") setMethod("card"); }
       else setMessage({ tone: "error", text: data.error || "The change could not be saved. Try again." });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again." }); }
     finally { setBusy(false); }
@@ -56,6 +57,36 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
                 </ButtonGroup>
               </>}
             </>
+          )}
+        </Card>
+      )}
+      {review.card && (
+        <Card>
+          <h2>Card request</h2>
+          <p>{review.card.reasonLabel}{review.card.otherText ? `: ${review.card.otherText}` : ""} · requested {when(review.card.requestedAt)}</p>
+          <p className="muted">Ticked: Program Terms and card price {review.card.tickTerms ? "yes" : "no"} · cardholder {review.card.tickCardholder ? "yes" : "no"}{review.paidInFullCard ? " · switched to pay in full at the standard price" : ""}</p>
+          {review.card.firstActionAt && <p className="muted">First action {when(review.card.firstActionAt)}{review.card.action ? ` · last: ${review.card.action.replaceAll("_", " ")}` : ""}</p>}
+          {review.card.declineReason && <p>Declined: {review.card.declineReason}</p>}
+          {review.card.invoiceUrl && <p>Shopify invoice sent {when(review.card.invoiceSentAt)}: <a href={review.card.invoiceUrl} target="_blank" rel="noopener noreferrer">open the invoice</a>{review.card.invoiceCancelledAt ? ` · cancelled ${when(review.card.invoiceCancelledAt)}` : ""}</p>}
+          {!review.card.open && <p className="muted">Closed {when(review.card.closedAt)}.</p>}
+          {reviewer && review.card.open && review.status === "card_requested" && (
+            <div className="fxp-stack">
+              <p className="muted">Target: act within 12 hours. To approve, create the Shopify draft order by hand at the standard price of {review.standardPrice} (&quot;FXP {review.package} Program, standard price, paid in full&quot;) and paste its invoice link.</p>
+              <FormField label="Shopify invoice link"><Input name="invoiceUrl" type="url" value={invoiceUrl} onChange={event => setInvoiceUrl(event.target.value)} placeholder="https://" /></FormField>
+              <FormField label="Reason (for a decline)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={cardReason} onChange={event => setCardReason(event.target.value)} /></FormField>
+              <ButtonGroup label="Card request actions">
+                <ButtonGroupItem disabled={busy || !invoiceUrl.trim()} onClick={() => void act({ action: "approve_card", invoiceUrl }, "Approved. The player sees the card payment link.")}>Approve</ButtonGroupItem>
+                <ButtonGroupItem disabled={busy || !cardReason.trim()} onClick={() => void act({ action: "decline_card", reason: cardReason }, "Declined. The player was told why and pays by bank transfer.")}>Decline</ButtonGroupItem>
+                <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "contact_first" }, "Marked as contacted. The request stays open.")}>Contact first</ButtonGroupItem>
+                <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "return_to_bank" }, "Returned to bank transfer.")}>Return to bank transfer</ButtonGroupItem>
+              </ButtonGroup>
+            </div>
+          )}
+          {reviewer && review.card.open && review.status === "card_link_sent" && (
+            <ButtonGroup label="Card link actions">
+              {!review.card.invoiceCancelledAt && <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm("Record that you cancelled the unpaid Shopify invoice?")) void act({ action: "invoice_cancelled" }, "Invoice cancelled recorded."); }}>Invoice cancelled</ButtonGroupItem>}
+              <ButtonGroupItem disabled={busy || !review.card.invoiceCancelledAt} onClick={() => void act({ action: "return_to_bank" }, "Returned to bank transfer. The link was removed.")}>Return to bank transfer</ButtonGroupItem>
+            </ButtonGroup>
           )}
         </Card>
       )}
