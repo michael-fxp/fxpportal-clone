@@ -15,7 +15,7 @@ test("contact: the player's email and the WhatsApp number share one grid row, an
   const grid = html.slice(html.indexOf('class="wizard-grid"'));
   const email = grid.indexOf("Player&#x27;s email address *"), phone = grid.indexOf("WhatsApp number *");
   assert.ok(email > 0 && phone > email, "WhatsApp follows the email inside the contact grid");
-  assert.match(html, /class="phone-component wizard-field"/);
+  assert.match(html, /class="phone-component"/, "no .wizard-field on the phone field, whose input rule drew a second border inside the phone box");
   assert.doesNotMatch(html, /WhatsApp number \(required\)/);
 });
 

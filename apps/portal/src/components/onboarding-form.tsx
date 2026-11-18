@@ -12,6 +12,8 @@ import { useContactSuggest } from "./use-contact-suggest";
 
 /** Quick-add chips under the amounts. */
 const QUICK_ADD = [100, 500, 1000] as const;
+/** The currency a new registration starts in. */
+const DEFAULT_CURRENCY = "USD";
 
 /**
  * The onboarding form (Onboard Player): contact details, the optional payment details and consent, validated on submit and sent as one multipart request (the answers, and `from` for a
@@ -39,8 +41,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
       const draft = parseDraft(localStorage.getItem(DRAFT_KEY));
       if (draft) { setAnswers(draft.answers); setDraftStatus("Your earlier answers were restored from this device."); }
     } catch { /* storage unavailable: carry on without a draft */ }
-    // A new registration's payment date starts at today (the browser's date); a restored draft keeps its own.
-    setAnswers(current => current.paymentDate ? current : { ...current, paymentDate: localIsoDate() });
+    // A new registration starts in US dollars with today's payment date (the browser's date); a restored draft keeps its own.
+    setAnswers(current => ({ ...current, currency: current.currency || DEFAULT_CURRENCY, paymentDate: current.paymentDate || localIsoDate() }));
     setRestored(true);
   }, []);
 
@@ -199,7 +201,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
             {choice("respondentRole", "Who is the contact: the player or the guardian?", RESPONDENT_ROLES, "Choose Player or Guardian")}
             {emailField("playerEmail", "Player's email address", "player@example.com", false)}
             <PhoneField id="whatsapp" name="whatsapp" label="WhatsApp number" required country={answers.phoneCountry} value={answers.whatsappNational} error={err("whatsappNational")}
-              className="wizard-field" onChange={({ country, national }) => update({ phoneCountry: country, whatsappNational: national })} />
+              onChange={({ country, national }) => update({ phoneCountry: country, whatsappNational: national })} />
             {guardian && emailField("guardianEmail", "Parent Email Address", "parent@example.com", false)}
             {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name" })}
           </div>

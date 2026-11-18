@@ -60,7 +60,7 @@
 [data-theme=dark] .dash-soon{background:rgba(19,19,19,.3)}
 [data-theme=dark] .ds-table-filters select{background:var(--surface);color:var(--ink);border-color:var(--line)}
 [data-theme=dark] .fxp-dropdown__trigger:disabled,[data-theme=dark] .fxp-selection__trigger:disabled{color:var(--muted)}
-[data-theme=dark] .wizard-field>label,[data-theme=dark] .wizard-field>span{color:var(--text-secondary)}
+[data-theme=dark] .wizard-field>label,[data-theme=dark] .wizard-field>span,[data-theme=dark] .wizard-grid .phone-label{color:var(--text-secondary)}
 [data-theme=dark] .wizard-field input:not([type=checkbox]),[data-theme=dark] .wizard-field select,[data-theme=dark] .wizard-field textarea,[data-theme=dark] .wizard-field .ds-money__control,[data-theme=dark] .wizard-field .ds-date-picker{background:var(--surface);color:var(--ink);border-color:var(--line);color-scheme:dark}
 [data-theme=dark] .wizard-field input:disabled{background:var(--surface-subtle);color:var(--muted)}
 /* Auth panels must follow the theme without turning the unboxed form into a card. */
