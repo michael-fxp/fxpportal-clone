@@ -156,7 +156,8 @@ test("plan 0091: the player's Overview ends Player Information with Highlight vi
   const admin = labels(html(view));
   assert.ok(!admin.includes("Highlight video") && !admin.includes("Transfermarkt"), "admin Overview unchanged");
   const noVideo = html({ ...view, nextAction: { kind: "assets", title: "Highlight video missing", description: "Send your footage in the Video highlights step.", action: { label: "Open Video highlights", href: "/player/home?step=video" } } }, "overview", "player");
-  assert.match(noVideo, /<a class="[^"]*player-next__button[^"]*" href="\/player\/home\?step=video">Open Video highlights/, "issue #143: Next Action links to the wizard step");
+  assert.doesNotMatch(noVideo, /Next Action|player-next/, "owner, 18 Nov: no Next Action on a player's My profile; the wizard on Home says what is next");
+  assert.match(noVideo, /class="player-overview player-overview--single"/, "Player Information takes the full width");
 });
 
 test("issue #143: CV Upload and Video Highlights are wizard steps, not My profile tabs; an admin keeps Assets", () => {
@@ -178,9 +179,8 @@ test("the player's My profile (issue #143; plans 0073 and 0088): no back link, t
   assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/); assert.match(markup, />1-Window Pathway</);
   assert.doesNotMatch(markup, /ds-detail-header__actions|ds-tooltip-wrap/, "no Send Message or Edit for the player");
   assert.equal(markup.match(/<h1/g)?.length, 1);
-  assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Intake", "Activity"]);
-  assert.doesNotMatch(markup, /player-next__button/, "no action button");
-  assert.match(markup, /Payment outstanding/);
+  assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Activity"], "owner, 18 Nov: no Intake tab");
+  assert.doesNotMatch(markup, /Next Action|player-next|Payment outstanding/, "owner, 18 Nov: no Next Action");
   const labels = [...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);
   assert.ok(labels.includes("Assigned Staff") && labels.includes("Payment Status") && !labels.includes("Guardian"), "Guardian is managed in Settings");
   for (const hidden of ["payments", "opportunities", "documents", "social"] as const) {

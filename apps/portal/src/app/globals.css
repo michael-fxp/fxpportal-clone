@@ -66,6 +66,7 @@
 .player-detail__panel .section-title{margin:0 0 14px;font-size:18px}
 .player-detail__panel>.form-card{padding:0;border:0;box-shadow:none;background:transparent}
 .player-overview{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 40px}
+.player-overview--single{grid-template-columns:minmax(0,1fr)}
 .player-overview__activity{grid-column:1/-1;padding-top:24px;border-top:1px solid var(--line)}
 .player-overview__heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .player-overview__heading .section-title{margin-bottom:6px}
@@ -79,8 +80,6 @@
 .player-next.is-done{border-color:var(--line);background:var(--surface-subtle)}
 .player-next .fxp-item{padding:0}
 .player-next__button.btn{width:100%}
-/* The player portal (inset shell): buttons keep their own width, as Continue does (owner, 18 Nov). */
-.app-shell--inset .player-next__button.btn{width:auto;justify-self:start}
 .player-flag{font-size:16px;line-height:1}
 .player-link{display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-weight:600;text-decoration:none}.player-link:hover{text-decoration:underline}
 .player-partners{margin:0;padding:0;list-style:none}

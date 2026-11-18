@@ -185,7 +185,6 @@ test("owner, 18 Nov: the player sidebar's steps are numbered, Continue keeps the
     ["1. Payment & approval", "2. CV upload", "3. Video highlights", "4. Shortlist", "5. Opportunities"].map(text => text.replace("&", "&amp;")));
   assert.match(wizard, /ds-wizard-panel__action"><button class="btn btn-primary" type="button">Continue<\/button>/, "a default button, not the large one");
   assert.doesNotMatch(css("../../shared/design-system/src/styles/wizard-layout.css"), /\.ds-wizard-panel__action>[^{]*\{width:100%/, "no rule stretches Continue");
-  assert.match(css("../src/app/globals.css"), /\.app-shell--inset \.player-next__button\.btn\{width:auto/, "the player's Next Action button keeps its width too");
   assert.match(css("../src/components/portal-shell.tsx"), /inset=\{user\.key === "player"\}/, "only players get the inset card");
   assert.match(css("../src/components/player-sidebar-steps.tsx"), /<StepList variant="sidebar" numbered /, "the portal's sidebar list is the numbered one rendered above");
 });

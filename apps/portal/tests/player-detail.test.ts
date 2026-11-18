@@ -211,9 +211,10 @@ test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by th
   } finally { await proxy.dispose(); }
 });
 
-test("the tabs on a player's My profile (issue #143; plans 0073 and 0091 before it): Overview, Intake, Activity; CV and video are wizard steps, so ?tab=cv|video|assets is Overview here", () => {
-  assert.deepEqual(detailTabs("player").map(tab => tab.value), ["overview", "intake", "activity"]);
-  assert.deepEqual(detailTabs("player").map(tab => tab.label), ["Overview", "Intake", "Activity"]);
+test("the tabs on a player's My profile (owner, 18 Nov; issue #143 and plans 0073 and 0091 before it): Overview and Activity; CV and video are wizard steps and Intake is gone, so ?tab=cv|video|assets|intake is Overview here", () => {
+  assert.deepEqual(detailTabs("player").map(tab => tab.value), ["overview", "activity"]);
+  assert.deepEqual(detailTabs("player").map(tab => tab.label), ["Overview", "Activity"]);
+  assert.equal(detailTab("intake", "player"), "overview");
   assert.deepEqual(detailTabs().map(tab => tab.value), ["overview", "intake", "assets", "opportunities", "activity", "social", "payments"], "admins keep their seven, in order (plan 0086 adds Intake)");
   assert.equal(detailTab("documents"), "overview", "Documents is gone (plan 0075)");
   for (const value of ["payments", "opportunities", "documents", "social", "x", null]) assert.equal(detailTab(value, "player"), "overview");

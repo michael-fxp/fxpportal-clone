@@ -6,7 +6,7 @@ import { ownPlayerPage } from "@/server/own-player-page";
 export const dynamic = "force-dynamic";
 
 /**
- * My profile (issue #143): the player's own Overview, Intake and Activity, which were the tabs of the old Home (plan 0073). Read only.
+ * My profile (issue #143): the player's own Overview and Activity (owner, 18 Nov: no Intake tab or Next Action). Read only.
  * An old `?tab=cv`, `?tab=assets` or `?tab=video` goes to that step of the wizard.
  */
 export default async function PlayerProfile({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {

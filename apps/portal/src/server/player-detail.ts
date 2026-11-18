@@ -79,8 +79,7 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
   view.journey = { onboarding: current?.status ?? null, receipt: !!current?.has_receipt, video: video?.status ?? null, payNowUrl: usable ? link?.payment_url ?? null : null, linkState };
   if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
   if (!view.cv || view.cv.status === "own_failed" || view.cv.status === "form_sent") view.cvForm = cvFormPrefilled(await cvFormUrl(), own.contact);
-  // Plan 0086 decision 2: the player's own intake is CV + highlights and Shortlist only; the Application form is never built for this audience, so it is not in the page or its payload.
-  view.intake = intakeSections(own.contact, own.fields, "player");
+  // Owner, 18 Nov: My profile has no Intake tab, so the player's intake is not built and not in the payload (plan 0086 had CV + highlights and Shortlist only).
   return { status: "ready", detail: view };
 }
 

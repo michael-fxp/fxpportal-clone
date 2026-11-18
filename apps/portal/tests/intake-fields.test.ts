@@ -113,8 +113,9 @@ test("Intake tab: a field sheet for an admin, three collections, shared contact 
   assert.match(markup, /aria-labelledby="player-tabs-tab-intake"/);
 });
 
-test("Intake tab: the player's sheet has CV + highlights and Shortlist only, none of the Application form; links open in a new tab, empty is Not recorded", () => {
-  const markup = html(detail(intakeSections(CONTACT, FIELDS, "player")), "player");
+test("the player's intake sheet (no longer shown: My profile has no Intake tab since 18 Nov) is still CV + highlights and Shortlist only if built; and a player's ?tab=intake opens Overview", () => {
+  assert.doesNotMatch(html(detail(intakeSections(CONTACT, FIELDS, "player")), "player"), /player-tabs-tab-intake|ds-field-sheet/, "no Intake tab or sheet for a player");
+  const markup = html(detail(intakeSections(CONTACT, FIELDS, "player")), "admin");
   assert.deepEqual(collections(markup), ["CV + highlights", "Shortlist"]);
   assert.equal(markup.match(/class="ds-field-row( is-empty)?"/g)?.length, 24);
   assert.match(markup, /<a class="player-link" href="https:\/\/files\.example\.test\/ann-cv\.png" target="_blank" rel="noopener noreferrer">/);
@@ -143,10 +144,9 @@ test("server: the player's own detail has no Application form label or value in 
     const stub = ghl();
     const own = await getOwnPlayerDetail(stub.config, database, { id: "a", email: "ann@example.test", name: "Ann" });
     assert.ok(own.status === "ready");
-    assert.deepEqual(own.detail.intake?.map(c => c.key), ["cv", "shortlist"]);
+    assert.equal(own.detail.intake, undefined, "owner, 18 Nov: no Intake tab, so no intake in the player's payload");
     const payload = JSON.stringify(own);
     for (const leak of ["Application form", "Closer Brief", "Assigned Closer", "Career Investment Band", SECRET.brief, SECRET.closer, SECRET.band]) assert.ok(!payload.includes(leak), leak);
-    assert.ok(payload.includes("Box-to-box"), "the player's own CV + highlights values are there");
     const admin = await getPlayerDetail(stub.config, database, "c1");
     assert.deepEqual(admin?.intake?.map(c => c.key), ["application", "cv", "shortlist"]);
     assert.ok(JSON.stringify(admin).includes(SECRET.brief));

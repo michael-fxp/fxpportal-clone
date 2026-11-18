@@ -28,8 +28,8 @@ export type DetailTab = typeof DETAIL_TABS[number]["value"];
 /** Who is reading the page: `admin` on /players/<id>, `player` on their own Home (plan 0073). */
 export type DetailAudience = "admin" | "player";
 /** The player's tabs, in this order (plan 0091). */
-/** Issue #143: CV Upload and Video Highlights moved into the wizard on the player Home (/player/home); My profile keeps Overview, Intake and Activity. */
-const PLAYER_DETAIL_TABS: readonly DetailTab[] = ["overview", "intake", "activity"];
+/** Issue #143: CV Upload and Video Highlights moved into the wizard on the player Home (/player/home). Owner, 18 Nov: no Intake either; My profile keeps Overview and Activity. */
+const PLAYER_DETAIL_TABS: readonly DetailTab[] = ["overview", "activity"];
 const PLAYER_ONLY_TABS: readonly DetailTab[] = ["cv", "video"];
 /** The tabs this audience has, in its order. */
 export const detailTabs = (audience: DetailAudience = "admin") => (audience === "admin"

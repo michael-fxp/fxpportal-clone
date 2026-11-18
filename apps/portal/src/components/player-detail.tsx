@@ -138,18 +138,19 @@ function PlayerInformation({ detail, audience }: { detail: Detail; audience: Det
 }
 
 function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now: number; onTabChange: (tab: DetailTab) => void; audience: DetailAudience }) {
-  const { nextAction } = detail, done = nextAction.kind === "none";
+  const { nextAction } = detail, done = nextAction.kind === "none", player = audience === "player";
   return (
-    <div className="player-overview">
+    // Owner, 18 Nov: a player's My profile has no Next Action (the wizard on Home says what is next), so Player Information takes the full width.
+    <div className={player ? "player-overview player-overview--single" : "player-overview"}>
       <PlayerInformation detail={detail} audience={audience} />
-      <section className="player-overview__next" aria-labelledby="player-next-title">
+      {!player && <section className="player-overview__next" aria-labelledby="player-next-title">
         <h2 id="player-next-title" className="section-title">Next Action</h2>
         <div className={done ? "player-next is-done" : "player-next"}>
           <Item tone={done ? "success" : "warning"} icon={done ? "check-circle" : "clock"} title={nextAction.title} description={nextAction.description} />
           {nextAction.action?.href && <Link className={buttonClass({ className: "player-next__button" })} href={nextAction.action.href}>{nextAction.action.label} <Icon name="arrow-right" size={18} /></Link>}
           {nextAction.action?.tab && <Button type="button" className="player-next__button" onClick={() => onTabChange(nextAction.action!.tab!)}>{nextAction.action.label} <Icon name="arrow-right" size={18} /></Button>}
         </div>
-      </section>
+      </section>}
       <section className="player-overview__activity" aria-labelledby="player-recent-title">
         <div className="player-overview__heading">
           <h2 id="player-recent-title" className="section-title">Recent Activity</h2>
