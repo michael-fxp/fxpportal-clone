@@ -3,7 +3,11 @@
  * check reaches the team before the money; at Funds received the same rows appear (nothing moves or is copied), and later items appear when sent. Old-flow records are never held.
  * A contact links to its account through the submission, the stored login link or the CV row. `column` is the board's contact column.
  */
-const HELD = "held_s.flow_version = 2 AND held_s.status NOT IN ('funds_received', 'approved')";
+const HELD = `held_s.flow_version = 2 AND held_s.status NOT IN ('funds_received', 'approved')
+  AND NOT EXISTS (SELECT 1 FROM onboarding_submissions held_n WHERE held_n.id != held_s.id
+    AND ((held_s.player_account_id IS NOT NULL AND held_n.player_account_id = held_s.player_account_id) OR (held_s.ghl_contact_id IS NOT NULL AND held_n.ghl_contact_id = held_s.ghl_contact_id))
+    AND (held_n.submitted_at > held_s.submitted_at OR (held_n.submitted_at = held_s.submitted_at AND held_n.rowid > held_s.rowid)))`;
+/* Review round 2, item 7: only the account's or contact's NEWEST registration holds (held_n: no newer one), so an old rejected or expired registration never hides a player whose newest one is in. */
 /**
  * NOT EXISTS, not NOT IN (review item 7): a NULL contact in a NOT IN list makes the test unknown for every row, which would hide the whole board. `column` must be qualified
  * (`v.ghl_contact_id`, `player_cvs.contact_id`), so it cannot bind to the subquery's own tables.

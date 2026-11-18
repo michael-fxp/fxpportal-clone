@@ -332,6 +332,7 @@ export const planActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("decline_split"), reason: z.string().trim().min(1, "Give a reason.").max(1000) }),
   z.strictObject({ action: z.literal("proof_checked"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) }),
   z.strictObject({ action: z.literal("reject_proof"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
+  z.strictObject({ action: z.literal("void_payment"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give the reason for voiding this recorded amount.").max(1000) }),
   z.strictObject({
     action: z.literal("record_payment"), seq: z.union([z.literal(1), z.literal(2)]), method: z.enum(["bank_transfer", "card"]),
     amount: minorAmount, receivedOn: isoDay, shopifyOrder: z.string().trim().max(60).optional(),

@@ -99,13 +99,17 @@ export const record = (deps: FlowDeps, submissionId: string, kind: string, detai
 
 /** Sends one email for a submission and writes it to the evidence log (item 11: every email the portal sends to the player or the payer, with the content). Never throws. */
 export async function sendLogged(deps: FlowDeps, submissionId: string, recipient: Recipient, mail: Mail, template: string): Promise<boolean> {
-  if (!deps.mailer) { log("payment_mail_unconfigured"); await record(deps, submissionId, "email_skipped", { template, recipient, reason: "not_configured" }); return false; }
-  if (!mailAllowed(deps.environment, deps.testRecipients, mail.to)) { log("payment_mail_refused"); await record(deps, submissionId, "email_skipped", { template, recipient, reason: "mail_guard" }); return false; }
+  return await sendLoggedResult(deps, submissionId, recipient, mail, template) === "sent";
+}
+/** As `sendLogged`, telling a skip (no mailer, mail guard: a retry would not help) from a failed send (the mailer threw: a retry may). The evidence stores the plain-text body only (HTML not stored, by design). */
+export async function sendLoggedResult(deps: FlowDeps, submissionId: string, recipient: Recipient, mail: Mail, template: string): Promise<"sent" | "skipped" | "failed"> {
+  if (!deps.mailer) { log("payment_mail_unconfigured"); await record(deps, submissionId, "email_skipped", { template, recipient, reason: "not_configured" }); return "skipped"; }
+  if (!mailAllowed(deps.environment, deps.testRecipients, mail.to)) { log("payment_mail_refused"); await record(deps, submissionId, "email_skipped", { template, recipient, reason: "mail_guard" }); return "skipped"; }
   try {
     await deps.mailer(mail);
     if (recipient === "player" || recipient === "payer") await record(deps, submissionId, "email_sent", { template, recipient, subject: mail.subject, text: redactMailText(mail.text), attachments: (mail.attachments ?? []).map(file => file.filename) });
-    return true;
-  } catch { log("payment_mail_failed"); await record(deps, submissionId, "email_failed", { template, recipient }); return false; }
+    return "sent";
+  } catch { log("payment_mail_failed"); await record(deps, submissionId, "email_failed", { template, recipient }); return "failed"; }
 }
 
 /* ---------- Setup (saved with the submission, onboarding.ts) ---------- */
@@ -157,47 +161,74 @@ export const payerIsSeparate = (plan: Pick<PlanRow, "payer_email" | "player_emai
 
 /* ---------- Activation: letter, account, set-password link (items 3, 4, 24) ---------- */
 
+/** Claims a one-time send key (`scheduled_sends`, the jobs' guard). True only for the one caller whose insert added it. */
+const claimKey = async (database: D1Database, key: string, at: string) =>
+  (await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(key, at).run()).meta.changes === 1;
+const releaseKey = (database: D1Database, key: string) => database.prepare("DELETE FROM scheduled_sends WHERE key = ?").bind(key).run().then(() => undefined, () => log("payment_activation_release_failed"));
+/** What may be activated: unactivated, not declined, a custom split approved, still Awaiting payment. */
+const ACTIVATABLE = `activated_at IS NULL AND split_declined_at IS NULL AND (split_custom = 0 OR split_approved_at IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND flow_version = 2 AND status = 'awaiting_payment')`;
+
 /**
- * Sends what setup promises, once: the Acceptance Letter PDF by email (player, copy to a separate payer), the player account and the set-password link. Claimed by `activated_at`
- * (a conditional update), so a repeat or a concurrent call does nothing. A non-default split waits for a funds reviewer's approval. Never throws.
+ * Sends what setup promises, once: the player account (created or linked), the set-password link, the Acceptance Letter PDF by email (player, copy to a separate payer) and the
+ * WhatsApp copies. A non-default split waits for a funds reviewer's approval. Never throws.
+ *
+ * Recoverable (review round 2, item 1): `activated_at` is written LAST, only after the account is linked and every send step ran. The account and link steps are idempotent and run
+ * again on a retry; each send is claimed once by its own key (`activation:<step>:<submission>`), so a retry (the next call, or the scheduled job) finishes what a transient failure
+ * left undone and never sends twice. A send whose mailer failed releases its key, so the retry sends it.
  */
 export async function activatePlan(deps: FlowDeps, submissionId: string): Promise<"activated" | "waiting" | "done" | "failed"> {
   try {
     const at = iso((deps.now ?? Date.now)()), database = deps.database;
-    const claim = await database.prepare(`UPDATE payment_plans SET activated_at = ?, updated_at = ? WHERE submission_id = ? AND activated_at IS NULL AND split_declined_at IS NULL
-      AND (split_custom = 0 OR split_approved_at IS NOT NULL) AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2 AND status = 'awaiting_payment')`).bind(at, at, submissionId, submissionId).run();
-    if (claim.meta.changes !== 1) {
+    const eligible = await database.prepare(`SELECT activated_at FROM payment_plans WHERE submission_id = ? AND ${ACTIVATABLE}`).bind(submissionId).first();
+    if (!eligible) {
       const plan = await loadPlan(database, submissionId);
       return plan?.activated_at ? "done" : "waiting";
     }
     const plan = await loadPlan(database, submissionId);
     if (!plan) return "failed";
     const playerName = nameOf(plan);
-    // The account first, so the letter's next steps are true when it arrives.
+    // False only when this call's send failed (its key released for the retry); a step another call already claimed counts as done.
+    let complete = true;
+    const once = async (step: string, work: () => Promise<boolean>) => {
+      const key = `activation:${step}:${submissionId}`;
+      if (!(await claimKey(database, key, at))) return;
+      let ok = false;
+      try { ok = await work(); } finally { if (!ok) { complete = false; await releaseKey(database, key); } }
+    };
+    // The account first, so the letter's next steps are true when it arrives. Idempotent: a retry finds and links the same account.
     const account = await ensurePlayerAccount(deps, plan, playerName);
+    if (!account) throw new Error("account");
     // Phase 3: the player's contact, so Steps 1 to 5 work from Proof uploaded (portal-only outside live GHL). A live GHL failure is retried by the scheduled job.
     await linkFlowContact(deps, submissionId);
-    if (account) {
-      await record(deps, submissionId, "account_created", { existing: account.existing });
-      if (account.status !== "active") {
+    await once("account", async () => { await eventStatement(database, { submissionId, kind: "account_created", at, detail: { existing: account.existing }, newId: deps.newId }).run(); return true; });
+    if (account.status !== "active") {
+      await once("invite", async () => {
         // The set-password email is logged with its subject and text, the link removed (review item 11).
         const inviteDeps: InviteDeps = { database, mailer: withMailEvidence(database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl, now: deps.now, contact: deps.contact };
         const result = await issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO });
         if (result === "sent") await database.prepare("UPDATE payment_plans SET invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
-        if (result !== "sent") await record(deps, submissionId, "email_skipped", { template: "set_password", recipient: "player", result });
-        // The WhatsApp copy points to the email: the set-password link is a secret and never goes to GHL.
-        await requestWhatsapp(deps, submissionId, "set_password", { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href });
-      }
+        else await record(deps, submissionId, "email_skipped", { template: "set_password", recipient: "player", result });
+        return result !== "failed";
+      });
+      // The WhatsApp copy points to the email: the set-password link is a secret and never goes to GHL.
+      await once("whatsapp_set_password", async () => { await requestWhatsapp(deps, submissionId, "set_password", { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href }); return true; });
     }
     const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
-    const attachment = { filename: "FutXPerform-Acceptance-Letter.pdf", content: pdfBase64(acceptanceLetterPdf(input)) };
-    const sent = await sendLogged(deps, submissionId, "player", { ...letterMail({ ...input, to: plan.player_email, copy: false }), attachments: [attachment] }, "acceptance_letter");
-    if (payerIsSeparate(plan)) await sendLogged(deps, submissionId, "payer", { ...letterMail({ ...input, to: plan.payer_email, copy: true }), attachments: [attachment] }, "acceptance_letter_copy");
-    if (sent) await database.prepare("UPDATE payment_plans SET letter_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
+    const attachment = () => ({ filename: "FutXPerform-Acceptance-Letter.pdf", content: pdfBase64(acceptanceLetterPdf(input)) });
+    await once("letter", async () => {
+      const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, to: plan.player_email, copy: false }), attachments: [attachment()] }, "acceptance_letter");
+      if (result === "sent") await database.prepare("UPDATE payment_plans SET letter_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
+      if (result !== "failed") await record(deps, submissionId, "letter_generated", { sent: result === "sent" });
+      return result !== "failed";
+    });
+    if (payerIsSeparate(plan)) await once("letter_copy", async () => await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, to: plan.payer_email, copy: true }), attachments: [attachment()] }, "acceptance_letter_copy") !== "failed");
     // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email).
-    await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference });
-    await record(deps, submissionId, "letter_generated", { sent });
-    return "activated";
+    await once("whatsapp_letter", async () => { await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference }); return true; });
+    // A send that failed (released key) leaves activation open for the retry.
+    if (!complete) return "failed";
+    const done = await database.prepare(`UPDATE payment_plans SET activated_at = ?, updated_at = ? WHERE submission_id = ? AND ${ACTIVATABLE}`).bind(at, at, submissionId).run();
+    return done.meta.changes === 1 ? "activated" : "done";
   } catch { log("payment_activation_failed"); return "failed"; }
 }
 
@@ -286,7 +317,7 @@ export type PaymentPart = { seq: number; amount_minor: number | null; rejected_a
 export const recordedMinor = (rows: readonly Pick<PaymentPart, "seq" | "amount_minor" | "rejected_at" | "recorded_at">[], seq: 1 | 2) =>
   rows.filter(row => row.seq === seq && !row.rejected_at && row.recorded_at).reduce((sum, row) => sum + (row.amount_minor ?? 0), 0);
 /** The SQL of a payment's recorded total, for conditional writes. Binds: the submission id. */
-const recordedSql = (seq: 1 | 2) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NOT NULL)`;
+const recordedSql = (seq: 1 | 2, cardOnly = false) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NOT NULL${cardOnly ? " AND method = 'card'" : ""})`;
 
 /**
  * The payment screen for the signed-in player. The FX rate is fixed the first time the instructions show (item 17): the first read after the terms writes it, conditionally, so two
@@ -358,6 +389,9 @@ export async function requestCard(request: Request, deps: FlowDeps, user: Player
     if (!plan.terms_accepted_at) return json({ error: "Accept the Program Terms first." }, 409);
     if (offerExpired(plan.offer_expires_on, deps.zone, nowMs)) return json({ error: "Offer expired. Contact your closer." }, 409);
     const next = nextPlanStatus(plan.status, "request_card");
+    // Review round 2, item 9: once any bank transfer part is recorded, the rest is paid by bank transfer too (a card request would leave that money stranded).
+    const bankPart = await database.prepare("SELECT 1 FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL AND method = 'bank_transfer'").bind(plan.submission_id).first();
+    if (bankPart) return json({ error: "A bank transfer is already recorded for you. Pay the rest by bank transfer." }, 409);
     const paid = await database.prepare("SELECT 1 FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL").bind(plan.submission_id).first();
     if (!next || paid || plan.funds_received_at) return json({ error: "A card payment cannot be requested now." }, 409);
     const parsed = cardRequestSchema.safeParse(await request.json().catch(() => undefined));
@@ -493,7 +527,9 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
 /* ---------- Reviewer: the plan at /approvals/[id] ---------- */
 
 export type PlanPayment = { id: string; seq: number; fileType: string | null; fileSize: number | null; uploadedAt: string | null; checkedAt: string | null; rejectedAt: string | null; rejectReason: string | null;
-  method: string | null; methodLabel: string; amount: string | null; amountMinor: number | null; receivedOn: string | null; shopifyOrder: string | null; recordedAt: string | null };
+  method: string | null; methodLabel: string; amount: string | null; amountMinor: number | null; receivedOn: string | null; shopifyOrder: string | null; recordedAt: string | null;
+  /** Review round 2, item 2: a recorded part voided by a funds reviewer (it no longer counts), with the reason. */
+  voidedAt: string | null; voidReason: string | null };
 export type PlanReview = {
   id: string; status: string; statusLabel: string; playerName: string; playerEmail: string; reference: string;
   package: string; windows: string; paymentOption: string; price: string; standardPrice: string; saving: string; priceLine: string;
@@ -532,14 +568,17 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   if (!plan || (viewer.owner && plan.submitted_by_user_id !== viewer.owner)) return null;
   const [{ results: payments }, { results: events }, card, flags, second] = await Promise.all([
     database.prepare("SELECT * FROM plan_payments WHERE submission_id = ? ORDER BY seq, created_at").bind(id).all<{ id: string; seq: number; file_type: string | null; file_size: number | null; uploaded_at: string | null; checked_at: string | null;
-      rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null }>(),
+      rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null;
+      voided_at: string | null; void_reason: string | null }>(),
     database.prepare("SELECT at, kind, detail_json FROM plan_events WHERE submission_id = ? ORDER BY at, rowid").bind(id).all<{ at: string; kind: string; detail_json: string }>(),
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
     database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ overdue_flag_at: string | null; overdue_cleared_at: string | null }>(),
     secondPayment(database, plan),
   ]);
-  const due = dueOf(plan, 1), received = recordedMinor(payments, 1);
-  const recordedFirst = payments.filter(row => row.seq === 1 && !row.rejected_at && row.recorded_at), cardPaid = recordedFirst.some(row => row.method === "card" && !!row.shopify_order);
+  const due = dueOf(plan, 1);
+  // Review round 2, item 9: in Card link sent only card parts count toward the first payment.
+  const recordedFirst = payments.filter(row => row.seq === 1 && !row.rejected_at && row.recorded_at && (plan.status !== "card_link_sent" || row.method === "card")), cardPaid = recordedFirst.some(row => row.method === "card" && !!row.shopify_order);
+  const received = recordedFirst.reduce((sum, row) => sum + (row.amount_minor ?? 0), 0);
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor ? {
     first: euro(plan.split_first_minor), second: euro(plan.split_second_minor), custom: plan.split_custom === 1,
     dueText: secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }),
@@ -552,7 +591,8 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     payer: { name: plan.payer_name, email: plan.payer_email, whatsapp: plan.payer_whatsapp, separate: payerIsSeparate(plan) },
     activatedAt: plan.activated_at, termsAcceptedAt: plan.terms_accepted_at, termsVersion: plan.terms_version, fundsReceivedAt: plan.funds_received_at,
     payments: payments.map(row => ({ id: row.id, seq: row.seq, fileType: row.file_type, fileSize: row.file_size, uploadedAt: row.uploaded_at, checkedAt: row.checked_at, rejectedAt: row.rejected_at, rejectReason: row.reject_reason,
-      method: row.method, methodLabel: methodLabel(row.method), amount: row.amount_minor ? euro(row.amount_minor) : null, amountMinor: row.amount_minor, receivedOn: row.received_on, shopifyOrder: row.shopify_order, recordedAt: row.recorded_at })),
+      method: row.method, methodLabel: methodLabel(row.method), amount: row.amount_minor ? euro(row.amount_minor) : null, amountMinor: row.amount_minor, receivedOn: row.received_on, shopifyOrder: row.shopify_order, recordedAt: row.recorded_at,
+      voidedAt: row.voided_at, voidReason: row.void_reason })),
     amountDue: euro(due), amountStillDue: recordedFirst.length && received < due ? euro(due - received) : null,
     canFundsReceived: viewer.reviewer && (plan.status === "proof_uploaded" || (plan.status === "card_link_sent" && cardPaid)) && recordedFirst.length > 0 && received >= due,
     events: events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; }),
@@ -608,7 +648,6 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
     if (!plan) return json({ error: "Registration not found." }, 404);
     const body = parsed.data, actor = user!.id, at = iso((deps.now ?? Date.now)());
     const stale = () => json({ error: "This registration changed since you opened it. Reload and try again." }, 409);
-    const event = (kind: string, detail: Record<string, unknown> = {}) => eventStatement(database, { submissionId: id, kind, at, actor, detail });
     /**
      * Review item 4: an evidence row that is also the claim. It goes in first, only while `where` (the state this page read) holds; every other write of the batch checks for
      * it (`claimed`, bound to its id). Of two clicks at the same time the second finds the state changed, so it writes no event and changes nothing.
@@ -619,9 +658,14 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
     const review = async () => json({ ok: true, review: await planReview(database, id, { id: actor, reviewer: true }) });
 
     if (body.action === "approve_split") {
-      const done = await database.prepare("UPDATE payment_plans SET split_approved_at = ?, split_approved_by = ?, updated_at = ? WHERE submission_id = ? AND split_custom = 1 AND split_approved_at IS NULL AND split_declined_at IS NULL").bind(at, actor, at, id).run();
-      if (done.meta.changes !== 1) return stale();
-      await event("split_approved").run();
+      // Review round 2, item 8: only an undecided custom split of a new-flow record still Awaiting payment; the approval and its evidence in one batch (the event is the claim).
+      const eventId = crypto.randomUUID();
+      const results = await database.batch([
+        claimEvent(eventId, "split_approved", {}, `EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND split_custom = 1 AND split_approved_at IS NULL AND split_declined_at IS NULL)
+          AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2)`, [id, id]),
+        database.prepare(`UPDATE payment_plans SET split_approved_at = ?, split_approved_by = ?, updated_at = ? WHERE submission_id = ? AND split_approved_at IS NULL AND split_declined_at IS NULL AND ${claimed}`).bind(at, actor, at, id, eventId),
+      ]);
+      if (results[0].meta.changes !== 1) return stale();
       await later(deps, activatePlan(deps, id));
       return review();
     }
@@ -639,20 +683,29 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
       return review();
     }
     if (body.action === "proof_checked") {
-      const done = await database.prepare("UPDATE plan_payments SET checked_at = ?, checked_by = ? WHERE id = ? AND submission_id = ? AND uploaded_at IS NOT NULL AND checked_at IS NULL AND rejected_at IS NULL").bind(at, actor, body.paymentId, id).run();
-      if (done.meta.changes !== 1) return stale();
-      await event("proof_checked", { paymentId: body.paymentId }).run();
+      // Review round 2, item 8: a first-payment proof only at Proof uploaded, a second-payment proof only at Funds received; the stamp and its evidence in one batch.
+      const payment = await database.prepare("SELECT seq FROM plan_payments WHERE id = ? AND submission_id = ? AND uploaded_at IS NOT NULL AND checked_at IS NULL AND rejected_at IS NULL").bind(body.paymentId, id).first<{ seq: number }>();
+      if (!payment) return stale();
+      const from = payment.seq === 1 ? "proof_uploaded" : "funds_received", eventId = crypto.randomUUID();
+      const results = await database.batch([
+        claimEvent(eventId, "proof_checked", { paymentId: body.paymentId, seq: payment.seq },
+          `EXISTS (SELECT 1 FROM plan_payments WHERE id = ? AND submission_id = ? AND uploaded_at IS NOT NULL AND checked_at IS NULL AND rejected_at IS NULL)
+          AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND flow_version = 2)`, [body.paymentId, id, id, from]),
+        database.prepare(`UPDATE plan_payments SET checked_at = ?, checked_by = ? WHERE id = ? AND checked_at IS NULL AND rejected_at IS NULL AND ${claimed}`).bind(at, actor, body.paymentId, eventId),
+      ]);
+      if (results[0].meta.changes !== 1) return stale();
       return review();
     }
     if (body.action === "reject_proof") {
-      const payment = await database.prepare("SELECT seq, recorded_at FROM plan_payments WHERE id = ? AND submission_id = ? AND rejected_at IS NULL AND uploaded_at IS NOT NULL").bind(body.paymentId, id).first<{ seq: number; recorded_at: string | null }>();
+      // Review round 2, item 2: only a proof not yet recorded. Recorded money is corrected with Void recorded part, never rejected.
+      const payment = await database.prepare("SELECT seq FROM plan_payments WHERE id = ? AND submission_id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND uploaded_at IS NOT NULL").bind(body.paymentId, id).first<{ seq: number }>();
       if (!payment) return stale();
       // A first-payment proof sends the player back to Awaiting payment (Steps 1 to 5 lock again; what they sent stays stored). A second-payment proof leaves the status (item 9, plan 3).
       const first = payment.seq === 1, from = first ? "proof_uploaded" : "funds_received", eventId = crypto.randomUUID();
       const results = await database.batch([
         claimEvent(eventId, "proof_rejected", { paymentId: body.paymentId, seq: payment.seq, reason: body.reason },
-          "EXISTS (SELECT 1 FROM plan_payments WHERE id = ? AND submission_id = ? AND rejected_at IS NULL) AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND flow_version = 2)", [body.paymentId, id, id, from]),
-        database.prepare(`UPDATE plan_payments SET rejected_at = ?, rejected_by = ?, reject_reason = ? WHERE id = ? AND rejected_at IS NULL AND ${claimed}`).bind(at, actor, body.reason, body.paymentId, eventId),
+          "EXISTS (SELECT 1 FROM plan_payments WHERE id = ? AND submission_id = ? AND rejected_at IS NULL AND recorded_at IS NULL) AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND flow_version = 2)", [body.paymentId, id, id, from]),
+        database.prepare(`UPDATE plan_payments SET rejected_at = ?, rejected_by = ?, reject_reason = ? WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND ${claimed}`).bind(at, actor, body.reason, body.paymentId, eventId),
         ...(first ? [database.prepare(`UPDATE onboarding_submissions SET status = '${nextPlanStatus("proof_uploaded", "reject_first_proof")}', version = version + 1, updated_at = ? WHERE id = ? AND status = 'proof_uploaded' AND flow_version = 2 AND ${claimed}`)
           .bind(at, id, eventId)] : []),
       ]);
@@ -664,6 +717,37 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
         if (plan.player_account_id) await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
           .bind(crypto.randomUUID(), plan.player_account_id, "payment_proof_rejected", "We could not confirm your payment", body.reason, "/player/payment", at).run().catch(() => log("payment_notice_failed"));
       })());
+      return review();
+    }
+    if (body.action === "void_payment") {
+      /*
+       * Review round 2, item 2: Void recorded part corrects a mistyped recorded amount (also a part recorded without an upload). The part stops counting (rejected_at, voided_at,
+       * void_reason); the reviewer records the right amount again. First payment: only before Funds received (Proof uploaded or Card link sent), so a player already in never
+       * locks silently. Second payment: at Funds received; when the payment is short again an overdue flag that was cleared opens again, and the reminders and flags go on.
+       */
+      const payment = await database.prepare("SELECT seq, amount_minor FROM plan_payments WHERE id = ? AND submission_id = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL").bind(body.paymentId, id).first<{ seq: number; amount_minor: number | null }>();
+      if (!payment) return stale();
+      if (payment.seq === 1 && (plan.status === "funds_received" || plan.funds_received_at))
+        return json({ error: "Funds received is ticked, so the first payment cannot be voided here. The player is already in; contact the Head of Ops to correct it." }, 409);
+      const from = payment.seq === 1 ? plan.status : "funds_received";
+      if (payment.seq === 1 ? !["proof_uploaded", "card_link_sent"].includes(from) : plan.status !== "funds_received") return stale();
+      const eventId = crypto.randomUUID();
+      const results = await database.batch([
+        claimEvent(eventId, "payment_voided", { paymentId: body.paymentId, seq: payment.seq, amount: payment.amount_minor ? euro(payment.amount_minor) : null, reason: body.reason },
+          `EXISTS (SELECT 1 FROM plan_payments WHERE id = ? AND submission_id = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL)
+          AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND version = ? AND flow_version = 2)
+          AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND ${payment.seq === 1 ? "funds_received_at IS NULL" : "funds_received_at IS NOT NULL"})`, [body.paymentId, id, id, from, plan.version, id]),
+        database.prepare(`UPDATE plan_payments SET rejected_at = ?, rejected_by = ?, voided_at = ?, void_reason = ? WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL AND ${claimed}`).bind(at, actor, at, body.reason, body.paymentId, eventId),
+        // Every action moves the version, so a page opened before the void is stale.
+        database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),
+        ...(payment.seq === 2 ? [
+          database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'overdue_reopened',?,'{}' FROM payment_plans WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NOT NULL
+            AND ${recordedSql(2)} < split_second_minor AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
+          database.prepare(`UPDATE payment_plans SET overdue_cleared_at = NULL, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NOT NULL
+            AND ${recordedSql(2)} < split_second_minor AND ${claimed}`).bind(at, id, id, eventId),
+        ] : []),
+      ]);
+      if (results[0].meta.changes !== 1) return stale();
       return review();
     }
     if (body.action === "record_payment") {
@@ -679,7 +763,9 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
         if (body.method !== "card" && plan.status === "card_link_sent") return json({ error: "This player pays by card. Return them to bank transfer first if a transfer is in progress." }, 409);
       }
       // A payment is recorded once per proof (review item 6: a recorded payment is never overwritten). A short transfer is topped up by a further recording until it covers the amount due.
-      const { results: rows } = await database.prepare("SELECT id, seq, amount_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ? AND rejected_at IS NULL")
+      // Review round 2, item 9: in Card link sent only card parts count toward the total.
+      const cardOnly = seq === 1 && plan.status === "card_link_sent";
+      const { results: rows } = await database.prepare(`SELECT id, seq, amount_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ? AND rejected_at IS NULL${cardOnly ? " AND (recorded_at IS NULL OR method = 'card')" : ""}`)
         .bind(id, seq).all<PaymentPart & { id: string }>();
       const due = dueOf(plan, seq), before = recordedMinor(rows, seq), pending = rows.find(row => !row.recorded_at);
       if (!pending && before >= due) return json({ error: "This payment is already recorded in full." }, 409);
@@ -688,7 +774,7 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
       // The claim: the state this page read (the waiting proof unrecorded, or the recorded total unchanged with no proof waiting) and the status.
       const unchanged = `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND flow_version = 2) AND ${pending
         ? "EXISTS (SELECT 1 FROM plan_payments WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL)"
-        : `NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NULL) AND ${recordedSql(seq)} = ?`}`;
+        : `NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NULL) AND ${recordedSql(seq, cardOnly)} = ?`}`;
       const results = await database.batch([
         claimEvent(eventId, "payment_recorded", { paymentId, seq, method: body.method, amount: euro(body.amount), receivedOn: body.receivedOn, ...(shopify ? { shopifyOrder: shopify } : {}),
           totalRecorded: euro(total), ...(covered ? {} : { stillDue: euro(due - total) }) }, unchanged, [id, plan.status, ...(pending ? [paymentId] : [id, id, before])]),
@@ -709,12 +795,15 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
     if (body.action === "approve_card" || body.action === "decline_card" || body.action === "contact_first" || body.action === "invoice_cancelled" || body.action === "return_to_bank")
       return cardAction(deps, plan, body, { actor, at, stale, review });
     // funds_received: the recorded parts of the first payment add up to the amount due.
-    const { results: parts } = await database.prepare("SELECT id, amount_minor, received_on, method, shopify_order FROM plan_payments WHERE submission_id = ? AND seq = 1 AND rejected_at IS NULL AND recorded_at IS NOT NULL ORDER BY received_on, created_at")
+    // Review round 2, item 9: in Card link sent only card parts count (the total, the claim and the event).
+    const cardOnly = plan.status === "card_link_sent";
+    const { results: parts } = await database.prepare(`SELECT id, amount_minor, received_on, method, shopify_order FROM plan_payments WHERE submission_id = ? AND seq = 1 AND rejected_at IS NULL AND recorded_at IS NOT NULL${cardOnly ? " AND method = 'card'" : ""} ORDER BY received_on, created_at`)
       .bind(id).all<{ id: string; amount_minor: number; received_on: string; method: string; shopify_order: string | null }>();
     const due = dueOf(plan, 1), next = nextPlanStatus(plan.status, "funds_received");
     if (!next) return stale();
     if (!parts.length) return json({ error: "Record the payment (method, amount and date) before you tick Funds received." }, 409);
-    const received = parts.reduce((sum, row) => sum + row.amount_minor, 0), last = parts[parts.length - 1];
+    // Review round 2, item 4: the second due date counts from the EARLIEST qualifying funds date of the first payment.
+    const received = parts.reduce((sum, row) => sum + row.amount_minor, 0), last = parts[parts.length - 1], earliest = parts[0];
     if (received < due) return json({ error: `The amount received is short. ${euro(due - received)} is still due.`, amountStillDue: euro(due - received) }, 409);
     // Card (PDF): a confirmed Shopify payment, recorded as card with the order number.
     let shopify: string | null = null;
@@ -725,12 +814,12 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
     const eventId = crypto.randomUUID();
     const results = await database.batch([
       // The claim: the status and version this page read, and the recorded total it checked.
-      claimEvent(eventId, "funds_received", { method: shopify ? "card" : last.method, amount: euro(received), receivedOn: last.received_on, ...(shopify ? { shopifyOrder: shopify } : {}) },
-        `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND version = ? AND flow_version = 2) AND ${recordedSql(1)} = ?`, [id, plan.status, plan.version, id, received]),
+      claimEvent(eventId, "funds_received", { method: shopify ? "card" : last.method, amount: euro(received), receivedOn: last.received_on, firstFundsOn: earliest.received_on, ...(shopify ? { shopifyOrder: shopify } : {}) },
+        `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND version = ? AND flow_version = 2) AND ${recordedSql(1, cardOnly)} = ?`, [id, plan.status, plan.version, id, received]),
       database.prepare(`UPDATE onboarding_submissions SET status = 'funds_received', version = version + 1, updated_at = ?, decided_at = ?, reviewed_by_user_id = ? WHERE id = ? AND status = ? AND flow_version = 2 AND ${claimed}`)
         .bind(at, at, actor, id, plan.status, eventId),
       database.prepare(`UPDATE payment_plans SET funds_received_at = ?, funds_received_by = ?, first_funds_on = ?, updated_at = ? WHERE submission_id = ? AND funds_received_at IS NULL AND ${claimed}`)
-        .bind(at, actor, last.received_on, at, id, eventId),
+        .bind(at, actor, earliest.received_on, at, id, eventId),
       // A paid card request is closed (its link is spent).
       database.prepare(`UPDATE card_requests SET closed_at = ? WHERE submission_id = ? AND closed_at IS NULL AND ${claimed}`).bind(at, id, eventId),
     ]);
@@ -778,8 +867,10 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
   if (body.action === "approve_card") {
     const next = nextPlanStatus(plan.status, "approve_card");
     if (!next) return ctx.stale();
+    const bankPart = "EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND method = 'bank_transfer' AND recorded_at IS NOT NULL AND rejected_at IS NULL)";
+    if (await database.prepare(`SELECT 1 WHERE ${bankPart}`).bind(id).first()) return json({ error: "A bank transfer is recorded for this player. Decline the card request; the rest is paid by bank transfer." }, 409);
     const done = await run([
-      act("approved", ", invoice_url = ?, invoice_sent_at = ?, invoice_cancelled_at = NULL", [body.invoiceUrl, at]),
+      act("approved", ", invoice_url = ?, invoice_sent_at = ?, invoice_cancelled_at = NULL", [body.invoiceUrl, at], ` AND NOT ${bankPart}`, [id]),
       toStatus(next),
       cardEvent("card_approved", {}),
       cardEvent("invoice_sent", { by: "hand", sentAt: at, price: euro(plan.standard_price_minor) }),
@@ -914,7 +1005,7 @@ export async function setOfferExpiry(request: Request, deps: FlowDeps, user: { i
 /* ---------- Evidence export (item 18) ---------- */
 
 export type EvidenceRow = { at: string; source: string; kind: string; actor: string; detail: string };
-/** Every in-scope event for the player, oldest first: the plan events, the approval decisions, and the existing CV and video approvals (by the player's account and contacts). */
+/** Every in-scope event for the player, oldest first: the plan events, the approval decisions, and the CV and video approvals and player-visible messages (by the player's account and contacts). */
 export async function evidenceRows(database: D1Database, id: string): Promise<EvidenceRow[] | null> {
   const plan = await loadPlan(database, id);
   if (!plan) return null;
@@ -923,8 +1014,12 @@ export async function evidenceRows(database: D1Database, id: string): Promise<Ev
   const [events, decisions, cv, video] = await Promise.all([
     database.prepare("SELECT e.at, e.kind, COALESCE(a.name, '') AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? ORDER BY e.at, e.rowid").bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     database.prepare("SELECT d.decided_at AS at, d.decision AS kind, COALESCE(a.name, '') AS actor, COALESCE(d.reason, '') AS detail FROM onboarding_decisions d LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id = ?").bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
-    database.prepare(`SELECT e.created_at AS at, 'cv_' || e.to_status AS kind, COALESCE(a.name, '') AS actor, COALESCE(e.note, '') AS detail FROM player_cv_events e LEFT JOIN account a ON a.id = e.actor_account_id WHERE e.to_status = 'approved' AND e.contact_id IN (${contacts})`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
-    database.prepare(`SELECT e.created_at AS at, 'video_' || e.to_status AS kind, COALESCE(a.name, '') AS actor, COALESCE(e.note, '') AS detail FROM player_video_events e JOIN player_videos v ON v.id = e.video_id LEFT JOIN account a ON a.id = e.actor_id WHERE e.to_status = 'done' AND v.ghl_contact_id IN (${contacts})`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
+    // Review round 2, item 6: besides the approvals, the player-visible portal messages with their text, actor and time: a CV rejection note (own_failed), changes or a revision
+    // requested on a CV, the video's missing-files message and the player's video revision request.
+    database.prepare(`SELECT e.created_at AS at, 'cv_' || e.to_status AS kind, COALESCE(a.name, '') AS actor, COALESCE(e.note, '') AS detail FROM player_cv_events e LEFT JOIN account a ON a.id = e.actor_account_id
+      WHERE e.to_status IN ('approved', 'own_failed', 'revision_requested') AND e.from_status != e.to_status AND e.contact_id IN (${contacts})`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
+    database.prepare(`SELECT e.created_at AS at, 'video_' || e.to_status AS kind, COALESCE(a.name, '') AS actor, COALESCE(e.note, '') AS detail FROM player_video_events e JOIN player_videos v ON v.id = e.video_id LEFT JOIN account a ON a.id = e.actor_id
+      WHERE e.to_status IN ('done', 'files_missing', 'revision') AND (e.from_status IS NULL OR e.from_status != e.to_status) AND v.ghl_contact_id IN (${contacts})`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
   ]);
   return [
     ...events.results.map(row => ({ ...row, source: "payment" })), ...decisions.results.map(row => ({ ...row, source: "approval" })),

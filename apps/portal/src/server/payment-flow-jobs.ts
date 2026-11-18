@@ -3,7 +3,7 @@ import { payerReminderMail, staffFlagMail, FLAG_BODY, FLAG_TITLE } from "@/lib/p
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappTemplate } from "./payment-flow-contact";
-import { dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged } from "./payment-flow";
+import { activatePlan, dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 
 /**
@@ -21,8 +21,9 @@ import type { FlowDeps, PlanRow } from "./payment-flow";
  * - The second split payment: payer reminders 7 days and 2 days before and on the due date; the overdue flag at 4 days (cleared when the payment is recorded, payment-flow.ts).
  *   A card request switches a split to pay in full, which ends the split reminders.
  * - Players whose live GHL contact could not be made at setup are retried.
+ * - Activations a transient failure left unfinished (review round 2, item 1) are retried after 10 minutes; each activation send has its own key, so nothing goes twice.
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number };
+export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number };
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const UNPAID = "('awaiting_payment', 'card_requested', 'card_link_sent')";
@@ -79,7 +80,7 @@ type UnpaidRow = { id: string; status: string; invite_sent_at: string | null; ac
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0 };
   const plans = new Map<string, PlanRow | null>();
   const planOf = async (id: string) => { if (!plans.has(id)) plans.set(id, await loadPlan(database, id)); return plans.get(id) ?? null; };
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -171,10 +172,17 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         if (kind && !row[column as keyof typeof row] && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, stamp(column), () => remind(deps, plan, kind, amount, due))) counts.secondReminders++;
       }
       // Item 10: the overdue flag at 4 days. Stored for the club presentation and Apply features; cleared when the second payment is recorded in full.
-      if (!row.overdue_flag_at && today >= addDays(due, 4) && await once(deps, `flag:overdue:${row.id}:${due}`, at, stamp("overdue_flag_at"), async () => {
-        await record(deps, row.id, "overdue_set", { dueOn: due });
-        await raiseFlag(deps, plan, "overdue", at, { seq: 2 });
-      })) counts.overdue++;
+      // Review round 2, item 3: the stamp is the claim and re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.
+      if (!row.overdue_flag_at && today >= addDays(due, 4)) {
+        const flagged = await database.prepare(`UPDATE payment_plans SET overdue_flag_at = ?, overdue_cleared_at = NULL WHERE submission_id = ? AND overdue_flag_at IS NULL AND paid_in_full_card = 0
+          AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND status = 'funds_received' AND flow_version = 2)
+          AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = payment_plans.submission_id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < split_second_minor`)
+          .bind(at, row.id).run();
+        if (flagged.meta.changes === 1 && await once(deps, `flag:overdue:${row.id}:${due}`, at, null, async () => {
+          await record(deps, row.id, "overdue_set", { dueOn: due });
+          await raiseFlag(deps, plan, "overdue", at, { seq: 2 });
+        })) counts.overdue++;
+      }
     }
   });
 
@@ -183,6 +191,13 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     const { results } = await database.prepare(`SELECT s.id FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND s.ghl_contact_id IS NULL
       AND p.activated_at IS NOT NULL AND s.status != 'rejected' LIMIT 20`).all<{ id: string }>();
     for (const row of results) if (await linkFlowContact(deps, row.id)) counts.contacts++;
+  });
+
+  // Unfinished activations (review round 2, item 1): eligible, not activated, saved more than 10 minutes ago (the setup call itself usually finishes it).
+  await job("activations", async () => {
+    const { results } = await database.prepare(`SELECT p.submission_id AS id FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.flow_version = 2 AND s.status = 'awaiting_payment'
+      AND p.activated_at IS NULL AND p.split_declined_at IS NULL AND (p.split_custom = 0 OR p.split_approved_at IS NOT NULL) AND p.created_at <= ? LIMIT 20`).bind(new Date(nowMs - 10 * 60_000).toISOString()).all<{ id: string }>();
+    for (const row of results) if (await activatePlan(deps, row.id) === "activated") counts.activations++;
   });
 
   console.log(JSON.stringify({ event: "payment_jobs_done", ...counts }));

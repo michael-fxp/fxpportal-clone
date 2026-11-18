@@ -12,7 +12,7 @@ export const PLAYER_INVITE_BUTTON = "Activate portal";
 export const WELCOME_GUIDE_LABEL = "Welcome guide (PDF)";
 
 /** `welcomePdfUrl` is the public link of the player's Welcome PDF: when given it is in the body; without it the email is the plain activation email. `contact` is the support text (SUPPORT_CONTACT). */
-/** `intro` replaces the approval sentence (plan 0108: a new-flow account is made at setup, before any payment). */
+/** `intro` replaces the approval sentence (plan 0108: a new-flow account is made at setup, before any payment; setup and Resend invite both pass SETUP_INVITE_INTRO for a new-flow player). */
 export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string }): Mail {
   const name = bodyLine(input.firstName) || "there";
   const contact = bodyLine(input.contact ?? "");

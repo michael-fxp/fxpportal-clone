@@ -142,6 +142,21 @@ Migration `0034_payment_flow_fixes.sql`: the open-payment index becomes one *pen
 
 Tests: `tests/payment-flow-review-fixes.test.ts` (one test per item, including concurrent approve and decline, concurrent uploads, rejects, recordings, Funds received and split declines), plus updated `payment-flow-api`, `card-request`, `closers`, `player-approvals-api`, `approval-ui` and `payment-links` tests.
 
+Round 2 (PR #150). Migration `0035_payment_void.sql`: `plan_payments.voided_at`, `void_reason`.
+
+1. Activation is recoverable: `activated_at` is written last, after the account is created and linked and every send step ran. The account and link steps are idempotent; each send (set-password email, letter, payer copy, WhatsApp copies, `account_created` event) is claimed once by its key `activation:<step>:<submission>` in `scheduled_sends`. A mailer failure releases that key. A retry (the next call, or the cron job's new `activations` step for plans unactivated 10 minutes after setup) finishes the rest and sends nothing twice.
+2. Reject proof only touches a proof not yet recorded (`recorded_at IS NULL` in the lookup, the claim and the update). New funds-reviewer action Void recorded part (`void_payment`, with reason; button on /approvals/[id]): evidence event `payment_voided` is the claim; the part stops counting (`rejected_at`, `voided_at`, `void_reason`); the version moves. A second-payment void reopens a cleared overdue flag when the payment is short again (`overdue_reopened`), and reminders and flags go on. A first-payment void is refused once Funds received is ticked, with a message. A void is not shown to the player as a rejection.
+3. The overdue stamp is the claim and re-checks in the same statement that the recorded second-payment total is below the second amount (and the status is Funds received), so a payment recorded after the job read the row is never flagged.
+4. `first_funds_on` is the earliest qualifying funds date of the first payment's parts.
+5. Resend invite (Users) for a player whose newest registration is new-flow uses the setup wording (`SETUP_INVITE_INTRO`), never "registration is approved". Legacy unchanged.
+6. The evidence export adds the player-visible CV and video messages with text, actor and time: CV `own_failed` (rejection note) and `revision_requested`, video `files_missing` (missing-files message) and `revision` (player's revision request), besides the approvals.
+7. `notHeldSql` holds only on the account's or contact's newest registration.
+8. Approve split needs Awaiting payment, `flow_version = 2` and an undecided custom split; Proof checked needs Proof uploaded (first payment) or Funds received (second). Each writes the change and its evidence in one batch, the event being the claim.
+9. In Card link sent only card parts count toward the total, the claim and the Funds received event (and in Record payment). A card request (and its approval) is refused once any bank transfer part is recorded.
+10. Mail evidence stores the plain-text body only; the HTML is not stored, by design (same sentences, smaller rows).
+
+Tests: `tests/payment-flow-review-fixes-2.test.ts` (one test per item); `payment-flow-cron.test.ts` counts include `activations`.
+
 ### Local demo (plan 3)
 
 From the repository root, with the encrypted env files and keys restored:

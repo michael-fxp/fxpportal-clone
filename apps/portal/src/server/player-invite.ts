@@ -1,5 +1,6 @@
 import { applicantName } from "@/lib/player-approvals";
 import { INVITE_HOURS, playerInviteMail } from "@/lib/player-invite-mail";
+import { SETUP_INVITE_INTRO } from "@/lib/payment-flow-mail";
 import { mailAllowed, mailRefusalMessage, stagingEmailAllowed } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
@@ -130,5 +131,7 @@ export async function resendPlayerInvitation(deps: InviteDeps, accountId: string
   const account = await deps.database.prepare("SELECT id,role,status,name,email FROM account WHERE id=?").bind(accountId).first<{ id: string; role: string; status: string; name: string; email: string }>();
   if (!account || account.role !== "player") return "not_found";
   if (account.status !== "invited") return "not_pending";
-  return issueInvitation(deps, account, { withPdf: false });
+  // Review round 2, item 5: a new-flow player (newest registration on the new payment flow) gets the setup wording, never "registration is approved". Legacy players are unchanged.
+  const newest = await deps.database.prepare("SELECT flow_version FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id).first<{ flow_version: number }>();
+  return issueInvitation(deps, account, { withPdf: false, ...(newest?.flow_version === 2 ? { intro: SETUP_INVITE_INTRO } : {}) });
 }

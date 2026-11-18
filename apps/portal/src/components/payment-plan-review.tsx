@@ -29,6 +29,10 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     finally { setBusy(false); }
   }
   const rejectable = review.payments.some(payment => payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt);
+  // Review round 2, item 2: a recorded part can be voided (a mistyped amount): the first payment only before Funds received, the second at Funds received.
+  const voidable = (payment: PlanReview["payments"][number]) => !!payment.recordedAt && !payment.rejectedAt
+    && (payment.seq === 1 ? ["proof_uploaded", "card_link_sent"].includes(review.status) : review.status === "funds_received");
+  const anyVoidable = review.payments.some(voidable);
   async function newExpiry() {
     setBusy(true); setMessage(null);
     try {
@@ -136,8 +140,13 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         {review.payments.length === 0 && <p className="muted">No proof of payment yet.</p>}
         {review.payments.map(payment => (
           <div key={payment.id} className="fxp-stack">
-            <p><strong>{payment.seq === 1 ? "First payment" : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
+            <p><strong>{payment.seq === 1 ? "First payment" : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.voidedAt ? ` · voided: ${payment.voidReason}` : payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
             {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.amount} received {payment.receivedOn}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
+            {reviewer && voidable(payment) && (
+              <ButtonGroup label="Recorded part actions">
+                <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => { if (window.confirm(`Void the recorded ${payment.amount ?? "amount"}? It stops counting; record the right amount after.`)) void act({ action: "void_payment", paymentId: payment.id, reason }, "Recorded part voided. Record the right amount."); }}>Void recorded part</ButtonGroupItem>
+              </ButtonGroup>
+            )}
             {reviewer && payment.uploadedAt && !payment.rejectedAt && (
               <ButtonGroup label="Proof actions">
                 <ButtonGroupItem onClick={() => window.open(`/api/approvals/${encodeURIComponent(review.id)}/plan/proof/${encodeURIComponent(payment.id)}`, "_blank", "noopener")}>Open proof</ButtonGroupItem>
@@ -147,7 +156,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             )}
           </div>
         ))}
-        {reviewer && rejectable && <FormField label="Reason (to reject a proof)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>}
+        {reviewer && (rejectable || anyVoidable) && <FormField label="Reason (to reject a proof or void a recorded part)" help="The player reads a proof rejection. A void reason stays in the evidence log."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>}
         {reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status) && (
           <form className="fxp-stack" aria-label="Record payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 1, method, amount, receivedOn, ...(method === "card" ? { shopifyOrder: order } : {}) }, "Payment recorded."); }}>
             <h3>Record payment</h3>
