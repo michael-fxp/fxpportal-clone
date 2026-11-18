@@ -146,38 +146,50 @@ test("AC6: the ordinary closer setup copy never mentions card; only the closer l
 });
 
 test("AC8: after a first-payment proof is rejected, the CV information and footage the player sent stay stored", async () => {
-  const { proxy, database, act } = await seeded(["proof_uploaded"]);
+  const { proxy, database, files, act } = await seeded(["proof_uploaded"]);
   try {
     const contact = seedContactId("proof_uploaded"), account = player("proof_uploaded").id;
+    const cvKey = `cvs/${contact}/own-cv.pdf`, clipKey = `videos/vid-ac8/clip-1.mp4`, photoKey = `videos/vid-ac8/photo-1.jpg`;
+    await files.put(cvKey, "%PDF-1.4 cv"); await files.put(clipKey, "clip bytes"); await files.put(photoKey, "photo bytes");
     await database.batch([
-      database.prepare("INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES (?, ?, 'Pay', 'own', 'own_check', '2026-11-18', '2026-11-18')").bind(contact, account),
+      database.prepare("INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, file_key, file_name, created_at, updated_at) VALUES (?, ?, 'Pay', 'own', 'own_check', ?, 'own-cv.pdf', '2026-11-18', '2026-11-18')").bind(contact, account, cvKey),
       database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('vid-ac8', ?, 'Pay', 'admin_review', '2026-11-18', '2026-11-18')").bind(contact),
+      database.prepare("INSERT INTO player_video_files(id, video_id, kind, url, file_key, title, created_at) VALUES ('vf-ac8-clip', 'vid-ac8', 'clip', 'https://portal.test/files/clip-1.mp4', ?, 'Goal', '2026-11-18')").bind(clipKey),
+      database.prepare("INSERT INTO player_video_files(id, video_id, kind, url, file_key, created_at) VALUES ('vf-ac8-photo', 'vid-ac8', 'photo', 'https://portal.test/files/photo-1.jpg', ?, '2026-11-18')").bind(photoKey),
     ]);
-    const before = await database.prepare("SELECT answers_json, files_json FROM onboarding_submissions WHERE id = ?").bind(sub("proof_uploaded")).first();
+    const snapshot = async () => ({
+      submission: await database.prepare("SELECT answers_json, files_json FROM onboarding_submissions WHERE id = ?").bind(sub("proof_uploaded")).first(),
+      cv: await database.prepare("SELECT * FROM player_cvs WHERE contact_id = ?").bind(contact).first(),
+      video: await database.prepare("SELECT * FROM player_videos WHERE ghl_contact_id = ?").bind(contact).first(),
+      videoFiles: (await database.prepare("SELECT * FROM player_video_files WHERE video_id = 'vid-ac8' ORDER BY id").all()).results,
+    });
+    const before = await snapshot();
     const proof = (await planReview(database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!.payments.find(payment => payment.seq === 1)!;
     assert.equal((await act("proof_uploaded", { action: "reject_proof", paymentId: proof.id, reason: "No transfer with this reference" })).status, 200);
     assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(sub("proof_uploaded")).first<{ status: string }>())?.status, "awaiting_payment");
-    assert.deepEqual(await database.prepare("SELECT answers_json, files_json FROM onboarding_submissions WHERE id = ?").bind(sub("proof_uploaded")).first(), before, "registration answers unchanged");
-    assert.deepEqual(await database.prepare("SELECT contact_id, status FROM player_cvs WHERE contact_id = ?").bind(contact).first(), { contact_id: contact, status: "own_check" }, "CV stays");
-    assert.deepEqual(await database.prepare("SELECT id, status FROM player_videos WHERE ghl_contact_id = ?").bind(contact).first(), { id: "vid-ac8", status: "admin_review" }, "footage stays");
+    assert.deepEqual(await snapshot(), before, "registration answers, CV row, video row and file links unchanged");
+    assert.equal(before.videoFiles.length, 2);
+    for (const [key, body] of [[cvKey, "%PDF-1.4 cv"], [clipKey, "clip bytes"], [photoKey, "photo bytes"]]) {
+      const object = await files.get(key);
+      assert.ok(object, `${key} still stored`); assert.equal(await object.text(), body);
+    }
   } finally { await proxy.dispose(); }
 });
 
-test("AC11: Funds received requests the \"You're in\" WhatsApp (youre_in); an item sent after Funds received appears on the CV Review and Videos boards", async () => {
+test("AC11: Funds received requests the \"You're in\" WhatsApp (youre_in); a CV held before it and footage sent after it appear on the CV Review and Videos boards", async () => {
   const { proxy, database, act, events } = await seeded(["proof_uploaded"]);
   try {
+    // A CV sent before Funds received is held off the CV Review board until the funds are in.
+    const contact = seedContactId("proof_uploaded");
+    await database.prepare("INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES (?, ?, 'Pay', 'own', 'own_check', '2026-11-18', '2026-11-18')").bind(contact, player("proof_uploaded").id).run();
+    assert.ok(!(await listCvQueue(database)).some(row => row.contactId === contact), "held before Funds received");
     assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-18" })).status, 200);
     assert.equal((await quietly(() => act("proof_uploaded", { action: "funds_received" }))).status, 200);
     const whatsapp = (await events("proof_uploaded", "whatsapp_requested")).filter(event => event.template === "youre_in");
     assert.equal(whatsapp.length, 1); assert.equal(whatsapp[0].recipient, "player"); assert.equal(whatsapp[0].result, "stubbed"); assert.ok(whatsapp[0].requestedAt);
 
-    const contact = seedContactId("proof_uploaded");
-    assert.ok(!(await listCvQueue(database)).some(row => row.contactId === contact), "nothing sent yet");
-    await database.batch([
-      database.prepare("INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES (?, ?, 'Pay', 'own', 'own_check', '2026-11-19', '2026-11-19')").bind(contact, player("proof_uploaded").id),
-      database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('vid-ac11', ?, 'Pay', 'admin_review', '2026-11-19', '2026-11-19')").bind(contact),
-    ]);
-    assert.ok((await listCvQueue(database)).some(row => row.contactId === contact), "CV Review shows the later CV");
+    assert.ok((await listCvQueue(database)).some(row => row.contactId === contact), "CV Review shows the CV once funds are received");
+    await database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('vid-ac11', ?, 'Pay', 'admin_review', '2026-11-19', '2026-11-19')").bind(contact).run();
     assert.ok((await listAdminVideos(database)).some(row => row.contactId === contact), "Videos shows the later footage");
   } finally { await proxy.dispose(); }
 });
@@ -188,12 +200,32 @@ test("AC13: a card request by a split player stops the split reminders (no split
     assert.equal((await requestCard(jsonRequest("/api/player/payment/card", { reason: "fees", tickTerms: true, tickCardholder: true }), flow, player("awaiting_payment_split"))).status, 200);
     assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(sub("awaiting_payment_split")).first<{ status: string }>())?.status, "card_requested");
     const payerMails = () => sent.filter(mail => mail.to === "payer@example.test" && Object.values(REMINDER_SUBJECT).includes(mail.subject));
-    await jobs();
+    const secondSubjects = [REMINDER_SUBJECT.second_7d, REMINDER_SUBJECT.second_2d, REMINDER_SUBJECT.second_due];
+    const checkPhase = (mails: Mail[], label: string) => {
+      assert.equal(mails.length, 1, `${label}: one reminder`);
+      for (const mail of mails) {
+        assert.ok(!secondSubjects.includes(mail.subject), `${label}: not a second-payment reminder`);
+        assert.match(mail.text, /€2,630/, `${label}: the card standard price`); assert.doesNotMatch(mail.text, /1,250/, `${label}: no split amount`);
+      }
+    };
+    // The set-password link went out at NOW with no reminder sent yet, so each phase below has its own reminder due.
+    await database.prepare("UPDATE payment_plans SET invite_sent_at = ?, activated_at = ?, reminder_1d_at = NULL, reminder_3d_at = NULL, reminder_expiry_at = NULL WHERE submission_id = ?")
+      .bind(new Date(NOW).toISOString(), new Date(NOW).toISOString(), sub("awaiting_payment_split")).run();
+    // Card requested: 1.5 days after the set-password link the 1-day reminder is due.
+    const beforeRequested = payerMails().length;
+    setClock(NOW + 1.5 * DAY);
+    const requested = await jobs();
+    assert.equal(requested.reminders, 1); assert.equal(requested.secondReminders, 0);
+    checkPhase(payerMails().slice(beforeRequested), "card_requested");
+    assert.equal(payerMails()[beforeRequested].subject, REMINDER_SUBJECT["1d"]);
+    // Card link sent: 3 days after the link the 3-day reminder is due.
     await database.prepare("UPDATE onboarding_submissions SET status = 'card_link_sent' WHERE id = ?").bind(sub("awaiting_payment_split")).run();
+    const beforeLinkSent = payerMails().length;
     setClock(NOW + 3 * DAY);
-    await jobs();
-    assert.ok(payerMails().length >= 1, "the reminder still goes, at the card price");
-    for (const mail of payerMails()) { assert.match(mail.text, /2,630/, mail.subject); assert.doesNotMatch(mail.text, /1,250/, mail.subject); }
+    const linkSent = await jobs();
+    assert.equal(linkSent.reminders, 1); assert.equal(linkSent.secondReminders, 0);
+    checkPhase(payerMails().slice(beforeLinkSent), "card_link_sent");
+    assert.equal(payerMails()[beforeLinkSent].subject, REMINDER_SUBJECT["3d"]);
     assert.deepEqual((await events("awaiting_payment_split", "reminder_sent")).filter(event => String(event.kind).startsWith("second")), [], "no second-payment reminder");
   } finally { await proxy.dispose(); }
 });
