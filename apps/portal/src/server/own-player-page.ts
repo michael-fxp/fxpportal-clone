@@ -8,7 +8,7 @@ import { OWN_CONTACT_EVENTS, resolveOwnContact } from "./own-contact";
 import { getOwnPlayerDetail, getOwnPlayerSteps } from "./player-detail";
 import type { WizardStep } from "@/lib/player-wizard";
 
-/** The signed-in player's contact, resolved once per request for the sidebar's steps and the page (one profile read). Quiet: Home logs a refusal once, other pages do not. */
+/** The signed-in player's contact, resolved once per request for the sidebar's steps and the page (one profile read). Quiet: the page (Home or My profile) logs a refusal once; the layout alone (Settings and other pages) does not. */
 // Keyed by plain values: React's cache compares arguments by identity, and each session() call may answer a new object.
 const resolveOnce = cache(async (id: string, email: string, name: string) => resolveOwnContact(await ghlConfig(), await db(), { id, email, name }, { quiet: true }));
 const ownContact = (account: { id: string; email: string; name: string }) => resolveOnce(account.id, account.email, account.name);
@@ -40,8 +40,9 @@ export const ownPlayerSteps = cache(async (): Promise<WizardStep[] | undefined> 
   if (current?.user.role !== "player") return undefined;
   try {
     return await getOwnPlayerSteps(await ghlConfig(), await db(), current.user, await ownContact(current.user));
-  } catch {
-    console.error(JSON.stringify({ event: "player_sidebar_steps_failed" }));
+  } catch (error) {
+    // As ownPlayerPage: a GHL failure (a player with no D1 copy while GHL is down) is not logged; Home shows it.
+    if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_sidebar_steps_failed" }));
     return undefined;
   }
 });

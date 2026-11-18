@@ -13,8 +13,11 @@ export const SidebarStepsContext = createContext<readonly WizardStep[] | undefin
 /** Set to the step id before a step opens Home from another page: the wizard focuses that step's heading once on mount, only if it is the step on screen. */
 export const FOCUS_STEP_KEY = "fxp-wizard-focus";
 
-/** Home's steps differ from the sidebar's (the layout computed them before a change and was not re-rendered). */
-export const stepsDiffer = (a: readonly WizardStep[] | undefined, b: readonly WizardStep[]) => !!a && (a.length !== b.length || a.some((step, index) => step.state !== b[index].state || step.phase !== b[index].phase));
+/**
+ * Home's steps differ from the sidebar's: the layout computed them before a change and was not re-rendered, or it could not read them (no list), so a refresh brings
+ * the list back once Home has read the record.
+ */
+export const stepsDiffer = (a: readonly WizardStep[] | undefined, b: readonly WizardStep[]) => !a || a.length !== b.length || a.some((step, index) => step.state !== b[index].state || step.phase !== b[index].phase);
 
 const focusHeading = () => {
   document.querySelector(".player-wizard")?.scrollIntoView({ block: "start" });

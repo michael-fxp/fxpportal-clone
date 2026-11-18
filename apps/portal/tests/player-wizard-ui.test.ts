@@ -63,7 +63,7 @@ test("Home refreshes the sidebar when the layout's steps are out of date (an app
   const before = wizardSteps({ onboarding: "pending_review", cv: null, video: null }), after = wizardSteps({ onboarding: "approved", cv: null, video: null });
   assert.equal(stepsDiffer(before, after), true);
   assert.equal(stepsDiffer(after, wizardSteps({ onboarding: "approved", cv: null, video: null })), false);
-  assert.equal(stepsDiffer(undefined, after), false, "no sidebar steps (not read): nothing to refresh");
+  assert.equal(stepsDiffer(undefined, after), true, "the layout could not read the steps (no list) and Home could: refresh once to bring the list back");
 });
 
 test("onboarding not approved: step 1 current, 2 to 5 locked; without a receipt the player is told how to pay, with Pay now when the sender gave one", () => {

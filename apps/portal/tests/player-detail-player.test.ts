@@ -4,6 +4,7 @@ import { playerNextAction, toPlayerView } from "../src/lib/player-detail";
 import { resetFieldCache } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
 import { getOwnPlayerDetail, getOwnPlayerSteps, getPlayerDetail } from "../src/server/player-detail";
+import { resolveOwnContact } from "../src/server/own-contact";
 import { playerWizardSteps } from "../src/lib/player-wizard";
 import { postEntries } from "../src/server/payments-ledger";
 import { seedVideoSql } from "../src/server/videos";
@@ -273,4 +274,26 @@ test("the sidebar's steps (issue #143) are Home's steps: same gate and statuses,
     await same(account("sib1", "sib@example.test"), "a sibling on the same contact");
     assert.ok(stub.calls.every(call => call.startsWith("GET ")), "no GHL write");
   } finally { await proxy.dispose(); }
+});
+
+test("one resolve per request (issue #143): quiet logs nothing, and an already resolved contact gives the same record and steps with no second read", async () => {
+  const { proxy, database } = await openPortalDb();
+  const warn = console.warn, warned: unknown[] = [];
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl();
+    console.warn = (...args: unknown[]) => { warned.push(args); };
+    assert.deepEqual(await resolveOwnContact(stub.config, database, account("cy", "cy@example.test"), { quiet: true }), { status: "mismatch" });
+    assert.equal(warned.length, 0, "quiet: no event");
+    await resolveOwnContact(stub.config, database, account("cy", "cy@example.test"));
+    assert.equal(warned.length, 1, "not quiet: the event as before");
+    console.warn = warn;
+    const who = account("a", "ann@example.test"), resolved = await resolveOwnContact(stub.config, database, who, { quiet: true });
+    const before = stub.calls.length;
+    assert.deepEqual(await getOwnPlayerDetail(stub.config, database, who, resolved), await getOwnPlayerDetail(stub.config, database, who));
+    assert.deepEqual(await getOwnPlayerSteps(stub.config, database, who, resolved), await getOwnPlayerSteps(stub.config, database, who));
+    const calls = stub.calls.length - before;
+    await getOwnPlayerDetail(stub.config, database, who, resolved); await getOwnPlayerSteps(stub.config, database, who, resolved);
+    assert.ok(stub.calls.length - before - calls < calls, "with the resolved contact, fewer GHL reads than resolving again");
+  } finally { console.warn = warn; await proxy.dispose(); }
 });

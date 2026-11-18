@@ -33,6 +33,7 @@ Owner request: sidebar shows "FUTXPERFORM", the steps at the top, no Home item, 
 - A step on Home changes only `?step=` (no page load) and focus goes to the step heading; the step already on screen also focuses its heading. From My profile or Settings a step opens `/player/home?step=<id>` and focus goes to the heading there too. The step tooltip shows only while the sidebar is collapsed to icons. Home is not in the navbar's "Go to page" search any more. Back and Forward also move focus to the heading.
 - Main area: `WizardLayout` without `steps` has no step column and no illustration; it shows only the selected step's content and Continue. One `main` landmark (the shell's).
 - Below 900px the sidebar is the shell's drawer (Open menu); pressing a step closes it (`data-close-drawer`, handled by `AppShell`). The 760px "Step N of M" dropdown is not used on Home.
+- One contact resolve per request: the layout and the page share it (React `cache`, keyed by account id, email and name), so a page load reads the profile once. It is quiet; the page (Home or My profile) logs a refusal once, the layout alone does not. A failed sidebar read (no list) also makes Home refresh once, which brings the list back.
 - Portal 0.3.113.
 
 ## History
