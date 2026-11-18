@@ -40,15 +40,27 @@ async function liveGhl(deps: ContactDeps): Promise<GhlConfig | "stub" | "failed"
   catch { if (deps.environment !== "production") return "stub"; log("payment_ghl_config_failed"); return "failed"; }
 }
 
+/** Review round 8, item 5: true when the GHL settings cannot be read in production (an outage, not a missing contact). */
+export const ghlUnavailable = async (deps: ContactDeps) => (await liveGhl(deps)) === "failed";
+
 /** The submission's contact ID, linking one first when none is stored. Null when live GHL failed (retried by the job). Never throws. */
 export async function linkFlowContact(deps: ContactDeps, submissionId: string): Promise<string | null> {
+  return (await linkContact(deps, submissionId)).id;
+}
+
+/**
+ * As `linkFlowContact`, with why no contact is linked (review round 8, item 3): `ghl_failed` when the GHL settings could not be read in production, else `no_contact`. One
+ * settings read per call, so `requestWhatsapp` does not read them twice.
+ */
+async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ id: string } | { id: null; reason: "ghl_failed" | "no_contact" }> {
+  const none = { id: null, reason: "no_contact" } as const;
   try {
     const database = deps.database;
     const row = await database.prepare("SELECT ghl_contact_id, answers_json, player_email FROM onboarding_submissions WHERE id = ? AND flow_version = 2").bind(submissionId).first<{ ghl_contact_id: string | null; answers_json: string; player_email: string }>();
-    if (!row) return null;
-    if (row.ghl_contact_id) return row.ghl_contact_id;
+    if (!row) return none;
+    if (row.ghl_contact_id) return { id: row.ghl_contact_id };
     const config = await liveGhl(deps);
-    if (config === "failed") return null;
+    if (config === "failed") return { id: null, reason: "ghl_failed" };
     let contactId: string;
     if (config === "stub") contactId = `skipped-${crypto.randomUUID()}`;
     else {
@@ -62,14 +74,17 @@ export async function linkFlowContact(deps: ContactDeps, submissionId: string): 
         if (found) { await updateContact(config, found.id, contact); contactId = found.id; }
         else contactId = (await createContact(config, contact)).id;
         await updateTags(config, contactId, "add", [APPROVAL_TAG]);
-      } catch { log("payment_contact_ghl_failed"); return null; }
+      } catch { log("payment_contact_ghl_failed"); return none; }
     }
     const linked = await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = ? WHERE id = ? AND ghl_contact_id IS NULL").bind(contactId, submissionId).run();
-    if (linked.meta.changes !== 1) return (await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(submissionId).first<{ ghl_contact_id: string | null }>())?.ghl_contact_id ?? null;
+    if (linked.meta.changes !== 1) {
+      const stored = (await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(submissionId).first<{ ghl_contact_id: string | null }>())?.ghl_contact_id ?? null;
+      return stored ? { id: stored } : none;
+    }
     if (isPortalOnly(contactId)) await addPortalOnlyFlowPlayer(database, submissionId).run();
     await event(deps, submissionId, "contact_linked", { portalOnly: isPortalOnly(contactId) });
-    return contactId;
-  } catch { log("payment_contact_link_failed"); return null; }
+    return { id: contactId };
+  } catch { log("payment_contact_link_failed"); return none; }
 }
 
 /** The values a GHL workflow puts in the WhatsApp message. Links only to portal pages (never a set-password token); no bank details. */
@@ -79,12 +94,12 @@ export type WhatsappValues = Record<string, string>;
 export async function requestWhatsapp(deps: ContactDeps, submissionId: string, template: WhatsappTemplate, values: WhatsappValues, recipient: "player" | "payer" = "player"): Promise<"requested" | "stubbed" | "no_contact" | "failed"> {
   let result: "requested" | "stubbed" | "no_contact" | "failed" = "failed";
   try {
-    const contactId = await linkFlowContact(deps, submissionId);
-    const config = contactId && !isPortalOnly(contactId) ? await liveGhl(deps) : "stub";
-    if (!contactId) result = (await liveGhl(deps)) === "failed" ? "failed" : "no_contact";
+    const linked = await linkContact(deps, submissionId);
+    const contactId = linked.id, config = contactId && !isPortalOnly(contactId) ? await liveGhl(deps) : "stub";
+    if (linked.id === null) result = linked.reason === "ghl_failed" ? "failed" : "no_contact";
     else if (config === "failed") result = "failed";
     else if (config === "stub") result = "stubbed";
-    else {
+    else if (contactId) {
       const tag = whatsappTag(template);
       try {
         const field = (await getContactFields(config)).find(item => item.name?.trim().toLowerCase() === WHATSAPP_FIELD_LABEL.toLowerCase());

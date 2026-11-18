@@ -208,6 +208,30 @@ Round 7 (PR #150). No migration.
 
 Tests: `tests/payment-flow-review-fixes-7.test.ts` (item 2 has two tests); the round 6 item 5 test now moves the clock past 24 hours from the first try.
 
+Round 8 (PR #150). No migration.
+
+1. Read-then-claim races, fixed for every scheduled job. Each job reads a plan state value in the same statement as its row: the submission's status and version, the plan's amounts, split, card switch, dates and payer, every proof or payment part (upload, check, reject, void, record, amount) and every card request (action, first action, invoice, close). Each claim re-checks `state = the value read` in its own statement, so any write between the read and the claim (card request, decline, return, record, void, check, reject, new expiry date) cancels the send; the next run decides again. The value is computed, so no writer has to bump a counter. The plan is loaded fresh per row (no cache across jobs). Guards per job:
+
+   | Job | Claim guard |
+   |---|---|
+   | Payer reminders 1d, 3d, expiry | unpaid status, no open or recorded proof, no Funds received, expiry date read, plan state |
+   | Closer flag | as the reminders |
+   | Expired card-link notice | open card request with an uncancelled invoice, plan state |
+   | 24h proof-not-checked flag | proof not rejected, not checked, not recorded, status for its seq, plan state |
+   | 3-day funds-not-received flag | proof not rejected, status for its seq, plan state |
+   | 12h card-request flag | Card requested, request open, no first action, plan state |
+   | Second-payment reminders | Funds received, split, second payment short, no second proof waiting, plan state |
+   | Overdue flag (the stamp is the claim) | Funds received, not paid by card, second payment short, plan state |
+   | Activation retry (the attempt is the claim) | not activated, not given up, not declined, custom split approved, new-flow status |
+   | Welcome retry (the attempt is the claim) | Funds received, welcome not sent, not given up |
+   | Reminder WhatsApp retry | the reminder's own guard (unpaid or second-payment), key still open |
+
+2. `requestWhatsapp` reads the GHL settings once when no contact is linked: the link step answers why (`ghl_failed` or `no_contact`).
+3. A reminder's WhatsApp copy has its own key (`<reminder key>:wa`), completed only when the request went. A failed copy is retried alone by the `whatsapp` job after the 10-minute lease, while the reminder's conditions still hold, for up to 24 hours (then a `whatsapp_given_up` event). The email is never resent. The closer flag has no WhatsApp copy.
+4. An activation given up while the production GHL settings cannot be read records `reason: "ghl_unavailable"` with its own reviewer notice.
+
+Tests: `tests/payment-flow-review-fixes-8.test.ts`: a race table (one test per job above: a write lands between the read and the claim, nothing is sent, the next run sends the right message or none; includes the split-to-card reminder, which next asks for €2,630, and the proof checked before the 24-hour flag), plus items 2 to 4.
+
 ### Local demo (plan 3)
 
 From the repository root, with the encrypted env files and keys restored:
