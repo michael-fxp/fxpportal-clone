@@ -110,7 +110,7 @@ export async function checkCvFile(file: { name: string; type: string; size: numb
 }
 
 /** What Player Detail holds about the CV. The admin's copy has `contactId` and `reviewUrl`; `toPlayerView` drops both. `formUrl` is only ever on the player's own view, and only in `form_sent`. */
-export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; formUrl?: string; /** Times approved (issue #87), for the public link. */ version?: number };
+export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; formUrl?: string; /** Times approved (issue #87), for the public link. */ version?: number; /** Staff view: the player is held before Funds received (review round 5, item 2), so CV Review is not linked. */ held?: boolean };
 
 /** One row of the admin's queue. */
 export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string };

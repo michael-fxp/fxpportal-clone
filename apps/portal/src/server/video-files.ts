@@ -3,6 +3,7 @@ import type { EditKind, EditUpload, EditUploadStart, FootageUpload } from "@/lib
 import { CAPCUT_STATUSES, finalLinkVisible } from "@/lib/video";
 import type { VideoActor, VideoStatus, VideoSubmission } from "@/lib/video";
 import { VideoError } from "./videos";
+import { notHeldSql } from "./held-players";
 
 /**
  * The player's uploaded photos and clips in the private bucket (issue #88), under `videos/<contact id>/`. The upload stores the object with no D1 row: the submission links it.
@@ -111,7 +112,8 @@ export async function footageKeyFor(database: D1Database, viewer: FootageViewer,
     return footageKey(viewer.contactId, id);
   }
   // The ID is 32 hex characters and an extension, so it holds no LIKE wildcard.
-  const row = await database.prepare("SELECT f.file_key, v.assigned_editor_id FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE f.file_key LIKE ? AND f.url = ? LIMIT 1")
+  // A held player's files stay closed to staff until Funds received (review round 5, item 2).
+  const row = await database.prepare(`SELECT f.file_key, v.assigned_editor_id FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE f.file_key LIKE ? AND f.url = ? AND ${notHeldSql("v.ghl_contact_id")} LIMIT 1`)
     .bind(`videos/%/${id}`, FOOTAGE_FILE_PATH + id).first<{ file_key: string; assigned_editor_id: string | null }>();
   if (!row || (viewer.kind === "editor" && row.assigned_editor_id !== viewer.id)) return undefined;
   return row.file_key;
@@ -151,7 +153,7 @@ const editKindOf = (id: string): EditKind => (kindOfId(id) === "capcut" ? "capcu
 
 /** The contact folder of a video this actor may upload to: 404 for a missing video or another editor's, 409 outside the editing steps. */
 export async function editTarget(database: D1Database, videoId: string, actor: VideoActor): Promise<string> {
-  const row = await database.prepare("SELECT ghl_contact_id, status, assigned_editor_id FROM player_videos WHERE id = ?").bind(videoId).first<{ ghl_contact_id: string; status: VideoStatus; assigned_editor_id: string | null }>();
+  const row = await database.prepare(`SELECT ghl_contact_id, status, assigned_editor_id FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(videoId).first<{ ghl_contact_id: string; status: VideoStatus; assigned_editor_id: string | null }>();
   if (!row || (actor.kind !== "admin" && row.assigned_editor_id !== actor.id)) throw new VideoError("Video not found.", 404);
   if (!CAPCUT_STATUSES.includes(row.status)) throw new VideoError("This video is not at that step any more. Reload the board.", 409);
   return row.ghl_contact_id;

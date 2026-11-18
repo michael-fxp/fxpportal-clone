@@ -125,7 +125,7 @@ type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | nu
  * The answer has no account ID and no contact data for anyone: `actor_id` is used only to tell the editor's own rows.
  */
 export async function listVideoActivity(database: D1Database, id: string, actor: VideoActor): Promise<VideoActivity[]> {
-  const video = await database.prepare("SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ?").bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
+  const video = await database.prepare(`SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
   const admin = actor.kind === "admin";
   if (!video || (!admin && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError(...REFUSALS.not_assigned);
   const select = `SELECT e.id, e.actor_id, e.from_status, e.to_status, e.note, e.created_at, e.event_kind, a.name AS actor_name, a.role AS actor_role, old.name AS previous_editor_name, target.name AS new_editor_name,
@@ -155,7 +155,8 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
 }
 
 type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null; ghl_contact_id?: string };
-const readState = (database: D1Database, id: string) => database.prepare("SELECT status, revision_count, assigned_editor_id, ghl_contact_id FROM player_videos WHERE id = ?").bind(id).first<StoredState>();
+/** Staff actions on one video. A held player's video (new flow, before Funds received) reads as missing, as the boards leave it out (review round 5, item 2). */
+const readState = (database: D1Database, id: string) => database.prepare(`SELECT status, revision_count, assigned_editor_id, ghl_contact_id FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<StoredState>();
 
 function checked(state: StoredState | null, action: VideoAction, actor: VideoActor) {
   if (!state) throw new VideoError("Video not found.", 404);

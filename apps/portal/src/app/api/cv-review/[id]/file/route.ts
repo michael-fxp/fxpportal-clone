@@ -1,5 +1,5 @@
 import { CONTACT_ID } from "@/server/own-contact";
-import { readCv, uploadCvAsAdmin } from "@/server/cv";
+import { readStaffCv, uploadCvAsAdmin } from "@/server/cv";
 import { cvNotFound, serveCvFile } from "@/server/cv-files";
 import { cvAnswer, cvFailure, cvFiles, cvMailDeps, cvUser, readCvUpload } from "@/server/cv-routes";
 import { db } from "@/server/db";
@@ -11,7 +11,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     await cvUser(request, "admin");
     const { id } = await params;
     if (!CONTACT_ID.test(id)) return cvNotFound();
-    return await serveCvFile(await cvFiles(), await readCv(await db(), id));
+    return await serveCvFile(await cvFiles(), await readStaffCv(await db(), id));
   } catch (error) { return cvFailure(error, "cv_review_file_failed", "The CV could not be opened. Try again."); }
 }
 

@@ -15,3 +15,10 @@ const HELD = `held_s.flow_version = 2 AND held_s.status NOT IN ('funds_received'
 export const notHeldSql = (column: string) => `NOT EXISTS (SELECT 1 FROM onboarding_submissions held_s WHERE ${HELD} AND (held_s.ghl_contact_id = ${column}
   OR EXISTS (SELECT 1 FROM player_account_contacts held_l WHERE held_l.account_id = held_s.player_account_id AND held_l.contact_id = ${column})
   OR EXISTS (SELECT 1 FROM player_cvs held_c WHERE held_c.player_account_id = held_s.player_account_id AND held_c.contact_id = ${column})))`;
+
+/**
+ * Review round 5, item 2: true while the contact is held. The boards leave held players out, and direct access (CV Review detail, its file, admin moves, a video's actions and files)
+ * answers as if the record were missing, so a URL cannot reach a player before Funds received.
+ */
+export const isHeld = async (database: D1Database, contactId: string) =>
+  Boolean(await database.prepare(`SELECT 1 AS held WHERE NOT ${notHeldSql("?1")}`).bind(contactId).first());

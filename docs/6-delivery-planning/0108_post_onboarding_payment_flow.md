@@ -180,6 +180,13 @@ Round 4 (PR #150). Migration `0037_payment_flow_welcome_attempts.sql`: `payment_
 
 Tests: `tests/payment-flow-review-fixes-4.test.ts` (one test per item); `payment-flow-cron.test.ts` counts include `welcomeFailures`.
 
+Round 5 (PR #150). No migration.
+
+1. Reject a top-up proof: when part of the first payment is recorded, a rejected proof keeps Proof uploaded (part paid; Steps 1 to 5 stay open, as for a short payment). The player sees the reason and the remaining balance and sends a replacement; the reviewer records it. With nothing recorded, a rejected first proof still goes back to Awaiting payment (the status update checks the recorded total in the same batch). The payment screen tells a waiting proof from a recorded part: only a waiting proof stops an upload; any part still stops a card request, and a recorded bank part still refuses it on the server.
+2. Payment hold on direct access: CV Review detail (`/cv-review/[contactId]`), its file (GET), the admin moves and the admin PDF upload answer 404 for a held player (new flow, before Funds received), as the queue leaves them out (`isHeld`, `readStaffCv`). Videos the same way: every staff action (`readState`: assign, reassign, files missing, final check, start, final, CapCut), the activity, the edit uploads (`editTarget`) and the staff file reads (`footageKeyFor`) answer 404. The player's own access is unchanged. The admin player page shows no CV Review link (Assets card, next action) while held.
+
+Tests: `tests/payment-flow-review-fixes-5.test.ts` (one test per item; item 1 runs the full repro).
+
 ### Local demo (plan 3)
 
 From the repository root, with the encrypted env files and keys restored:

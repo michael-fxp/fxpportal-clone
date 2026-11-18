@@ -6,6 +6,7 @@ import { intakeSections } from "@/lib/intake-fields";
 import type { GhlPlayerDetail } from "@/lib/players";
 import { editForm, editSpecs } from "@/lib/player-edit";
 import { cvFormUrl, cvSummary } from "./cv";
+import { isHeld } from "./held-players";
 import { cvFormPrefilled } from "@/lib/cv";
 import type { GhlConfig } from "./ghl";
 import { playerProfile } from "./ghl-copy";
@@ -119,7 +120,8 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
         COALESCE((SELECT r.entry_type FROM payments r WHERE r.entry_id = p.related_entry_id LIMIT 1) = 'payment_reported', 0) AS reverses_payment
       FROM payments p WHERE p.side = 'debit' AND p.entry_type IN ('payment_reported', 'payment_verified', 'reversal') AND p.submission_id IN (${marks})`),
     database.prepare("SELECT id, reason, started_at, resumed_at FROM player_pause WHERE contact_id = ? ORDER BY started_at DESC").bind(contactId).all<{ id: string; reason: string; started_at: string; resumed_at: string | null }>().then(result => result.results),
-    cvSummary(database, contactId),
+    // Review round 5, item 2: a held player's CV is flagged so the page does not link to CV Review before Funds received.
+    Promise.all([cvSummary(database, contactId), isHeld(database, contactId)]).then(([summary, held]) => (summary && held ? { ...summary, held: true } : summary)),
     // The list comes from D1 only, never from GHL's tags or Program Status (plan 0083 PR B step 4).
     playerStatus(database, contactId),
     // The player's own uploads: a CV file sent for the check, and highlight footage sent (or sent again after files were marked missing).

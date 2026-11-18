@@ -9,7 +9,7 @@ import { newCvKey, storeCvFile } from "./cv-files";
 import { appEnvironment } from "./environment";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { notHeldSql } from "./held-players";
+import { isHeld, notHeldSql } from "./held-players";
 import { isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import type { OwnAccount } from "./own-contact";
 import { envValue } from "./runtime-env";
@@ -140,9 +140,14 @@ export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
 /** True when an own CV with a file has no events at all (older records): the history then shows one derived "First upload" entry at `created_at`. Read only, nothing is written (plan 0087, decision 5). */
 export const cvNeedsUploadEntry = (row: Pick<CvRow, "source" | "file_key">, eventCount: number) => row.source === "own" && Boolean(row.file_key) && eventCount === 0;
 
+/** Staff reads of one CV: none while the player is held (new flow, before Funds received; review round 5, item 2), as the queue leaves them out. */
+export async function readStaffCv(database: D1Database, contactId: string) {
+  return await isHeld(database, contactId) ? null : readCv(database, contactId);
+}
+
 /** The admin's review page for one contact, or undefined with no record. */
 export async function readCvReview(database: D1Database, contactId: string): Promise<CvReview | undefined> {
-  const row = await readCv(database, contactId);
+  const row = await readStaffCv(database, contactId);
   if (!row) return undefined;
   const { results } = await database.prepare(`SELECT e.rowid AS id, e.from_status, e.to_status, e.note, e.created_at, a.name AS actor_name
       FROM player_cv_events e LEFT JOIN account a ON a.id = e.actor_account_id WHERE e.contact_id = ? ORDER BY e.created_at DESC, e.rowid DESC`).bind(contactId)
@@ -176,7 +181,7 @@ async function emailPlayer(database: D1Database, deps: CvMailDeps, contactId: st
 }
 
 async function adminRow(database: D1Database, contactId: string) {
-  const row = await readCv(database, contactId);
+  const row = await readStaffCv(database, contactId);
   if (!row) throw new CvError("CV not found.", 404);
   return row;
 }

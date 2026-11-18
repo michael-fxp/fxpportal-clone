@@ -375,7 +375,9 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
   }
   const payments = await database.prepare("SELECT seq, amount_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments WHERE submission_id = ? ORDER BY created_at DESC")
     .bind(plan.submission_id).all<PaymentPart>();
-  const firstOpen = payments.results.find(row => row.seq === 1 && !row.rejected_at), lastRejected = payments.results.find(row => row.seq === 1 && row.rejected_at);
+  // Review round 5, item 1: a proof waiting (not recorded) differs from a recorded part. Only a waiting proof stops another upload; any part (waiting or recorded) stops a card request.
+  const firstOpen = payments.results.find(row => row.seq === 1 && !row.rejected_at), firstPending = payments.results.find(row => row.seq === 1 && !row.rejected_at && !row.recorded_at);
+  const lastRejected = payments.results.find(row => row.seq === 1 && row.rejected_at), lastFirst = payments.results.find(row => row.seq === 1);
   const status = plan.status as PlanStatus, expired = offerExpired(plan.offer_expires_on, deps.zone, nowMs);
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor && plan.paid_in_full_card !== 1
     ? { first: euro(plan.split_first_minor), secondText: secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }) } : null;
@@ -395,11 +397,12 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor), priceLine: priceLine(letterPlan(plan)),
     split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, fxRate: plan.fx_currency ? plan.fx_rate : null, amountsMinor: amounts }), reference: plan.reference,
     // Review round 4, item 4: a short first payment in Proof uploaded takes another proof (the rest) once no proof waits; the bank block shows the remaining balance.
-    canUpload: (status === "awaiting_payment" && !expired && !firstOpen) || (status === "proof_uploaded" && firstShort(payments.results, due)),
+    canUpload: (status === "awaiting_payment" && !expired && !firstPending) || (status === "proof_uploaded" && firstShort(payments.results, due)),
     canRequestCard: status === "awaiting_payment" && !expired && !firstOpen && !plan.funds_received_at,
     cardButtonLabel: CARD_BUTTON_LABEL,
     amountStillDue: received > 0 && received < due ? euro(due - received) : null,
-    rejection: status === "awaiting_payment" && lastRejected?.reject_reason ? lastRejected.reject_reason : null,
+    rejection: status === "awaiting_payment" && lastRejected?.reject_reason ? lastRejected.reject_reason
+      : status === "proof_uploaded" && lastFirst?.rejected_at && lastFirst.reject_reason && firstShort(payments.results, due) ? lastFirst.reject_reason : null,
     card: {
       split: plan.payment_option === "split" && plan.paid_in_full_card !== 1,
       invoiceUrl: status === "card_link_sent" && lastCard && !lastCard.closed_at && !lastCard.invoice_cancelled_at ? lastCard.invoice_url : null,
@@ -790,8 +793,11 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
         claimEvent(eventId, "proof_rejected", { paymentId: body.paymentId, seq: payment.seq, reason: body.reason },
           "EXISTS (SELECT 1 FROM plan_payments WHERE id = ? AND submission_id = ? AND rejected_at IS NULL AND recorded_at IS NULL) AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND flow_version = 2)", [body.paymentId, id, id, from]),
         database.prepare(`UPDATE plan_payments SET rejected_at = ?, rejected_by = ?, reject_reason = ? WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND ${claimed}`).bind(at, actor, body.reason, body.paymentId, eventId),
-        ...(first ? [database.prepare(`UPDATE onboarding_submissions SET status = '${nextPlanStatus("proof_uploaded", "reject_first_proof")}', version = version + 1, updated_at = ? WHERE id = ? AND status = 'proof_uploaded' AND flow_version = 2 AND ${claimed}`)
-          .bind(at, id, eventId)] : []),
+        // Review round 5, item 1: a rejected top-up proof (part of the first payment already recorded) keeps Proof uploaded, as for a short payment: the player sends another
+        // proof of the rest and the reviewer can record; only with nothing recorded does the player go back to Awaiting payment.
+        ...(first ? [database.prepare(`UPDATE onboarding_submissions SET status = CASE WHEN ${recordedSql(1)} = 0 THEN '${nextPlanStatus("proof_uploaded", "reject_first_proof")}' ELSE status END,
+          version = version + 1, updated_at = ? WHERE id = ? AND status = 'proof_uploaded' AND flow_version = 2 AND ${claimed}`)
+          .bind(id, at, id, eventId)] : []),
       ]);
       if (results[0].meta.changes !== 1) return stale();
       const mail = proofRejectedMail({ to: plan.player_email, playerName: nameOf(plan), reason: body.reason, baseUrl: deps.baseUrl });
