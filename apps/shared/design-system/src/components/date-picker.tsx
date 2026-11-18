@@ -1,0 +1,63 @@
+"use client";
+import { useId, useState } from "react";
+import { DayPicker } from "react-day-picker";
+import { Icon } from "./icons";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { cx } from "./utils";
+
+const pad = (part: number) => String(part).padStart(2, "0");
+/** A local calendar date as YYYY-MM-DD. */
+export const localIsoDate = (date: Date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+/** YYYY-MM-DD as a local Date at midnight, or undefined when it is not a real date. */
+export function parseIsoDate(value: string | undefined): Date | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? "");
+  if (!match) return undefined;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return localIsoDate(date) === value ? date : undefined;
+}
+/** "18 Nov 2026". */
+export const formatIsoDate = (value: string) => {
+  const date = parseIsoDate(value);
+  return date ? date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+};
+
+export type DatePickerProps = {
+  id?: string; name?: string;
+  /** YYYY-MM-DD, or "" for no date. */
+  value: string;
+  onChange: (value: string) => void;
+  /** Earliest and latest dates that can be picked, YYYY-MM-DD. */
+  min?: string; max?: string;
+  placeholder?: string;
+  required?: boolean; disabled?: boolean;
+  "aria-describedby"?: string; "aria-invalid"?: boolean; "aria-label"?: string;
+  className?: string;
+};
+
+/** The shadcn date picker: a field-styled button that opens a react-day-picker calendar in a Radix Popover. The value is a YYYY-MM-DD string, posted under `name`. */
+export function DatePicker({ id: idProp, name, value, onChange, min, max, placeholder = "Pick a date", required, disabled, className, ...aria }: DatePickerProps) {
+  const id = idProp || "date-" + useId().replaceAll(":", "");
+  const [open, setOpen] = useState(false);
+  const selected = parseIsoDate(value), from = parseIsoDate(min), to = parseIsoDate(max);
+  const label = formatIsoDate(value);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button id={id} type="button" disabled={disabled} className={cx("field ds-date-picker", aria["aria-invalid"] && "is-error", className)}
+          aria-haspopup="dialog" aria-expanded={open} aria-required={required || undefined}
+          aria-label={aria["aria-label"]} aria-invalid={aria["aria-invalid"]} aria-describedby={aria["aria-describedby"]}>
+          <Icon name="calendar" size={18} className="ds-date-picker__icon" />
+          <span className={cx("ds-date-picker__value", !label && "is-placeholder")}>{label || placeholder}</span>
+        </button>
+      </PopoverTrigger>
+      {name && <input type="hidden" name={name} value={value} />}
+      <PopoverContent className="ds-date-picker__popover" align="start" sideOffset={6} collisionPadding={12}>
+        <DayPicker mode="single" weekStartsOn={1} showOutsideDays selected={selected} defaultMonth={selected ?? to}
+          startMonth={from} endMonth={to} disabled={[...(from ? [{ before: from }] : []), ...(to ? [{ after: to }] : [])]}
+          onSelect={date => { if (date) { onChange(localIsoDate(date)); setOpen(false); } }}
+          className="ds-calendar"
+          components={{ Chevron: ({ orientation }) => <Icon name={orientation === "left" ? "left" : orientation === "right" ? "right" : orientation === "up" ? "chevron-up" : "chevron"} size={16} /> }} />
+      </PopoverContent>
+    </Popover>
+  );
+}

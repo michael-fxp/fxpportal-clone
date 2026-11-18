@@ -1,14 +1,17 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Checkbox, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, PhoneField, TextareaField } from "@fxp/design-system";
+import { Checkbox, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
-import { CURRENCIES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
+import { CURRENCIES, CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
 import { contactName } from "@/lib/email-lookup";
 import { suggestFields, suggestFillHint, suggestPatch } from "@/lib/contact-suggest";
 import type { SuggestField } from "@/lib/contact-suggest";
 import { useContactSuggest } from "./use-contact-suggest";
+
+/** Quick-add chips under the amounts. */
+const QUICK_ADD = [100, 500, 1000] as const;
 
 /**
  * The onboarding form (Onboard Player): contact details, the optional payment details and consent, validated on submit and sent as one multipart request (the answers, and `from` for a
@@ -36,6 +39,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
       const draft = parseDraft(localStorage.getItem(DRAFT_KEY));
       if (draft) { setAnswers(draft.answers); setDraftStatus("Your earlier answers were restored from this device."); }
     } catch { /* storage unavailable: carry on without a draft */ }
+    // A new registration's payment date starts at today (the browser's date); a restored draft keeps its own.
+    setAnswers(current => current.paymentDate ? current : { ...current, paymentDate: localIsoDate() });
     setRestored(true);
   }, []);
 
@@ -144,7 +149,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
     }
   }
 
-  type TextName = "parentName" | "totalPrice" | "amountPaid" | "paymentDate";
+  type TextName = "parentName";
   const text = (name: TextName, label: string, options: { type?: string; placeholder?: string; maxLength?: number; autoComplete?: string; wide?: boolean; required?: boolean; inputMode?: "decimal"; max?: string }) => (
     <FormField label={label} required={options.required ?? true} wide={options.wide} error={err(name)}>
       <Input name={name} type={options.type ?? "text"} value={answers[name]} placeholder={options.placeholder} maxLength={options.maxLength} autoComplete={options.autoComplete} inputMode={options.inputMode} max={options.max}
@@ -170,6 +175,13 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
       </FormField>
     );
   };
+  // The amounts use the design system's MoneyInput; its currency button is the form's Currency, so both stay in step.
+  const money = (name: "totalPrice" | "amountPaid", label: string, placeholder: string) => (
+    <FormField label={label} error={err(name)}>
+      <MoneyInput name={name} value={answers[name]} placeholder={placeholder} maxLength={16} currency={answers.currency} currencies={CURRENCY_VALUES}
+        quickAdd={QUICK_ADD} onCurrencyChange={currency => update({ currency })} onChange={value => update({ [name]: value })} />
+    </FormField>
+  );
   const choice = (name: "program" | "respondentRole" | "paymentPlan" | "currency", label: string, options: readonly (string | { value: string; label: string })[], placeholder: string, required = true) => (
     <FormField label={label} required={required} error={err(name)}>
       <Dropdown name={name} options={options} placeholder={placeholder} value={answers[name]} onChange={value => update({ [name]: value })} />
@@ -185,21 +197,23 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
             {nameField("lastName", "Last name", "Player's last name", "family-name")}
             {choice("program", "Program", PROGRAMS, "Select a program")}
             {choice("respondentRole", "Who is the contact: the player or the guardian?", RESPONDENT_ROLES, "Choose Player or Guardian")}
-            {emailField("playerEmail", "Player's email address", "player@example.com", !guardian)}
+            {emailField("playerEmail", "Player's email address", "player@example.com", false)}
+            <PhoneField id="whatsapp" name="whatsapp" label="WhatsApp number" required country={answers.phoneCountry} value={answers.whatsappNational} error={err("whatsappNational")}
+              className="wizard-field" onChange={({ country, national }) => update({ phoneCountry: country, whatsappNational: national })} />
             {guardian && emailField("guardianEmail", "Parent Email Address", "parent@example.com", false)}
-            {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name", wide: true })}
+            {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name" })}
           </div>
-          <PhoneField id="whatsapp" name="whatsapp" label="WhatsApp number" required country={answers.phoneCountry} value={answers.whatsappNational} error={err("whatsappNational")}
-            onChange={({ country, national }) => update({ phoneCountry: country, whatsappNational: national })} />
         </FormSection>
         <FormSection id="payment" {...PAYMENT_SECTION}>
           <div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}
             {choice("currency", "Currency", CURRENCIES, "Select a currency", false)}
-            {text("totalPrice", "Total program price", { placeholder: "1200.00", maxLength: 16, inputMode: "decimal", required: false })}
+            {money("totalPrice", "Total program price", "1200.00")}
             {/* For Split and Custom this is the latest payment: it fills GHL's "last payment" fields, not a per-instalment slot. */}
-            {text("amountPaid", "Amount paid", { placeholder: "600.00", maxLength: 16, inputMode: "decimal", required: false })}
-            {text("paymentDate", "Payment date", { type: "date", max: latestPaymentDate(), required: false, wide: true })}
+            {money("amountPaid", "Amount paid", "600.00")}
+            <FormField label="Payment date" error={err("paymentDate")} wide>
+              <DatePicker name="paymentDate" value={answers.paymentDate} max={latestPaymentDate()} placeholder="Pick the payment date" onChange={value => update({ paymentDate: value })} />
+            </FormField>
           </div>
           <FormField label="Additional notes" error={err("paymentNotes")} wide>
             <TextareaField bare name="paymentNotes" rows={3} value={answers.paymentNotes} maxLength={PAYMENT_NOTES_MAX} placeholder="Anything about the payment the team should know (goes to the GHL payment note)."
