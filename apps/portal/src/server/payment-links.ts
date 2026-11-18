@@ -107,10 +107,10 @@ export type SendDeps = CloserDeps & { issue: () => Promise<IssueDeps> };
 const sendBody = z.strictObject({ paymentUrl: z.string().max(PAYMENT_URL_MAX).optional() });
 
 /** The submission as the senders read it. */
-export type LinkTarget = { id: string; status: string; player_email: string; answers_json: string; submitted_by_user_id: string | null; replaced: number; /** `linkBalanceMinor` of the ledger (plan 0095). */ balance: number | null };
+export type LinkTarget = { id: string; status: string; player_email: string; answers_json: string; submitted_by_user_id: string | null; replaced: number; /** Plan 0108: 2 is the new flow, which has no payment link. */ flow_version?: number; /** `linkBalanceMinor` of the ledger (plan 0095). */ balance: number | null };
 /** Reads the submission a link is for, whether a correction has replaced it, and the balance a link would ask for. */
 export async function loadLinkTarget(database: D1Database, id: string): Promise<LinkTarget | null> {
-  const row = await database.prepare(`SELECT s.id, s.status, s.player_email, s.answers_json, s.submitted_by_user_id,
+  const row = await database.prepare(`SELECT s.id, s.status, s.player_email, s.answers_json, s.submitted_by_user_id, s.flow_version,
     EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced FROM onboarding_submissions s WHERE s.id = ?`).bind(id).first<Omit<LinkTarget, "balance">>();
   return row ? { ...row, balance: linkBalanceMinor(summarize(await loadLedger(database, id))) } : null;
 }
@@ -122,6 +122,7 @@ export async function loadLinkTarget(database: D1Database, id: string): Promise<
  */
 export async function sendLink(issue: () => Promise<IssueDeps>, input: { userId: string; target: LinkTarget; paymentUrl: string | null }): Promise<Response> {
   const { target } = input;
+  if (target.flow_version === 2) return denied(409, "This registration uses the new payment flow: the player pays from their payment screen, not a payment link.");
   const block = paymentLinkBlock({ status: target.status, remainingMinor: target.balance, replaced: target.replaced !== 0 });
   if (block === "replaced") return denied(409, "A corrected registration replaced this one. Send the payment link from the new one.");
   if (block === "status") return denied(409, `A payment link cannot be sent while the registration is ${approvalStatusLabel(target.status)}.`);

@@ -1,14 +1,17 @@
 "use client";
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Button, Card, Icon, Item, ProgressSteps, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
+import { Alert, Button, Card, Checkbox, Icon, Item, ProgressSteps, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
 import { CV_PLAYER_LABEL, publicCvFile } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
 import { approvalStatusLabel } from "@/lib/player-approvals";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
-import { WIZARD_STEPS, nextOpenStep, stepFromQuery, stepSearch } from "@/lib/player-wizard";
+import { failureMessage } from "@/lib/http";
+import { PLAYER_RULES, RULES_VERSION } from "@/lib/player-tasks";
+import type { PlayerTask } from "@/lib/player-tasks";
+import { nextOpenStep, stepFromQuery, stepSearch, wizardStepTitle } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import type { VideoStatus } from "@/lib/video";
 import { videoProgress } from "@/lib/video-progress";
@@ -17,7 +20,7 @@ import { useCrumbTitle } from "./crumb-title";
 import { PlayerVideoStep } from "./player-video-board";
 import { FOCUS_STEP_KEY, SidebarStepsContext, focusHeading, stepsDiffer } from "./player-sidebar-steps";
 
-const stepTitle = (id: WizardStepId) => WIZARD_STEPS.find(step => step.id === id)!.title;
+const stepTitle = wizardStepTitle;
 
 /** Q6: what happens next while the team works. No Continue goes with it. */
 function StatusPanel({ title, children }: { title: string; children: ReactNode }) {
@@ -102,7 +105,78 @@ function VideoStep({ detail, step, onChanged }: { detail?: Detail; step: WizardS
   );
 }
 
+/** Saves one of the new flow's stored tasks (plan 0108, review item 10), then reloads the server's data. */
+function useTask(onChanged: () => void) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function save(task: PlayerTask, extra: Record<string, unknown> = {}) {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/player/tasks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ task, ...extra }) });
+      if (!response.ok) setError(await failureMessage(response, "This step could not be saved. Try again."));
+      else onChanged();
+    } catch { setError("This step could not be saved. Try again."); }
+    setBusy(false);
+  }
+  return { busy, error, save };
+}
+const doneText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** Step 1 of the new flow: the welcome video (the embed link is the `welcome_video_url` setting; a placeholder until it is set), then "I watched it". */
+export function WelcomeStep({ detail, onChanged }: { detail?: Detail; onChanged: () => void }) {
+  const tasks = detail?.journey?.tasks, { busy, error, save } = useTask(onChanged);
+  if (!tasks) return null;
+  return (
+    <Card className="fxp-stack">
+      {tasks.videoUrl
+        ? <div className="welcome-video"><iframe src={tasks.videoUrl} title="Welcome to FutXPerform" allow="fullscreen; picture-in-picture" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" style={{ width: "100%", aspectRatio: "16 / 9", border: 0 }} /></div>
+        : <Item tone="info" icon="play" title="Welcome video" description="Your welcome video will appear here soon. You can carry on with the other steps now." />}
+      {tasks.welcome ? <Alert tone="success" title="Watched">Marked watched on {doneText(tasks.welcome)}.</Alert>
+        : <div><Button type="button" disabled={busy} onClick={() => void save("welcome_video")}>I watched the welcome video</Button></div>}
+      {error && <Alert tone="error">{error}</Alert>}
+    </Card>
+  );
+}
+
+/** Step 2 of the new flow: the player confirms the details the closer entered. A wrong detail goes to the team (contact line), not into this form. */
+export function DetailsStep({ detail, onChanged }: { detail?: Detail; onChanged: () => void }) {
+  const tasks = detail?.journey?.tasks, { busy, error, save } = useTask(onChanged);
+  if (!tasks) return null;
+  return (
+    <Card className="fxp-stack">
+      <dl className="player-info">{tasks.confirm.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value || "Not given"}</dd></div>)}</dl>
+      {tasks.details ? <Alert tone="success" title="Details confirmed">Confirmed on {doneText(tasks.details)}.</Alert> : <>
+        <p className="muted">Something wrong? Contact the FutXPerform team using the details in your Welcome guide before you confirm.</p>
+        <div><Button type="button" disabled={busy} onClick={() => void save("confirm_details")}>My details are correct</Button></div>
+      </>}
+      {error && <Alert tone="error">{error}</Alert>}
+    </Card>
+  );
+}
+
+/** Step 3 of the new flow: every rule ticked, stored with the time and the rules version. */
+export function RulesStep({ detail, onChanged }: { detail?: Detail; onChanged: () => void }) {
+  const tasks = detail?.journey?.tasks, { busy, error, save } = useTask(onChanged), [ticked, setTicked] = useState<string[]>([]);
+  if (!tasks) return null;
+  const all = PLAYER_RULES.every(rule => ticked.includes(rule.id));
+  return (
+    <Card className="fxp-stack">
+      {tasks.rules ? <>
+        <ul>{PLAYER_RULES.map(rule => <li key={rule.id}>{rule.text}</li>)}</ul>
+        <Alert tone="success" title="Rules accepted">Ticked on {doneText(tasks.rules)}.</Alert>
+      </> : <>
+        {PLAYER_RULES.map(rule => <Checkbox key={rule.id} name={`rule-${rule.id}`} label={rule.text} checked={ticked.includes(rule.id)}
+          onChange={event => setTicked(event.target.checked ? [...ticked, rule.id] : ticked.filter(id => id !== rule.id))} />)}
+        <div><Button type="button" disabled={busy || !all} onClick={() => void save("rules", { version: RULES_VERSION, ticked })}>I accept the rules</Button></div>
+      </>}
+      {error && <Alert tone="error">{error}</Alert>}
+    </Card>
+  );
+}
+
 const DESCRIPTIONS: Record<WizardStepId, string> = {
+  welcome: "A short welcome from the FutXPerform team.",
+  details: "Check the details we have for you.",
+  rules: "The rules of the program.",
   onboarding: "Your registration, payment and approval. The next steps open once the team approves your registration.",
   cv: "Upload your own CV, or create one with us. The team checks it before partners see it.",
   video: "Send your photos and clips. An editor makes your highlight video, and you approve it.",
@@ -128,6 +202,9 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else if (step.phase === "soon") body = <Card className="player-wizard__notice"><Icon name="clock" size={22} /><p><strong>{step.title}</strong> is coming soon.</p></Card>;
   else if (step.phase === "locked") body = <Card className="player-wizard__notice"><Icon name="lock" size={22} /><p>This step opens when <strong>{stepTitle("onboarding")}</strong> is done.</p></Card>;
   else if (step.id === "onboarding") body = <Card className="onboarding-step__main"><OnboardingStep detail={detail} step={step} /></Card>;
+  else if (step.id === "welcome") body = <WelcomeStep detail={detail} onChanged={onChanged} />;
+  else if (step.id === "details") body = <DetailsStep detail={detail} onChanged={onChanged} />;
+  else if (step.id === "rules") body = <RulesStep detail={detail} onChanged={onChanged} />;
   else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;
   else body = <VideoStep detail={detail} step={step} onChanged={onChanged} />;
   return (

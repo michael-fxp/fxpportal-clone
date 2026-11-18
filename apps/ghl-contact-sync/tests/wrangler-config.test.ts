@@ -10,7 +10,7 @@ import { unstable_readConfig } from "wrangler";
 const config = (env?: string) => unstable_readConfig({ config: "wrangler.jsonc", env });
 const portal = (env?: string) => unstable_readConfig({ config: resolve("../portal/wrangler.jsonc"), env });
 type Service = { binding: string; service: string };
-const ENVIRONMENTS = [[undefined, "ghl-contact-sync", "portal", []], ["staging", "ghl-contact-sync-staging", "portal-staging", []], ["production", "ghl-contact-sync-production", "portal-production", ["30 18 * * *"]]] as const;
+const ENVIRONMENTS = [[undefined, "ghl-contact-sync", "portal", []], ["staging", "ghl-contact-sync-staging", "portal-staging", []], ["production", "ghl-contact-sync-production", "portal-production", ["30 18 * * *", "*/15 * * * *"]]] as const;
 
 for (const [env, name, portalName, crons] of ENVIRONMENTS) {
   test(`the ${env ?? "default"} environment is ${name}, binds ${portalName} as PORTAL, runs on [${crons.join(", ")}] and has no public address, route, preview URL or variable`, () => {

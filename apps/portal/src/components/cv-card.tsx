@@ -175,7 +175,7 @@ export function CvAdminSummary({ cv }: { cv: PlayerCv | null }) {
         <StatusBadge tone={CV_STATUS_TONE[cv?.status ?? "not_started"]}>{CV_STATUS_LABEL[cv?.status ?? "not_started"]}</StatusBadge>
       </div>
       <CvSteps bare progress={cvProgress(cv?.status ?? "not_started", cv?.source ?? "own", "admin")} />
-      {cv?.contactId ? <Link className="player-link" href={`/cv-review/${encodeURIComponent(cv.contactId)}`}>Open in CV Review <Icon name="arrow-right" size={16} /></Link> : <p className="cv-card__text">The player has not chosen how to add a CV.</p>}
+      {cv?.held ? <p className="cv-card__text">CV Review opens once the player's funds are received.</p> : cv?.contactId ? <Link className="player-link" href={`/cv-review/${encodeURIComponent(cv.contactId)}`}>Open in CV Review <Icon name="arrow-right" size={16} /></Link> : <p className="cv-card__text">The player has not chosen how to add a CV.</p>}
     </section>
   );
 }

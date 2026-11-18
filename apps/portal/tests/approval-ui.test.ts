@@ -195,7 +195,7 @@ test("the review page's detail controls for an Awaiting payment registration: no
 });
 
 test("the queue has an Awaiting payment tab after Pending, and its badge reads Awaiting payment", () => {
-  assert.deepEqual(APPROVAL_VIEWS.map(view => view.label), ["Pending", "Awaiting payment", "Approved", "Changes requested", "On hold"]);
+  assert.deepEqual(APPROVAL_VIEWS.map(view => view.label), ["Pending", "Awaiting payment", "Payments to check", "Approved", "Changes requested", "On hold"]);
   assert.equal(approvalStatusLabel("awaiting_payment"), "Awaiting payment");
   assert.equal(approvalStatusLabel("pending_review"), "Pending Approval");
   const row: ApprovalRow = { id: "w1", playerName: "Wes Waiting", playerEmail: "wes@example.test", program: "VSL", submittedAt: "2026-10-20T10:00:00.000Z", status: "awaiting_payment", repeatCount: 0, currency: "USD", totalPrice: "1200", amountReported: "", paymentPlan: "full", receipt: null };

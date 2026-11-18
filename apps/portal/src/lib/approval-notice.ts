@@ -10,7 +10,8 @@ import { emailButton, emailLayout, emailLogoUrl, emailNote, emailParagraph, emai
 
 /** What the email says about one submission. `baseUrl` is the portal's own address (APP_URL), never taken from the request body. */
 export type ApprovalNotice = { submissionId: string; answers: OnboardingAnswers; closer: string; resubmitted: boolean; baseUrl: string };
-export type Mail = { to: string; subject: string; html: string; text: string };
+/** `attachments`: base64 files (plan 0108: the Acceptance Letter PDF). */
+export type Mail = { to: string; subject: string; html: string; text: string; attachments?: { filename: string; content: string }[] };
 
 export { escapeHtml };
 /** A header value on one line: line breaks cannot add a header. */

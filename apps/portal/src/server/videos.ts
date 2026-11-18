@@ -4,6 +4,7 @@ import { editKey, footageIdOf } from "@/lib/video-files";
 import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
+import { notHeldSql } from "./held-players";
 import { notifyVideoMove } from "./notifications";
 
 /**
@@ -55,10 +56,10 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
   });
 }
 
-/** Every video, for the admin board. */
+/** Every video, for the admin board, except new-flow players before Funds received (plan 0108, item 18). */
 export async function listAdminVideos(database: D1Database): Promise<AdminVideo[]> {
   const [rows, files] = await Promise.all([
-    database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} ${NEWEST_FIRST}`).all<VideoRow>(),
+    database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${notHeldSql("v.ghl_contact_id")} ${NEWEST_FIRST}`).all<VideoRow>(),
     database.prepare(`SELECT video_id, ${FILE_COLUMNS} FROM player_video_files ORDER BY created_at, rowid`).all<FileRow>(),
   ]);
   return toCards(rows.results, files.results);
@@ -66,7 +67,8 @@ export async function listAdminVideos(database: D1Database): Promise<AdminVideo[
 
 /** The editor board: an editor's own assigned videos; for an admin every assigned video. The contact ID and the admin's note to the player are left out here, on the server. */
 export async function listEditingVideos(database: D1Database, actor: VideoActor): Promise<EditorVideo[]> {
-  const own = actor.kind === "admin" ? "v.assigned_editor_id IS NOT NULL" : "v.assigned_editor_id = ?1";
+  // New-flow players before Funds received stay off both boards (plan 0108, item 18); the assignment step itself is unchanged.
+  const own = `${actor.kind === "admin" ? "v.assigned_editor_id IS NOT NULL" : "v.assigned_editor_id = ?1"} AND ${notHeldSql("v.ghl_contact_id")}`;
   const bind = <T extends D1PreparedStatement>(statement: T) => (actor.kind === "admin" ? statement : statement.bind(actor.id));
   const [rows, files] = await Promise.all([
     bind(database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${own} ${NEWEST_FIRST}`)).all<VideoRow>(),
@@ -123,7 +125,7 @@ type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | nu
  * The answer has no account ID and no contact data for anyone: `actor_id` is used only to tell the editor's own rows.
  */
 export async function listVideoActivity(database: D1Database, id: string, actor: VideoActor): Promise<VideoActivity[]> {
-  const video = await database.prepare("SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ?").bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
+  const video = await database.prepare(`SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
   const admin = actor.kind === "admin";
   if (!video || (!admin && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError(...REFUSALS.not_assigned);
   const select = `SELECT e.id, e.actor_id, e.from_status, e.to_status, e.note, e.created_at, e.event_kind, a.name AS actor_name, a.role AS actor_role, old.name AS previous_editor_name, target.name AS new_editor_name,
@@ -153,7 +155,8 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
 }
 
 type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null; ghl_contact_id?: string };
-const readState = (database: D1Database, id: string) => database.prepare("SELECT status, revision_count, assigned_editor_id, ghl_contact_id FROM player_videos WHERE id = ?").bind(id).first<StoredState>();
+/** Staff actions on one video. A held player's video (new flow, before Funds received) reads as missing, as the boards leave it out (review round 5, item 2). */
+const readState = (database: D1Database, id: string) => database.prepare(`SELECT status, revision_count, assigned_editor_id, ghl_contact_id FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<StoredState>();
 
 function checked(state: StoredState | null, action: VideoAction, actor: VideoActor) {
   if (!state) throw new VideoError("Video not found.", 404);

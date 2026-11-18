@@ -1,5 +1,6 @@
 import { applicantName } from "@/lib/player-approvals";
 import { INVITE_HOURS, playerInviteMail } from "@/lib/player-invite-mail";
+import { SETUP_INVITE_INTRO } from "@/lib/payment-flow-mail";
 import { mailAllowed, mailRefusalMessage, stagingEmailAllowed } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
@@ -40,7 +41,7 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
  * Creates a fresh invitation for the account (older open ones revoked) and sends it, with the Welcome PDF link when `withPdf` is true. Returns what happened; throws only when the database fails.
  * Staging (and any non-local run outside production) makes no invitation at all for an address the guard refuses or without mail settings; a local run always makes it and prints the link.
  */
-export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string }): Promise<InviteResult> {
+export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
   if (!local) {
     if (!deps.mailer) { log("player_invite_mail_unconfigured"); return "not_configured"; }
@@ -65,7 +66,7 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
-    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: link.href, welcomePdfUrl, contact: deps.contact }));
+    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: link.href, welcomePdfUrl, contact: deps.contact, intro: options.intro }));
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
     return "sent";
   } catch {
@@ -130,5 +131,7 @@ export async function resendPlayerInvitation(deps: InviteDeps, accountId: string
   const account = await deps.database.prepare("SELECT id,role,status,name,email FROM account WHERE id=?").bind(accountId).first<{ id: string; role: string; status: string; name: string; email: string }>();
   if (!account || account.role !== "player") return "not_found";
   if (account.status !== "invited") return "not_pending";
-  return issueInvitation(deps, account, { withPdf: false });
+  // Review round 2, item 5: a new-flow player (newest registration on the new payment flow) gets the setup wording, never "registration is approved". Legacy players are unchanged.
+  const newest = await deps.database.prepare("SELECT flow_version FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id).first<{ flow_version: number }>();
+  return issueInvitation(deps, account, { withPdf: false, ...(newest?.flow_version === 2 ? { intro: SETUP_INVITE_INTRO } : {}) });
 }

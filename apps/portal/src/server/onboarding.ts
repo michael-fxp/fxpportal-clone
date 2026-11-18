@@ -10,6 +10,10 @@ import type { ApprovalStatus } from "@/lib/player-approvals";
 import { requireSameOrigin } from "./security";
 import { openingLedger, postEntries } from "./payments-ledger";
 import type { OpeningLedger } from "./payments-ledger";
+import { PACKAGE_PROGRAM, todayIn, validateSetup } from "@/lib/payment-plan";
+import type { Setup } from "@/lib/payment-plan";
+import { activatePlan, alertReviewers, loadPlan, planStatements } from "./payment-flow";
+import type { FlowDeps } from "./payment-flow";
 
 /**
  * The Player Details submission (plan 0022; closers added by plan 0026; receipt removed by plan 0067): multipart with the answers (a JSON string) and, for a correction, `from`. There is no file:
@@ -41,6 +45,12 @@ export type OnboardingDeps = {
   notifier?: (notice: Omit<ApprovalNotice, "baseUrl">) => Promise<void>;
   /** Hands the notification to the runtime to finish after the response (`ctx.waitUntil`). Without it the handler waits for the notifier. */
   defer?: (work: Promise<unknown>) => void;
+  /** The new payment flow is switched on (plan 0108, item 13): a new registration (not a correction) carries a `setup` part and is saved with flow_version 2. */
+  newFlow?: boolean;
+  /** What the new flow's activation needs (mail, base URL, time zone). Read only for a new-flow save. */
+  flowDeps?: () => Promise<FlowDeps>;
+  /** BUSINESS_TIME_ZONE, for the setup's "not in the past" checks. */
+  zone?: string;
 };
 
 /**
@@ -55,7 +65,7 @@ export function paidInFull(answers: Pick<OnboardingAnswers, "paymentPlan" | "tot
 const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 const generic = (status: number, error = "The application could not be sent. Check the form and try again.") => json({ error }, status);
 /** The only parts a submission may carry. Anything else is not our form (a `receipt` part included: the player uploads that). `from` is the submission being corrected (plan 0031). */
-const FORM_PARTS = new Set(["answers", "from"]);
+const FORM_PARTS = new Set(["answers", "from", "setup"]);
 const SUBMISSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 const fail = (stage: string, status: number) => console.error(JSON.stringify({ event: "onboarding_failed", stage, status }));
 
@@ -65,7 +75,7 @@ export async function digest(value: string) {
 }
 
 /** A submission that stops a new one for the same player: awaiting payment, pending or approved, and not replaced by a correction (`resubmitted_from` points at it). */
-const BLOCKING = "lower(s.player_email) = ? AND s.status IN ('awaiting_payment', 'pending_review', 'approved') AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)";
+const BLOCKING = "lower(s.player_email) = ? AND s.status IN ('awaiting_payment', 'pending_review', 'approved', 'proof_uploaded', 'card_requested', 'card_link_sent', 'funds_received') AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)";
 export type Duplicate = { id: string; status: ApprovalStatus; /** The closer (or admin) who submitted it; empty for a row from the old public form. */ closer: string };
 
 /** The newest submission that blocks a new one for this player email, or null. Pass the email as given: it is lower-cased here. */
@@ -145,10 +155,25 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     if (typeof rawAnswers !== "string" || rawAnswers.length > MAX_ANSWERS_BYTES) return generic(400);
     parsed = JSON.parse(rawAnswers);
   } catch { return generic(400); }
+  // The new flow (plan 0108) applies to a new registration only: a correction of an old registration finishes through the old path (item 13).
+  const v2 = deps.newFlow === true && form.get("from") === null, rawSetup = form.get("setup");
+  if (!v2 && rawSetup !== null) return generic(400);
+  let setup: Setup | undefined, parsedSetup: unknown;
+  if (v2) {
+    try { if (typeof rawSetup !== "string" || rawSetup.length > MAX_ANSWERS_BYTES) return generic(400); parsedSetup = JSON.parse(rawSetup); } catch { return generic(400); }
+    // The program follows the package (the setup form has no program field), so the shared answer rules still hold.
+    const chosen = typeof parsedSetup === "object" && parsedSetup !== null ? PACKAGE_PROGRAM[String((parsedSetup as Record<string, unknown>).package)] : undefined;
+    if (typeof parsed === "object" && parsed !== null) parsed = { ...parsed, program: chosen ?? "" };
+  }
   const checked = validateAll(parsed);
-
+  if (v2) {
+    const checkedSetup = validateSetup(parsedSetup, todayIn(deps.zone ?? "Asia/Manila", now()));
+    if (!checkedSetup.ok || !checked.ok) return json({ error: "Check the form and try again.", fields: { ...(checked.ok ? {} : checked.errors), ...(checkedSetup.ok ? {} : checkedSetup.errors) } }, 400);
+    setup = checkedSetup.setup;
+  }
   if (!checked.ok) return json({ error: "Check the form and try again.", fields: checked.errors }, 400);
-  const answers = checked.answers;
+  // A new-flow registration keeps the answers' shape: the program follows the package, and the old payment fields stay empty (the plan row holds the money).
+  const answers = setup ? { ...checked.answers, program: PACKAGE_PROGRAM[setup.package], currency: "EUR", totalPrice: "", paymentPlan: "", amountPaid: "", paymentDate: "", paymentNotes: "" } : checked.answers;
   // Staging's submissions stay made up (plan 0081): a real contact can be viewed there but not onboarded. Refused before any row or file is written.
   if (!stagingEmailAllowed(deps.environment ?? "local", answers.playerEmail) || (answers.guardianEmail && !stagingEmailAllowed(deps.environment ?? "local", answers.guardianEmail))) return json({ error: STAGING_EMAIL_MESSAGE }, 400);
 
@@ -174,22 +199,24 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   // The opening ledger entries are planned before anything is written, so a correction that cannot move its payments stores nothing.
   const at = new Date(now()).toISOString();
   let ledger: OpeningLedger;
-  try { ledger = await openingLedger(deps.database, { submissionId: id, answers, actorUserId: actor.id, at, replaces, newId: () => crypto.randomUUID() }); }
+  try { ledger = setup ? { ok: true, entries: [], after: [], plan: undefined as never } : await openingLedger(deps.database, { submissionId: id, answers, actorUserId: actor.id, at, replaces, newId: () => crypto.randomUUID() }); }
   catch { fail("ledger_plan", 500); return generic(500, "The application could not be sent. Try again."); }
   if (!ledger.ok) return generic(409, ledger.message);
 
   // The insert only happens while no awaiting, pending or approved submission exists for this player. A request that lost a race for the same player inserts nothing, and the
   // ledger lines behind it then fail on their foreign key, so the whole batch is rolled back: either way the new row is missing and the other submission is looked up again.
   let raced = false;
-  const status = paidInFull(answers) ? "pending_review" : "awaiting_payment";
+  const status = !setup && paidInFull(answers) ? "pending_review" : "awaiting_payment";
   const saved = async () => (await deps.database.prepare("SELECT 1 AS found FROM onboarding_submissions WHERE id = ?").bind(id).first()) !== null;
   try {
-    const insert = deps.database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from)
-      SELECT ?,?,?,?,?,?,?,'[]',?,1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING})`)
-      .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), status, actor.id, actor.email, replaces, answers.playerEmail.toLowerCase());
+    const insert = deps.database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,guardian_email,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,resubmitted_from,flow_version)
+      SELECT ?,?,?,?,?,?,?,'[]',?,1,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING})`)
+      .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), status, actor.id, actor.email, replaces, setup ? 2 : 1, answers.playerEmail.toLowerCase());
+    // The new flow's plan row and its first event go in the same batch, only when the submission did (plan 0108).
+    const plan = setup ? await planStatements(deps.database, { submissionId: id, setup, at, actorId: actor.id }) : [];
     // A correction replaces the submission it names, so a payment link that one still had open stops working (only once the new row exists).
     const revoke = replaces ? [deps.database.prepare("UPDATE payment_links SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ?)").bind(at, replaces, id)] : [];
-    const posted = await postEntries(deps.database, ledger.entries, { before: [insert], after: [...ledger.after, ...revoke] });
+    const posted = await postEntries(deps.database, ledger.entries, { before: [insert, ...plan], after: [...ledger.after, ...revoke] });
     if (posted.conflict) throw new Error("ledger conflict");
     // The batch went through. Only a refused insert with no ledger line behind it leaves no row; a read that cannot say is taken as "saved", because the batch did commit.
     raced = !(await saved().catch(() => true));
@@ -204,6 +231,17 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     fail("duplicate_race", 409);
     const duplicate = await findDuplicate(deps.database, answers.playerEmail).catch(() => null);
     return duplicate ? duplicateResponse(duplicate, actor) : generic(409, "Another registration for this player was saved at the same moment. Check the dashboard and try again.");
+  }
+  // New flow (plan 0108): a default setup sends the letter, the account and the set-password link now; a non-default split waits and the funds reviewers are alerted (item 4).
+  if (setup && deps.flowDeps) {
+    const flowDeps = deps.flowDeps, custom = setup.custom;
+    const work = (async () => {
+      const flow = await flowDeps();
+      if (!custom) { await activatePlan(flow, id); return; }
+      const saved = await loadPlan(flow.database, id);
+      if (saved) await alertReviewers(flow, saved, "split");
+    })().catch(() => fail("payment_flow_after_save", 0));
+    if (deps.defer) deps.defer(work); else await work;
   }
   // A registration waiting for its receipt is announced by the payment link's upload (payment-links.ts). One paid in full is announced now, after the save.
   if (status === "pending_review" && deps.notifier) {

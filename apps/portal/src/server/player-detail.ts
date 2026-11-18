@@ -1,11 +1,12 @@
 import { activityFrom, nextActionFor, paymentStatusLabel, toPlayerView } from "@/lib/player-detail";
 import type { ActivityInput, PlayerDetail } from "@/lib/player-detail";
 import { summarize } from "@/lib/payments";
-import type { ApprovalStatus } from "@/lib/player-approvals";
+import type { ApprovalStatus, RegistrationStatus } from "@/lib/player-approvals";
 import { intakeSections } from "@/lib/intake-fields";
 import type { GhlPlayerDetail } from "@/lib/players";
 import { editForm, editSpecs } from "@/lib/player-edit";
 import { cvFormUrl, cvSummary } from "./cv";
+import { isHeld } from "./held-players";
 import { cvFormPrefilled } from "@/lib/cv";
 import type { GhlConfig } from "./ghl";
 import { playerProfile } from "./ghl-copy";
@@ -16,11 +17,14 @@ import { paymentLinkState } from "@/lib/payment-link";
 import { playerWizardSteps } from "@/lib/player-wizard";
 import type { WizardStep } from "@/lib/player-wizard";
 import { loadLedger } from "./payments-ledger";
+import { newFlowSummary } from "./new-flow-summary";
+import { playerTasks } from "./player-tasks";
 import { playerChanges } from "./player-edit";
 import { playerStatus } from "./players-store";
 import { doneVideoLink, videoSummary } from "./videos";
 
 export { CONTACT_ID };
+export { newFlowSummary };
 
 type SubmissionRow = { id: string; status: ApprovalStatus; submitted_at: string; resubmitted_from: string | null; closer_name: string | null; submitted_by_email: string | null; player_account_id: string | null; has_receipt: number };
 // `has_receipt`: the receipt is the only file a registration stores (`files_json`, written by the payment link upload); a fully paid registration can be sent for review without one.
@@ -76,7 +80,10 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
       .first<{ sent_at: string | null; send_error: string | null; used_at: string | null; revoked_at: string | null; expires_at: string; payment_url: string | null }>()
     : null;
   const linkState = link ? paymentLinkState(link, Date.now()) : null, usable = linkState === "sent" || linkState === "unsent" || linkState === "send_failed";
+  // Review item 10: a new-flow registration at Proof uploaded or Funds received shows Steps 1 to 5 (null: the old steps).
   view.journey = { onboarding: current?.status ?? null, receipt: !!current?.has_receipt, video: video?.status ?? null, payNowUrl: usable ? link?.payment_url ?? null : null, linkState };
+  const tasks = await playerTasks(database, account.id);
+  if (tasks) view.journey.tasks = tasks;
   if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
   if (!view.cv || view.cv.status === "own_failed" || view.cv.status === "form_sent") view.cvForm = cvFormPrefilled(await cvFormUrl(), own.contact);
   // Plan 0086 decision 2: the player's own intake is CV + highlights and Shortlist only; the Application form is never built for this audience, so it is not in the page or its payload.
@@ -92,12 +99,13 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
 export async function getOwnPlayerSteps(config: GhlConfig, database: D1Database, account: OwnAccount, resolved?: OwnContact): Promise<WizardStep[]> {
   const own = resolved ?? await resolveOwnContact(config, database, account);
   if (own.status !== "ready") return playerWizardSteps(undefined);
-  const [submission, cv, video] = await Promise.all([
-    database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id, own.contactId).first<{ status: ApprovalStatus }>(),
+  const [submission, cv, video, tasks] = await Promise.all([
+    database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id, own.contactId).first<{ status: RegistrationStatus }>(),
     cvSummary(database, own.contactId),
     videoSummary(database, own.contactId),
+    playerTasks(database, account.id),
   ]);
-  return playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null }, cv, player: own.player });
+  return playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, tasks }, cv, player: own.player });
 }
 
 /** The page's data from one player's GHL fields, the player's D1 status and the given registrations (newest first). */
@@ -112,7 +120,8 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
         COALESCE((SELECT r.entry_type FROM payments r WHERE r.entry_id = p.related_entry_id LIMIT 1) = 'payment_reported', 0) AS reverses_payment
       FROM payments p WHERE p.side = 'debit' AND p.entry_type IN ('payment_reported', 'payment_verified', 'reversal') AND p.submission_id IN (${marks})`),
     database.prepare("SELECT id, reason, started_at, resumed_at FROM player_pause WHERE contact_id = ? ORDER BY started_at DESC").bind(contactId).all<{ id: string; reason: string; started_at: string; resumed_at: string | null }>().then(result => result.results),
-    cvSummary(database, contactId),
+    // Review round 5, item 2: a held player's CV is flagged so the page does not link to CV Review before Funds received.
+    Promise.all([cvSummary(database, contactId), isHeld(database, contactId)]).then(([summary, held]) => (summary && held ? { ...summary, held: true } : summary)),
     // The list comes from D1 only, never from GHL's tags or Program Status (plan 0083 PR B step 4).
     playerStatus(database, contactId),
     // The player's own uploads: a CV file sent for the check, and highlight footage sent (or sent again after files were marked missing).
@@ -122,7 +131,7 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
   ]);
   const player = { ...profile, list };
   const current = submissions[0];
-  const summary = current ? summarize(await loadLedger(database, current.id)) : null;
+  const summary = current ? await newFlowSummary(database, current.id) ?? summarize(await loadLedger(database, current.id)) : null;
   const label = paymentStatusLabel(summary);
   const submission = current ? { id: current.id, status: current.status, submittedAt: current.submitted_at } : null;
   const open = pauses.find(row => row.resumed_at === null);

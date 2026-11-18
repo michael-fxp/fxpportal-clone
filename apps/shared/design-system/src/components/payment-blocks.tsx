@@ -1,0 +1,68 @@
+import type { ReactNode } from "react";
+import { Icon } from "./icons";
+import { cx } from "./utils";
+
+/**
+ * Payment screen blocks (portal plan 0108): the price with its saving line, and the bank details per currency. Plain markup, no state, so they render on the server.
+ * The words come from the caller; these blocks only lay them out.
+ */
+
+/** The price a player pays, large, with the saving line under it ("You save €130 on the standard price of €2,630.") and optional rows such as a split. */
+export function PriceWithSaving({ label, price, saving, rows = [], className }: {
+  label: string; price: string; saving: ReactNode;
+  /** Label and value lines under the saving, for example the split amounts. */
+  rows?: readonly { label: string; value: ReactNode }[];
+  className?: string;
+}) {
+  return (
+    <div className={cx("ds-price", className)}>
+      <span className="ds-price__label">{label}</span>
+      <strong className="ds-price__value fxp-figure">{price}</strong>
+      <span className="ds-price__saving"><Icon name="tag" size={14} /> {saving}</span>
+      {rows.length > 0 && (
+        <dl className="ds-price__rows">
+          {rows.map(row => <div key={row.label} className="ds-price__row"><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
+        </dl>
+      )}
+    </div>
+  );
+}
+
+export type BankAccountBlock = {
+  currency: string;
+  /** The label and value of each detail, in display order. Empty values are left out. */
+  rows: readonly { label: string; value: string }[];
+  /** The amount or amounts to transfer in this currency, when known. */
+  amounts?: readonly string[];
+  /** The player's own currency: shown first-class, with a "Your currency" mark. */
+  primary?: boolean;
+};
+
+/** Bank details per currency, in the order given, and the payment reference to quote. */
+export function BankDetailsList({ accounts, reference, referenceLabel = "Payment reference", referenceHelp, emptyText = "Bank details are not available yet. Contact FXP." }: {
+  accounts: readonly BankAccountBlock[]; reference: string; referenceLabel?: string; referenceHelp?: ReactNode; emptyText?: string;
+}) {
+  return (
+    <div className="ds-bank">
+      <div className="ds-bank__reference">
+        <span className="ds-bank__reference-label">{referenceLabel}</span>
+        <strong className="ds-bank__reference-value fxp-figure">{reference}</strong>
+        {referenceHelp && <span className="ds-bank__reference-help">{referenceHelp}</span>}
+      </div>
+      {accounts.length === 0 && <p className="ds-bank__empty">{emptyText}</p>}
+      {accounts.map(account => (
+        <section key={account.currency} className={cx("ds-bank__account", account.primary && "ds-bank__account--primary")} aria-label={`${account.currency} bank details`}>
+          <header className="ds-bank__head">
+            <Icon name="bank" size={16} />
+            <strong>{account.currency}</strong>
+            {account.primary && <span className="ds-bank__mark">Your currency</span>}
+          </header>
+          {account.amounts && account.amounts.length > 0 && <p className="ds-bank__amount fxp-figure">{account.amounts.join(" · ")}</p>}
+          <dl className="ds-bank__rows">
+            {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd className="fxp-figure">{row.value}</dd></div>)}
+          </dl>
+        </section>
+      ))}
+    </div>
+  );
+}

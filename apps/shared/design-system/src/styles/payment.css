@@ -1,0 +1,24 @@
+/* Payment screen blocks (portal plan 0108): PriceWithSaving and BankDetailsList. */
+.ds-price{display:grid;gap:6px;min-width:0}
+.ds-price__label{color:var(--muted);font-size:13px}
+.ds-price__value{color:var(--ink);font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.ds-price__saving{display:inline-flex;align-items:center;gap:6px;color:var(--success);font-size:14px;font-weight:600}
+.ds-price__rows{display:grid;gap:6px;margin:8px 0 0;padding:12px 0 0;border-top:1px dashed var(--line)}
+.ds-price__row{display:flex;justify-content:space-between;gap:16px;font-size:14px}
+.ds-price__row>dt{color:var(--muted)}
+.ds-price__row>dd{margin:0;color:var(--ink);font-weight:600;text-align:right}
+.ds-bank{display:grid;gap:12px;min-width:0}
+.ds-bank__reference{display:grid;gap:4px;padding:14px 16px;border:1px solid var(--soft);border-radius:12px;background:var(--gold-surface)}
+.ds-bank__reference-label{color:var(--gold-text);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.ds-bank__reference-value{color:var(--ink);font-size:22px;letter-spacing:.06em}
+.ds-bank__reference-help{color:var(--text-secondary);font-size:13px}
+.ds-bank__empty{margin:0;color:var(--muted);font-size:14px}
+.ds-bank__account{display:grid;gap:8px;padding:14px 16px;border:1px solid var(--line);border-radius:12px}
+.ds-bank__account--primary{border-color:var(--soft)}
+.ds-bank__head{display:flex;align-items:center;gap:8px;color:var(--ink)}
+.ds-bank__mark{margin-left:auto;padding:2px 8px;border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-size:12px}
+.ds-bank__amount{margin:0;color:var(--ink);font-size:18px;font-weight:650}
+.ds-bank__rows{display:grid;gap:4px;margin:0}
+.ds-bank__row{display:flex;justify-content:space-between;gap:16px;font-size:14px}
+.ds-bank__row>dt{color:var(--muted)}
+.ds-bank__row>dd{margin:0;color:var(--ink);overflow-wrap:anywhere;text-align:right}

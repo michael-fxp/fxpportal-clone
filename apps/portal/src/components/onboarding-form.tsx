@@ -9,6 +9,9 @@ import { contactName } from "@/lib/email-lookup";
 import { suggestFields, suggestFillHint, suggestPatch } from "@/lib/contact-suggest";
 import type { SuggestField } from "@/lib/contact-suggest";
 import { useContactSuggest } from "./use-contact-suggest";
+import { PaymentSetupSection } from "./payment-setup-section";
+import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
+import type { SetupAnswers } from "@/lib/payment-plan";
 
 /** Quick-add chips under the amounts. */
 const QUICK_ADD = [100, 500, 1000] as const;
@@ -20,11 +23,13 @@ const DEFAULT_CURRENCY = "USD";
  * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. A saved registration goes straight to its detail page, where the payment link is sent (plan 0079). Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
+export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false }: {
   initial?: OnboardingAnswers;
   /** The id of the sent-back submission this one corrects (plan 0031). The player uploads a new receipt from a new payment link. */ replaces?: string;
   /** Where the saved registration is opened to send its payment link: `/approvals` for an admin, `/closers` for a closer (plan 0067). */ detailBase?: "/approvals" | "/closers";
+  /** Plan 0108: the new payment flow is on. The payment section is the closer setup (package, price, split, expiry, payer) and is sent as `setup`. */ newFlow?: boolean;
 } = {}) {
+  const [setup, setSetup] = useState<SetupAnswers>(emptySetup);
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial ?? emptyAnswers());
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
@@ -109,9 +114,9 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
     event.preventDefault();
     if (busy) return;
     // Check the whole form at once; show every problem, then move to the first one on the page.
-    const checked = validateAll(answers);
-    if (!checked.ok) {
-      setErrors(checked.errors);
+    const checked = validateAll(answers), checkedSetup = newFlow ? validateSetup(setup, localIsoDate()) : undefined;
+    if (!checked.ok || (checkedSetup && !checkedSetup.ok)) {
+      setErrors({ ...(checked.ok ? {} : checked.errors), ...(checkedSetup && !checkedSetup.ok ? checkedSetup.errors : {}) });
       setFormError("Some answers need attention. Check the highlighted fields.");
       setFocusTick(tick => tick + 1);
       return;
@@ -128,6 +133,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
       const body = new FormData();
       body.set("answers", JSON.stringify(answers));
       if (replaces) body.set("from", replaces);
+      if (newFlow) body.set("setup", JSON.stringify(setup));
       try { response = await fetch("/api/onboarding", { method: "POST", body }); }
       catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
       const data = await response.json().catch(() => ({})) as { ok?: boolean; id?: string; error?: string; fields?: FieldErrors; duplicate?: { reviewPath?: string } };
@@ -197,7 +203,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
           <div className="wizard-grid">
             {nameField("firstName", "First name", "Player's first name", "given-name")}
             {nameField("lastName", "Last name", "Player's last name", "family-name")}
-            {choice("program", "Program", PROGRAMS, "Select a program")}
+            {!newFlow && choice("program", "Program", PROGRAMS, "Select a program")}
             {choice("respondentRole", "Who is the contact: the player or the guardian?", RESPONDENT_ROLES, "Choose Player or Guardian")}
             {emailField("playerEmail", "Player's email address", "player@example.com", false)}
             <PhoneField id="whatsapp" name="whatsapp" label="WhatsApp number" required country={answers.phoneCountry} value={answers.whatsappNational} error={err("whatsappNational")}
@@ -206,8 +212,13 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
             {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name" })}
           </div>
         </FormSection>
-        <FormSection id="payment" {...PAYMENT_SECTION}>
-          <div className="wizard-grid">
+        {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={patch => {
+          setSetup(current => ({ ...current, ...patch }));
+          // The answers' program follows the package, so the shared answer rules still hold (plan 0108).
+          if (patch.package) update({ program: PACKAGE_PROGRAM[patch.package] ?? "" }); else setErrors(current => { const next = { ...current }; for (const key of Object.keys(patch)) delete next[key]; return next; });
+        }} />}
+        <FormSection id="payment" {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
+          {!newFlow && <><div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}
             <FormField label="Payment date" error={err("paymentDate")}>
               <DatePicker name="paymentDate" value={answers.paymentDate} max={latestPaymentDate()} placeholder="Pick the payment date" onChange={value => update({ paymentDate: value })} />
@@ -219,7 +230,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
           <FormField label="Additional notes" error={err("paymentNotes")} wide>
             <TextareaField bare name="paymentNotes" rows={3} value={answers.paymentNotes} maxLength={PAYMENT_NOTES_MAX} placeholder="Anything about the payment the team should know (goes to the GHL payment note)."
               invalid={Boolean(err("paymentNotes"))} onChange={event => update({ paymentNotes: event.target.value })} />
-          </FormField>
+          </FormField></>}
           <div>
             <Checkbox name="consent" label="The player (or guardian) has agreed to the privacy statement."
               description="FutXPerform uses these details only to review the application and contact the player, and shares them only with the FutXPerform team. If the player is under 18, the guardian must be the one who agrees."

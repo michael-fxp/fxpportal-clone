@@ -619,7 +619,7 @@ test("queue: views, search across name, email, guardian and program, newest firs
     assert.equal(pendingPage1.total, 30);
     assert.equal(pendingPage1.rows.length, 25, "default page size 25");
     assert.equal(pendingPage1.rows[0].id, "p29", "newest first");
-    assert.deepEqual(pendingPage1.counts, { pending_review: 30, awaiting_payment: 0, approved: 1, changes_requested: 0, rejected: 1 });
+    assert.deepEqual(pendingPage1.counts, { pending_review: 30, awaiting_payment: 0, approved: 1, changes_requested: 0, rejected: 1, payments_to_check: 0 });
     assert.equal(pendingPage1.approverConfigured, true);
     const pendingPage2 = await list("view=pending_review&page=2&pageSize=25");
     assert.equal(pendingPage2.rows.length, 5);
@@ -892,7 +892,7 @@ test("a closer's queue holds only their own submissions: rows, total, tab counts
     const pending = await list("view=pending_review");
     assert.deepEqual(pending.rows.map(row => row.id), ["own-fixed", "own-pending"], "newest first, theirs only");
     assert.equal(pending.total, 2);
-    assert.deepEqual(pending.counts, { pending_review: 2, awaiting_payment: 0, approved: 1, changes_requested: 2, rejected: 1 }, "the tab counts are theirs, not the whole queue's");
+    assert.deepEqual(pending.counts, { pending_review: 2, awaiting_payment: 0, approved: 1, changes_requested: 2, rejected: 1, payments_to_check: 0 }, "the tab counts are theirs, not the whole queue's");
     assert.ok(!("approvers" in pending) && !("approverConfigured" in pending), "no approver names or list are sent to a closer");
     assert.doesNotMatch(JSON.stringify(pending), /Jaden|Approver|Other|Secret Program/, "nothing of the other closer or of the approver");
     assert.equal(pending.rows.find(row => row.id === "own-pending")!.repeatCount, 0, "another closer's submission of the same email is not revealed as a repeat");
@@ -914,14 +914,14 @@ test("a closer's queue holds only their own submissions: rows, total, tab counts
 
     // The other closer sees theirs; a closer with no submissions sees none, with zero counts.
     assert.deepEqual((await list("view=pending_review", CLOSER_B)).rows.map(row => row.id), ["other-pending"]);
-    assert.deepEqual((await list("view=pending_review", { ...CLOSER, id: "closer-new" })).counts, { pending_review: 0, awaiting_payment: 0, approved: 0, changes_requested: 0, rejected: 0 });
+    assert.deepEqual((await list("view=pending_review", { ...CLOSER, id: "closer-new" })).counts, { pending_review: 0, awaiting_payment: 0, approved: 0, changes_requested: 0, rejected: 0, payments_to_check: 0 });
 
     // Admins, the approver included, are unchanged: every submission, the whole counts, the approver list, no per-row flag.
     for (const viewer of [ADMIN, APPROVER]) {
       const all = await list("view=pending_review", viewer);
       assert.deepEqual(all.rows.map(row => row.id), ["other-pending", "own-fixed", "own-pending", "public-form"], "all of them, newest first");
       assert.equal(all.total, 4);
-      assert.deepEqual(all.counts, { pending_review: 4, awaiting_payment: 0, approved: 1, changes_requested: 3, rejected: 1 });
+      assert.deepEqual(all.counts, { pending_review: 4, awaiting_payment: 0, approved: 1, changes_requested: 3, rejected: 1, payments_to_check: 0 });
       assert.deepEqual(all.approvers, [{ name: "Jaden Approver", ready: true }], "admins still get the approvers");
       assert.equal(all.approverConfigured, true);
       assert.ok(all.rows.every(row => !("canResubmit" in row)), "the flag is for closers only");

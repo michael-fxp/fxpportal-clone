@@ -1,6 +1,6 @@
 import type { ProgressStep } from "@fxp/design-system";
 import type { PaymentLinkState } from "./payment-link";
-import type { ApprovalStatus } from "./player-approvals";
+import type { RegistrationStatus } from "./player-approvals";
 
 /**
  * The whole onboarding flow as four steps, shown on the Onboard Player form, the Approvals detail page and the closer's player page:
@@ -23,10 +23,15 @@ const withDescription = (index: number, description: string) => ONBOARDING_STEPS
  * - pending_review is step 4; approved is past the end (all complete).
  * - changes_requested goes back to step 1, needing attention (the details are corrected and saved again); rejected stops at step 4, needing attention.
  */
-export function onboardingProgress(status: ApprovalStatus, link: PaymentLinkState | null): OnboardingProgress {
+export function onboardingProgress(status: RegistrationStatus, link: PaymentLinkState | null): OnboardingProgress {
   switch (status) {
+    // The new payment flow (plan 0108, review item 9): Funds received ends onboarding; a proof waits for the check; the card statuses wait for the payment.
+    case "funds_received":
     case "approved": return { steps: ONBOARDING_STEPS, current: ONBOARDING_STEPS.length, error: false };
+    case "proof_uploaded":
     case "pending_review": return { steps: ONBOARDING_STEPS, current: 3, error: false };
+    case "card_requested": return { steps: ONBOARDING_STEPS, current: 1, error: false };
+    case "card_link_sent": return { steps: ONBOARDING_STEPS, current: 2, error: false };
     case "rejected": return { steps: withDescription(3, "On hold"), current: 3, error: true };
     case "changes_requested": return { steps: withDescription(0, "Changes requested"), current: 0, error: true };
     case "awaiting_payment":

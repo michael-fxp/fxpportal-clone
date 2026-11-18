@@ -563,7 +563,7 @@ test("awaiting payment has its own tab in Approvals but is not in the pending ba
     const get = (query: string) => new Request(`${ORIGIN}/api/approvals?${query}`, { headers: { host: "portal.test" } });
     const queue = await (await listApprovals(get("view=pending_review"), deps)).json() as { rows: { id: string }[]; counts: Record<string, number> };
     assert.deepEqual(queue.rows.map(row => row.id), ["p1"], "the awaiting registration is not in the Pending tab");
-    assert.deepEqual(queue.counts, { pending_review: 1, awaiting_payment: 1, approved: 0, changes_requested: 0, rejected: 0 }, "it has its own count");
+    assert.deepEqual(queue.counts, { pending_review: 1, awaiting_payment: 1, approved: 0, changes_requested: 0, rejected: 0, payments_to_check: 0 }, "it has its own count");
     const awaiting = await (await listApprovals(get("view=awaiting_payment"), deps)).json() as { rows: { id: string; status: string; receipt: unknown }[]; total: number };
     assert.deepEqual(awaiting.rows.map(row => [row.id, row.status, row.receipt]), [["w1", "awaiting_payment", null]], "its own tab lists it, with no receipt yet");
     assert.equal(await pendingApprovalCount(database), 1, "the sidebar badge ignores it");
