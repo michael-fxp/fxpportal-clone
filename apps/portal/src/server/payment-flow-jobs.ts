@@ -377,7 +377,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   });
 
   // Round 8, item 4: reminder WhatsApp copies that failed (their `:wa` key is open and older than the lease). Only the copy is retried, and only while the reminder's own
-  // conditions still hold (the reminder's status guard, without the state version: the email already went). The 1-day and 3-day copies name the current offer date;
+  // conditions still hold (the reminder's status guard plus the state snapshot read with the amount). The 1-day and 3-day copies name the current offer date;
   // a copy for an expired offer or for a second due date that moved is closed. After WHATSAPP_RETRY_MS it is given up.
   await job("whatsapp", async () => {
     const lease = new Date(nowMs - SEND_LEASE_MS).toISOString();
@@ -388,8 +388,11 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         const [, kind, id, date] = row.key.slice(0, -3).split(":") as [string, ReminderKind, string, string | undefined];
         const close = () => database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ? AND completed_at IS NULL").bind(at, row.key).run();
         if (nowMs - Date.parse(row.first_at) >= WHATSAPP_RETRY_MS) { if ((await close()).meta.changes === 1) await record(deps, id, "whatsapp_given_up", { kind, template: REMINDER_TEMPLATE[kind] }); continue; }
+        // Round 9b: the state snapshot is read before the amount is worked out, and the claim re-checks it, so a change in between (a card request, a record, a void)
+        // cancels this try; the next run recomputes the amount.
+        const state = (await database.prepare(`SELECT ${stateSql("?")} AS state`).bind(id).first<{ state: string | null }>())?.state ?? null;
         const plan = await planOf(id);
-        if (!plan || !(kind in REMINDER_TEMPLATE)) { await close(); continue; }
+        if (!plan || state === null || !(kind in REMINDER_TEMPLATE)) { await close(); continue; }
         const second = kind.startsWith("second_");
         let amount: number, on: string;
         if (second) {
@@ -405,7 +408,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         }
         // The expiry and second-payment keys hold their date: a changed date ends the old copy.
         const guard = second ? secondGuard(id) : unpaidGuard(id, date ?? plan.offer_expires_on);
-        const claimed = await database.prepare(`UPDATE scheduled_sends SET sent_at = ? WHERE key = ? AND completed_at IS NULL AND sent_at = ? AND ${guard.sql}`).bind(at, row.key, row.sent_at, ...guard.binds).run();
+        const claim = both(guard, sameState(id, state));
+        const claimed = await database.prepare(`UPDATE scheduled_sends SET sent_at = ? WHERE key = ? AND completed_at IS NULL AND sent_at = ? AND ${claim.sql}`).bind(at, row.key, row.sent_at, ...claim.binds).run();
         if (claimed.meta.changes !== 1) {
           // Not claimed: another run took it, or the reminder's conditions no longer hold (then the copy is closed).
           if (!(await database.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.binds).first())) await close();

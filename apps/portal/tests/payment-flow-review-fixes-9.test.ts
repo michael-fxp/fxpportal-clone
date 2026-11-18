@@ -50,3 +50,33 @@ test("round 9: a second-payment WhatsApp copy for a due date that moved is close
     assert.ok(await closed(database, key), "the copy for the old date is closed");
   } finally { await proxy.dispose(); }
 });
+
+/** The database, with `hook` run right after the first `.first()` whose SQL contains `match` (a write landing between the retry's read and its claim). */
+function racedFirst(database: D1Database, match: string, hook: () => Promise<unknown>): D1Database {
+  let fired = false;
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => new Proxy(statement, {
+    get(target, prop) {
+      if (prop === "bind") return (...values: unknown[]) => wrap(target.bind(...values));
+      if (prop === "first") return async (...args: unknown[]) => { const result = await (target.first as (...a: unknown[]) => Promise<unknown>)(...args); if (!fired) { fired = true; await hook(); } return result; };
+      const value = Reflect.get(target, prop); return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return new Proxy(database, { get(target, prop) {
+    if (prop === "prepare") return (sql: string) => sql.includes(match) ? wrap(target.prepare(sql)) : target.prepare(sql);
+    const value = Reflect.get(target, prop); return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+
+test("round 9b: a change between the WhatsApp retry's read and its claim cancels the try; the next run sends with fresh state", async () => {
+  const { proxy, database, flow } = await setupDb("awaiting_payment");
+  try {
+    const id = seedSubmissionId("awaiting_payment"), key = `reminder:1d:${id}`;
+    await openCopy(database, key);
+    // The state snapshot is read, then a change lands (here a version bump, as every card request, record or void makes) before the claim.
+    const racedDb = racedFirst(database, "AS state", () => database.prepare("UPDATE onboarding_submissions SET version = version + 1 WHERE id = ?").bind(id).run());
+    assert.equal((await quietly(() => runPaymentJobs({ ...flow, database: racedDb }))).whatsappRetries, 0, "nothing sent in the raced run");
+    assert.ok(!(await closed(database, key)), "the copy stays open for the next run");
+    assert.equal((await quietly(() => runPaymentJobs(flow))).whatsappRetries, 1, "the next run sends it");
+    assert.ok(await closed(database, key));
+  } finally { await proxy.dispose(); }
+});
