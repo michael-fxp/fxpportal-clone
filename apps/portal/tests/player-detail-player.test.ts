@@ -260,7 +260,8 @@ test("the sidebar's steps (issue #143) are Home's steps: same gate and statuses,
       const own = await getOwnPlayerDetail(stub.config, database, who);
       assert.deepEqual(await getOwnPlayerSteps(stub.config, database, who), playerWizardSteps(own.status === "ready" ? own.detail : undefined), label);
     };
-    await same(account("a", "ann@example.test"), "approved, no CV or video row");
+    await same(account("a", "ann@example.test"), "approved, no CV or video row: the contact's video link makes the video step done");
+    assert.equal((await getOwnPlayerSteps(stub.config, database, account("a", "ann@example.test"))).find(step => step.id === "video")?.phase, "done", "the contact's video link (no video row) makes the step done, as on Home");
     await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('ca','a','Ann','own','own_check','cv/x.pdf','x.pdf','t','t')").run();
     await database.exec(seedVideoSql({ statuses: ["editing"], contactId: "ca", editorId: "a", suffix: "e" }).replaceAll("\n", " "));
     await same(account("a", "ann@example.test"), "approved, CV and video waiting");

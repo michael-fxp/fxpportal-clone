@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Home · FutXPerform" };
 
 /**
  * The player's Home is the step-by-step wizard (issue #143), inside the portal shell: the step list is at the top of the sidebar, and this page shows the selected step's content.
- * The steps come from the D1 statuses of the player's own registration, CV and video; the record comes from the session's account, never from the URL (plan 0073).
+ * The steps come from the D1 statuses of the player's own registration, CV and video (the video link from the D1 contact copy first, GHL only without a copy); the record comes from the session's account, never from the URL (plan 0073).
  * Without a record, step 1 says the profile is being set up and the other steps stay locked.
  */
 export default async function PlayerHome({ searchParams }: { searchParams: Promise<{ step?: string; tab?: string }> }) {

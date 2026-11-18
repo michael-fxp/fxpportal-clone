@@ -148,7 +148,12 @@ export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; fail
   useEffect(() => {
     let opened = false;
     if (shown.current === null || shown.current === selected) {
-      try { opened = sessionStorage.getItem(FOCUS_STEP_KEY) === selected; } catch { /* storage blocked */ }
+      try {
+        const flag = sessionStorage.getItem(FOCUS_STEP_KEY);
+        opened = flag === selected;
+        // A flag for another step was left by a navigation that never showed Home: drop it, so it cannot move focus later.
+        if (flag && !opened) sessionStorage.removeItem(FOCUS_STEP_KEY);
+      } catch { /* storage blocked */ }
     }
     const changed = shown.current !== null && shown.current !== selected;
     shown.current = selected;
