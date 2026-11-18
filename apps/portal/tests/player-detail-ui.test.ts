@@ -201,14 +201,14 @@ test("the player's badge shows only for a Players list: never the raw Program St
 test("the player's CV card (plan 0075, the wizard's CV step since issue #143): the choice, the old link with Replace my CV, the frame with its new-tab link, Approved with Open CV; no staff link", () => {
   // Issue #143: the card is the wizard's CV step now; it is rendered as that step renders it.
   const view = (cv: PlayerDetail["cv"], cvUrl = "") => ({ cv, cvUrl });
-  const html = (state: { cv: PlayerDetail["cv"]; cvUrl: string }) => renderToStaticMarkup(createElement(CvCard, { cv: state.cv, oldLink: state.cvUrl, publicLink: state.cv?.status === "approved" ? publicCvFile(1, "c1") : "" }));
+  const html = (state: { cv: PlayerDetail["cv"]; cvUrl: string }) => renderToStaticMarkup(createElement(CvCard, { cv: state.cv, oldLink: state.cvUrl, formUrl: state.cv?.formUrl ?? "", publicLink: state.cv?.status === "approved" ? publicCvFile(1, "c1") : "" }));
   const base = { source: "own", note: null, hasFile: true } as const;
   const none = html(view(null));
   assert.match(none, /Upload my own CV/); assert.match(none, /Create one with us/); assert.doesNotMatch(none, /Replace my CV/);
   const old = html(view(null, "https://example.test/old.pdf"));
   assert.match(old, /href="https:\/\/example\.test\/old\.pdf"/); assert.match(old, /Replace my CV/); assert.doesNotMatch(old, /Upload my own CV/);
   const during = html(view({ ...base, status: "own_check" }, "https://example.test/old.pdf"));
-  assert.match(during, /quick check of the CV you uploaded/); assert.doesNotMatch(during, /Own CV check/); assert.match(during, /href="https:\/\/example\.test\/old\.pdf"/, "the old link stays during a replacement");
+  assert.match(during, /quick check of the CV you uploaded/); assert.doesNotMatch(during, /Needs review/); assert.match(during, /href="https:\/\/example\.test\/old\.pdf"/, "the old link stays during a replacement");
   const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false, formUrl: "https://forms.example.test/cv" }));
   assert.match(frame, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv" title="CV form" referrerPolicy="no-referrer" sandbox="allow-forms allow-scripts allow-same-origin allow-popups">/);
   assert.doesNotMatch(frame, /allow-top-navigation/);
@@ -227,7 +227,7 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
   const cv = { status: "own_check", source: "own", note: null, hasFile: true, contactId: "c1", reviewUrl: null } as const;
   const waiting = html({ ...full, cv }, "assets");
   assert.match(row(waiting, "CV"), /href="https:\/\/example\.test\/cv"/);
-  assert.match(waiting, /Own CV check/); assert.match(waiting, /Check the player&#x27;s PDF/); assert.doesNotMatch(waiting, /Quick check of your CV/); assert.match(waiting, /href="\/cv-review\/c1"/);
+  assert.match(waiting, /Needs review/); assert.match(waiting, /Check the player&#x27;s PDF/); assert.doesNotMatch(waiting, /Quick check of your CV/); assert.match(waiting, /href="\/cv-review\/c1"/);
   assert.doesNotMatch(waiting, /Upload my own CV|<iframe/);
   assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /\/cv\/0001\/[^"]+\/file/);
   assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);
