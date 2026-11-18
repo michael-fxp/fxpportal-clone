@@ -124,7 +124,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;
   else body = <VideoStep detail={detail} step={step} onChanged={onChanged} />;
   return (
-    // The player's Home (issue #143): the wizard sits inside the portal shell; its step list is at the top of the sidebar (PlayerSidebarSteps), so the card shows only the step's content.
+    // The player's Home (issue #143): the wizard sits inside the portal shell; its step list is at the top of the sidebar (PlayerSidebarSteps), so the main area shows only the step's content.
     <WizardLayout embedded className="player-wizard">
       <WizardPanel key={step.id} eyebrow={eyebrow} title={step.title} description={DESCRIPTIONS[step.id]}
         action={next && <Button type="button" size="large" onClick={() => onSelect(next)}>Continue</Button>}>
