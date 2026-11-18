@@ -87,11 +87,28 @@ async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ i
   } catch { log("payment_contact_link_failed"); return none; }
 }
 
-/** The values a GHL workflow puts in the WhatsApp message. Links only to portal pages (never a set-password token); no bank details. */
+/** The values a GHL workflow puts in the WhatsApp message: portal links, and for `set_password` the live set-password link (owner decision 19 Nov 2026); no bank details. */
 export type WhatsappValues = Record<string, string>;
 
-/** Asks GHL to send one WhatsApp template, and records the request. Answers the result. Never throws. */
-export async function requestWhatsapp(deps: ContactDeps, submissionId: string, template: WhatsappTemplate, values: WhatsappValues, recipient: "player" | "payer" = "player"): Promise<"requested" | "stubbed" | "no_contact" | "failed"> {
+/**
+ * Round 12: can a WhatsApp request reach a live GHL contact now? "stub" when the contact is portal-only or GHL is read-only or absent (nothing would be sent);
+ * "no_contact" / "failed" as `requestWhatsapp` would answer. Lets a caller skip work (a fresh set-password link) that a request could not deliver.
+ */
+export async function whatsappReadiness(deps: ContactDeps, submissionId: string): Promise<"live" | "stub" | "no_contact" | "failed"> {
+  try {
+    const linked = await linkContact(deps, submissionId);
+    if (linked.id === null) return linked.reason === "ghl_failed" ? "failed" : "no_contact";
+    if (isPortalOnly(linked.id)) return "stub";
+    const config = await liveGhl(deps);
+    return config === "stub" ? "stub" : config === "failed" ? "failed" : "live";
+  } catch { return "failed"; }
+}
+
+/**
+ * Asks GHL to send one WhatsApp template, and records the request. Answers the result. Never throws. `stillValid` (round 13) runs right before the first GHL write; false
+ * cancels the request ("failed", retried), so a set-password link revoked while the contact and fields were read is never sent.
+ */
+export async function requestWhatsapp(deps: ContactDeps, submissionId: string, template: WhatsappTemplate, values: WhatsappValues, recipient: "player" | "payer" = "player", stillValid?: () => Promise<boolean>): Promise<"requested" | "stubbed" | "no_contact" | "failed"> {
   let result: "requested" | "stubbed" | "no_contact" | "failed" = "failed";
   try {
     const linked = await linkContact(deps, submissionId);
@@ -103,9 +120,11 @@ export async function requestWhatsapp(deps: ContactDeps, submissionId: string, t
       const tag = whatsappTag(template);
       try {
         const field = (await getContactFields(config)).find(item => item.name?.trim().toLowerCase() === WHATSAPP_FIELD_LABEL.toLowerCase());
+        if (stillValid && !(await stillValid())) throw new Error("superseded");
         if (field) await updateContact(config, contactId, { customFields: [{ id: field.id, field_value: JSON.stringify({ template, recipient, ...values }) }] });
-        // Removing first makes the tag new again, so the workflow's "tag added" trigger fires for a repeat template (the next reminder).
-        await updateTags(config, contactId, "remove", [tag]).catch(() => undefined);
+        // Removing first makes the tag new again, so the workflow's "tag added" trigger fires for a repeat template (the next reminder). Round 14: a failed removal fails
+        // the request (retried), because re-adding a tag that is still there fires nothing. GHL answers success for a tag the contact does not have.
+        await updateTags(config, contactId, "remove", [tag]);
         await updateTags(config, contactId, "add", [tag]);
         result = "requested";
       } catch { log("payment_whatsapp_failed"); result = "failed"; }

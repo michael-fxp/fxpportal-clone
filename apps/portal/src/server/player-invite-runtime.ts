@@ -4,6 +4,7 @@ import { envValue } from "./runtime-env";
 import type { InviteDeps } from "./player-invite";
 import { createWelcomePdf } from "./welcome-pdf";
 import { withMailEvidence } from "./player-mail-evidence";
+import { ghlConfig } from "./ghl";
 
 /**
  * The Worker's settings for the player's approval email (plan 0067). The mailer is the one every email goes through, so outside production it only reaches delivered@resend.dev only.
@@ -15,5 +16,5 @@ export async function playerInviteDeps(database: D1Database, requestUrl: string)
   ]);
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
   // A new-flow player's invitation (a resend from Users) is written to their evidence log, the link removed (plan 0108, review item 11).
-  return { database, mailer: withMailEvidence(database, mailer, "set_password"), ...context, baseUrl, contact, welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name) };
+  return { database, mailer: withMailEvidence(database, mailer, "set_password"), ...context, baseUrl, contact, welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name), ghl: ghlConfig };
 }

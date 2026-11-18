@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activatePlan } from "../src/server/payment-flow";
+import { activatePlan, evidenceExport, planReview } from "../src/server/payment-flow";
+import { issueInvitation, resendPlayerInvitation } from "../src/server/player-invite";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { requestWhatsapp, whatsappTag } from "../src/server/payment-flow-contact";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
@@ -8,6 +9,7 @@ import { resolveOwnContact } from "../src/server/own-contact";
 import { chooseCvForm } from "../src/server/cv";
 import { listAdminVideos, submitPlayerVideo } from "../src/server/videos";
 import { resetFieldCache } from "../src/server/ghl";
+import { tokenHash } from "../src/server/password";
 import type { GhlConfig } from "../src/server/ghl";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
@@ -91,5 +93,254 @@ test("live GHL: the contact is found by email and tagged; each WhatsApp message 
     flow.ghl = async () => ({ ...live, readOnly: true });
     assert.equal(await quietly(() => requestWhatsapp(flow, ID, "reminder_1d", { name: "Pay" })), "stubbed");
     assert.deepEqual(calls, [], "read-only GHL: nothing sent");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("owner decision 19 Nov 2026 (criterion 3): the set-password WhatsApp carries the same link as the email; the evidence never holds the link", async () => {
+  const calls: { method: string; body: string }[] = [];
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    calls.push({ method: (init?.method ?? "GET").toUpperCase(), body: String(init?.body ?? "") });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
+    return Response.json({});
+  }) as typeof fetch;
+  resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(async () => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }));
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    const email = sent.find(mail => mail.to === ACCOUNT.email && /accept-invite\?token=/.test(`${mail.text ?? ""}${mail.html ?? ""}`));
+    assert.ok(email, "the set-password email went out");
+    const link = `${email.text ?? ""}${email.html ?? ""}`.match(/https:\/\/portal\.test\/accept-invite\?token=[A-Za-z0-9_-]+/)?.[0];
+    assert.ok(link);
+    const field = calls.find(call => call.method === "PUT" && call.body.includes("set_password"));
+    assert.ok(field, "the set-password WhatsApp message was written to the GHL field");
+    assert.ok(field.body.includes(link), "WhatsApp carries the same link as the email");
+    const evidence = (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ?").bind(ID).all<{ detail_json: string }>()).results.map(row => row.detail_json).join("\n");
+    assert.ok(!evidence.includes("token="), "no link in the evidence log");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+/** A live GHL fake whose writes can be switched off, recording the writes it accepted. */
+function fakeGhl() {
+  const state = { up: true, calls: [] as { method: string; body: string }[] };
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
+    if (!state.up) return new Response("down", { status: 500 });
+    state.calls.push({ method, body: String(init?.body ?? "") });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
+    return Response.json({});
+  }) as typeof fetch;
+  return { state, config: async (): Promise<GhlConfig> => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }) };
+}
+const linksIn = (sent: Mail[]) => sent.filter(mail => mail.to === ACCOUNT.email).map(mail => `${mail.text ?? ""}${mail.html ?? ""}`.match(/https:\/\/portal\.test\/accept-invite\?token=[A-Za-z0-9_-]+/)?.[0]).filter(Boolean) as string[];
+const liveInvites = async (database: D1Database) => (await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ? AND revoked_at IS NULL AND accepted_at IS NULL").bind(ACCOUNT.id).first<{ n: number }>())?.n;
+
+test("round 12: when the set-password email fails, WhatsApp makes no invitation of its own; the retry sends one link by both channels", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    const mailer = flow.mailer!;
+    flow.mailer = async mail => { if (mail.to === ACCOUNT.email && /accept-invite/.test(`${mail.text ?? ""}${mail.html ?? ""}`)) throw new Error("mail down"); return mailer(mail); };
+    assert.notEqual(await quietly(() => activatePlan(flow, ID)), "activated");
+    assert.equal(linksIn(sent).length, 0); assert.equal(await liveInvites(database), 0, "no live link anywhere");
+    assert.ok(!ghl.state.calls.some(call => call.body.includes("set_password")), "no set-password WhatsApp without an emailed link");
+    flow.mailer = mailer; flow.now = () => NOW + 11 * 60_000; resetFieldCache();
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    const links = linksIn(sent);
+    assert.equal(links.length, 1);
+    assert.ok(ghl.state.calls.some(call => call.method === "PUT" && call.body.includes("set_password") && call.body.includes(links[0]!)));
+    assert.equal(await liveInvites(database), 1);
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 12: a WhatsApp that cannot deliver sends no stream of set-password emails", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    // The contact links, then GHL goes down before the WhatsApp request.
+    await quietly(() => activatePlan({ ...flow, ghl: async () => { const config = await ghl.config(); ghl.state.up = false; return config; } }, ID));
+    for (const minutes of [11, 22, 33]) { flow.now = () => NOW + minutes * 60_000; resetFieldCache(); await quietly(() => activatePlan(flow, ID)); }
+    assert.equal(linksIn(sent).length, 1, "one set-password email while WhatsApp stays down");
+    assert.equal(await liveInvites(database), 1, "and its link stays live");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 12: while another call holds the email step, WhatsApp makes no invitation (no link revoked in flight)", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    // Another activation holds the email step (claimed a moment ago, not completed).
+    await database.prepare("INSERT INTO scheduled_sends (key, sent_at) VALUES (?, ?)").bind(`activation:invite:${ID}`, `${new Date(NOW).toISOString()}#other`).run();
+    assert.notEqual(await quietly(() => activatePlan(flow, ID)), "activated");
+    assert.equal(linksIn(sent).length, 0);
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ?").bind(ACCOUNT.id).first<{ n: number }>())?.n, 0, "no invitation made");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+/* ---------- Round 13: the live set-password link is stored and re-used; every writer holds the account's invitation lock ---------- */
+
+/** A live GHL fake that answers reads but rejects every write while `writes` is false (Sol's repro: the readiness check says "live" from the settings alone). */
+function writeRejectingGhl() {
+  const state = { writes: false, calls: [] as { method: string; body: string }[] };
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
+    if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
+    if (!state.writes && method !== "GET") return new Response("down", { status: 500 });
+    state.calls.push({ method, body: String(init?.body ?? "") });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    return Response.json({});
+  }) as typeof fetch;
+  return { state, config: async (): Promise<GhlConfig> => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }) };
+}
+const setPasswordWrites = (calls: { method: string; body: string }[]) => calls.filter(call => call.method === "PUT" && call.body.includes("set_password")).map(call => call.body);
+const openInvites = async (database: D1Database) => (await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ? AND revoked_at IS NOT NULL").bind(ACCOUNT.id).first<{ n: number }>())?.n;
+const inviteDepsOf = (flow: FlowDeps, ghl?: () => Promise<GhlConfig>) => ({ database: flow.database, mailer: flow.mailer, environment: flow.environment, testRecipients: flow.testRecipients, baseUrl: flow.baseUrl, now: flow.now, ghl });
+
+test("round 13 (Sol repro 1): GHL rejects writes across 4 attempts: one set-password email, its link stays live, and WhatsApp later gets that same link", async () => {
+  const ghl = writeRejectingGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    for (const minutes of [0, 11, 22, 33]) { flow.now = () => NOW + minutes * 60_000; resetFieldCache(); assert.notEqual(await quietly(() => activatePlan(flow, ID)), "activated"); }
+    const links = linksIn(sent);
+    assert.equal(links.length, 1, "exactly one set-password email");
+    assert.equal(await openInvites(database), 0, "no link revoked");
+    assert.equal(await liveInvites(database), 1, "the emailed link is live");
+    ghl.state.writes = true; flow.now = () => NOW + 44 * 60_000; resetFieldCache();
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    assert.equal(linksIn(sent).length, 1, "still one email");
+    const writes = setPasswordWrites(ghl.state.calls);
+    assert.equal(writes.length, 1); assert.ok(writes[0]!.includes(links[0]!), "WhatsApp carries the emailed link");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 13 (Sol repro 2): Users > Resend invite while setup's email is in flight never revokes it, and WhatsApp never gets a revoked link", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    const mailer = flow.mailer!;
+    let release!: () => void, paused!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; }), reached = new Promise<void>(resolve => { paused = resolve; });
+    let first = true;
+    flow.mailer = async mail => { if (first && mail.to === ACCOUNT.email && /accept-invite/.test(`${mail.text ?? ""}${mail.html ?? ""}`)) { first = false; paused(); await gate; } return mailer(mail); };
+    const activation = quietly(() => activatePlan(flow, ID));
+    await reached;
+    const resend = await quietly(() => resendPlayerInvitation(inviteDepsOf({ ...flow, mailer }, ghl.config), ACCOUNT.id));
+    assert.equal(resend, "in_progress", "the resend waits for the setup email");
+    assert.equal(await openInvites(database), 0, "the link in flight is not revoked");
+    release();
+    assert.equal(await activation, "activated");
+    const links = linksIn(sent), writes = setPasswordWrites(ghl.state.calls);
+    assert.equal(links.length, 1);
+    assert.ok(writes.length >= 1 && writes.every(body => body.includes(links[0]!)), "WhatsApp carries the live emailed link");
+    assert.equal(await liveInvites(database), 1);
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 13: a writer outside the lock revokes setup's link mid-email: WhatsApp sends only a live link, never the revoked one", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    const mailer = flow.mailer!;
+    let first = true;
+    flow.mailer = async mail => {
+      if (first && mail.to === ACCOUNT.email && /accept-invite/.test(`${mail.text ?? ""}${mail.html ?? ""}`)) {
+        first = false;
+        // Another invitation (no lock: an older path) replaces the link while setup's email is being sent.
+        await issueInvitation(inviteDepsOf({ ...flow, mailer }), ACCOUNT, { withPdf: false });
+      }
+      return mailer(mail);
+    };
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    const revoked = await database.prepare("SELECT token_hash FROM invitations WHERE user_id = ? AND revoked_at IS NOT NULL").bind(ACCOUNT.id).all();
+    assert.equal(revoked.results.length >= 1, true);
+    const writes = setPasswordWrites(ghl.state.calls);
+    assert.equal(writes.length, 1);
+    const carried = linksIn(sent).filter(link => writes[0]!.includes(link));
+    assert.equal(carried.length, 1, "WhatsApp carries one emailed link");
+    const hash = await tokenHash(new URL(carried[0]!).searchParams.get("token")!);
+    assert.ok(await database.prepare("SELECT 1 FROM invitations WHERE token_hash = ? AND revoked_at IS NULL").bind(hash).first(), "and it is live, not the revoked one");
+    assert.equal(await liveInvites(database), 1);
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 13: an ordinary Users > Resend invite sends the new link by WhatsApp too", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    ghl.state.calls.length = 0;
+    assert.equal(await quietly(() => resendPlayerInvitation(inviteDepsOf(flow, ghl.config), ACCOUNT.id)), "sent");
+    const links = linksIn(sent);
+    assert.equal(links.length, 2);
+    const writes = setPasswordWrites(ghl.state.calls);
+    assert.equal(writes.length, 1); assert.ok(writes[0]!.includes(links[1]!), "WhatsApp carries the resent link"); assert.ok(!writes[0]!.includes(links[0]!));
+    assert.equal(await liveInvites(database), 1);
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 13: once the player used the link, the WhatsApp retry sends no link and makes no new invitation", async () => {
+  const ghl = writeRejectingGhl(); resetFieldCache();
+  const { proxy, database, flow, sent, events } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    assert.notEqual(await quietly(() => activatePlan(flow, ID)), "activated");
+    await database.prepare("UPDATE invitations SET accepted_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL").bind(ACCOUNT.id).run();
+    ghl.state.writes = true; flow.now = () => NOW + 11 * 60_000; resetFieldCache();
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    assert.equal(linksIn(sent).length, 1, "no new email");
+    assert.deepEqual(setPasswordWrites(ghl.state.calls), [], "no link-bearing WhatsApp");
+    assert.deepEqual(await events("whatsapp_skipped"), [{ template: "set_password", reason: "password_set" }]);
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 13: the stored link is never in the evidence export or the admin review payload", async () => {
+  const ghl = fakeGhl(); resetFieldCache();
+  const { proxy, database, flow } = await unactivated(ghl.config);
+  try {
+    await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
+    await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)").run();
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    const stored = (await database.prepare("SELECT invite_link FROM payment_plans WHERE submission_id = ?").bind(ID).first<{ invite_link: string | null }>())?.invite_link;
+    assert.ok(stored?.includes("token="), "the link is stored");
+    const token = new URL(stored).searchParams.get("token")!;
+    const reviewer = { id: "lore", role: "admin", status: "active", mustChangePassword: false };
+    for (const format of ["json", "csv"]) {
+      const body = await (await evidenceExport(new Request(`${ORIGIN}/api/approvals/${ID}/evidence?format=${format}`, { headers: { host: "portal.test" } }), flow, reviewer, ID)).text();
+      assert.ok(body.length > 0 && !body.includes(token) && !body.includes("accept-invite"), `no link in the ${format} export`);
+    }
+    const review = JSON.stringify(await planReview(database, ID, { id: "lore", reviewer: true }));
+    assert.ok(review.length > 2 && !review.includes(token) && !review.includes("accept-invite"), "no link in the review payload");
+  } finally { resetFieldCache(); await proxy.dispose(); }
+});
+
+test("round 14: a failed tag removal fails the WhatsApp request (retried), since re-adding a tag that is still there fires nothing", async () => {
+  let deleteUp = false;
+  const calls: string[] = [];
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
+    calls.push(method);
+    if (method === "DELETE" && !deleteUp) return new Response("down", { status: 500 });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
+    return Response.json({});
+  }) as typeof fetch;
+  resetFieldCache();
+  const { proxy, database, flow } = await unactivated(async () => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }));
+  try {
+    await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = 'ghl-1' WHERE id = ?").bind(ID).run();
+    assert.equal(await quietly(() => requestWhatsapp(flow, ID, "reminder_expiry", { name: "Pay" })), "failed");
+    assert.ok(!calls.includes("POST"), "the tag is not re-added after a failed removal");
+    deleteUp = true; resetFieldCache();
+    assert.equal(await quietly(() => requestWhatsapp(flow, ID, "reminder_expiry", { name: "Pay" })), "requested");
   } finally { resetFieldCache(); await proxy.dispose(); }
 });
