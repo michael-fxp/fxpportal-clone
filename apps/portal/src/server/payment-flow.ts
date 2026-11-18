@@ -20,6 +20,7 @@ import { audit } from "./users";
 import { canUseCloserDashboard } from "@/lib/hubs";
 import type { GhlConfig } from "./ghl";
 import { linkFlowContact, requestWhatsapp, whatsappReadiness } from "./payment-flow-contact";
+import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
 import { redactMailText, withMailEvidence } from "./player-mail-evidence";
 
 /**
@@ -244,33 +245,50 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
     await linkFlowContact(deps, submissionId);
     await once("account", async () => { await eventStatement(database, { submissionId, kind: "account_created", at, detail: { existing: account.existing }, newId: deps.newId }).run(); return true; });
     if (account.status !== "active") {
-      // Owner decision (19 Nov 2026, criterion 3): the WhatsApp copy carries the same set-password link as the email. The link exists only in memory (D1 keeps its hash),
-      // so a WhatsApp retry in a later run issues a fresh invitation (only once the email step completed and WhatsApp can deliver): the email and WhatsApp then carry the new link.
-      let inviteLink: string | undefined;
+      // Owner decision (19 Nov 2026, criterion 3): the WhatsApp copy carries the same set-password link as the email. Round 13: the live link is stored on the plan
+      // (`invite_link`, written only while its invitation is the open one), so a WhatsApp retry re-uses it instead of issuing a new one. Every invitation writer and the
+      // set-password WhatsApp request hold the account's invitation lock, so no link is revoked while it is being emailed or sent.
+      const inviteDeps: InviteDeps = { database, mailer: withMailEvidence(database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl, now: deps.now, contact: deps.contact };
+      const invite = () => issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, onLink: async (href, id) => { await storeInviteLink(database, submissionId, href, id); } });
       await once("invite", async () => {
+        const result = await withInviteLock(database, account.id, nowMs, invite);
+        // Another writer (Users > Resend invite) holds the lock: retried later.
+        if (result === "held") return false;
         // The set-password email is logged with its subject and text, the link removed (review item 11).
-        const inviteDeps: InviteDeps = { database, mailer: withMailEvidence(database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl, now: deps.now, contact: deps.contact };
-        const result = await issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, onLink: href => { inviteLink = href; } });
         if (result === "sent") await database.prepare("UPDATE payment_plans SET invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
         else await record(deps, submissionId, deps.environment === "production" ? "email_failed" : "email_skipped", { template: "set_password", recipient: "player", result });
         // Review round 6, item 1: in production only a sent invitation completes the step (an unavailable mailer is retried); elsewhere the mail guard's skip is on purpose.
         return deps.environment === "production" ? result === "sent" : result !== "failed";
       });
       await once("whatsapp_set_password", async () => {
+        // Round 12: never while the email step is unfinished or held by another call.
+        const inviteDone = await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(`activation:invite:${submissionId}`).first();
+        if (!inviteDone) return false;
         const values = { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href };
-        if (!inviteLink) {
-          // Round 12: this step never makes an invitation while the email step is unfinished or held by another call (a new one would revoke the link being emailed).
-          const inviteDone = await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(`activation:invite:${submissionId}`).first();
-          if (!inviteDone) return false;
-          // A fresh link (and its email) only when WhatsApp can deliver it; otherwise the request is recorded without a link (stubbed, no contact or failed) and the
-          // usual retry and give-up rules apply, so a stuck WhatsApp never sends a stream of set-password emails.
-          if (await whatsappReadiness(deps, submissionId) !== "live") return whatsappStep(await requestWhatsapp(deps, submissionId, "set_password", values));
-          const inviteDeps: InviteDeps = { database, mailer: withMailEvidence(database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl, now: deps.now, contact: deps.contact };
-          await issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, onLink: href => { inviteLink = href; } });
-        }
-        // No live link: in production (the mailer failed) the step fails and is retried; elsewhere the mail guard refused the address on purpose, so the step is skipped as the email was.
-        if (!inviteLink) return deps.environment !== "production";
-        return whatsappStep(await requestWhatsapp(deps, submissionId, "set_password", { ...values, setPasswordUrl: inviteLink }));
+        const outcome = await withInviteLock(database, account.id, nowMs, async (): Promise<boolean | "no_contact"> => {
+          let current = await currentInviteLink(database, submissionId, account.id, nowMs);
+          if (current.state === "none") {
+            // The stored link was revoked or expired (or none was stored: the guard refused the address outside production). A new link, and its one email, only
+            // when WhatsApp can deliver it, at most once per activation call; a failed GHL request below leaves the stored link for the next retry (no new email).
+            const readiness = await whatsappReadiness(deps, submissionId);
+            // Nothing could reach the player (stubbed, no contact, failed): the request is recorded without a link (nothing is sent), with the usual retry and give-up rules.
+            if (readiness !== "live") return whatsappStep(await requestWhatsapp(deps, submissionId, "set_password", values));
+            const result = await invite();
+            // No live link: in production (the mailer failed) the step fails and is retried; elsewhere the guard refused the address on purpose, skipped as the email was.
+            if (result !== "sent" && result !== "not_sent") return deps.environment !== "production";
+            current = await currentInviteLink(database, submissionId, account.id, nowMs);
+          }
+          if (current.state === "accepted") {
+            // The player already set a password: no link-bearing message.
+            await record(deps, submissionId, "whatsapp_skipped", { template: "set_password", reason: "password_set" });
+            return true;
+          }
+          if (current.state === "none") return false;
+          const result = await requestSetPasswordWhatsapp(deps, submissionId, account.id, values);
+          if (result === "accepted") { await record(deps, submissionId, "whatsapp_skipped", { template: "set_password", reason: "password_set" }); return true; }
+          return result === "no_link" ? false : whatsappStep(result);
+        });
+        return outcome === "held" ? false : outcome;
       });
     }
     const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };

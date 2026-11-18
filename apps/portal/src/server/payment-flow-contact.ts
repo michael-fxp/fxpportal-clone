@@ -104,8 +104,11 @@ export async function whatsappReadiness(deps: ContactDeps, submissionId: string)
   } catch { return "failed"; }
 }
 
-/** Asks GHL to send one WhatsApp template, and records the request. Answers the result. Never throws. */
-export async function requestWhatsapp(deps: ContactDeps, submissionId: string, template: WhatsappTemplate, values: WhatsappValues, recipient: "player" | "payer" = "player"): Promise<"requested" | "stubbed" | "no_contact" | "failed"> {
+/**
+ * Asks GHL to send one WhatsApp template, and records the request. Answers the result. Never throws. `stillValid` (round 13) runs right before the first GHL write; false
+ * cancels the request ("failed", retried), so a set-password link revoked while the contact and fields were read is never sent.
+ */
+export async function requestWhatsapp(deps: ContactDeps, submissionId: string, template: WhatsappTemplate, values: WhatsappValues, recipient: "player" | "payer" = "player", stillValid?: () => Promise<boolean>): Promise<"requested" | "stubbed" | "no_contact" | "failed"> {
   let result: "requested" | "stubbed" | "no_contact" | "failed" = "failed";
   try {
     const linked = await linkContact(deps, submissionId);
@@ -117,6 +120,7 @@ export async function requestWhatsapp(deps: ContactDeps, submissionId: string, t
       const tag = whatsappTag(template);
       try {
         const field = (await getContactFields(config)).find(item => item.name?.trim().toLowerCase() === WHATSAPP_FIELD_LABEL.toLowerCase());
+        if (stillValid && !(await stillValid())) throw new Error("superseded");
         if (field) await updateContact(config, contactId, { customFields: [{ id: field.id, field_value: JSON.stringify({ template, recipient, ...values }) }] });
         // Removing first makes the tag new again, so the workflow's "tag added" trigger fires for a repeat template (the next reminder).
         await updateTags(config, contactId, "remove", [tag]).catch(() => undefined);

@@ -1,6 +1,6 @@
 # Plan: Post-onboarding payment flow (new onboarding flow from Jaden)
 
-Status: Plans 1, 2 and 3 built on `feat/0108-post_onboarding_payment_flow` (portal 0.3.126), PR #150 review fixes done (migration 0034), not merged, not deployed. The switch stays off until the owner turns it on.
+Status: Plans 1, 2 and 3 built on `feat/0108-post_onboarding_payment_flow` (portal 0.3.126), PR #150 review fixes done (migrations 0034 to 0038), not merged, not deployed. The switch stays off until the owner turns it on.
 
 The contract is GitHub issue #145 (summary, flow, To confirm items 1 to 26, Approach, Risks, 20 acceptance criteria, Decisions). Every "Proposal" in the issue is treated as decided. Where the Player Payment Plan PDF (version 1.0, 17 Nov 2026) covers a point, the PDF rule applies. This file gives the schema, the migration, the routes, the permissions, the scheduled-job mechanics with the no-duplicate guard, and the test list. It covers the three plans of the issue's Delivery section.
 
@@ -263,6 +263,17 @@ Round 11 (PR #150, owner decision 19 Nov 2026). No migration.
 Round 12 (PR #150). No migration.
 
 - The WhatsApp `set_password` step never makes an invitation while the email step (`activation:invite:<id>`) is unfinished or held by another call, so no link being emailed is revoked and a failed email never leaves WhatsApp with a link the email step later replaces. In a later run it re-issues a link only when `whatsappReadiness` says GHL can deliver (`live`); otherwise it records the request without a link (stubbed, no contact or failed) and the normal retry and give-up rules apply, so a stuck WhatsApp sends no stream of set-password emails. Tests: `tests/payment-flow-contact.test.ts` (round 12).
+
+Round 13 (PR #150). Migration `0038_payment_flow_invite_link.sql`: `payment_plans.invite_link`, `invite_id`.
+
+- Invariant (owner decision 19 Nov 2026, criterion 3): the latest emailed set-password link and the link in the latest WhatsApp `set_password` request are the same live link; no retry sends a stream of emails; no link is revoked while it is being sent.
+- The current live link is stored on the plan (`src/server/set-password-link.ts`). Every new-flow invitation writer stores it through `issueInvitation`'s `onLink` (setup's email step, the WhatsApp re-issue, Users > Resend invite for a player whose newest registration is new-flow). The write is conditional: only while that invitation is still open, so a slower writer whose link a newer invitation revoked cannot overwrite the newer link. The link is a secret: never logged, never in the evidence log or export, never selected into an admin API or page payload (`loadPlan` lists its columns).
+- Every one of those writers, and the set-password WhatsApp request, holds the account's invitation lock (`scheduled_sends` key `invite_lock:<account>`, 10-minute lease). Setup's email step and the WhatsApp step are retried when it is held; Users > Resend invite answers 409 "A set-password link is being sent to this player right now" (`in_progress`).
+- The WhatsApp step re-uses the stored link. If the player already used it (or the account is active) the step completes with a `whatsapp_skipped` event (`reason: password_set`) and no link-bearing message. If it is revoked or expired, a new link (one email) is issued at most once per activation call, only after the email step completed and when `whatsappReadiness` says `live`. A failed GHL request keeps the stored link, so the next retry re-uses it with no new email. When nothing could reach the player (stubbed, no contact, GHL failed) the request is recorded without a link; nothing leaves the portal then.
+- `requestWhatsapp` takes a `stillValid` check that runs right before the first GHL write (after the contact and field reads); the set-password request re-reads the stored link there and cancels (failed, retried) when it is no longer live or was replaced.
+- Users > Resend invite for a new-flow player stores the new link and, after the email, requests the WhatsApp `set_password` with it (best effort, recorded as usual).
+- Residual windows: (1) between the `stillValid` check and GHL accepting the write (one HTTP round trip), a writer outside the lock (Users > Revoke, a legacy approval or import invitation) can revoke the link; the next locked writer's own WhatsApp request then carries its new link. (2) A lock older than the lease (a request hung over 10 minutes) can be taken over. (3) GHL processes the field write and the tag separately; two requests close together could reach the workflow out of order (unchanged from round 11).
+- The round 11 test "the later retry issues a fresh link" is replaced: a retry now re-uses the live link. Tests: `tests/payment-flow-contact.test.ts` (round 13: writes rejected across 4 attempts give one email and the same link later; Users resend during setup's email is refused and nothing is revoked; an unlocked writer mid-email never leads to a revoked link in WhatsApp; ordinary resend updates WhatsApp; a used link sends nothing; export and review payload never hold the link).
 
 ## Tests (acceptance criteria 1 to 20)
 
