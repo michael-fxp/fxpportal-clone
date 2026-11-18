@@ -29,7 +29,7 @@ export const cvReviewManual: Manual = {
         ...(["not_started", ...CV_STORED_STATUSES] as const).map(status => `${admin[status]}: the player sees "${player[status]}".`),
         "Admins find all CVs in CV Review. The All tab shows each status.",
       ],
-      image: image("admin-queue", "The CV Review page on the All tab with one made-up player in each status from Own CV check to Approved."),
+      image: image("admin-queue", "The CV Review page on the All tab with one made-up player in each status from Needs review to Approved."),
     },
     {
       title: "Player: open the CV Upload tab and add your CV",
@@ -54,7 +54,7 @@ export const cvReviewManual: Manual = {
         "If the CV is not correct, click Fail the check. Select a reason or type a note. Click Send note.",
         `The status changes to ${both("own_failed")}.`,
       ],
-      image: image("admin-own-check", "The CV Review page of one player in Own CV check with Open PDF, Approve and Fail the check."),
+      image: image("admin-own-check", "The CV Review page of one player in Needs review with Open PDF, Approve and Fail the check."),
     },
     {
       title: "Email: the CV needs a change",

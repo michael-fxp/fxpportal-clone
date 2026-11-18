@@ -435,3 +435,17 @@ export async function sendApprovalPaymentLink(request: Request, deps: ApprovalDe
     return denied(500, "The payment link could not be sent. Try again.");
   }
 }
+
+/** The profile band of the CV review page: the contact's newest registration, in the shape `ApprovalHeader` takes. Undefined when the contact has none. */
+export async function readProfileForContact(db: D1Database, contactId: string) {
+  const row = await db.prepare(`SELECT s.id, s.status, s.version, s.answers_json, s.files_json, s.submitted_at, s.ghl_contact_id, s.submitted_by_email, sb.name AS submitter_name
+      FROM onboarding_submissions s LEFT JOIN account sb ON sb.id = s.submitted_by_user_id WHERE s.ghl_contact_id = ? ORDER BY s.submitted_at DESC LIMIT 1`).bind(contactId)
+    .first<SubmissionRow & { submitted_at: string; ghl_contact_id: string | null; submitted_by_email: string | null; submitter_name: string | null }>();
+  if (!row) return undefined;
+  const answers = answersOf(row), ledger = summarize(await loadLedger(db, row.id));
+  return {
+    applicantName: applicantName(answers), groups: reviewGroups(answers, ledger), reference: submissionReference(row.id), submittedAt: row.submitted_at,
+    submittedBy: row.submitted_by_email ? { name: row.submitter_name ?? row.submitted_by_email, email: row.submitted_by_email } : null,
+    linked: row.ghl_contact_id !== null, status: row.status, statusLabel: approvalStatusLabel(row.status),
+  };
+}
