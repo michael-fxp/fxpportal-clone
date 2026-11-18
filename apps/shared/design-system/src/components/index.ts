@@ -4,6 +4,8 @@ export * from "./field";
 export * from "./dropdown";
 export * from "./selection-dropdown";
 export * from "./phone-field";
+export * from "./money-input";
+export * from "./date-picker";
 export * from "./upload-dropzone";
 export * from "./file-thumbnail";
 export * from "./media-thumbnail";

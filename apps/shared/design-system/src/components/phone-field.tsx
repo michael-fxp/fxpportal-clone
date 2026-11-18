@@ -71,7 +71,7 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <div className={"phone-component" + (className ? " " + className : "")}>
-        {label && <Label className="phone-label" htmlFor={id}>{label}{required ? " (required)" : ""}</Label>}
+        {label && <Label className="phone-label" htmlFor={id}>{label}{required ? " *" : ""}</Label>}
         <PopoverAnchor asChild>
           <div className={"field phone-control" + (error ? " is-error" : "")}>
             <PopoverTrigger asChild>

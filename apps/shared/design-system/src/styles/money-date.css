@@ -1,0 +1,41 @@
+/* MoneyInput and DatePicker (onboarding payment details). Tokens only, so light and dark follow the theme. */
+.ds-money{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ds-money__control{display:flex;align-items:center;gap:8px;box-sizing:border-box;min-height:47px;padding:0 4px 0 13px;border-radius:12px}
+.ds-money__amount{display:flex;flex:1;min-width:0;align-items:baseline;gap:2px;font-family:var(--font-mono);font-size:14px;font-weight:400;line-height:1.5;color:var(--ink)}
+.ds-money__symbol{flex:none;color:var(--muted)}
+.ds-money .ds-money__control input.ds-money__input:not([type=checkbox]){flex:1;width:auto;min-width:0;min-height:0;box-sizing:border-box;margin:0;padding:0;border:0;border-radius:0;background:transparent;outline:0;font:inherit;color:inherit;font-variant-numeric:tabular-nums}
+.ds-money .ds-money__control input.ds-money__input:not([type=checkbox])::placeholder{color:var(--muted)}
+.ds-money__control:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.ds-money__control.is-error{border-color:var(--error)}
+.ds-money__currency{flex:none;width:auto}
+.ds-money__code{flex:none;padding:0 12px;font-size:13px;font-weight:500;color:var(--ink)}
+.ds-money__toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ds-money__chips{display:flex;gap:6px;flex-wrap:wrap}
+.ds-money__chip{height:30px;padding:0 12px;border:1px solid var(--line);border-radius:9999px;background:var(--surface);color:var(--muted);font-size:12px;font-weight:500;cursor:pointer;transition:background .15s,color .15s}
+.ds-money__chip:hover:not(:disabled){background:var(--surface-subtle);color:var(--ink)}
+.ds-money__chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-money__chip:disabled{opacity:.48;cursor:not-allowed}
+.ds-money__range{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ds-date-picker{display:flex;width:100%;box-sizing:border-box;min-height:47px;padding:12px 13px;border-radius:12px;align-items:center;gap:10px;text-align:left;font:inherit;font-size:14px;line-height:1.5;color:var(--ink);cursor:pointer}
+.ds-date-picker:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-date-picker:disabled{cursor:not-allowed}
+.ds-date-picker__icon{flex:none;color:var(--muted)}
+.ds-date-picker__value.is-placeholder{color:var(--muted)}
+.ds-date-picker__popover{z-index:1000;box-sizing:border-box;border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:12px;color:var(--ink)}
+.ds-calendar{--cell:36px;font-size:13px}
+.ds-calendar .rdp-months{position:relative}
+.ds-calendar .rdp-month_caption{display:flex;align-items:center;height:var(--cell);padding:0 4px;font-weight:600}
+.ds-calendar .rdp-nav{position:absolute;top:0;right:0;display:flex;gap:4px}
+.ds-calendar :is(.rdp-button_previous,.rdp-button_next){display:grid;place-items:center;width:var(--cell);height:var(--cell);border:0;border-radius:10px;background:transparent;color:var(--ink);cursor:pointer}
+.ds-calendar :is(.rdp-button_previous,.rdp-button_next):hover:not(:disabled){background:var(--surface-subtle)}
+.ds-calendar :is(.rdp-button_previous,.rdp-button_next):disabled{color:var(--muted);opacity:.48;cursor:not-allowed}
+.ds-calendar .rdp-month_grid{border-collapse:collapse;margin-top:4px}
+.ds-calendar .rdp-weekday{width:var(--cell);height:28px;font-size:11px;font-weight:500;color:var(--muted)}
+.ds-calendar .rdp-day{padding:1px;text-align:center}
+.ds-calendar .rdp-day_button{width:var(--cell);height:var(--cell);border:0;border-radius:10px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+.ds-calendar .rdp-day_button:hover:not(:disabled){background:var(--surface-subtle)}
+.ds-calendar .rdp-day_button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.ds-calendar .rdp-today .rdp-day_button{box-shadow:inset 0 0 0 1px var(--line);font-weight:600}
+.ds-calendar .rdp-selected .rdp-day_button{background:var(--action);color:var(--surface);font-weight:600}
+.ds-calendar .rdp-outside .rdp-day_button{color:var(--muted)}
+.ds-calendar .rdp-disabled .rdp-day_button{color:var(--muted);opacity:.4;cursor:not-allowed}
