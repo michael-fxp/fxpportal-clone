@@ -205,10 +205,11 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   // Round 6, item 5: a failed try while the contact is still missing is uncounted (the attempt is given back).
   const contactMissing = async (id: string) => !!(await database.prepare("SELECT 1 FROM onboarding_submissions WHERE id = ? AND ghl_contact_id IS NULL").bind(id).first());
 
-  // Unpaid offers: payer reminders, the closer flag, the open card link at expiry.
+  // Unpaid offers: payer reminders, the closer flag, the open card link at expiry. Round 10: they start once the set-password email went out (`invite_sent_at`),
+  // even if another setup step (the letter, a WhatsApp copy) is still unfinished, so a partial setup never silences them (criterion 15).
   await job("unpaid", async () => {
     const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, s.status, p.invite_sent_at, p.activated_at, p.offer_expires_on, p.reminder_1d_at, p.reminder_3d_at, p.reminder_expiry_at, p.closer_flag_at
-      FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND s.status IN ${UNPAID} AND p.activated_at IS NOT NULL AND p.funds_received_at IS NULL`).all<UnpaidRow>();
+      FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND s.status IN ${UNPAID} AND (p.activated_at IS NOT NULL OR p.invite_sent_at IS NOT NULL) AND p.funds_received_at IS NULL`).all<UnpaidRow>();
     for (const row of results) {
       const plan = await planOf(row.id);
       if (!plan) continue;

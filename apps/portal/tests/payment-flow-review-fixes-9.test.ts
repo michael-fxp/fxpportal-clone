@@ -80,3 +80,21 @@ test("round 9b: a change between the WhatsApp retry's read and its claim cancels
     assert.ok(await closed(database, key));
   } finally { await proxy.dispose(); }
 });
+
+test("round 10: reminders and the closer flag run after the invite went out, even when another setup step failed", async () => {
+  const { proxy, database, flow } = await setupDb("awaiting_payment");
+  try {
+    const id = seedSubmissionId("awaiting_payment");
+    // The invite went out 26 hours ago, but setup never finished (the letter failed and the retries stopped). The offer ends today.
+    await database.prepare("UPDATE payment_plans SET activated_at = NULL, activation_failed_at = ?, invite_sent_at = ?, offer_expires_on = '2026-11-18', reminder_1d_at = NULL, reminder_3d_at = NULL, reminder_expiry_at = NULL, closer_flag_at = NULL WHERE submission_id = ?")
+      .bind(new Date(NOW - 60 * MIN).toISOString(), new Date(NOW - 26 * 60 * MIN).toISOString(), id).run();
+    const counts = await quietly(() => runPaymentJobs(flow));
+    assert.ok(counts.reminders >= 1, "the payer gets reminders");
+    assert.equal(counts.closerFlags, 1, "the closer is flagged before expiry");
+    // Without the invite, nothing runs: the player cannot sign in yet.
+    await database.prepare("UPDATE payment_plans SET invite_sent_at = NULL, reminder_1d_at = NULL, reminder_expiry_at = NULL, closer_flag_at = NULL WHERE submission_id = ?").bind(id).run();
+    await database.prepare("DELETE FROM scheduled_sends WHERE key LIKE ?").bind(`%${id}%`).run();
+    const none = await quietly(() => runPaymentJobs(flow));
+    assert.equal(none.reminders + none.closerFlags, 0);
+  } finally { await proxy.dispose(); }
+});

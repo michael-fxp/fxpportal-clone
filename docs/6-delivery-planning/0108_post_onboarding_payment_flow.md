@@ -252,6 +252,10 @@ Round 9 (PR #150). No migration.
 - The `whatsapp` job closes a reminder's open WhatsApp copy instead of retrying it when the unpaid offer has expired (criterion 15), or when the second due date in the key no longer matches the plan's current second due date (a void moved it). Nothing is sent for such a copy. Test: `tests/payment-flow-review-fixes-9.test.ts`.
 - The `whatsapp` retry reads the plan-state snapshot before it works out the amount, and its claim re-checks that snapshot (round 8's guard). A card request, record or void between the read and the claim cancels the try; the next run recomputes the amount and sends.
 
+Round 10 (PR #150). No migration.
+
+- The unpaid job (payer reminders, the closer expiry flag, the expired invoice flag) starts once the set-password email went out (`invite_sent_at`), not only after every setup step completed (`activated_at`). A failed letter or WhatsApp copy no longer silences them (criterion 15). Test: `tests/payment-flow-review-fixes-9.test.ts`.
+
 ## Tests (acceptance criteria 1 to 20)
 
 | AC | Test (node test runner unless noted) | Plan |
