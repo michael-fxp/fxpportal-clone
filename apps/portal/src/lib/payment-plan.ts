@@ -343,6 +343,9 @@ export const planActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("contact_first") }),
   z.strictObject({ action: z.literal("invoice_cancelled") }),
   z.strictObject({ action: z.literal("return_to_bank") }),
+  // Review round 4, items 5 and 6: a funds reviewer restarts deliveries the retry jobs gave up on.
+  z.strictObject({ action: z.literal("retry_activation") }),
+  z.strictObject({ action: z.literal("retry_welcome") }),
 ]);
 export type PlanActionBody = z.infer<typeof planActionSchema>;
 

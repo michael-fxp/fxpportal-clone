@@ -169,6 +169,17 @@ Round 3 (PR #150). Migration `0036_payment_flow_send_steps.sql`: `scheduled_send
 
 Tests: `tests/payment-flow-review-fixes-3.test.ts` (one test per item); `payment-flow-cron.test.ts` counts include `activationFailures` and `welcomes`.
 
+Round 4 (PR #150). Migration `0037_payment_flow_welcome_attempts.sql`: `payment_plans.welcome_attempts`, `welcome_failed_at`.
+
+1. Welcome Pack: the generator returns nothing on a failure. A welcome step that carries the pack (player email, payer copy, `welcome_pack` event, WhatsApp) then fails: its key is released, `welcome_sent_at` is not stamped and the `welcomes` job retries. No email goes out without the pack. Without a generator binding (tests) the steps go without a link.
+2. Activation retries run in every new-flow status while `activated_at` is null (the split checks stay). A setup whose letter failed is finished after the player uploaded a proof or requested a card. Completed steps are not sent again.
+3. WhatsApp requests in activation and welcome: `failed` and `no_contact` fail the step (retried); the staging or read-only `stubbed` result completes it.
+4. Short first payment in Proof uploaded: the payment screen shows the bank details with the reference and the remaining balance (EUR and the local amount at the fixed rate) and takes one more proof. The server did not allow this before; the upload now accepts it in Proof uploaded while part is recorded, the total is short and no proof waits (the status stays, checked again in the insert).
+5. "Retry setup emails" at /approvals/[id] (funds reviewers) after the activation job gave up: clears `activation_failed_at` and `activation_attempts` (event `activation_retried`) and runs the activation. The reviewer notice names the button.
+6. Welcome retries: fewest attempts then oldest first, each counted; after 5, `welcome_failed_at`, a `welcome_failed` event and a notice to the funds reviewers. "Retry welcome" at /approvals/[id] clears both (event `welcome_retried`) and runs the welcome.
+
+Tests: `tests/payment-flow-review-fixes-4.test.ts` (one test per item); `payment-flow-cron.test.ts` counts include `welcomeFailures`.
+
 ### Local demo (plan 3)
 
 From the repository root, with the encrypted env files and keys restored:

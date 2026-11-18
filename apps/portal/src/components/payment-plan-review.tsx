@@ -57,6 +57,18 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
       <DetailHeader title={review.playerName || review.playerEmail} meta={[review.playerEmail]} badges={<StatusBadge tone={TONE[review.status] ?? "neutral"}>{review.statusLabel}</StatusBadge>} />
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {!reviewer && <Alert tone="info">Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.</Alert>}
+      {review.activationFailedAt && (
+        <Alert tone="warning" title="Setup not sent">
+          The account, letter or set-password email could not be sent after several tries ({when(review.activationFailedAt)}). Check the email address and the mail service, then use Retry setup emails on the registration.
+          {reviewer && <><br /><Button variant="secondary" disabled={busy} onClick={() => void act({ action: "retry_activation" }, "Setup emails retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.")}>Retry setup emails</Button></>}
+        </Alert>
+      )}
+      {review.welcomeFailedAt && (
+        <Alert tone="warning" title="Welcome not sent">
+          The You&apos;re in email, the Welcome Pack or the WhatsApp request could not be sent after several tries ({when(review.welcomeFailedAt)}). Check the email address, the mail service and the Welcome Pack service, then use Retry welcome on the registration.
+          {reviewer && <><br /><Button variant="secondary" disabled={busy} onClick={() => void act({ action: "retry_welcome" }, "Welcome retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.")}>Retry welcome</Button></>}
+        </Alert>
+      )}
       <Card><ReceiptSlip title="Payment plan" details={setup} total={{ label: "Amount due now", value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} /></Card>
       {review.canSetExpiry && (
         <Card>

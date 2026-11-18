@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { runPaymentJobs } from "../src/server/payment-flow-jobs";
+import { activatePlan, paymentScreen, planAction, planReview, uploadProof, welcome } from "../src/server/payment-flow";
+import type { FlowDeps } from "../src/server/payment-flow";
+import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
+import type { SeedState } from "../src/server/payment-flow-seed";
+import { resetFieldCache } from "../src/server/ghl";
+import type { GhlConfig } from "../src/server/ghl";
+import { PaymentScreenView } from "../src/components/payment-screen";
+import type { Mail } from "../src/lib/approval-notice";
+import { openPortalDb } from "./portal-db";
+import { receiptFile } from "./onboarding-fixtures";
+
+/*
+ * Plan 0108, review fixes round 4 of PR #150 (items 1 to 6), against a local D1 with a recording mailer and no network.
+ */
+// tsx compiles the design-system sources with the classic JSX runtime, which looks up a global React.
+Object.assign(globalThis, { React });
+const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z"), MIN = 60_000;
+const LORE = { id: "lore", role: "admin", status: "active", mustChangePassword: false };
+const ADA = { id: "admin-2", role: "admin", status: "active", mustChangePassword: false };
+const player = (state: SeedState) => ({ id: `seed-pay-${state}`, role: "player", status: "active" });
+const sub = seedSubmissionId;
+const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
+const jsonRequest = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
+const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error, warn = console.warn; console.log = console.error = console.warn = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; console.warn = warn; } };
+async function proofRequest() {
+  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name);
+  const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
+  return new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
+}
+/** A live GHL whose every call fails (no contact can be made, no tag set). */
+const downGhl: GhlConfig = { token: "t", locationId: "L", contactType: "customer", fetchImpl: (async () => new Response("down", { status: 500 })) as typeof fetch, baseUrl: "http://127.0.0.1:9" };
+const upGhl: GhlConfig = { ...downGhl, fetchImpl: (async (input: string | URL | Request) => new URL(String(input)).pathname.endsWith("/customFields") ? Response.json({ customFields: [] }) : Response.json({})) as typeof fetch };
+
+async function setupDb(states: readonly SeedState[]) {
+  const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
+  await database.batch([
+    database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)"),
+    database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('admin-2','Ada','ada@example.test','admin','active',1)"),
+  ]);
+  await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
+  for (const state of states) await run(database, seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-30" }));
+  let clock = NOW;
+  const flow: FlowDeps = { database, files: opened.files, mailer: async mail => { sent.push(mail); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => clock };
+  const act = (state: SeedState, body: unknown, user = LORE, deps = flow) => planAction(jsonRequest(`/api/approvals/${sub(state)}/plan`, body), deps, user, sub(state));
+  const count = async (state: SeedState, kind: string) => (await database.prepare("SELECT COUNT(*) AS n FROM plan_events WHERE submission_id = ? AND kind = ?").bind(sub(state), kind).first<{ n: number }>())?.n ?? 0;
+  const col = async (state: SeedState, column: string) => (await database.prepare(`SELECT ${column} AS v FROM payment_plans WHERE submission_id = ?`).bind(sub(state)).first<{ v: string | number | null }>())?.v ?? null;
+  const key = async (name: string) => await database.prepare("SELECT completed_at FROM scheduled_sends WHERE key = ?").bind(name).first<{ completed_at: string | null }>();
+  return { ...opened, sent, flow, act, count, col, key, setClock: (ms: number) => { clock = ms; } };
+}
+const resetActivation = (database: D1Database, id: string) => database.prepare("UPDATE payment_plans SET activated_at = NULL, letter_sent_at = NULL, invite_sent_at = NULL, created_at = '2026-11-01T00:00:00Z' WHERE submission_id = ?").bind(id).run();
+const resetWelcome = (database: D1Database, id: string) => database.prepare("UPDATE payment_plans SET welcome_sent_at = NULL, funds_received_at = '2026-11-15T00:00:00Z' WHERE submission_id = ?").bind(id).run();
+
+test("round 4 item 1: a failed Welcome Pack fails the steps that carry it: no email without the pack, no welcome_sent_at, the job retries with the pack", async () => {
+  const { proxy, database, sent, flow, key, col } = await setupDb(["funds_received"]);
+  try {
+    const id = sub("funds_received"), to = "pay-funds-received@example.test";
+    await resetWelcome(database, id);
+    const made: { url?: string } = {};
+    const withPdf: FlowDeps = { ...flow, welcomePdf: async () => made.url };
+    assert.equal(await quietly(() => welcome(withPdf, id)), false);
+    assert.equal(sent.filter(mail => mail.to === to).length, 0, "no You're in without the pack");
+    assert.equal(await col("funds_received", "welcome_sent_at"), null);
+    assert.equal(await key(`welcome:youre_in:${id}`), null, "the step's key is released for the retry");
+    assert.equal(await key(`welcome:pack_event:${id}`), null);
+    const pdf = made.url = "https://files.test/welcome.pdf";
+    const counts = await quietly(() => runPaymentJobs(withPdf));
+    assert.equal(counts.welcomes, 1);
+    assert.ok(await col("funds_received", "welcome_sent_at"));
+    const mails = sent.filter(mail => mail.to === to);
+    assert.equal(mails.length, 1);
+    assert.ok(mails[0]!.text.includes(pdf), "the email carries the pack");
+  } finally { await proxy.dispose(); }
+});
+
+test("round 4 item 2: an unfinished setup delivery is finished after the player moved on to Proof uploaded; completed steps are not sent again", async () => {
+  const { proxy, database, sent, flow, count, col, setClock } = await setupDb(["awaiting_payment"]);
+  try {
+    const id = sub("awaiting_payment"), to = "pay-awaiting-payment@example.test";
+    await resetActivation(database, id);
+    const letterFails: FlowDeps = { ...flow, mailer: async mail => { if (mail.to === to && mail.attachments?.length) throw new Error("mail down"); sent.push(mail); } };
+    assert.equal(await quietly(() => activatePlan(letterFails, id)), "failed");
+    const payerCopies = sent.filter(mail => mail.to === "payer@example.test").length;
+    // The player pays and uploads a proof meanwhile.
+    await database.prepare("UPDATE onboarding_submissions SET status = 'proof_uploaded' WHERE id = ?").bind(id).run();
+    setClock(NOW + 11 * MIN);
+    const counts = await quietly(() => runPaymentJobs(flow));
+    assert.equal(counts.activations, 1, "the job retries outside Awaiting payment");
+    assert.ok(await col("awaiting_payment", "activated_at"));
+    assert.equal(sent.filter(mail => mail.to === to && mail.attachments?.length).length, 1, "the letter goes once");
+    assert.equal(sent.filter(mail => mail.to === "payer@example.test").length, payerCopies, "the payer copy is not sent again");
+    assert.equal(await count("awaiting_payment", "account_created"), 1);
+    assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(id).first<{ status: string }>())?.status, "proof_uploaded");
+  } finally { await proxy.dispose(); }
+});
+
+test("round 4 item 3: a WhatsApp request that failed or found no contact is a failed step and is retried; the stub completes", async () => {
+  const { proxy, database, flow, key, col } = await setupDb(["awaiting_payment", "funds_received"]);
+  try {
+    resetFieldCache();
+    // Activation: live GHL down, no contact yet: no_contact.
+    const id = sub("awaiting_payment");
+    await resetActivation(database, id);
+    await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = NULL WHERE id = ?").bind(id).run();
+    assert.equal(await quietly(() => activatePlan({ ...flow, ghl: async () => downGhl }, id)), "failed");
+    assert.equal(await col("awaiting_payment", "activated_at"), null);
+    assert.equal(await key(`activation:whatsapp_letter:${id}`), null, "no_contact released the step");
+    assert.ok((await key(`activation:letter:${id}`))?.completed_at, "the email step completed");
+    // Without live GHL the request is the stub: done.
+    assert.equal(await quietly(() => activatePlan(flow, id)), "activated");
+    assert.ok((await key(`activation:whatsapp_letter:${id}`))?.completed_at);
+
+    // Welcome: a live contact, GHL down: failed.
+    const paid = sub("funds_received");
+    await resetWelcome(database, paid);
+    await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = 'ghl-1' WHERE id = ?").bind(paid).run();
+    assert.equal(await quietly(() => welcome({ ...flow, ghl: async () => downGhl }, paid)), false);
+    assert.equal(await col("funds_received", "welcome_sent_at"), null);
+    assert.equal(await key(`welcome:whatsapp:${paid}`), null);
+    resetFieldCache();
+    assert.equal(await quietly(() => welcome({ ...flow, ghl: async () => upGhl }, paid)), true, "requested on the retry");
+    assert.ok(await col("funds_received", "welcome_sent_at"));
+  } finally { await proxy.dispose(); }
+});
+
+test("round 4 item 4: a short first payment in Proof uploaded shows the bank block with the remaining balance and takes one more proof", async () => {
+  const { proxy, database, flow, act } = await setupDb(["proof_uploaded"]);
+  try {
+    const id = sub("proof_uploaded"), payer = player("proof_uploaded");
+    await paymentScreen(flow, payer);
+    let screen = await paymentScreen(flow, payer);
+    assert.equal(screen?.canUpload, false, "a proof waits: no upload");
+    assert.equal((await quietly(async () => uploadProof(await proofRequest(), flow, payer))).status, 409);
+    assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "500", receivedOn: "2026-11-18" })).status, 200);
+    screen = await paymentScreen(flow, payer);
+    const due = Number((await database.prepare("SELECT bt_price_minor AS v FROM payment_plans WHERE submission_id = ?").bind(id).first<{ v: number }>())!.v);
+    assert.equal(screen?.canUpload, true);
+    assert.ok(screen?.banks.find(block => block.currency === "EUR")?.amounts.length === 1, "only the rest of the first payment");
+    const html = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen!, playerName: "Pay" }));
+    assert.ok(html.includes("Pay the rest"));
+    assert.ok(html.includes(screen!.reference));
+    assert.ok(html.includes(screen!.banks.find(block => block.currency === "EUR")!.amounts[0]!), "the remaining balance in EUR");
+    assert.ok(screen!.banks.some(block => block.currency !== "EUR" && block.amounts.length && html.includes(block.amounts[0]!)), "and the converted amount");
+    assert.equal((await quietly(async () => uploadProof(await proofRequest(), flow, payer))).status, 200);
+    assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(id).first<{ status: string }>())?.status, "proof_uploaded");
+    assert.equal((await paymentScreen(flow, payer))?.canUpload, false, "one proof waits at a time");
+    assert.equal((await quietly(async () => uploadProof(await proofRequest(), flow, payer))).status, 409);
+    assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: String((due - 50000) / 100), receivedOn: "2026-11-18" })).status, 200);
+    assert.equal((await paymentScreen(flow, payer))?.canUpload, false, "covered: no further upload");
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.canFundsReceived, true);
+  } finally { await proxy.dispose(); }
+});
+
+test("round 4 item 5: after the activation retries gave up a funds reviewer can Retry setup emails", async () => {
+  const { proxy, database, sent, flow, act, count, col } = await setupDb(["awaiting_payment"]);
+  try {
+    const id = sub("awaiting_payment"), to = "pay-awaiting-payment@example.test";
+    await resetActivation(database, id);
+    const failing: FlowDeps = { ...flow, mailer: async mail => { if (mail.to === to) throw new Error("mail down"); sent.push(mail); } };
+    for (let attempt = 0; attempt < 5; attempt++) await quietly(() => runPaymentJobs(failing));
+    assert.ok(await col("awaiting_payment", "activation_failed_at"));
+    const notice = await database.prepare("SELECT body FROM notifications WHERE account_id = 'lore' AND kind = 'payment_activation_failed'").first<{ body: string }>();
+    assert.ok(notice?.body.includes("Retry setup emails"));
+    assert.ok((await planReview(database, id, { id: "lore", reviewer: true }))?.activationFailedAt);
+    assert.equal((await act("awaiting_payment", { action: "retry_activation" }, ADA)).status, 403, "funds reviewers only");
+    assert.equal((await quietly(() => act("awaiting_payment", { action: "retry_activation" }))).status, 200);
+    assert.equal(await count("awaiting_payment", "activation_retried"), 1);
+    assert.equal(await col("awaiting_payment", "activation_failed_at"), null);
+    assert.equal(await col("awaiting_payment", "activation_attempts"), 0);
+    assert.ok(await col("awaiting_payment", "activated_at"), "activatePlan ran");
+    assert.equal(sent.filter(mail => mail.to === to && mail.attachments?.length).length, 1);
+    assert.equal((await act("awaiting_payment", { action: "retry_activation" })).status, 409, "nothing to retry");
+  } finally { await proxy.dispose(); }
+});
+
+test("round 4 item 6: the welcome job counts attempts and gives up after 5 with evidence and a reviewer notice; Retry welcome restarts it", async () => {
+  const { proxy, database, sent, flow, act, count, col } = await setupDb(["funds_received", "funds_received_split"]);
+  try {
+    const id = sub("funds_received"), other = sub("funds_received_split");
+    await resetWelcome(database, id);
+    await resetWelcome(database, other);
+    await database.prepare("UPDATE payment_plans SET welcome_attempts = 3 WHERE submission_id = ?").bind(other).run();
+    const failing: FlowDeps = { ...flow, mailer: async mail => { if (mail.to === "payer@example.test") throw new Error("mail down"); sent.push(mail); } };
+    // The fewest-tried plan runs first (a LIMIT would reach it before the other).
+    const order: string[] = [];
+    const watching: FlowDeps = { ...failing, database: new Proxy(database, { get(target, prop) {
+      if (prop === "prepare") return (sql: string) => { const real = target.prepare(sql); if (!sql.startsWith("UPDATE payment_plans SET welcome_attempts")) return real; return { bind: (...values: unknown[]) => { order.push(String(values[0])); return real.bind(...values); } } as unknown as D1PreparedStatement; };
+      const value = (target as unknown as Record<string | symbol, unknown>)[prop]; return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    } }) };
+    await quietly(() => runPaymentJobs(watching));
+    assert.deepEqual(order.slice(0, 2), [id, other]);
+    for (let attempt = 0; attempt < 4; attempt++) await quietly(() => runPaymentJobs(failing));
+    assert.equal(await col("funds_received", "welcome_attempts"), 5);
+    assert.ok(await col("funds_received", "welcome_failed_at"));
+    assert.equal(await count("funds_received", "welcome_failed"), 1);
+    const notice = await database.prepare("SELECT title, body FROM notifications WHERE account_id = 'lore' AND kind = 'payment_welcome_failed' AND href = ?").bind(`/approvals/${id}`).first<{ title: string; body: string }>();
+    assert.ok(notice?.body.includes("Retry welcome"));
+    const after = await quietly(() => runPaymentJobs(failing));
+    assert.equal(after.welcomeFailures, 0);
+    assert.equal(await col("funds_received", "welcome_attempts"), 5, "no more attempts");
+    assert.ok((await planReview(database, id, { id: "lore", reviewer: true }))?.welcomeFailedAt);
+    assert.equal((await act("funds_received", { action: "retry_welcome" }, ADA)).status, 403);
+    assert.equal((await quietly(() => act("funds_received", { action: "retry_welcome" }))).status, 200);
+    assert.equal(await count("funds_received", "welcome_retried"), 1);
+    assert.equal(await col("funds_received", "welcome_attempts"), 0);
+    assert.ok(await col("funds_received", "welcome_sent_at"), "the welcome finished");
+    assert.equal(sent.filter(mail => mail.to === "pay-funds-received@example.test").length, 1, "the player's email went once");
+    assert.equal((await act("funds_received", { action: "retry_welcome" })).status, 409);
+  } finally { await proxy.dispose(); }
+});

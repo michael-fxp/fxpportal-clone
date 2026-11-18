@@ -37,9 +37,18 @@ export function PaymentScreenView({ screen, playerName }: { screen: Screen; play
         : !paid && <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>Complete your payment before the end of that day.</Alert>}
       {verifying && (
         <ConfirmationPanel status="Proof uploaded" title="Payment sent, we're verifying" description="Thank you. The team is checking your payment with the bank. You can start your steps now.">
-          {screen.amountStillDue && <Alert tone="warning" title="Amount still due">{screen.amountStillDue} is still due. Transfer it with the same reference.</Alert>}
+          {screen.amountStillDue && <Alert tone="warning" title="Amount still due">{screen.amountStillDue} is still due. Transfer it with the same reference{screen.canUpload ? ", then upload the proof below" : ""}.</Alert>}
           <a className={buttonClass()} href="/player/home">Start your steps</a>
         </ConfirmationPanel>
+      )}
+      {verifying && screen.canUpload && (
+        // Review round 4, item 4: a short first payment shows the bank details with the remaining balance (EUR and the local amount at the fixed rate) and takes the proof of the rest.
+        <Card className="pay-card">
+          <h2 className="section-title">Pay the rest</h2>
+          <BankDetailsList accounts={accounts} reference={screen.reference} referenceHelp="Quote the same reference as your first transfer." />
+          <Divider variant="dashed" />
+          <ProofForm />
+        </Card>
       )}
       {paid && (
         <ConfirmationPanel status="Funds received" title="You're in" description="We received your payment. The team starts work now.">
