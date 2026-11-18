@@ -12,16 +12,17 @@ export const PLAYER_INVITE_BUTTON = "Activate portal";
 export const WELCOME_GUIDE_LABEL = "Welcome guide (PDF)";
 
 /** `welcomePdfUrl` is the public link of the player's Welcome PDF: when given it is in the body; without it the email is the plain activation email. `contact` is the support text (SUPPORT_CONTACT). */
-export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string }): Mail {
+/** `intro` replaces the approval sentence (plan 0108: a new-flow account is made at setup, before any payment). */
+export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string }): Mail {
   const name = bodyLine(input.firstName) || "there";
   const contact = bodyLine(input.contact ?? "");
   const greeting = `Hi ${name},`;
-  const intro = "Your FutXPerform registration is approved. Activate your Player Portal and choose your own password.";
+  const intro = input.intro ?? "Your FutXPerform registration is approved. Activate your Player Portal and choose your own password.";
   const expiry = `This link works once and expires in ${INVITE_HOURS} hours. If it has expired, ask the FutXPerform team for a new one.`;
   const help = contact ? `Questions? Contact us: ${contact}` : "Questions? Reply to the FutXPerform team.";
   const never = "We never email passwords. If you did not expect this message, you can ignore it.";
   const html = emailLayout({
-    preheader: "Your registration is approved. Activate your Player Portal.",
+    preheader: input.intro ? "Set your password to open your Player Portal." : "Your registration is approved. Activate your Player Portal.",
     logoUrl: emailLogoUrl(input.link),
     blocks: [
       emailParagraph(greeting), emailParagraph(intro), emailButton(input.link, PLAYER_INVITE_BUTTON),

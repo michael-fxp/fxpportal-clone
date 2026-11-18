@@ -10,6 +10,8 @@ import { appEnvironment } from "@/server/environment";
 import { ghlConfig } from "@/server/ghl";
 import { guardianCardState } from "@/server/guardian";
 import { refusePasswordInUrl } from "@/server/password-url";
+import { PaymentSettingsCard } from "@/components/payment-settings-card";
+import { isFundsReviewer, readPaymentSettings } from "@/server/payment-flow";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await refusePasswordInUrl("/settings", searchParams);
@@ -17,6 +19,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   // Plan 0073: only a player's Settings reads GHL, for the guardian card. Other roles make no new read and see the same page.
   const user = (await session())?.user;
   const guardian = user?.role === "player" ? await guardianCardState(await db(), user, ghlConfig) : null;
+  // Plan 0108: the payment settings are for funds reviewers only (the API checks again).
+  const payment = user?.role === "admin" && await isFundsReviewer(await db(), user.id) ? await readPaymentSettings(await db()) : null;
   return (
     <div className="admin-grid">
       <h1 className="sr-only">Settings</h1>
@@ -31,6 +35,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <p className="muted">Choose a password of 8–256 characters. Other sessions will be signed out.</p>
         <SettingsPasswordForm />
       </Card>
+      {payment && <PaymentSettingsCard initial={payment} />}
       <SignInSessions />
       <AboutCard version={APP_VERSION} environment={environment} />
     </div>

@@ -54,6 +54,8 @@ const json = (body: Record<string, unknown>, status: number, headers: Record<str
 const denied = (status: number, error: string) => json({ error }, status);
 const generic = () => denied(500, "Applications could not be loaded. Try again.");
 const ID = /^[A-Za-z0-9-]{1,64}$/;
+/** The answer of the old decision and payment-link routes for a new-flow registration (plan 0108). */
+export const NEW_FLOW_REFUSED = "This registration uses the new payment flow. Review it on its page: proof, payment and Funds received.";
 
 /** Logs an event name and a status. Never answers, emails, file names or storage keys. */
 const log = (event: string, extra: Record<string, string | number> = {}) => console.error(JSON.stringify({ event, ...extra }));
@@ -343,8 +345,10 @@ export async function decideApproval(request: Request, deps: ApprovalDeps, id: s
     // The schema has already required the tick for an approval, so a request without it never reaches the lookup or GHL.
     const paymentCheck = decision === "approve" && parsed.data.paymentCheck === true ? 1 : null;
     const db = deps.database;
-    const row = await db.prepare("SELECT id, status, version, answers_json, files_json FROM onboarding_submissions WHERE id = ?").bind(id).first<SubmissionRow>();
+    const row = await db.prepare("SELECT id, status, version, answers_json, files_json, flow_version FROM onboarding_submissions WHERE id = ?").bind(id).first<SubmissionRow & { flow_version: number }>();
     if (!row) return denied(404, "Submission not found.");
+    // Plan 0108 (item 23): a new-flow registration is never decided here. Its review (proof, Funds received) is the payment plan at /approvals/<id>.
+    if (row.flow_version === 2) return denied(409, NEW_FLOW_REFUSED);
     // Duplicate decisions are refused before GHL is touched, so a second approval never writes GHL again.
     if (row.status === "awaiting_payment") return denied(409, "This registration is waiting for the player's payment receipt. It can be decided once the receipt is uploaded.");
     if (row.status !== "pending_review") return denied(409, "This submission has already been decided. Reload to see its status.");

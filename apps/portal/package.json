@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.3.123",
+  "version": "0.3.124",
   "private": true,
   "type": "module",
   "scripts": {
@@ -33,7 +33,8 @@
     "auth:cutover": "tsx scripts/auth-cutover.ts",
     "video:seed": "tsx scripts/video-seed.ts",
     "video:player": "tsx scripts/video-player.ts",
-    "video:stub": "tsx scripts/verify/ghl-read-stub.ts"
+    "video:stub": "tsx scripts/verify/ghl-read-stub.ts",
+    "payments:seed": "tsx scripts/payment-flow-seed.ts"
   },
   "dependencies": {
     "@better-auth/infra": "0.4.27",

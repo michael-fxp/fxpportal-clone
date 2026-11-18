@@ -1,0 +1,129 @@
+# Plan: Post-onboarding payment flow (new onboarding flow from Jaden)
+
+Status: Plan 1 built on `feat/0108-post_onboarding_payment_flow`, not merged. Plans 2 and 3 not started.
+
+The contract is GitHub issue #145 (summary, flow, To confirm items 1 to 26, Approach, Risks, 20 acceptance criteria, Decisions). Every "Proposal" in the issue is treated as decided. Where the Player Payment Plan PDF (version 1.0, 17 Nov 2026) covers a point, the PDF rule applies. This file gives the schema, the migration, the routes, the permissions, the scheduled-job mechanics with the no-duplicate guard, and the test list. It covers the three plans of the issue's Delivery section.
+
+## Lead decisions (constraints)
+
+- Things that need a human are built against settings and the existing stubs. Real bank details: the admin stores them per currency in the portal settings; placeholder bank details are seeded only locally (`scripts/payment-flow-seed.ts`). Live GHL WhatsApp workflow: the portal updates the GHL contact and adds a tag that a GHL workflow sends (plan 3); the evidence log records the message as "requested". Outside production it goes through the existing GHL stub and guards (`ghl-read-only`, the staging stub).
+- To confirm item 13: one switch turns new records to the new flow: the D1 setting `payment_flow_v2` = `on`, or the env value `PAYMENT_FLOW_V2=on`. Either one turns it on. It is off by default, so production keeps the old flow until all three plans ship. Local and staging QA turn it on with the seed script or one SQL line. Records saved before the switch keep `flow_version = 1` and the old approval path. Old payment links keep working (the migration keeps every `payment_links` row).
+- Scheduled jobs: the portal has no cron. Plan 3 adds `POST /api/payment-flow/cron`, protected by the same shared secret header as `/api/players/sync/cron` (`x-fxp-cron`, `SYNC_CRON_SECRET`). The existing `apps/ghl-contact-sync` Worker calls it through its `PORTAL` service binding on its own schedule (a second cron entry, every 15 minutes in production). Every send is idempotent (see "No duplicate sends").
+
+## Words
+
+- Status values (D1, `onboarding_submissions.status`, new-flow rows): `awaiting_payment`, `proof_uploaded`, `card_requested`, `card_link_sent`, `funds_received`. The player reads `proof_uploaded` as "Payment sent, we're verifying" (item 1). `approved` stays reserved for the go-live follow-up (item 19); a new-flow row also can use `rejected` (On hold) when an admin declines a non-default split.
+- Funds reviewer: an active admin with `account.is_funds_reviewer = 1` (Head of Ops, Lore). Only a funds reviewer can tick Funds received, check or reject a proof, record a payment, approve a non-default split, review card requests and export the evidence log (item 23).
+- Payer: the person who pays (player or parent), entered by the closer.
+
+## Schema: migration `0033_post_onboarding_payment_flow.sql`
+
+Back up D1 before the migration (`wrangler d1 export`). The migration designs the full schema now, so plans 2 and 3 need no table change.
+
+1. `onboarding_submissions` is rebuilt (SQLite cannot alter a CHECK), exactly as 0019 did: the four tables that point at it (`onboarding_decisions`, `payments`, `payment_installments`, `payment_links`) are stashed, emptied while the parent is swapped and restored; every row is copied unchanged; all indexes are recreated. Changes:
+   - `status` CHECK adds `proof_uploaded`, `card_requested`, `card_link_sent`, `funds_received`.
+   - New column `flow_version INTEGER NOT NULL DEFAULT 1 CHECK (flow_version IN (1, 2))`. Every existing row is 1.
+   - `CHECK (flow_version = 2 OR status IN (old five))`: an old-flow row can never reach a new status. `CHECK (flow_version = 1 OR status IN ('awaiting_payment', 'proof_uploaded', 'card_requested', 'card_link_sent', 'funds_received', 'approved', 'rejected'))`.
+2. `payment_plans` (one row per new-flow submission, primary key `submission_id`): the setup and the money.
+   - Setup: `package` (`one_window` | `two_window`), `windows`, `payment_option` (`full` | `split`), `bt_price_minor` (EUR cents, entered by the closer), `standard_price_minor` and `saving_minor` (server calculated), `split_first_minor`, `split_second_minor`, `split_due_date` (NULL = default: 28 days after the first funds), `split_custom` (1 when amounts or date are not the default), `offer_expires_on` (YYYY-MM-DD), `country` (ISO 3166-1 alpha-2), `settlement_currency` (from the country), `payer_name`, `payer_email`, `payer_whatsapp`.
+   - Reference: `public_code` (6 characters, unique, alphabet without 0 O 1 I L) and `reference` (`FXP-` + code, unique). Same reference for both split payments (item 3).
+   - Split approval: `split_approved_at`, `split_approved_by`, `split_declined_at`, `split_decline_reason`.
+   - Setup delivery: `letter_sent_at`, `account_created_at`, `invite_sent_at`, `activated_at` (the moment the letter, account and link went out, after an approval when needed).
+   - Terms: `terms_accepted_at`, `terms_version`.
+   - FX (item 17): `fx_currency`, `fx_rate` (text, as set by the admin), `fx_fixed_at`. Fixed the first time the payment instructions show.
+   - Funds: `funds_received_at`, `funds_received_by`, `first_funds_on` (the bank date of the first funds), `paid_in_full_card` (1 after a card request switched a split to pay in full, plan 2), `split_saved_json` (the split stashed while a card request is open, plan 2).
+   - Flags and reminders (plan 3, each one a timestamp, NULL until sent): `reminder_1d_at`, `reminder_3d_at`, `reminder_expiry_at`, `closer_flag_at`, `second_reminder_7d_at`, `second_reminder_2d_at`, `second_reminder_due_at`, `overdue_flag_at`, `overdue_cleared_at`, `welcome_sent_at`, `monthly_reported` (not used; the report reads the tables).
+3. `plan_payments`: one row per proof upload (or per payment recorded without a proof, for card). `seq` 1 (first or only payment) or 2 (second split payment). `file_key`, `file_type`, `file_size` (the key stays on the server; the player's file name is never stored), `uploaded_at`, `checked_at`/`checked_by` (Proof checked, item 15), `rejected_at`/`rejected_by`/`reject_reason` (item 8), `method` (`bank_transfer` | `card`), `amount_minor`, `received_on`, `shopify_order`, `recorded_at`/`recorded_by` (item 25), `check_flag_at` (24-hour flag), `funds_flag_at` (3-day flag). One open (not rejected) row per `(submission_id, seq)`: partial unique index.
+4. `card_requests` (plan 2): `reason` (`no_international` | `fees` | `prefer_card` | `other`), `other_text`, `tick_terms`, `tick_cardholder` (both must be 1, CHECK), `requested_at`, `action` (`approved` | `declined` | `contact_first` | `returned`), `acted_at`, `acted_by`, `decline_reason`, `invoice_url`, `invoice_sent_at`, `invoice_cancelled_at`, `flag_at` (12-hour flag). One open request per submission (partial unique index).
+5. `plan_events`: the evidence log. `id`, `submission_id`, `at`, `kind`, `actor_user_id`, `detail_json`. Kinds: `setup_saved`, `split_approved`, `split_declined`, `letter_emailed`, `account_created`, `invite_emailed`, `terms_accepted` (with version), `payment_screen_shown`, `proof_uploaded`, `proof_checked`, `proof_rejected`, `payment_recorded` (method, amount, date, order number), `funds_received`, `email_sent` (template, recipient role, subject and text), `whatsapp_requested` (template), `card_requested` (reason, both ticks), `card_approved`, `card_declined`, `card_contact_first`, `card_returned`, `invoice_sent`, `invoice_cancelled`, `reminder_sent`, `flag_raised`, `overdue_set`, `overdue_cleared`. The export adds the existing `onboarding_decisions`, `player_cv_events` and `player_video_events` for the player. `detail_json` never holds bank details, the reference or a file name.
+6. `scheduled_sends`: `key TEXT PRIMARY KEY`, `sent_at`. The no-duplicate guard (plan 3).
+7. `portal_settings`: `key TEXT PRIMARY KEY`, `value`, `updated_at`, `updated_by`. Keys: `payment_flow_v2`, `bank:EUR|USD|GBP|AUD|CAD` (JSON: account name, bank name, IBAN or account number, BIC or sort or routing or BSB or transit code, address), `fx:USD|GBP|AUD|CAD` (units of that currency per 1 EUR).
+8. `account.is_funds_reviewer INTEGER NOT NULL DEFAULT 0`.
+
+## Pricing (pure, `src/lib/payment-plan.ts`)
+
+- `standardPrice(bt) = round(bt / 0.95 / 10) * 10` in whole euros (EUR cents in storage). €2,500 gives €2,630; saving €130.
+- `defaultSplit(bt)`: first = ceil(bt / 2) to the cent, second = bt minus first. The two amounts must add up to the bank transfer price.
+- The server always recalculates the standard price and the saving and ignores any sent value. The form shows them read only.
+- `convert(eur, rate)` rounds up to the next whole unit (item 17).
+
+## Plan 1 (this build)
+
+### Routes
+
+- `/onboarding` (admins and closers): with the switch on, the form shows the setup section (package, windows, payment option, bank transfer price, standard price and saving read only, split amounts and due date, offer expiry date, country, payer) in place of the old payment section. `POST /api/onboarding` takes a `setup` part next to `answers` and saves a `flow_version = 2` row.
+  - Default split (50/50, default date) or pay in full: at once, the portal creates the account, emails the set-password link, and emails the Acceptance Letter PDF to the player (copy to a separate payer).
+  - Non-default split: saved and flagged for the funds reviewers (in-app and email). Nothing goes to the player until a funds reviewer approves the split at `/approvals/[id]`.
+- `/player/payment` (player, outside the `(app)` shell): the Program Terms with the refund policy and the payment clause verbatim, until accepted (`POST /api/player/payment/terms`, stores the timestamp and `TERMS_VERSION`). Then "Complete your payment": offer expiry at the top, package, price with the saving line, split amounts and the second due date (28-day text until the first funds are recorded; an approved date shows at once), bank details in the order EUR, USD, GBP, AUD, CAD (only the ones stored), the amount in the player's currency at the fixed rate, the reference, "Upload proof of payment" (`POST /api/player/payment/proof`) and the small "Can't pay by bank transfer?" button (placeholder; plan 2 wires it).
+- Gating: the `(app)` layout sends a new-flow player in `awaiting_payment`, `card_requested` or `card_link_sent`, or one who has not accepted the terms, to `/player/payment`. A direct visit to any `(app)` page redirects. The player APIs for CV and footage refuse such a player (403).
+- `/approvals/[id]` for a new-flow record shows the payment plan review (the old decision card is not shown): setup, split approval, proofs with Proof checked and Reject proof (reason), Record payment (method, amount, date; Shopify order number for card), Funds received (needs the payment recorded in full), and the evidence export (`GET /api/approvals/[id]/evidence?format=csv|json`). All actions: `POST /api/approvals/[id]/plan`. Proof files: `GET /api/approvals/[id]/plan/proof/[paymentId]`.
+- `POST /api/approvals/[id]/decision` refuses every decision for a `flow_version = 2` record (409), and so does the old payment-link route.
+- `PUT /api/users/[id]/funds-reviewer`: an admin sets or removes the funds reviewer flag (active admins only).
+- `/settings` (funds reviewers): bank details per currency, FX rates and the new-flow switch (`GET|PUT /api/settings/payment`).
+
+### Statuses and transitions (plan 1 part)
+
+| From | Action | To | Who |
+|---|---|---|---|
+| (none) | Setup saved | `awaiting_payment` | Closer or admin |
+| `awaiting_payment` | Valid first proof uploaded | `proof_uploaded` | Player |
+| `proof_uploaded` | Reject proof (reason) | `awaiting_payment` | Funds reviewer |
+| `proof_uploaded` | Funds received (payment recorded in full) | `funds_received` | Funds reviewer |
+| `awaiting_payment` (non-default split) | Decline split | `rejected` (On hold) | Funds reviewer |
+
+A short transfer: the reviewer records the amount received; Funds received is refused while the recorded total is below the amount due; the payment screen shows the amount still due. An invalid file is refused with a message and the status does not change. After the offer expiry date (end of the day, business time zone) the payment screen shows "Offer expired" and refuses a first proof.
+
+### Messages
+
+- Acceptance Letter: PDF made in the Worker (`src/server/acceptance-letter.ts`, a small PDF writer, no dependency), attached to the email. The text is the approved copy with the player's amounts, the 28-day text for the default due date, the date for an approved one. No card mention.
+- "You're in" email at Funds received with the Welcome Pack link (the existing welcome-pdf Worker), to the player, copy to a separate payer.
+- Admin alert at a proof upload: in-app notification and email to every funds reviewer (item 16).
+- Every email goes through the one mailer, so the mail guard applies. Every email for the player or the payer is written to the evidence log (template, recipient role, subject, text).
+- Wording rule: no "extra", no "5% more" anywhere in new text; "card" only on the "Can't pay by bank transfer?" button, the card screens and the closer line. A test scans the new copy.
+- Logs: event names only. Never bank details, references, file names, emails or amounts.
+
+## Plan 2
+
+- Card request flow: the "Can't pay by bank transfer?" button (Awaiting payment only, before the first payment, before expiry) opens the form: 4 reasons (Other with a text box), the card terms with the standard price, "Requesting card switches you to pay in full." for a split, the two PDF checkboxes (both required), "Request card payment". The request stashes the split (`split_saved_json`), sets `paid_in_full_card`, sets `card_requested`, alerts the funds reviewers (in-app and email) and stops the split reminders.
+- Admin card queue at `/approvals/[id]` and a "Card requests" tab in Approvals: Approve (paste the Shopify invoice URL; status `card_link_sent`; the URL shows on the player's payment screen), Decline (reason to the player; `awaiting_payment`; the split comes back), Contact first (stays `card_requested`, counts as acting for the 12-hour flag), Return to bank transfer (`awaiting_payment`, split back; in `card_link_sent` only after "Invoice cancelled" is recorded). Funds received for card needs method `card` with amount, date and Shopify order number.
+- Steps 1 to 5: open from `proof_uploaded` for bank transfer and from `funds_received` for card. The wizard reads the plan status. CV information and footage sent before Funds received are kept but not shown on the CV Review and Videos boards until Funds received (board queries filter on the submission's flow and status); later items show when sent; the existing video assignment step stays.
+- Rejecting a first proof locks Steps 1 to 5 again; the stored CV and footage stay.
+
+## Plan 3
+
+- `POST /api/payment-flow/cron` (secret header), called by `apps/ghl-contact-sync` every 15 minutes in production (staging: manual call only, like the sync). Jobs: payer reminders (1 day and 3 days after the set-password link, 24 hours before expiry), the closer flag (24 hours before expiry, no payment), proof not checked in 24 hours (per payment), funds not received 3 days after the proof (per payment), card request not acted on in 12 hours, second payment reminders (7 days, 2 days, due date), overdue flag at 4 days (cleared when the second payment is recorded).
+- Reminders and the closer flag run only in `awaiting_payment`, `card_requested`, `card_link_sent` and stop at a proof upload or Funds received. Proof flags never start in `card_requested` or `card_link_sent` (no upload there).
+- No duplicate sends (item 26): each send has a key, for example `reminder:1d:<submission>` or `flag:check:<payment id>`. The job first runs `INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT DO NOTHING` and sends only when that insert changed one row; then it writes the matching timestamp column on `payment_plans`, `plan_payments` or `card_requests`. A run that crashes after the claim and before the send does not resend (a missed send is preferred to a duplicate; the evidence log shows the claim without an `email_sent`). Two runs in a row, or two at the same time, send each message once.
+- Second split payment: the payment screen takes the second proof (no card button), alerts the reviewers, has its own 24-hour and 3-day flags; the reviewer records it; the status stays `funds_received`; a rejected second proof leaves access.
+- WhatsApp through GHL: set-password link, reminders, "You're in" and the WhatsApp copy of the Acceptance Letter. The portal updates the GHL contact (custom field with the message values) and adds a tag; the GHL workflow sends. Evidence: `whatsapp_requested` with the template and time. Outside production the GHL call goes through the existing stub and guard.
+- Monthly report at `/approvals/report?month=YYYY-MM` (funds reviewers): card requests by reason and country, approved against declined, the share of players who pay by bank transfer.
+- Expired offer: "Offer expired" also blocks a new card request; in `card_link_sent` the admin records the cancelled invoice and the link goes away; the closer can set a new expiry date (plan 3 action at `/approvals/[id]`).
+
+## Tests (acceptance criteria 1 to 20)
+
+| AC | Test (node test runner unless noted) | Plan |
+|---|---|---|
+| 1 | `payment-plan.test.ts`: €2,500 gives €2,630 and €130; the server ignores a sent standard price; per-player price | 1 |
+| 2 | `payment-plan.test.ts` split sums and default detection; `payment-flow-api.test.ts`: default split activates at once, custom split waits for approval | 1 |
+| 3 | `payment-flow-api.test.ts`: setup creates the account, the invitation, the letter email with a PDF attachment, payer copy; custom split only after approval | 1 (WhatsApp 3) |
+| 4 | `payment-flow-api.test.ts`: terms then payment; timestamp and version stored | 1 |
+| 5 | `payment-plan.test.ts`: bank order, conversion rounding, 28-day text, approved date; `payment-flow-api.test.ts`: rate fixed on first show | 1 |
+| 6 | `payment-flow-wording.test.ts`: letter copy verbatim with amounts; terms clause verbatim; no "extra" or "5% more"; no "card" outside allowed strings | 1 |
+| 7 | `payment-plan.test.ts`: two players get different references | 1 |
+| 8 | `payment-flow-api.test.ts`: valid proof sets `proof_uploaded`; invalid file refused and status unchanged; reject proof back to `awaiting_payment` | 1 (card part 2, second proof 3) |
+| 9 | `payment-flow-api.test.ts`: in-app and email alert per proof | 1 (card 2) |
+| 10 | `payment-flow-api.test.ts`: only a funds reviewer; short transfer blocked with amount due; method, amount, date stored | 1 (card 2) |
+| 11 | `payment-flow-api.test.ts`: "You're in" and Welcome Pack to player and payer copy | 1 (WhatsApp, boards 2/3) |
+| 12, 13 | `card-request.test.ts` | 2 |
+| 14, 15, 16, 17 | `payment-flow-cron.test.ts` (runs every job twice, counts sends) | 3 |
+| 18 | `payment-flow-api.test.ts`: export holds every in-scope event with times | 1 (card, WhatsApp, invoice events 2/3) |
+| 19 | `payment-flow-report.test.ts` | 3 |
+| 20 | `payment-flow-migration.test.ts`: rows, indexes, child tables kept; an old open link still uploads; old decision route refuses a new-flow record | 1 |
+
+Plan verification: the server recalculates the price; bank details, references and file names never in logs (log capture test); direct route enforcement (`payment-flow-gate.test.ts`); old decision route refuses new-flow records.
+
+## Risks
+
+- The migration rebuilds `onboarding_submissions`. Back up D1 first. The migration test checks every row, index and child table.
+- Every setup creates an account, also for players who never pay; gating keeps them on the payment screen.
+- Duplicate check and closer tabs: the new statuses count as open registrations (`BLOCKING` in `onboarding.ts`).

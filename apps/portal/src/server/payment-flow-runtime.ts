@@ -1,0 +1,33 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runtime";
+import { envValue } from "./runtime-env";
+import { newFlowEnabled } from "./payment-flow";
+import type { FlowDeps } from "./payment-flow";
+import { createWelcomePdf } from "./welcome-pdf";
+
+/**
+ * The Worker's settings for the new payment flow (plan 0108). The mailer is the one every email goes through, so the mail guard applies (outside production only the Resend test inbox).
+ * The Welcome Pack comes from the welcome-pdf Worker (service binding WELCOME_PDF). A settings problem can only cost an email, never a save.
+ */
+export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<FlowDeps> {
+  const [{ env, ctx }, mailer, context, base, contact, zone] = await Promise.all([
+    getCloudflareContext({ async: true }), approvalMailer().catch(() => undefined), mailContext(), appBaseUrl(), envValue("SUPPORT_CONTACT").catch(() => undefined), envValue("BUSINESS_TIME_ZONE").catch(() => undefined),
+  ]);
+  const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
+  return {
+    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila",
+    welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name),
+    defer: work => ctx.waitUntil(work),
+  };
+}
+
+/** The switch (item 13): the D1 setting or PAYMENT_FLOW_V2=on. */
+export async function flowEnabled(database: D1Database): Promise<boolean> {
+  return newFlowEnabled(database, await envValue("PAYMENT_FLOW_V2").catch(() => undefined));
+}
+
+/** The signed-in account for a route handler, as the payment flow needs it. */
+export async function sessionUser(request: Request) {
+  const { getAuth } = await import("./auth");
+  return (await (await getAuth()).api.getSession({ headers: request.headers }))?.user ?? null;
+}

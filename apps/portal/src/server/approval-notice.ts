@@ -46,7 +46,7 @@ export function resendMailer(settings: { apiKey: string; from: string; environme
     if (!mailAllowed(environment, settings.testRecipients ?? [], mail.to)) throw new MailRefusedError(environment);
     const response = await call(RESEND_URL, {
       method: "POST", headers: { Authorization: `Bearer ${settings.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: settings.from, to: [mail.to], subject: subjectPrefix(environment) + mail.subject, html: mail.html, text: mail.text }), signal: AbortSignal.timeout(8_000),
+      body: JSON.stringify({ from: settings.from, to: [mail.to], subject: subjectPrefix(environment) + mail.subject, html: mail.html, text: mail.text, ...(mail.attachments?.length ? { attachments: mail.attachments } : {}) }), signal: AbortSignal.timeout(8_000),
     });
     if (!response.ok) throw new Error(`Resend answered ${response.status}`);
   };
