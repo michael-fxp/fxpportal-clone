@@ -55,13 +55,15 @@ export function WizardLayout({ steps, children, closeHref = "", closeLabel = "Cl
 /**
  * One step's content: a large heading, a one-line description, the body, and an optional wide primary action at the bottom (`action`, usually Continue).
  * Leave `action` out for a waiting state, so the player cannot go past work that is not complete.
+ * `headerHidden`: the heading and description are only for assistive technology (the heading still takes focus after a step change); the body starts at the top.
+ * `wide`: the body takes the full width of the content area, left aligned, instead of the 720px reading column.
  */
-export function WizardPanel({ title, description, children, action, eyebrow }: { title: ReactNode; description?: ReactNode; children?: ReactNode; action?: ReactNode; eyebrow?: ReactNode }) {
+export function WizardPanel({ title, description, children, action, eyebrow, headerHidden = false, wide = false }: { title: ReactNode; description?: ReactNode; children?: ReactNode; action?: ReactNode; eyebrow?: ReactNode; headerHidden?: boolean; wide?: boolean }) {
   return (
-    <section className="ds-wizard-panel" aria-labelledby="ds-wizard-panel-title">
-      {eyebrow && <div className="ds-wizard-panel__eyebrow">{eyebrow}</div>}
-      <h1 id="ds-wizard-panel-title" className="ds-wizard-panel__title" tabIndex={-1}>{title}</h1>
-      {description && <p className="ds-wizard-panel__description">{description}</p>}
+    <section className={cx("ds-wizard-panel", wide && "ds-wizard-panel--wide", headerHidden && "ds-wizard-panel--header-hidden")} aria-labelledby="ds-wizard-panel-title">
+      {eyebrow && !headerHidden && <div className="ds-wizard-panel__eyebrow">{eyebrow}</div>}
+      <h1 id="ds-wizard-panel-title" className={cx("ds-wizard-panel__title", headerHidden && "sr-only")} tabIndex={-1}>{title}</h1>
+      {description && <p className={cx("ds-wizard-panel__description", headerHidden && "sr-only")}>{description}</p>}
       <div className="ds-wizard-panel__body">{children}</div>
       {action && <div className="ds-wizard-panel__action">{action}</div>}
     </section>

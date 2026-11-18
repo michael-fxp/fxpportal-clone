@@ -118,9 +118,9 @@
 .cv-review--action-first{gap:12px}.cv-review--action-first .form-card{padding-block:18px}
 .cv-card__pdf{display:flex;justify-content:center;margin:0}
 /* The player's CV card: the status badge beside the title, the text centred. */
-.cv-card--player .cv-card__head{justify-content:flex-start}
-.cv-card--player .cv-card__text,.cv-card--player .cv-card__note{text-align:center}
-.cv-card--player .cv-card__actions{justify-content:center}
+.cv-card--player{display:grid;gap:16px;min-width:0}
+.cv-card__main{display:grid;gap:14px;min-width:0;margin:0}.cv-card__progress{margin:0}
+.cv-card--player .cv-card__pdf{justify-content:flex-start}
 .cv-card__open{justify-self:start}
 @media(max-width:560px){.cv-card{padding:14px}.cv-card__actions .btn{flex:1 1 100%}.cv-card__open{justify-self:stretch}.cv-card .ds-embedded-frame{height:min(70svh,960px);min-height:0}.cv-review--action-first .form-card{padding:14px}}
 /* Players › Import from GHL (plan 0083). */.players-tools{display:flex;justify-content:flex-end;margin-bottom:12px}.import-problems{margin:6px 0 0;padding-left:18px}.import-id{font-size:12px;overflow-wrap:anywhere}.import-person{display:grid;gap:2px;min-width:0}.import-person>*{overflow-wrap:anywhere}.import-badges{display:inline-flex;flex-wrap:wrap;gap:4px}.import-card .ds-upload{max-width:560px}
@@ -138,5 +138,5 @@
 .player-wizard__pay{display:grid;gap:12px;justify-items:start}
 /* CV Upload tab: the two ways to add a CV as a centred segment, then the dropzone or the form (17 Nov 2026). */
 .cv-choice{display:grid;gap:14px;min-width:0}
-.cv-choice__switch{display:flex;justify-content:center}
+.cv-choice__switch{display:flex;justify-content:flex-start}
 .cv-choice__bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
