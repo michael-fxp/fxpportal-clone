@@ -19,7 +19,7 @@ test("contact: the player's email and the WhatsApp number share one grid row, an
   assert.doesNotMatch(html, /WhatsApp number \(required\)/);
 });
 
-test("payment: the amounts are MoneyInputs tied to the form's Currency, and the payment date is a DatePicker", () => {
+test("payment: Payment plan beside Payment date, then the two MoneyInputs; their currency button is the only currency choice", () => {
   const html = render({ currency: "EUR", totalPrice: "1200.00", amountPaid: "600.00", paymentDate: "2026-11-18" });
   for (const name of ["totalPrice", "amountPaid"]) assert.match(html, new RegExp(`<input id="[^"]+" type="text" inputMode="decimal"[^>]*class="ds-money__input"[^>]*name="${name}"`));
   assert.equal(html.match(/class="ds-money__symbol" aria-hidden="true">€</g)?.length, 2, "both amounts show the form currency's symbol");
@@ -28,4 +28,7 @@ test("payment: the amounts are MoneyInputs tied to the form's Currency, and the 
   assert.match(html, /class="field ds-date-picker"[^>]*>.*18 Nov 2026/);
   assert.match(html, /<input type="hidden" name="paymentDate" value="2026-11-18"\/>/);
   assert.doesNotMatch(html, /type="date"/);
+  assert.doesNotMatch(html, /Select a currency|>Currency<\/label>/, "no separate Currency field");
+  const order = ["Payment plan", "Payment date", "Total program price", "Amount paid"].map(label => html.indexOf(">" + label + "</label>"));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "plan, date, price, paid");
 });

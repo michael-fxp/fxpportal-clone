@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Checkbox, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
-import { CURRENCIES, CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
+import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
 import { contactName } from "@/lib/email-lookup";
 import { suggestFields, suggestFillHint, suggestPatch } from "@/lib/contact-suggest";
@@ -175,14 +175,14 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
       </FormField>
     );
   };
-  // The amounts use the design system's MoneyInput; its currency button is the form's Currency, so both stay in step.
+  // The amounts use the design system's MoneyInput. Its currency button is the form's only currency choice (no separate Currency field), shared by both amounts.
   const money = (name: "totalPrice" | "amountPaid", label: string, placeholder: string) => (
-    <FormField label={label} error={err(name)}>
+    <FormField label={label} error={err(name) || (name === "totalPrice" ? err("currency") : undefined)}>
       <MoneyInput name={name} value={answers[name]} placeholder={placeholder} maxLength={16} currency={answers.currency} currencies={CURRENCY_VALUES}
         quickAdd={QUICK_ADD} onCurrencyChange={currency => update({ currency })} onChange={value => update({ [name]: value })} />
     </FormField>
   );
-  const choice = (name: "program" | "respondentRole" | "paymentPlan" | "currency", label: string, options: readonly (string | { value: string; label: string })[], placeholder: string, required = true) => (
+  const choice = (name: "program" | "respondentRole" | "paymentPlan", label: string, options: readonly (string | { value: string; label: string })[], placeholder: string, required = true) => (
     <FormField label={label} required={required} error={err(name)}>
       <Dropdown name={name} options={options} placeholder={placeholder} value={answers[name]} onChange={value => update({ [name]: value })} />
     </FormField>
@@ -207,13 +207,12 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers" }: {
         <FormSection id="payment" {...PAYMENT_SECTION}>
           <div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}
-            {choice("currency", "Currency", CURRENCIES, "Select a currency", false)}
+            <FormField label="Payment date" error={err("paymentDate")}>
+              <DatePicker name="paymentDate" value={answers.paymentDate} max={latestPaymentDate()} placeholder="Pick the payment date" onChange={value => update({ paymentDate: value })} />
+            </FormField>
             {money("totalPrice", "Total program price", "1200.00")}
             {/* For Split and Custom this is the latest payment: it fills GHL's "last payment" fields, not a per-instalment slot. */}
             {money("amountPaid", "Amount paid", "600.00")}
-            <FormField label="Payment date" error={err("paymentDate")} wide>
-              <DatePicker name="paymentDate" value={answers.paymentDate} max={latestPaymentDate()} placeholder="Pick the payment date" onChange={value => update({ paymentDate: value })} />
-            </FormField>
           </div>
           <FormField label="Additional notes" error={err("paymentNotes")} wide>
             <TextareaField bare name="paymentNotes" rows={3} value={answers.paymentNotes} maxLength={PAYMENT_NOTES_MAX} placeholder="Anything about the payment the team should know (goes to the GHL payment note)."

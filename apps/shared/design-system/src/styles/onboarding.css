@@ -226,7 +226,7 @@
 .phone-country-option[aria-pressed=true]{background:#fff6df}
 .phone-country-option strong{color:#8e6413}
 .wizard-field>label,.wizard-field>span{color:#344054}
-.wizard-field input:not([type=checkbox]),.wizard-field select,.wizard-field textarea{background:#fff;color:var(--ink);border-color:#cbd5e4;color-scheme:light}
+.wizard-field input:not([type=checkbox]),.wizard-field select,.wizard-field textarea,.wizard-field .ds-money__control,.wizard-field .ds-date-picker{background:#fff;color:var(--ink);border-color:#cbd5e4;color-scheme:light}
 .wizard-field input:disabled{background:#f2f4f7;color:#98a2b3}
 .wizard-field input:focus,.wizard-field select:focus,.wizard-field textarea:focus{outline-color:#cda249}
 .context-card{background:#f8fafc;border-color:var(--line);color:var(--ink)}
