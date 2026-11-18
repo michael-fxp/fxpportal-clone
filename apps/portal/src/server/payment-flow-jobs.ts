@@ -377,7 +377,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   });
 
   // Round 8, item 4: reminder WhatsApp copies that failed (their `:wa` key is open and older than the lease). Only the copy is retried, and only while the reminder's own
-  // conditions still hold (the same guard as the reminder, without the state version: the email already went); after WHATSAPP_RETRY_MS it is given up.
+  // conditions still hold (the reminder's status guard, without the state version: the email already went). The 1-day and 3-day copies name the current offer date;
+  // a copy for an expired offer or for a second due date that moved is closed. After WHATSAPP_RETRY_MS it is given up.
   await job("whatsapp", async () => {
     const lease = new Date(nowMs - SEND_LEASE_MS).toISOString();
     const { results } = await database.prepare(`SELECT w.key, w.sent_at, m.sent_at AS first_at FROM scheduled_sends w JOIN scheduled_sends m ON m.key = substr(w.key, 1, length(w.key) - 3)
@@ -395,7 +396,13 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
           const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = 2").bind(id)
             .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
           amount = (plan.split_second_minor ?? 0) - recordedMinor(parts, 2); on = date ?? "";
-        } else { amount = dueOf(plan, 1); on = plan.offer_expires_on; }
+          // Round 9: a void can move the second due date; a copy for the old date is closed, never sent.
+          if (date && date !== secondDueOn({ splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on })) { await close(); continue; }
+        } else {
+          // Round 9: an unpaid offer that has expired gets no more reminder copies (the expiry rule, criterion 15).
+          if (offerExpired(plan.offer_expires_on, deps.zone, nowMs)) { await close(); continue; }
+          amount = dueOf(plan, 1); on = plan.offer_expires_on;
+        }
         // The expiry and second-payment keys hold their date: a changed date ends the old copy.
         const guard = second ? secondGuard(id) : unpaidGuard(id, date ?? plan.offer_expires_on);
         const claimed = await database.prepare(`UPDATE scheduled_sends SET sent_at = ? WHERE key = ? AND completed_at IS NULL AND sent_at = ? AND ${guard.sql}`).bind(at, row.key, row.sent_at, ...guard.binds).run();

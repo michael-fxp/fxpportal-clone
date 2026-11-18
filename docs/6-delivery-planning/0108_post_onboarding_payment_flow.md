@@ -247,6 +247,10 @@ curl -X POST -H "x-fxp-cron: $(cd apps/portal && pnpm exec dotenvx get SYNC_CRON
 
 The seed turns the switch on (`payment_flow_v2 = on`), stores placeholder bank details and rates, and makes one player per state, `pay-<state>@example.test` with the given password: terms, awaiting-payment, awaiting-payment-split, expired, proof-uploaded, card-requested, card-link-sent, funds-received, funds-received-split, second-proof-uploaded, overdue. Each has a portal-only contact. The player opens `/player/payment` (Proof uploaded and later also `/player/home` and the steps); the admin opens `/approvals/seed-sub-<state>` and `/approvals/report`. `--clear` removes the players and the report rows. To turn the switch on without the seed: `wrangler d1 execute portal-db-local --local --command "INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('payment_flow_v2', 'on', datetime('now'), 'local') ON CONFLICT(key) DO UPDATE SET value = 'on'"` or `PAYMENT_FLOW_V2=on`.
 
+Round 9 (PR #150). No migration.
+
+- The `whatsapp` job closes a reminder's open WhatsApp copy instead of retrying it when the unpaid offer has expired (criterion 15), or when the second due date in the key no longer matches the plan's current second due date (a void moved it). Nothing is sent for such a copy. Test: `tests/payment-flow-review-fixes-9.test.ts`.
+
 ## Tests (acceptance criteria 1 to 20)
 
 | AC | Test (node test runner unless noted) | Plan |
