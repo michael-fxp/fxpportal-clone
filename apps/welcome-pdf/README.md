@@ -14,6 +14,14 @@ See [plan 0067](../../docs/6-delivery-planning/0067_send_payment_link_from_appro
 
 The Worker has **no public address**. It disables `workers_dev` and preview URLs, and has no route. Only the portal calls it, through `WELCOME_PDF`. The binding appears in each environment in `apps/portal/wrangler.jsonc`, like `SEARCH_ENGINE`. It needs no bearer token. Deploy this Worker before the portal, as the workflows do.
 
+## Acceptance Letter route (issue #152)
+
+`POST /letter` makes the Acceptance Letter PDF and returns the bytes (`200`, `application/pdf`). It stores nothing and does not use the bucket. The portal sends the plan's letter snapshot (an `application/json` body up to 16 KB, the `LetterValues` type in [`src/types.ts`](src/types.ts)): every date, amount and deadline is already worded by the portal. [`src/validate-letter.ts`](src/validate-letter.ts) accepts only the known keys, single-line text within each limit, and an `https:` case study link. A bad body gets `400 { "error": "Invalid request." }`; a render failure gets `500`. The portal attaches the bytes to the letter email and renders again from the same frozen snapshot for a retry or a copy.
+
+The letter uses the same WinAnsi fonts. Accented Latin letters and `€` draw as they are. Other letters are drawn without their accent (`ł` as `l`, `ș` as `s`); anything else becomes `?`. The case study link is a clickable PDF link.
+
+Local check: `pnpm dev`, then `curl -X POST localhost:8787/letter -H 'content-type: application/json' -d @letter.json -o letter.pdf` with a body like `SAMPLE` in `tests/letter.test.ts`.
+
 ## Route and validation
 
 `POST /generate` accepts an `application/json` body up to 4 KB:
