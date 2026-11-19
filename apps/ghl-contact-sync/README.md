@@ -20,6 +20,8 @@ It has **no public address**: `workers_dev` and preview URLs are off, no route i
 
 The response contains the run status, counts and error code, never contact data. The tick throws on any non-2xx response. Examples include 401 for a wrong or missing secret, 502 for a failed run, and 500. It also throws if a 2xx response has a JSON `status` other than `done` or `skipped`.
 
+Plan 0108 adds a second production schedule, `*/15 * * * *`. On that schedule `src/index.ts` calls `paymentTick()` instead. It sends `POST https://portal.internal/api/payment-flow/cron` with the same header and secret. The portal runs the payment reminders and flags and answers `{ "status": "done", ...counts }`. The portal claims each send in `scheduled_sends`, so a repeated run sends nothing twice. Staging has no schedule. To run it locally, call the portal route directly: `curl -X POST -H "x-fxp-cron: <SYNC_CRON_SECRET>" http://localhost:3000/api/payment-flow/cron`.
+
 A thrown error records a failed run in the Worker logs. Before rethrowing, `scheduled()` calls `controller.noRetry()`. No retry occurs until the next night. Without the secret, the tick throws without calling the portal.
 
 ## Secret: `SYNC_CRON_SECRET` (dotenvx, as in portal-search-engine)

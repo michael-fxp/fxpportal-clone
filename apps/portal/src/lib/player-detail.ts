@@ -1,3 +1,4 @@
+import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
@@ -7,7 +8,7 @@ import type { GuardianDetails } from "./guardian";
 import type { IntakeCollection } from "./intake-fields";
 import type { PaymentLinkState } from "./payment-link";
 import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor } from "./payments";
-import type { ApprovalStatus } from "./player-approvals";
+import type { ApprovalStatus, RegistrationStatus } from "./player-approvals";
 import { tabLabels } from "./players";
 import type { Player, PlayerDetailFields, PlayerTab } from "./players";
 import type { VideoStatus, VideoSummary } from "./video";
@@ -172,12 +173,12 @@ export type NextAction = { kind: "approval" | "payment" | "assets" | "none"; tit
 const cvMissing = (cv: Pick<PlayerCv, "status"> | null | undefined, player: Pick<Player, "cvUrl">) => (cv ? false : !player.cvUrl);
 
 /** One task for the admin, first match: a registration waiting for approval, a payment still owed, a CV in the workflow (plan 0075), a missing CV or video; else nothing. */
-export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "contactId"> | null }): NextAction {
+export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "contactId" | "held"> | null }): NextAction {
   const { submission, payment, player, cv } = state;
   if (submission?.status === "pending_review") return { kind: "approval", title: "Registration awaiting approval", description: "Review the registration and the payment receipt.", action: { label: "Review in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (submission?.status === "awaiting_payment") return { kind: "payment", title: "Awaiting payment", description: "No payment receipt yet. The payment link is sent from the registration's review page.", action: { label: "Open in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: payment === "Deposit paid" ? "Balance outstanding" : "Awaiting payment", description: "Verified payments do not cover the program price yet.", action: { label: "View payments", tab: "payments" } };
-  if (cv && cvNeedsAdmin(cv.status)) return { kind: "assets", title: "CV to review", description: "This player's CV is waiting on an admin.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(cv.contactId ?? "")}` } };
+  if (cv && !cv.held && cvNeedsAdmin(cv.status)) return { kind: "assets", title: "CV to review", description: "This player's CV is waiting on an admin.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(cv.contactId ?? "")}` } };
   if (cv && (cv.status === "ready_for_player" || cv.status === "own_failed")) return { kind: "assets", title: "Waiting on the player", description: "The player answers next, from their Player Portal." };
   const noCv = cvMissing(cv, player), missing = [noCv && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
   if (missing.length) return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description: noCv ? "The player adds their CV from their Player Portal." : "It shows here once it is on the player's GHL record.", action: { label: "View assets", tab: "assets" } };
@@ -215,7 +216,9 @@ export type PlayerDetail = {
   /** The football intake field map (plan 0086), built on the server for the audience: three collections for staff, CV + highlights and Shortlist for the player. */
   intake?: IntakeCollection[];
   /** The player's own view only (issue #143): what the wizard's steps are worked out from. `payNowUrl` is the provider link the sender pasted on the newest payment link while it can be used; `linkState` is that link's state, null when no link was made yet. */
-  journey?: { onboarding: ApprovalStatus | null; receipt: boolean; video: VideoStatus | null; payNowUrl: string | null; linkState: PaymentLinkState | null };
+  journey?: { onboarding: RegistrationStatus | null; receipt: boolean; video: VideoStatus | null; payNowUrl: string | null; linkState: PaymentLinkState | null;
+    /** A new-flow registration at Proof uploaded or Funds received (plan 0108, review item 10): Steps 1 to 5's stored tasks. Absent or null: the old steps. */
+    tasks?: PlayerTasksView | null };
 };
 
 /** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */

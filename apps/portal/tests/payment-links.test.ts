@@ -101,7 +101,8 @@ test("sending makes a 24 hour link: only the token's SHA-256 is stored, the emai
     const token = tokenIn(sent[0].text);
     assert.ok(sent[0].text.includes(`${BASE}/pay/${token}`) && sent[0].html.includes(`${BASE}/pay/${token}`));
     assert.match(sent[0].text, /^Hi Ana,/); assert.match(sent[0].text, /24 hours/);
-    assert.doesNotMatch(sent[0].text + sent[0].html, /1200|USD|Single Window|pay\.example\.test|password(?!s)\s*:|Internal note/i, "no amount, program, payment URL or note, and no password");
+    // The random token is taken out first: a hex token can contain "1200" by chance.
+    assert.doesNotMatch((sent[0].text + sent[0].html).replaceAll(token, "<token>"), /1200|USD|Single Window|pay\.example\.test|password(?!s)\s*:|Internal note/i, "no amount, program, payment URL or note, and no password");
     const row = await database.prepare("SELECT * FROM payment_links").first<Record<string, string | null>>();
     assert.equal(row!.token_hash, await tokenHash(token));
     assert.equal(row!.submission_id, "s1"); assert.equal(row!.created_by_user_id, "ann");
@@ -563,7 +564,7 @@ test("awaiting payment has its own tab in Approvals but is not in the pending ba
     const get = (query: string) => new Request(`${ORIGIN}/api/approvals?${query}`, { headers: { host: "portal.test" } });
     const queue = await (await listApprovals(get("view=pending_review"), deps)).json() as { rows: { id: string }[]; counts: Record<string, number> };
     assert.deepEqual(queue.rows.map(row => row.id), ["p1"], "the awaiting registration is not in the Pending tab");
-    assert.deepEqual(queue.counts, { pending_review: 1, awaiting_payment: 1, approved: 0, changes_requested: 0, rejected: 0 }, "it has its own count");
+    assert.deepEqual(queue.counts, { pending_review: 1, awaiting_payment: 1, approved: 0, changes_requested: 0, rejected: 0, payments_to_check: 0 }, "it has its own count");
     const awaiting = await (await listApprovals(get("view=awaiting_payment"), deps)).json() as { rows: { id: string; status: string; receipt: unknown }[]; total: number };
     assert.deepEqual(awaiting.rows.map(row => [row.id, row.status, row.receipt]), [["w1", "awaiting_payment", null]], "its own tab lists it, with no receipt yet");
     assert.equal(await pendingApprovalCount(database), 1, "the sidebar badge ignores it");

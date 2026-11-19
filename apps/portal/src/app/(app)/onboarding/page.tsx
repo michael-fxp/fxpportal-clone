@@ -7,6 +7,7 @@ import { withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
+import { flowEnabled } from "@/server/payment-flow-runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -26,13 +27,15 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
     if (row) initial = { ...withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>), consent: false };
   }
   const correcting = initial !== undefined;
+  // Plan 0108 (item 13): with the switch on, a new registration is the closer setup of the new payment flow. A correction of an old registration keeps the old form.
+  const newFlow = !correcting && await flowEnabled(await db());
   return (
     <div className="admin-grid">
       <h1 className="sr-only">Onboard player</h1>
       <OnboardingSteps progress={correcting ? onboardingProgress("changes_requested", null) : FORM_PROGRESS} />
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
-        <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} />
+        <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} />
       </div>
     </div>
   );

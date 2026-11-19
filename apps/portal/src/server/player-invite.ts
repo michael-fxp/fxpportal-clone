@@ -1,10 +1,13 @@
 import { applicantName } from "@/lib/player-approvals";
 import { INVITE_HOURS, playerInviteMail } from "@/lib/player-invite-mail";
+import { SETUP_INVITE_INTRO } from "@/lib/payment-flow-mail";
 import { mailAllowed, mailRefusalMessage, stagingEmailAllowed } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
 import { clearPasswordStatements } from "./credentials";
 import { randomToken, tokenHash } from "./password";
+import type { GhlConfig } from "./ghl";
+import { requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
 
 /**
  * The player's approval email (plan 0067, from the design of plan 0059). After an admin approves a registration, `inviteApprovedPlayer` creates the player account (or reuses and
@@ -31,6 +34,8 @@ export type InviteDeps = {
   welcomePdf?: (playerEmail: string, recipientName: string) => Promise<string | undefined>;
   /** SUPPORT_CONTACT: the support text shown in the email. */
   contact?: string;
+  /** GHL settings (plan 0108, round 13): Resend invite for a new-flow player also asks GHL to send the new link by WhatsApp. Without it that request is stubbed. */
+  ghl?: () => Promise<GhlConfig>;
 };
 export type InviteResult = "sent" | "not_sent" | "failed" | "refused" | "not_configured";
 
@@ -40,7 +45,7 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
  * Creates a fresh invitation for the account (older open ones revoked) and sends it, with the Welcome PDF link when `withPdf` is true. Returns what happened; throws only when the database fails.
  * Staging (and any non-local run outside production) makes no invitation at all for an address the guard refuses or without mail settings; a local run always makes it and prints the link.
  */
-export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string }): Promise<InviteResult> {
+export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; onLink?: (href: string, invitationId: string) => void | Promise<void> }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
   if (!local) {
     if (!deps.mailer) { log("player_invite_mail_unconfigured"); return "not_configured"; }
@@ -61,12 +66,16 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
     // Only a local run gets here: nothing is emailed, so the link is printed for the developer.
     console.log(JSON.stringify({ event: "player_invite_local_link", link: link.href }));
     await note("UPDATE invitations SET send_error='not_sent_environment' WHERE id=?").catch(() => undefined);
+    await Promise.resolve(options.onLink?.(link.href, id)).catch(() => log("player_invite_link_store_failed"));
     return "not_sent";
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
-    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: link.href, welcomePdfUrl, contact: deps.contact }));
+    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: link.href, welcomePdfUrl, contact: deps.contact, intro: options.intro }));
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
+    // Plan 0108 (owner decision 19 Nov 2026): the payment flow sends this same link by WhatsApp too. Only a link that is live (emailed, or printed locally) is handed out.
+    // A failure to store the link must not revoke a link that was emailed: it is logged and the WhatsApp step finds no stored link.
+    await Promise.resolve(options.onLink?.(link.href, id)).catch(() => log("player_invite_link_store_failed"));
     return "sent";
   } catch {
     log("player_invite_send_failed");
@@ -122,13 +131,32 @@ export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: s
 export const INVITE_MESSAGES = {
   not_configured: "Email is not set up, so the invite cannot be sent. Ask the owner to set the sender address (RESEND_MAIL_FROM).",
   failed: "The email could not be sent. Try again.",
+  in_progress: "A set-password link is being sent to this player right now. Try again in a few minutes.",
 } as const;
 export const inviteRefusal = (environment: AppEnvironment) => mailRefusalMessage(environment);
 
-/** Admin "Resend invite" for a player who has not activated yet: a new link-only email (no new PDF), older links revoked. Returns the result for the response. */
-export async function resendPlayerInvitation(deps: InviteDeps, accountId: string): Promise<InviteResult | "not_found" | "not_pending"> {
+/**
+ * Admin "Resend invite" for a player who has not activated yet: a new link-only email (no new PDF), older links revoked. Returns the result for the response.
+ * Round 13: for a new-flow player (newest registration on the new payment flow) it holds the account's invitation lock ("in_progress" while setup or WhatsApp is sending a link),
+ * stores the new link on the plan, and after the email asks GHL to send the same link by WhatsApp (best effort, recorded as usual).
+ */
+export async function resendPlayerInvitation(deps: InviteDeps, accountId: string): Promise<InviteResult | "not_found" | "not_pending" | "in_progress"> {
   const account = await deps.database.prepare("SELECT id,role,status,name,email FROM account WHERE id=?").bind(accountId).first<{ id: string; role: string; status: string; name: string; email: string }>();
   if (!account || account.role !== "player") return "not_found";
   if (account.status !== "invited") return "not_pending";
-  return issueInvitation(deps, account, { withPdf: false });
+  // Review round 2, item 5: a new-flow player (newest registration on the new payment flow) gets the setup wording, never "registration is approved". Legacy players are unchanged.
+  const newest = await deps.database.prepare("SELECT id, flow_version FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id).first<{ id: string; flow_version: number }>();
+  if (newest?.flow_version !== 2) return issueInvitation(deps, account, { withPdf: false });
+  const { database } = deps, submissionId = newest.id;
+  const outcome = await withInviteLock(database, account.id, (deps.now ?? Date.now)(), async () => {
+    const result = await issueInvitation(deps, account, { withPdf: false, intro: SETUP_INVITE_INTRO, onLink: async (href, id) => { await storeInviteLink(database, submissionId, href, id); } });
+    // Review round 14: no set-password WhatsApp for a registration that was put on hold (rejected); the email still goes, as it does for a legacy player.
+    const open = await database.prepare("SELECT 1 FROM onboarding_submissions WHERE id = ? AND status <> 'rejected'").bind(submissionId).first();
+    if (result === "sent" && open) {
+      await requestSetPasswordWhatsapp({ database, ghl: deps.ghl, now: deps.now, environment: deps.environment }, submissionId, account.id,
+        { name: account.name, portalUrl: new URL("/login", deps.baseUrl).href }).catch(() => log("player_invite_whatsapp_failed"));
+    }
+    return result;
+  });
+  return outcome === "held" ? "in_progress" : outcome;
 }

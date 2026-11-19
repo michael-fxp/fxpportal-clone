@@ -4,6 +4,8 @@ import { getAuth } from "@/server/auth";
 import { appEnvironment } from "@/server/environment";
 import { notifyApprovers } from "@/server/approval-notice";
 import { appBaseUrl, approvalMailer } from "@/server/approval-notice-runtime";
+import { flowDeps, flowEnabled } from "@/server/payment-flow-runtime";
+import { envValue } from "@/server/runtime-env";
 
 /**
  * Player onboarding submission (multipart: answers, and `from` for a correction) for admins and closers. Needs an active session; no GHL call and no file. See src/server/onboarding.ts for the checks.
@@ -23,6 +25,10 @@ export async function POST(request: Request) {
         catch { console.error(JSON.stringify({ event: "approval_email_failed" })); }
       },
       defer: work => ctx.waitUntil(work),
+      // Plan 0108: with the switch on, a new registration is a new-flow setup.
+      newFlow: await flowEnabled(database),
+      flowDeps: () => flowDeps(request.url),
+      zone: (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila",
     });
   } catch {
     console.error(JSON.stringify({ event: "onboarding_unhandled" }));
