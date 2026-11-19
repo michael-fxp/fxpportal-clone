@@ -97,7 +97,7 @@ test("payment details are optional; amounts, the plan, the currency and the date
   assert.match(errorsOf({ currency: "usd" }).currency, /currency/i, "codes are upper-case");
   assert.match(errorsOf({ currency: "Bitcoin" }).currency, /currency/i);
   for (const value of ["600", "600.5", "600.50", "1,200", "1 200.00", "0.01", "999999999.99"]) assert.equal(errorsOf({ amountPaid: value, totalPrice: value })[`amountPaid`], undefined, value);
-  for (const value of ["0", "-5", "12.345", "abc", "1e3", "$600", "600,00", "1,20,000", "1000000000"]) {
+  for (const value of ["0", "-5", "12.345", "abc", "1e3", "$600.00", "600,00", "1,20,000", "1000000000"]) {
     assert.match(errorsOf({ amountPaid: value }).amountPaid, /amount paid/i, value);
     assert.match(errorsOf({ totalPrice: value }).totalPrice, /total price/i, value);
   }
@@ -127,7 +127,7 @@ test("normalizeAnswers strips separators from amounts and trims the payment deta
   assert.deepEqual(groups.map(group => group.title), ["Player", "Program and payment", "Payment details"]);
   assert.deepEqual(groups[2].rows.map(row => row.value), ["", "", "", "", "", ""], "the review page shows the payment rows as not given");
   const rows = reviewGroups(validAnswers({ currency: "EUR", totalPrice: "1200", paymentPlan: "custom", amountPaid: "300", paymentDate: "2026-10-01", paymentNotes: "n" }))[2].rows;
-  assert.deepEqual(rows.map(row => row.value), ["Custom", "EUR", "EUR 1200", "EUR 300", "2026-10-01", "n"], "amounts are shown with the currency and the plan by its label");
+  assert.deepEqual(rows.map(row => row.value), ["Custom", "EUR", "€1,200.00", "€300.00", "2026-10-01", "n"], "amounts are shown with the currency and the plan by its label");
 });
 
 test("the schema is strict: removed fields are unknown fields", () => {

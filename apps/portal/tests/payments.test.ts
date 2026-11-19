@@ -17,9 +17,9 @@ test("minor units: parsed from typed amounts, formatted with at most two decimal
   assert.equal(parseMinor("0.1"), 10);
   assert.equal(parseMinor("0.07"), 7);
   for (const bad of ["0", "-5", "12.345", "600,00", "abc", ""]) assert.equal(parseMinor(bad), undefined, bad);
-  assert.equal(formatMinor(120000, "USD"), "USD 1,200");
-  assert.equal(formatMinor(120050, "USD"), "USD 1,200.50");
-  assert.equal(formatMinor(5, "EUR"), "EUR 0.05");
+  assert.equal(formatMinor(120000, "USD"), "$1,200.00");
+  assert.equal(formatMinor(120050, "USD"), "$1,200.50");
+  assert.equal(formatMinor(5, "EUR"), "€0.05");
   assert.equal(minorToDecimal(120050), "1200.50");
   assert.equal(minorToDecimal(50000), "500.00");
 });

@@ -114,7 +114,7 @@ test("activity: a form amount with its automatic verification is one event, and 
     { ...common, entryId: "r1", type: "payment_reported", entryKey: "open-paid:s1" }, { ...common, entryId: "v1", type: "payment_verified", entryKey: "open-verified:s1" },
     { ...common, entryId: "r2", type: "payment_reported", entryKey: "open-paid:s0" }, { ...common, entryId: "l1", type: "payment_reported", entryKey: "link-paid:k1" },
   ] });
-  assert.deepEqual(events.map(event => event.title).sort(), ["Payment of USD 500 entered on the form, counted as verified", "Payment of USD 500 reported", "Payment of USD 500 reported by payment link"]);
+  assert.deepEqual(events.map(event => event.title).sort(), ["Payment of $500.00 entered on the form, counted as verified", "Payment of $500.00 reported", "Payment of $500.00 reported by payment link"]);
 });
 
 test("activity: every event kind, newest first; a price reversal is not an event", () => {
@@ -131,8 +131,8 @@ test("activity: every event kind, newest first; a price reversal is not an event
     pauses: [{ id: "x1", startedAt: "2026-09-06T10:00:00.000Z", resumedAt: "2026-09-07T10:00:00.000Z", reason: "Injured" }],
   });
   assert.deepEqual(events.map(event => [event.title, event.tone]), [
-    ["Unpaused", "success"], ["Paused: Injured", "warning"], ["Registration approved", "success"], ["Payment of USD 10 reversed", "danger"], ["Payment of USD 400 verified", "success"],
-    ["Payment of USD 400 reported", "neutral"], ["Payment link sent", "info"], ["Corrected registration resubmitted", "info"], ["Changes requested", "warning"], ["Registration submitted by Jaden L.", "info"],
+    ["Unpaused", "success"], ["Paused: Injured", "warning"], ["Registration approved", "success"], ["Payment of $10.00 reversed", "danger"], ["Payment of $400.00 verified", "success"],
+    ["Payment of $400.00 reported", "neutral"], ["Payment link sent", "info"], ["Corrected registration resubmitted", "info"], ["Changes requested", "warning"], ["Registration submitted by Jaden L.", "info"],
   ]);
   assert.deepEqual(activityFrom({ submissions: [], decisions: [], links: [], payments: [], pauses: [] }), []);
 });
@@ -203,7 +203,7 @@ test("getPlayerDetail joins D1 by contact ID (and an unlinked registration by th
     assert.deepEqual(programBadge(detail.player), { label: "Completed", tone: "info" });
     assert.deepEqual([detail.nextAction.kind, detail.nextAction.title], ["payment", "Balance outstanding"]);
     assert.deepEqual(detail.activity.map(event => event.title), [
-      "Paused: Injured", "Payment of USD 400 verified", "Registration approved", "Payment of USD 400 reported", "Payment link sent",
+      "Paused: Injured", "Payment of $400.00 verified", "Registration approved", "Payment of $400.00 reported", "Payment link sent",
       "Registration submitted by Jaden L.", "Registration submitted by Jaden L.", "Registration submitted by Jaden L.",
     ], "three registrations (two linked, one by email), never another contact's");
     assert.ok(!detail.activity.some(event => event.id.includes("s-other")));

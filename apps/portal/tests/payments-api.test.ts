@@ -260,7 +260,7 @@ test("a closer adds payments to their own player: unverified, capped by the pric
   await scenario(async ({ DB: database }) => {
     const ann = await signedIn(database, "ann", "closer"), id = (await submit(database, ann, "a1")).id;
     const body = async (response: Response) => (await response.json() as { error?: string }).error ?? "";
-    assert.match(await body(await add(id, ann, { amount: "700.01", paidOn: TODAY })), /at most USD 700/, "one cent over what is left");
+    assert.match(await body(await add(id, ann, { amount: "700.01", paidOn: TODAY })), /at most \$700\.00/, "one cent over what is left");
     assert.equal((await add(id, ann, { amount: "100", paidOn: TODAY, currency: "EUR" })).status, 400, "wrong currency");
     assert.match(await body(await add(id, ann, { amount: "100", paidOn: addDays(TODAY, 1) })), /future/);
     assert.equal((await add(id, ann, { amount: "100", paidOn: "2026-02-30" })).status, 400);
@@ -545,9 +545,9 @@ test("Edit price checks the amount and the reason (400), the status (409) and th
     await refused({ amount: "-5", reason: "x" }, 400);
     await refused({ amount: "1500.555", reason: "x" }, 400, /two decimals/);
     await refused({ amount: "1500", reason: "x", currency: "EUR" }, 400);
-    await refused({ amount: "1200", reason: "same" }, 400, /already USD 1,200/);
-    await refused({ amount: "1,200.00", reason: "same, typed differently" }, 400, /already USD 1,200/);
-    await refused({ amount: "499.99", reason: "below the USD 500 reported" }, 400, /below the payments already reported \(USD 500\)/);
+    await refused({ amount: "1200", reason: "same" }, 400, /already \$1,200\.00/);
+    await refused({ amount: "1,200.00", reason: "same, typed differently" }, 400, /already \$1,200\.00/);
+    await refused({ amount: "499.99", reason: "below the $500.00 reported" }, 400, /below the payments already reported \(\$500\.00\)/);
     await refused({ amount: "1500", reason: "x".repeat(1001) }, 400);
     assert.equal((await loadLedger(database, id)).length, before, "no refusal wrote anything");
     // Verified money counts as reported too, and so does money reported later.
@@ -695,7 +695,7 @@ test("everything that reads the price follows the ledger: the dashboard list and
     const player = await (await readPlayer(new Request(`${ORIGIN}/api/closers/players/${id}`, { headers: { host: "portal.test", cookie: ann } }), params(id))).json() as CloserPlayerDetail;
     assert.deepEqual([player.remaining, player.currency], [1100.5, "USD"]);
     const priceRows = player.groups.find(group => group.title === "Payment details")!.rows.filter(row => row.label.startsWith("Total program price"));
-    assert.deepEqual(priceRows.map(row => [row.label, row.value]), [["Total program price (as entered)", "USD 1000"], ["Total program price (current)", "USD 1,500.50"]]);
+    assert.deepEqual(priceRows.map(row => [row.label, row.value]), [["Total program price (as entered)", "$1,000.00"], ["Total program price (current)", "$1,500.50"]]);
     const untouchedPlayer = await (await readPlayer(new Request(`${ORIGIN}/api/closers/players/${plain}`, { headers: { host: "portal.test", cookie: ann } }), params(plain))).json() as CloserPlayerDetail;
     assert.deepEqual(untouchedPlayer.groups.find(group => group.title === "Payment details")!.rows.filter(row => row.label.startsWith("Total program price")).map(row => row.label), ["Total program price"], "no edit: the sheet is as before");
     assert.equal((await database.prepare("SELECT json_extract(answers_json,'$.totalPrice') t FROM onboarding_submissions WHERE id=?").bind(id).first<{ t: string }>())!.t, "1000", "the closer's answers are not rewritten");

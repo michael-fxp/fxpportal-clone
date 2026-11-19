@@ -1,3 +1,4 @@
+import { withSign } from "./payment-plan";
 import { CURRENCY_VALUES, amountOk, dateOk, normalizeAmount } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
 
@@ -51,10 +52,10 @@ export function parseMinor(text: string): number | undefined {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
-/** 120050 and "USD" to "USD 1,200.50"; whole amounts have no decimals ("USD 1,200"). */
+/** 120050 and "USD" to "$1,200.50"; whole amounts have no decimals ("$1,200"). Every money value shows its currency symbol (`withSign`). */
 export function formatMinor(minor: number, currency: string): string {
   const cents = minor % 100, whole = Math.floor(minor / 100).toLocaleString("en");
-  return [currency, cents ? `${whole}.${String(cents).padStart(2, "0")}` : whole].filter(Boolean).join(" ");
+  return currency ? withSign(minor / 100, currency) : `${whole}.${String(cents).padStart(2, "0")}`;
 }
 /** Back to the plain decimal the form and the amount field use ("1200.5" is "1200.50"). */
 export const minorToDecimal = (minor: number) => `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, "0")}`;

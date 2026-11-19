@@ -112,7 +112,7 @@ test("AC2: a default split (default amounts and due date) sends the letter and t
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [
       ["dana.default@example.test", PLAYER_INVITE_SUBJECT], ["dana.default@example.test", LETTER_SUBJECT], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
     ], "no reviewer alert, nothing waits");
-    assert.match(sent[1].text, /€1,250 now, €1,250 due 28 days after we receive your first payment/);
+    assert.match(sent[1].text, /€1,250.00 now, €1,250.00 due 28 days after we receive your first payment/);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE kind = 'payment_split'").first<{ n: number }>())?.n, 0);
   } finally { await proxy.dispose(); }
 });
@@ -128,7 +128,7 @@ test("AC5: an approved non-default second due date shows on the payment screen a
     assert.equal((await acceptTerms(jsonRequest("/api/player/payment/terms", { accept: true, version: TERMS_VERSION }), flow, user)).status, 200);
     const screen = await paymentScreen(flow, user);
     assert.equal(screen?.state, "payment");
-    assert.equal(screen?.split?.secondText, "€1,250 by 15 January 2027");
+    assert.equal(screen?.split?.secondText, "€1,250.00 by 15 January 2027");
     assert.doesNotMatch(JSON.stringify(screen), /28 days after/);
   } finally { await proxy.dispose(); }
 });
@@ -205,7 +205,7 @@ test("AC13: a card request by a split player stops the split reminders (no split
       assert.equal(mails.length, 1, `${label}: one reminder`);
       for (const mail of mails) {
         assert.ok(!secondSubjects.includes(mail.subject), `${label}: not a second-payment reminder`);
-        assert.match(mail.text, /€2,630/, `${label}: the card standard price`); assert.doesNotMatch(mail.text, /1,250/, `${label}: no split amount`);
+        assert.match(mail.text, /€2,630.00/, `${label}: the card standard price`); assert.doesNotMatch(mail.text, /1,250/, `${label}: no split amount`);
       }
     };
     // The set-password link went out at NOW with no reminder sent yet, so each phase below has its own reminder due.

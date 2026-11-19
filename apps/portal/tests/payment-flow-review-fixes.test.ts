@@ -80,18 +80,18 @@ test("item 1: only another funds reviewer grants or removes the flag; nobody cha
 test("item 2: a short second payment stays due: amount on the screen, reminders, overdue and 3-day funds flags go on, another proof is taken; recorded in full it clears", async () => {
   const { proxy, database, sent, act, jobs, setClock, flow } = await setupDb(["funds_received_split", "overdue", "second_proof_uploaded"]);
   try {
-    // Short recording without a proof: €500 of €1,250.
+    // Short recording without a proof: €500.00 of €1,250.00.
     assert.equal((await act("funds_received_split", { action: "record_payment", seq: 2, method: "bank_transfer", amount: "500", receivedOn: "2026-11-18" })).status, 200);
     const screen = await paymentScreen(flow, player("funds_received_split"));
-    assert.equal(screen?.second?.stillDue, "€750"); assert.equal(screen?.second?.recorded, false); assert.equal(screen?.second?.canUpload, true);
-    assert.equal((await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true }))?.second?.stillDue, "€750");
+    assert.equal(screen?.second?.stillDue, "€750.00"); assert.equal(screen?.second?.recorded, false); assert.equal(screen?.second?.canUpload, true);
+    assert.equal((await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true }))?.second?.stillDue, "€750.00");
     assert.equal((await act("overdue", { action: "record_payment", seq: 2, method: "bank_transfer", amount: "500", receivedOn: "2026-11-18" })).status, 200);
     // The pending second proof is recorded short.
     assert.equal((await act("second_proof_uploaded", { action: "record_payment", seq: 2, method: "bank_transfer", amount: "1000", receivedOn: "2026-11-18" })).status, 200);
 
     const counts = await jobs();
     assert.equal(counts.secondReminders, 1, "the 7-day reminder still goes for the short payment");
-    assert.ok(sent.some(mail => mail.to === "payer@example.test" && mail.text.includes("€750")), "the reminder asks for the amount still due");
+    assert.ok(sent.some(mail => mail.to === "payer@example.test" && mail.text.includes("€750.00")), "the reminder asks for the amount still due");
     assert.equal(counts.overdue, 1, "the short overdue payment is still flagged");
     setClock(NOW + 3 * DAY);
     await jobs();

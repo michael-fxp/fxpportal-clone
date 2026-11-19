@@ -73,13 +73,26 @@ export function defaultSplit(btMinor: number): { firstMinor: number; secondMinor
 /** Days from the first funds to the default second due date (PDF). */
 export const SPLIT_DAYS = 28;
 
-/** "€2,500" or "€2,500.50". */
+/** "€2,500.00" or "€2,500.50": money always shows two decimals. */
 export function euro(minor: number): string {
   const value = minor / 100;
-  return `€${value.toLocaleString("en", { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  return `€${value.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
-/** An amount in another currency, whole units: "USD 2,710". */
-export const money = (units: number, currency: string) => currency === "EUR" ? euro(units * 100) : `${currency} ${units.toLocaleString("en")}`;
+/**
+ * The currency's symbol, used for every money value in the onboarding flow (portal, emails, PDF): € £ $, and A$ / CA$ so the other dollars stay distinct.
+ * Falls back to the code for a currency without a symbol.
+ */
+export function currencySign(currency: string): string {
+  try { return new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "symbol" }).formatToParts(0).find(part => part.type === "currency")?.value ?? currency; }
+  catch { return currency; }
+}
+/** An amount with its currency symbol and two decimals: "€2,500.00", "£1,063.50", "$2,700.00". */
+export function withSign(amount: number, currency: string): string {
+  const sign = currencySign(currency), digits = amount.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return /^[A-Z]{3}$/.test(sign) ? `${sign} ${digits}` : `${sign}${digits}`;
+}
+/** An amount in another currency, whole units: "$2,710", "£1,063". */
+export const money = (units: number, currency: string) => currency === "EUR" ? euro(units * 100) : withSign(units, currency);
 /** "2026-12-20" to "20 December 2026". */
 export function longDate(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
