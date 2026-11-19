@@ -5,6 +5,7 @@ import { PAYMENT_LINK_BUTTON, PAYMENT_LINK_HOURS, PAYMENT_LINK_SUBJECT } from "@
 import { INVITE_HOURS, NEW_FLOW_INVITE_HOURS, PLAYER_INVITE_BUTTON, PLAYER_INVITE_SUBJECT, SET_PASSWORD_BUTTON, WELCOME_GUIDE_LABEL } from "@/lib/player-invite-mail";
 import { NEW_LINK_LABEL } from "@/lib/login-link";
 import { PAYMENT_CHECK_LABEL } from "@/lib/player-approvals";
+import { LETTER_LIMITS } from "@/lib/letter-fields";
 import { EMAIL_PREVIEW_CAPTION, shot } from "./types";
 import type { Manual } from "./types";
 
@@ -49,6 +50,28 @@ export const onboardingManual: Manual = {
         "The portal does not accept a second open registration for the same player email.",
       ],
       image: image("onboarding-form", "The Onboard Player form with the steps at the top and the fields for the player details."),
+    },
+    {
+      // Issue #152: the setup fields of the new payment flow that go into the Acceptance Letter.
+      title: "Acceptance Letter fields (new payment flow)",
+      lines: [
+        "With the new payment flow, the form has a Payment setup part and an Acceptance Letter part.",
+        "The portal puts these answers into the Acceptance Letter of the player.",
+        "Offer expiry date and Offer ends at: type the date and the local time when the offer stops.",
+        "Player's time zone: select the time zone of the player. Confirm it with the player.",
+        "The time must be in the future. It must occur one time on that day, not during a clock change.",
+        "Strategy call date: the date of your call with the player. It is today by default. It cannot be in the future.",
+        `Player's goal, Target for the first move and What the first move must achieve: type the words of the player.`,
+        `Each of these fields has a limit of ${LETTER_LIMITS.letterGoal} characters.`,
+        "Where the player is now: the portal finds the playing level in the application, from the email of the player.",
+        "Do a check of the level with the player, or type a different level.",
+        "Then tick I confirmed this level with the player. Level detail is optional and shows in brackets.",
+        `Why this pathway: the text of the package shows first. Change it for the player. The limit is ${LETTER_LIMITS.pathway} characters.`,
+        "Route: select the route of the player.",
+        "Case study: the portal shows the stories for this route and package, or the story of the package.",
+        "Select one story, or No case study.",
+        "The payer and the parent get a copy of the letter after the player gets the letter.",
+      ],
     },
     {
       title: "Find the registration",
