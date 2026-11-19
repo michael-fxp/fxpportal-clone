@@ -5,11 +5,12 @@ import {
   playerGate, priceLine, pricing, publicCode, secondDueText, settlementCurrency, standardPriceMinor, validateSetup,
 } from "../src/lib/payment-plan";
 import type { BankDetails } from "../src/lib/payment-plan";
+import { LETTER_SETUP } from "./onboarding-fixtures";
 
-const TODAY = "2026-11-18";
+const TODAY = "2026-11-18", NOW_MS = Date.parse("2026-11-18T02:00:00Z");
 const setup = (patch: Record<string, string> = {}) => ({
   package: "one_window", windows: "Winter 2027", paymentOption: "full", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "DE",
-  payerName: "Pat Payer", payerEmail: "Payer@Example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0147", ...patch,
+  payerName: "Pat Payer", payerEmail: "Payer@Example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0147", ...LETTER_SETUP, ...patch,
 });
 
 test("AC1: €2,500.00 gives a standard price of €2,630.00 and a saving of €130.00; the price is the closer's, not a list", () => {
@@ -22,33 +23,33 @@ test("AC1: €2,500.00 gives a standard price of €2,630.00 and a saving of €
 });
 
 test("AC1: the server ignores a sent standard price and saving and recalculates them", () => {
-  const checked = validateSetup({ ...setup(), standardPrice: "9999", saving: "1" }, TODAY);
+  const checked = validateSetup({ ...setup(), standardPrice: "9999", saving: "1" }, TODAY, NOW_MS);
   assert.ok(checked.ok);
   assert.equal(checked.setup.price.standardMinor, 263000);
   assert.equal(checked.setup.price.savingMinor, 13000);
-  assert.equal(validateSetup({ ...setup(), surprise: "x" }, TODAY).ok, false, "other unknown keys are refused");
+  assert.equal(validateSetup({ ...setup(), surprise: "x" }, TODAY, NOW_MS).ok, false, "other unknown keys are refused");
 });
 
 test("AC2: a split defaults to 50/50 with the default due date and needs no approval; other amounts or a date need approval; the amounts add up to the price", () => {
   assert.deepEqual(defaultSplit(250000), { firstMinor: 125000, secondMinor: 125000 });
   assert.deepEqual(defaultSplit(250001), { firstMinor: 125001, secondMinor: 125000 });
-  const plain = validateSetup(setup({ paymentOption: "split" }), TODAY);
+  const plain = validateSetup(setup({ paymentOption: "split" }), TODAY, NOW_MS);
   assert.ok(plain.ok); assert.equal(plain.setup.custom, false); assert.deepEqual(plain.setup.split, { firstMinor: 125000, secondMinor: 125000, dueDate: null });
-  const amounts = validateSetup(setup({ paymentOption: "split", splitFirst: "1500", splitSecond: "1000" }), TODAY);
+  const amounts = validateSetup(setup({ paymentOption: "split", splitFirst: "1500", splitSecond: "1000" }), TODAY, NOW_MS);
   assert.ok(amounts.ok); assert.equal(amounts.setup.custom, true);
-  const dated = validateSetup(setup({ paymentOption: "split", splitDueDate: "2027-01-10" }), TODAY);
+  const dated = validateSetup(setup({ paymentOption: "split", splitDueDate: "2027-01-10" }), TODAY, NOW_MS);
   assert.ok(dated.ok); assert.equal(dated.setup.custom, true);
-  const wrong = validateSetup(setup({ paymentOption: "split", splitFirst: "1600", splitSecond: "1000" }), TODAY);
+  const wrong = validateSetup(setup({ paymentOption: "split", splitFirst: "1600", splitSecond: "1000" }), TODAY, NOW_MS);
   assert.equal(wrong.ok, false);
   if (!wrong.ok) assert.match(wrong.errors.splitSecond, /add up to the bank transfer price of €2,500.00/);
 });
 
 test("setup checks: required PDF fields, expiry not in the past, the country sets the settlement currency, the payer is normalised", () => {
-  const empty = validateSetup({}, TODAY);
+  const empty = validateSetup({}, TODAY, NOW_MS);
   assert.equal(empty.ok, false);
   if (!empty.ok) for (const key of ["package", "windows", "btPrice", "offerExpiresOn", "country", "payerName", "payerEmail", "payerWhatsappNational"]) assert.ok(empty.errors[key], key);
-  assert.equal(validateSetup(setup({ offerExpiresOn: "2026-11-17" }), TODAY).ok, false);
-  const ok = validateSetup(setup({ country: "au" }), TODAY);
+  assert.equal(validateSetup(setup({ offerExpiresOn: "2026-11-17" }), TODAY, NOW_MS).ok, false);
+  const ok = validateSetup(setup({ country: "au" }), TODAY, NOW_MS);
   assert.ok(ok.ok);
   assert.equal(ok.setup.country, "AU"); assert.equal(ok.setup.settlementCurrency, "AUD"); assert.equal(ok.setup.payer.email, "payer@example.test"); assert.equal(ok.setup.payer.whatsapp, "+12025550147");
   assert.equal(settlementCurrency("DE"), "EUR"); assert.equal(settlementCurrency("us"), "USD"); assert.equal(settlementCurrency("GB"), "GBP"); assert.equal(settlementCurrency("CA"), "CAD"); assert.equal(settlementCurrency("NZ"), "EUR");
