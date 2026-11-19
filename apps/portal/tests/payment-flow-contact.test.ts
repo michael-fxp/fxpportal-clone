@@ -138,7 +138,7 @@ function fakeGhl() {
 const linksIn = (sent: Mail[]) => sent.filter(mail => mail.to === ACCOUNT.email).map(mail => `${mail.text ?? ""}${mail.html ?? ""}`.match(/https:\/\/portal\.test\/accept-invite\?token=[A-Za-z0-9_-]+/)?.[0]).filter(Boolean) as string[];
 const liveInvites = async (database: D1Database) => (await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ? AND revoked_at IS NULL AND accepted_at IS NULL").bind(ACCOUNT.id).first<{ n: number }>())?.n;
 
-test("round 12: when the set-password email fails, WhatsApp makes no invitation of its own; the retry sends one link by both channels", async () => {
+test("round 12 (plan 0109): when the setup letter fails, WhatsApp sends nothing; the link is not revoked, and the retry sends that same link by both channels", async () => {
   const ghl = fakeGhl(); resetFieldCache();
   const { proxy, database, flow, sent } = await unactivated(ghl.config);
   try {
@@ -146,12 +146,13 @@ test("round 12: when the set-password email fails, WhatsApp makes no invitation 
     const mailer = flow.mailer!;
     flow.mailer = async mail => { if (mail.to === ACCOUNT.email && /accept-invite/.test(`${mail.text ?? ""}${mail.html ?? ""}`)) throw new Error("mail down"); return mailer(mail); };
     assert.notEqual(await quietly(() => activatePlan(flow, ID)), "activated");
-    assert.equal(linksIn(sent).length, 0); assert.equal(await liveInvites(database), 0, "no live link anywhere");
+    assert.equal(linksIn(sent).length, 0); assert.equal(await liveInvites(database), 1, "a failed send does not revoke the stored link");
+    const stored = (await database.prepare("SELECT invite_link FROM payment_plans WHERE submission_id = ?").bind(ID).first<{ invite_link: string }>())!.invite_link;
     assert.ok(!ghl.state.calls.some(call => call.body.includes("set_password")), "no set-password WhatsApp without an emailed link");
     flow.mailer = mailer; flow.now = () => NOW + 11 * 60_000; resetFieldCache();
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
     const links = linksIn(sent);
-    assert.equal(links.length, 1);
+    assert.deepEqual(links, [stored], "the retry carries the current link, not a new or revoked one");
     assert.ok(ghl.state.calls.some(call => call.method === "PUT" && call.body.includes("set_password") && call.body.includes(links[0]!)));
     assert.equal(await liveInvites(database), 1);
   } finally { resetFieldCache(); await proxy.dispose(); }
@@ -176,7 +177,7 @@ test("round 12: while another call holds the email step, WhatsApp makes no invit
   try {
     await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
     // Another activation holds the email step (claimed a moment ago, not completed).
-    await database.prepare("INSERT INTO scheduled_sends (key, sent_at) VALUES (?, ?)").bind(`activation:invite:${ID}`, `${new Date(NOW).toISOString()}#other`).run();
+    await database.prepare("INSERT INTO scheduled_sends (key, sent_at) VALUES (?, ?)").bind(`activation:letter:${ID}`, `${new Date(NOW).toISOString()}#other`).run();
     assert.notEqual(await quietly(() => activatePlan(flow, ID)), "activated");
     assert.equal(linksIn(sent).length, 0);
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ?").bind(ACCOUNT.id).first<{ n: number }>())?.n, 0, "no invitation made");
