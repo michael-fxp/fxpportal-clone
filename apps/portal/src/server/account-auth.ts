@@ -13,6 +13,7 @@ import { STAFF_INVITE_SECONDS, STAFF_RESET_SECONDS, staffAuthMail } from "../lib
 import type { HubKey } from "../lib/hubs";
 import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "../lib/mail-guard";
 import type { AppEnvironment } from "../lib/version";
+import { NEW_LINK_ANSWER } from "../lib/login-link";
 
 export type Account = { id: string; email: string; name: string; role: string; status: string; emailVerified: number };
 export type SessionUser = Account & { hubs: HubKey[]; mustChangePassword: boolean; isPlayerApprover: boolean };
@@ -27,7 +28,13 @@ const sessionAllowed = `((a.status='active' AND a.emailVerified=1) OR (a.status=
 /** Who may start a session at sign-in: the rule above, and no reset pending. */
 const signInAllowed = `(${sessionAllowed} AND (a.status<>'active' OR a.password_reset_required=0))`;
 type MailMessage = { to: string; subject: string; html: string; text: string };
-export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; BETTER_AUTH_SENTINEL?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void };
+/**
+ * `loginLink` (plan 0109, one invitation policy): sends a new-flow player's or parent's set-password link (`sendLoginLink`). It answers "legacy" for any other account, which then keeps
+ * today's behaviour. Without it every account keeps today's behaviour.
+ */
+export type LoginLinkSender = (accountId: string, reason: "new_link" | "forgot_password") => Promise<string>;
+export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; BETTER_AUTH_SENTINEL?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void; loginLink?: LoginLinkSender };
+export { NEW_LINK_ANSWER };
 /** A path under the plugin's prefix, with nothing unusual in it. Anything else under /api/auth is not known here, so it is a 404. */
 /** Sentinel's identification and proof-of-work headers, both spellings (@better-auth/infra 0.4.27). */
 const SENTINEL_CLIENT_HEADERS = ["x-request-id", "x-visitor-id", "x-pow-solution", "x-sentinel-request-id", "x-sentinel-visitor-id", "x-sentinel-pow-solution"];
@@ -86,10 +93,12 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
     if ((row?.attempts ?? limit + 1) > limit) throw new Response(JSON.stringify({ error: "Too many attempts. Try again later." }), { status: 429, headers: { "content-type": "application/json", "retry-after": "900" } });
     await database.prepare("DELETE FROM auth_rate_limits WHERE expires_at<?").bind(now()).run();
   }
-  async function requestPasswordReset({ body }: { body: { email: string; redirectTo?: string } }) {
-    if (!deliverMail) throw new Response(JSON.stringify({ error: "Email delivery is unavailable." }), { status: 503, headers: { "content-type": "application/json" } });
+  async function requestPasswordReset({ body, reason = "forgot_password" }: { body: { email: string; redirectTo?: string }; reason?: "new_link" | "forgot_password" }) {
     const account = await database.prepare("SELECT id,email,status FROM account WHERE email=? COLLATE NOCASE").bind(body.email.trim().toLowerCase()).first<{ id: string; email: string; status: string }>();
     if (!account || account.status === "disabled") return { status: true };
+    // Plan 0109: an invited new-flow player or parent gets a new 72-hour set-password link through the one policy (cooldown, lock, stored link), never the 7-day staff token.
+    if (account.status === "invited" && config.loginLink && await config.loginLink(account.id, reason) !== "legacy") return { status: true };
+    if (!deliverMail) throw new Response(JSON.stringify({ error: "Email delivery is unavailable." }), { status: 503, headers: { "content-type": "application/json" } });
     const kind = account.status === "invited" ? "invite" : "reset";
     if (kind === "invite") {
       const invitation = await database.prepare("SELECT id FROM invitations WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP").bind(account.id).first();
@@ -200,9 +209,19 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
         ]);
         return Response.json({ success: true });
       }
+      if (path === "/api/auth/new-link") {
+        // Plan 0109, Gap 3: "Send me a new link". The email is normalised before the throttles (5 per email, 20 per IP, per 15 minutes); past them a 429. Every other case gets the
+        // one answer: unknown, active (the normal reset email), invited (a new link), ineligible, cooled down, locked, or a failed send.
+        const email = typeof body.email === "string" && body.email.length <= 254 ? body.email.trim().toLowerCase() : "";
+        await throttle(`new-link-ip:${ip}`, 20); await throttle(`new-link-email:${email}`, 5);
+        if (stagingEmailAllowed(environment, email)) {
+          try { await requestPasswordReset({ body: { email }, reason: "new_link" }); } catch { console.error("Authentication email delivery failed."); }
+        }
+        return Response.json({ status: true, message: NEW_LINK_ANSWER });
+      }
       if (path === "/api/auth/request-password-reset") {
         if (typeof body.email !== "string" || body.email.length > 254) return Response.json({ status: true });
-        await throttle(`reset-ip:${ip}`, 20); await throttle(`reset-email:${body.email.toLowerCase()}`, 5);
+        await throttle(`reset-ip:${ip}`, 20); await throttle(`reset-email:${body.email.trim().toLowerCase()}`, 5);
         try { await requestPasswordReset({ body: { email: body.email } }); } catch (error) {
           if (error instanceof Response) throw error;
           // The public response must not reveal account existence or mail availability.
@@ -230,6 +249,10 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
         if (token.kind === "invite" && token.role === "player") {
           return Response.json({ status: true, redirectTo: "/player/home" }, { headers: { "set-cookie": await sessionCookie(token.account_id) } });
         }
+        // Plan 0109: a parent's activation lands on their own page.
+        if (token.kind === "invite" && token.role === "parent") {
+          return Response.json({ status: true, redirectTo: "/parent" }, { headers: { "set-cookie": await sessionCookie(token.account_id) } });
+        }
         return Response.json({ status: true }, { headers: { "set-cookie": await clearedSessionCookie() } });
       }
       return new Response("Not found", { status: 404 });
@@ -239,5 +262,13 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
       return Response.json({ error: "Unable to complete authentication" }, { status: 400 });
     }
   }
-  return { handler, api: { emailDeliveryAvailable: !!deliverMail, getSession, requestPasswordReset, createUser } };
+  /**
+   * Plan 0109: a parent session is read only and reaches only the authentication routes (above, through the inner `getSession`) and /parent. Every other caller of `api.getSession`
+   * (every player, staff and admin page and API) sees no session for a parent, so they refuse it; /parent and the (app) layout pass `allowParent`.
+   */
+  const apiSession = async (input: { headers: Headers; allowParent?: boolean }) => {
+    const found = await getSession(input);
+    return found && found.user.role === "parent" && !input.allowParent ? null : found;
+  };
+  return { handler, api: { emailDeliveryAvailable: !!deliverMail, getSession: apiSession, requestPasswordReset, createUser } };
 }

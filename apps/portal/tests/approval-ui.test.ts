@@ -30,7 +30,7 @@ test("the Approve dialog says approval confirms the sale and payment information
   assert.match(markup, /Approving confirms that you reviewed the sale and the payment information/);
   assert.match(markup, /Emails the player[\s\S]*Updates GHL[\s\S]*tags it pro_pathway/, "the two things approval does");
   assert.doesNotMatch(markup, /Confirms the sale and payment information were reviewed|Nothing else changes/, "the simplified dialog drops the repeated cards");
-  assert.match(markup, /Amount[\s\S]*USD 600/);
+  assert.match(markup, /Amount[\s\S]*\$600\.00/);
   assert.ok(markup.includes(PAYMENT_CHECK_LABEL) && PAYMENT_CHECK_LABEL === "I verified the actual payment (not only the receipt)");
   assert.match(markup, /<input[^>]*type="checkbox"/);
   assert.doesNotMatch(markup.match(/<input[^>]*type="checkbox"[^>]*>/)![0], /checked/, "the tick starts empty");
@@ -41,18 +41,18 @@ test("the Approve dialog says approval confirms the sale and payment information
 
 test("the Approve dialog shows its amounts as figures, in the same words", () => {
   const markup = html(createElement(ApproveDialog, { name: "Ada Lovelace", parentEmailMissing: false, payments: payments({ verifiedMinor: 20000, provisionalMinor: 40000 }), busy: false, error: "", onApprove: () => undefined, onClose: () => undefined }));
-  assert.match(markup, /Amount[\s\S]*<span class="fxp-figure">USD 600<\/span>/);
-  assert.match(markup, /<span class="fxp-figure">USD 400<\/span> reported is not verified yet/);
+  assert.match(markup, /Amount[\s\S]*<span class="fxp-figure">\$600\.00<\/span>/);
+  assert.match(markup, /<span class="fxp-figure">\$400\.00<\/span> reported is not verified yet/);
 });
 
 test("with no verified payment the dialog says so and still offers the tick; with part or all verified it says what is left", () => {
   assert.match(dialog(), /No reported payment is verified yet[\s\S]*tick the box below to approve without a verified payment/);
   const partial = dialog({ payments: payments({ verifiedMinor: 20000, provisionalMinor: 40000 }) });
-  assert.match(partial, /Amount<\/p><p class="fxp-item__description">USD 600</);
-  assert.match(partial, /USD 400 reported is not verified yet/);
+  assert.match(partial, /Amount<\/p><p class="fxp-item__description">\$600\.00</);
+  assert.match(partial, /\$400\.00 reported is not verified yet/);
   assert.doesNotMatch(partial, /No reported payment is verified yet/);
   const all = dialog({ payments: payments({ verifiedMinor: 60000, provisionalMinor: 0 }) });
-  assert.match(all, /Amount<\/p><p class="fxp-item__description">USD 600</);
+  assert.match(all, /Amount<\/p><p class="fxp-item__description">\$600\.00</);
   assert.doesNotMatch(all, /is not verified yet|No reported payment/);
   const none = dialog({ payments: null });
   assert.match(none, /Payment figures are not available/);
@@ -71,8 +71,8 @@ test("the queue has the plan's columns; money is shown like the rest of the port
   assert.deepEqual(columns.map(column => column.header), ["Player name", "Program", "Program price", "Amount reported", "Payment agreement", "Submission date", "Status", "Action"]);
   const cell = (key: string, item = row) => html(columns.find(column => column.key === key)!.render(item) as ReactNode);
   assert.match(cell("name"), /Ada Lovelace[\s\S]*ada@example\.com/);
-  assert.equal(cell("price"), "USD 1,200");
-  assert.equal(cell("reported"), "USD 600");
+  assert.equal(cell("price"), "$1,200.00");
+  assert.equal(cell("reported"), "$600.00");
   assert.equal(cell("agreement"), "Split");
   assert.match(cell("status"), /Pending Approval/);
   assert.match(cell("status"), /Repeat/);
@@ -86,7 +86,7 @@ test("the queue has the plan's columns; money is shown like the rest of the port
   const empty = { ...row, receipt: null, totalPrice: "", amountReported: "", paymentPlan: "", currency: "" };
   for (const key of ["price", "reported", "agreement"]) assert.match(cell(key, empty), /—/, `${key} shows a dash when not given`);
   assert.equal(cell("agreement", { ...row, paymentPlan: "custom" }), "Custom");
-  assert.equal(cell("reported", { ...row, amountReported: "600.50" }), "USD 600.50");
+  assert.equal(cell("reported", { ...row, amountReported: "600.50" }), "$600.50");
   assert.deepEqual(opened, [], "nothing opens until a menu item is chosen");
 });
 

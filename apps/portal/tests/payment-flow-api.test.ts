@@ -7,7 +7,6 @@ import type { FlowDeps } from "../src/server/payment-flow";
 import { NEW_FLOW_REFUSED, decideApproval } from "../src/server/player-approvals";
 import { TERMS_VERSION } from "../src/lib/payment-plan";
 import { LETTER_SUBJECT, YOURE_IN_SUBJECT } from "../src/lib/payment-flow-mail";
-import { PLAYER_INVITE_SUBJECT } from "../src/lib/player-invite-mail";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
 import { SIGNATURES, receiptFile, validAnswers } from "./onboarding-fixtures";
@@ -69,13 +68,15 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal(row?.settlement_currency, "USD"); assert.ok(row?.activated_at); assert.ok(row?.letter_sent_at);
     const account = await database.prepare("SELECT id, role, status FROM account WHERE email = 'paul.player@example.test'").first<{ id: string; role: string; status: string }>();
     assert.equal(account?.role, "player"); assert.equal(account?.status, "invited"); assert.equal(row?.player_account_id, account?.id);
+    // Plan 0109, Gap 1: ONE setup email to the player, the letter with the "Set your password" button; the payer's copy has no login.
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [
-      ["paul.player@example.test", PLAYER_INVITE_SUBJECT], ["paul.player@example.test", LETTER_SUBJECT], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
+      ["paul.player@example.test", LETTER_SUBJECT], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
     ]);
-    assert.match(sent[0].text, /Set your password/); assert.doesNotMatch(sent[0].text, /approved/);
-    assert.equal(sent[1].attachments?.[0].filename, "FUTXPERFORM-Acceptance-Letter.pdf");
-    assert.ok(Buffer.from(sent[1].attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
-    assert.match(sent[1].text, /Your price: €2,500 by bank transfer\. You save €130 on the standard price of €2,630\./);
+    assert.match(sent[0].text, /Set your password: https:\/\/portal\.test\/accept-invite\?token=/); assert.doesNotMatch(sent[0].text, /approved/);
+    assert.match(sent[0].text, /expires in 72 hours/); assert.doesNotMatch(sent[1].text, /accept-invite/);
+    assert.equal(sent[0].attachments?.[0].filename, "FUTXPERFORM-Acceptance-Letter.pdf");
+    assert.ok(Buffer.from(sent[0].attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
+    assert.match(sent[0].text, /Your price: €2,500.00 by bank transfer\. You save €130.00 on the standard price of €2,630.00\./);
     // One registration per player: the open new-flow record blocks a second one.
     assert.equal((await onboard(deps, "paul.player@example.test")).status, 409);
 
@@ -88,8 +89,8 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE account_id = 'lore' AND kind = 'payment_split'").first<{ n: number }>())?.n, 1);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "approve_split" }), flow, OTHER_ADMIN, customId)).status, 403);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "approve_split" }), flow, REVIEWER, customId)).status, 200);
-    assert.deepEqual(sent.slice(1).map(mail => mail.subject), [PLAYER_INVITE_SUBJECT, LETTER_SUBJECT, `${LETTER_SUBJECT} (copy)`]);
-    assert.match(sent[2].text, /Split payment by bank transfer: €1,600 now, €900 due 28 days after we receive your first payment\./);
+    assert.deepEqual(sent.slice(1).map(mail => mail.subject), [LETTER_SUBJECT, `${LETTER_SUBJECT} (copy)`]);
+    assert.match(sent[1].text, /Split payment by bank transfer: €1,600.00 now, €900.00 due 28 days after we receive your first payment\./);
 
     // AC4 and gating: an active player who has not accepted the terms sees only the terms; the API refuses an upload before.
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(account!.id).run();
@@ -106,9 +107,9 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     // AC5 / item 17: the screen shows the bank details in order with the USD amount at the rate fixed on first show; a later rate change does not move it.
     const first = await paymentScreen(flow, player);
     assert.equal(first?.state, "payment"); assert.equal(first?.reference, row!.reference); assert.equal(first?.canUpload, true); assert.equal(first?.canRequestCard, true);
-    assert.deepEqual(first?.banks.map(block => [block.currency, block.amounts]), [["EUR", ["€2,500"]], ["USD", ["USD 2,711"]]]);
+    assert.deepEqual(first?.banks.map(block => [block.currency, block.amounts]), [["EUR", ["€2,500.00"]], ["USD", ["$2,711.00"]]]);
     await settingStatement(database, "fx:USD", "1.5", "2026-11-18", "lore").run();
-    assert.deepEqual((await paymentScreen(flow, player))?.banks.find(block => block.currency === "USD")?.amounts, ["USD 2,711"]);
+    assert.deepEqual((await paymentScreen(flow, player))?.banks.find(block => block.currency === "USD")?.amounts, ["$2,711.00"]);
 
     // AC8 / item 22: an invalid file is refused and nothing changes; a valid one sets Proof uploaded, unlocks the steps and alerts the reviewer (AC9).
     sent.length = 0;
@@ -130,8 +131,8 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "funds_received" }), flow, REVIEWER, id)).status, 409, "nothing recorded yet");
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2000", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 200);
     const short = await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "funds_received" }), flow, REVIEWER, id);
-    assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€500");
-    assert.equal((await paymentScreen(flow, player))?.amountStillDue, "€500", "the payer sees the amount still due");
+    assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€500.00");
+    assert.equal((await paymentScreen(flow, player))?.amountStillDue, "€500.00", "the payer sees the amount still due");
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "card", amount: "2500", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 400, "card needs the Shopify order number");
     // Review item 6: the recorded payment is never overwritten; the rest of a short transfer is recorded as its own part, and the parts add up.
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "500", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 200);
@@ -155,8 +156,8 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const saraUser = { id: sara.id, role: "player", status: "active" };
     await acceptTerms(jsonRequest("/api/player/payment/terms", { accept: true, version: TERMS_VERSION }), flow, saraUser);
     const saraScreen = await paymentScreen(flow, saraUser);
-    assert.deepEqual(saraScreen?.banks.map(block => [block.currency, block.primary, block.amounts]), [["EUR", true, ["€1,600", "€900"]], ["USD", false, []]], "NZ has no local account: EUR and the euro amounts");
-    assert.equal(saraScreen?.split?.secondText, "€900 due 28 days after we receive your first payment");
+    assert.deepEqual(saraScreen?.banks.map(block => [block.currency, block.primary, block.amounts]), [["EUR", true, ["€1,600.00", "€900.00"]], ["USD", false, []]], "NZ has no local account: EUR and the euro amounts");
+    assert.equal(saraScreen?.split?.secondText, "€900.00 due 28 days after we receive your first payment");
     assert.equal((await uploadProof(await proofRequest(receiptFile()), flow, saraUser)).status, 200);
     const saraPayment = (await database.prepare("SELECT id FROM plan_payments WHERE submission_id = ?").bind(customId).first<{ id: string }>())!;
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "reject_proof", paymentId: saraPayment.id, reason: "No transfer with this reference" }), flow, REVIEWER, customId)).status, 200);
@@ -181,8 +182,9 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const json = await (await getExport(REVIEWER, "json")).json() as { events: { kind: string; at: string }[] };
     assert.ok(json.events.every(event => event.at), "every event has a time");
     // Review item 11: the set-password email is in the evidence with its subject and text; the sign-in link is removed (the token never reaches the log or GHL).
-    const invite = json.events.find(event => event.kind === "email_sent" && (event as unknown as { detail: string }).detail.includes("set_password")) as unknown as { detail: string } | undefined;
-    assert.ok(invite, "set_password email_sent"); assert.ok(invite.detail.includes(PLAYER_INVITE_SUBJECT)); assert.ok(invite.detail.includes("[link removed]")); assert.ok(!invite.detail.includes("token="));
+    // Plan 0109: the set-password link is in the letter email; the evidence keeps it with the link removed.
+    const invite = json.events.find(event => event.kind === "email_sent" && (event as unknown as { detail: string }).detail.includes("acceptance_letter")) as unknown as { detail: string } | undefined;
+    assert.ok(invite, "acceptance_letter email_sent"); assert.ok(invite.detail.includes(LETTER_SUBJECT)); assert.ok(invite.detail.includes("Set your password")); assert.ok(invite.detail.includes("[link removed]")); assert.ok(!invite.detail.includes("token="));
 
     // Plan verification: nothing in the logs carries the reference, bank details or the file name.
     const all = logs.join("\n");

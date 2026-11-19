@@ -69,11 +69,11 @@ const deactivate = [
 export const userManagement: ManualSection = {
   id: "user-management",
   title: "User management",
-  lastChecked: "15 Nov 2026",
+  lastChecked: "19 Nov 2026",
   intro: [
-    `The portal has four roles: ${(["admin", "staff", "closer", "player"] as const).map(role => roleLabels[role]).join(", ")}.`,
+    `The portal has five roles: ${(["admin", "staff", "closer", "player", "parent"] as const).map(role => roleLabels[role]).join(", ")}.`,
     "Only an admin can open Users and manage accounts.",
-    `Invite user gives the roles ${roleLabels.admin}, ${roleLabels.staff} and ${roleLabels.closer}. You cannot make a ${roleLabels.player} account with Invite user.`,
+    `Invite user gives the roles ${roleLabels.admin}, ${roleLabels.staff} and ${roleLabels.closer}. You cannot make a ${roleLabels.player} or ${roleLabels.parent} account with Invite user.`,
     "The Workspace access field shows the workspaces of each account.",
   ],
   guards: [
@@ -135,6 +135,8 @@ export const userManagement: ManualSection = {
         "The account starts with the status Invited and has no password.",
         "The portal sends an activation link to the player by email.",
         "The activation link works one time only. It is valid for 24 hours.",
+        "With the new payment flow, the closer setup makes the account.",
+        "The Acceptance Letter email then carries a Set your password button. That link is valid for 72 hours.",
         "The player opens the link and sets a password. Then the status becomes Active.",
       ],
       resendInvite: [
@@ -143,7 +145,10 @@ export const userManagement: ManualSection = {
         "Open the row menu of the player. Click Resend invite.",
         "In the window, click Resend invite.",
         "The portal sends a new activation link. The new link is valid for 24 hours.",
+        "With the new payment flow, the new link is valid for 72 hours.",
         "The new link stops all older links of this player.",
+        "You can also click Resend login link on the registration in Approvals.",
+        "The player can also click Send me a new link on the sign-in page.",
         "You can also click Resend invitation on the account page.",
         "If email delivery is not available, the portal shows an error and sends no email.",
         "Reset to default password is not available for players.",
@@ -159,6 +164,35 @@ export const userManagement: ManualSection = {
       ],
       deactivate,
       access: ["A player sees Home and Settings.", "A player has no workspaces.", "A player sees only the own profile, CV and video."],
+    },
+    {
+      role: "parent", label: roleLabels.parent,
+      summary: "A parent follows the first step of their child. The parent has an own login, never the login of the player.",
+      create: [
+        "You cannot make a parent account with Invite user.",
+        "The portal makes a parent account when a guardian filled in the registration with the new payment flow.",
+        "The parent gets an own Acceptance Letter email with a Set your password button. That link is valid for 72 hours.",
+        "The portal does not use a parent email that a staff, closer, admin or player account uses.",
+        "The portal does not use a parent email that is the email of the player.",
+        "In these cases, the registration in Approvals shows the reason. Nothing is linked.",
+        "To send the parent setup later, open the registration in Approvals. Click Invite parent.",
+      ],
+      resendInvite: [
+        "Use this procedure only when the account status is Invited.",
+        "Go to Users. Open the row menu of the parent. Click Resend invite.",
+        "You can also click Resend parent login link on the registration in Approvals.",
+        "The portal sends a new link. The new link is valid for 72 hours and stops all older links.",
+        "The parent can also click Send me a new link on the sign-in page.",
+      ],
+      edit: [
+        "Go to Users.",
+        "Open the row menu of the parent. Click Edit.",
+        "Change the name or the login email.",
+        "Save the changes.",
+        "A parent has no workspaces.",
+      ],
+      deactivate,
+      access: ["A parent sees only the Parent page.", "The Parent page shows the step 1 status of each linked child.", "A parent cannot pay, upload or change data."],
     },
   ],
 };
@@ -188,7 +222,7 @@ const workspaceLines = userManagement.staffWorkspaces.map(row => `${row.label}: 
 export const userManagementManual: Manual = {
   id: ID,
   title: userManagement.title,
-  summary: "Create, invite, edit and disable the accounts of admins, staff, closers and players.",
+  summary: "Create, invite, edit and disable the accounts of admins, staff, closers, players and parents.",
   lastChecked: userManagement.lastChecked,
   sections: [
     { title: "Roles and the Users page", lines: userManagement.intro, image: image("users-list", "The Users page with the list of accounts, the search field and the Invite user button.") },

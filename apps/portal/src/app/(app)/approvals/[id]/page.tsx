@@ -17,7 +17,7 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   if (!current?.user || !canViewApprovals(current.user)) redirect("/forbidden");
   const { id } = await params, database = await db(), user = current.user;
   const reviewer = user.role === "admin" && await isFundsReviewer(database, user.id);
-  const review = await planReview(database, id, { id: user.id, reviewer, owner: user.role === "admin" ? undefined : user.id });
+  const review = await planReview(database, id, { id: user.id, reviewer, owner: user.role === "admin" ? undefined : user.id, admin: user.role === "admin" && user.status === "active" });
   if (review) return <PaymentPlanReview initial={review} />;
   return <PlayerApprovalDetail id={id} />;
 }

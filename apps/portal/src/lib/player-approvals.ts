@@ -1,3 +1,4 @@
+import { withSign } from "./payment-plan";
 import { z } from "zod";
 import { canUseCloserDashboard } from "./hubs";
 import { RESPONDENT_ROLES, paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
@@ -153,7 +154,7 @@ export function reviewGroups(stored: Partial<OnboardingAnswers>, ledger?: { pric
   // After an admin's price edit (plan 0049) the answers still say what the closer entered; the sheet then shows both, so it does not contradict the Payments card.
   const edited = ledger !== undefined && ledger.priceMinor > 0 && (ledger.priceMinor !== parseMinor(answers.totalPrice) || ledger.currency !== answers.currency);
   const role = RESPONDENT_ROLES.find(item => item.value === answers.respondentRole)?.label ?? answers.respondentRole;
-  const money = (value: string) => (value ? [answers.currency, value].filter(Boolean).join(" ") : "");
+  const money = (value: string) => { const minor = value ? parseMinor(value) : undefined; return !value ? "" : minor !== undefined && answers.currency ? withSign(minor / 100, answers.currency) : [answers.currency, value].filter(Boolean).join(" "); };
   const groups: ReviewGroup[] = [
     { title: "Player", rows: [{ label: "First name", value: answers.firstName }, { label: "Last name", value: answers.lastName }, { label: "Player email", value: answers.playerEmail }, { label: "WhatsApp", value: whatsappNumber(answers) || answers.whatsappNational }] },
     { title: "Program and payment", rows: [{ label: "Program", value: answers.program }, { label: "Form completed by", value: role }] },

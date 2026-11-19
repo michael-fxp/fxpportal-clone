@@ -96,7 +96,7 @@ test("AC12 / AC13: the form's rules, the request switches a split to pay in full
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [["pay-awaiting-payment-split@example.test", CARD_DECLINED_SUBJECT], ["payer@example.test", CARD_DECLINED_SUBJECT]]);
     assert.match(sent[0].text, /Try Wise for a low-cost transfer/);
     const back = await paymentScreen(flow, split);
-    assert.equal(back?.split?.first, "€1,250", "the split is back"); assert.equal(back?.canUpload, true); assert.equal(back?.card.declined, "Try Wise for a low-cost transfer");
+    assert.equal(back?.split?.first, "€1,250.00", "the split is back"); assert.equal(back?.canUpload, true); assert.equal(back?.card.declined, "Try Wise for a low-cost transfer");
     assert.equal((await database.prepare("SELECT paid_in_full_card FROM payment_plans WHERE submission_id = ?").bind(sub("awaiting_payment_split")).first<{ paid_in_full_card: number }>())?.paid_in_full_card, 0);
     assert.equal((await act("awaiting_payment_split", { action: "decline_card", reason: "again" })).status, 409, "a second click changes nothing");
     assert.equal((await cardQueue(database)).length, 0);
@@ -108,7 +108,7 @@ test("AC12 / AC13: the form's rules, the request switches a split to pay in full
     assert.equal((await act("awaiting_payment_split", { action: "approve_card", invoiceUrl: INVOICE })).status, 200);
     assert.equal(await status("awaiting_payment_split"), "card_link_sent");
     assert.equal((await paymentScreen(flow, split))?.card.invoiceUrl, INVOICE);
-    assert.equal(sent[0].subject, CARD_LINK_SUBJECT); assert.match(sent[0].text, /€2,630/); assert.ok(sent[0].text.includes(INVOICE));
+    assert.equal(sent[0].subject, CARD_LINK_SUBJECT); assert.match(sent[0].text, /€2,630.00/); assert.ok(sent[0].text.includes(INVOICE));
     assert.equal(await playerRedirect(database, split), "/player/payment", "Card link sent: still only the payment screen");
 
     // Card link sent: a return is refused until the invoice is cancelled; a bank record is refused; card needs the Shopify order number; short card blocked.
@@ -118,7 +118,7 @@ test("AC12 / AC13: the form's rules, the request switches a split to pay in full
     assert.equal((await act("awaiting_payment_split", { action: "funds_received" })).status, 409, "nothing recorded");
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "2500", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 200);
     const short = await act("awaiting_payment_split", { action: "funds_received" });
-    assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€130", "card is the standard price in full");
+    assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€130.00", "card is the standard price in full");
     // The short card payment is not overwritten (review item 6): the rest is recorded as a second part, and the parts add up.
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "130", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 200);
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "1", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 409, "recorded in full: nothing more");

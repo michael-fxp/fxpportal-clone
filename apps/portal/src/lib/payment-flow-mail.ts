@@ -1,6 +1,7 @@
 import type { Mail } from "./approval-notice";
 import { bodyLine, emailButton, emailLayout, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows } from "./email-layout";
 import { euro, longDate, packageLabel, priceLine } from "./payment-plan";
+import { NEW_FLOW_INVITE_HOURS, SET_PASSWORD_BUTTON } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 
 /**
@@ -9,7 +10,7 @@ import type { LetterPlan } from "./payment-plan";
  */
 
 /** Who an email is for, as the evidence log records it. */
-export type Recipient = "player" | "payer" | "admin" | "closer";
+export type Recipient = "player" | "payer" | "parent" | "admin" | "closer";
 
 /** The Acceptance Letter: one paragraph of plain sentences, also used for the PDF (acceptance-letter.ts). */
 export type LetterInput = LetterPlan & { playerName: string; package: string; windows: string; offerExpiresOn: string; reference: string };
@@ -21,39 +22,72 @@ export function letterLines(input: LetterInput): string[] {
     priceLine(input),
     `This offer is open until ${longDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
-    "Next steps: set your password with the link we sent you, accept the Program Terms, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
+    "Next steps: set your password with the Set your password button in the email that carried this letter, accept the Program Terms, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
     "We look forward to working with you.",
     "The FUTXPERFORM team",
   ];
 }
 
 export const LETTER_SUBJECT = "Your FUTXPERFORM Acceptance Letter";
-/** The email that carries the letter PDF. `copy` is the separate payer's copy. */
-export function letterMail(input: LetterInput & { to: string; copy: boolean; baseUrl: string }): Mail {
-  const lead = input.copy ? `A copy of ${bodyLine(input.playerName) || "the player"}'s Acceptance Letter is attached. You are listed as the payer.` : "Your Acceptance Letter is attached.";
+export const PARENT_LETTER_SUBJECT = "Your FUTXPERFORM parent login and Acceptance Letter";
+/** Plan 0109: the line under the "Set your password" button (J4: works once, 72 hours; J5: a new link from the sign-in page). */
+export const LINK_EXPIRY_NOTE = `This link works once and expires in ${NEW_FLOW_INVITE_HOURS} hours. If it has expired, select Send me a new link on the sign-in page.`;
+/**
+ * The email that carries the letter PDF. `copy` is the separate payer's copy (never a login button). Plan 0109, Gap 1 (J2): with `setPasswordUrl` it is the ONE setup email, the letter
+ * and the login together: a primary "Set your password" button. Gap 5 (J7): `parent` is the parent's own letter email, with the parent's own link.
+ */
+export function letterMail(input: LetterInput & { to: string; copy: boolean; baseUrl: string; setPasswordUrl?: string; parent?: boolean }): Mail {
+  const player = bodyLine(input.playerName) || "the player";
+  const login = input.copy ? undefined : input.setPasswordUrl;
+  const lead = input.parent
+    ? `${player}'s Acceptance Letter is attached. You have your own FUTXPERFORM parent login, separate from ${player}'s, to follow their first step.`
+    : input.copy ? `A copy of ${player}'s Acceptance Letter is attached. You are listed as the payer.` : "Your Acceptance Letter is attached.";
+  const loginLine = login ? (input.parent ? "Set your password to open your parent page." : "Your login comes with this letter: set your password to open your Player Portal, accept the Program Terms and complete your payment.") : undefined;
   const rows: [string, string][] = [["Program", packageLabel(input.package)], ["Window", bodyLine(input.windows)], ["Offer open until", longDate(input.offerExpiresOn)]];
   const price = priceLine(input);
   const signIn = new URL("/login", input.baseUrl).href;
-  const html = emailLayout({ preheader: "Your Acceptance Letter from FUTXPERFORM.", logoUrl: emailLogoUrl(signIn), blocks: [emailParagraph(lead), emailParagraph(price), emailRows(rows), emailLink(signIn, "Open the FUTXPERFORM portal")] });
-  const text = [lead, price, ...rows.map(([label, value]) => `${label}: ${value}`), `Open the FUTXPERFORM portal: ${signIn}`].join("\n\n");
-  return { to: input.to, subject: input.copy ? `${LETTER_SUBJECT} (copy)` : LETTER_SUBJECT, html, text };
+  const html = emailLayout({
+    preheader: login ? "Your Acceptance Letter and your FUTXPERFORM login." : "Your Acceptance Letter from FUTXPERFORM.", logoUrl: emailLogoUrl(signIn),
+    blocks: [emailParagraph(lead), ...(login && loginLine ? [emailParagraph(loginLine), emailButton(login, SET_PASSWORD_BUTTON), emailNote(LINK_EXPIRY_NOTE)] : []),
+      emailParagraph(price), emailRows(rows), ...(login ? [] : [emailLink(signIn, "Open the FUTXPERFORM portal")])],
+  });
+  const text = [lead, ...(login && loginLine ? [loginLine, `${SET_PASSWORD_BUTTON}: ${login}`, LINK_EXPIRY_NOTE] : []), price, ...rows.map(([label, value]) => `${label}: ${value}`),
+    ...(login ? [] : [`Open the FUTXPERFORM portal: ${signIn}`])].join("\n\n");
+  return { to: input.to, subject: input.parent ? PARENT_LETTER_SUBJECT : input.copy ? `${LETTER_SUBJECT} (copy)` : LETTER_SUBJECT, html, text };
 }
 
 /** The invitation lead for a new-flow player: the account exists before any payment, so it must not say "approved". */
 export const SETUP_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your Player Portal, accept the Program Terms and complete your payment.";
+/** Plan 0109, Gap 5: the lead of a parent's set-password email (their own login, never the player's). */
+export const PARENT_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your own parent login and follow your child's first step.";
 
 export const YOURE_IN_SUBJECT = "You're in: welcome to FUTXPERFORM";
-/** "You're in" at Funds received, with the Welcome Pack link. `copy` is the separate payer's copy. */
-export function youreInMail(input: { to: string; playerName: string; copy: boolean; baseUrl: string; welcomePackUrl?: string }): Mail {
+/** Plan 0109, Gap 6 (J9): the player's "You're in" line and its button to step 1 of the portal. */
+export const YOURE_IN_STEP_ONE = "You're in. Go do Step 1";
+export const STEP_ONE_PATH = "/player/home?step=onboarding";
+export const PARENT_PACK_LINE = "Your child's Welcome Pack is attached";
+/**
+ * "You're in" at Funds received. `copy` is the separate payer's copy (Welcome Pack link). The player's own email says "You're in. Go do Step 1" with a button to step 1 (plan 0109, Gap 6).
+ * `parent` is the parent's version (Gap 7): the player's Welcome Pack is ATTACHED by the caller, so it has no pack link.
+ */
+export function youreInMail(input: { to: string; playerName: string; copy: boolean; baseUrl: string; welcomePackUrl?: string; parent?: boolean }): Mail {
   const name = bodyLine(input.playerName) || "there";
-  const lead = input.copy ? `We received the payment for ${name}. ${name} is in, and the team starts work now.` : `Hi ${name}, we received your payment. You're in, and the team starts work now.`;
-  const next = input.copy ? "The player can sign in to the portal to follow each step." : "Sign in to the portal to follow each step: your CV and your highlight video.";
-  const portal = new URL("/login", input.baseUrl).href;
+  if (input.parent) {
+    const lead = `We received the payment for ${name}. ${name} is in, and the team starts work now.`;
+    const pack = `${PARENT_PACK_LINE}. Its steps are ${name}'s steps, so you can follow along.`;
+    const page = new URL("/parent", input.baseUrl).href;
+    const html = emailLayout({ preheader: "You're in. The team starts work now.", logoUrl: emailLogoUrl(page), blocks: [emailParagraph(lead), emailParagraph(pack), emailButton(page, "Open your parent page")] });
+    return { to: input.to, subject: `${YOURE_IN_SUBJECT} (parent)`, html, text: [lead, pack, `Open your parent page: ${page}`].join("\n\n") };
+  }
+  const lead = input.copy ? `We received the payment for ${name}. ${name} is in, and the team starts work now.` : `Hi ${name}, we received your payment. ${YOURE_IN_STEP_ONE}.`;
+  const next = input.copy ? "The player can sign in to the portal to follow each step." : "Step 1 in your portal shows You're in. Its Continue leads into your work steps: your CV and your highlight video.";
+  const portal = new URL(input.copy ? "/login" : STEP_ONE_PATH, input.baseUrl).href;
+  const label = input.copy ? "Open the portal" : "Go to Step 1";
   const html = emailLayout({
-    preheader: "You're in. The team starts work now.", logoUrl: emailLogoUrl(portal),
-    blocks: [emailParagraph(lead), emailParagraph(next), emailButton(portal, "Open the portal"), ...(input.welcomePackUrl ? [emailLink(input.welcomePackUrl, "Welcome Pack (PDF)")] : [])],
+    preheader: input.copy ? "You're in. The team starts work now." : `${YOURE_IN_STEP_ONE}.`, logoUrl: emailLogoUrl(portal),
+    blocks: [emailParagraph(lead), emailParagraph(next), emailButton(portal, label), ...(input.welcomePackUrl ? [emailLink(input.welcomePackUrl, "Welcome Pack (PDF)")] : [])],
   });
-  const text = [lead, next, `Open the portal: ${portal}`, ...(input.welcomePackUrl ? [`Welcome Pack (PDF): ${input.welcomePackUrl}`] : [])].join("\n\n");
+  const text = [lead, next, `${label}: ${portal}`, ...(input.welcomePackUrl ? [`Welcome Pack (PDF): ${input.welcomePackUrl}`] : [])].join("\n\n");
   return { to: input.to, subject: input.copy ? `${YOURE_IN_SUBJECT} (copy)` : YOURE_IN_SUBJECT, html, text };
 }
 

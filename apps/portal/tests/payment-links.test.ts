@@ -275,7 +275,7 @@ test("the player's page shows their prefilled details read-only and nothing inte
     assert.equal(read.state, "ready");
     if (read.state !== "ready") return;
     const text = JSON.stringify(read.view);
-    for (const shown of ["Ana Player", "ana.player@example.com", "Single Window", "Full", "USD 1,200", "USD 500"]) assert.ok(text.includes(shown), shown);
+    for (const shown of ["Ana Player", "ana.player@example.com", "Single Window", "Full", "$1,200.00", "$500.00"]) assert.ok(text.includes(shown), shown);
     assert.doesNotMatch(text, /Internal note|ann@example|Ann Closer|admin|token|hash|submissions\/|Payment method|Wise/i, "no note, closer, token, storage path or payment method");
     assert.equal(read.view.firstName, "Ana"); assert.equal(read.view.replacing, false);
     assert.equal(Date.parse(read.view.expiresAt) - NOW, 24 * HOUR);
@@ -874,12 +874,12 @@ test("plan 0079: the pay page shows the ledger's money, not the answers, and eve
     let rows;
     try { rows = await money(); } finally { captured.restore(); }
     assert.equal(rows.at(-1)?.label, "Remaining balance", "the closing total");
-    assert.deepEqual([row(rows, "Remaining balance"), row(rows, "Total program price"), row(rows, "Amount paid so far")], ["USD 700", "USD 1,200", "USD 500"]);
+    assert.deepEqual([row(rows, "Remaining balance"), row(rows, "Total program price"), row(rows, "Amount paid so far")], ["$700.00", "$1,200.00", "$500.00"]);
     assert.doesNotMatch(captured.lines.join("\n"), /700|1,200/, "nothing about the money in a log");
 
     await editPriceTo(database, 150000);
     rows = await money();
-    assert.deepEqual([row(rows, "Remaining balance"), row(rows, "Total program price"), row(rows, "Amount paid so far")], ["USD 1,000", "USD 1,500", "USD 500"], "the answers still say 1200; the page follows the ledger");
+    assert.deepEqual([row(rows, "Remaining balance"), row(rows, "Total program price"), row(rows, "Amount paid so far")], ["$1,000.00", "$1,500.00", "$500.00"], "the answers still say 1200; the page follows the ledger");
     assert.equal(await upload(database, files, token).then(response => response.status), 200);
     assert.deepEqual(await readPayLink(payDeps(database, files), token, "1.2.3.4"), { state: "invalid" }, "used");
     assert.deepEqual(await readPayLink(payDeps(database, files), "b".repeat(64), "1.2.3.4"), { state: "invalid" }, "unknown: the same answer");
@@ -894,7 +894,7 @@ test("plan 0079: the pay page shows the ledger's money, not the answers, and eve
     await link(database, typedMail.mailer, "typed");
     const typed = await money(tokenIn(typedMail.sent[0].text));
     assert.equal(row(typed, "Remaining balance"), undefined, "no price in the ledger: no row");
-    assert.equal(row(typed, "Amount paid so far"), "USD 500", "as typed");
+    assert.equal(row(typed, "Amount paid so far"), "$500.00", "as typed");
   } finally { await proxy.dispose(); }
 });
 

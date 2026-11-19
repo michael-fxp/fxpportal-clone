@@ -133,17 +133,17 @@ test("the pay page's receipt: the program lines and the money from the ledger, c
   const answers = { currency: "USD", totalPrice: "1200", amountPaid: "999", program: "VSL", paymentPlan: "full", whatsappNational: "2025550143", paymentNotes: "internal", firstName: "Ana", lastName: "Player 2", playerEmail: "ana2@example.test" };
   const receipt = payReceipt(answers, { currency: "USD", priceMinor: 150000, paidMinor: 50000, remainingMinor: 100000 });
   assert.deepEqual(receipt.details.map(line => line.label), ["Program", "Payment plan", "Total program price", "Amount paid so far"]);
-  assert.deepEqual(receipt.details.slice(-2).map(line => line.value), ["USD 1,500", "USD 500"], "from the ledger, not the answers");
-  assert.deepEqual(receipt.total, { label: "Remaining balance", value: "USD 1,000" });
+  assert.deepEqual(receipt.details.slice(-2).map(line => line.value), ["$1,500.00", "$500.00"], "from the ledger, not the answers");
+  assert.deepEqual(receipt.total, { label: "Remaining balance", value: "$1,000.00" });
   const markup = html(createElement(ReceiptSlip, { title: receipt.title, details: receipt.details, total: receipt.total }));
   assert.match(markup, /scope="row">Program<\/th><td role="cell">VSL/);
-  assert.match(markup, /scope="row">Amount paid so far<\/th><td class="fxp-figure" role="cell">USD 500/);
-  assert.match(markup, /scope="row">Remaining balance<\/th><td role="cell" colSpan="1"[^>]*><strong>USD 1,000<\/strong>/i);
+  assert.match(markup, /scope="row">Amount paid so far<\/th><td class="fxp-figure" role="cell">\$500\.00/);
+  assert.match(markup, /scope="row">Remaining balance<\/th><td role="cell" colSpan="1"[^>]*><strong>\$1,000\.00<\/strong>/i);
   assert.doesNotMatch(markup, /internal/, "no internal note");
   for (const figures of [null, undefined]) {
     const typed = payReceipt(answers, figures);
     assert.equal(typed.total, undefined);
-    assert.deepEqual(typed.details.slice(-2).map(line => line.value), ["USD 1,200", "USD 999"], "no price in the ledger: as typed");
+    assert.deepEqual(typed.details.slice(-2).map(line => line.value), ["$1,200.00", "$999.00"], "no price in the ledger: as typed");
   }
   assert.deepEqual(payReceipt({ program: "VSL", paymentPlan: "full" }).details.map(line => line.label), ["Program", "Payment plan"], "lines with nothing to show are left out");
 });

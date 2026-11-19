@@ -12,11 +12,11 @@ const setup = (patch: Record<string, string> = {}) => ({
   payerName: "Pat Payer", payerEmail: "Payer@Example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0147", ...patch,
 });
 
-test("AC1: €2,500 gives a standard price of €2,630 and a saving of €130; the price is the closer's, not a list", () => {
+test("AC1: €2,500.00 gives a standard price of €2,630.00 and a saving of €130.00; the price is the closer's, not a list", () => {
   assert.equal(standardPriceMinor(250000), 263000);
   assert.deepEqual(pricing(250000), { btMinor: 250000, standardMinor: 263000, savingMinor: 13000 });
-  assert.equal(euro(263000), "€2,630");
-  // Another player's own price: ÷ 0.95 and the nearest €10.
+  assert.equal(euro(263000), "€2,630.00");
+  // Another player's own price: ÷ 0.95 and the nearest €10.00.
   assert.deepEqual(pricing(180000), { btMinor: 180000, standardMinor: 189000, savingMinor: 9000 });
   assert.equal(standardPriceMinor(310000), 326000, "3100 / 0.95 = 3263.16, nearest 10 is 3260");
 });
@@ -40,7 +40,7 @@ test("AC2: a split defaults to 50/50 with the default due date and needs no appr
   assert.ok(dated.ok); assert.equal(dated.setup.custom, true);
   const wrong = validateSetup(setup({ paymentOption: "split", splitFirst: "1600", splitSecond: "1000" }), TODAY);
   assert.equal(wrong.ok, false);
-  if (!wrong.ok) assert.match(wrong.errors.splitSecond, /add up to the bank transfer price of €2,500/);
+  if (!wrong.ok) assert.match(wrong.errors.splitSecond, /add up to the bank transfer price of €2,500.00/);
 });
 
 test("setup checks: required PDF fields, expiry not in the past, the country sets the settlement currency, the payer is normalised", () => {
@@ -56,15 +56,15 @@ test("setup checks: required PDF fields, expiry not in the past, the country set
 
 test("AC6: the letter's price line is the PDF approved copy with the player's amounts; the default due date reads the 28-day text, an approved date reads the date", () => {
   const base = { btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, firstFundsOn: null };
-  assert.equal(priceLine({ ...base, paymentOption: "full" }), "Your price: €2,500 by bank transfer. You save €130 on the standard price of €2,630.");
+  assert.equal(priceLine({ ...base, paymentOption: "full" }), "Your price: €2,500.00 by bank transfer. You save €130.00 on the standard price of €2,630.00.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 160000, splitSecondMinor: 90000, splitDueDate: "2026-12-20" }),
-    "Split payment by bank transfer: €1,600 now, €900 by 20 December 2026. You save €130 on the standard price of €2,630.");
+    "Split payment by bank transfer: €1,600.00 now, €900.00 by 20 December 2026. You save €130.00 on the standard price of €2,630.00.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 125000, splitSecondMinor: 125000 }),
-    "Split payment by bank transfer: €1,250 now, €1,250 due 28 days after we receive your first payment. You save €130 on the standard price of €2,630.");
+    "Split payment by bank transfer: €1,250.00 now, €1,250.00 due 28 days after we receive your first payment. You save €130.00 on the standard price of €2,630.00.");
 });
 
 test("AC5: after the first funds are recorded, the default second due date is 28 days after the bank received them", () => {
-  assert.equal(secondDueText({ splitSecondMinor: 125000, splitDueDate: null, firstFundsOn: "2026-11-20" }), "€1,250 by 18 December 2026");
+  assert.equal(secondDueText({ splitSecondMinor: 125000, splitDueDate: null, firstFundsOn: "2026-11-20" }), "€1,250.00 by 18 December 2026");
   assert.equal(addDays("2026-12-20", 28), "2027-01-17");
 });
 
@@ -83,9 +83,9 @@ test("AC5 / item 17: bank details in the order EUR, USD, GBP, AUD, CAD; the loca
   const stored = { CAD: details("c"), EUR: details("e"), GBP: details("g"), USD: details("u") };
   const blocks = bankBlocks(stored, { settlement: "USD", fxRate: "1.0843", amountsMinor: [250000] });
   assert.deepEqual(blocks.map(block => block.currency), ["EUR", "USD", "GBP", "CAD"]);
-  assert.deepEqual(blocks.find(block => block.currency === "USD")?.amounts, ["USD 2,711"], "2500 × 1.0843 = 2710.75, rounded up");
+  assert.deepEqual(blocks.find(block => block.currency === "USD")?.amounts, ["$2,711.00"], "2500 × 1.0843 = 2710.75, rounded up");
   assert.equal(blocks.find(block => block.primary)?.currency, "USD");
-  assert.deepEqual(blocks.find(block => block.currency === "EUR")?.amounts, ["€2,500"]);
+  assert.deepEqual(blocks.find(block => block.currency === "EUR")?.amounts, ["€2,500.00"]);
   const none = bankBlocks(stored, { settlement: "AUD", fxRate: null, amountsMinor: [250000] });
   assert.equal(none.find(block => block.primary)?.currency, "EUR", "no AUD account: EUR details and the euro amount");
   assert.equal(convertUp(250000, "1"), 2500); assert.equal(convertUp(100, "1.000001"), 2);

@@ -787,7 +787,7 @@ test("the queue shows price, amount reported, payment agreement and a proof of p
       currency: "USD", totalPrice: "1200.00", amountReported: "600.00", paymentPlan: "split", receipt: { type: "image/png", size: 1024 },
     });
     const first = await row(split) as { totalPrice: string; amountReported: string; currency: string };
-    assert.deepEqual([formatMoney(first.totalPrice, first.currency), formatMoney(first.amountReported, first.currency)], ["USD 1,200", "USD 600"], "shown like the rest of the portal");
+    assert.deepEqual([formatMoney(first.totalPrice, first.currency), formatMoney(first.amountReported, first.currency)], ["$1,200.00", "$600.00"], "shown like the rest of the portal");
 
     // A payment added later counts as reported (the review page shows the same figure), and verifying it changes nothing in the reported amount.
     assert.equal((await addPayment(payRequest(`/api/closers/players/${split}/payments`, { amount: "100", paidOn: "2026-10-22", note: "", currency: "USD" }), paymentsAs(database, ADMIN), split)).status, 200);
@@ -846,7 +846,7 @@ test("after an admin edits the price, approval still sends no price to GHL, the 
     const review = await (await getApproval(get(`/api/approvals/${id}`), deps({ database, files: bucket, viewer: ADMIN }), id)).json() as { answers: OnboardingAnswers; groups: { title: string; rows: { label: string; value: string }[] }[] };
     assert.equal(review.answers.totalPrice, "1200", "the closer's answers are not rewritten");
     assert.deepEqual(review.groups.find(group => group.title === "Payment details")!.rows.filter(row => row.label.startsWith("Total program price")).map(row => [row.label, row.value]),
-      [["Total program price (as entered)", "USD 1200"], ["Total program price (current)", "USD 1,500"]]);
+      [["Total program price (as entered)", "$1,200.00"], ["Total program price (current)", "$1,500.00"]]);
     assert.equal((await database.prepare("SELECT answers_json FROM onboarding_submissions WHERE id=?").bind(id).first<{ answers_json: string }>())!.answers_json.includes('"totalPrice":"1200"'), true);
     const queue = await (await listApprovals(get("/api/approvals?view=pending_review"), deps({ database, files: bucket, viewer: ADMIN }))).json() as { rows: { id: string; totalPrice: string }[] };
     assert.equal(queue.rows.find(row => row.id === id)!.totalPrice, "1500.00");

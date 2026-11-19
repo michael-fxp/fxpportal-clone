@@ -61,8 +61,8 @@ test("balance maths: price minus paid, never negative, blank when either is miss
   assert.equal(remainingBalance({ totalPrice: "1000", amountPaid: "1200" }), 0);
   assert.equal(remainingBalance({ totalPrice: "", amountPaid: "400" }), undefined);
   assert.equal(remainingBalance({ totalPrice: "1000", amountPaid: "" }), undefined);
-  assert.equal(formatMoney(599.5, "EUR"), "EUR 599.50");
-  assert.equal(formatMoney("1000", "EUR"), "EUR 1,000");
+  assert.equal(formatMoney(599.5, "EUR"), "€599.50");
+  assert.equal(formatMoney("1000", "EUR"), "€1,000.00");
   assert.equal(formatMoney("", "EUR"), undefined);
   assert.equal(isOutstanding("approved", { totalPrice: "1000", amountPaid: "400" }), true);
   assert.equal(isOutstanding("approved", { totalPrice: "1000", amountPaid: "1000" }), false);

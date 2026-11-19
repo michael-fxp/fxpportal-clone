@@ -57,7 +57,7 @@ test("Recent Registrations lists name (a link to the player), program, price, st
   assert.match(markup, /<a class="btn btn-clear btn-sm" href="\/closers\/players">View all<\/a>/);
   for (const header of ["Player name", "Program", "Total price", "Registration", "Submitted"]) assert.match(markup, new RegExp(`<th scope="col">${header}</th>`));
   assert.match(markup, /<a class="link" href="\/closers\/s1"><strong>Ada Lovelace<\/strong><\/a>/);
-  assert.match(markup, /Elite Pathway/); assert.match(markup, /USD 1,200/); assert.match(markup, /Pending Approval/);
+  assert.match(markup, /Elite Pathway/); assert.match(markup, /\$1,200/); assert.match(markup, /Pending Approval/);
   assert.match(markup, /<a class="link" href="\/closers\/s2"><strong>bo@example\.test<\/strong><\/a>/, "a player without a name shows the email");
   assert.match(markup, /Changes requested/);
   assert.equal(markup.match(/<tr>/g)?.length, 3, "the header row and two player rows");

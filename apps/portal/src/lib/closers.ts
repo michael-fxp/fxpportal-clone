@@ -1,3 +1,4 @@
+import { withSign } from "./payment-plan";
 import type { CvStoredStatus } from "./cv";
 import type { VideoStatus } from "./video";
 import type { IconName, StatusTone } from "@fxp/design-system";
@@ -41,7 +42,8 @@ export function formatMoney(amount: string | number | undefined, currency: strin
   if (amount === undefined || amount === "") return undefined;
   const number = typeof amount === "number" ? amount : cents(amount) / 100;
   if (!Number.isFinite(number)) return undefined;
-  return [currency, number.toLocaleString("en", { minimumFractionDigits: number % 1 ? 2 : 0, maximumFractionDigits: 2 })].filter(Boolean).join(" ");
+  // Every money value shows its currency symbol (€2,500, £1,063); without a currency, the plain number.
+  return currency ? withSign(number, currency) : number.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /** Outstanding payments: an approved sale that still has a balance above zero. */

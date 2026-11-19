@@ -27,11 +27,11 @@ test("each event names its figures, as they appear in its text; an actor's digit
     for (const part of item.figures!) assert.doesNotMatch(part, /Agent/);
     assert.ok(item.figures!.some(part => item.meta.includes(part)), "the date and time in the meta line");
   }
-  const reportedEvent = activity(detail([...price, ...reported])).find(item => item.title === "Payment of USD 500 reported")!;
-  assert.ok(reportedEvent.figures!.includes("USD 500"));
+  const reportedEvent = activity(detail([...price, ...reported])).find(item => item.title === "Payment of $500.00 reported")!;
+  assert.ok(reportedEvent.figures!.includes("$500.00"));
   assert.ok(reportedEvent.figures!.some(part => reportedEvent.meta.endsWith(`Paid ${part}`)), "the date paid");
   const price2 = activity(detail([...price, ...edited])).find(item => item.title.startsWith("Price changed"))!;
-  assert.ok(price2.figures!.includes("USD 1,200") && price2.figures!.includes("USD 1,500"));
+  assert.ok(price2.figures!.includes("$1,200.00") && price2.figures!.includes("$1,500.00"));
 });
 
 test("in the Application details only phone numbers, amounts and dates are figures", () => {
@@ -41,7 +41,7 @@ test("in the Application details only phone numbers, amounts and dates are figur
 
 test("everything is merged newest first, with its title", () => {
   const items = activity(detail([...price, ...reported, ...verified, ...reversed, ...edited], [{ at: "2026-10-20T09:00:00.000Z" }]), [decision()]);
-  assert.deepEqual(titles(items), ["Approved", "Price changed from USD 1,200 to USD 1,500", "Payment of USD 500 reversed", "Payment of USD 500 verified", "Player uploaded a payment receipt", "Payment of USD 500 reported"]);
+  assert.deepEqual(titles(items), ["Approved", "Price changed from $1,200.00 to $1,500.00", "Payment of $500.00 reversed", "Payment of $500.00 verified", "Player uploaded a payment receipt", "Payment of $500.00 reported"]);
 });
 
 test("a reversed verified payment is one event, with the reason; a correction's price reversal is no event", () => {
@@ -54,10 +54,10 @@ test("a reversed verified payment is one event, with the reason; a correction's 
 test("the meta line has the actor and the date and time; a reported payment adds its paid date; the reason box has the note and the price reason", () => {
   const items = activity(detail([...price, ...reported, ...verified, ...edited], [{ at: "2026-10-20T09:00:00.000Z" }]));
   const by = (start: string) => items.find(item => item.title.startsWith(start))!;
-  assert.match(by("Payment of USD 500 reported").meta, /^Cara Closer · Oct (18|19|20), 2026.* · Paid Nov 6, 2026$/);
-  assert.equal(by("Payment of USD 500 reported").reason, "Bank transfer");
-  assert.match(by("Payment of USD 500 verified").meta, /^Cara Closer · Oct \d+, 2026[^·]*$/, "a verification has no paid date");
-  assert.equal(by("Payment of USD 500 verified").reason, undefined);
+  assert.match(by("Payment of $500.00 reported").meta, /^Cara Closer · Oct (18|19|20), 2026.* · Paid Nov 6, 2026$/);
+  assert.equal(by("Payment of $500.00 reported").reason, "Bank transfer");
+  assert.match(by("Payment of $500.00 verified").meta, /^Cara Closer · Oct \d+, 2026[^·]*$/, "a verification has no paid date");
+  assert.equal(by("Payment of $500.00 verified").reason, undefined);
   assert.equal(by("Price changed").reason, "The program was upgraded");
   assert.match(by("Player uploaded").meta, /^Player · Oct \d+, 2026/);
 });
@@ -84,7 +84,7 @@ test("before the payments load, or when they fail, the decisions still show; aft
   assert.deepEqual(titles(activity(null, [decision()])), ["Approved"]);
   assert.deepEqual(activity(null), []);
   assert.equal(activity(detail([...price, ...reported])).length, 1);
-  assert.equal(activity(detail([...price, ...reported, ...verified]))[0].title, "Payment of USD 500 verified");
+  assert.equal(activity(detail([...price, ...reported, ...verified]))[0].title, "Payment of $500.00 verified");
 });
 
 test("every event has a distinct id, also with two uploads", () => {
@@ -97,12 +97,12 @@ test("plan 0079: a form amount is one event with no Verify in sight; a link entr
     ...pair("v1", "payment_verified", "bank", "unverified_receipts", 50000, { relatedEntryId: "r1", entryKey: "open-verified:s", actorUserId: "system:onboarding-form", note: "The amount paid on the form counts as verified.", createdAt: "2026-10-19T09:00:00.000Z" })];
   const link = pair("l1", "payment_reported", "unverified_receipts", "receivable", 70000, { paidOn: "2026-11-06", entryKey: "link-paid:k", actorUserId: "system:payment-link", createdAt: "2026-10-20T09:00:00.000Z" });
   const at = "2026-10-20T09:00:00.000Z", admin = activity(detail([...form, ...link], [{ at }]));
-  assert.deepEqual(new Set(titles(admin)), new Set(["Payment of USD 500 entered on the form, counted as verified", "Payment of USD 700 reported by payment link", "Player uploaded a payment receipt"]));
+  assert.deepEqual(new Set(titles(admin)), new Set(["Payment of $500.00 entered on the form, counted as verified", "Payment of $700.00 reported by payment link", "Player uploaded a payment receipt"]));
   assert.equal(admin.length, 3, "no separate verification event");
   assert.match(admin.find(item => item.title.includes("on the form"))!.meta ?? "", /Carla|Paid/);
   const closer = activity(detail([...form, ...link], [{ at }]), [], true);
   assert.match(closer.find(item => item.title.includes("payment link"))!.meta ?? "", /^Player · /);
   assert.doesNotMatch(closer.find(item => item.title.includes("on the form"))!.meta ?? "", /System/);
   const oldVerify = activity(detail([...price, ...reported, ...verified]));
-  assert.ok(titles(oldVerify).includes("Payment of USD 500 verified"), "an admin's verification stays an event");
+  assert.ok(titles(oldVerify).includes("Payment of $500.00 verified"), "an admin's verification stays an event");
 });
