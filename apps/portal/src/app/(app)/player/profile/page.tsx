@@ -21,7 +21,7 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
       {failure ? <Alert tone="error">{failure}</Alert> : (
         <Card>
           <h2 className="section-title">Your profile is being set up</h2>
-          <p>If you need anything in the meantime, contact the FutXPerform team using the details in your Welcome guide.</p>
+          <p>If you need anything in the meantime, contact the FUTXPERFORM team using the details in your Welcome guide.</p>
         </Card>
       )}
     </div>

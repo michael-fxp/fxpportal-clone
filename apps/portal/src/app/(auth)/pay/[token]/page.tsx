@@ -8,7 +8,7 @@ import { payDeps } from "@/server/payment-links-runtime";
 
 export const dynamic = "force-dynamic";
 // The address holds the one-time token: keep it out of search results and out of the Referer header of the provider's page.
-export const metadata: Metadata = { title: "Your payment · FutXPerform", robots: { index: false, follow: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Your payment · FUTXPERFORM", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 /**
  * The player's page (plan 0067, no sign-in): their name and contact read-only in the profile band (plan 0080), then one card with the receipt, a Pay now button when the sender gave a payment link, and the receipt upload (`PayView`, plan 0088). A used, replaced, expired or

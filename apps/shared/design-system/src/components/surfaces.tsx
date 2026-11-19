@@ -11,7 +11,7 @@ export function Card({ children, className }: { children: ReactNode; className?:
 }
 
 /** A horizontal line between two different blocks in one `Card` (plan 0088), in place of a box around each block. Dotted by default; `dashed` matches the receipt slip's total line. */
-export function Divider({ className, variant = "dotted" }: { className?: string; variant?: "dotted" | "dashed" }) {
+export function Divider({ className, variant = "solid" }: { className?: string; variant?: "solid" | "dotted" | "dashed" }) {
   return <hr className={cx("ds-divider", `ds-divider--${variant}`, className)} />;
 }
 

@@ -213,7 +213,8 @@ test("items 8 and 9: the Payments to check tab, and closer tabs, labels and mone
 
 test("item 10: Steps 1 to 5 for a new-flow player at Proof uploaded: five open tasks, stored with the time; the old steps stay for everyone else", async () => {
   const pure = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { welcome: null, details: null, rules: null } });
-  assert.deepEqual(pure.map(step => [step.id, step.phase]), [["welcome", "action"], ["details", "action"], ["rules", "action"], ["cv", "action"], ["video", "action"]]);
+  // UI refresh: Payment stays step 1 (done) inside the portal, then the five tasks.
+  assert.deepEqual(pure.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "action"], ["details", "action"], ["rules", "action"], ["cv", "action"], ["video", "action"]]);
   assert.equal(onboardingPhase("proof_uploaded"), "done", "never waiting"); assert.equal(onboardingPhase("funds_received"), "done");
   assert.deepEqual(wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null }).map(step => step.phase).slice(0, 3), ["done", "action", "action"], "without tasks, CV and footage are still open");
   assert.equal(playerWizardSteps({ journey: { onboarding: "approved", video: null }, cv: null, player: {} })[0].id, "onboarding", "the old flow keeps its steps");

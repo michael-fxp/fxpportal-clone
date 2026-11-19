@@ -12,7 +12,9 @@ import type { PaymentLinkInfo } from "@/lib/payment-link";
 import { APPROVAL_TONE, DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, applicationGroups, approvalActivity, approvalStatusLabel, isFigureLine, playerContact, programPathway, receiptTypeLabel, showsStatusCard, submittedText } from "@/lib/player-approvals";
 import type { ApprovalDecisionRecord, ApprovalFile, ApprovalStatus, Decision, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
-import { onboardingProgress } from "@/lib/onboarding-progress";
+import type { CvStoredStatus } from "@/lib/cv";
+import type { VideoStatus } from "@/lib/video";
+import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
 import { PaymentLinkButton } from "./payment-link-button";
 import { PaymentsCard } from "./payments-card";
@@ -32,6 +34,8 @@ type Detail = {
   parentEmailMissing: boolean;
   /** The payment link (plan 0067): whether this viewer may send or resend it (an admin, while a link still makes sense) and the newest link's state. */
   paymentLink: PaymentLinkInfo;
+  /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
+  cvStatus: CvStoredStatus | null; videoStatus: VideoStatus | null;
 };
 
 const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Players. The activation email goes out in the background; if it does not arrive, use Resend invite in Users.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Put on hold. It is anonymised after 180 days; the GHL contact stays." };
@@ -121,7 +125,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       {/* The progress stepper and the actions card side by side (stepper left), stacked on narrow screens; with no actions card the stepper takes the full width. */}
       <div className="approval-progress">
         {/* A closer's read-only view has no payment-link state, so the steps would stall on Payment link; closers see them on their own player page. */}
-        {!detail.readOnly && <OnboardingSteps progress={onboardingProgress(detail.status, detail.paymentLink.latest?.state ?? null)} />}
+        {!detail.readOnly && <OnboardingSteps progress={journeyProgress({ status: detail.status, link: detail.paymentLink.latest?.state ?? null, cv: detail.cvStatus, video: detail.videoStatus })} />}
         {showsStatusCard({ status: detail.status, repeats: detail.repeats.length, readOnly: detail.readOnly, hasLink, canSend: detail.paymentLink.canSend, linkNotice: linkNotice !== null, notice: notice !== "" || stale !== "" }) && <Card className="approval-status-card">
           {detail.repeats.length > 0 && (
             <Alert tone="info" title="Repeat submissions">This email has sent {detail.repeats.length === 1 ? "another submission" : `${detail.repeats.length} other submissions`}: {detail.repeats.map((item, index) => <span key={item.id}>{index > 0 && ", "}<Figure>{item.reference}</Figure> ({approvalStatusLabel(item.status)})</span>)}. Each one is kept separately.</Alert>

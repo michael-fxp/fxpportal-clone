@@ -44,7 +44,7 @@ export const SignInPage: Story = {
 export const PublicPage: Story = {
   name: "PublicLayout",
   render: () => (
-    <PublicLayout brand="FutXPerform" brandLabel="Player Onboarding" footnote="Your details are stored securely.">
+    <PublicLayout brand="FUTXPERFORM" brandLabel="Player Onboarding" footnote="Your details are stored securely.">
       <div className="form-card">
         <h1>Start your application</h1>
         <p>This page wraps public forms with the brand header and theme switch.</p>

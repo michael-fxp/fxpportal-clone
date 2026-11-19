@@ -37,7 +37,7 @@ export function GuardianCard({ state }: { state: GuardianCardState }) {
   return (
     <Card className="settings-guardian-card">
       <h2 id="guardian-title">Guardian</h2>
-      <p className="muted">{reason || "The parent or guardian the FutXPerform team can contact about you."}</p>
+      <p className="muted">{reason || "The parent or guardian the FUTXPERFORM team can contact about you."}</p>
       <form className="fxp-stack" aria-labelledby="guardian-title" aria-busy={busy} noValidate onSubmit={submit}>
         <FormField label="Guardian name" required><Input name="guardianName" autoComplete="off" disabled={disabled} value={name} onChange={event => { setName(event.target.value); touch(); }} /></FormField>
         <FormField label="Guardian email" required><Input name="guardianEmail" type="email" autoComplete="off" disabled={disabled} value={email} onChange={event => { setEmail(event.target.value); touch(); }} /></FormField>

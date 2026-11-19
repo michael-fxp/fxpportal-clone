@@ -41,7 +41,7 @@ const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${la
 test("header (plan 0088): no back link, initials, the name as the only h1, one position and age line, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
   const markup = html(full);
   // The header band comes first; the breadcrumb is the way back. Nothing sits between the band and the body any more: the GHL line and Sync with GHL are inside the band.
-  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--actions-end".*?<\/header><section class="[^"]*player-detail__body/);
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--actions-end".*?<\/header><section class="form-card"><ol class="progress-steps" role="list" aria-label="Player progress">.*?<\/ol><\/section><section class="[^"]*player-detail__body/, "the staff page shows the player progress stepper between the header and the tabs");
   assert.doesNotMatch(markup, /player-detail__source|Refresh from GHL/);
   assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header__back|<h1 class="sr-only"/);
   assert.equal(markup.match(/<h1/g)?.length, 1);
@@ -172,7 +172,7 @@ test("issue #143: CV Upload and Video Highlights are wizard steps, not My profil
 });
 
 test("the player's My profile (issue #143; plans 0073 and 0088): no back link, the same header with no buttons, the player's tabs, no hidden tab's content, no staff links", () => {
-  const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." } };
+  const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FUTXPERFORM team if you have questions." } };
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
   assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header".*?<\/header><section class="[^"]*player-detail__body/);

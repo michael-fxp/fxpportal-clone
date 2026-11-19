@@ -113,7 +113,7 @@ export function payReceipt(stored: Partial<OnboardingAnswers>, figures?: PayFigu
   return { title: "Program and payment", details, ...(figures ? { total: { label: "Remaining balance", value: ledger(figures.remainingMinor) } } : {}) };
 }
 
-export const PAYMENT_LINK_SUBJECT = "FutXPerform: upload your payment receipt";
+export const PAYMENT_LINK_SUBJECT = "FUTXPERFORM: upload your payment receipt";
 export const PAYMENT_LINK_BUTTON = "Upload receipt";
 /**
  * The email with the link (look: plan 0069). Plain and short: the link, how long it lasts, and what it is for. Only the player's first name; no amounts, no program, no other detail.
@@ -122,8 +122,8 @@ export const PAYMENT_LINK_BUTTON = "Upload receipt";
 export function paymentLinkMail(input: { to: string; firstName: string; link: string }): Mail {
   const name = bodyLine(input.firstName) || "there";
   const greeting = `Hi ${name},`;
-  const intro = "Your secure FutXPerform page is ready. Check your details, pay and upload your payment receipt there.";
-  const expiry = `The link expires in ${PAYMENT_LINK_HOURS} hours and stops working once your receipt is uploaded. If it has expired, ask the FutXPerform team for a new one.`;
+  const intro = "Your secure FUTXPERFORM page is ready. Check your details, pay and upload your payment receipt there.";
+  const expiry = `The link expires in ${PAYMENT_LINK_HOURS} hours and stops working once your receipt is uploaded. If it has expired, ask the FUTXPERFORM team for a new one.`;
   const safety = "We never ask for passwords or card details by email. If you did not expect this message, you can ignore it.";
   const html = emailLayout({
     preheader: "Your secure page to upload your payment receipt.",

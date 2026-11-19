@@ -22,6 +22,9 @@ import type { GhlConfig } from "./ghl";
 import { linkFlowContact, requestWhatsapp, whatsappReadiness } from "./payment-flow-contact";
 import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
 import { redactMailText, withMailEvidence } from "./player-mail-evidence";
+import { journeyAssets } from "./journey-assets";
+import type { CvStoredStatus } from "@/lib/cv";
+import type { VideoStatus } from "@/lib/video";
 
 /**
  * The new onboarding payment flow on the server (issue #145, plan 0108, plan 1). The setup rows (saved by onboarding.ts), the activation (Acceptance Letter, account, set-password link),
@@ -299,7 +302,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
       await record(deps, submissionId, "letter_skipped", { step, reason: "funds_received" });
       return true;
     };
-    const attachment = () => ({ filename: "FutXPerform-Acceptance-Letter.pdf", content: pdfBase64(acceptanceLetterPdf(input)) });
+    const attachment = () => ({ filename: "FUTXPERFORM-Acceptance-Letter.pdf", content: pdfBase64(acceptanceLetterPdf(input)) });
     await once("letter", async () => {
       if (await paidSkip("letter")) return true;
       const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, to: plan.player_email, copy: false }), attachments: [attachment()] }, "acceptance_letter");
@@ -390,8 +393,10 @@ export type PaymentScreen = {
   banks: BankBlock[]; reference: string;
   canUpload: boolean; canRequestCard: boolean; cardButtonLabel: string;
   amountStillDue: string | null; rejection: string | null;
+  /** UI refresh: the receipt shown in "Payment sent": the first payment's amount and the date its latest proof was uploaded (null before any upload). */
+  sent: { amount: string; onText: string | null };
   /** Plan 2: the card request. `split` adds the switch notice to the form; `invoiceUrl` shows in Card link sent; `declined` is the reason of the last declined request (Awaiting payment). */
-  card: { split: boolean; invoiceUrl: string | null; declined: string | null; returned: boolean };
+  card: { split: boolean; invoiceUrl: string | null; declined: string | null; returned: boolean; /** UI refresh: the latest request's reason and date, for the Card requested receipt. */ reasonLabel: string; requestedText: string | null };
   /** Phase 3: the second split payment at Funds received (upload from this screen, no card button), null otherwise. */
   second: { amount: string; dueText: string; banks: BankBlock[]; canUpload: boolean; uploaded: boolean; recorded: boolean; rejection: string | null; stillDue: string | null } | null;
 };
@@ -442,8 +447,8 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
   // In Proof uploaded the block is only for the rest of the first payment (round 4, item 4).
   const amounts = split && plan.status !== "proof_uploaded" ? [firstLeft, plan.split_second_minor!] : [firstLeft];
   const second = await secondPayment(database, plan);
-  const lastCard = await database.prepare("SELECT action, decline_reason, invoice_url, invoice_cancelled_at, closed_at FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1")
-    .bind(plan.submission_id).first<{ action: string | null; decline_reason: string | null; invoice_url: string | null; invoice_cancelled_at: string | null; closed_at: string | null }>();
+  const lastCard = await database.prepare("SELECT action, decline_reason, invoice_url, invoice_cancelled_at, closed_at, reason, requested_at FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1")
+    .bind(plan.submission_id).first<{ reason: string | null; requested_at: string | null; action: string | null; decline_reason: string | null; invoice_url: string | null; invoice_cancelled_at: string | null; closed_at: string | null }>();
   return {
     state: plan.terms_accepted_at ? "payment" : "terms",
     status, statusLabel: PLAN_STATUS_LABEL[status], playerText: PLAYER_STATUS_TEXT[status],
@@ -456,10 +461,12 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     canRequestCard: status === "awaiting_payment" && !expired && !firstOpen && !plan.funds_received_at,
     cardButtonLabel: CARD_BUTTON_LABEL,
     amountStillDue: received > 0 && received < due ? euro(due - received) : null,
+    sent: { amount: euro(due), onText: firstOpen?.uploaded_at ? longDate(firstOpen.uploaded_at.slice(0, 10)) : null },
     rejection: status === "awaiting_payment" && lastRejected?.reject_reason ? lastRejected.reject_reason
       : status === "proof_uploaded" && lastFirst?.rejected_at && lastFirst.reject_reason && firstShort(payments.results, due) ? lastFirst.reject_reason : null,
     card: {
       split: plan.payment_option === "split" && plan.paid_in_full_card !== 1,
+      reasonLabel: cardReasonLabel(lastCard?.reason ?? null), requestedText: lastCard?.requested_at ? longDate(lastCard.requested_at.slice(0, 10)) : null,
       invoiceUrl: status === "card_link_sent" && lastCard && !lastCard.closed_at && !lastCard.invoice_cancelled_at ? lastCard.invoice_url : null,
       declined: status === "awaiting_payment" && lastCard?.action === "declined" ? lastCard.decline_reason : null,
       returned: status === "awaiting_payment" && lastCard?.action === "returned",
@@ -671,6 +678,8 @@ export type PlanReview = {
   canSetExpiry: boolean;
   /** Review round 4, items 5 and 6: the retry jobs gave up (null otherwise); a funds reviewer can retry. */
   activationFailedAt: string | null; welcomeFailedAt: string | null; welcomeSentAt: string | null;
+  /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
+  cvStatus: CvStoredStatus | null; videoStatus: VideoStatus | null;
 };
 export type CardRequestView = {
   id: string; open: boolean; reason: string; reasonLabel: string; otherText: string | null; tickTerms: boolean; tickCardholder: boolean; requestedAt: string;
@@ -690,7 +699,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   if (!ID.test(id)) return null;
   const plan = await loadPlan(database, id);
   if (!plan || (viewer.owner && plan.submitted_by_user_id !== viewer.owner)) return null;
-  const [{ results: payments }, { results: events }, card, flags, second] = await Promise.all([
+  const [{ results: payments }, { results: events }, card, flags, second, assets] = await Promise.all([
     database.prepare("SELECT * FROM plan_payments WHERE submission_id = ? ORDER BY seq, created_at").bind(id).all<{ id: string; seq: number; file_type: string | null; file_size: number | null; uploaded_at: string | null; checked_at: string | null;
       rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null;
       voided_at: string | null; void_reason: string | null }>(),
@@ -698,6 +707,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
     database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ overdue_flag_at: string | null; overdue_cleared_at: string | null }>(),
     secondPayment(database, plan),
+    database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(id).first<{ ghl_contact_id: string | null }>().then(row => journeyAssets(database, row?.ghl_contact_id ?? null)),
   ]);
   const due = dueOf(plan, 1);
   // Review round 2, item 9: in Card link sent only card parts count toward the first payment.
@@ -726,6 +736,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null } : null,
     canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status),
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at, welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
+    ...assets,
   };
 }
 

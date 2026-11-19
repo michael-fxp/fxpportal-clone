@@ -59,7 +59,7 @@
 .ds-icon-action--view.btn.is-disabled{background:transparent;color:#85878d}
 
 .tab:disabled{opacity:.5;cursor:not-allowed}
-/* ActionStack: the notice sits under its button and takes the full width. */.fxp-action-stack{display:flex;flex-direction:column;align-items:flex-start;gap:12px}.fxp-action-stack>:not(.btn,.fxp-row){align-self:stretch}
+/* ActionStack: the notice sits under its button and takes the full width. */.fxp-action-stack{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-3)}.fxp-action-stack>:not(.btn,.fxp-row){align-self:stretch}
 /* Plan 0087: RecordDataTable stackOnMobile (cards under 640px, search on its own row), compact pager on phones. */
 .ds-table-cards{display:none;list-style:none;margin:0;padding:0;gap:10px}
 .ds-table-card{border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:var(--surface)}

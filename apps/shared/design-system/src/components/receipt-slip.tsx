@@ -28,8 +28,10 @@ export type ReceiptSlipProps = {
   lines?: readonly ReceiptLine[];
   /** A statement, in place of `lines`: one label and value on each line. */
   details?: readonly ReceiptDetail[];
+  /** `columns`: a full-width statement. The details sit in two columns when there is room and each label stacks above its value when narrow. */
+  layout?: "list" | "columns";
   emptyText?: string;
-  /** The closing figure, centred under the dashed line. */
+  /** The closing figure, centred under the line. */
   total?: { label: string; value: string; note?: ReactNode };
 };
 
@@ -38,13 +40,13 @@ const HEADERS = ["Date", "Entry", "Amount", "Status", "Action"];
 const DETAIL_HEADERS = ["Item", "Value"];
 
 /**
- * A history or statement as a plain card (plans 0079 and 0080): a centred title, muted labels with stronger values and a dashed line above the closing figure. Inside another `Card` it goes flat, with no border of its own.
+ * A history or statement as a plain card (plans 0079 and 0080): a centred title, muted labels with stronger values and a line above the closing figure. Inside another `Card` it goes flat, with no border of its own.
  * It stays a real table with visually hidden headers. The rows are laid out as grids, which would drop the table meaning in some browsers, so every part also states its role.
  */
-export function ReceiptSlip({ title, lines = [], details, emptyText = "Nothing recorded yet.", total }: ReceiptSlipProps) {
+export function ReceiptSlip({ title, lines = [], details, layout = "list", emptyText = "Nothing recorded yet.", total }: ReceiptSlipProps) {
   const titleId = useId(), headers = details ? DETAIL_HEADERS : HEADERS, empty = (details ?? lines).length === 0;
   return (
-    <Card className="receipt-slip">
+    <Card className={layout === "columns" && details ? "receipt-slip receipt-slip--columns" : "receipt-slip"}>
       <h3 className="receipt-slip__title" id={titleId}>{title}</h3>
       <table className="receipt-slip__table" role="table" aria-labelledby={titleId}>
         <thead className="sr-only" role="rowgroup"><tr role="row">{headers.map(header => <th key={header} role="columnheader" scope="col">{header}</th>)}</tr></thead>

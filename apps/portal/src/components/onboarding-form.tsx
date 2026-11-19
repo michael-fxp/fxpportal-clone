@@ -233,7 +233,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
           </FormField></>}
           <div>
             <Checkbox name="consent" label="The player (or guardian) has agreed to the privacy statement."
-              description="FutXPerform uses these details only to review the application and contact the player, and shares them only with the FutXPerform team. If the player is under 18, the guardian must be the one who agrees."
+              description="FUTXPERFORM uses these details only to review the application and contact the player, and shares them only with the FUTXPERFORM team. If the player is under 18, the guardian must be the one who agrees."
               checked={answers.consent} aria-invalid={err("consent") ? true : undefined} onChange={event => update({ consent: event.target.checked })} />
             {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
           </div>

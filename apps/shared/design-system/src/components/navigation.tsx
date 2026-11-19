@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Progress as ProgressPrimitive } from "./ui/progress";
 
 export function tabTarget(current: number, key: string, length: number) {
@@ -47,4 +47,28 @@ export function Tabs({ tabs, active, onChange, children, id = "fxp-tabs", panelI
 export function Progress({ value, label = "Progress" }: { value: number; label?: string }) {
   const safe = Math.min(100, Math.max(0, value));
   return <ProgressPrimitive className="wizard-track" aria-label={label} value={safe} indicatorClassName="wizard-fill" indicatorStyle={{ width: safe + "%" }} />;
+}
+
+/**
+ * Tabs that each show their own panel (portal UI refresh: Approvals has Table and Monthly Report). The chosen tab is kept in the address as `?{param}=value`, so a reload or a shared
+ * link opens the same tab; the first tab leaves the address clean. Every panel is rendered on the server and only the chosen one is shown.
+ */
+export function PanelTabs({ panels, initial, param = "tab", label = "Sections", id = "fxp-panel-tabs", variant = "underline" }: {
+  panels: { value: string; label: string; content: ReactNode }[]; initial?: string; param?: string; label?: string; id?: string; variant?: "pill" | "underline";
+}) {
+  const [active, setActive] = useState(panels.some(panel => panel.value === initial) ? initial! : panels[0]?.value);
+  function choose(value: string) {
+    setActive(value);
+    const url = new URL(window.location.href);
+    if (value === panels[0]?.value) url.searchParams.delete(param); else url.searchParams.set(param, value);
+    window.history.replaceState(window.history.state, "", url);
+  }
+  return (
+    <div className="ds-panel-tabs">
+      <Tabs tabs={panels.map(({ value, label: text }) => ({ value, label: text }))} active={active} onChange={choose} id={id} panelId={`${id}-panel`} label={label} variant={variant} />
+      {panels.map(panel => (
+        <div key={panel.value} id={panel.value === active ? `${id}-panel` : undefined} role="tabpanel" aria-labelledby={`${id}-tab-${panel.value}`} hidden={panel.value !== active} className="ds-panel-tabs__panel">{panel.content}</div>
+      ))}
+    </div>
+  );
 }

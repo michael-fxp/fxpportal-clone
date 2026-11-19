@@ -16,6 +16,8 @@ if (plain.length) throw new Error(`${file} has values that are not encrypted (${
 
 const config: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
+  // No Next.js dev indicator badge in local runs (it shows in demo recordings and screenshots).
+  devIndicators: false,
   env: { ENCRYPTED_ENV: JSON.stringify(encryptedEnv) },
 };
 

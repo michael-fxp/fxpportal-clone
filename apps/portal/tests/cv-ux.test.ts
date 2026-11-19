@@ -159,7 +159,7 @@ test("the opened-PDF helpers: one key per contact and upload; a middle click cou
 });
 
 test("the not-found title: root not-found exports it; /players/[id] and /cv-review/[id] set it through generateMetadata when the record is missing", async () => {
-  assert.equal(NOT_FOUND_TITLE, "Page not found · FutXPerform Portal");
+  assert.equal(NOT_FOUND_TITLE, "Page not found · FUTXPERFORM Portal");
   assert.match(await readFile("src/app/not-found.tsx", "utf8"), /export const metadata: Metadata = notFoundMetadata;/);
   assert.doesNotMatch(await readFile("src/app/(app)/not-found.tsx", "utf8"), /metadata/, "Next ignores metadata in a nested not-found");
   const players = await readFile("src/app/(app)/players/[id]/page.tsx", "utf8"), cvReview = await readFile("src/app/(app)/cv-review/[id]/page.tsx", "utf8");

@@ -100,19 +100,19 @@ test("DecisionHistory: the flat variant adds its modifier class and keeps each i
   assert.equal(renderToStaticMarkup(createElement(DecisionHistory, { items: [], variant: "flat" })), '<p class="decision-empty">No decisions yet.</p>');
 });
 
-test("Divider is a dotted hr (plan 0088)", () => {
-  assert.equal(renderToStaticMarkup(createElement(Divider)), '<hr class="ds-divider ds-divider--dotted"/>');
+test("Divider is one solid hr, the shared line (UI refresh) (plan 0088)", () => {
+  assert.equal(renderToStaticMarkup(createElement(Divider)), '<hr class="ds-divider ds-divider--solid"/>');
 });
 
-test("the flat styles: no box on a flat section or item, a dotted line between them, the tone edge kept; the boxed rules are untouched (plan 0088)", () => {
+test("the flat styles: no box on a flat section or item, one solid line between them, the tone edge kept; the boxed rules are untouched (plan 0088)", () => {
   const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/review.css"), "utf8");
   assert.match(css, /\.review-section\{[^}]*border:1px solid var\(--line\);border-radius:14px\}/, "boxed sections keep their box");
   assert.match(css, /\.decision-item\{[^}]*border:1px solid var\(--line\);border-left:3px solid var\(--tone-line\);border-radius:12px\}/, "boxed items keep their box");
   assert.match(css, /\.review-sections--flat>\.review-section\{[^}]*border:0;border-radius:0\}/);
-  assert.match(css, /\.review-sections--flat>\.review-section\+\.review-section\{border-top:1px dotted var\(--line\)\}/);
+  assert.match(css, /\.review-sections--flat>\.review-section\+\.review-section\{border-top:var\(--ds-rule\)\}/);
   assert.match(css, /\.decision-history--flat>\.decision-item\{[^}]*border:0;border-left:3px solid var\(--tone-line\);border-radius:0\}/);
-  assert.match(css, /\.decision-history--flat>\.decision-item\+\.decision-item::before\{[^}]*border-top:1px dotted var\(--line\)\}/);
-  assert.match(css, /\.ds-divider--dotted\{border-top-style:dotted\}/);
+  assert.match(css, /\.decision-history--flat>\.decision-item\+\.decision-item::before\{[^}]*border-top:var\(--ds-rule\)\}/);
+  assert.match(css, /\.ds-divider\{[^}]*border-top:var\(--ds-rule\)\}/);
 });
 
 test("FileViewerModal shows a PDF in a frame and any other file as an image, each named for assistive technology, with a link that opens it in a new tab", () => {

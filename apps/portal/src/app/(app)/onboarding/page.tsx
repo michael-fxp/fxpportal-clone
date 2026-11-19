@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { OnboardingForm } from "@/components/onboarding-form";
 import { OnboardingSteps } from "@/components/onboarding-steps";
-import { FORM_PROGRESS, onboardingProgress } from "@/lib/onboarding-progress";
+import { journeyProgress } from "@/lib/onboarding-progress";
 import { canOnboard } from "@/lib/hubs";
 import { withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
@@ -32,7 +32,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   return (
     <div className="admin-grid">
       <h1 className="sr-only">Onboard player</h1>
-      <OnboardingSteps progress={correcting ? onboardingProgress("changes_requested", null) : FORM_PROGRESS} />
+      <OnboardingSteps progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
         <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} />

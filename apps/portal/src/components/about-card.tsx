@@ -6,7 +6,7 @@ export function AboutCard({ version, environment }: { version: string; environme
   return (
     <Card>
       <h2>About</h2>
-      <p className="muted">FutXPerform Portal</p>
+      <p className="muted">FUTXPERFORM Portal</p>
       <p className="muted">Version {version}</p>
       <p className="muted">Environment {environment}</p>
     </Card>

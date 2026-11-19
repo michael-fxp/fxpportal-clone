@@ -1,0 +1,39 @@
+"use client";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { Tabs } from "./navigation";
+import type { BankAccountBlock } from "./payment-blocks";
+
+/**
+ * Bank details by currency in tabs (portal UI refresh): the reference once, then one tab per currency. The player's own currency opens first. Each panel shows the amount to send
+ * in that currency and the account rows. Every panel is in the page; only the chosen one shows.
+ */
+export function BankAccountTabs({ accounts, reference, referenceLabel = "Payment reference", referenceHelp, emptyText = "Bank details are not available yet. Contact FXP.", id = "bank-tabs", active: chosen, onActiveChange }: {
+  accounts: readonly BankAccountBlock[]; reference: string; referenceLabel?: string; referenceHelp?: ReactNode; emptyText?: string; id?: string;
+  /** Controlled: the chosen currency and its change handler. Without them the tabs keep their own state. */
+  active?: string; onActiveChange?: (currency: string) => void;
+}) {
+  const [own, setOwn] = useState((accounts.find(account => account.primary) ?? accounts[0])?.currency ?? "");
+  const active = chosen ?? own, setActive = (value: string) => { setOwn(value); onActiveChange?.(value); };
+  return (
+    <div className="ds-bank">
+      <div className="ds-bank__reference">
+        <span className="ds-bank__reference-label">{referenceLabel}</span>
+        <strong className="ds-bank__reference-value fxp-figure">{reference}</strong>
+        {referenceHelp && <span className="ds-bank__reference-help">{referenceHelp}</span>}
+      </div>
+      {accounts.length === 0 ? <p className="ds-bank__empty">{emptyText}</p> : <>
+        {accounts.length > 1 && <Tabs tabs={accounts.map(account => ({ value: account.currency, label: account.currency }))} active={active} onChange={setActive} id={id} panelId={`${id}-panel`} label="Currency" />}
+        {accounts.map(account => (
+          <section key={account.currency} id={account.currency === active ? `${id}-panel` : undefined} role={accounts.length > 1 ? "tabpanel" : undefined} aria-label={`${account.currency} bank details`}
+            hidden={account.currency !== active} className="ds-bank__account ds-bank__account--tab">
+            {account.amounts?.[0] && <p className="ds-bank__send"><span>Send</span><strong className="fxp-figure">{account.amounts[0]}</strong></p>}
+            <dl className="ds-bank__rows">
+              {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd className="fxp-figure">{row.value}</dd></div>)}
+            </dl>
+          </section>
+        ))}
+      </>}
+    </div>
+  );
+}

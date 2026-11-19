@@ -34,7 +34,7 @@ export function WizardLayout({ steps, children, closeHref = "", closeLabel = "Cl
     <div className={cx("ds-wizard-screen", embedded && "ds-wizard-screen--embedded", className)}>
       <div className="ds-wizard">
         {!embedded && <header className="ds-wizard__top">
-          <Anchor className="ds-wizard__brand" href={logoHref ?? closeHref}><Logo width={40} alt="FutXPerform" /></Anchor>
+          <Anchor className="ds-wizard__brand" href={logoHref ?? closeHref}><Logo width={40} alt="FUTXPERFORM" /></Anchor>
           <div className="ds-wizard__actions">
             {actions}
             <Anchor className="ds-wizard__close" href={closeHref} aria-label={closeLabel} title={closeLabel}><Icon name="close" size={20} /></Anchor>

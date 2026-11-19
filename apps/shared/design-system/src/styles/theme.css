@@ -1,5 +1,5 @@
 /* Semantic theme tokens. Light remains the existing onboarding palette. */
-:root{--sidebar:#fff;--sidebar-active:#f1f1f4;--sidebar-line:#e6e8ee;--sidebar-tree:#d3d5dc;--surface-subtle:#f2f3f6;--text-secondary:#41434a;--gold-surface:#fff4d9;--gold-text:#765313;--error-surface:#fff5f5;--success:#067647}
+:root{--ds-rule:1px solid var(--line);--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;--sidebar:#fff;--sidebar-active:#f1f1f4;--sidebar-line:#e6e8ee;--sidebar-tree:#d3d5dc;--surface-subtle:#f2f3f6;--text-secondary:#41434a;--gold-surface:#fff4d9;--gold-text:#765313;--error-surface:#fff5f5;--success:#067647}
 :root[data-theme=dark]{color-scheme:dark;--canvas:#131313;--sidebar:#0f0f0f;--sidebar-active:#181818;--sidebar-line:#232323;--sidebar-tree:#3a3a3a;--surface:#131313;--surface-subtle:#1f1f1f;--ink:#f5f5f5;--text-secondary:#d4d4d4;--muted:#a3a3a3;--line:#303030;--soft:#cda249;--pressed:#e1b75f;--focus:#e1b75f;--error:#ff9ba8;--error-surface:#352022;--accent:#e1b75f;--action:#cda249;--gold-surface:#393123;--gold-text:#f0ce83;--success:#6bdd9c;--menu-surface:#262626;--menu-hover:#333333;--gold-selected:#4d3f1d;--control-off:#6b6b6b}
 :root[data-theme=light]{color-scheme:light}
 /* Shared surfaces and menus retain their semantic roles in either theme. */

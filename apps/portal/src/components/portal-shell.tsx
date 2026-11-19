@@ -12,8 +12,8 @@ import { PlayerSidebarSteps, SidebarStepsContext } from "./player-sidebar-steps"
 import type { WizardStep } from "@/lib/player-wizard";
 import { FootageDraftOwner, clearFootageDraft } from "@/lib/footage-draft";
 
-/** The sidebar's brand text: players see the wordmark in capitals (issue #143); other roles keep the product name. */
-export const shellBrand = (role: string) => role === "player" ? "FUTXPERFORM" : "FutXPerform";
+/** The sidebar's brand text: the wordmark in capitals for every role (issue #143; UI refresh). */
+export const SHELL_BRAND = "FUTXPERFORM";
 
 /**
  * Sidebar frame for every signed-in page. The server layout supplies the user and navigation, and whether the account has notifications (players and admins, issue #89).
@@ -33,7 +33,7 @@ export function PortalShell({ user, groups, defaultCollapsed, notifications = fa
   }
   return (
     <ToastProvider>
-      <AppShell brand={shellBrand(user.key)} brandHref={user.key === "player" ? "/player/home" : "/"} pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed} inset={user.key === "player"}
+      <AppShell brand={SHELL_BRAND} brandHref={user.key === "player" ? "/player/home" : "/"} pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed} inset={user.key === "player"}
         navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname, user.key, crumbTitle)}
           search={<SearchField className="navbar__search" collapsible value={jump} onChange={value => { setJump(value); setMissed(false); }} onSubmit={go} placeholder="Go to page" label="Go to page" invalid={missed}
             results={searchPages(groups, jump)} onSelectResult={href => { setJump(""); router.push(href); }} emptyText="No page matches" />}

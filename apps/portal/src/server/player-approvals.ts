@@ -14,6 +14,7 @@ import { addPortalOnlyPlayer } from "./portal-only-players";
 import { GhlError, createContact, deleteContact, findContactByEmail, findContactByPhone, getContactFields, updateContact, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
+import { journeyAssets } from "./journey-assets";
 import { loadLinkTarget, parseSendBody, sendLink } from "./payment-links";
 import type { IssueDeps } from "./payment-links";
 
@@ -232,7 +233,9 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
     // The payment link (plan 0067): only an admin sends one here. The newest link's state is shown (never its token), and the button only while a link can still be sent.
     const replaced = (await db.prepare("SELECT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = ?) AS replaced").bind(id).first<{ replaced: number }>())?.replaced === 1;
     const paymentLink: PaymentLinkInfo = { canSend: !owner && canSendPaymentLink({ status: row.status, remainingMinor: linkBalanceMinor(ledger), replaced }), latest: owner ? null : await latestLink(db, id, (deps.now ?? Date.now)()) };
+    const assets = await journeyAssets(db, row.ghl_contact_id);
     return json({
+      ...assets,
       id: row.id, reference: submissionReference(row.id), status: row.status, statusLabel: approvalStatusLabel(row.status), version: row.version,
       submittedAt: row.submitted_at, updatedAt: row.updated_at, decidedAt: row.decided_at, decisionReason: row.decision_reason, reviewer: owner ? null : row.reviewer_name,
       linked: row.ghl_contact_id !== null,

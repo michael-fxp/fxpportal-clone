@@ -3,6 +3,7 @@ import { withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { canUseCloserDashboard } from "@/lib/hubs";
 import { CLOSER_TAB_VALUES, remainingBalance } from "@/lib/closers";
+import { journeyAssets } from "./journey-assets";
 import type { CloserListing, CloserPlayerDetail, CloserPlayerRow, CloserTab } from "@/lib/closers";
 import { minorToDecimal, summarize } from "@/lib/payments";
 import { canManagePaymentLink, canSendPaymentLink, linkBalanceMinor, paymentLinkState } from "@/lib/payment-link";
@@ -150,10 +151,10 @@ export async function getCloserPlayer(request: Request, deps: CloserDeps, id: st
     if (denial instanceof Response) return denial;
     const { user } = denial, admin = user.role === "admin";
     if (!ID.test(id)) return denied(404, "Player not found.");
-    const row = await deps.database.prepare(`SELECT s.id, s.status, s.flow_version, s.answers_json, s.submitted_at, s.decided_at, s.decision_reason, s.submitted_by_user_id, s.submitted_by_email, c.name AS closer_name,
+    const row = await deps.database.prepare(`SELECT s.id, s.status, s.flow_version, s.ghl_contact_id, s.answers_json, s.submitted_at, s.decided_at, s.decision_reason, s.submitted_by_user_id, s.submitted_by_email, c.name AS closer_name,
         EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id WHERE s.id = ?`).bind(id)
-      .first<{ id: string; status: RegistrationStatus; flow_version: number; answers_json: string; submitted_at: string; decided_at: string | null; decision_reason: string | null; submitted_by_user_id: string | null; submitted_by_email: string | null; closer_name: string | null; replaced: number }>();
+      .first<{ id: string; status: RegistrationStatus; flow_version: number; ghl_contact_id: string | null; answers_json: string; submitted_at: string; decided_at: string | null; decision_reason: string | null; submitted_by_user_id: string | null; submitted_by_email: string | null; closer_name: string | null; replaced: number }>();
     if (!row || (!admin && row.submitted_by_user_id !== user.id)) return denied(404, "Player not found.");
     const answers = withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>);
     const flow = row.flow_version === 2 ? await newFlowSummary(deps.database, id) : null;
@@ -170,6 +171,7 @@ export async function getCloserPlayer(request: Request, deps: CloserDeps, id: st
       decisionReason: row.status === "changes_requested" || row.status === "rejected" ? row.decision_reason : null,
       closerName: row.closer_name ?? row.submitted_by_email ?? "", canResubmit: row.status === "changes_requested" && row.replaced === 0 && row.submitted_by_user_id === user.id,
       groups: reviewGroups(answers, ledger), remaining, currency: money.currency,
+      ...await journeyAssets(deps.database, row.ghl_contact_id),
       paymentLink: { canSend: row.flow_version !== 2 && canManagePaymentLink(user, row.submitted_by_user_id) && canSendPaymentLink({ status: row.status, remainingMinor: linkBalanceMinor(ledger), replaced: row.replaced !== 0 }), latest },
     };
     return json(detail, 200);

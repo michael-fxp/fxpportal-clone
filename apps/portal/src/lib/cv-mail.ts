@@ -8,7 +8,7 @@ export const CV_FAILED_SUBJECT = "Your CV needs a change";
 export const cvTabLink = (baseUrl: string) => new URL("/player/home?step=cv", baseUrl).href;
 
 function cvMail(input: { to: string; firstName: string; link: string; subject: string; intro: string; preheader: string }): Mail {
-  const greeting = `Hi ${bodyLine(input.firstName) || "there"},`, help = "Sign in to the Player Portal to see it. Questions? Reply to the FutXPerform team.";
+  const greeting = `Hi ${bodyLine(input.firstName) || "there"},`, help = "Sign in to the Player Portal to see it. Questions? Reply to the FUTXPERFORM team.";
   const html = emailLayout({ preheader: input.preheader, logoUrl: emailLogoUrl(input.link), blocks: [emailParagraph(greeting), emailParagraph(input.intro), emailButton(input.link, CV_MAIL_BUTTON), emailNote(help)] });
   return { to: input.to, subject: input.subject, html, text: [greeting, input.intro, `${CV_MAIL_BUTTON}: ${input.link}`, help].join("\n\n") };
 }

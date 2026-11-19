@@ -65,7 +65,7 @@ export async function createLibrary(config: LibraryConfig) {
   const dash = await loadDash({ appEnv: config.environment, key: config.dashKey });
   const sentinel = await loadSentinel({ appEnv: config.environment, key: config.dashKey, setting: config.sentinel });
   return betterAuth({
-    appName: "FutXPerform Portal",
+    appName: "FUTXPERFORM Portal",
     baseURL: config.baseURL,
     basePath: "/api/auth",
     secret: librarySecret(config.environment, config.secret),

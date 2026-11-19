@@ -269,7 +269,7 @@ export const TERMS_VERSION = "program-terms-1.0-2026-11-17";
 export const PAYMENT_CLAUSE = "Prices are shown as bank transfer prices, which include a saving on the standard price. Card payments are available on request, charged at the standard price and paid in full. Split payments are available by bank transfer only.";
 /** The Program Terms and refund policy the player accepts before the payment screen. The payment clause is the PDF text; the other sections await the owner's final text. */
 export const PROGRAM_TERMS: readonly { title: string; body: string }[] = [
-  { title: "The program", body: "FutXPerform builds your player profile, CV and highlight video and presents you to clubs during the window or windows in your Acceptance Letter. Work starts once we receive your payment." },
+  { title: "The program", body: "FUTXPERFORM builds your player profile, CV and highlight video and presents you to clubs during the window or windows in your Acceptance Letter. Work starts once we receive your payment." },
   { title: "Payment", body: PAYMENT_CLAUSE },
   { title: "Your payment reference", body: "Quote your payment reference on every transfer so we can match it to you. Contact FXP first about any payment issue." },
   { title: "Refund policy", body: "Refunds follow the FXP refund policy for your program. Ask the team before you pay if anything about the program or the refund policy is unclear." },

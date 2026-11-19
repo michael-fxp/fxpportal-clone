@@ -29,9 +29,9 @@ const CODES: Record<SeedState, string> = {
 export const PLACEHOLDER_INVOICE_URL = "https://example.test/shopify-invoice-placeholder";
 
 export const PLACEHOLDER_BANKS = {
-  EUR: { accountName: "FutXPerform (PLACEHOLDER)", bankName: "Local test bank", accountNumber: "DE00 0000 0000 0000 0000 00", routing: "TESTDEFFXXX", address: "Not a real account" },
-  USD: { accountName: "FutXPerform (PLACEHOLDER)", bankName: "Local test bank", accountNumber: "000000000", routing: "000000000", address: "Not a real account" },
-  GBP: { accountName: "FutXPerform (PLACEHOLDER)", bankName: "Local test bank", accountNumber: "00000000", routing: "00-00-00", address: "Not a real account" },
+  EUR: { accountName: "FUTXPERFORM (PLACEHOLDER)", bankName: "Local test bank", accountNumber: "DE00 0000 0000 0000 0000 00", routing: "TESTDEFFXXX", address: "Not a real account" },
+  USD: { accountName: "FUTXPERFORM (PLACEHOLDER)", bankName: "Local test bank", accountNumber: "000000000", routing: "000000000", address: "Not a real account" },
+  GBP: { accountName: "FUTXPERFORM (PLACEHOLDER)", bankName: "Local test bank", accountNumber: "00000000", routing: "00-00-00", address: "Not a real account" },
 };
 export const PLACEHOLDER_RATES = { USD: "1.08", GBP: "0.85" };
 

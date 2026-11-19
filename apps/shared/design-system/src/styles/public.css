@@ -1,6 +1,7 @@
 /* Signed-out pages (player onboarding): the sign-in screen's cream backdrop and white panel, one centered column. */
 .public-screen{min-height:100svh;padding:14px;background:#efe4c8;color:var(--ink)}
 .public-frame{max-width:920px;margin:0 auto;min-height:calc(100svh - 28px);display:flex;flex-direction:column;gap:20px;padding:clamp(8px,2vw,20px) 0}
+.public-frame--wide{max-width:1180px}
 .public-header{display:flex;align-items:center;justify-content:space-between}
 .public-brand{display:inline-flex;align-items:center;gap:14px;text-decoration:none;color:var(--ink);width:max-content}
 .public-brand .brand-logo{object-fit:contain;border-radius:50%;background:#fff;flex:none}

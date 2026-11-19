@@ -1,29 +1,103 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FORM_PROGRESS, ONBOARDING_STEPS, onboardingProgress } from "../src/lib/onboarding-progress";
+import { journeyProgress } from "../src/lib/onboarding-progress";
+import type { JourneyInput } from "../src/lib/onboarding-progress";
+import { CV_STORED_STATUSES } from "../src/lib/cv";
+import { VIDEO_STATUSES, VIDEO_STATUS_LABEL } from "../src/lib/video";
 
-/* The onboarding flow's progress steps: where a registration is, from its status and its latest payment link. */
-const at = (progress: ReturnType<typeof onboardingProgress>) => [progress.current, progress.error];
+/* The player journey stepper: five stops from the registration, its payment link, the CV and the video. */
+const base: JourneyInput = { status: "draft", link: null, cv: null, video: null };
+const progress = (input: Partial<JourneyInput>) => journeyProgress({ ...base, ...input });
+const payment = (input: Partial<JourneyInput>) => { const result = progress(input); return [result.steps[1].description, result.states[1]]; };
+const LOCKED = { description: "Locked until payment", state: "upcoming" };
+const stop = (result: ReturnType<typeof journeyProgress>, index: number) => ({ description: result.steps[index].description, state: result.states[index] });
 
-test("the flow has four steps and the blank form is on the first", () => {
-  assert.deepEqual(ONBOARDING_STEPS.map(step => step.title), ["Player details", "Payment link", "Receipt", "Approval"]);
-  assert.deepEqual(at(FORM_PROGRESS), [0, false]);
+test("six stops with their titles, Onboarding first", () => {
+  assert.deepEqual(progress({}).steps.map(step => step.title), ["Onboarding", "Payment", "CV Upload", "Video Highlights", "Shortlist", "Opportunities"]);
 });
 
-test("awaiting payment: the link step until a live link is out, then the receipt step; a failed or expired link needs attention", () => {
-  assert.deepEqual(at(onboardingProgress("awaiting_payment", null)), [1, false]);
-  assert.deepEqual(at(onboardingProgress("awaiting_payment", "revoked")), [1, false]);
-  for (const state of ["sent", "unsent", "used"] as const) assert.deepEqual(at(onboardingProgress("awaiting_payment", state)), [2, false], state);
-  const failed = onboardingProgress("awaiting_payment", "send_failed"), expired = onboardingProgress("awaiting_payment", "expired");
-  assert.deepEqual(at(failed), [1, true]); assert.equal(failed.steps[1].description, "Email failed: resend");
-  assert.deepEqual(at(expired), [1, true]); assert.equal(expired.steps[1].description, "Link expired: resend");
+test("the blank form and a correction", () => {
+  const draft = progress({});
+  assert.deepEqual(stop(draft, 0), { description: "Details being entered", state: "current" });
+  assert.deepEqual(payment({}), ["After registration", "upcoming"]);
+  assert.equal(draft.current, 0);
+  assert.deepEqual(stop(progress({ status: "changes_requested" }), 0), { description: "Changes requested", state: "error" });
+  assert.deepEqual(payment({ status: "changes_requested" }), ["After the correction", "upcoming"]);
+  assert.equal(progress({ status: "changes_requested" }).current, 0);
+  assert.deepEqual(stop(progress({ status: "awaiting_payment" }), 0), { description: "Registered", state: "complete" });
 });
 
-test("pending review is the approval step, approved completes every step; changes requested and rejected need attention", () => {
-  assert.deepEqual(at(onboardingProgress("pending_review", "used")), [3, false]);
-  assert.deepEqual(at(onboardingProgress("approved", "used")), [4, false]);
-  const changes = onboardingProgress("changes_requested", "used"), rejected = onboardingProgress("rejected", "used");
-  assert.deepEqual(at(changes), [0, true]); assert.equal(changes.steps[0].description, "Changes requested");
-  assert.deepEqual(at(rejected), [3, true]); assert.equal(rejected.steps[3].description, "On hold");
-  assert.equal(ONBOARDING_STEPS[0].description, "Contact and payment", "the shared steps are not changed");
+test("every registration status and link state gives the Payment description and state", () => {
+  const cases: [Partial<JourneyInput>, string, string][] = [
+    [{ status: "awaiting_payment" }, "Send the payment link", "current"],
+    [{ status: "awaiting_payment", link: "revoked" }, "Send the payment link", "current"],
+    [{ status: "awaiting_payment", link: "sent" }, "Waiting for receipt", "current"],
+    [{ status: "awaiting_payment", link: "unsent" }, "Waiting for receipt", "current"],
+    [{ status: "awaiting_payment", link: "used" }, "Waiting for receipt", "current"],
+    [{ status: "awaiting_payment", link: "send_failed" }, "Email failed: resend", "error"],
+    [{ status: "awaiting_payment", link: "expired" }, "Link expired: resend", "error"],
+    [{ status: "pending_review", link: "used" }, "Receipt in review", "current"],
+    [{ status: "rejected" }, "On hold", "error"],
+    [{ status: "approved" }, "Approved", "complete"],
+    [{ status: "card_requested" }, "Card requested", "current"],
+    [{ status: "card_link_sent" }, "Card link sent", "current"],
+    [{ status: "proof_uploaded" }, "Proof in check", "complete"],
+    [{ status: "funds_received" }, "Funds received", "complete"],
+  ];
+  for (const [input, description, state] of cases) assert.deepEqual(payment(input), [description, state], JSON.stringify(input));
+});
+
+test("CV and Video stay locked until Payment is done", () => {
+  for (const status of ["draft", "changes_requested", "awaiting_payment", "pending_review", "rejected", "card_requested", "card_link_sent"] as const) {
+    const result = progress({ status, cv: "approved", video: "done", ghlVideo: true });
+    assert.deepEqual([stop(result, 2), stop(result, 3)], [LOCKED, LOCKED], status);
+    assert.equal(result.current, status === "draft" || status === "changes_requested" ? 0 : 1);
+  }
+});
+
+test("Payment done opens CV and Video (old flow at approved, new flow at proof_uploaded)", () => {
+  for (const status of ["approved", "proof_uploaded", "funds_received"] as const) {
+    const result = progress({ status });
+    assert.deepEqual(stop(result, 2), { description: "Not started", state: "upcoming" }, status);
+    assert.deepEqual(stop(result, 3), { description: "Not started", state: "upcoming" }, status);
+    assert.equal(result.current, 2);
+  }
+});
+
+test("each CV status once opened", () => {
+  for (const cv of CV_STORED_STATUSES) {
+    const result = stop(progress({ status: "approved", cv }), 2);
+    assert.equal(result.state, cv === "approved" ? "complete" : "current", cv);
+  }
+  assert.equal(stop(progress({ status: "approved", cv: "for_review" }), 2).description, "For Review, with the team");
+  assert.equal(stop(progress({ status: "approved", cv: "form_sent" }), 2).description, "Form sent");
+  assert.equal(stop(progress({ status: "approved", cv: "approved" }), 2).description, "Approved");
+});
+
+test("each Video status once opened; files missing is an error; a GHL video is complete", () => {
+  for (const video of VIDEO_STATUSES) {
+    const result = stop(progress({ status: "approved", video }), 3);
+    assert.deepEqual(result, { description: VIDEO_STATUS_LABEL[video], state: video === "done" ? "complete" : video === "files_missing" ? "error" : "current" }, video);
+  }
+  assert.deepEqual(stop(progress({ status: "approved", ghlVideo: true }), 3), { description: "Done", state: "complete" });
+});
+
+test("Shortlist and Opportunities are coming soon", () => {
+  const result = progress({ status: "approved", cv: "approved", video: "done" });
+  for (const index of [4, 5]) assert.deepEqual(stop(result, index), { description: "Coming soon", state: "upcoming" });
+});
+
+test("several stops current at once; current is the first not complete", () => {
+  const result = progress({ status: "funds_received", cv: "for_review", video: "editing" });
+  assert.deepEqual(result.states, ["complete", "complete", "current", "current", "upcoming", "upcoming"]);
+  assert.equal(result.current, 2);
+  assert.equal(progress({ status: "approved", cv: "approved", video: "editing" }).current, 3);
+});
+
+test("all complete up to the coming-soon stops", () => {
+  const result = progress({ status: "approved", cv: "approved", video: "done" });
+  assert.deepEqual(result.states, ["complete", "complete", "complete", "complete", "upcoming", "upcoming"]);
+  assert.equal(result.current, 4);
+  assert.deepEqual(stop(progress({ status: null }), 0), { description: "Onboarded before the portal", state: "complete" });
+  assert.deepEqual(payment({ status: null }), ["Before the portal", "complete"]);
 });

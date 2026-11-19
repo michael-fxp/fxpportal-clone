@@ -51,7 +51,8 @@
 .player-detail__panel{min-width:0}
 /* The pay page (plan 0088): one card; the receipt opens it with no space of its own above. */
 .pay-card>.receipt-slip{margin-top:0}.pay-card>.receipt-slip:last-child{margin-bottom:0}
-.pay-form>.section-title:first-child{margin-top:0}
+.pay-form{display:grid;gap:var(--space-4);min-width:0}.pay-form>:is(.section-title,p,.fxp-alert,.upload-field,.form-field){margin-block:0}.pay-form .form-actions{margin-top:0}.pay-form>.fxp-action-stack .fxp-alert{margin-block:0}
+.payment-alt{display:grid;gap:var(--space-4);justify-items:start}.payment-alt>.pay-form{justify-self:stretch}
 .player-detail__notice{display:grid;justify-items:end}
 .player-detail__notice>*{max-width:min(520px,100%)}
 @media(max-width:640px){.player-detail__notice{justify-items:stretch}}
@@ -162,3 +163,41 @@
 .cv-choice{display:grid;gap:14px;min-width:0}
 .cv-choice__switch{display:flex;justify-content:flex-start}
 .cv-choice__bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.report-month{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.report-month .form-field{margin:0}
+.card-queue__head{display:grid;gap:4px;margin-bottom:16px}.card-queue__head>*{margin:0}
+.plan-review__head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}.plan-review__head>h2{margin:0}
+.plan-review__payment{display:grid;gap:8px;padding:0}.plan-review__payment+.plan-review__payment{padding-top:var(--space-4);border-top:var(--ds-rule)}.plan-review__payment>p{margin:0}
+.plan-review__section{margin-top:20px;padding-top:20px;border-top:var(--ds-rule)}.plan-review__section>:is(h3,p){margin:0}
+.card-review>.ds-property-list{margin-bottom:20px}.card-review__actions{padding-top:20px;border-top:var(--ds-rule)}
+.payment-alt>.btn{border:1px solid color-mix(in srgb,var(--text-secondary) 45%,transparent)}
+.plan-review>.receipt-slip{margin-block:0}.plan-review>.receipt-slip+.detail-columns{margin-top:0}
+/* Payment wizard (UI refresh). One card, the step bar above it; the payment reference keeps its gold slip as the one accent. */
+.pay-wizard{display:grid;gap:var(--space-5);width:100%}
+.pay-wizard__count{display:none;margin:0;color:var(--muted);font-size:13px;font-weight:600}
+.pay-wizard__card{display:grid;gap:var(--space-6);padding:clamp(20px,4vw,40px);border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+.pay-wizard__step{display:grid;gap:var(--space-5);min-width:0}.pay-wizard__step[hidden]{display:none}
+.pay-wizard__step>:is(p,.fxp-alert,.ds-properties){margin-block:0}
+.pay-wizard__title{margin:0;font-size:22px;letter-spacing:-.01em;outline:none}
+.pay-wizard__review{display:grid;gap:var(--space-4)}
+.pay-wizard__nav{padding-top:var(--space-5);border-top:var(--ds-rule)}
+@media(max-width:640px){.pay-wizard__count{display:block}.pay-wizard__steps .progress-step__title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+.terms-card>h1{margin:0 0 var(--space-3);font-size:28px;letter-spacing:-.02em}
+/* Review and send (UI refresh): one details card and a sticky summary. */
+.pay-review{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5);align-items:start}
+.pay-review__details{display:grid;gap:var(--space-4)}.pay-review__details>.ds-divider{margin:0}
+.pay-review__section{display:grid;gap:var(--space-3)}
+.pay-review__head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3)}.pay-review__head>h3{margin:0;font-size:15px}
+.pay-review__change{padding:0;border:0;background:none;font:inherit;font-size:13px;cursor:pointer}
+.pay-review__rows{display:grid;gap:var(--space-2);margin:0}.pay-review__rows>div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:var(--space-3);font-size:14px}
+.pay-review__rows dt{color:var(--muted)}.pay-review__rows dd{margin:0;color:var(--ink);font-weight:600}
+.pay-review__file{display:flex;align-items:center;gap:var(--space-3);width:100%;padding:0;border:0;border-radius:0;background:none;color:var(--ink);text-align:left;cursor:pointer}
+.pay-review__file img,.pay-review__file-icon{flex:none;width:48px;height:48px;border-radius:8px;object-fit:cover;display:grid;place-items:center;background:var(--surface)}
+.pay-review__file>span:last-child{display:grid;gap:2px;min-width:0}.pay-review__file strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pay-review__file .muted{font-size:13px}
+.pay-review__summary{display:grid;gap:var(--space-3);padding:var(--space-5) 0 0;border-top:var(--ds-rule)}
+.pay-review__summary>p{margin:0}.pay-review__label{color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.pay-review__total{color:var(--ink);font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.pay-review__ref{display:grid;gap:var(--space-1);padding-top:var(--space-3);border-top:var(--ds-rule)}
+.pay-review__ref-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}.pay-review__ref-row code{font-size:16px;color:var(--ink)}
+.pay-review__actions{flex-wrap:wrap}.pay-review__actions>.btn:last-child{flex:1}
+/* The summary sits below the details at every width (owner, 19 Nov). */
+.pay-review__actions{justify-content:flex-start}.pay-review__actions>.btn:last-child{flex:none}

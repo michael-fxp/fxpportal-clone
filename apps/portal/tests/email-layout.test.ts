@@ -12,12 +12,12 @@ test("the layout is a light-only document: canvas, white 560 px card with border
   assert.ok(html.includes('<meta name="color-scheme" content="light">') && html.includes('<meta name="supported-color-schemes" content="light">'));
   assert.ok(html.includes(`background-color:${tokens.color.canvas}`) && html.includes(`background-color:${tokens.color.surface}`));
   assert.ok(html.includes("max-width:560px") && html.includes(`border:1px solid ${tokens.color.border}`) && html.includes("border-radius:24px"));
-  assert.ok(html.includes('src="https://portal.example/email/futxperform-logo.png"') && html.includes('alt="FutXPerform"') && html.includes('width="64"'));
+  assert.ok(html.includes('src="https://portal.example/email/futxperform-logo.png"') && html.includes('alt="FUTXPERFORM"') && html.includes('width="64"'));
   const logo = /<img [^>]*>/.exec(html)![0];
   assert.ok(!logo.includes('height="64"') && !/[;"]width:64px|[;"]height:64px/.test(logo) && logo.includes("max-height:64px") && logo.includes("width:auto"),
     "no fixed 64 px box, so the alt text is not clipped with images off; max-height keeps the loaded logo at 64 px");
   assert.ok(logo.includes(`color:${tokens.color.text}`) && logo.includes("font-size:16px"), "the alt text is styled");
-  assert.ok(html.includes(`>${EMAIL_BRAND}</p>`) && EMAIL_BRAND === "FutXPerform" && !/Fut x Perform|FUTXPERFORM/.test(html), "footer and title in the brand spelling");
+  assert.ok(html.includes(`>${EMAIL_BRAND}</p>`) && EMAIL_BRAND === "FUTXPERFORM" && !/Fut x Perform|FutXPerform/.test(html), "footer and title in the brand spelling (FUTXPERFORM)");
   assert.ok(html.includes(escaped) && !html.includes(hostile), "the preheader is escaped");
   assert.doesNotMatch(html, /<style|<script|<link /i, "inline styles only, no web font");
   assert.equal(emailLogoUrl("http://localhost:3000/accept-invite?token=t"), "http://localhost:3000/email/futxperform-logo.png");

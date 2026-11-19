@@ -12,8 +12,8 @@ export const guardianAccess = (age: number | null): GuardianAccess => (age === n
 
 export const GUARDIAN_MESSAGES = {
   over_age: `Guardian details can be managed by players aged ${GUARDIAN_MAX_AGE} or under.`,
-  unknown: "We do not have your date of birth yet. Contact the FutXPerform team to add it.",
-  not_ready: "Your profile is being set up, so guardian details are not available yet. Contact the FutXPerform team using the details in your Welcome guide.",
+  unknown: "We do not have your date of birth yet. Contact the FUTXPERFORM team to add it.",
+  not_ready: "Your profile is being set up, so guardian details are not available yet. Contact the FUTXPERFORM team using the details in your Welcome guide.",
 } as const;
 
 /** Countries that share a calling code: the one a stored number opens with. Only the flag depends on it; the number itself stays the same. */

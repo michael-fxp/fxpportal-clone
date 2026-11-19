@@ -65,7 +65,7 @@ export function PayForm({ token, replacing, bare = false }: { token: string; rep
       <p className="field-help">{RECEIPT_HELP}</p>
       <div>
         <Checkbox name="consent" label="I agree to the privacy statement."
-          description="FutXPerform uses these details only to review your application and contact you, and shares them only with the FutXPerform team. If you are under 18, a parent or guardian must be the one who agrees."
+          description="FUTXPERFORM uses these details only to review your application and contact you, and shares them only with the FUTXPERFORM team. If you are under 18, a parent or guardian must be the one who agrees."
           checked={consent} aria-invalid={errors.consent ? true : undefined} onChange={event => { setConsent(event.target.checked); setErrors(current => ({ ...current, consent: undefined })); }} />
         {errors.consent && <p className="field-error" role="alert">{errors.consent}</p>}
       </div>

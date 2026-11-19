@@ -3,9 +3,13 @@ import { redirect } from "next/navigation";
 import { PlayerWizard } from "@/components/player-wizard";
 import { homeRedirect, playerWizardSteps } from "@/lib/player-wizard";
 import { ownPlayerPage } from "@/server/own-player-page";
+import { PaymentScreenView } from "@/components/payment-screen";
+import { session } from "@/server/auth";
+import { paymentScreen } from "@/server/payment-flow";
+import { flowDeps } from "@/server/payment-flow-runtime";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Home · FutXPerform" };
+export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
 
 /**
  * The player's Home is the step-by-step wizard (issue #143), inside the portal shell: the step list is at the top of the sidebar, and this page shows the selected step's content.
@@ -19,5 +23,7 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const { detail, failure } = await ownPlayerPage();
   // The same steps as the sidebar's step list (getOwnPlayerSteps uses the same gate and statuses).
   const steps = playerWizardSteps(detail);
-  return <PlayerWizard detail={detail} failure={failure} steps={steps} />;
+  // UI refresh: in the new flow, step 1 is the payment (its receipt, "You're in" or the second payment upload).
+  const current = await session(), screen = current?.user.role === "player" && steps[0]?.id === "onboarding" && detail?.journey?.tasks ? await paymentScreen(await flowDeps(), current.user).catch(() => null) : null;
+  return <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} embedded /> : undefined} />;
 }

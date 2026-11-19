@@ -13,23 +13,22 @@
 .review-row dt{color:var(--muted);font-size:12px}
 .review-row dd{margin:0;color:var(--ink);font-size:14px;overflow-wrap:anywhere;white-space:pre-line}
 .review-row dd.is-empty{color:var(--muted);font-style:italic}
-/* Flat variants (plan 0088): inside a Card the sections and items have no box of their own; a dotted line separates them. */
+/* Flat variants (plan 0088): inside a Card the sections and items have no box of their own; the shared --ds-rule line separates them. */
 .review-sections--flat{gap:0}
 .review-sections--flat>.review-section{padding:20px 0;border:0;border-radius:0}
 .review-sections--flat>.review-section:first-child{padding-top:0}
 .review-sections--flat>.review-section:last-child{padding-bottom:0}
-.review-sections--flat>.review-section+.review-section{border-top:1px dotted var(--line)}
-.ds-divider{width:100%;height:0;margin:20px 0;border:0;border-top:1px solid var(--line)}
-.ds-divider--dotted{border-top-style:dotted}
-.ds-divider--dashed{border-top-style:dashed}
+.review-sections--flat>.review-section+.review-section{border-top:var(--ds-rule)}
+/* One separator line everywhere (UI refresh): a solid 1px rule in --ds-rule. The dotted and dashed variants are kept as names only and draw the same line. */
+.ds-divider{width:100%;height:0;margin:var(--space-5) 0;border:0;border-top:var(--ds-rule)}
 /* A receipt brings its own space below it. */
 .receipt-slip+.ds-divider{margin-top:0}
 .decision-history{display:grid;gap:12px;margin:0;padding:0;list-style:none}
 .decision-item{display:grid;gap:6px;min-width:0;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--tone-line);border-radius:12px}
-/* The dotted line sits in the gap, clear of the tone edge, so the edge keeps square ends. */
+/* The line sits in the gap, clear of the tone edge, so the edge keeps square ends. */
 .decision-history--flat{gap:25px}
 .decision-history--flat>.decision-item{position:relative;padding:2px 0 2px 14px;border:0;border-left:3px solid var(--tone-line);border-radius:0}
-.decision-history--flat>.decision-item+.decision-item::before{content:"";position:absolute;top:-13px;right:0;left:-3px;border-top:1px dotted var(--line)}
+.decision-history--flat>.decision-item+.decision-item::before{content:"";position:absolute;top:-13px;right:0;left:-3px;border-top:var(--ds-rule)}
 .decision-item>strong{color:var(--ink);font-size:14px}
 .decision-meta{margin:0;color:var(--muted);font-size:12px}
 .decision-reason{margin:0;padding:8px 10px;border-radius:8px;background:var(--surface-subtle);color:var(--text-secondary);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -88,7 +87,7 @@ img.ds-file-viewer{height:auto;max-height:70vh;object-fit:contain}
 .receipt-slip__detail>th{flex:none;color:var(--muted);font-weight:400;text-align:left}
 .receipt-slip__detail>td{color:var(--ink);font-weight:600;overflow-wrap:anywhere;text-align:right}
 .receipt-slip__empty{display:block;padding:18px 0;color:var(--muted);font-size:14px;text-align:center}
-.receipt-slip__total{display:grid;justify-items:center;gap:2px;margin-top:6px;padding-top:18px;border-top:1px dashed var(--line);text-align:center}
+.receipt-slip__total{display:grid;justify-items:center;gap:2px;margin-top:6px;padding-top:18px;border-top:var(--ds-rule);text-align:center}
 .receipt-slip__total>th,.receipt-slip__total>td{display:block;padding:0}
 .receipt-slip__total>th{color:var(--muted);font-size:13px;font-weight:500}
 .receipt-slip__total strong{display:block;color:var(--ink);font-family:var(--font-mono);font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:34px}
@@ -139,3 +138,11 @@ button.ds-media__tile:focus-visible{outline:2px solid var(--focus);outline-offse
 .ds-media-preview__host{margin:0;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:420px){.ds-media-row{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.ds-media__tile{transition:none}}
+/* ReceiptSlip layout="columns" (UI refresh): a full-width statement. Two columns of label/value rows when wide; each label above its value when narrow. */
+.receipt-slip--columns .receipt-slip__title{text-align:left}
+.receipt-slip--columns .receipt-slip__table>tbody{display:grid;grid-template-columns:minmax(0,1fr);column-gap:var(--space-8)}
+.receipt-slip--columns .receipt-slip__detail,.receipt-slip--columns .receipt-slip__detail:last-child{padding:var(--space-3) 0;border-bottom:1px solid var(--line)}
+.receipt-slip--columns .receipt-slip__total{justify-items:start;text-align:left}
+@container (min-width:720px){.receipt-slip--columns .receipt-slip__table>tbody{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:479px){.receipt-slip--columns .receipt-slip__detail{flex-direction:column;gap:var(--space-1)}.receipt-slip--columns .receipt-slip__detail>td{text-align:left}}
+.receipt-slip--columns .receipt-slip__total{border-top:0}
