@@ -7,6 +7,8 @@ import { Alert, Avatar, Button, ButtonGroup, ButtonGroupItem, buttonClass, Card,
 import type { TimelineItem } from "@fxp/design-system";
 import { publicCvFile } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
+import { journeyProgress } from "@/lib/onboarding-progress";
+import { OnboardingSteps } from "./onboarding-steps";
 import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
@@ -85,6 +87,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         <PlayerEditModal playerName={player.name} contactId={player.id} form={detail.edit} guardian={detail.guardian} onClose={() => setEditing(false)}
           onSaved={fields => { setEditing(false); setNotice({ tone: "success", text: `Saved: ${fields.join(", ")}.` }); onRefreshed?.(); }} />
       )}
+      {admin && <OnboardingSteps progress={journeyProgress({ status: detail.registration?.status ?? null, link: detail.registration?.linkState ?? null, cv: detail.cv?.status ?? null, video: detail.video?.status ?? null, ghlVideo: !!player.videoUrl })} />}
       <Card className="player-detail__body">
         <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value, audience))} id="player-tabs" panelId="player-panel" label="Player sections" />
         <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
@@ -138,18 +141,19 @@ function PlayerInformation({ detail, audience }: { detail: Detail; audience: Det
 }
 
 function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now: number; onTabChange: (tab: DetailTab) => void; audience: DetailAudience }) {
-  const { nextAction } = detail, done = nextAction.kind === "none";
+  const { nextAction } = detail, done = nextAction.kind === "none", player = audience === "player";
   return (
-    <div className="player-overview">
+    // Owner, 18 Nov: a player's My profile has no Next Action (the wizard on Home says what is next), so Player Information takes the full width.
+    <div className={player ? "player-overview player-overview--single" : "player-overview"}>
       <PlayerInformation detail={detail} audience={audience} />
-      <section className="player-overview__next" aria-labelledby="player-next-title">
+      {!player && <section className="player-overview__next" aria-labelledby="player-next-title">
         <h2 id="player-next-title" className="section-title">Next Action</h2>
         <div className={done ? "player-next is-done" : "player-next"}>
           <Item tone={done ? "success" : "warning"} icon={done ? "check-circle" : "clock"} title={nextAction.title} description={nextAction.description} />
           {nextAction.action?.href && <Link className={buttonClass({ className: "player-next__button" })} href={nextAction.action.href}>{nextAction.action.label} <Icon name="arrow-right" size={18} /></Link>}
           {nextAction.action?.tab && <Button type="button" className="player-next__button" onClick={() => onTabChange(nextAction.action!.tab!)}>{nextAction.action.label} <Icon name="arrow-right" size={18} /></Button>}
         </div>
-      </section>
+      </section>}
       <section className="player-overview__activity" aria-labelledby="player-recent-title">
         <div className="player-overview__heading">
           <h2 id="player-recent-title" className="section-title">Recent Activity</h2>

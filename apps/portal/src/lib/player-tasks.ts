@@ -24,8 +24,8 @@ export const RULES_VERSION = "2026-11-18-placeholder";
 export const PLAYER_RULES = [
   { id: "true_information", text: "Everything I send for my CV and my profile is true and up to date." },
   { id: "own_footage", text: "The footage I send is of me, and I have the right to share it." },
-  { id: "reply", text: "I reply to the FutXPerform team within 48 hours when they ask me for something." },
-  { id: "no_direct_contact", text: "I do not contact clubs or agents that FutXPerform introduces me to outside the agreed process." },
+  { id: "reply", text: "I reply to the FUTXPERFORM team within 48 hours when they ask me for something." },
+  { id: "no_direct_contact", text: "I do not contact clubs or agents that FUTXPERFORM introduces me to outside the agreed process." },
   { id: "conduct", text: "I behave professionally with clubs, agents and the team, online and in person." },
 ] as const;
 

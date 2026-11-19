@@ -60,7 +60,7 @@ test("the styles use theme tokens only, go flat inside another card, and fit a n
   for (const token of ["--success", "--error", "--muted", "--ink", "--line"]) assert.ok(part.includes(`var(${token})`), token);
   assert.match(part, /\.form-card \.receipt-slip\.form-card\{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none\}/);
   assert.match(part, /@container \(max-width:479px\)/);
-  assert.match(part, /border-top:1px dashed var\(--line\)/);
+  assert.match(part, /border-top:var\(--ds-rule\)/);
   assert.doesNotMatch(part, /mask|drop-shadow|--receipt-|max-width:620px|__seal|__sheet|__paper/);
   assert.deepEqual([...part.matchAll(/#[0-9a-fA-F]{3,8}\b/g)], [], "no fixed colours");
 });

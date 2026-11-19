@@ -50,7 +50,7 @@ const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
   state: "payment", status: "awaiting_payment", statusLabel: "Awaiting payment", playerText: "Complete your payment", expiresOn: "2026-11-30", expiresText: "30 November 2026", expired: false,
   packageLabel: "One Window", windows: "Winter 2027", price: "€2,500", standardPrice: "€2,630", saving: "€130", priceLine: "", split: { first: "€1,250", secondText: "€1,250 due 28 days after we receive your first payment" },
   banks: [{ currency: "EUR", primary: true, amounts: ["€1,250", "€1,250"], details: { accountName: "FXP", bankName: "Bank", accountNumber: "DE00", routing: "", address: "" } }],
-  reference: "FXP-7K2Q9M", canUpload: true, canRequestCard: true, cardButtonLabel: CARD_BUTTON_LABEL, amountStillDue: null, rejection: null,
+  reference: "FXP-7K2Q9M", canUpload: true, canRequestCard: true, cardButtonLabel: CARD_BUTTON_LABEL, amountStillDue: null, sent: { amount: "€2,500", onText: "18 November 2026" }, rejection: null,
   card: { split: true, invoiceUrl: null, declined: null, returned: false }, second: null, ...patch,
 });
 const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
@@ -58,14 +58,14 @@ const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(
 test("AC5: the default payment screen shows the expiry first, the price with the saving, the split with the 28-day text, the bank details, the reference, the upload and the small button, and no card mention", () => {
   const markup = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" })), text = visibleText(markup);
   assert.ok(text.indexOf("Offer open until 30 November 2026") < text.indexOf("€2,500"), "the expiry is at the top");
-  for (const part of ["€2,500", "You save €130 on the standard price of €2,630.", "€1,250 due 28 days after we receive your first payment", "FXP-7K2Q9M", "DE00", "Upload proof of payment", "Can't pay by bank transfer?"]) assert.ok(text.includes(part), part);
+  for (const part of ["€2,500", "You save €130 on the standard price of €2,630.", "€1,250 due 28 days after we receive your first payment", "FXP-7K2Q9M", "DE00", "Pay and upload proof", "Can't pay by bank transfer?"]) assert.ok(text.includes(part), part);
   assert.deepEqual(wordingProblems(text), []);
   assert.match(markup, /class="ds-price"/); assert.match(markup, /class="ds-bank"/);
 });
 
 test("AC8: Proof uploaded reads 'Payment sent, we're verifying' and opens the steps; an expired offer shows Offer expired and no upload", () => {
   const verifying = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "proof_uploaded", playerText: "Payment sent, we're verifying", canUpload: false, canRequestCard: false }), playerName: "Test" })));
-  assert.ok(verifying.includes("Payment sent, we're verifying")); assert.ok(verifying.includes("Start your steps")); assert.ok(!verifying.includes("Upload proof of payment"));
+  assert.ok(verifying.includes("Payment sent, we're verifying")); assert.ok(verifying.includes("Continue"), "Continue opens the next step"); assert.ok(!verifying.includes("Upload proof of payment"));
   const expired = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ expired: true, canUpload: false, canRequestCard: false }), playerName: "Test" })));
   assert.ok(expired.includes("Offer expired")); assert.ok(!expired.includes("Upload proof of payment")); assert.ok(!expired.includes("Can't pay by bank transfer?"));
   const terms = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ state: "terms" }), playerName: "Test" })));

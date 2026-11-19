@@ -1,4 +1,4 @@
-import type { StepListState } from "@fxp/design-system";
+import type { SidebarGroupData, StepListState } from "@fxp/design-system";
 import type { CvStoredStatus } from "./cv";
 import type { RegistrationStatus } from "./player-approvals";
 import type { PlayerTasksView } from "./player-tasks";
@@ -20,6 +20,8 @@ export const WIZARD_STEPS = [
  * The new payment flow's Steps 1 to 5 (plan 0108, review item 10), shown instead of the steps above once a new-flow registration reaches Proof uploaded or Funds received.
  * All five are open together (the player starts work during the payment check); CV information and footage are the existing CV and video steps.
  */
+/** Step 1 of the new payment flow inside the portal (UI refresh): the terms and the payment, then its receipt. */
+export const PAYMENT_STEP_TITLE = "Payment";
 export const NEW_FLOW_STEPS = [
   { id: "welcome", title: "Welcome video" },
   { id: "details", title: "Confirm your details" },
@@ -71,9 +73,11 @@ export function videoPhase(status: VideoStatus | null, ghlVideo = false): Wizard
 export function wizardSteps(input: WizardInput): WizardStep[] {
   if (input.tasks) {
     const tasks = input.tasks, task = (done: string | null): WizardPhase => done ? "done" : "action";
-    const phases: WizardPhase[] = [task(tasks.welcome), task(tasks.details), task(tasks.rules), cvPhase(input.cv), videoPhase(input.video, input.ghlVideo)];
+    // UI refresh: Payment stays step 1 (done) after the proof, so the receipt, "You're in" and the second payment upload stay reachable inside the portal.
+    const all = [{ id: "onboarding" as const, title: PAYMENT_STEP_TITLE }, ...NEW_FLOW_STEPS];
+    const phases: WizardPhase[] = ["done", task(tasks.welcome), task(tasks.details), task(tasks.rules), cvPhase(input.cv), videoPhase(input.video, input.ghlVideo)];
     const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
-    return NEW_FLOW_STEPS.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : index === current ? "current" : "pending" }));
+    return all.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : index === current ? "current" : "pending" }));
   }
   const first = onboardingPhase(input.onboarding), open = first === "done";
   const phases: WizardPhase[] = [first, open ? cvPhase(input.cv) : "locked", open ? videoPhase(input.video, input.ghlVideo) : "locked", "soon", "soon"];
@@ -125,4 +129,19 @@ export function stepSearch(search: string, step: WizardStepId): string {
 export function homeRedirect(query: { step?: string | null; tab?: string | null }): string | null {
   if (ALL_STEP_IDS.includes(query.step ?? "")) return null;
   return (PROFILE_TABS as readonly string[]).includes(query.tab ?? "") ? `/player/profile?tab=${query.tab}` : null;
+}
+
+/**
+ * A new-flow player who has not paid (terms or payment still open; UI refresh): step 1 is the payment, inside the portal, and the five work steps after it are locked.
+ * The step keeps the "onboarding" id, so the sidebar, the breadcrumbs and `?step=` treat it as the first step.
+ */
+export function paymentGateSteps(): WizardStep[] {
+  return [
+    { id: "onboarding", title: PAYMENT_STEP_TITLE, state: "current", phase: "action" },
+    ...NEW_FLOW_STEPS.map(step => ({ id: step.id, title: step.title, state: "locked" as StepListState, phase: "locked" as WizardPhase })),
+  ];
+}
+/** The navigation of a player who has not paid: every page but Home is shown and locked. */
+export function lockNav(groups: readonly SidebarGroupData[]): SidebarGroupData[] {
+  return groups.map(group => ({ ...group, items: group.items.map(item => item.href === "/player/home" ? item : { ...item, disabled: true, hint: "Locked" }) }));
 }

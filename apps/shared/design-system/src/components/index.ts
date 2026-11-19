@@ -32,6 +32,7 @@ export * from "./decision-history";
 export * from "./figure";
 export * from "./receipt-slip";
 export * from "./payment-blocks";
+export * from "./bank-tabs";
 export * from "./detail-columns";
 export * from "./detail-header";
 export * from "./timeline";

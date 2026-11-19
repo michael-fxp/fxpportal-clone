@@ -30,7 +30,7 @@ function StatusPanel({ title, children }: { title: string; children: ReactNode }
 const ONBOARDING_WAITING: Record<string, { title: string; text: string }> = {
   pending_review: { title: "The team is checking your receipt", text: "We will email you when your registration is approved. Then your CV and video steps open." },
   changes_requested: { title: "Your registration needs a change", text: "The team asked for a change to your registration. The person who registered you will contact you." },
-  rejected: { title: "Your registration is on hold", text: "Contact the FutXPerform team using the details in your Welcome guide." },
+  rejected: { title: "Your registration is on hold", text: "Contact the FUTXPERFORM team using the details in your Welcome guide." },
 };
 const CV_WAITING: Partial<Record<CvStatus, string>> = {
   own_check: "We are doing a quick check of the CV you uploaded. We will let you know if it needs a change.",
@@ -49,14 +49,14 @@ const VIDEO_WAITING: Partial<Record<VideoStatus, string>> = {
 function payMessage(state: PaymentLinkState | null, payNow = false): string {
   if (state === "sent") return "Open the payment link in the email we sent you to upload your receipt.";
   if (state === "revoked" || state === "used") return "Your payment link is no longer valid. The team will send you a new one.";
-  if (state === "expired") return "Your payment link has expired. Contact the FutXPerform team for a new one.";
+  if (state === "expired") return "Your payment link has expired. Contact the FUTXPERFORM team for a new one.";
   return payNow ? "Pay with the button below. The team will email you a link to upload your receipt." : "The team will email you a payment link.";
 }
 
 /** Step 1 (Q2): a read-only summary of the registration, payment and receipt; the way to pay while it is not complete. */
 function OnboardingStep({ detail, step }: { detail?: Detail; step: WizardStep }) {
   const journey = detail?.journey, status = journey?.onboarding ?? null;
-  if (!detail) return <StatusPanel title="Your profile is being set up">If you need anything in the meantime, contact the FutXPerform team using the details in your Welcome guide.</StatusPanel>;
+  if (!detail) return <StatusPanel title="Your profile is being set up">If you need anything in the meantime, contact the FUTXPERFORM team using the details in your Welcome guide.</StatusPanel>;
   // The receipt from D1 (files_json): a fully paid registration can reach review without one, so "Uploaded" is shown only when a file is stored. "None on file" matches the approvals page's "No receipt on file".
   const hasReceipt = !!journey?.receipt;
   const receipt = status === null ? "Not recorded in the portal" : hasReceipt ? "Uploaded" : status === "awaiting_payment" ? "Not uploaded" : "None on file";
@@ -128,7 +128,7 @@ export function WelcomeStep({ detail, onChanged }: { detail?: Detail; onChanged:
   return (
     <Card className="fxp-stack">
       {tasks.videoUrl
-        ? <div className="welcome-video"><iframe src={tasks.videoUrl} title="Welcome to FutXPerform" allow="fullscreen; picture-in-picture" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" style={{ width: "100%", aspectRatio: "16 / 9", border: 0 }} /></div>
+        ? <div className="welcome-video"><iframe src={tasks.videoUrl} title="Welcome to FUTXPERFORM" allow="fullscreen; picture-in-picture" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" style={{ width: "100%", aspectRatio: "16 / 9", border: 0 }} /></div>
         : <Item tone="info" icon="play" title="Welcome video" description="Your welcome video will appear here soon. You can carry on with the other steps now." />}
       {tasks.welcome ? <Alert tone="success" title="Watched">Marked watched on {doneText(tasks.welcome)}.</Alert>
         : <div><Button type="button" disabled={busy} onClick={() => void save("welcome_video")}>I watched the welcome video</Button></div>}
@@ -145,7 +145,7 @@ export function DetailsStep({ detail, onChanged }: { detail?: Detail; onChanged:
     <Card className="fxp-stack">
       <dl className="player-info">{tasks.confirm.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value || "Not given"}</dd></div>)}</dl>
       {tasks.details ? <Alert tone="success" title="Details confirmed">Confirmed on {doneText(tasks.details)}.</Alert> : <>
-        <p className="muted">Something wrong? Contact the FutXPerform team using the details in your Welcome guide before you confirm.</p>
+        <p className="muted">Something wrong? Contact the FUTXPERFORM team using the details in your Welcome guide before you confirm.</p>
         <div><Button type="button" disabled={busy} onClick={() => void save("confirm_details")}>My details are correct</Button></div>
       </>}
       {error && <Alert tone="error">{error}</Alert>}
@@ -174,7 +174,7 @@ export function RulesStep({ detail, onChanged }: { detail?: Detail; onChanged: (
 }
 
 const DESCRIPTIONS: Record<WizardStepId, string> = {
-  welcome: "A short welcome from the FutXPerform team.",
+  welcome: "A short welcome from the FUTXPERFORM team.",
   details: "Check the details we have for you.",
   rules: "The rules of the program.",
   onboarding: "Your registration, payment and approval. The next steps open once the team approves your registration.",
@@ -188,8 +188,9 @@ const DESCRIPTIONS: Record<WizardStepId, string> = {
  * The player wizard's markup (issue #143), without router hooks so the markup tests render it. `selected` is the step on screen; `onSelect` changes it.
  * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). Continue shows only on a done step with an open step after it (Q6).
  */
-export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined }: {
+export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, payment }: {
   detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void;
+  /** The new flow's step 1 (UI refresh): the payment receipt, "You're in" or the second payment, rendered by the page. */ payment?: ReactNode;
 }) {
   const step = steps.find(item => item.id === selected) ?? steps[0], next = step.phase === "done" ? nextOpenStep(steps, step.id) : undefined;
   // Owner, 18 Nov: no visible eyebrow, title or description on any step; the breadcrumbs name the step (Home / Payment & approval). The heading stays for assistive technology and focus.
@@ -201,6 +202,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   if (failure) body = <Alert tone="error">{failure}</Alert>;
   else if (step.phase === "soon") body = <Card className="player-wizard__notice"><Icon name="clock" size={22} /><p><strong>{step.title}</strong> is coming soon.</p></Card>;
   else if (step.phase === "locked") body = <Card className="player-wizard__notice"><Icon name="lock" size={22} /><p>This step opens when <strong>{stepTitle("onboarding")}</strong> is done.</p></Card>;
+  else if (step.id === "onboarding" && payment) body = payment;
   else if (step.id === "onboarding") body = <Card className="onboarding-step__main"><OnboardingStep detail={detail} step={step} /></Card>;
   else if (step.id === "welcome") body = <WelcomeStep detail={detail} onChanged={onChanged} />;
   else if (step.id === "details") body = <DetailsStep detail={detail} onChanged={onChanged} />;
@@ -219,7 +221,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
 }
 
 /** The page's client part: keeps the step in `?step=` (the browser's back button returns to the previous step) and reloads the server's data after a CV or video action. */
-export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; failure?: string; steps: readonly WizardStep[] }) {
+export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; payment?: ReactNode }) {
   const params = useSearchParams(), router = useRouter();
   const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps);
   // No valid ?step= (none, an old ?tab= or an unknown value): write the step shown into the URL, so router.refresh() after a CV or video action keeps it on screen.
@@ -259,5 +261,5 @@ export function PlayerWizard({ detail, failure, steps }: { detail?: Detail; fail
   function select(id: WizardStepId) {
     if (id !== selected) window.history.pushState(null, "", stepSearch(window.location.search, id));
   }
-  return <PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} />;
+  return <PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} payment={payment} />;
 }

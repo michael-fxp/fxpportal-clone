@@ -54,7 +54,14 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id
     ?? (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())?.account_id;
-  return { ...detail, activity: activityFrom({ ...activityInput, changes }), edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
+  // The player progress stepper (staff): the newest registration's status and its latest payment link's state, as the player's own view reads them.
+  const newest = submissions[0];
+  const link = newest?.status === "awaiting_payment"
+    ? await database.prepare("SELECT sent_at, send_error, used_at, revoked_at, expires_at FROM payment_links WHERE submission_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(newest.id)
+      .first<{ sent_at: string | null; send_error: string | null; used_at: string | null; revoked_at: string | null; expires_at: string }>()
+    : null;
+  const registration = newest ? { status: newest.status as RegistrationStatus, linkState: link ? paymentLinkState(link, Date.now()) : null } : null;
+  return { ...detail, registration, activity: activityFrom({ ...activityInput, changes }), edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
 }
 
 /**
@@ -86,8 +93,7 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
   if (tasks) view.journey.tasks = tasks;
   if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
   if (!view.cv || view.cv.status === "own_failed" || view.cv.status === "form_sent") view.cvForm = cvFormPrefilled(await cvFormUrl(), own.contact);
-  // Plan 0086 decision 2: the player's own intake is CV + highlights and Shortlist only; the Application form is never built for this audience, so it is not in the page or its payload.
-  view.intake = intakeSections(own.contact, own.fields, "player");
+  // Owner, 18 Nov: My profile has no Intake tab, so the player's intake is not built and not in the payload (plan 0086 had CV + highlights and Shortlist only).
   return { status: "ready", detail: view };
 }
 

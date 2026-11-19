@@ -16,7 +16,7 @@ export type CvActor = "player" | "admin";
 
 /** The words admins read. They reuse plans 0021 and 0029. */
 export const CV_STATUS_LABEL: Record<CvStatus, string> = {
-  not_started: "Not started", own_check: "Needs review", own_failed: "Check failed", form_sent: "Form sent", for_review: "For Review", ready_for_player: "Sent to Player", revision_requested: "For Revision", approved: "Approved",
+  not_started: "Not started", own_check: "Own CV check", own_failed: "Check failed", form_sent: "Form sent", for_review: "For Review", ready_for_player: "Sent to Player", revision_requested: "For Revision", approved: "Approved",
 };
 /** The words a player reads. "Form sent" is an admin's word: the portal cannot tell whether the form was filled. */
 export const CV_PLAYER_LABEL: Record<CvStatus, string> = {
@@ -85,10 +85,6 @@ export const cvReviewFile = (contactId: string) => `/api/cv-review/${encodeURICo
  */
 export const publicCvFile = (version: number, contactId: string) => `/cv/${String(version).padStart(4, "0")}/${encodeURIComponent(contactId)}/file`;
 export const CV_VERSION = /^\d{4}$/;
-/** The link the CV PDF modal copies in CV Review: an approved CV's public link (its version is how many times it was approved), else the admins' file route. */
-export const cvCopyLink = (review: { contactId: string; status: CvStoredStatus; history: readonly { to: CvStoredStatus }[] }) => review.status === "approved"
-  ? publicCvFile(Math.max(1, review.history.filter(event => event.to === "approved").length), review.contactId)
-  : cvReviewFile(review.contactId);
 
 export const CV_ACCEPT = "application/pdf";
 export const CV_TYPE_LABEL = "PDF file";

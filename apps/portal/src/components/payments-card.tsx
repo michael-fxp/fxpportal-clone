@@ -122,7 +122,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         lines={receiptLines(detail, id, view ? undefined : row => { setNotice(""); setDialog({ type: "verify", row }); })}
         total={{ label: "Remaining balance", value: money(summary.remainingMinor), note: summary.provisionalMinor > 0 && summary.remainingMinor > 0 ? <><Figure>{money(summary.unreportedMinor)}</Figure> once reported payments are verified</> : undefined }} />}
       {/* Plan 0088: the Summary has no box of its own. On the review page and the player page a dashed line, like the receipt total's, separates it from the receipt; the closer page is flat with no line (PR #98). */}
-      {(review || view) && <Divider variant="dashed" />}
+      {(review || view) && <Divider />}
       <ReviewSections variant="flat" sections={[{ title: "Summary", rows: [
         { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "", figure: receipt },
         { label: "Verified", value: money(summary.verifiedMinor), figure: receipt },

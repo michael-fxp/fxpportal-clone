@@ -7,7 +7,7 @@ import { REGISTRATION_LABEL, REGISTRATION_TONE } from "@/lib/closers";
 import type { CloserPlayerDetail } from "@/lib/closers";
 import { PAYMENT_LINK_STATE_LABEL } from "@/lib/payment-link";
 import { OnboardingSteps } from "@/components/onboarding-steps";
-import { onboardingProgress } from "@/lib/onboarding-progress";
+import { journeyProgress } from "@/lib/onboarding-progress";
 import { PaymentLinkButton } from "@/components/payment-link-button";
 import { PaymentsCard } from "@/components/payments-card";
 import { usePageFocus } from "@/hooks/use-page-focus";
@@ -41,7 +41,7 @@ export function CloserPlayerView({ id }: { id: string }) {
   return (
     <div className="admin-grid">
       <h1 className="sr-only">{name}</h1>
-      <OnboardingSteps progress={onboardingProgress(detail.status, detail.paymentLink.latest?.state ?? null)} />
+      <OnboardingSteps progress={journeyProgress({ status: detail.status, link: detail.paymentLink.latest?.state ?? null, cv: detail.cvStatus, video: detail.videoStatus })} />
       <Card>
         <div className="approval-head"><StatusBadge tone={REGISTRATION_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
         {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "warning"} title={detail.status === "rejected" ? "On hold" : "Changes requested"}>{detail.decisionReason}</Alert>}

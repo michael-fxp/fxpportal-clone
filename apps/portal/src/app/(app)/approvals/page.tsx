@@ -1,27 +1,36 @@
 import { redirect } from "next/navigation";
 import { CardRequestQueue } from "@/components/card-request-queue";
+import { PaymentReportView } from "@/components/payment-report";
 import { PlayerApprovalsPage } from "@/components/player-approvals-page";
 import { canViewApprovals } from "@/lib/player-approvals";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
-import { buttonClass } from "@fxp/design-system";
+import { PanelTabs } from "@fxp/design-system";
 import { cardQueue, isFundsReviewer } from "@/server/payment-flow";
+import { MONTH, currentMonth, monthlyReport } from "@/server/payment-flow-report";
 
 export const dynamic = "force-dynamic";
 
-/** Approvals queue. Admins, and closers (read only, their own submissions, plan 0053); only the approver decides. Open card requests (plan 0108) are listed first. */
-export default async function PlayerApprovals() {
+/**
+ * Approvals, in tabs (UI refresh). Registrations: the approvals queue for admins and closers (read only, their own submissions, plan 0053); only the approver decides.
+ * Card requests: the open card requests (plan 0108; a closer sees their own). Monthly report: for a funds reviewer; `?tab=report&month=YYYY-MM` opens it on a month.
+ */
+export default async function PlayerApprovals({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; month?: string | string[] }> }) {
   const current = await session();
   if (!current?.user || !canViewApprovals(current.user)) redirect("/forbidden");
-  const admin = current.user.role === "admin";
+  const admin = current.user.role === "admin", query = await searchParams;
   const database = await db();
   const cards = await cardQueue(database, admin ? undefined : current.user.id).catch(() => []);
-  const reviewer = admin && await isFundsReviewer(database, current.user.id).catch(() => false);
+  const reviewer = admin && current.user.status === "active" && !current.user.mustChangePassword && await isFundsReviewer(database, current.user.id).catch(() => false);
+  const asked = query.month, month = typeof asked === "string" && MONTH.test(asked) ? asked : currentMonth(Date.now());
+  const report = reviewer ? await monthlyReport(database, month) : null;
+  const table = <PlayerApprovalsPage readOnly={!admin} />;
+  if (!report && !cards.length && !admin) return table;
   return (
-    <>
-      {reviewer && <p><a className={buttonClass({ variant: "secondary", size: "small" })} href="/approvals/report">Monthly payment report</a></p>}
-      <CardRequestQueue rows={cards} />
-      <PlayerApprovalsPage readOnly={!admin} />
-    </>
+    <PanelTabs label="Approvals views" id="approvals-views" initial={typeof query.tab === "string" ? query.tab : undefined} panels={[
+      { value: "registrations", label: "Registrations", content: table },
+      { value: "cards", label: `Card requests (${cards.length})`, content: <CardRequestQueue rows={cards} now={Date.now()} /> },
+      ...(report ? [{ value: "report", label: "Monthly report", content: <PaymentReportView report={report} /> }] : []),
+    ]} />
   );
 }

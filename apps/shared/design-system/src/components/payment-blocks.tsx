@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
+import type { IconName } from "./icons";
 import { cx } from "./utils";
 
 /**
@@ -64,5 +65,24 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
         </section>
       ))}
     </div>
+  );
+}
+
+/**
+ * A payment's result (UI refresh, "Payment sent"): one icon, a short title, one next-step line, a details card and one primary action. The words come from the caller.
+ */
+export function PaymentResult({ icon = "check-circle", tone = "success", title, line, details, action, align = "center" }: {
+  icon?: IconName; tone?: "success" | "pending"; /** `start`: left-aligned, for a step inside a page (the player portal). */ align?: "center" | "start"; title: string; line: ReactNode; details: { label: string; value: ReactNode }[]; action?: ReactNode;
+}) {
+  return (
+    <section className={cx("ds-result", `ds-result--${tone}`, align === "start" && "ds-result--start")} aria-label={title}>
+      <span className="ds-result__icon" aria-hidden="true"><Icon name={icon} size={28} /></span>
+      <h1 className="ds-result__title">{title}</h1>
+      <p className="ds-result__line">{line}</p>
+      <dl className="ds-result__details">
+        {details.map(row => <div key={row.label} className="ds-result__row"><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
+      </dl>
+      {action && <div className="ds-result__action">{action}</div>}
+    </section>
   );
 }

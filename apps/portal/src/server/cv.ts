@@ -24,7 +24,7 @@ export class CvError extends Error { constructor(message: string, readonly statu
 export type CvRow = { contact_id: string; player_account_id: string; player_name: string; source: CvSource; status: CvStoredStatus; file_key: string | null; file_name: string | null; review_url: string | null; approved_at: string | null; created_at: string; updated_at: string };
 
 const STALE = "This CV has already moved on. Reload the page to see where it stands.";
-const NOT_READY = "Your CV cannot be changed here. Contact the FutXPerform team.";
+const NOT_READY = "Your CV cannot be changed here. Contact the FUTXPERFORM team.";
 
 export const readCv = (database: D1Database, contactId: string) => database.prepare("SELECT * FROM player_cvs WHERE contact_id = ?").bind(contactId).first<CvRow>();
 

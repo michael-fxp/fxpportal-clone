@@ -181,8 +181,8 @@ test("the wizard's journey: receipt is true only when the registration's files_j
 test("Next Action in player words: payment owed, then the CV (plan 0075), then a missing video (plan 0076), else nothing; never a link to a staff page", () => {
   const player = { cvUrl: "https://example.test/cv", videoUrl: "https://example.test/v" };
   const cases = [
-    [playerNextAction({ status: "approved", payment: "Deposit paid", player }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
-    [playerNextAction({ status: "approved", payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } }), "Payment outstanding", "Contact the FutXPerform team if you have questions."],
+    [playerNextAction({ status: "approved", payment: "Deposit paid", player }), "Payment outstanding", "Contact the FUTXPERFORM team if you have questions."],
+    [playerNextAction({ status: "approved", payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } }), "Payment outstanding", "Contact the FUTXPERFORM team if you have questions."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
     [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send your footage in the Video highlights step."],
@@ -298,4 +298,22 @@ test("one resolve per request (issue #143): quiet logs nothing, and an already r
     await getOwnPlayerSteps(stub.config, database, who);
     assert.equal(contactReads(), start + 1, "without it, the contact is read again");
   } finally { console.warn = warn; await proxy.dispose(); }
+});
+
+test("the staff player page carries the newest registration and its link state for the progress stepper, with the CV and video", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    resetFieldCache(); await seed(database);
+    const stub = ghl();
+    let detail = await getPlayerDetail(stub.config, database, "ca");
+    assert.deepEqual(detail?.registration, { status: "approved", linkState: null });
+    await database.exec(seedVideoSql({ statuses: ["editing"], contactId: "ca", editorId: "a", suffix: "jr" }).replaceAll("\n", " "));
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,created_at,updated_at) VALUES ('ca','a','Ann','own','approved','t','t')").run();
+    await database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = 's-a'").run();
+    await database.prepare("INSERT INTO payment_links(id,submission_id,token_hash,created_by_user_id,created_at,expires_at,sent_at) VALUES ('l1','s-a','h1','closer-1','2026-09-01T10:00:00.000Z','2099-01-01T00:00:00.000Z','2026-09-01T10:00:00.000Z')").run();
+    detail = await getPlayerDetail(stub.config, database, "ca");
+    assert.deepEqual(detail?.registration, { status: "awaiting_payment", linkState: "sent" });
+    assert.equal(detail?.cv?.status, "approved");
+    assert.equal(detail?.video?.status, "editing");
+  } finally { await proxy.dispose(); }
 });

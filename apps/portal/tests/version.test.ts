@@ -75,7 +75,7 @@ test("the About card shows the portal name, the version and the environment, and
   const text = (html: string) => html.replace(/<!-- -->/g, "");
   const html = renderToStaticMarkup(createElement(AboutCard, { version: APP_VERSION, environment: "staging" }) as never);
   assert.match(html, /<h2>About<\/h2>/);
-  assert.match(html, /FutXPerform Portal/);
+  assert.match(html, /FUTXPERFORM Portal/);
   assert.ok(text(html).includes(`Version ${pkg.version}`));
   assert.ok(text(html).includes("Environment staging"));
   assert.doesNotMatch(html, /engine|search/i);

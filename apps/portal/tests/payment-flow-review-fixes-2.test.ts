@@ -170,7 +170,7 @@ test("round 2 item 5: a resent set-password email for a new-flow player uses the
     assert.equal(await quietly(() => resendPlayerInvitation(deps, "seed-pay-awaiting_payment")), "sent");
     assert.equal(await quietly(() => resendPlayerInvitation(deps, "legacy")), "sent");
     assert.ok(mails[0].text.includes(SETUP_INVITE_INTRO)); assert.ok(!/registration is approved/i.test(mails[0].text + mails[0].html));
-    assert.ok(mails[1].text.includes("Your FutXPerform registration is approved."));
+    assert.ok(mails[1].text.includes("Your FUTXPERFORM registration is approved."));
   } finally { await proxy.dispose(); }
 });
 

@@ -41,7 +41,7 @@ const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${la
 test("header (plan 0088): no back link, initials, the name as the only h1, one position and age line, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
   const markup = html(full);
   // The header band comes first; the breadcrumb is the way back. Nothing sits between the band and the body any more: the GHL line and Sync with GHL are inside the band.
-  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--actions-end".*?<\/header><section class="[^"]*player-detail__body/);
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--actions-end".*?<\/header><section class="form-card"><ol class="progress-steps" role="list" aria-label="Player progress">.*?<\/ol><\/section><section class="[^"]*player-detail__body/, "the staff page shows the player progress stepper between the header and the tabs");
   assert.doesNotMatch(markup, /player-detail__source|Refresh from GHL/);
   assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header__back|<h1 class="sr-only"/);
   assert.equal(markup.match(/<h1/g)?.length, 1);
@@ -156,7 +156,8 @@ test("plan 0091: the player's Overview ends Player Information with Highlight vi
   const admin = labels(html(view));
   assert.ok(!admin.includes("Highlight video") && !admin.includes("Transfermarkt"), "admin Overview unchanged");
   const noVideo = html({ ...view, nextAction: { kind: "assets", title: "Highlight video missing", description: "Send your footage in the Video highlights step.", action: { label: "Open Video highlights", href: "/player/home?step=video" } } }, "overview", "player");
-  assert.match(noVideo, /<a class="[^"]*player-next__button[^"]*" href="\/player\/home\?step=video">Open Video highlights/, "issue #143: Next Action links to the wizard step");
+  assert.doesNotMatch(noVideo, /Next Action|player-next/, "owner, 18 Nov: no Next Action on a player's My profile; the wizard on Home says what is next");
+  assert.match(noVideo, /class="player-overview player-overview--single"/, "Player Information takes the full width");
 });
 
 test("issue #143: CV Upload and Video Highlights are wizard steps, not My profile tabs; an admin keeps Assets", () => {
@@ -171,16 +172,15 @@ test("issue #143: CV Upload and Video Highlights are wizard steps, not My profil
 });
 
 test("the player's My profile (issue #143; plans 0073 and 0088): no back link, the same header with no buttons, the player's tabs, no hidden tab's content, no staff links", () => {
-  const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FutXPerform team if you have questions." } };
+  const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FUTXPERFORM team if you have questions." } };
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
   assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header".*?<\/header><section class="[^"]*player-detail__body/);
   assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/); assert.match(markup, />1-Window Pathway</);
   assert.doesNotMatch(markup, /ds-detail-header__actions|ds-tooltip-wrap/, "no Send Message or Edit for the player");
   assert.equal(markup.match(/<h1/g)?.length, 1);
-  assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Intake", "Activity"]);
-  assert.doesNotMatch(markup, /player-next__button/, "no action button");
-  assert.match(markup, /Payment outstanding/);
+  assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Activity"], "owner, 18 Nov: no Intake tab");
+  assert.doesNotMatch(markup, /Next Action|player-next|Payment outstanding/, "owner, 18 Nov: no Next Action");
   const labels = [...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);
   assert.ok(labels.includes("Assigned Staff") && labels.includes("Payment Status") && !labels.includes("Guardian"), "Guardian is managed in Settings");
   for (const hidden of ["payments", "opportunities", "documents", "social"] as const) {
@@ -208,7 +208,7 @@ test("the player's CV card (plan 0075, the wizard's CV step since issue #143): t
   const old = html(view(null, "https://example.test/old.pdf"));
   assert.match(old, /href="https:\/\/example\.test\/old\.pdf"/); assert.match(old, /Replace my CV/); assert.doesNotMatch(old, /Upload my own CV/);
   const during = html(view({ ...base, status: "own_check" }, "https://example.test/old.pdf"));
-  assert.match(during, /quick check of the CV you uploaded/); assert.doesNotMatch(during, /Needs review/); assert.match(during, /href="https:\/\/example\.test\/old\.pdf"/, "the old link stays during a replacement");
+  assert.match(during, /quick check of the CV you uploaded/); assert.doesNotMatch(during, /Own CV check/); assert.match(during, /href="https:\/\/example\.test\/old\.pdf"/, "the old link stays during a replacement");
   const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false, formUrl: "https://forms.example.test/cv" }));
   assert.match(frame, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv" title="CV form" referrerPolicy="no-referrer" sandbox="allow-forms allow-scripts allow-same-origin allow-popups">/);
   assert.doesNotMatch(frame, /allow-top-navigation/);
@@ -227,7 +227,7 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
   const cv = { status: "own_check", source: "own", note: null, hasFile: true, contactId: "c1", reviewUrl: null } as const;
   const waiting = html({ ...full, cv }, "assets");
   assert.match(row(waiting, "CV"), /href="https:\/\/example\.test\/cv"/);
-  assert.match(waiting, /Needs review/); assert.match(waiting, /Check the player&#x27;s PDF/); assert.doesNotMatch(waiting, /Quick check of your CV/); assert.match(waiting, /href="\/cv-review\/c1"/);
+  assert.match(waiting, /Own CV check/); assert.match(waiting, /Check the player&#x27;s PDF/); assert.doesNotMatch(waiting, /Quick check of your CV/); assert.match(waiting, /href="\/cv-review\/c1"/);
   assert.doesNotMatch(waiting, /Upload my own CV|<iframe/);
   assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /\/cv\/0001\/[^"]+\/file/);
   assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ThemeProvider, themePreference, THEME_COOKIE, THEME_INIT_SCRIPT } from "@fxp/design-system";
 
-export const metadata: Metadata = { title: "FutXPerform Portal", description: "FutXPerform Portal", icons: { icon: { url: "/favicon.webp", type: "image/webp" } } };
+export const metadata: Metadata = { title: "FUTXPERFORM Portal", description: "FUTXPERFORM Portal", icons: { icon: { url: "/favicon.webp", type: "image/webp" } } };
 export default async function Layout({ children }: { children: React.ReactNode }) {
   const preference = themePreference((await cookies()).get(THEME_COOKIE)?.value);
   return (

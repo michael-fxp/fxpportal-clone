@@ -3,18 +3,18 @@
 .ds-price__label{color:var(--muted);font-size:13px}
 .ds-price__value{color:var(--ink);font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
 .ds-price__saving{display:inline-flex;align-items:center;gap:6px;color:var(--success);font-size:14px;font-weight:600}
-.ds-price__rows{display:grid;gap:6px;margin:8px 0 0;padding:12px 0 0;border-top:1px dashed var(--line)}
+.ds-price__rows{display:grid;gap:6px;margin:8px 0 0;padding:12px 0 0;border-top:var(--ds-rule)}
 .ds-price__row{display:flex;justify-content:space-between;gap:16px;font-size:14px}
 .ds-price__row>dt{color:var(--muted)}
 .ds-price__row>dd{margin:0;color:var(--ink);font-weight:600;text-align:right}
-.ds-bank{display:grid;gap:12px;min-width:0}
-.ds-bank__reference{display:grid;gap:4px;padding:14px 16px;border:1px solid var(--soft);border-radius:12px;background:var(--gold-surface)}
+.ds-bank{display:grid;gap:var(--space-4);min-width:0}
+.ds-bank__reference{display:grid;gap:4px;padding:0 0 var(--space-4);border-bottom:var(--ds-rule)}
 .ds-bank__reference-label{color:var(--gold-text);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
 .ds-bank__reference-value{color:var(--ink);font-size:22px;letter-spacing:.06em}
 .ds-bank__reference-help{color:var(--text-secondary);font-size:13px}
 .ds-bank__empty{margin:0;color:var(--muted);font-size:14px}
-.ds-bank__account{display:grid;gap:8px;padding:14px 16px;border:1px solid var(--line);border-radius:12px}
-.ds-bank__account--primary{border-color:var(--soft)}
+.ds-bank__account{display:grid;gap:8px;padding:0}
+.ds-bank__account+.ds-bank__account{padding-top:var(--space-4);border-top:var(--ds-rule)}
 .ds-bank__head{display:flex;align-items:center;gap:8px;color:var(--ink)}
 .ds-bank__mark{margin-left:auto;padding:2px 8px;border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-size:12px}
 .ds-bank__amount{margin:0;color:var(--ink);font-size:18px;font-weight:650}
@@ -22,3 +22,27 @@
 .ds-bank__row{display:flex;justify-content:space-between;gap:16px;font-size:14px}
 .ds-bank__row>dt{color:var(--muted)}
 .ds-bank__row>dd{margin:0;color:var(--ink);overflow-wrap:anywhere;text-align:right}
+/* PaymentResult (UI refresh): centred, one icon, title, next step, details card, one action. */
+.ds-result{display:grid;justify-items:center;gap:var(--space-3);max-width:480px;margin:var(--space-8) auto;text-align:center}
+.ds-result__icon{display:grid;place-items:center;width:56px;height:56px;border-radius:16px;background:var(--gold-surface);color:var(--gold-text)}
+.ds-result--success .ds-result__icon{color:var(--success)}
+.ds-result__title{margin:var(--space-2) 0 0;color:var(--ink);font-size:24px;letter-spacing:-.01em}
+.ds-result__details{display:grid;width:100%;margin:var(--space-4) 0 0;border-top:var(--ds-rule);text-align:left}
+.ds-result__row{display:flex;justify-content:space-between;gap:var(--space-4);padding:var(--space-3) 0;font-size:14px;border-bottom:var(--ds-rule)}
+.ds-result__row>dt{color:var(--muted)}.ds-result__row>dd{margin:0;color:var(--ink);font-weight:600;text-align:right}
+.ds-result__action{display:grid;width:100%;margin-top:var(--space-4)}.ds-result__action>.btn{width:100%;justify-content:center}
+/* BankAccountTabs (UI refresh). */
+.ds-bank__account--tab[hidden]{display:none}
+.ds-bank__send{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-4);margin:0;padding-bottom:var(--space-3);border-bottom:var(--ds-rule)}
+.ds-bank__send>span{color:var(--muted);font-size:14px}.ds-bank__send>strong{color:var(--ink);font-size:22px}
+
+.ds-bank>.tabs{justify-self:start;width:fit-content;max-width:100%}
+/* PaymentResult align="start" (UI refresh): a card inside the player portal. The icon sits before the title on one line; the next-step line, the details and one action below. */
+.ds-result--start{grid-template-columns:auto minmax(0,1fr);justify-items:start;align-items:center;column-gap:var(--space-3);row-gap:var(--space-2);max-width:none;margin:0;padding:clamp(20px,3vw,32px);border:1px solid var(--line);border-radius:20px;background:var(--surface);text-align:left}
+.ds-result--start .ds-result__icon{grid-row:1;width:32px;height:32px;border-radius:10px}.ds-result--start .ds-result__icon svg{width:20px;height:20px}
+.ds-result--start .ds-result__title{grid-column:2;margin:0;font-size:22px}
+.ds-result--start .ds-result__line,.ds-result--start .ds-result__details,.ds-result--start .ds-result__action{grid-column:1/-1}
+.ds-result--start .ds-result__details{width:100%;max-width:620px;margin-top:var(--space-3)}
+.ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}
+.ds-result--start .ds-result__details{margin-top:var(--space-4)}
+.ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}

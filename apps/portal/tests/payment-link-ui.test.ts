@@ -115,12 +115,12 @@ test("the email names the player by first name only, shows markup in the name as
 test("the payment link email: the agreed wording in the text part, the same sentences on the themed layout, the gold button to the link", () => {
   const link = "https://p.example/pay/abc";
   const mail = paymentLinkMail({ to: "a@example.test", firstName: "Ana", link });
-  assert.equal(mail.subject, "FutXPerform: upload your payment receipt", "subject in the brand spelling");
+  assert.equal(mail.subject, "FUTXPERFORM: upload your payment receipt", "subject in the brand spelling");
   assert.equal(mail.text, [
     "Hi Ana,",
-    "Your secure FutXPerform page is ready. Check your details, pay and upload your payment receipt there.",
+    "Your secure FUTXPERFORM page is ready. Check your details, pay and upload your payment receipt there.",
     `Upload receipt: ${link}`,
-    "The link expires in 24 hours and stops working once your receipt is uploaded. If it has expired, ask the FutXPerform team for a new one.",
+    "The link expires in 24 hours and stops working once your receipt is uploaded. If it has expired, ask the FUTXPERFORM team for a new one.",
     "We never ask for passwords or card details by email. If you did not expect this message, you can ignore it.",
   ].join("\n\n"));
   for (const sentence of mail.text.split("\n\n").filter(line => !line.includes(link))) assert.ok(mail.html.includes(sentence), sentence);
@@ -194,10 +194,10 @@ test("the pay page is one card: the receipt, a dotted line, Pay now, a dotted li
   assert.equal(body.match(/class="form-card pay-card"/g)?.length, 1);
   assert.equal(body.match(/form-card/g)?.length, 2, "the one card and the receipt, which is flat inside a card");
   assert.doesNotMatch(body, /detail-columns/);
-  const order = ['class="form-card receipt-slip"', "ds-divider ds-divider--dashed", "Pay now", "ds-divider ds-divider--dashed", '<form class="pay-form"'];
+  const order = ['class="form-card receipt-slip"', "ds-divider ds-divider--solid", "Pay now", "ds-divider ds-divider--solid", '<form class="pay-form"'];
   let at = 0;
   for (const part of order) { const next = body.indexOf(part, at); assert.ok(next >= 0, part); at = next + part.length; }
-  assert.equal(body.match(/<hr class="ds-divider ds-divider--dashed"\/>/g)?.length, 2);
+  assert.equal(body.match(/<hr class="ds-divider ds-divider--solid"\/>/g)?.length, 2);
   assert.match(body, /<form class="pay-form"[^>]*aria-label="Payment receipt"><h2 class="section-title">Upload your payment receipt<\/h2>/);
   const noPay = payView({ paymentUrl: null });
   assert.doesNotMatch(noPay, /Pay now/); assert.equal(noPay.match(/<hr /g)?.length, 1, "no Pay now, one line");

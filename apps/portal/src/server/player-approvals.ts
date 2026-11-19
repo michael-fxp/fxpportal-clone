@@ -14,6 +14,7 @@ import { addPortalOnlyPlayer } from "./portal-only-players";
 import { GhlError, createContact, deleteContact, findContactByEmail, findContactByPhone, getContactFields, updateContact, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
+import { journeyAssets } from "./journey-assets";
 import { loadLinkTarget, parseSendBody, sendLink } from "./payment-links";
 import type { IssueDeps } from "./payment-links";
 
@@ -232,7 +233,9 @@ export async function getApproval(request: Request, deps: ApprovalDeps, id: stri
     // The payment link (plan 0067): only an admin sends one here. The newest link's state is shown (never its token), and the button only while a link can still be sent.
     const replaced = (await db.prepare("SELECT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = ?) AS replaced").bind(id).first<{ replaced: number }>())?.replaced === 1;
     const paymentLink: PaymentLinkInfo = { canSend: !owner && canSendPaymentLink({ status: row.status, remainingMinor: linkBalanceMinor(ledger), replaced }), latest: owner ? null : await latestLink(db, id, (deps.now ?? Date.now)()) };
+    const assets = await journeyAssets(db, row.ghl_contact_id);
     return json({
+      ...assets,
       id: row.id, reference: submissionReference(row.id), status: row.status, statusLabel: approvalStatusLabel(row.status), version: row.version,
       submittedAt: row.submitted_at, updatedAt: row.updated_at, decidedAt: row.decided_at, decisionReason: row.decision_reason, reviewer: owner ? null : row.reviewer_name,
       linked: row.ghl_contact_id !== null,
@@ -455,18 +458,4 @@ export async function sendApprovalPaymentLink(request: Request, deps: ApprovalDe
     log("payment_link_approvals_failed");
     return denied(500, "The payment link could not be sent. Try again.");
   }
-}
-
-/** The profile band of the CV review page: the contact's newest registration, in the shape `ApprovalHeader` takes. Undefined when the contact has none. */
-export async function readProfileForContact(db: D1Database, contactId: string) {
-  const row = await db.prepare(`SELECT s.id, s.status, s.version, s.answers_json, s.files_json, s.submitted_at, s.ghl_contact_id, s.submitted_by_email, sb.name AS submitter_name
-      FROM onboarding_submissions s LEFT JOIN account sb ON sb.id = s.submitted_by_user_id WHERE s.ghl_contact_id = ? ORDER BY s.submitted_at DESC LIMIT 1`).bind(contactId)
-    .first<SubmissionRow & { submitted_at: string; ghl_contact_id: string | null; submitted_by_email: string | null; submitter_name: string | null }>();
-  if (!row) return undefined;
-  const answers = answersOf(row), ledger = summarize(await loadLedger(db, row.id));
-  return {
-    applicantName: applicantName(answers), groups: reviewGroups(answers, ledger), reference: submissionReference(row.id), submittedAt: row.submitted_at,
-    submittedBy: row.submitted_by_email ? { name: row.submitter_name ?? row.submitted_by_email, email: row.submitted_by_email } : null,
-    linked: row.ghl_contact_id !== null, status: row.status, statusLabel: approvalStatusLabel(row.status),
-  };
 }

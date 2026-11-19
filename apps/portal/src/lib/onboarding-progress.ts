@@ -1,46 +1,87 @@
-import type { ProgressStep } from "@fxp/design-system";
+import type { ProgressStep, ProgressStepState } from "@fxp/design-system";
+import { CV_STATUS_LABEL } from "./cv";
+import type { CvStoredStatus } from "./cv";
 import type { PaymentLinkState } from "./payment-link";
 import type { RegistrationStatus } from "./player-approvals";
+import { cvPhase, onboardingPhase, videoPhase } from "./player-wizard";
+import { VIDEO_STATUS_LABEL } from "./video";
+import type { VideoStatus } from "./video";
 
-/**
- * The whole onboarding flow as four steps, shown on the Onboard Player form, the Approvals detail page and the closer's player page:
- * the form is saved, the payment link goes out, the player uploads the receipt, the approver decides. An approved registration completes every step.
- */
-export const ONBOARDING_STEPS: readonly ProgressStep[] = [
-  { title: "Player details", description: "Contact and payment" },
-  { title: "Payment link", description: "Sent to the player" },
-  { title: "Receipt", description: "Player pays and uploads" },
-  { title: "Approval", description: "Admin reviews" },
-];
+/** The player journey's six stops, shown on the Onboard Player form, the Approvals detail pages, the closer's player page and the admin's player page. */
+export const JOURNEY_TITLES = ["Onboarding", "Payment", "CV Upload", "Video Highlights", "Shortlist", "Opportunities"] as const;
 
-export type OnboardingProgress = { steps: readonly ProgressStep[]; current: number; error: boolean };
+export type OnboardingProgress = { steps: readonly ProgressStep[]; current: number; states: readonly ProgressStepState[] };
 
-const withDescription = (index: number, description: string) => ONBOARDING_STEPS.map((step, at) => at === index ? { ...step, description } : step);
+export type JourneyInput = {
+  /** The newest registration's status; "draft" for the blank form; null for a player onboarded before the portal (no registration). */
+  status: RegistrationStatus | "draft" | null;
+  /** The newest payment link's state, null when none was made. */
+  link: PaymentLinkState | null;
+  cv: CvStoredStatus | null;
+  video: VideoStatus | null;
+  /** GHL already has a highlight video link (a video made before the portal). */
+  ghlVideo?: boolean;
+};
 
-/**
- * Where a saved registration is in the flow, from its status and its latest payment link (null when none was made yet).
- * - awaiting_payment: no link, or a revoked one, is step 2; a link that failed to send or expired is step 2 needing attention; a live or used link is step 3.
- * - pending_review is step 4; approved is past the end (all complete).
- * - changes_requested goes back to step 1, needing attention (the details are corrected and saved again); rejected stops at step 4, needing attention.
- */
-export function onboardingProgress(status: RegistrationStatus, link: PaymentLinkState | null): OnboardingProgress {
+type Stop = { description: string; state: ProgressStepState };
+
+/** The Payment stop: old sub-states become its description; states needing attention are errors. */
+function paymentStop(status: JourneyInput["status"], link: PaymentLinkState | null): Stop {
+  const current = (description: string): Stop => ({ description, state: "current" });
+  const error = (description: string): Stop => ({ description, state: "error" });
   switch (status) {
-    // The new payment flow (plan 0108, review item 9): Funds received ends onboarding; a proof waits for the check; the card statuses wait for the payment.
-    case "funds_received":
-    case "approved": return { steps: ONBOARDING_STEPS, current: ONBOARDING_STEPS.length, error: false };
-    case "proof_uploaded":
-    case "pending_review": return { steps: ONBOARDING_STEPS, current: 3, error: false };
-    case "card_requested": return { steps: ONBOARDING_STEPS, current: 1, error: false };
-    case "card_link_sent": return { steps: ONBOARDING_STEPS, current: 2, error: false };
-    case "rejected": return { steps: withDescription(3, "On hold"), current: 3, error: true };
-    case "changes_requested": return { steps: withDescription(0, "Changes requested"), current: 0, error: true };
+    case "draft": return { description: "After registration", state: "upcoming" };
+    case null: return { description: "Before the portal", state: "complete" };
+    case "changes_requested": return { description: "After the correction", state: "upcoming" };
     case "awaiting_payment":
-      if (link === "sent" || link === "unsent" || link === "used") return { steps: ONBOARDING_STEPS, current: 2, error: false };
-      if (link === "send_failed") return { steps: withDescription(1, "Email failed: resend"), current: 1, error: true };
-      if (link === "expired") return { steps: withDescription(1, "Link expired: resend"), current: 1, error: true };
-      return { steps: ONBOARDING_STEPS, current: 1, error: false };
+      if (link === "sent" || link === "unsent" || link === "used") return current("Waiting for receipt");
+      if (link === "send_failed") return error("Email failed: resend");
+      if (link === "expired") return error("Link expired: resend");
+      return current("Send the payment link");
+    case "pending_review": return current("Receipt in review");
+    case "rejected": return error("On hold");
+    case "approved": return { description: "Approved", state: "complete" };
+    case "card_requested": return current("Card requested");
+    case "card_link_sent": return current("Card link sent");
+    case "proof_uploaded": return { description: "Proof in check", state: "complete" };
+    case "funds_received": return { description: "Funds received", state: "complete" };
   }
 }
 
-/** The blank form (a new registration, or a correction being made): step 1. */
-export const FORM_PROGRESS: OnboardingProgress = { steps: ONBOARDING_STEPS, current: 0, error: false };
+/** The Onboarding stop (the registration form): being filled in, sent back for changes, or saved. */
+function onboardingStop(status: JourneyInput["status"]): Stop {
+  if (status === "draft") return { description: "Details being entered", state: "current" };
+  if (status === "changes_requested") return { description: "Changes requested", state: "error" };
+  return { description: status === null ? "Onboarded before the portal" : "Registered", state: "complete" };
+}
+
+const WITH_TEAM = /with the team/i;
+
+function cvStop(status: CvStoredStatus | null): Stop {
+  if (!status) return { description: "Not started", state: "upcoming" };
+  const label = CV_STATUS_LABEL[status];
+  if (cvPhase(status) === "done") return { description: label, state: "complete" };
+  return { description: cvPhase(status) === "waiting" && !WITH_TEAM.test(label) ? `${label}, with the team` : label, state: "current" };
+}
+
+function videoStop(status: VideoStatus | null, ghlVideo: boolean): Stop {
+  if (videoPhase(status, ghlVideo) === "done") return { description: status ? VIDEO_STATUS_LABEL[status] : "Done", state: "complete" };
+  if (!status) return { description: "Not started", state: "upcoming" };
+  return { description: VIDEO_STATUS_LABEL[status], state: status === "files_missing" ? "error" : "current" };
+}
+
+/**
+ * The player journey as six read-only stops (Onboarding first), built on the wizard's phase helpers so staff and player views agree.
+ * Payment is complete once onboarding is done (old flow: approved; new flow: Proof uploaded or Funds received); until then CV and Video are locked.
+ * Several stops may be current at once; `current` is the first stop that is not complete.
+ */
+export function journeyProgress(input: JourneyInput): OnboardingProgress {
+  const payment = paymentStop(input.status, input.link);
+  const open = input.status !== "draft" && onboardingPhase(input.status) === "done";
+  const locked: Stop = { description: "Locked until payment", state: "upcoming" };
+  const soon: Stop = { description: "Coming soon", state: "upcoming" };
+  const stops = [onboardingStop(input.status), payment, open ? cvStop(input.cv) : locked, open ? videoStop(input.video, input.ghlVideo ?? false) : locked, soon, soon];
+  const states = stops.map(stop => stop.state);
+  const first = states.findIndex(state => state !== "complete");
+  return { steps: JOURNEY_TITLES.map((title, index) => ({ title, description: stops[index].description })), current: first === -1 ? stops.length : first, states };
+}

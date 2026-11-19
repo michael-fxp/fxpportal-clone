@@ -74,7 +74,7 @@ test.describe("settings About card", () => {
     await page.goto("/settings");
     const card = page.locator("section.form-card", { has: page.getByRole("heading", { name: "About", exact: true }) });
     await expect(card).toBeVisible();
-    await expect(card.getByText("FutXPerform Portal", { exact: true })).toBeVisible();
+    await expect(card.getByText("FUTXPERFORM Portal", { exact: true })).toBeVisible();
     await expect(card.getByText(`Version ${portalVersion}`, { exact: true })).toBeVisible();
     await expect(card.getByText(/^Environment (production|staging)$/)).toBeVisible();
     await expect(page.locator("h2").last()).toHaveText("About");

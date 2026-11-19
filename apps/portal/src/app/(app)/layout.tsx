@@ -10,7 +10,11 @@ import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { canUseNotifications } from "@/server/notifications";
 import { pendingApprovalCount } from "@/server/player-approvals";
-import { playerRedirect } from "@/server/payment-flow";
+import { paymentScreen, playerRedirect } from "@/server/payment-flow";
+import { flowDeps } from "@/server/payment-flow-runtime";
+import { lockNav, paymentGateSteps } from "@/lib/player-wizard";
+import { PaymentScreenView } from "@/components/payment-screen";
+import { PlayerPaymentStep } from "@/components/player-payment-step";
 
 export const dynamic = "force-dynamic";
 
@@ -19,14 +23,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const current = await session();
   if (!current?.user || current.user.status === "disabled") redirect("/login");
   if (current.user.mustChangePassword) redirect("/change-password");
-  // Plan 0108: a new-flow player who has not accepted the terms, or who has not paid, can open only the payment screen (outside this layout). Every page here redirects them.
+  // Plan 0108, UI refresh: a new-flow player who has not accepted the terms, or who has not paid, sees the payment as step 1 inside the portal, in place of any page here;
+  // the other steps, My profile and Settings are locked until the payment is sent.
   const gate = await playerRedirect(await db(), current.user);
-  if (gate) redirect(gate);
+  const screen = gate ? await paymentScreen(await flowDeps(), current.user) : null;
   const { user } = current, collapsed = (await cookies()).get("fxp_sidebar")?.value === "1";
   // The approvals badge is the admins' work queue: it is not counted for closers, who can open the queue read only (plan 0053).
   const pendingApprovals = canView(user) ? await pendingApprovalCount(await db()) : undefined;
   // A player's wizard steps go at the top of the sidebar (issue #143): the same gate and statuses as Home (`getOwnPlayerSteps`); D1 contact copy first, GHL only without a copy. A shared layout is not re-rendered on in-app navigation,
   // so Home compares its own fresh steps with these and refreshes when they differ (PlayerWizard).
-  const steps = user.role === "player" ? await ownPlayerSteps() : undefined;
-  return <PortalShell user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={buildNav(user, { pendingApprovals })} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{children}</PortalShell>;
+  const steps = screen ? paymentGateSteps() : user.role === "player" ? await ownPlayerSteps() : undefined;
+  return <PortalShell user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={screen ? lockNav(buildNav(user, { pendingApprovals })) : buildNav(user, { pendingApprovals })} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : children}</PortalShell>;
 }

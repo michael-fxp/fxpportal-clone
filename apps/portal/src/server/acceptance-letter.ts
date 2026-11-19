@@ -47,7 +47,7 @@ export function acceptanceLetterPdf(input: LetterInput): Uint8Array {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    "<< /Title (Acceptance Letter) /Producer (FutXPerform Portal) >>",
+    "<< /Title (Acceptance Letter) /Producer (FUTXPERFORM Portal) >>",
   ];
   // Every character is one byte (winAnsi escapes the rest), so string offsets are byte offsets.
   let body = "%PDF-1.4\n%âãÏÓ\n";

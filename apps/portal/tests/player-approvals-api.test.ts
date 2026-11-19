@@ -1003,3 +1003,17 @@ test("a closer cannot decide, verify or edit a price from the review page: the d
     assert.deepEqual((await database.prepare(LEDGER_CHECK_SQL).all()).results, []);
   } finally { await proxy.dispose(); }
 });
+
+test("the approval detail carries the player's CV and video statuses for the progress stepper (null without a contact)", async () => {
+  const { proxy, database, files: bucket } = await openPortalDb(); resetFieldCache();
+  try {
+    await seed(database, bucket, { id: "jr1", status: "approved", ghl: "c-jr" });
+    await seed(database, bucket, { id: "jr2", email: "jr2@example.com" });
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,created_at,updated_at) VALUES ('c-jr','p','P','own','for_review','t','t')").run();
+    const read = async (id: string) => await (await getApproval(get(`/api/approvals/${id}`), deps({ database, files: bucket, viewer: ADMIN }), id)).json() as { cvStatus: string | null; videoStatus: string | null };
+    const linked = await read("jr1");
+    assert.deepEqual([linked.cvStatus, linked.videoStatus], ["for_review", null]);
+    const unlinked = await read("jr2");
+    assert.deepEqual([unlinked.cvStatus, unlinked.videoStatus], [null, null]);
+  } finally { await proxy.dispose(); }
+});

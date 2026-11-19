@@ -1,7 +1,7 @@
 import { tokens } from "@fxp/design-system/tokens";
 
 /**
- * The one look every portal email shares (plan 0069): the FutXPerform logo on top of a white card on the grey canvas, a gold button, token colours, Inter with system fallbacks.
+ * The one look every portal email shares (plan 0069): the FUTXPERFORM logo on top of a white card on the grey canvas, a gold button, token colours, Inter with system fallbacks.
  * Pure and inline-styled: tables for layout, no `<style>` block, no web font, light only. Every block helper escapes the text and the link it is given; the only raw HTML
  * `emailLayout` accepts is the output of these helpers.
  */
@@ -11,7 +11,7 @@ export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character
 
 const color = tokens.color, font = tokens.typography.family;
 /** The brand name as the mails write it: footer, `<title>` and the logo's alt text. */
-export const EMAIL_BRAND = "FutXPerform";
+export const EMAIL_BRAND = "FUTXPERFORM";
 
 /**
  * A person-supplied value (first name, contact) on one line for the body. Line breaks become a space; `<` and `>` stay, because every block helper escapes them, so

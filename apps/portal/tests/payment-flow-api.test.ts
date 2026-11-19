@@ -73,7 +73,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
       ["paul.player@example.test", PLAYER_INVITE_SUBJECT], ["paul.player@example.test", LETTER_SUBJECT], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
     ]);
     assert.match(sent[0].text, /Set your password/); assert.doesNotMatch(sent[0].text, /approved/);
-    assert.equal(sent[1].attachments?.[0].filename, "FutXPerform-Acceptance-Letter.pdf");
+    assert.equal(sent[1].attachments?.[0].filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.ok(Buffer.from(sent[1].attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
     assert.match(sent[1].text, /Your price: €2,500 by bank transfer\. You save €130 on the standard price of €2,630\./);
     // One registration per player: the open new-flow record blocks a second one.

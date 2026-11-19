@@ -15,7 +15,7 @@ export function PortalAuthLayout({ page, children }: { page: string; children: R
   return (
     <>
       <link rel="preload" as="image" href="/login-player.webp" fetchPriority="high" />
-      <AuthLayout brand="FutXPerform Portal" brandLabel={page} brandHref="/login" image="/login-player.webp"
+      <AuthLayout brand="FUTXPERFORM Portal" brandLabel={page} brandHref="/login" image="/login-player.webp"
         title="Welcome back"
         description="One portal, every role: players, approvals, payments."
         features={features}>

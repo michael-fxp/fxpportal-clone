@@ -231,7 +231,7 @@ test("the card: a form when eligible; disabled with the reason when over age or 
   assert.equal(older.match(/<input[^>]*name="guardianName"[^>]*>/)?.[0].includes("disabled"), true);
   assert.match(older, /class="phone-country" disabled=""/, "the country picker is disabled too");
   const noDate = html({ access: "unknown", saved: null, prefill: null });
-  assert.match(noDate, /We do not have your date of birth yet\. Contact the FutXPerform team to add it\./);
+  assert.match(noDate, /We do not have your date of birth yet\. Contact the FUTXPERFORM team to add it\./);
   assert.doesNotMatch(noDate, /type="submit"/);
   const failed = html({ access: "unavailable", saved: null, prefill: null, error: "GHL is unavailable." });
   assert.match(failed, /GHL is unavailable\./); assert.doesNotMatch(failed, /type="submit"/);

@@ -29,24 +29,24 @@ test.describe("player", () => {
     if (info.project.name === "mobile") await page.getByRole("button", { name: "Open menu" }).click();
     const nav = sidebar.getByRole("navigation", { name: "Setup steps" });
     await expect(nav.locator(".ds-step-list__step")).toHaveCount(5);
-    await nav.getByRole("button", { name: /^Shortlist/ }).click();
+    await nav.getByRole("button", { name: /^4\. Shortlist/ }).click();
     await expect(page).toHaveURL(/step=shortlist/);
     await expect(page.getByText("is coming soon.")).toBeVisible();
     await expect(page.locator(".ds-wizard-panel__title")).toBeFocused();
     if (info.project.name === "mobile") await expect(sidebar).not.toBeInViewport();
   });
 
-  test("/player and its old links go to Home with the step kept; My profile has Overview, Intake and Activity", async ({ page }) => {
+  test("/player and its old links go to Home with the step kept; My profile has Overview and Activity", async ({ page }) => {
     await page.goto("/player?tab=cv");
     await expect(page).toHaveURL(/\/player\/home\?step=cv$/);
     await expect(page.locator(".ds-wizard-panel__title")).toHaveText("CV upload");
     await page.goto("/player/home?step=bogus");
     await expect(page).toHaveURL(/step=(onboarding|cv|video)$/);
     await page.goto("/player/profile");
-    await expect(page.getByRole("tab")).toHaveText(["Overview", "Intake", "Activity"]);
+    await expect(page.getByRole("tab")).toHaveText(["Overview", "Activity"]);
     // From another page a sidebar step opens Home on that step.
     if (test.info().project.name === "mobile") await page.getByRole("button", { name: "Open menu" }).click();
-    await page.getByRole("navigation", { name: "Setup steps" }).getByRole("button", { name: /^Video highlights/ }).click();
+    await page.getByRole("navigation", { name: "Setup steps" }).getByRole("button", { name: /^3\. Video highlights/ }).click();
     await expect(page).toHaveURL(/\/player\/home\?step=video$/);
     await expect(page.locator(".ds-wizard-panel__title")).toBeFocused();
   });

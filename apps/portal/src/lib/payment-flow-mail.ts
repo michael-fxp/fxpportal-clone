@@ -17,32 +17,32 @@ export function letterLines(input: LetterInput): string[] {
   return [
     "Acceptance Letter",
     `Dear ${bodyLine(input.playerName) || "Player"},`,
-    `Congratulations. FutXPerform has accepted you onto the ${packageLabel(input.package)} Program for: ${bodyLine(input.windows)}.`,
+    `Congratulations. FUTXPERFORM has accepted you onto the ${packageLabel(input.package)} Program for: ${bodyLine(input.windows)}.`,
     priceLine(input),
     `This offer is open until ${longDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
     "Next steps: set your password with the link we sent you, accept the Program Terms, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
     "We look forward to working with you.",
-    "The FutXPerform team",
+    "The FUTXPERFORM team",
   ];
 }
 
-export const LETTER_SUBJECT = "Your FutXPerform Acceptance Letter";
+export const LETTER_SUBJECT = "Your FUTXPERFORM Acceptance Letter";
 /** The email that carries the letter PDF. `copy` is the separate payer's copy. */
 export function letterMail(input: LetterInput & { to: string; copy: boolean; baseUrl: string }): Mail {
   const lead = input.copy ? `A copy of ${bodyLine(input.playerName) || "the player"}'s Acceptance Letter is attached. You are listed as the payer.` : "Your Acceptance Letter is attached.";
   const rows: [string, string][] = [["Program", packageLabel(input.package)], ["Window", bodyLine(input.windows)], ["Offer open until", longDate(input.offerExpiresOn)]];
   const price = priceLine(input);
   const signIn = new URL("/login", input.baseUrl).href;
-  const html = emailLayout({ preheader: "Your Acceptance Letter from FutXPerform.", logoUrl: emailLogoUrl(signIn), blocks: [emailParagraph(lead), emailParagraph(price), emailRows(rows), emailLink(signIn, "Open the FutXPerform portal")] });
-  const text = [lead, price, ...rows.map(([label, value]) => `${label}: ${value}`), `Open the FutXPerform portal: ${signIn}`].join("\n\n");
+  const html = emailLayout({ preheader: "Your Acceptance Letter from FUTXPERFORM.", logoUrl: emailLogoUrl(signIn), blocks: [emailParagraph(lead), emailParagraph(price), emailRows(rows), emailLink(signIn, "Open the FUTXPERFORM portal")] });
+  const text = [lead, price, ...rows.map(([label, value]) => `${label}: ${value}`), `Open the FUTXPERFORM portal: ${signIn}`].join("\n\n");
   return { to: input.to, subject: input.copy ? `${LETTER_SUBJECT} (copy)` : LETTER_SUBJECT, html, text };
 }
 
 /** The invitation lead for a new-flow player: the account exists before any payment, so it must not say "approved". */
-export const SETUP_INVITE_INTRO = "Welcome to FutXPerform. Set your password to open your Player Portal, accept the Program Terms and complete your payment.";
+export const SETUP_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your Player Portal, accept the Program Terms and complete your payment.";
 
-export const YOURE_IN_SUBJECT = "You're in: welcome to FutXPerform";
+export const YOURE_IN_SUBJECT = "You're in: welcome to FUTXPERFORM";
 /** "You're in" at Funds received, with the Welcome Pack link. `copy` is the separate payer's copy. */
 export function youreInMail(input: { to: string; playerName: string; copy: boolean; baseUrl: string; welcomePackUrl?: string }): Mail {
   const name = bodyLine(input.playerName) || "there";
@@ -119,7 +119,7 @@ export function cardReturnedMail(input: { to: string; playerName: string; baseUr
  */
 export type ReminderKind = "1d" | "3d" | "expiry" | "second_7d" | "second_2d" | "second_due";
 export const REMINDER_SUBJECT: Record<ReminderKind, string> = {
-  "1d": "Complete your FutXPerform payment", "3d": "Your FutXPerform place is waiting", expiry: "Your FutXPerform offer ends soon",
+  "1d": "Complete your FUTXPERFORM payment", "3d": "Your FUTXPERFORM place is waiting", expiry: "Your FUTXPERFORM offer ends soon",
   second_7d: "Your second payment is due in 7 days", second_2d: "Your second payment is due in 2 days", second_due: "Your second payment is due today",
 };
 /**
@@ -129,7 +129,7 @@ export const REMINDER_SUBJECT: Record<ReminderKind, string> = {
 export const expiryWhen = (date: string, today?: string) => today === date ? `today, ${longDate(date)}` : longDate(date);
 export function reminderSubject(kind: ReminderKind, date: string, today?: string): string {
   if (kind !== "expiry") return REMINDER_SUBJECT[kind];
-  return today === date ? "Your FutXPerform offer ends today" : `Your FutXPerform offer ends on ${longDate(date)}`;
+  return today === date ? "Your FUTXPERFORM offer ends today" : `Your FUTXPERFORM offer ends on ${longDate(date)}`;
 }
 export function payerReminderMail(input: { to: string; kind: ReminderKind; playerName: string; payer: boolean; amount: string; date: string; baseUrl: string; today?: string }): Mail {
   const name = bodyLine(input.playerName) || "the player";
@@ -138,8 +138,8 @@ export function payerReminderMail(input: { to: string; kind: ReminderKind; playe
   const lead = second
     ? `This is a reminder that ${who} second payment of ${input.amount} is due on ${longDate(input.date)}. Use the same reference as the first payment.`
     : input.kind === "expiry"
-      ? `${input.payer ? `${name}'s` : "Your"} FutXPerform offer ends at the end of ${expiryWhen(input.date, input.today)}. Complete the payment of ${input.amount} before then to keep the place.`
-      : `${input.payer ? `${name}'s` : "Your"} FutXPerform place is waiting. Complete the payment of ${input.amount} before the offer ends on ${longDate(input.date)}.`;
+      ? `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM offer ends at the end of ${expiryWhen(input.date, input.today)}. Complete the payment of ${input.amount} before then to keep the place.`
+      : `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM place is waiting. Complete the payment of ${input.amount} before the offer ends on ${longDate(input.date)}.`;
   const next = second ? "The payment screen shows the bank details and the reference. Upload the proof of payment there after the transfer." : "Sign in to the portal: the payment screen shows how to pay and the reference. Contact FXP first about any payment issue.";
   const link = new URL("/player/payment", input.baseUrl).href;
   const subject = reminderSubject(input.kind, input.date, input.today);

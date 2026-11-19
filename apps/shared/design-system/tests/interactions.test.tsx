@@ -431,9 +431,9 @@ test("public layout: brand, main landmark, the theme switch at the top right, no
   const { ThemeProvider } = await import("../src/components/theme");
   const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "light" }, createElement(PublicLayout, null, createElement("p", null, "Content"))));
   // The name comes from the visible text (no aria-label), so it matches what sighted users read.
-  assert.match(html, /<span>FutXPerform <small>Player Onboarding<\/small><\/span>/, "brand in Title Case, small line in Capital Case, with a space so the name reads as two words");
-  assert.doesNotMatch(html, /FUTXPERFORM|Player onboarding/);
-  assert.match(html, /FutXPerform team/);
+  assert.match(html, /<span>FUTXPERFORM <small>Player Onboarding<\/small><\/span>/, "brand in capitals, small line in Capital Case, with a space so the name reads as two words");
+  assert.doesNotMatch(html, /FutXPerform|Player onboarding/);
+  assert.match(html, /FUTXPERFORM team/);
   assert.match(html, /<main class="public-main" id="main"><p>Content<\/p><\/main>/);
   assert.match(html, /<\/a><button type="button" aria-pressed="false" data-state="off" class="theme-toggle" aria-label="Dark mode"/, "the switch follows the brand in the header");
   assert.doesNotMatch(html, /dataset\.theme/, "no script forces a theme");

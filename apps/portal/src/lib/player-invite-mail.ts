@@ -6,7 +6,7 @@ import { bodyLine, emailButton, emailLayout, emailLink, emailLogoUrl, emailNote,
  * a link to the Welcome PDF when there is one, and who to contact. It never carries a password and never an attachment (the PDF is a link in the body), and nothing about the player
  * beyond their first name. The text part is the same sentences in the same order, with each link after its label.
  */
-export const PLAYER_INVITE_SUBJECT = "Welcome to FutXPerform: activate your Player Portal";
+export const PLAYER_INVITE_SUBJECT = "Welcome to FUTXPERFORM: activate your Player Portal";
 export const INVITE_HOURS = 24;
 export const PLAYER_INVITE_BUTTON = "Activate portal";
 export const WELCOME_GUIDE_LABEL = "Welcome guide (PDF)";
@@ -17,9 +17,9 @@ export function playerInviteMail(input: { to: string; firstName: string; link: s
   const name = bodyLine(input.firstName) || "there";
   const contact = bodyLine(input.contact ?? "");
   const greeting = `Hi ${name},`;
-  const intro = input.intro ?? "Your FutXPerform registration is approved. Activate your Player Portal and choose your own password.";
-  const expiry = `This link works once and expires in ${INVITE_HOURS} hours. If it has expired, ask the FutXPerform team for a new one.`;
-  const help = contact ? `Questions? Contact us: ${contact}` : "Questions? Reply to the FutXPerform team.";
+  const intro = input.intro ?? "Your FUTXPERFORM registration is approved. Activate your Player Portal and choose your own password.";
+  const expiry = `This link works once and expires in ${INVITE_HOURS} hours. If it has expired, ask the FUTXPERFORM team for a new one.`;
+  const help = contact ? `Questions? Contact us: ${contact}` : "Questions? Reply to the FUTXPERFORM team.";
   const never = "We never email passwords. If you did not expect this message, you can ignore it.";
   const html = emailLayout({
     preheader: input.intro ? "Set your password to open your Player Portal." : "Your registration is approved. Activate your Player Portal.",
