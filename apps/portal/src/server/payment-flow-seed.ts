@@ -158,3 +158,23 @@ export function clearSeedReportSql(): string {
     return table === "scheduled_sends" ? "DELETE FROM scheduled_sends WHERE key LIKE '%:seed-report-%'" : `DELETE FROM ${table} WHERE ${column} LIKE 'seed-report-%'`;
   }).join(";\n");
 }
+
+/**
+ * Issue #152, local QA only: two PLACEHOLDER case studies (example.test links, never real stories) and the letter fields on the seeded Awaiting payment players, so the
+ * personalised Acceptance Letter can be made from seeded data. Their deadline is 18:00 in Europe/London on the seeded expiry date.
+ */
+export function seedLetterSql(now: string): string {
+  const story = (id: string, route: string, pkg: string, name: string, text: string, isDefault: number) =>
+    `INSERT OR REPLACE INTO case_studies (id, route_key, package, name, text, url, is_default, created_at, updated_at) VALUES (${quoted(id)}, ${quoted(route)}, ${quoted(pkg)}, ${quoted(name)}, ${quoted(text)}, ${quoted(`https://example.test/stories/${id}`)}, ${isDefault}, ${quoted(now)}, ${quoted(now)})`;
+  const letter = (state: SeedState) => `UPDATE payment_plans SET strategy_call_on = ${quoted(now.slice(0, 10))}, letter_goal = 'Play first team men''s football abroad on a paid contract, then step up within two seasons.',
+    playing_level = 'Semi pro lower', playing_level_detail = 'US college, NCAA Division II', target_level = 'Semi professional first team football in Northern Europe',
+    first_move = 'Regular senior minutes and match footage at a level clubs higher up respect', pathway_text = 'Your goal is two steps, not one. Window one gets you senior minutes. Window two uses them to move up, with your profile rebuilt from real club feedback in between.',
+    package = 'two_window', windows = 'Summer 2027 and Winter 2027/28', route_key = 'north_america_to_oceania', case_study_choice = 'seed-story-robert', case_study_name = 'Robert', case_study_text = 'Canada to the top division in New Zealand.',
+    case_study_url = 'https://example.test/stories/seed-story-robert', case_study_match = 1, offer_expires_time = '18:00', offer_zone = 'Europe/London',
+    offer_deadline_at = strftime('%Y-%m-%dT18:00:00.000Z', offer_expires_on), letter_issued_on = NULL, letter_snapshot_json = NULL WHERE submission_id = ${quoted(seedSubmissionId(state))}`;
+  return [
+    story("seed-story-robert", "north_america_to_oceania", "two_window", "Robert", "Canada to the top division in New Zealand.", 1),
+    story("seed-story-maya", "north_america_to_europe", "one_window", "Maya", "USA to the second division in Sweden.", 1),
+    letter("awaiting_payment"), letter("awaiting_payment_split"),
+  ].join(";\n");
+}

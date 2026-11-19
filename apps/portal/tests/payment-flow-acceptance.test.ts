@@ -17,7 +17,7 @@ import { listCvQueue } from "../src/server/cv";
 import { listAdminVideos } from "../src/server/videos";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
-import { receiptFile, validAnswers } from "./onboarding-fixtures";
+import { LETTER_SETUP, receiptFile, validAnswers } from "./onboarding-fixtures";
 
 /*
  * Plan 0108, acceptance coverage (audit of PR #150): one test per criterion sub-point that the other files covered only in part. Local D1 and R2, a recording mailer, a fixed clock,
@@ -57,7 +57,7 @@ async function seeded(states: readonly SeedState[]) {
 /** The closer's onboarding form through the API (the payment-flow-api shape). */
 const setupFields = (patch: Record<string, string> = {}) => ({
   package: "one_window", windows: "Winter 2027", paymentOption: "split", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
-  payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...patch,
+  payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...LETTER_SETUP, ...patch,
 });
 async function viaApi() {
   const { proxy, database, files } = await openPortalDb(), sent: Mail[] = [];

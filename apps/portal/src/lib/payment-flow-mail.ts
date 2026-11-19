@@ -13,14 +13,19 @@ import type { LetterPlan } from "./payment-plan";
 export type Recipient = "player" | "payer" | "parent" | "admin" | "closer";
 
 /** The Acceptance Letter: one paragraph of plain sentences, also used for the PDF (acceptance-letter.ts). */
-export type LetterInput = LetterPlan & { playerName: string; package: string; windows: string; offerExpiresOn: string; reference: string };
+export type LetterInput = LetterPlan & {
+  playerName: string; package: string; windows: string; offerExpiresOn: string; reference: string;
+  /** Issue #152 (Fallbacks): the issue date (YYYY-MM-DD) and the deadline as worded for this recipient, from the letter snapshot. Without them: the date-only wording. */
+  issuedOn?: string; heldUntil?: string;
+};
 export function letterLines(input: LetterInput): string[] {
   return [
     "Acceptance Letter",
+    ...(input.issuedOn ? [longDate(input.issuedOn)] : []),
     `Dear ${bodyLine(input.playerName) || "Player"},`,
     `Congratulations. FUTXPERFORM has accepted you onto the ${packageLabel(input.package)} Program for: ${bodyLine(input.windows)}.`,
     priceLine(input),
-    `This offer is open until ${longDate(input.offerExpiresOn)}.`,
+    input.heldUntil ? `This offer is open until ${input.heldUntil}.` : `This offer is open until ${longDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
     "Next steps: set your password with the Set your password button in the email that carried this letter, accept the Program Terms, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
     "We look forward to working with you.",
@@ -43,7 +48,7 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
     ? `${player}'s Acceptance Letter is attached. You have your own FUTXPERFORM parent login, separate from ${player}'s, to follow their first step.`
     : input.copy ? `A copy of ${player}'s Acceptance Letter is attached. You are listed as the payer.` : "Your Acceptance Letter is attached.";
   const loginLine = login ? (input.parent ? "Set your password to open your parent page." : "Your login comes with this letter: set your password to open your Player Portal, accept the Program Terms and complete your payment.") : undefined;
-  const rows: [string, string][] = [["Program", packageLabel(input.package)], ["Window", bodyLine(input.windows)], ["Offer open until", longDate(input.offerExpiresOn)]];
+  const rows: [string, string][] = [["Program", packageLabel(input.package)], ["Window", bodyLine(input.windows)], ["Offer open until", input.heldUntil ?? longDate(input.offerExpiresOn)]];
   const price = priceLine(input);
   const signIn = new URL("/login", input.baseUrl).href;
   const html = emailLayout({
@@ -165,15 +170,16 @@ export function reminderSubject(kind: ReminderKind, date: string, today?: string
   if (kind !== "expiry") return REMINDER_SUBJECT[kind];
   return today === date ? "Your FUTXPERFORM offer ends today" : `Your FUTXPERFORM offer ends on ${longDate(date)}`;
 }
-export function payerReminderMail(input: { to: string; kind: ReminderKind; playerName: string; payer: boolean; amount: string; date: string; baseUrl: string; today?: string }): Mail {
+/** `deadline` (issue #152): a timed offer's exact time and zone ("Tuesday 17 November 2026, 18:00 Europe/London"); it replaces the end-of-day wording. Date-only plans leave it out. */
+export function payerReminderMail(input: { to: string; kind: ReminderKind; playerName: string; payer: boolean; amount: string; date: string; baseUrl: string; today?: string; deadline?: string }): Mail {
   const name = bodyLine(input.playerName) || "the player";
   const who = input.payer ? `${name}'s` : "your";
   const second = input.kind.startsWith("second_");
   const lead = second
     ? `This is a reminder that ${who} second payment of ${input.amount} is due on ${longDate(input.date)}. Use the same reference as the first payment.`
     : input.kind === "expiry"
-      ? `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM offer ends at the end of ${expiryWhen(input.date, input.today)}. Complete the payment of ${input.amount} before then to keep the place.`
-      : `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM place is waiting. Complete the payment of ${input.amount} before the offer ends on ${longDate(input.date)}.`;
+      ? `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM offer ends ${input.deadline ? `at ${input.deadline}` : `at the end of ${expiryWhen(input.date, input.today)}`}. Complete the payment of ${input.amount} before then to keep the place.`
+      : `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM place is waiting. Complete the payment of ${input.amount} before the offer ends ${input.deadline ? `at ${input.deadline}` : `on ${longDate(input.date)}`}.`;
   const next = second ? "The payment screen shows the bank details and the reference. Upload the proof of payment there after the transfer." : "Sign in to the portal: the payment screen shows how to pay and the reference. Contact FXP first about any payment issue.";
   const link = new URL("/player/payment", input.baseUrl).href;
   const subject = reminderSubject(input.kind, input.date, input.today);
@@ -198,10 +204,10 @@ export const FLAG_BODY: Record<FlagKind, string> = {
   overdue: "The player is flagged as payment overdue. The flag clears when the second payment is recorded.",
   expired_invoice: "Cancel the unpaid Shopify invoice, then record Invoice cancelled. The portal removes the link.",
 };
-/** The flag body; the closer flag names the expiry date, or "today" (review round 6, item 2). */
-export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string }) => kind === "closer" && expiry
-  ? `The offer ends at the end of ${expiryWhen(expiry.date, expiry.today)}. Contact the player, or set a new expiry date on the registration.` : FLAG_BODY[kind];
-export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string } }): Mail {
+/** The flag body; the closer flag names the expiry date, or "today" (review round 6, item 2); a timed offer its exact time and zone (issue #152). */
+export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string; deadline?: string }) => kind === "closer" && expiry
+  ? `The offer ends ${expiry.deadline ? `at ${expiry.deadline}` : `at the end of ${expiryWhen(expiry.date, expiry.today)}`}. Contact the player, or set a new expiry date on the registration.` : FLAG_BODY[kind];
+export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string; deadline?: string } }): Mail {
   const name = bodyLine(input.playerName) || "A player";
   const subject = FLAG_TITLE[input.kind](name, input.seq), body = flagBody(input.kind, input.expiry);
   const html = emailLayout({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), blocks: [emailParagraph(subject), emailParagraph(body), emailButton(input.reviewUrl, "Open the registration")] });

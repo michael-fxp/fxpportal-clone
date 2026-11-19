@@ -1,6 +1,9 @@
 import { emailOk } from "@/lib/onboarding";
 import { canOnboard } from "@/lib/hubs";
-import { GhlError, searchContactsByEmail } from "./ghl";
+import { GhlError, getPlayerContact, searchContactsByEmail, searchPlayersByEmail } from "./ghl";
+import { playingLevelOf } from "@/lib/intake-fields";
+import { choicesFor } from "./case-studies";
+import { ROUTES } from "@/lib/letter-fields";
 import type { ContactMatchSummary, GhlConfig } from "./ghl";
 import { withinRateLimit } from "./onboarding";
 import type { OnboardingActor } from "./onboarding";
@@ -67,4 +70,47 @@ export async function handleContactLookup(request: Request, deps: ContactLookupD
   if (cache.size >= LOOKUP_CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, { at: now(), matches });
   return json({ matches }, 200);
+}
+
+/** The checks every setup lookup shares (same origin, an active admin or closer past the first password change), as `handleContactLookup` does. A Response when refused. */
+async function setupActor(request: Request, deps: Pick<ContactLookupDeps, "session">, failure: string): Promise<OnboardingActor | Response> {
+  if (!sameOrigin(request)) return denied(403, "Forbidden.");
+  let actor: OnboardingActor | null;
+  try { actor = await deps.session(request); } catch { fail("session", 500); return denied(500, failure); }
+  if (!actor || actor.status !== "active") return denied(401, "Sign in required.");
+  if (!canOnboard(actor.role) || actor.mustChangePassword) return denied(403, "Only admins and closers can onboard players.");
+  return actor;
+}
+
+export const LEVEL_RATE_LIMIT = 120;
+/**
+ * Issue #152, row 7: GET /api/onboarding/playing-level?email= answers `{ level }`, the GHL "Application Playing Level" of the one player contact with exactly this email, else "".
+ * Read only. The same checks as the contact lookup (origin, admin or closer with a changed password, valid email, a rate limit per account). Setup grants closers this one field,
+ * never the Application collection. Two or more matches, no match, an empty value or a GHL error all answer "" (the closer enters the level).
+ */
+export async function handlePlayingLevelLookup(request: Request, deps: ContactLookupDeps): Promise<Response> {
+  const now = deps.now ?? Date.now, failure = "The level could not be looked up. Enter it.";
+  const actor = await setupActor(request, deps, failure);
+  if (actor instanceof Response) return actor;
+  const email = (new URL(request.url).searchParams.get("email") ?? "").trim().toLowerCase();
+  if (!emailOk(email)) return denied(400, "Enter a valid email address.");
+  try {
+    if (!(await withinRateLimit(deps.database, actor.id, now(), "onboarding-level", LEVEL_RATE_LIMIT))) return json({ error: "Too many lookups. Try again later." }, 429, { "retry-after": "3600" });
+  } catch { fail("rate_limit", 500); return denied(500, failure); }
+  try {
+    const config = await deps.ghl(), matches = await searchPlayersByEmail(config, email);
+    if (matches.length !== 1) return json({ level: "" }, 200);
+    const found = await getPlayerContact(config, matches[0].id);
+    return json({ level: found ? playingLevelOf(found.contact) : "" }, 200);
+  } catch (error) { fail(error instanceof GhlError ? "ghl_level" : "level", 200); return json({ level: "" }, 200); }
+}
+
+/** Issue #152, rows 17 and 18: GET /api/onboarding/case-studies?route=&package= answers the allowed case study choices and the preselected one (`none` when only "no case study"). */
+export async function handleCaseStudyChoices(request: Request, deps: Pick<ContactLookupDeps, "database" | "session">): Promise<Response> {
+  const failure = "The case studies could not be loaded. Try again.";
+  const actor = await setupActor(request, deps, failure);
+  if (actor instanceof Response) return actor;
+  const params = new URL(request.url).searchParams, route = params.get("route") ?? "", pkg = params.get("package") ?? "";
+  if (!ROUTES.some(item => item.value === route) || !["one_window", "two_window"].includes(pkg)) return denied(400, "Choose the package and the route.");
+  try { return json(await choicesFor(deps.database, route, pkg), 200); } catch { fail("case_studies", 500); return denied(500, failure); }
 }

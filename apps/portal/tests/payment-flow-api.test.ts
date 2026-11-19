@@ -9,7 +9,7 @@ import { TERMS_VERSION } from "../src/lib/payment-plan";
 import { LETTER_SUBJECT, YOURE_IN_SUBJECT } from "../src/lib/payment-flow-mail";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
-import { SIGNATURES, receiptFile, validAnswers } from "./onboarding-fixtures";
+import { LETTER_SETUP, SIGNATURES, receiptFile, validAnswers } from "./onboarding-fixtures";
 
 /*
  * Plan 0108, plan 1 end to end against a local D1 and R2, with a recording mailer and no network: closer setup, letter, account and set-password link, a custom split waiting for approval,
@@ -24,7 +24,7 @@ const SECRET_ACCOUNT = "DE89370400440532013000", PROOF_NAME = "my-bank-screensho
 
 const setup = (patch: Record<string, string> = {}) => ({
   package: "one_window", windows: "Winter 2027", paymentOption: "full", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
-  payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...patch,
+  payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...LETTER_SETUP, ...patch,
 });
 async function onboard(deps: Parameters<typeof handleOnboarding>[1], email: string, setupPatch: Record<string, string> = {}) {
   const form = new FormData();
