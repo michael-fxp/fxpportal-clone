@@ -10,6 +10,7 @@ import { suggestFields, suggestFillHint, suggestPatch } from "@/lib/contact-sugg
 import type { SuggestField } from "@/lib/contact-suggest";
 import { useContactSuggest } from "./use-contact-suggest";
 import { PaymentSetupSection } from "./payment-setup-section";
+import { LetterSetupSection } from "./letter-setup-section";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
 
@@ -23,13 +24,14 @@ const DEFAULT_CURRENCY = "USD";
  * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. A saved registration goes straight to its detail page, where the payment link is sent (plan 0079). Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false }: {
+export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false, businessToday }: {
   initial?: OnboardingAnswers;
   /** The id of the sent-back submission this one corrects (plan 0031). The player uploads a new receipt from a new payment link. */ replaces?: string;
   /** Where the saved registration is opened to send its payment link: `/approvals` for an admin, `/closers` for a closer (plan 0067). */ detailBase?: "/approvals" | "/closers";
   /** Plan 0108: the new payment flow is on. The payment section is the closer setup (package, price, split, expiry, payer) and is sent as `setup`. */ newFlow?: boolean;
+  /** Issue #152: today in the business time zone (the strategy call date's default and latest day). */ businessToday?: string;
 } = {}) {
-  const [setup, setSetup] = useState<SetupAnswers>(emptySetup);
+  const [setup, setSetup] = useState<SetupAnswers>(() => ({ ...emptySetup(), strategyCallOn: businessToday ?? "" }));
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial ?? emptyAnswers());
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
@@ -96,6 +98,12 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     setFormError("");
   }
 
+  function changeSetup(patch: Partial<SetupAnswers>) {
+    setSetup(current => ({ ...current, ...patch }));
+    // The answers' program follows the package, so the shared answer rules still hold (plan 0108).
+    if (patch.package) update({ program: PACKAGE_PROGRAM[patch.package] ?? "" }); else setErrors(current => { const next = { ...current }; for (const key of Object.keys(patch)) delete next[key]; return next; });
+  }
+
   // Typing in a suggesting field changes the answer and asks for suggestions for the new text.
   function type(field: SuggestField, text: string) {
     update({ [field]: text });
@@ -114,7 +122,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     event.preventDefault();
     if (busy) return;
     // Check the whole form at once; show every problem, then move to the first one on the page.
-    const checked = validateAll(answers), checkedSetup = newFlow ? validateSetup(setup, localIsoDate()) : undefined;
+    const checked = validateAll(answers), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now()) : undefined;
     if (!checked.ok || (checkedSetup && !checkedSetup.ok)) {
       setErrors({ ...(checked.ok ? {} : checked.errors), ...(checkedSetup && !checkedSetup.ok ? checkedSetup.errors : {}) });
       setFormError("Some answers need attention. Check the highlighted fields.");
@@ -212,11 +220,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
             {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name" })}
           </div>
         </FormSection>
-        {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={patch => {
-          setSetup(current => ({ ...current, ...patch }));
-          // The answers' program follows the package, so the shared answer rules still hold (plan 0108).
-          if (patch.package) update({ program: PACKAGE_PROGRAM[patch.package] ?? "" }); else setErrors(current => { const next = { ...current }; for (const key of Object.keys(patch)) delete next[key]; return next; });
-        }} />}
+        {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={changeSetup} />}
+        {newFlow && <LetterSetupSection setup={setup} errors={errors} onChange={changeSetup} playerEmail={answers.playerEmail} today={businessToday ?? localIsoDate()} />}
         <FormSection id="payment" {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}

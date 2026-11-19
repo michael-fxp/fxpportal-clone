@@ -4,6 +4,7 @@ import { envValue } from "./runtime-env";
 import { newFlowEnabled } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { createWelcomePdf } from "./welcome-pdf";
+import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
 
 /**
@@ -18,6 +19,8 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
   return {
     database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila",
     welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name),
+    // Issue #152: the Acceptance Letter from the same Worker (POST /letter), as bytes.
+    letterPdf: values => createLetterPdf(worker, values),
     defer: work => ctx.waitUntil(work),
     // Phase 3: the player's contact and the WhatsApp requests. Read-only on staging (ghlConfig), so nothing is written to GHL there.
     ghl: ghlConfig,

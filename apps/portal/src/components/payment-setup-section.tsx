@@ -3,13 +3,15 @@ import { DatePicker, Dropdown, FormField, FormSection, Input, MoneyInput, PhoneF
 import { COUNTRIES, CLOSER_CARD_LINE, PACKAGES, PAYMENT_OPTIONS, defaultSplit, euro, pricing, settlementCurrency } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
+import { OfferTimeFields } from "./letter-setup-section";
 
 export const SETUP_SECTION = { title: "Payment setup", description: "What was agreed on the call. The portal works out the standard price and the saving." } as const;
 const minor = (text: string) => amountOk(text) ? Math.round(Number(normalizeAmount(text)) * 100) : undefined;
 
 /**
  * The closer setup on the onboarding form (plan 0108, PDF fields): package, window(s), payment option, bank transfer price (the standard price and the saving are worked out and read only),
- * split amounts and the second due date (empty = the default: 28 days after the first funds), offer expiry, the player's country and the payer. The server recalculates every amount.
+ * split amounts and the second due date (empty = the default: 28 days after the first funds), offer expiry (date, time and the player's time zone, issue #152), the player's country
+ * and the payer. The server recalculates every amount.
  */
 export function PaymentSetupSection({ setup, errors, onChange }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void }) {
   const bt = minor(setup.btPrice), price = bt ? pricing(bt) : undefined, split = bt ? defaultSplit(bt) : undefined;
@@ -39,6 +41,7 @@ export function PaymentSetupSection({ setup, errors, onChange }: { setup: SetupA
       )}
       <div className="wizard-grid">
         <FormField label="Offer expiry date" required error={err("offerExpiresOn")}><DatePicker name="offerExpiresOn" value={setup.offerExpiresOn} min={localIsoDate()} placeholder="As agreed on the call" onChange={value => onChange({ offerExpiresOn: value })} /></FormField>
+        <OfferTimeFields setup={setup} errors={errors} onChange={onChange} />
         <FormField label="Player's country" required error={err("country")} help={setup.country ? `Settlement currency: ${settlementCurrency(setup.country)}` : undefined}>
           <Dropdown name="country" options={COUNTRIES} placeholder="Choose a country" value={setup.country} onChange={value => onChange({ country: value })} />
         </FormField>

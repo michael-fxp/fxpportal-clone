@@ -18,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { SEED_STATES, clearSeedPlayerSql, clearSeedReportSql, seedEmail, seedPlayerSql, seedReportSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
+import { SEED_STATES, clearSeedPlayerSql, clearSeedReportSql, seedEmail, seedPlayerSql, seedLetterSql, seedReportSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { hashPassword } from "../src/server/password";
 
@@ -40,6 +40,8 @@ if (values.clear) {
   const hash = await hashPassword(password);
   for (const state of states) d1(seedPlayerSql(state, { passwordHash: hash, now: now.toISOString(), offerExpiresOn, closerEmail: values.closer }));
   d1(seedReportSql(now.toISOString()));
+  // Issue #152: placeholder case studies and the letter fields on the Awaiting payment players (the personalised Acceptance Letter).
+  d1(seedLetterSql(now.toISOString()));
   console.log(`New payment flow on, placeholder bank details stored (local only).${values.reviewer ? ` ${values.reviewer} is a funds reviewer.` : ""}`);
   for (const state of states) console.log(`  ${state.padEnd(24)} ${seedEmail(state).padEnd(42)} /approvals/${seedSubmissionId(state)}`);
   console.log("Monthly report: /approvals/report (5 seeded card requests this month).");

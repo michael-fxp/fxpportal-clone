@@ -13,6 +13,7 @@ import type { OpeningLedger } from "./payments-ledger";
 import { PACKAGE_PROGRAM, todayIn, validateSetup } from "@/lib/payment-plan";
 import type { Setup } from "@/lib/payment-plan";
 import { activatePlan, alertReviewers, loadPlan, planStatements } from "./payment-flow";
+import { resolveStory } from "./case-studies";
 import type { FlowDeps } from "./payment-flow";
 
 /**
@@ -158,7 +159,7 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   // The new flow (plan 0108) applies to a new registration only: a correction of an old registration finishes through the old path (item 13).
   const v2 = deps.newFlow === true && form.get("from") === null, rawSetup = form.get("setup");
   if (!v2 && rawSetup !== null) return generic(400);
-  let setup: Setup | undefined, parsedSetup: unknown;
+  let setup: Setup | undefined, parsedSetup: unknown, story: Awaited<ReturnType<typeof resolveStory>> = null;
   if (v2) {
     try { if (typeof rawSetup !== "string" || rawSetup.length > MAX_ANSWERS_BYTES) return generic(400); parsedSetup = JSON.parse(rawSetup); } catch { return generic(400); }
     // The program follows the package (the setup form has no program field), so the shared answer rules still hold.
@@ -167,9 +168,12 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   }
   const checked = validateAll(parsed);
   if (v2) {
-    const checkedSetup = validateSetup(parsedSetup, todayIn(deps.zone ?? "Asia/Manila", now()));
+    const checkedSetup = validateSetup(parsedSetup, todayIn(deps.zone ?? "Asia/Manila", now()), now());
     if (!checkedSetup.ok || !checked.ok) return json({ error: "Check the form and try again.", fields: { ...(checked.ok ? {} : checked.errors), ...(checkedSetup.ok ? {} : checkedSetup.errors) } }, 400);
     setup = checkedSetup.setup;
+    // Issue #152, rows 17 and 18: the chosen story must be one of the allowed choices for this route and package, with an https link; it is copied onto the plan.
+    try { story = await resolveStory(deps.database, setup.letter.route, setup.package, setup.letter.caseStudy); } catch { return generic(500); }
+    if (story === undefined) return json({ error: "Check the form and try again.", fields: { caseStudy: "Choose one of the case studies listed, or No case study." } }, 400);
   }
   if (!checked.ok) return json({ error: "Check the form and try again.", fields: checked.errors }, 400);
   // A new-flow registration keeps the answers' shape: the program follows the package, and the old payment fields stay empty (the plan row holds the money).
@@ -213,7 +217,7 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
       SELECT ?,?,?,?,?,?,?,'[]',?,1,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING})`)
       .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), status, actor.id, actor.email, replaces, setup ? 2 : 1, answers.playerEmail.toLowerCase());
     // The new flow's plan row and its first event go in the same batch, only when the submission did (plan 0108).
-    const plan = setup ? await planStatements(deps.database, { submissionId: id, setup, at, actorId: actor.id }) : [];
+    const plan = setup ? await planStatements(deps.database, { submissionId: id, setup, story: story ?? null, at, actorId: actor.id }) : [];
     // A correction replaces the submission it names, so a payment link that one still had open stops working (only once the new row exists).
     const revoke = replaces ? [deps.database.prepare("UPDATE payment_links SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ?)").bind(at, replaces, id)] : [];
     const posted = await postEntries(deps.database, ledger.entries, { before: [insert, ...plan], after: [...ledger.after, ...revoke] });

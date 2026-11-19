@@ -34,8 +34,8 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
   return (
     <div className="admin-grid">
       {!verifying && !card && !paid && <h1>{topUpRejected ? "Complete your payment" : screen.playerText}</h1>}
-      {verifying && !screen.canUpload ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended on {screen.expiresText}. Contact your closer for a new offer.</Alert>
-        : !paid && !card && !verifying && <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>Complete your payment before the end of that day.</Alert>}
+      {verifying && !screen.canUpload ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
+        : !paid && !card && !verifying && <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>{screen.timed ? "Complete your payment before then." : "Complete your payment before the end of that day."}</Alert>}
       {verifying && (
         // UI refresh: one icon, a short title, one next step, the receipt and one action.
         <PaymentResult icon="clock" tone="pending" title={screen.playerText} line="Your steps are open while we check it with the bank."

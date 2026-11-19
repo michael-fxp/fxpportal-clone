@@ -85,7 +85,8 @@ test("round 4 item 2: an unfinished setup delivery is finished after the player 
     await resetActivation(database, id);
     const letterFails: FlowDeps = { ...flow, mailer: async mail => { if (mail.to === to && mail.attachments?.length) throw new Error("mail down"); sent.push(mail); } };
     assert.equal(await quietly(() => activatePlan(letterFails, id)), "failed");
-    const payerCopies = sent.filter(mail => mail.to === "payer@example.test").length;
+    // Issue #152 (Letter snapshot, Order): the payer's copy waits until the player letter succeeded.
+    assert.equal(sent.filter(mail => mail.to === "payer@example.test").length, 0, "no copy before the player letter");
     // The player pays and uploads a proof meanwhile.
     await database.prepare("UPDATE onboarding_submissions SET status = 'proof_uploaded' WHERE id = ?").bind(id).run();
     setClock(NOW + 11 * MIN);
@@ -93,7 +94,7 @@ test("round 4 item 2: an unfinished setup delivery is finished after the player 
     assert.equal(counts.activations, 1, "the job retries outside Awaiting payment");
     assert.ok(await col("awaiting_payment", "activated_at"));
     assert.equal(sent.filter(mail => mail.to === to && mail.attachments?.length).length, 1, "the letter goes once");
-    assert.equal(sent.filter(mail => mail.to === "payer@example.test").length, payerCopies, "the payer copy is not sent again");
+    assert.equal(sent.filter(mail => mail.to === "payer@example.test").length, 1, "the payer copy goes once, after the letter");
     assert.equal(await count("awaiting_payment", "account_created"), 1);
     assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(id).first<{ status: string }>())?.status, "proof_uploaded");
   } finally { await proxy.dispose(); }
