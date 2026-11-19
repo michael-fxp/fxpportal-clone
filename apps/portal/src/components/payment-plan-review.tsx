@@ -8,6 +8,8 @@ import type { PlanReview } from "@/server/payment-flow";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
+import { OfferTimeFields } from "./letter-setup-section";
+import { emptySetup } from "@/lib/payment-plan";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
@@ -21,7 +23,7 @@ const when = (iso: string | null) => iso ? new Date(iso).toLocaleString(undefine
 export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
-  const [expiry, setExpiry] = useState(""), [second, setSecond] = useState({ amount: "", receivedOn: "" });
+  const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
   const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
   const { reviewer } = review;
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
@@ -56,9 +58,9 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   async function newExpiry() {
     setBusy(true); setMessage(null);
     try {
-      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/expiry`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: expiry }) });
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/expiry`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: expiry, ...expiryTime }) });
       const data = await response.json().catch(() => ({})) as { offerExpiresOn?: string; error?: string };
-      if (response.ok && data.offerExpiresOn) { setReview({ ...review, offerExpiresOn: data.offerExpiresOn }); setExpiry(""); setMessage({ tone: "success", text: "New expiry date saved. The player's payment screen is open until then.", at: "expiry" }); }
+      if (response.ok && data.offerExpiresOn) { setReview({ ...review, offerExpiresOn: data.offerExpiresOn, offerDeadlineText: null, offerExpiresTime: expiryTime.offerExpiresTime || null, offerZone: expiryTime.offerZone || null }); setExpiry(""); setMessage({ tone: "success", text: "New expiry date saved. The player's payment screen is open until then.", at: "expiry" }); }
       else setMessage({ tone: "error", text: data.error || "The new date could not be saved. Try again.", at: "expiry" });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "expiry" }); }
     finally { setBusy(false); }
@@ -67,7 +69,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows }, { label: "Payment option", value: review.paymentOption === "split" ? "Split" : "Pay in full" },
     { label: "Bank transfer price", value: review.price, figure: true }, { label: "Standard price", value: review.standardPrice, figure: true }, { label: "Saving", value: review.saving, figure: true },
     ...(review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
-    { label: "Offer expiry", value: review.offerExpiresOn }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
+    { label: "Offer expiry", value: review.offerDeadlineText ?? review.offerExpiresOn }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
     { label: "Rate fixed", value: review.fxCurrency ? `${review.fxRate} ${review.fxCurrency} per EUR` : "EUR" }, { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
     { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})` : "Not yet" },
@@ -238,9 +240,10 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         {review.canSetExpiry && (
           <Card>
             <h2>Offer expiry</h2>
-            <p className="muted">The offer is open until the end of {review.offerExpiresOn}. After that the payment screen shows Offer expired. Set a new date to open it again.</p>
+            <p className="muted">The offer is open until {review.offerDeadlineText ?? `the end of ${review.offerExpiresOn}`}. After that the payment screen shows Offer expired. Set a new date, time and time zone to open it again.</p>
             <form className="fxp-stack" aria-label="New expiry date" onSubmit={event => { event.preventDefault(); void newExpiry(); }}>
               <FormField label="New expiry date"><DatePicker name="offerExpiresOn" value={expiry} onChange={setExpiry} /></FormField>
+              <OfferTimeFields setup={{ ...emptySetup(), ...expiryTime }} errors={{}} onChange={patch => setExpiryTime(current => ({ ...current, ...patch }))} />
               <ActionStack notice={notice("expiry")}><Button type="submit" variant="secondary" disabled={busy || !expiry}>Set new expiry date</Button></ActionStack>
             </form>
           </Card>

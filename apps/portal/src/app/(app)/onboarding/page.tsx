@@ -8,6 +8,8 @@ import type { OnboardingAnswers } from "@/lib/onboarding";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { flowEnabled } from "@/server/payment-flow-runtime";
+import { envValue } from "@/server/runtime-env";
+import { todayIn } from "@/lib/payment-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -29,13 +31,15 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   const correcting = initial !== undefined;
   // Plan 0108 (item 13): with the switch on, a new registration is the closer setup of the new payment flow. A correction of an old registration keeps the old form.
   const newFlow = !correcting && await flowEnabled(await db());
+  // Issue #152: the strategy call date defaults to today in the business time zone.
+  const businessToday = todayIn((await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila", Date.now());
   return (
     <div className="admin-grid">
       <h1 className="sr-only">Onboard player</h1>
       <OnboardingSteps progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
-        <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} />
+        <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} businessToday={businessToday} />
       </div>
     </div>
   );
