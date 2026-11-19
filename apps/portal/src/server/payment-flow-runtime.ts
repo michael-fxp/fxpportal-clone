@@ -21,6 +21,8 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
     defer: work => ctx.waitUntil(work),
     // Phase 3: the player's contact and the WhatsApp requests. Read-only on staging (ghlConfig), so nothing is written to GHL there.
     ghl: ghlConfig,
+    // Plan 0109: the switch as it stands (D1 setting or env); off, no parent account is made.
+    flowEnabled: () => flowEnabled(env.DB as D1Database),
   };
 }
 

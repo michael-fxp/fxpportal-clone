@@ -23,19 +23,25 @@ export async function withInviteLock<T>(database: D1Database, accountId: string,
   finally { await database.prepare("DELETE FROM scheduled_sends WHERE key = ? AND sent_at = ?").bind(key, token).run().catch(() => undefined); }
 }
 
+/** Plan 0109: whose link a plan column pair holds: the player's (`invite_link`, `invite_id`) or the parent's (`parent_invite_link`, `parent_invite_id`). */
+export type LinkHolder = "player" | "parent";
+const COLUMNS: Record<LinkHolder, { link: string; id: string }> = { player: { link: "invite_link", id: "invite_id" }, parent: { link: "parent_invite_link", id: "parent_invite_id" } };
+
 /** Stores the link for the plan only while its invitation is the open one. True when stored. */
-export async function storeInviteLink(database: D1Database, submissionId: string, href: string, invitationId: string): Promise<boolean> {
-  const result = await database.prepare(`UPDATE payment_plans SET invite_link = ?, invite_id = ? WHERE submission_id = ?
+export async function storeInviteLink(database: D1Database, submissionId: string, href: string, invitationId: string, holder: LinkHolder = "player"): Promise<boolean> {
+  const column = COLUMNS[holder];
+  const result = await database.prepare(`UPDATE payment_plans SET ${column.link} = ?, ${column.id} = ? WHERE submission_id = ?
     AND EXISTS (SELECT 1 FROM invitations WHERE id = ? AND revoked_at IS NULL AND accepted_at IS NULL)`).bind(href, invitationId, submissionId, invitationId).run();
   return result.meta.changes === 1;
 }
 
 export type StoredLink = { state: "live"; link: string } | { state: "accepted" } | { state: "none" };
 /** The plan's stored link, as it stands now: live (open and not expired at `nowMs`), accepted (the player set a password: the account is active or the invitation was used), or none. */
-export async function currentInviteLink(database: D1Database, submissionId: string, accountId: string, nowMs: number): Promise<StoredLink> {
-  const row = await database.prepare(`SELECT p.invite_link AS link, i.accepted_at AS accepted, (i.revoked_at IS NULL AND i.expires_at > datetime(?, 'unixepoch')) AS open,
+export async function currentInviteLink(database: D1Database, submissionId: string, accountId: string, nowMs: number, holder: LinkHolder = "player"): Promise<StoredLink> {
+  const column = COLUMNS[holder];
+  const row = await database.prepare(`SELECT p.${column.link} AS link, i.accepted_at AS accepted, (i.revoked_at IS NULL AND i.expires_at > datetime(?, 'unixepoch')) AS open,
       (SELECT status FROM account WHERE id = ?) AS status
-    FROM payment_plans p LEFT JOIN invitations i ON i.id = p.invite_id AND i.user_id = ? WHERE p.submission_id = ?`)
+    FROM payment_plans p LEFT JOIN invitations i ON i.id = p.${column.id} AND i.user_id = ? WHERE p.submission_id = ?`)
     .bind(Math.floor(nowMs / 1000), accountId, accountId, submissionId).first<{ link: string | null; accepted: string | null; open: number | null; status: string | null }>();
   if (!row) return { state: "none" };
   if (row.status === "active" || row.accepted) return { state: "accepted" };

@@ -1,13 +1,12 @@
 import { applicantName } from "@/lib/player-approvals";
 import { INVITE_HOURS, playerInviteMail } from "@/lib/player-invite-mail";
-import { SETUP_INVITE_INTRO } from "@/lib/payment-flow-mail";
 import { mailAllowed, mailRefusalMessage, stagingEmailAllowed } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
 import { clearPasswordStatements } from "./credentials";
 import { randomToken, tokenHash } from "./password";
 import type { GhlConfig } from "./ghl";
-import { requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
+import { sendLoginLink } from "./login-link";
 
 /**
  * The player's approval email (plan 0067, from the design of plan 0059). After an admin approves a registration, `inviteApprovedPlayer` creates the player account (or reuses and
@@ -41,46 +40,61 @@ export type InviteResult = "sent" | "not_sent" | "failed" | "refused" | "not_con
 
 const log = (event: string) => console.error(JSON.stringify({ event }));
 
+/** A minted invitation: the link (a secret: never logged outside a local run, never stored in the evidence log) and its invitation id. */
+export type MintedInvitation = { href: string; id: string; hash: string };
+
 /**
- * Creates a fresh invitation for the account (older open ones revoked) and sends it, with the Welcome PDF link when `withPdf` is true. Returns what happened; throws only when the database fails.
+ * Plan 0109, Gap 1: the token half of an invitation, with no email. Revokes every older open invitation of the account, then stores a new one (only the token's SHA-256) that lasts
+ * `hours`. Callers that store the link on a plan or send it hold the account's invitation lock (`withInviteLock`). Throws only when the database fails.
+ */
+export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId">, accountId: string, hours: number): Promise<MintedInvitation> {
+  const { database } = deps;
+  const now = Math.floor((deps.now ?? Date.now)() / 1000), expires = now + (hours * 3600);
+  const token = randomToken(), hash = await tokenHash(token), id = (deps.newId ?? crypto.randomUUID.bind(crypto))();
+  await database.batch([
+    database.prepare("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(accountId),
+    database.prepare("DELETE FROM auth_tokens WHERE account_id=? AND kind='invite'").bind(accountId),
+    database.prepare("INSERT INTO invitations(id,user_id,token_hash,expires_at) VALUES (?,?,?,datetime(?,'unixepoch'))").bind(id, accountId, hash, expires),
+    database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES (?,?,'invite',?,?)").bind(hash, accountId, expires, now),
+  ]);
+  const link = new URL("/accept-invite", deps.baseUrl);
+  link.searchParams.set("token", token);
+  return { href: link.href, id, hash };
+}
+
+/**
+ * Creates a fresh invitation for the account (older open ones revoked, `mintInvitation`) and sends the set-password email, with the Welcome PDF link when `withPdf` is true. Returns what
+ * happened; throws only when the database fails. `hours` is the link's life (24 by default, the legacy flow; 72 for the new flow, plan 0109), `newFlow` the new-flow wording.
  * Staging (and any non-local run outside production) makes no invitation at all for an address the guard refuses or without mail settings; a local run always makes it and prints the link.
  */
-export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; onLink?: (href: string, invitationId: string) => void | Promise<void> }): Promise<InviteResult> {
+export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void> }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
   if (!local) {
     if (!deps.mailer) { log("player_invite_mail_unconfigured"); return "not_configured"; }
     if (!allowed) { log("player_invite_refused"); return "refused"; }
   }
-  const now = Math.floor((deps.now ?? Date.now)() / 1000), expires = now + (INVITE_HOURS * 3600);
-  const token = randomToken(), hash = await tokenHash(token), id = (deps.newId ?? crypto.randomUUID.bind(crypto))();
-  await database.batch([
-    database.prepare("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(account.id),
-    database.prepare("DELETE FROM auth_tokens WHERE account_id=? AND kind='invite'").bind(account.id),
-    database.prepare("INSERT INTO invitations(id,user_id,token_hash,expires_at) VALUES (?,?,?,datetime(?,'unixepoch'))").bind(id, account.id, hash, expires),
-    database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES (?,?,'invite',?,?)").bind(hash, account.id, expires, now),
-  ]);
-  const link = new URL("/accept-invite", deps.baseUrl);
-  link.searchParams.set("token", token);
+  const hours = options.hours ?? INVITE_HOURS;
+  const { href, id, hash } = await mintInvitation(deps, account.id, hours);
   const note = (sql: string, ...values: unknown[]) => database.prepare(sql).bind(...values, id).run();
   if (!deps.mailer || !allowed) {
     // Only a local run gets here: nothing is emailed, so the link is printed for the developer.
-    console.log(JSON.stringify({ event: "player_invite_local_link", link: link.href }));
+    console.log(JSON.stringify({ event: "player_invite_local_link", link: href }));
     await note("UPDATE invitations SET send_error='not_sent_environment' WHERE id=?").catch(() => undefined);
-    await Promise.resolve(options.onLink?.(link.href, id)).catch(() => log("player_invite_link_store_failed"));
+    await Promise.resolve(options.onLink?.(href, id)).catch(() => log("player_invite_link_store_failed"));
     return "not_sent";
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
-    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: link.href, welcomePdfUrl, contact: deps.contact, intro: options.intro }));
+    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject }));
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
     // Plan 0108 (owner decision 19 Nov 2026): the payment flow sends this same link by WhatsApp too. Only a link that is live (emailed, or printed locally) is handed out.
     // A failure to store the link must not revoke a link that was emailed: it is logged and the WhatsApp step finds no stored link.
-    await Promise.resolve(options.onLink?.(link.href, id)).catch(() => log("player_invite_link_store_failed"));
+    await Promise.resolve(options.onLink?.(href, id)).catch(() => log("player_invite_link_store_failed"));
     return "sent";
   } catch {
     log("player_invite_send_failed");
-    if (local) { console.log(JSON.stringify({ event: "player_invite_local_link", link: link.href })); await note("UPDATE invitations SET send_error='send_failed' WHERE id=?").catch(() => undefined); return "not_sent"; }
-    // The email did not go: nobody has this link, so it is revoked rather than left open. Resend invite (Users) sends a new one.
+    if (local) { console.log(JSON.stringify({ event: "player_invite_local_link", link: href })); await note("UPDATE invitations SET send_error='send_failed' WHERE id=?").catch(() => undefined); return "not_sent"; }
+    // The email did not go: nobody has this link, so it is revoked rather than left open. A deliberate resend sends a new one.
     await database.batch([
       database.prepare("UPDATE invitations SET send_error='send_failed',revoked_at=CURRENT_TIMESTAMP WHERE id=?").bind(id),
       database.prepare("DELETE FROM auth_tokens WHERE token_hash=?").bind(hash),
@@ -132,31 +146,22 @@ export const INVITE_MESSAGES = {
   not_configured: "Email is not set up, so the invite cannot be sent. Ask the owner to set the sender address (RESEND_MAIL_FROM).",
   failed: "The email could not be sent. Try again.",
   in_progress: "A set-password link is being sent to this player right now. Try again in a few minutes.",
+  not_eligible: "This login cannot get a new link: it is already active, or its registration is on hold. Reopen the registration first.",
 } as const;
 export const inviteRefusal = (environment: AppEnvironment) => mailRefusalMessage(environment);
 
 /**
- * Admin "Resend invite" for a player who has not activated yet: a new link-only email (no new PDF), older links revoked. Returns the result for the response.
- * Round 13: for a new-flow player (newest registration on the new payment flow) it holds the account's invitation lock ("in_progress" while setup or WhatsApp is sending a link),
- * stores the new link on the plan, and after the email asks GHL to send the same link by WhatsApp (best effort, recorded as usual).
+ * Admin "Resend invite" (Users) for a player or parent who has not activated yet: a new link-only email (no new PDF), older links revoked. Returns the result for the response.
+ * Plan 0109: a new-flow player or a parent goes through the one invitation policy (`sendLoginLink`, a staff resend: no cooldown check, 72-hour link, the same lock, the stored link
+ * and the set-password WhatsApp for a player); a legacy player keeps the 24-hour approval email.
  */
-export async function resendPlayerInvitation(deps: InviteDeps, accountId: string): Promise<InviteResult | "not_found" | "not_pending" | "in_progress"> {
+export async function resendPlayerInvitation(deps: InviteDeps, accountId: string, actorId: string | null = null): Promise<InviteResult | "not_found" | "not_pending" | "in_progress"> {
   const account = await deps.database.prepare("SELECT id,role,status,name,email FROM account WHERE id=?").bind(accountId).first<{ id: string; role: string; status: string; name: string; email: string }>();
-  if (!account || account.role !== "player") return "not_found";
+  if (!account || (account.role !== "player" && account.role !== "parent")) return "not_found";
   if (account.status !== "invited") return "not_pending";
-  // Review round 2, item 5: a new-flow player (newest registration on the new payment flow) gets the setup wording, never "registration is approved". Legacy players are unchanged.
-  const newest = await deps.database.prepare("SELECT id, flow_version FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id).first<{ id: string; flow_version: number }>();
-  if (newest?.flow_version !== 2) return issueInvitation(deps, account, { withPdf: false });
-  const { database } = deps, submissionId = newest.id;
-  const outcome = await withInviteLock(database, account.id, (deps.now ?? Date.now)(), async () => {
-    const result = await issueInvitation(deps, account, { withPdf: false, intro: SETUP_INVITE_INTRO, onLink: async (href, id) => { await storeInviteLink(database, submissionId, href, id); } });
-    // Review round 14: no set-password WhatsApp for a registration that was put on hold (rejected); the email still goes, as it does for a legacy player.
-    const open = await database.prepare("SELECT 1 FROM onboarding_submissions WHERE id = ? AND status <> 'rejected'").bind(submissionId).first();
-    if (result === "sent" && open) {
-      await requestSetPasswordWhatsapp({ database, ghl: deps.ghl, now: deps.now, environment: deps.environment }, submissionId, account.id,
-        { name: account.name, portalUrl: new URL("/login", deps.baseUrl).href }).catch(() => log("player_invite_whatsapp_failed"));
-    }
-    return result;
-  });
-  return outcome === "held" ? "in_progress" : outcome;
+  const result = await sendLoginLink(deps, account.id, "users_resend", { skipCooldown: true, actorId });
+  if (result === "legacy") return account.role === "player" ? issueInvitation(deps, account, { withPdf: false }) : "not_found";
+  if (result === "ineligible") return "not_pending";
+  if (result === "cooldown" || result === "not_found" || result === "active") return result === "active" ? "not_pending" : result === "not_found" ? "not_found" : "sent";
+  return result;
 }

@@ -23,13 +23,19 @@ export async function getAuth() {
     BETTER_AUTH_API_KEY: dashEnvironment ? await envValue("BETTER_AUTH_API_KEY") : undefined,
     // Sentinel's switch (plan 0082): off unless it is "on". Read where the key is.
     BETTER_AUTH_SENTINEL: dashEnvironment ? await envValue(SENTINEL_SETTING) : undefined,
+    // Plan 0109: "Send me a new link" and Forgot password for an invited new-flow player or parent go through the one invitation policy. Loaded on use only.
+    loginLink: async (accountId, reason) => {
+      const [{ sendLoginLink }, { playerInviteDeps }] = await Promise.all([import("./login-link"), import("./player-invite-runtime")]);
+      return sendLoginLink(await playerInviteDeps(bindings.DB as D1Database, config.APP_URL), accountId, reason);
+    },
   });
 }
 
-export async function session() {
+/** The signed-in account of a page. A parent session counts only where `allowParent` is passed (plan 0109: /parent and the (app) layout, which sends a parent there). */
+export async function session(options: { allowParent?: boolean } = {}) {
   const { headers } = await import("next/headers");
   return (await getAuth()).api.getSession({
-    headers: new Headers(await headers()),
+    headers: new Headers(await headers()), allowParent: options.allowParent,
   });
 }
 
