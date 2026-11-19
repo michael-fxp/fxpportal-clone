@@ -161,7 +161,7 @@ test("the video step shows its forms in the content area, not in a modal", () =>
   assert.match(form, /Next: Clips<\/button>/);
   assert.match(form, /aria-label="Footage steps"/);
   assert.doesNotMatch(form, /role="dialog"|ds-kanban/);
-  const review = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "video", cvUrl: "", video: { status: "player_review", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionsLeft: 3, photos: [], clips: [], finalUrl: "https://example.test/final" } }, onChanged: () => undefined }));
+  const review = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "video", cvUrl: "", video: { status: "player_review", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionsLeft: 3, photos: [], clips: [], finalUrl: "https://example.test/final", revisions: [] } }, onChanged: () => undefined }));
   assert.match(review, /Ready for your review/);
   assert.match(review, /Approve video<\/button>/);
   assert.doesNotMatch(review, /role="dialog"/);

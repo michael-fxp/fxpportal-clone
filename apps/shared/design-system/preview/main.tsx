@@ -5,6 +5,7 @@ import { SearchDemo } from "./search-demo";
 import { ModalDemo } from "./modal-demo";
 import { TooltipDemo } from "./tooltip-demo";
 import { ReviewDemo } from "./review-demo";
+import { AccordionDemo } from "./accordion-demo";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/styles/index.css";
@@ -194,6 +195,7 @@ function App() {
         <section className="ds-section" id="search" tabIndex={-1}><h2 className="section-title" id="search-title" tabIndex={-1}>Search</h2><SearchDemo /></section>
         <section className="ds-section" id="modal" tabIndex={-1}><h2 className="section-title" id="modal-title" tabIndex={-1}>Modal</h2><ModalDemo /></section>
         <section className="ds-section" id="tooltip" tabIndex={-1}><h2 className="section-title" id="tooltip-title" tabIndex={-1}>Tooltip</h2><TooltipDemo /></section>
+        <section className="ds-section" id="accordion" tabIndex={-1}><h2 className="section-title" id="accordion-title" tabIndex={-1}>Accordion</h2><AccordionDemo /></section>
         <section className="ds-section" id="app-shell" tabIndex={-1}><h2 className="section-title" id="app-shell-title" tabIndex={-1}>App shell: sidebar and dashboard</h2><ShellDemo /></section>
         <section className="ds-section" id="review-approvals" tabIndex={-1}><h2 className="section-title" id="review-approvals-title" tabIndex={-1}>Review and approvals</h2><ReviewDemo /></section>
         <KpiBrochure />

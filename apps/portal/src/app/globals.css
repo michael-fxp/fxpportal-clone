@@ -115,11 +115,25 @@
 .video-card__note{margin:0;font-size:13px;overflow-wrap:anywhere}
 /* The back of a video card (plan 0089): facts as label and value rows. */
 .modal .video-card__form{gap:10px}.modal .video-card__form+.video-card__form{padding-top:14px;border-top:1px solid var(--surface-subtle)}
-.video-player-card{display:grid;gap:12px;margin-top:24px;min-width:0;overflow-wrap:anywhere}
+.video-player-card{display:grid;gap:var(--space-6);margin-top:var(--space-6);min-width:0;overflow-wrap:anywhere}
 .video-player-card p{margin:0}
 /* The player's Video Highlights tab (plan 0091): the read-only board sits in the tab card and scrolls sideways inside it; the modal's body uses the same spacing. */
 .player-video-board{margin-top:0}.player-video-board .ds-kanban{min-width:0}
 .modal .video-player-card{margin-top:0}
+/* Issue #138: the player's revision requests. The accordion brings its rows and lines; the note keeps its line breaks and long words wrap. */
+/* The player's video, one rhythm (UI refresh): 24px between sections, 12px inside one; one heading size for every section; labels muted 14px, values ink 14px. */
+.video-section{display:grid;gap:var(--space-3);min-width:0}
+.video-section>p{margin:0}
+.video-section__title{margin:0;color:var(--ink);font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.005em}
+.video-player-card>.player-info{gap:var(--space-3)}
+.video-player-card .video-card__form{gap:var(--space-3)}
+.video-revisions .ds-accordion__trigger{padding-inline:0}.video-revisions .ds-accordion__body{padding:var(--space-1) 0 var(--space-4);color:var(--ink);line-height:1.55}
+/* A sub-section inside a section ("Add clips" in Your review) steps down one level. */
+.video-section .ds-footage-section__title{font-size:14px}
+.video-revisions__note{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.video-revisions__clips{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.video-revisions__clips li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
+.video-revisions__clip-title{min-width:0;color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 
 /* CV workflow (plan 0075): the player's card on the Assets tab and the admin's review page. Notices sit under the button that triggers them. */
 .player-intake{min-width:0}

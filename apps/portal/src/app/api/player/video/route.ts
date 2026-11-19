@@ -13,9 +13,9 @@ const SUBMIT_RATE_LIMIT = 30;
 
 /** The player's card (plan 0076 PR B): an open or finished video, else a GHL video link means complete (decision 5), else the form. */
 export async function GET(request: Request) {
-  return withOwnVideo(request, async (own, _actor, database) => {
+  return withOwnVideo(request, async (own, actor, database) => {
     if (own.status !== "ready") return videoAnswer({ state: "not_ready" } satisfies PlayerVideoCardData);
-    const cvUrl = playerCvLink(own.player, await readCv(database, own.contactId)), video = await readPlayerVideo(database, own.contactId);
+    const cvUrl = playerCvLink(own.player, await readCv(database, own.contactId)), video = await readPlayerVideo(database, own.contactId, actor.id);
     if (video) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;
       return videoAnswer({ state: "video", cvUrl, video, ...(support ? { support } : {}) } satisfies PlayerVideoCardData);

@@ -405,3 +405,40 @@ test("a portal-only (skipped-) player sends footage: the video is keyed by the s
     assert.ok(!requests.some(entry => entry.url.includes("skipped-")));
   });
 });
+
+test("issue #138: GET /api/player/video sends the player's own revision requests, oldest first, with their notes, their clips and a derived state; nothing from staff or another player is inside `revisions`", async () => {
+  await run(async database => {
+    const { admin, carla } = await staffSide(database), pia = await player(database, "pia"), ola = await player(database, "ola");
+    for (const cookie of [pia, ola]) assert.equal((await send(cookie)).status, 200);
+    const { id } = (await rowOf(database, "c-pia"))!, other = (await rowOf(database, "c-ola"))!.id;
+    await toPlayerReview(id, admin, carla);
+    let seen = await read(pia);
+    assert.ok(seen.state === "video");
+    assert.deepEqual(seen.video.revisions, [], "no request yet");
+    await toPlayerReview(other, admin, carla);
+    assert.equal((await decision(ola, { decision: "revise", note: "OLA-PRIVATE-NOTE" })).status, 200);
+
+    assert.equal((await decision(pia, { decision: "revise", note: "Trim the intro.\n<b>Not bold</b>" })).status, 200);
+    // The editor's next cut is returned by the admin with a staff note before it reaches the player again.
+    assert.equal((await staff("final", id, carla, { finalUrl: "https://example.com/final-x.mp4", capcutUrl: "https://example.com/capcut-secret" })).status, 200);
+    assert.equal((await staff("check", id, admin, { decision: "return", note: "STAFF-SECRET-NOTE" })).status, 200);
+    await toPlayerReview(id, admin, carla, 2);
+    const late = { url: "https://example.com/late-goal.mp4", title: "Late goal", timestamps: "", durationSeconds: null }, untitled = { ...late, url: "https://example.com/volley.mp4", title: "Volley" }; // A clip without a title is an upload (unit test in player-revisions.test.ts).
+    const added = await decision(pia, { decision: "revise", note: "Add my late goal", clips: [late, untitled] });
+    assert.equal(added.status, 200, await added.clone().text());
+
+    seen = await read(pia);
+    assert.ok(seen.state === "video");
+    const revisions = seen.video.revisions;
+    assert.deepEqual(revisions.map(({ number, note, clips, state }) => ({ number, note, clips, state })), [
+      { number: 1, note: "Trim the intro.\n<b>Not bold</b>", clips: [], state: "returned" },
+      { number: 2, note: "Add my late goal", clips: [{ title: "Late goal", url: late.url }, { title: "Volley", url: untitled.url }], state: "with_editor" },
+    ]);
+    assert.ok(revisions.every(revision => /^\d{4}-\d{2}-\d{2}T/.test(revision.requestedAt)));
+    const inside = JSON.stringify(revisions), whole = JSON.stringify(seen);
+    for (const hidden of ["STAFF-SECRET-NOTE", "capcut", "carla", "boss", "Name ", "final-", "OLA-PRIVATE-NOTE", "ola", id, other, "actor", "c-pia"]) assert.ok(!inside.includes(hidden), `revisions carry no ${hidden}`);
+    for (const hidden of ["STAFF-SECRET-NOTE", "capcut", "carla", "OLA-PRIVATE-NOTE", "c-ola", id, other]) assert.ok(!whole.includes(hidden), `the response carries no ${hidden}`);
+    assert.deepEqual(Object.keys(revisions[0]).sort(), ["clips", "note", "number", "requestedAt", "state"]);
+    assertOnlyGhlReads();
+  });
+});
