@@ -54,12 +54,12 @@ test("a reversed verified payment is one event, with the reason; a correction's 
 test("the meta line has the actor and the date and time; a reported payment adds its paid date; the reason box has the note and the price reason", () => {
   const items = activity(detail([...price, ...reported, ...verified, ...edited], [{ at: "2026-10-20T09:00:00.000Z" }]));
   const by = (start: string) => items.find(item => item.title.startsWith(start))!;
-  assert.match(by("Payment of $500.00 reported").meta, /^Cara Closer · Oct (18|19|20), 2026.* · Paid Nov 6, 2026$/);
+  assert.match(by("Payment of $500.00 reported").meta, /^Cara Closer · October (18|19|20), 2026.* · Paid November 6, 2026$/);
   assert.equal(by("Payment of $500.00 reported").reason, "Bank transfer");
-  assert.match(by("Payment of $500.00 verified").meta, /^Cara Closer · Oct \d+, 2026[^·]*$/, "a verification has no paid date");
+  assert.match(by("Payment of $500.00 verified").meta, /^Cara Closer · October \d+, 2026[^·]*$/, "a verification has no paid date");
   assert.equal(by("Payment of $500.00 verified").reason, undefined);
   assert.equal(by("Price changed").reason, "The program was upgraded");
-  assert.match(by("Player uploaded").meta, /^Player · Oct \d+, 2026/);
+  assert.match(by("Player uploaded").meta, /^Player · October \d+, 2026/);
 });
 
 test("decisions keep their titles, tones, reasons and the payment tick", () => {
@@ -75,8 +75,8 @@ test("a closer's view shows the decision actor as the API sends it and no actor 
   const text = JSON.stringify(items);
   assert.doesNotMatch(text, /Ada Admin|Cara Closer/, "no name from a payment entry");
   assert.match(items.find(item => item.title === "Approved")!.meta, /^Approver · /);
-  assert.match(items.find(item => item.title.endsWith("reversed"))!.meta, /^Oct \d+, 2026/);
-  assert.match(items.find(item => item.title.endsWith("reported"))!.meta, /^Oct \d+, 2026.* · Paid Nov 6, 2026$/);
+  assert.match(items.find(item => item.title.endsWith("reversed"))!.meta, /^October \d+, 2026/);
+  assert.match(items.find(item => item.title.endsWith("reported"))!.meta, /^October \d+, 2026.* · Paid November 6, 2026$/);
   assert.match(items.find(item => item.title.startsWith("Player uploaded"))!.meta, /^Player · /);
 });
 

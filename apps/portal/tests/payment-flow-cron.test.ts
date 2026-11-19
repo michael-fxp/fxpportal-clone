@@ -153,7 +153,7 @@ test("AC16: the second split payment: upload from the payment screen, own alert,
     assert.equal(screen?.canRequestCard, false, "no card button");
     assert.equal(screen?.second?.canUpload, true);
     // First funds on 2026-10-25 (24 days before), default due date 28 days later.
-    assert.match(screen?.second?.dueText ?? "", /due on 22 November 2026/);
+    assert.match(screen?.second?.dueText ?? "", /due on November 22, 2026/);
     const upload = await uploadProof(await proofRequest(), flow, player("funds_received_split"));
     assert.equal(upload.status, 200); assert.equal((await upload.json() as { seq: number }).seq, 2);
     assert.equal(await status("funds_received_split"), "funds_received");

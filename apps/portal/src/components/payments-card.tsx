@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Divider, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
+import { longDay } from "@/lib/dates";
 import { MAX_INSTALLMENTS, NOTE_MAX, dayText as day, formatMinor, minorToDecimal, parseMinor } from "@/lib/payments";
 import type { PaymentRowView, PaymentState, PaymentStatus, PaymentsDetail } from "@/lib/payments";
 import { usePageFocus } from "@/hooks/use-page-focus";
@@ -14,7 +15,7 @@ const KIND = { payment: "Payment", verification: "Verification", reversal: "Reve
 const HEADERS = ["Date paid", "Entry", "Amount", "Note", "Status", "Entered by", "Actions"];
 const dash = <span className="muted">—</span>;
 /** The date something was recorded, in the viewer's zone (the Activity history shows the same moment with its time). */
-const recordedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+const recordedDay = (iso: string) => longDay(iso);
 const UPLOAD_LINE = "Player paid by payment link, receipt uploaded";
 
 /**

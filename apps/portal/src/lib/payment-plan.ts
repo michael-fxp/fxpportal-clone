@@ -93,11 +93,9 @@ export function withSign(amount: number, currency: string): string {
 }
 /** An amount in another currency, whole units: "$2,710", "£1,063". */
 export const money = (units: number, currency: string) => currency === "EUR" ? euro(units * 100) : withSign(units, currency);
-/** "2026-12-20" to "20 December 2026". */
-export function longDate(iso: string): string {
-  const [year, month, day] = iso.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-}
+import { longDate } from "./dates";
+/** "2026-12-20" to "December 20, 2026" (lib/dates). */
+export { longDate };
 /** YYYY-MM-DD plus whole days. */
 export function addDays(iso: string, days: number): string {
   const [year, month, day] = iso.split("-").map(Number);
@@ -276,18 +274,18 @@ export function priceLine(plan: LetterPlan): string {
   return `Your price: ${euro(plan.btPriceMinor)} by bank transfer. ${save}`;
 }
 
-/** The terms version stored with each acceptance. Change it whenever the text below changes. */
-export const TERMS_VERSION = "program-terms-1.0-2026-11-17";
-/** The Program Terms payment clause, verbatim (PDF). */
+/** The terms version stored with each acceptance. Change it whenever the text below changes. 1.1: renamed from "Program Terms and refund policy" to "Terms of Service" (owner, 19 Nov). */
+export const TERMS_VERSION = "terms-of-service-1.1-2026-11-19";
+/** The Terms of Service payment clause, verbatim (PDF). */
 export const PAYMENT_CLAUSE = "Prices are shown as bank transfer prices, which include a saving on the standard price. Card payments are available on request, charged at the standard price and paid in full. Split payments are available by bank transfer only.";
-/** The Program Terms and refund policy the player accepts before the payment screen. The payment clause is the PDF text; the other sections await the owner's final text. */
-export const PROGRAM_TERMS: readonly { title: string; body: string }[] = [
+/** The Terms of Service the player accepts before the payment screen. The payment clause is the PDF text; the other sections await the owner's final text. */
+export const TERMS_OF_SERVICE: readonly { title: string; body: string }[] = [
   { title: "The program", body: "FUTXPERFORM builds your player profile, CV and highlight video and presents you to clubs during the window or windows in your Acceptance Letter. Work starts once we receive your payment." },
   { title: "Payment", body: PAYMENT_CLAUSE },
   { title: "Your payment reference", body: "Quote your payment reference on every transfer so we can match it to you. Contact FXP first about any payment issue." },
   { title: "Refund policy", body: "Refunds follow the FXP refund policy for your program. Ask the team before you pay if anything about the program or the refund policy is unclear." },
 ];
-export const TERMS_ACCEPT_LABEL = "I have read and I accept the FXP Program Terms and the refund policy.";
+export const TERMS_ACCEPT_LABEL = "I have read and I accept the FXP Terms of Service.";
 
 /** The closer line, only when the player asks about card (PDF, verbatim). Shown to closers on the setup form, never to the player. */
 export const CLOSER_CARD_LINE = "Card is possible, but it's the standard price and has to be paid in full. Tap 'Can't pay by bank transfer?' on your payment screen and we'll sort it.";
@@ -308,7 +306,7 @@ export const cardTermsText = (standardPrice: string) => `Card payment is availab
 /** Added for a split (PDF): the switch to pay in full happens at the request. */
 export const CARD_SPLIT_NOTICE = "Requesting card switches you to pay in full.";
 /** The two checkboxes, PDF labels verbatim. Both are required. */
-export const cardTermsTickLabel = (standardPrice: string) => `I agree to the FXP Program Terms and refund policy, including that card payment is at the standard price of ${standardPrice}, paid in full, and I'll contact FXP first about any payment issue.`;
+export const cardTermsTickLabel = (standardPrice: string) => `I agree to the FXP Terms of Service, including that card payment is at the standard price of ${standardPrice}, paid in full, and I'll contact FXP first about any payment issue.`;
 export const CARD_CARDHOLDER_TICK = "I am the cardholder, or I have the cardholder's permission to make this payment.";
 export const CARD_SUBMIT_LABEL = "Request card payment";
 export const cardRequestSchema = z.strictObject({
@@ -324,7 +322,7 @@ export const invoiceUrlOk = (value: string) => { try { const url = new URL(value
 
 /**
  * Problems in a text under the wording rule: never "extra" or "5% more" about card, and no card mention outside the allowed places. `cardAllowed` is true only for the card button,
- * the card request screens, the Program Terms payment clause and the closer line.
+ * the card request screens, the Terms of Service payment clause and the closer line.
  */
 export function wordingProblems(text: string, cardAllowed = false): string[] {
   const problems: string[] = [];

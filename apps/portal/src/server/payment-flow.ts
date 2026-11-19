@@ -493,7 +493,7 @@ export async function requestCard(request: Request, deps: FlowDeps, user: Player
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)(), database = deps.database;
-    if (!plan.terms_accepted_at) return json({ error: "Accept the Program Terms first." }, 409);
+    if (!plan.terms_accepted_at) return json({ error: "Accept the Terms of Service first." }, 409);
     if (offerExpired(plan.offer_expires_on, deps.zone, nowMs)) return json({ error: "Offer expired. Contact your closer." }, 409);
     const next = nextPlanStatus(plan.status, "request_card");
     // Review round 2, item 9: once any bank transfer part is recorded, the rest is paid by bank transfer too (a card request would leave that money stranded). This read gives
@@ -540,7 +540,7 @@ export async function acceptTerms(request: Request, deps: FlowDeps, user: Player
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
     if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
     const body = await request.json().catch(() => null) as { accept?: unknown; version?: unknown } | null;
-    if (!body || body.accept !== true || body.version !== TERMS_VERSION) return json({ error: "Tick the box to accept the Program Terms and the refund policy." }, 400);
+    if (!body || body.accept !== true || body.version !== TERMS_VERSION) return json({ error: "Tick the box to accept the Terms of Service." }, 400);
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const at = iso((deps.now ?? Date.now)());
@@ -580,7 +580,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)();
-    if (!plan.terms_accepted_at) return json({ error: "Accept the Program Terms first." }, 409);
+    if (!plan.terms_accepted_at) return json({ error: "Accept the Terms of Service first." }, 409);
     // Phase 3 (item 9): at Funds received a split takes its second proof here; the status stays and the offer expiry does not apply (the second payment stays payable).
     const second = plan.status === "funds_received" ? await secondPayment(deps.database, plan) : null, seq = second ? 2 : 1;
     // Review round 4, item 4: in Proof uploaded a short first payment takes the proof of the rest (the status stays; the offer expiry does not apply, part is paid).

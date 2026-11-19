@@ -15,10 +15,10 @@ export function parseIsoDate(value: string | undefined): Date | undefined {
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   return localIsoDate(date) === value ? date : undefined;
 }
-/** "18 Nov 2026". */
+/** "November 18, 2026" (owner, 19 Nov 2026: one date format across onboarding). */
 export const formatIsoDate = (value: string) => {
   const date = parseIsoDate(value);
-  return date ? date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+  return date ? date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "";
 };
 
 export type DatePickerProps = {

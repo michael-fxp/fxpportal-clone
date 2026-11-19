@@ -4,6 +4,7 @@ import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, DatePic
 import { useLocalTable } from "@/hooks/use-local-table";
 import type { StatusTone } from "@fxp/design-system";
 import { PAYMENT_METHODS, countryName } from "@/lib/payment-plan";
+import { longDate, longDateTime } from "@/lib/dates";
 import type { PlanReview } from "@/server/payment-flow";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { journeyProgress } from "@/lib/onboarding-progress";
@@ -12,7 +13,7 @@ import { OnboardingSteps } from "./onboarding-steps";
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
 type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "proof" | "record" | "funds";
-const when = (iso: string | null) => iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Not yet";
+const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 
 /**
  * A new-flow registration at /approvals/[id] (plan 0108): the setup, the split approval, the proofs (Proof checked, Reject proof), Record payment and Funds received, the evidence log
@@ -55,7 +56,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows }, { label: "Payment option", value: review.paymentOption === "split" ? "Split" : "Pay in full" },
     { label: "Bank transfer price", value: review.price, figure: true }, { label: "Standard price", value: review.standardPrice, figure: true }, { label: "Saving", value: review.saving, figure: true },
     ...(review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
-    { label: "Offer expiry", value: review.offerExpiresOn }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
+    { label: "Offer expiry", value: longDate(review.offerExpiresOn) }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
     { label: "Rate fixed", value: review.fxCurrency ? `${review.fxRate} ${review.fxCurrency} per EUR` : "EUR" }, { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
     { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})` : "Not yet" },
@@ -85,7 +86,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             <PropertyList aria-label="Card request" labelWidth={160}>
               <PropertyRow label="Reason">{review.card.reasonLabel}{review.card.otherText ? `: ${review.card.otherText}` : ""}</PropertyRow>
               <PropertyRow label="Requested">{when(review.card.requestedAt)}</PropertyRow>
-              <PropertyRow label="Ticked">Program Terms and card price {review.card.tickTerms ? "yes" : "no"} · cardholder {review.card.tickCardholder ? "yes" : "no"}{review.paidInFullCard ? " · switched to pay in full at the standard price" : ""}</PropertyRow>
+              <PropertyRow label="Ticked">Terms of Service and card price {review.card.tickTerms ? "yes" : "no"} · cardholder {review.card.tickCardholder ? "yes" : "no"}{review.paidInFullCard ? " · switched to pay in full at the standard price" : ""}</PropertyRow>
               {review.card.firstActionAt && <PropertyRow label="First action">{when(review.card.firstActionAt)}{review.card.action ? ` · last: ${review.card.action.replaceAll("_", " ")}` : ""}</PropertyRow>}
               {review.card.declineReason && <PropertyRow label="Declined">{review.card.declineReason}</PropertyRow>}
               {review.card.invoiceUrl && <PropertyRow label="Shopify invoice">Sent {when(review.card.invoiceSentAt)}: <a href={review.card.invoiceUrl} target="_blank" rel="noopener noreferrer">open the invoice</a>{review.card.invoiceCancelledAt ? ` · cancelled ${when(review.card.invoiceCancelledAt)}` : ""}</PropertyRow>}
@@ -144,7 +145,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {review.payments.map(payment => (
               <div key={payment.id} className="plan-review__payment">
                 <p><strong>{payment.seq === 1 ? "First payment" : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.voidedAt ? ` · voided: ${payment.voidReason}` : payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
-                {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.amount} received {payment.receivedOn}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
+                {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.amount} received {payment.receivedOn ? longDate(payment.receivedOn) : ""}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
                 {reviewer && voidable(payment) && (
                   <ButtonGroup label="Recorded part actions">
                     <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => { if (window.confirm(`Void the recorded ${payment.amount ?? "amount"}? It stops counting; record the right amount after.`)) void act({ action: "void_payment", paymentId: payment.id, reason }, "Recorded part voided. Record the right amount.", "proof"); }}>Void recorded part</ButtonGroupItem>
@@ -188,7 +189,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
           <Card>
             <h2>Second payment</h2>
             <div className="fxp-stack">
-              <p>{review.second.amount} due {review.second.dueOn ?? "28 days after the first funds"}{review.second.recorded ? " · recorded" : ""}</p>
+              <p>{review.second.amount} due {review.second.dueOn ? longDate(review.second.dueOn) : "28 days after the first funds"}{review.second.recorded ? " · recorded" : ""}</p>
               {review.second.stillDue && <Alert tone="warning" title="Short transfer">{review.second.stillDue} of the second payment is still due. Reminders and flags go on until it is recorded in full.</Alert>}
               {review.second.overdueAt && <Alert tone={review.second.overdueClearedAt ? "info" : "warning"} title={review.second.overdueClearedAt ? "Overdue flag cleared" : "Payment overdue"}>
                 Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}
@@ -209,7 +210,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         {review.canSetExpiry && (
           <Card>
             <h2>Offer expiry</h2>
-            <p className="muted">The offer is open until the end of {review.offerExpiresOn}. After that the payment screen shows Offer expired. Set a new date to open it again.</p>
+            <p className="muted">The offer is open until the end of {longDate(review.offerExpiresOn)}. After that the payment screen shows Offer expired. Set a new date to open it again.</p>
             <form className="fxp-stack" aria-label="New expiry date" onSubmit={event => { event.preventDefault(); void newExpiry(); }}>
               <FormField label="New expiry date"><DatePicker name="offerExpiresOn" value={expiry} onChange={setExpiry} /></FormField>
               <ActionStack notice={notice("expiry")}><Button type="submit" variant="secondary" disabled={busy || !expiry}>Set new expiry date</Button></ActionStack>

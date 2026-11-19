@@ -21,7 +21,7 @@ export function letterLines(input: LetterInput): string[] {
     priceLine(input),
     `This offer is open until ${longDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
-    "Next steps: set your password with the link we sent you, accept the Program Terms, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
+    "Next steps: set your password with the link we sent you, accept the Terms of Service, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
     "We look forward to working with you.",
     "The FUTXPERFORM team",
   ];
@@ -40,7 +40,7 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
 }
 
 /** The invitation lead for a new-flow player: the account exists before any payment, so it must not say "approved". */
-export const SETUP_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your Player Portal, accept the Program Terms and complete your payment.";
+export const SETUP_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your Player Portal, accept the Terms of Service and complete your payment.";
 
 export const YOURE_IN_SUBJECT = "You're in: welcome to FUTXPERFORM";
 /** "You're in" at Funds received, with the Welcome Pack link. `copy` is the separate payer's copy. */

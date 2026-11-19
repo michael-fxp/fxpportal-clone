@@ -9,6 +9,7 @@ import type { PaymentLinkState } from "@/lib/payment-link";
 import { approvalStatusLabel } from "@/lib/player-approvals";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
+import { longDateTime } from "@/lib/dates";
 import { PLAYER_RULES, RULES_VERSION } from "@/lib/player-tasks";
 import type { PlayerTask } from "@/lib/player-tasks";
 import { nextOpenStep, stepFromQuery, stepSearch, wizardStepTitle } from "@/lib/player-wizard";
@@ -119,7 +120,7 @@ function useTask(onChanged: () => void) {
   }
   return { busy, error, save };
 }
-const doneText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const doneText = (iso: string) => longDateTime(iso);
 
 /** Step 1 of the new flow: the welcome video (the embed link is the `welcome_video_url` setting; a placeholder until it is set), then "I watched it". */
 export function WelcomeStep({ detail, onChanged }: { detail?: Detail; onChanged: () => void }) {

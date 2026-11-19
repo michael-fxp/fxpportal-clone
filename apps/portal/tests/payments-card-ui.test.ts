@@ -50,7 +50,7 @@ test("the history shows a price edit as one Price corrected row with the old and
     assert.match(markup, /\$1,200\.00 to \$1,500\.00/);
     assert.match(markup, /The program was upgraded/);
     assert.match(markup, /Ada Admin/);
-    assert.match(markup, /Oct 21, 2026/);
+    assert.match(markup, /October 21, 2026/);
     assert.doesNotMatch(markup, />Reversal</, "the pair is not shown as a bare Reversal");
     assert.match(markup, /Total price<\/dt>\s*<dd[^>]*>\$1,500\.00/, "the summary has the new price");
   }
@@ -125,8 +125,8 @@ test("the review and view variants mark their figures; the full variant, the Edi
     assert.match(markup, /<dt>Verified<\/dt><dd class="fxp-figure">\$0\.00<\/dd>/, variant);
     assert.match(markup, /<dt>Provisional<\/dt><dd><span class="fxp-figure">\$500\.00<\/span>/, variant);
     assert.match(markup, /<dt>Remaining balance<\/dt><dd><span class="fxp-figure">\$1,200\.00<\/span>/, variant);
-    assert.match(markup, /<td><span class="fxp-figure">Nov 20, 2026<\/span><\/td><td><span class="fxp-figure">\$700\.00<\/span><\/td>/, `${variant}: the instalment schedule`);
-    assert.match(markup, /<dt>Next payment due<\/dt><dd><span class="fxp-figure">\$700\.00<\/span> on <span class="fxp-figure">Nov 20, 2026<\/span>/, variant);
+    assert.match(markup, /<td><span class="fxp-figure">November 20, 2026<\/span><\/td><td><span class="fxp-figure">\$700\.00<\/span><\/td>/, `${variant}: the instalment schedule`);
+    assert.match(markup, /<dt>Next payment due<\/dt><dd><span class="fxp-figure">\$700\.00<\/span> on <span class="fxp-figure">November 20, 2026<\/span>/, variant);
   }
   assert.doesNotMatch(card(scheduled, "full"), /fxp-figure/);
   assert.doesNotMatch(dialog(), /fxp-figure/);
@@ -190,7 +190,7 @@ test("a receipt upload is a line with no amount that needs verification, in time
   assert.equal(slip.match(/Needs verification/g)?.length, 2);
   assert.ok(slip.indexOf("Payment<") < slip.indexOf(UPLOAD), "the closer's entry was posted first");
   assert.equal(slip.match(/receipt-slip__value--credit/g)?.length, 1, "only the payment has an amount");
-  assert.match(slip, /Oct 20, 2026/);
+  assert.match(slip, /October 20, 2026/);
   const verified = slipOf(card(detail({ lines: [...opening, ...reportedLines], uploads: [{ at }] }), "review"));
   assert.doesNotMatch(verified, /Needs verification/, "Verified once all reported money is verified");
   assert.match(verified, new RegExp(`${UPLOAD}[\\s\\S]*fxp-status--success[^>]*>Verified`));

@@ -177,11 +177,16 @@
 .pay-wizard__card{display:grid;gap:var(--space-6);padding:clamp(20px,4vw,40px);border:1px solid var(--line);border-radius:20px;background:var(--surface)}
 .pay-wizard__step{display:grid;gap:var(--space-5);min-width:0}.pay-wizard__step[hidden]{display:none}
 .pay-wizard__step>:is(p,.fxp-alert,.ds-properties){margin-block:0}
-.pay-wizard__title{margin:0;font-size:22px;letter-spacing:-.01em;outline:none}
+/* Owner, 19 Nov: the stepper in its own card at the top; "Complete your payment" inside the step card (the biggest text there); the offer alert below the card. */
+.pay-wizard__steps-card{padding:var(--space-5) clamp(16px,3vw,32px);border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+.pay-wizard__heading{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em}
+.pay-wizard__title{margin:0;font-size:18px;letter-spacing:-.01em;outline:none}
 .pay-wizard__review{display:grid;gap:var(--space-4)}
 .pay-wizard__nav{padding-top:var(--space-5);border-top:var(--ds-rule)}
 @media(max-width:640px){.pay-wizard__count{display:block}.pay-wizard__steps .progress-step__title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
-.terms-card>h1{margin:0 0 var(--space-3);font-size:28px;letter-spacing:-.02em}
+/* Terms of Service: one clear hierarchy (owner, 19 Nov): the title is the biggest text, then the section headings, then the body. */
+.terms-card>h1{margin:0 0 var(--space-2);font-size:32px;line-height:1.15;letter-spacing:-.02em}.terms-card>.muted{margin:0 0 var(--space-5)}
+.terms-card>section{margin-bottom:var(--space-5)}.terms-card>section>.section-title{margin:0 0 var(--space-2);font-size:18px;line-height:1.3;letter-spacing:-.01em}.terms-card>section>p{margin:0}
 /* Review and send (UI refresh): one details card and a sticky summary. */
 .pay-review{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5);align-items:start}
 .pay-review__details{display:grid;gap:var(--space-4)}.pay-review__details>.ds-divider{margin:0}
