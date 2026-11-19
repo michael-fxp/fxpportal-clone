@@ -2,8 +2,10 @@ import { APPROVAL_REVIEW_LABEL } from "@/lib/approval-notice";
 import { roleLabels } from "@/lib/hubs";
 import { PROGRAMS } from "@/lib/onboarding";
 import { PAYMENT_LINK_BUTTON, PAYMENT_LINK_HOURS, PAYMENT_LINK_SUBJECT } from "@/lib/payment-link";
-import { INVITE_HOURS, PLAYER_INVITE_BUTTON, PLAYER_INVITE_SUBJECT, WELCOME_GUIDE_LABEL } from "@/lib/player-invite-mail";
+import { INVITE_HOURS, NEW_FLOW_INVITE_HOURS, PLAYER_INVITE_BUTTON, PLAYER_INVITE_SUBJECT, SET_PASSWORD_BUTTON, WELCOME_GUIDE_LABEL } from "@/lib/player-invite-mail";
+import { NEW_LINK_LABEL } from "@/lib/login-link";
 import { PAYMENT_CHECK_LABEL } from "@/lib/player-approvals";
+import { LETTER_LIMITS } from "@/lib/letter-fields";
 import { EMAIL_PREVIEW_CAPTION, shot } from "./types";
 import type { Manual } from "./types";
 
@@ -23,7 +25,7 @@ export const onboardingManual: Manual = {
   id: ID,
   title: "Onboarding",
   summary: "Register a player, send the payment link, review and approve. The manual shows each email of the flow.",
-  lastChecked: "15 Nov 2026",
+  lastChecked: "19 Nov 2026",
   sections: [
     {
       title: "Before you start",
@@ -48,6 +50,28 @@ export const onboardingManual: Manual = {
         "The portal does not accept a second open registration for the same player email.",
       ],
       image: image("onboarding-form", "The Onboard Player form with the steps at the top and the fields for the player details."),
+    },
+    {
+      // Issue #152: the setup fields of the new payment flow that go into the Acceptance Letter.
+      title: "Acceptance Letter fields (new payment flow)",
+      lines: [
+        "With the new payment flow, the form has a Payment setup part and an Acceptance Letter part.",
+        "The portal puts these answers into the Acceptance Letter of the player.",
+        "Offer expiry date and Offer ends at: type the date and the local time when the offer stops.",
+        "Player's time zone: select the time zone of the player. Confirm it with the player.",
+        "The time must be in the future. It must occur one time on that day, not during a clock change.",
+        "Strategy call date: the date of your call with the player. It is today by default. It cannot be in the future.",
+        `Player's goal, Target for the first move and What the first move must achieve: type the words of the player.`,
+        `Each of these fields has a limit of ${LETTER_LIMITS.letterGoal} characters.`,
+        "Where the player is now: the portal finds the playing level in the application, from the email of the player.",
+        "Do a check of the level with the player, or type a different level.",
+        "Then tick I confirmed this level with the player. Level detail is optional and shows in brackets.",
+        `Why this pathway: the text of the package shows first. Change it for the player. The limit is ${LETTER_LIMITS.pathway} characters.`,
+        "Route: select the route of the player.",
+        "Case study: the portal shows the stories for this route and package, or the story of the package.",
+        "Select one story, or No case study.",
+        "The payer and the parent get a copy of the letter after the player gets the letter.",
+      ],
     },
     {
       title: "Find the registration",
@@ -136,6 +160,8 @@ export const onboardingManual: Manual = {
         "The portal makes the player account with the status Invited.",
         `The email can also have the ${WELCOME_GUIDE_LABEL} link.`,
         "The link works one time only.",
+        `With the new payment flow, the portal sends no separate activation email. The Acceptance Letter email carries the ${SET_PASSWORD_BUTTON} button.`,
+        `That link is valid for ${hours(NEW_FLOW_INVITE_HOURS)}. A new link from a resend is also valid for ${hours(NEW_FLOW_INVITE_HOURS)}.`,
       ],
       facts: [
         { label: "Subject", value: PLAYER_INVITE_SUBJECT },
@@ -152,6 +178,8 @@ export const onboardingManual: Manual = {
         "The status of the account becomes Active.",
         "The player signs in with the email and the new password.",
         "If the link expires, go to Users. Open the row menu of the player. Click Resend invite.",
+        "With the new payment flow, you can also click Resend login link on the registration in Approvals.",
+        `The player can also click ${NEW_LINK_LABEL} on the sign-in page.`,
         "For more data, read the User management manual.",
       ],
       image: image("users-invited-player", "The Users page with a player account in the status Invited."),

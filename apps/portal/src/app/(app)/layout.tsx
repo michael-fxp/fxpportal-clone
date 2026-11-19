@@ -20,8 +20,10 @@ export const dynamic = "force-dynamic";
 
 /** Signed-in frame: sidebar navigation for every page in this group. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const current = await session();
+  const current = await session({ allowParent: true });
   if (!current?.user || current.user.status === "disabled") redirect("/login");
+  // Plan 0109: a parent's only page is /parent (read only).
+  if (current.user.role === "parent") redirect("/parent");
   if (current.user.mustChangePassword) redirect("/change-password");
   // Plan 0108, UI refresh: a new-flow player who has not accepted the terms, or who has not paid, sees the payment as step 1 inside the portal, in place of any page here;
   // the other steps, My profile and Settings are locked until the payment is sent.

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { phoneCountries, validatePhone } from "@fxp/design-system/phone";
 import { amountOk, dateOk, emailOk, normalizeAmount } from "./onboarding";
+import { emptyLetterAnswers, validateLetterSetup } from "./letter-fields";
+import type { LetterAnswers, LetterSetup } from "./letter-fields";
 
 /**
  * The new onboarding payment flow (issue #145, plan 0108). Pure: no database, no clock (today and the time zone are passed in), no React. Shared by the setup form, the API,
@@ -180,8 +182,8 @@ export const packageLabel = (value: string) => PACKAGES.find(item => item.value 
 export const PACKAGE_PROGRAM: Record<string, string> = { one_window: "Single Window", two_window: "Double Window" };
 export const PAYMENT_OPTIONS = [{ value: "full", label: "Pay in full" }, { value: "split", label: "Split" }] as const;
 
-/** What the closer types on the setup form. Strings, like the onboarding answers. */
-export type SetupAnswers = {
+/** What the closer types on the setup form. Strings, like the onboarding answers. Issue #152 adds the letter fields (`LetterAnswers`, lib/letter-fields.ts). */
+export type SetupAnswers = LetterAnswers & {
   package: string; windows: string; paymentOption: string; btPrice: string;
   splitFirst: string; splitSecond: string; splitDueDate: string;
   offerExpiresOn: string; country: string;
@@ -189,7 +191,7 @@ export type SetupAnswers = {
 };
 export const emptySetup = (): SetupAnswers => ({
   package: "", windows: "", paymentOption: "full", btPrice: "", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "", country: "",
-  payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "",
+  payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(),
 });
 
 const toMinor = (text: string) => { const [whole, fraction = ""] = normalizeAmount(text).split("."); return Number(whole) * 100 + Number(fraction.padEnd(2, "0")); };
@@ -199,12 +201,14 @@ export type Setup = {
   package: "one_window" | "two_window"; windows: string; paymentOption: "full" | "split"; price: Pricing;
   split: { firstMinor: number; secondMinor: number; dueDate: string | null } | null; custom: boolean;
   offerExpiresOn: string; country: string; settlementCurrency: BankCurrency; payer: { name: string; email: string; whatsapp: string };
+  /** Issue #152: the letter fields and the offer deadline (UTC instant, zone). The case study is resolved against the library by the server (onboarding.ts). */
+  letter: LetterSetup;
 };
 
 /** Keys a browser may send that the server ignores (it recalculates them). */
 export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving"];
-/** Validates the setup. `today` is the business date: the expiry cannot be in the past. Errors are keyed by field. */
-export function validateSetup(input: unknown, today: string): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
+/** Validates the setup. `today` is the business date: the expiry cannot be in the past; `nowMs` checks the offer deadline is in the future. Errors are keyed by field. */
+export function validateSetup(input: unknown, today: string, nowMs: number): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const sent = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   // A standard price or saving sent by a browser is dropped, never read: the server works them out from the bank transfer price.
@@ -226,6 +230,8 @@ export function validateSetup(input: unknown, today: string): { ok: true; setup:
   if (!emailOk(s.payerEmail)) errors.payerEmail = "Enter a valid payer's email address.";
   const phoneProblem = validatePhone(s.payerPhoneCountry, s.payerWhatsappNational, true);
   if (phoneProblem) errors.payerWhatsappNational = phoneProblem;
+  const letter = validateLetterSetup({ ...s, expiresOn: errors.offerExpiresOn ? "" : s.offerExpiresOn }, today, nowMs);
+  Object.assign(errors, letter.errors);
   let split: Setup["split"] = null, custom = false;
   const btMinor = btOk ? toMinor(s.btPrice) : 0;
   if (s.paymentOption === "split" && btOk) {
@@ -249,7 +255,7 @@ export function validateSetup(input: unknown, today: string): { ok: true; setup:
     setup: {
       package: s.package as Setup["package"], windows: s.windows, paymentOption: s.paymentOption as Setup["paymentOption"], price: pricing(btMinor), split, custom,
       offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: settlementCurrency(s.country),
-      payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") },
+      payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") }, letter: letter.setup!,
     },
   };
 }

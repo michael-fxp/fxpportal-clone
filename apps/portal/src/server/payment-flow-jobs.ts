@@ -1,9 +1,10 @@
-import { addDays, euro, longDate, offerExpired, secondDueOn, todayIn } from "@/lib/payment-plan";
+import { addDays, euro, longDate, secondDueOn, todayIn } from "@/lib/payment-plan";
+import { deadlinePassed, effectiveDeadlineMs, timedDeadlineText } from "@/lib/letter-fields";
 import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/payment-flow-mail";
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappTemplate } from "./payment-flow-contact";
-import { FLOW_STATUSES_SQL, SEND_LEASE_MS, activatePlan, dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
+import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, SEND_LEASE_MS, activatePlan, dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 
 /**
@@ -73,14 +74,16 @@ export async function claim(database: D1Database, key: string, at: string, guard
 }
 
 /**
- * Round 7, item 2: the unpaid reminders and the closer flag send only while the offer is still unpaid, with no proof waiting or recorded, no funds received, and the expiry
- * date the job read (a changed date never sends a stale reminder). Binds: the submission id, the expiry date.
+ * Round 7, item 2: the unpaid reminders and the closer flag send only while the offer is still unpaid, with no proof waiting or recorded, no funds received, and the effective
+ * deadline the job read (issue #152: the expiry date AND the UTC deadline, so a same-day time edit makes a stale email ineligible). Binds: the id, the date, the UTC deadline or null.
  */
-const unpaidGuard = (id: string, expiresOn: string): Guard => ({
+const unpaidGuard = (id: string, expiresOn: string, deadlineAt: string | null): Guard => ({
   sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status IN ${UNPAID}
-    AND p.funds_received_at IS NULL AND p.offer_expires_on = ? AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.rejected_at IS NULL))`,
-  binds: [id, expiresOn],
+    AND p.funds_received_at IS NULL AND p.offer_expires_on = ? AND p.offer_deadline_at IS ? AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.rejected_at IS NULL))`,
+  binds: [id, expiresOn, deadlineAt],
 });
+/** Issue #152: the expiry key's deadline part, colon-free (the WhatsApp retry job splits keys on ":"): the effective deadline in epoch seconds. */
+const deadlineKey = (ms: number) => String(Math.floor(ms / 1000));
 /** Round 7, item 2: the second-payment reminders send only while the plan is in Funds received, the second payment is still short, and no second proof waits. Binds: the id. */
 const secondGuard = (id: string): Guard => ({
   sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status = 'funds_received'
@@ -109,7 +112,7 @@ async function reviewers(database: D1Database) {
 }
 
 /** In-app notice and email to the audience of a flag, and the `flag_raised` event. */
-async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: string, extra: { seq?: number; paymentId?: string } = {}, expiry?: { date: string; today: string }) {
+async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: string, extra: { seq?: number; paymentId?: string } = {}, expiry?: { date: string; today: string; deadline?: string }) {
   const database = deps.database;
   const audience = kind === "closer"
     ? (await database.prepare("SELECT id, email FROM account WHERE id = ? AND status = 'active'").bind(plan.submitted_by_user_id ?? "").all<{ id: string; email: string }>()).results
@@ -135,8 +138,8 @@ async function remindWhatsapp(deps: FlowDeps, plan: PlanRow, kind: ReminderKind,
  * own key (`<key>:wa`), completed only when the request went; a failed copy leaves the key open and the `whatsapp` job retries the copy alone (the email is never resent).
  */
 async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string, key: string, at: string) {
-  const database = deps.database, separate = payerIsSeparate(plan);
-  await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()) }), `reminder_${kind}`);
+  const database = deps.database, separate = payerIsSeparate(plan), deadline = kind.startsWith("second_") ? undefined : timedDeadlineText(plan) ?? undefined;
+  await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline }), `reminder_${kind}`);
   await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(`${key}:wa`, at).run();
   if (await remindWhatsapp(deps, plan, kind, amountMinor, date)) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, `${key}:wa`).run();
   await record(deps, plan.submission_id, "reminder_sent", { kind, recipient: "payer", date });
@@ -152,7 +155,7 @@ async function once(deps: FlowDeps, key: string, at: string, stamp: D1PreparedSt
   return true;
 }
 
-type UnpaidRow = { id: string; state: string; status: string; invite_sent_at: string | null; activated_at: string; offer_expires_on: string; reminder_1d_at: string | null; reminder_3d_at: string | null; reminder_expiry_at: string | null; closer_flag_at: string | null };
+type UnpaidRow = { id: string; state: string; status: string; invite_sent_at: string | null; activated_at: string; offer_expires_on: string; offer_deadline_at: string | null; reminder_1d_at: string | null; reminder_3d_at: string | null; reminder_expiry_at: string | null; closer_flag_at: string | null };
 
 /**
  * Stops the activation retries for a plan (round 3, item 2): the stamp is the claim; then the `activation_failed` evidence event and an in-app notice to the funds reviewers.
@@ -208,33 +211,38 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   // Unpaid offers: payer reminders, the closer flag, the open card link at expiry. Round 10: they start once the set-password email went out (`invite_sent_at`),
   // even if another setup step (the letter, a WhatsApp copy) is still unfinished, so a partial setup never silences them (criterion 15).
   await job("unpaid", async () => {
-    const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, s.status, p.invite_sent_at, p.activated_at, p.offer_expires_on, p.reminder_1d_at, p.reminder_3d_at, p.reminder_expiry_at, p.closer_flag_at
+    const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, s.status, p.invite_sent_at, p.activated_at, p.offer_expires_on, p.offer_deadline_at, p.reminder_1d_at, p.reminder_3d_at, p.reminder_expiry_at, p.closer_flag_at
       FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND s.status IN ${UNPAID} AND (p.activated_at IS NOT NULL OR p.invite_sent_at IS NOT NULL) AND p.funds_received_at IS NULL`).all<UnpaidRow>();
     for (const row of results) {
       const plan = await planOf(row.id);
       if (!plan) continue;
       const stamp = (column: string) => database.prepare(`UPDATE payment_plans SET ${column} = ? WHERE submission_id = ? AND ${column} IS NULL`).bind(at, row.id);
-      if (offerExpired(row.offer_expires_on, deps.zone, nowMs)) {
+      // Issue #152: one effective deadline (the UTC deadline, or the end of the date in the business zone for a date-only plan).
+      const deadlineMs = effectiveDeadlineMs(row, deps.zone), epoch = deadlineKey(deadlineMs);
+      if (nowMs >= deadlineMs) {
         // Item 6: the offer ended. A Card link sent with its invoice still open goes to the admins to cancel; nothing else is sent for an expired offer.
         if (row.status === "card_link_sent") {
           const open = await database.prepare("SELECT 1 FROM card_requests WHERE submission_id = ? AND closed_at IS NULL AND invoice_url IS NOT NULL AND invoice_cancelled_at IS NULL").bind(row.id).first();
-          if (open && await once(deps, `flag:expired-invoice:${row.id}:${row.offer_expires_on}`, at, null, () => raiseFlag(deps, plan, "expired_invoice", at), both(sameState(row.id, row.state), {
+          if (open && await once(deps, `flag:expired-invoice:${row.id}:${row.offer_deadline_at ? epoch : row.offer_expires_on}`, at, null, () => raiseFlag(deps, plan, "expired_invoice", at), both(sameState(row.id, row.state), {
             sql: "EXISTS (SELECT 1 FROM card_requests WHERE submission_id = ? AND closed_at IS NULL AND invoice_url IS NOT NULL AND invoice_cancelled_at IS NULL)", binds: [row.id] }))) counts.expiredInvoiceFlags++;
         }
         continue;
       }
-      const guard = both(unpaidGuard(row.id, row.offer_expires_on), sameState(row.id, row.state));
+      const guard = both(unpaidGuard(row.id, row.offer_expires_on, row.offer_deadline_at), sameState(row.id, row.state));
       const amount = dueOf(plan, 1), sentAt = Date.parse(row.invite_sent_at ?? row.activated_at);
-      // The last 24 hours: today + 24 hours is after the expiry date in the business time zone.
-      const lastDay = todayIn(deps.zone, nowMs + DAY) > row.offer_expires_on;
+      // The last 24 hours before the effective deadline (issue #152). The expiry reminder and the closer flag are keyed by the deadline (epoch seconds), so a time edit opens new
+      // ones; an old date key for the same deadline (a plan from before #152) counts as already sent.
+      const lastDay = nowMs >= deadlineMs - DAY;
+      const fired = async (prefix: string) => !row.offer_deadline_at && !!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ?").bind(`${prefix}:${row.id}:${row.offer_expires_on}`).first());
+      const expiryText = timedDeadlineText(row) ?? undefined;
       if (!row.reminder_1d_at && nowMs >= sentAt + DAY && nowMs < sentAt + 3 * DAY
         && await once(deps, `reminder:1d:${row.id}`, at, stamp("reminder_1d_at"), () => remind(deps, plan, "1d", amount, row.offer_expires_on, `reminder:1d:${row.id}`, at), guard)) counts.reminders++;
       if (!row.reminder_3d_at && nowMs >= sentAt + 3 * DAY
         && await once(deps, `reminder:3d:${row.id}`, at, stamp("reminder_3d_at"), () => remind(deps, plan, "3d", amount, row.offer_expires_on, `reminder:3d:${row.id}`, at), guard)) counts.reminders++;
-      if (lastDay && await once(deps, `reminder:expiry:${row.id}:${row.offer_expires_on}`, at, database.prepare("UPDATE payment_plans SET reminder_expiry_at = ? WHERE submission_id = ?").bind(at, row.id),
-        () => remind(deps, plan, "expiry", amount, row.offer_expires_on, `reminder:expiry:${row.id}:${row.offer_expires_on}`, at), guard)) counts.reminders++;
-      if (lastDay && await once(deps, `flag:closer:${row.id}:${row.offer_expires_on}`, at, database.prepare("UPDATE payment_plans SET closer_flag_at = ? WHERE submission_id = ?").bind(at, row.id),
-        () => raiseFlag(deps, plan, "closer", at, {}, { date: row.offer_expires_on, today }), guard)) counts.closerFlags++;
+      if (lastDay && !(await fired("reminder:expiry")) && await once(deps, `reminder:expiry:${row.id}:${epoch}`, at, database.prepare("UPDATE payment_plans SET reminder_expiry_at = ? WHERE submission_id = ?").bind(at, row.id),
+        () => remind(deps, plan, "expiry", amount, row.offer_expires_on, `reminder:expiry:${row.id}:${epoch}`, at), guard)) counts.reminders++;
+      if (lastDay && !(await fired("flag:closer")) && await once(deps, `flag:closer:${row.id}:${epoch}`, at, database.prepare("UPDATE payment_plans SET closer_flag_at = ? WHERE submission_id = ?").bind(at, row.id),
+        () => raiseFlag(deps, plan, "closer", at, {}, { date: row.offer_expires_on, today, deadline: expiryText }), guard)) counts.closerFlags++;
     }
   });
 
@@ -327,13 +335,14 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   // Round 3, item 2: least-tried and oldest first, attempts counted, given up after ACTIVATION_MAX_ATTEMPTS or a permanent failure. One plan failing does not stop the next.
   await job("activations", async () => {
     const { results } = await database.prepare(`SELECT p.submission_id AS id, p.created_at, p.split_approved_at FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.flow_version = 2 AND s.status IN ${FLOW_STATUSES_SQL}
-      AND p.activated_at IS NULL AND p.activation_failed_at IS NULL AND p.split_declined_at IS NULL AND (p.split_custom = 0 OR p.split_approved_at IS NOT NULL) AND p.created_at <= ?
-      ORDER BY p.activation_attempts, p.created_at, p.submission_id LIMIT 20`).bind(new Date(nowMs - 10 * 60_000).toISOString()).all<{ id: string; created_at: string; split_approved_at: string | null }>();
+      AND p.activated_at IS NULL AND p.activation_failed_at IS NULL AND p.split_declined_at IS NULL AND (p.split_custom = 0 OR p.split_approved_at IS NOT NULL) AND p.created_at <= ? AND NOT (${HELD_LETTER_SQL})
+      ORDER BY p.activation_attempts, p.created_at, p.submission_id LIMIT 20`).bind(new Date(nowMs - 10 * 60_000).toISOString(), at, todayIn(deps.zone, nowMs)).all<{ id: string; created_at: string; split_approved_at: string | null }>();
     for (const row of results) {
       try {
-        const attempt = await database.prepare(`UPDATE payment_plans SET activation_attempts = activation_attempts + 1 WHERE submission_id = ? AND activated_at IS NULL AND activation_failed_at IS NULL AND split_declined_at IS NULL
-          AND (split_custom = 0 OR split_approved_at IS NOT NULL) AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND flow_version = 2 AND status IN ${FLOW_STATUSES_SQL}) RETURNING activation_attempts`)
-          .bind(row.id).first<{ activation_attempts: number }>();
+        const attempt = await database.prepare(`UPDATE payment_plans AS p SET activation_attempts = activation_attempts + 1 WHERE submission_id = ? AND activated_at IS NULL AND activation_failed_at IS NULL AND split_declined_at IS NULL
+          AND (split_custom = 0 OR split_approved_at IS NOT NULL) AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = p.submission_id AND flow_version = 2 AND status IN ${FLOW_STATUSES_SQL})
+          AND NOT (${HELD_LETTER_SQL}) RETURNING activation_attempts`)
+          .bind(row.id, at, todayIn(deps.zone, nowMs)).first<{ activation_attempts: number }>();
         if (!attempt) continue;
         const result = await activatePlan(deps, row.id);
         if (result === "activated") { counts.activations++; continue; }
@@ -404,11 +413,13 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
           if (date && date !== secondDueOn({ splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on })) { await close(); continue; }
         } else {
           // Round 9: an unpaid offer that has expired gets no more reminder copies (the expiry rule, criterion 15).
-          if (offerExpired(plan.offer_expires_on, deps.zone, nowMs)) { await close(); continue; }
+          if (deadlinePassed(plan, deps.zone, nowMs)) { await close(); continue; }
           amount = dueOf(plan, 1); on = plan.offer_expires_on;
+          // Issue #152 (transitional until #155): an expiry key holds a date (before #152) or the deadline in epoch seconds; either must still name the effective deadline.
+          if (date && (/^\d+$/.test(date) ? date !== deadlineKey(effectiveDeadlineMs(plan, deps.zone)) : date !== plan.offer_expires_on)) { await close(); continue; }
         }
-        // The expiry and second-payment keys hold their date: a changed date ends the old copy.
-        const guard = second ? secondGuard(id) : unpaidGuard(id, date ?? plan.offer_expires_on);
+        // The expiry and second-payment keys hold their date or deadline: a changed one ends the old copy.
+        const guard = second ? secondGuard(id) : unpaidGuard(id, plan.offer_expires_on, plan.offer_deadline_at);
         const claim = both(guard, sameState(id, state));
         const claimed = await database.prepare(`UPDATE scheduled_sends SET sent_at = ? WHERE key = ? AND completed_at IS NULL AND sent_at = ? AND ${claim.sql}`).bind(at, row.key, row.sent_at, ...claim.binds).run();
         if (claimed.meta.changes !== 1) {

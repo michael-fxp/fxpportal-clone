@@ -34,11 +34,11 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
   // Owner, 19 Nov: while the wizard shows, its title sits inside the step card and the offer alert below it.
   const wizard = !proofUploaded && !paid && !card && !screen.expired;
   const title = topUpRejected ? "Complete your payment" : screen.playerText;
-  const offerOpen = <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>Complete your payment before the end of that day.</Alert>;
+  const offerOpen = <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>{screen.timed ? "Complete your payment before then." : "Complete your payment before the end of that day."}</Alert>;
   return (
     <div className="admin-grid">
       {!wizard && !verifying && !card && !paid && <h1>{title}</h1>}
-      {verifying && !screen.canUpload ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended on {screen.expiresText}. Contact your closer for a new offer.</Alert>
+      {verifying && !screen.canUpload ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
         : !wizard && !paid && !card && !verifying && offerOpen}
       {verifying && (
         // UI refresh: one icon, a short title, one next step, the receipt and one action.

@@ -175,3 +175,10 @@ export function intakeEditSpecs(fields: readonly GhlField[]): IntakeEditSpec[] {
   }
   return out;
 }
+
+/** Issue #152, row 7: the GHL "Application Playing Level" id (the Application collection). Setup reads this one field for closers; the collection stays staff only. */
+export const PLAYING_LEVEL_FIELD_ID = "QLlLDsofbMdl5ZRlrfq0";
+/** The contact's Application Playing Level as plain text, "" when empty. */
+export function playingLevelOf(contact: GhlContact): string {
+  return plain(customValue(contact, [{ id: PLAYING_LEVEL_FIELD_ID } as GhlField])).slice(0, 200);
+}

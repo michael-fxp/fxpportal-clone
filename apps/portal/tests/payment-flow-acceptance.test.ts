@@ -12,13 +12,12 @@ import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from 
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { CLOSER_CARD_LINE, TERMS_VERSION, emptySetup, wordingProblems } from "../src/lib/payment-plan";
 import { LETTER_SUBJECT, REMINDER_SUBJECT } from "../src/lib/payment-flow-mail";
-import { PLAYER_INVITE_SUBJECT } from "../src/lib/player-invite-mail";
 import { PaymentSetupSection, SETUP_SECTION } from "../src/components/payment-setup-section";
 import { listCvQueue } from "../src/server/cv";
 import { listAdminVideos } from "../src/server/videos";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
-import { receiptFile, validAnswers } from "./onboarding-fixtures";
+import { LETTER_SETUP, receiptFile, validAnswers } from "./onboarding-fixtures";
 
 /*
  * Plan 0108, acceptance coverage (audit of PR #150): one test per criterion sub-point that the other files covered only in part. Local D1 and R2, a recording mailer, a fixed clock,
@@ -58,7 +57,7 @@ async function seeded(states: readonly SeedState[]) {
 /** The closer's onboarding form through the API (the payment-flow-api shape). */
 const setupFields = (patch: Record<string, string> = {}) => ({
   package: "one_window", windows: "Winter 2027", paymentOption: "split", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
-  payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...patch,
+  payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...LETTER_SETUP, ...patch,
 });
 async function viaApi() {
   const { proxy, database, files } = await openPortalDb(), sent: Mail[] = [];
@@ -110,9 +109,10 @@ test("AC2: a default split (default amounts and due date) sends the letter and t
     assert.equal(plan?.payment_option, "split"); assert.equal(plan?.split_custom, 0); assert.equal(plan?.split_first_minor, 125000); assert.equal(plan?.split_second_minor, 125000); assert.equal(plan?.split_due_date, null);
     assert.ok(plan?.activated_at); assert.ok(plan?.letter_sent_at);
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [
-      ["dana.default@example.test", PLAYER_INVITE_SUBJECT], ["dana.default@example.test", LETTER_SUBJECT], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
-    ], "no reviewer alert, nothing waits");
-    assert.match(sent[1].text, /€1,250.00 now, €1,250.00 due 28 days after we receive your first payment/);
+      ["dana.default@example.test", LETTER_SUBJECT], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
+    ], "no reviewer alert, nothing waits; one setup email carries the letter and the login (plan 0109)");
+    assert.match(sent[0].text, /Set your password: /);
+    assert.match(sent[0].text, /€1,250.00 now, €1,250.00 due 28 days after we receive your first payment/);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE kind = 'payment_split'").first<{ n: number }>())?.n, 0);
   } finally { await proxy.dispose(); }
 });

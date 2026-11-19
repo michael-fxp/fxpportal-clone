@@ -1,0 +1,269 @@
+import { addDays, defaultSplit, euro, longDate, secondDueText } from "./payment-plan";
+import { dateOk } from "./onboarding";
+
+/**
+ * Issue #152, "Acceptance Letter: personalised fields". Pure: the closer's letter fields and their checks, the offer deadline (local date and time in an IANA zone, one UTC instant),
+ * the case study choices, the per-package fixed copy and the letter values the welcome-pdf Worker draws (POST /letter). No database, no clock.
+ */
+
+/* ---------- Fields and limits (Owner question 7: 200 for rows 6 to 9, 400 for row 10) ---------- */
+
+export const LETTER_LIMITS = { letterGoal: 200, playingLevel: 200, playingLevelDetail: 200, targetLevel: 200, firstMove: 200, pathway: 400 } as const;
+
+/** Routes for case studies (Owner question 6): a controlled list, the same in the picker and on the server. */
+export const ROUTES = [
+  { value: "north_america_to_oceania", label: "North America to Oceania" },
+  { value: "north_america_to_europe", label: "North America to Europe" },
+  { value: "europe_to_europe", label: "Within Europe" },
+  { value: "oceania_to_europe", label: "Oceania to Europe" },
+  { value: "uk_to_europe", label: "UK to Europe" },
+  { value: "other", label: "Other route" },
+] as const;
+export const routeLabel = (value: string) => ROUTES.find(route => route.value === value)?.label ?? value;
+
+/** Row 5 (Owner question 3): the letter's package labels. */
+export const LETTER_PACKAGE_LABEL: Record<string, string> = { one_window: "One Window Pathway", two_window: "Two Window Pathway" };
+
+/** Row 10 (Owner question 4): the default "Why this pathway" text. One Window has none until the owner supplies it: the closer writes it. */
+export const DEFAULT_PATHWAY: Record<string, string> = {
+  two_window: "Your goal is two steps, not one. Window one gets you senior minutes. Window two uses them to move up, with your profile rebuilt from real club feedback in between.",
+  one_window: "",
+};
+
+/** Per-package fixed copy (Owner question 5): the mock's Two Window text. One Window is held until supplied (empty: the block is left out). */
+export const INCLUDED: Record<string, readonly string[]> = {
+  two_window: [
+    "Club ready CV, professional highlight video and player profile",
+    "Active outreach to decision makers in your target markets, two full pushes",
+    "Private opportunity network",
+    "Founder strategy call, plus a window one debrief and a re targeted strategy for window two",
+    "Profile rebuild using club feedback from window one",
+    "Bi weekly progress reviews, app access, trial and travel logistics",
+    "Your own player portal, where your strategy, opportunities and updates live",
+  ],
+  one_window: [],
+};
+/**
+ * The guarantee intro. Row 15 (the wording about a push that produces no opportunity) is awaiting approval and must not go live, so it is not here; the approved intro sentence of
+ * the mock is, for Two Window only.
+ */
+export const GUARANTEE_INTRO: Record<string, string> = {
+  two_window: "Two 3 month pushes across two transfer windows within 18 months, six months of planned work in total, each working toward a genuine trial or contract opportunity.",
+  one_window: "",
+};
+
+/** What the closer types for the letter. Strings, like the rest of the setup. */
+export type LetterAnswers = {
+  strategyCallOn: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; playingLevelConfirmed: string; targetLevel: string; firstMove: string; pathway: string;
+  route: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
+};
+export const emptyLetterAnswers = (): LetterAnswers => ({
+  strategyCallOn: "", letterGoal: "", playingLevel: "", playingLevelDetail: "", playingLevelConfirmed: "", targetLevel: "", firstMove: "", pathway: "", route: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
+});
+/** The letter part of the setup as the server stores it. `caseStudy` is resolved later against the library (it needs the database). */
+export type LetterSetup = {
+  strategyCallOn: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; targetLevel: string; firstMove: string; pathway: string; route: string;
+  caseStudy: string; offerExpiresTime: string; offerZone: string; deadlineMs: number;
+};
+
+/* ---------- Time zones and the deadline (row 14) ---------- */
+
+export const TIME_OK = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** A real IANA zone name the runtime knows ("UTC" too). */
+export function zoneOk(zone: string): boolean {
+  if (!zone || zone.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(zone)) return false;
+  try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; }
+}
+/** The zones for the picker: the runtime's list, UTC first. */
+export function zoneOptions(): { value: string; label: string }[] {
+  let zones: string[] = [];
+  try { zones = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.("timeZone") ?? []; } catch { zones = []; }
+  return ["UTC", ...zones.filter(zone => zone !== "UTC")].map(zone => ({ value: zone, label: zone.replaceAll("_", " ") }));
+}
+/** "YYYY-MM-DDTHH:MM" of an instant in a zone. */
+function localOf(ms: number, zone: string): string {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date(ms)).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+/**
+ * The one instant at which a zone's wall clock reads this local date and time. "gap": the time does not exist there (DST spring forward); "overlap": it happens twice (DST fall back).
+ * Works by trying the zone's offsets around that day: every candidate whose wall clock matches is a real instant.
+ */
+export function zonedInstant(date: string, time: string, zone: string): { ok: true; ms: number } | { ok: false; reason: "invalid" | "gap" | "overlap" } {
+  if (!dateOk(date) || !TIME_OK.test(time) || !zoneOk(zone)) return { ok: false, reason: "invalid" };
+  const local = Date.parse(`${date}T${time}:00Z`), wanted = `${date}T${time}`;
+  const offsets = new Set<number>();
+  for (const probe of [local - 36e5 * 36, local - 36e5 * 12, local, local + 36e5 * 12, local + 36e5 * 36]) {
+    offsets.add(Date.parse(`${localOf(probe, zone)}:00Z`) - Math.floor(probe / 60_000) * 60_000);
+  }
+  const hits = [...new Set([...offsets].map(offset => local - offset).filter(ms => localOf(ms, zone) === wanted))];
+  if (hits.length === 1) return { ok: true, ms: hits[0] };
+  return { ok: false, reason: hits.length ? "overlap" : "gap" };
+}
+/** "Friday, November 13, 2026" from YYYY-MM-DD: the onboarding date format (owner, 19 Nov 2026, lib/dates.ts) with the weekday. */
+export function weekdayDate(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+/** "Tuesday, November 17, 2026, 18:00" in the zone, then "your time" for the player or the zone name for a copy. */
+export function deadlineText(ms: number, zone: string, audience: "player" | "copy"): string {
+  const [date, time] = localOf(ms, zone).split("T");
+  return `${weekdayDate(date)}, ${time} ${audience === "player" ? "your time" : zone}`;
+}
+
+/**
+ * The one effective deadline (Offer expiry): the UTC deadline when the plan has one, else (old date-only plans) the end of the expiry date in the business zone, that is the start
+ * of the next day there.
+ */
+export function effectiveDeadlineMs(plan: { offer_expires_on: string; offer_deadline_at?: string | null }, businessZone: string): number {
+  if (plan.offer_deadline_at) { const ms = Date.parse(plan.offer_deadline_at); if (Number.isFinite(ms)) return ms; }
+  const next = addDays(plan.offer_expires_on, 1);
+  for (const time of ["00:00", "01:00", "02:00", "03:00"]) { const found = zonedInstant(next, time, businessZone); if (found.ok) return found.ms; }
+  return Date.parse(`${next}T00:00:00Z`);
+}
+export const deadlinePassed = (plan: { offer_expires_on: string; offer_deadline_at?: string | null }, businessZone: string, nowMs: number) => nowMs >= effectiveDeadlineMs(plan, businessZone);
+/** How a deadline reads on the portal and in reminders: the exact time and zone for a timed offer; null for a date-only plan (the caller keeps the end-of-day wording). */
+export const timedDeadlineText = (plan: { offer_deadline_at?: string | null; offer_zone?: string | null }) =>
+  plan.offer_deadline_at && plan.offer_zone ? deadlineText(Date.parse(plan.offer_deadline_at), plan.offer_zone, "copy") : null;
+
+/* ---------- Validation ---------- */
+
+const freeText = (value: string, max: number, label: string): string | undefined => {
+  if (!value) return `Enter ${label}.`;
+  if (value.length > max) return `Keep this under ${max} characters.`;
+  return undefined;
+};
+
+/**
+ * The letter fields of a setup (Validation): trimmed, rows 4, 6, 8, 9 and 10 required, row 7 confirmed or typed, row 4 not in the future, the deadline one future instant in the
+ * confirmed zone, the route from the list. `expiresOn` is the setup's offer expiry date (the local date in the player's zone). The case study is checked later against the library.
+ */
+export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, today: string, nowMs: number): { setup?: LetterSetup; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  if (!dateOk(s.strategyCallOn)) errors.strategyCallOn = "Enter the date of the strategy call.";
+  else if (s.strategyCallOn > today) errors.strategyCallOn = "The strategy call date cannot be in the future.";
+  const problems: [keyof typeof LETTER_LIMITS, string][] = [["letterGoal", "the player's goal in their words"], ["targetLevel", "the target level and region"], ["firstMove", "what the first move must achieve"], ["pathway", "why this pathway"]];
+  for (const [key, label] of problems) { const problem = freeText(s[key], LETTER_LIMITS[key], label); if (problem) errors[key] = problem; }
+  const level = freeText(s.playingLevel, LETTER_LIMITS.playingLevel, "the player's current level");
+  if (level) errors.playingLevel = level;
+  else if (s.playingLevelConfirmed !== "yes") errors.playingLevelConfirmed = "Confirm the level with the player.";
+  if (s.playingLevelDetail.length > LETTER_LIMITS.playingLevelDetail) errors.playingLevelDetail = `Keep this under ${LETTER_LIMITS.playingLevelDetail} characters.`;
+  if (!ROUTES.some(route => route.value === s.route)) errors.route = "Choose the player's route.";
+  if (!s.caseStudy) errors.caseStudy = "Choose a case study, or No case study.";
+  let deadlineMs = 0;
+  if (!zoneOk(s.offerZone)) errors.offerZone = "Choose the player's time zone.";
+  else if (!TIME_OK.test(s.offerExpiresTime)) errors.offerExpiresTime = "Enter the time the offer ends, for example 18:00.";
+  else if (dateOk(s.expiresOn)) {
+    const found = zonedInstant(s.expiresOn, s.offerExpiresTime, s.offerZone);
+    if (!found.ok) errors.offerExpiresTime = found.reason === "gap" ? "That time does not exist on that day in this time zone (the clocks change). Choose another time."
+      : found.reason === "overlap" ? "That time happens twice on that day in this time zone (the clocks change). Choose another time." : "Enter the time the offer ends, for example 18:00.";
+    else if (found.ms <= nowMs) errors.offerExpiresTime = "The offer must end in the future.";
+    else deadlineMs = found.ms;
+  }
+  if (Object.keys(errors).length) return { errors };
+  return {
+    errors,
+    setup: {
+      strategyCallOn: s.strategyCallOn, letterGoal: s.letterGoal, playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail, targetLevel: s.targetLevel, firstMove: s.firstMove,
+      pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
+    },
+  };
+}
+
+/* ---------- Case study selection (rows 17 and 18) ---------- */
+
+export type CaseStudy = { id: string; route_key: string; package: string; name: string; text: string; url: string; is_default: number };
+export const NO_CASE_STUDY = "none";
+/** An https address with a host and no credentials (row 18). */
+export function httpsOk(value: string): boolean {
+  try { const url = new URL(value); return url.protocol === "https:" && !!url.hostname && !url.username && !url.password; } catch { return false; }
+}
+/**
+ * The allowed choices for a route and package, and the preselected one. Stories matching both; else the package default; always "no case study". One match or (no match) a default
+ * is preselected; several matches are listed with no pick. Stories without a valid https link are never offered.
+ */
+export function caseStudyChoices(stories: readonly CaseStudy[], route: string, pkg: string): { choices: (CaseStudy & { match: boolean })[]; preselect: string } {
+  const valid = stories.filter(story => httpsOk(story.url) && story.package === pkg);
+  const matches = valid.filter(story => story.route_key === route).map(story => ({ ...story, match: true }));
+  if (matches.length) return { choices: matches, preselect: matches.length === 1 ? matches[0].id : "" };
+  const fallback = valid.find(story => story.is_default === 1);
+  return fallback ? { choices: [{ ...fallback, match: false }], preselect: fallback.id } : { choices: [], preselect: NO_CASE_STUDY };
+}
+/** The story the server saves on the plan, or null for "no case study"; undefined when the submitted choice is not allowed. */
+export function resolveCaseStudy(stories: readonly CaseStudy[], route: string, pkg: string, chosen: string): { name: string; text: string; url: string; match: boolean } | null | undefined {
+  if (chosen === NO_CASE_STUDY) return null;
+  const story = caseStudyChoices(stories, route, pkg).choices.find(item => item.id === chosen);
+  return story ? { name: story.name.trim(), text: story.text.trim(), url: story.url, match: story.match } : undefined;
+}
+
+/* ---------- The letter values (the snapshot; welcome-pdf POST /letter) ---------- */
+
+/** What the Worker draws: the same shape as `LetterValues` in apps/welcome-pdf/src/types.ts. */
+export type LetterValues = {
+  issuedOn: string; reference: string; headlineName: string; strategyCallOn: string; packageLabel: string; windows: string;
+  goal: string; playingLevel: string; playingLevelDetail: string; targetLevel: string; firstMove: string; pathway: string;
+  included: string[]; guaranteeIntro: string;
+  fullPrice: string; splitPrice: string; splitCaption: string; selected: "full" | "split"; splitIsQuote: boolean;
+  amountNow: string; amountNowNote: string; secondPayment: string; heldUntil: string;
+  caseStudy: { name: string; text: string; url: string; sameRoute: boolean } | null;
+};
+/** The plan as the letter reads it. */
+export type LetterPlanRow = {
+  reference: string; package: string; windows: string; payment_option: string; bt_price_minor: number; split_first_minor: number | null; split_second_minor: number | null;
+  split_due_date: string | null; first_funds_on: string | null; offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null;
+  strategy_call_on: string | null; letter_goal: string | null; playing_level: string | null; playing_level_detail: string | null; target_level: string | null; first_move: string | null;
+  pathway_text: string | null; case_study_choice: string | null; case_study_name: string | null; case_study_text: string | null; case_study_url: string | null; case_study_match: number | null;
+};
+/**
+ * The letter snapshot (Letter snapshot): saved on the plan before the first delivery attempt. `personalised` holds the Worker's values with the player's deadline wording; a copy
+ * swaps in `copyHeldUntil`. `plain` is the legacy letter (Fallbacks). Both carry the issue date and the deadline (UTC and zone) used.
+ */
+export type LetterSnapshot = {
+  issuedOn: string; deadlineAt: string; zone: string; heldUntil: string; copyHeldUntil: string;
+  /** Rows 11 and 12 as text (also the plain letter's price line). */
+  priceLine: string;
+  personalised: LetterValues | null;
+};
+/** Has every required new field: else it is a legacy plan and keeps the plain letter. */
+export const personalised = (plan: LetterPlanRow) => !!(plan.strategy_call_on && plan.letter_goal?.trim() && plan.playing_level?.trim() && plan.target_level?.trim() && plan.first_move?.trim()
+  && plan.pathway_text?.trim() && plan.offer_deadline_at && plan.offer_zone && plan.case_study_choice);
+/** Row 3: the first name, trimmed, upper case; PLAYER when blank. */
+export const headlineName = (firstName: unknown) => (typeof firstName === "string" && firstName.trim() ? firstName.trim().toLocaleUpperCase("en") : "PLAYER");
+
+/**
+ * Builds the snapshot from the live plan. `issuedOn` (YYYY-MM-DD, business zone) is kept from an earlier snapshot. Row 14 for a date-only plan: the end of the day in the business
+ * zone, labelled with that zone, never "your time".
+ */
+export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; issuedOn: string; businessZone: string; priceLine: string }): LetterSnapshot {
+  const deadlineMs = effectiveDeadlineMs(plan, input.businessZone), timed = !!(plan.offer_deadline_at && plan.offer_zone);
+  const zone = timed ? plan.offer_zone! : input.businessZone;
+  const heldUntil = timed ? deadlineText(deadlineMs, zone, "player") : `the end of ${weekdayDate(plan.offer_expires_on)} (${zone})`;
+  const copyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy") : heldUntil;
+  const base = { issuedOn: input.issuedOn, deadlineAt: new Date(deadlineMs).toISOString(), zone, heldUntil, copyHeldUntil, priceLine: input.priceLine };
+  if (!personalised(plan)) return { ...base, personalised: null };
+  const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor;
+  const quote = defaultSplit(plan.bt_price_minor);
+  const first = split ? plan.split_first_minor! : quote.firstMinor, second = split ? plan.split_second_minor! : quote.secondMinor;
+  const due = secondDueText({ splitSecondMinor: second, splitDueDate: split ? plan.split_due_date : null, firstFundsOn: split ? plan.first_funds_on : null });
+  const story = plan.case_study_choice !== NO_CASE_STUDY && plan.case_study_name && plan.case_study_text && plan.case_study_url
+    ? { name: plan.case_study_name, text: plan.case_study_text, url: plan.case_study_url, sameRoute: plan.case_study_match === 1 } : null;
+  return {
+    ...base,
+    personalised: {
+      issuedOn: longDate(input.issuedOn), reference: plan.reference, headlineName: headlineName(input.firstName), strategyCallOn: weekdayDate(plan.strategy_call_on!),
+      packageLabel: LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, windows: plan.windows,
+      goal: plan.letter_goal!, playingLevel: plan.playing_level!, playingLevelDetail: plan.playing_level_detail?.trim() ?? "", targetLevel: plan.target_level!, firstMove: plan.first_move!,
+      pathway: plan.pathway_text!, included: [...(INCLUDED[plan.package] ?? [])], guaranteeIntro: GUARANTEE_INTRO[plan.package] ?? "",
+      fullPrice: euro(plan.bt_price_minor), splitPrice: `${euro(first)} + ${euro(second)}`,
+      // Full selected: the split box is a quote, its caption the default 28 days.
+      splitCaption: split ? due : `${euro(second)} due 28 days after we receive your first payment`,
+      selected: split ? "split" : "full", splitIsQuote: !split,
+      amountNow: euro(split ? first : plan.bt_price_minor), amountNowNote: split ? "(first of two payments)" : "", secondPayment: split ? due : "",
+      heldUntil, caseStudy: story,
+    },
+  };
+}
+/** The Worker's values for one recipient: the player reads "your time", a copy (payer, parent) the zone name. */
+export const valuesFor = (snapshot: LetterSnapshot, audience: "player" | "copy"): LetterValues | null =>
+  snapshot.personalised ? { ...snapshot.personalised, heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil } : null;

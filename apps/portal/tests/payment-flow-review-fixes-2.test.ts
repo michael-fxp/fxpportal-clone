@@ -71,7 +71,7 @@ test("round 2 item 1: activation is recoverable: a transient failure leaves it o
     assert.equal(linked?.status, "invited");
     const subjects = () => sent.map(mail => `${mail.to}|${mail.subject}`).sort();
     const first = subjects();
-    assert.equal(first.length, 3, "set-password email, letter, payer copy");
+    assert.equal(first.length, 2, "the letter with the login (plan 0109), payer copy");
     assert.ok((await plan("awaiting_payment"))?.activated_at && (await plan("awaiting_payment"))?.letter_sent_at && (await plan("awaiting_payment"))?.invite_sent_at);
     assert.equal(await quietly(() => activatePlan(flow, id)), "done");
     assert.deepEqual(subjects(), first, "a repeat sends nothing");

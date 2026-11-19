@@ -5,14 +5,19 @@ import type { Mail } from "@/lib/approval-notice";
 import type { AppEnvironment } from "@/lib/version";
 import {
   BANK_CURRENCIES, CARD_BUTTON_LABEL, PAYMENT_ONLY, PLAN_STATUSES, bankDetailsSchema, cardReasonLabel, cardRequestSchema, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro, fxCurrencyFor, isPlanStatus, longDate, methodLabel,
-  nextPlanStatus, offerExpired, packageLabel, paymentReference, planActionSchema, playerGate, priceLine, publicCode, rateOk, secondDueOn, todayIn, secondDueText,
+  nextPlanStatus, packageLabel, paymentReference, planActionSchema, playerGate, priceLine, publicCode, rateOk, secondDueOn, todayIn, secondDueText,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
-import type { Recipient } from "@/lib/payment-flow-mail";
+import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
+import { buildSnapshot, deadlinePassed, deadlineText, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
+import type { LetterSnapshot, LetterValues } from "@/lib/letter-fields";
 import { issueInvitation } from "./player-invite";
+import { getOrMintInvitation, sendLoginLink } from "./login-link";
+import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
+import { NEW_FLOW_INVITE_HOURS } from "@/lib/player-invite-mail";
 import type { InviteDeps } from "./player-invite";
 import { readCapped } from "./onboarding";
 import { requireSameOrigin } from "./security";
@@ -23,6 +28,7 @@ import { linkFlowContact, requestWhatsapp, whatsappReadiness } from "./payment-f
 import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
 import { redactMailText, withMailEvidence } from "./player-mail-evidence";
 import { journeyAssets } from "./journey-assets";
+import { WELCOME_DOWNLOAD_NAME, welcomeKey } from "@/lib/welcome-link";
 import type { CvStoredStatus } from "@/lib/cv";
 import type { VideoStatus } from "@/lib/video";
 
@@ -45,6 +51,8 @@ export type FlowDeps = {
   /** BUSINESS_TIME_ZONE: the offer expires at the end of its date there. */
   zone: string;
   contact?: string;
+  /** Issue #152: the Acceptance Letter PDF from the welcome-pdf Worker (POST /letter), or undefined when it could not be made. Never throws. Without it: the plain letter. */
+  letterPdf?: (values: LetterValues) => Promise<Uint8Array | undefined>;
   /** Makes the Welcome Pack and returns its link (welcome-pdf Worker). Never throws. */
   welcomePdf?: (playerEmail: string, recipientName: string) => Promise<string | undefined>;
   now?: () => number;
@@ -53,6 +61,8 @@ export type FlowDeps = {
   defer?: (work: Promise<unknown>) => void;
   /** GHL settings (phase 3): the player's contact and the WhatsApp requests. Without it, or read-only, the contact is portal-only and WhatsApp is stubbed. */
   ghl?: () => Promise<GhlConfig>;
+  /** Plan 0109: the payment_flow_v2 switch as it stands now (D1 setting or env). Off: no parent account is made. Without it the D1 setting is read. */
+  flowEnabled?: () => Promise<boolean>;
 };
 
 const log = (event: string) => console.error(JSON.stringify({ event }));
@@ -116,7 +126,7 @@ export async function sendLoggedResult(deps: FlowDeps, submissionId: string, rec
   if (!mailAllowed(deps.environment, deps.testRecipients, mail.to)) { log("payment_mail_refused"); await record(deps, submissionId, "email_skipped", { template, recipient, reason: "mail_guard" }); return "skipped"; }
   try {
     await deps.mailer(mail);
-    if (recipient === "player" || recipient === "payer") await record(deps, submissionId, "email_sent", { template, recipient, subject: mail.subject, text: redactMailText(mail.text), attachments: (mail.attachments ?? []).map(file => file.filename) });
+    if (recipient === "player" || recipient === "payer" || recipient === "parent") await record(deps, submissionId, "email_sent", { template, recipient, subject: mail.subject, text: redactMailText(mail.text), attachments: (mail.attachments ?? []).map(file => file.filename) });
     return "sent";
   } catch { log("payment_mail_failed"); await record(deps, submissionId, "email_failed", { template, recipient }); return "failed"; }
 }
@@ -124,20 +134,25 @@ export async function sendLoggedResult(deps: FlowDeps, submissionId: string, rec
 /* ---------- Setup (saved with the submission, onboarding.ts) ---------- */
 
 /** The insert of the plan row and its first event. Conditional on the submission row, so it goes in only when the submission did. */
-export async function planStatements(database: D1Database, input: { submissionId: string; setup: Setup; at: string; actorId: string; code?: string }): Promise<D1PreparedStatement[]> {
+export async function planStatements(database: D1Database, input: { submissionId: string; setup: Setup; story?: { name: string; text: string; url: string; match: boolean } | null; at: string; actorId: string; code?: string }): Promise<D1PreparedStatement[]> {
   let code = input.code ?? publicCode();
   for (let attempt = 0; attempt < 5 && !input.code; attempt++) {
     if (!(await database.prepare("SELECT 1 FROM payment_plans WHERE public_code = ?").bind(code).first())) break;
     code = publicCode();
   }
-  const { setup } = input, split = setup.split;
+  const { setup } = input, split = setup.split, letter = setup.letter, story = input.story ?? null;
   return [
     database.prepare(`INSERT INTO payment_plans(submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, split_first_minor, split_second_minor,
-        split_due_date, split_custom, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, created_at, updated_at)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2)`)
+        split_due_date, split_custom, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, created_at, updated_at,
+        strategy_call_on, letter_goal, playing_level, playing_level_detail, target_level, first_move, pathway_text, route_key, case_study_choice, case_study_name, case_study_text, case_study_url,
+        case_study_match, offer_expires_time, offer_zone, offer_deadline_at)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2)`)
       .bind(input.submissionId, code, paymentReference(code), setup.package, setup.windows, setup.paymentOption, setup.price.btMinor, setup.price.standardMinor, setup.price.savingMinor,
         split?.firstMinor ?? null, split?.secondMinor ?? null, split?.dueDate ?? null, setup.custom ? 1 : 0, setup.offerExpiresOn, setup.country, setup.settlementCurrency,
-        setup.payer.name, setup.payer.email, setup.payer.whatsapp, input.at, input.at, input.submissionId),
+        setup.payer.name, setup.payer.email, setup.payer.whatsapp, input.at, input.at,
+        letter.strategyCallOn, letter.letterGoal, letter.playingLevel, letter.playingLevelDetail || null, letter.targetLevel, letter.firstMove, letter.pathway, letter.route,
+        story ? letter.caseStudy : "none", story?.name ?? null, story?.text ?? null, story?.url ?? null, story ? (story.match ? 1 : 0) : null,
+        letter.offerExpiresTime, letter.offerZone, iso(letter.deadlineMs), input.submissionId),
     database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
       .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country }), input.submissionId),
   ];
@@ -152,11 +167,19 @@ type PlanRow = {
   payer_name: string; payer_email: string; payer_whatsapp: string; split_approved_at: string | null; split_declined_at: string | null; split_decline_reason: string | null; activated_at: string | null;
   letter_sent_at: string | null; invite_sent_at: string | null; terms_accepted_at: string | null; terms_version: string | null; fx_currency: string | null; fx_rate: string | null; fx_fixed_at: string | null;
   funds_received_at: string | null; first_funds_on: string | null; paid_in_full_card: number; welcome_sent_at: string | null; activation_failed_at: string | null; welcome_failed_at: string | null;
+  parent_account_id: string | null; parent_invite_sent_at: string | null;
+  // Issue #152: the letter fields, the timed deadline and the letter snapshot (NULL on a legacy plan).
+  strategy_call_on: string | null; letter_goal: string | null; playing_level: string | null; playing_level_detail: string | null; target_level: string | null; first_move: string | null;
+  pathway_text: string | null; route_key: string | null; case_study_choice: string | null; case_study_name: string | null; case_study_text: string | null; case_study_url: string | null;
+  case_study_match: number | null; offer_expires_time: string | null; offer_zone: string | null; offer_deadline_at: string | null; letter_issued_on: string | null; letter_snapshot_json: string | null;
 };
 const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.player_email, s.answers_json, s.player_account_id, s.submitted_by_user_id, s.version, p.public_code, p.reference, p.package, p.windows,
   p.payment_option, p.bt_price_minor, p.standard_price_minor, p.saving_minor, p.split_first_minor, p.split_second_minor, p.split_due_date, p.split_custom, p.offer_expires_on, p.country, p.settlement_currency,
   p.payer_name, p.payer_email, p.payer_whatsapp, p.split_approved_at, p.split_declined_at, p.split_decline_reason, p.activated_at, p.letter_sent_at, p.invite_sent_at, p.terms_accepted_at, p.terms_version,
-  p.fx_currency, p.fx_rate, p.fx_fixed_at, p.funds_received_at, p.first_funds_on, p.paid_in_full_card, p.welcome_sent_at, p.activation_failed_at, p.welcome_failed_at
+  p.fx_currency, p.fx_rate, p.fx_fixed_at, p.funds_received_at, p.first_funds_on, p.paid_in_full_card, p.welcome_sent_at, p.activation_failed_at, p.welcome_failed_at,
+  p.parent_account_id, p.parent_invite_sent_at,
+  p.strategy_call_on, p.letter_goal, p.playing_level, p.playing_level_detail, p.target_level, p.first_move, p.pathway_text, p.route_key, p.case_study_choice, p.case_study_name, p.case_study_text,
+  p.case_study_url, p.case_study_match, p.offer_expires_time, p.offer_zone, p.offer_deadline_at, p.letter_issued_on, p.letter_snapshot_json
   FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id`;
 export type { PlanRow };
 export const loadPlan = (database: D1Database, submissionId: string) => database.prepare(`${PLAN_SELECT} WHERE s.id = ? AND s.flow_version = 2`).bind(submissionId).first<PlanRow>();
@@ -214,6 +237,12 @@ export const FLOW_STATUSES_SQL = `(${PLAN_STATUSES.map(status => `'${status}'`).
  */
 const ACTIVATABLE = `activated_at IS NULL AND split_declined_at IS NULL AND (split_custom = 0 OR split_approved_at IS NOT NULL)
   AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND flow_version = 2 AND status IN ${FLOW_STATUSES_SQL})`;
+/**
+ * Issue #152 (Offer expiry, held letter): the plan expired (effective deadline) while the player letter step is still pending. One condition for the activation job's query and its
+ * attempt count, so a held plan neither fills the batch nor uses a retry. Binds: now (ISO), today in the business zone (YYYY-MM-DD). `p` is the payment_plans alias.
+ */
+export const HELD_LETTER_SQL = `((p.offer_deadline_at IS NOT NULL AND p.offer_deadline_at <= ?) OR (p.offer_deadline_at IS NULL AND p.offer_expires_on < ?))
+  AND NOT EXISTS (SELECT 1 FROM scheduled_sends ss WHERE ss.key = 'activation:letter:' || p.submission_id AND ss.completed_at IS NOT NULL)`;
 /** Review round 4, item 3: a WhatsApp request that failed or found no contact is a failed step (retried); the staging or read-only stub is done on purpose. */
 const whatsappDone = (result: Awaited<ReturnType<typeof requestWhatsapp>>) => result === "requested" || result === "stubbed";
 /** Round 7, item 4: a step outcome that tells a no-contact failure apart from any other (only that one gives back the job's attempt). */
@@ -247,38 +276,79 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
     // Phase 3: the player's contact, so Steps 1 to 5 work from Proof uploaded (portal-only outside live GHL). A live GHL failure is retried by the scheduled job.
     await linkFlowContact(deps, submissionId);
     await once("account", async () => { await eventStatement(database, { submissionId, kind: "account_created", at, detail: { existing: account.existing }, newId: deps.newId }).run(); return true; });
+    const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
+    // Review round 6, item 6: once Funds received is ticked the letter ("offer open until..., pay now") is never sent; its steps complete as skipped, with an evidence note.
+    const paidSkip = async (step: string) => {
+      const row = await database.prepare("SELECT funds_received_at FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ funds_received_at: string | null }>();
+      if (!row?.funds_received_at) return false;
+      await record(deps, submissionId, "letter_skipped", { step, reason: "funds_received" });
+      return true;
+    };
+    const inviteDeps = inviteDepsOf(deps);
+    // The standard set-password email (72-hour link, stored on the plan): only where no letter can carry the login (a letter skipped after Funds received) and for a WhatsApp renewal.
+    const invite = () => issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, hours: NEW_FLOW_INVITE_HOURS, newFlow: true, onLink: async (href, id) => { await storeInviteLink(database, submissionId, href, id); } });
+    const inviteDone = (result: Awaited<ReturnType<typeof invite>>) => deps.environment === "production" ? result === "sent" : result !== "failed";
+    /*
+     * Plan 0109, Gap 1 (J2): ONE setup email to the player, the Acceptance Letter PDF and a "Set your password" button. The link comes from `getOrMintInvitation` under the account's
+     * invitation lock: the plan's open link is re-used, so a retry after a failed send carries the same (current, valid) link, and a failed send never revokes it. A letter that was
+     * sent is never sent again (its step key). `invite_sent_at` is stamped when the letter with the login succeeds (reminders start then).
+     */
+    await once("letter", async () => {
+      if (await paidSkip("letter")) {
+        if (account.status === "active") return true;
+        const outcome = await withInviteLock(database, account.id, nowMs, async () => {
+          const result = await invite();
+          if (result === "sent") await database.prepare("UPDATE payment_plans SET invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
+          return inviteDone(result);
+        });
+        return outcome === "held" ? false : outcome;
+      }
+      // Issue #152 (held letter): an expired offer gets no letter until it is extended; the send claim rechecks the effective deadline.
+      const live = (await loadPlan(database, submissionId)) ?? plan;
+      if (deadlinePassed(live, deps.zone, nowMs)) { await record(deps, submissionId, "letter_held", { reason: "offer_expired" }); return false; }
+      // Issue #152: the snapshot is saved before the first delivery attempt and refreshed on a retry (an extension changes the deadline); it freezes once this step completes.
+      const snapshot = await letterSnapshot(deps, live, nowMs);
+      const file = await letterAttachment(deps, snapshot, input, "player");
+      if (!file) return false;
+      const send = async (setPasswordUrl?: string) => {
+        const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, ...snapshotWords(snapshot, "player"), to: plan.player_email, copy: false, setPasswordUrl }), attachments: [file] }, "acceptance_letter");
+        if (result === "sent") await database.prepare(`UPDATE payment_plans SET letter_sent_at = ?${setPasswordUrl ? ", invite_sent_at = ?" : ""} WHERE submission_id = ?`).bind(...(setPasswordUrl ? [at, at] : [at]), submissionId).run();
+        if (result !== "failed") await record(deps, submissionId, "letter_generated", { sent: result === "sent", login: !!setPasswordUrl });
+        return result !== "failed";
+      };
+      if (account.status === "active") return send();
+      // Another writer (a resend) holds the lock: retried later.
+      const outcome = await withInviteLock(database, account.id, nowMs, async () => send((await getOrMintInvitation(inviteDeps, account.id, submissionId)).href));
+      return outcome === "held" ? false : outcome;
+    });
     if (account.status !== "active") {
-      // Owner decision (19 Nov 2026, criterion 3): the WhatsApp copy carries the same set-password link as the email. Round 13: the live link is stored on the plan
-      // (`invite_link`, written only while its invitation is the open one), so a WhatsApp retry re-uses it instead of issuing a new one. Every invitation writer and the
-      // set-password WhatsApp request hold the account's invitation lock, so no link is revoked while it is being emailed or sent.
-      const inviteDeps: InviteDeps = { database, mailer: withMailEvidence(database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl, now: deps.now, contact: deps.contact };
-      const invite = () => issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, onLink: async (href, id) => { await storeInviteLink(database, submissionId, href, id); } });
-      await once("invite", async () => {
-        const result = await withInviteLock(database, account.id, nowMs, invite);
-        // Another writer (Users > Resend invite) holds the lock: retried later.
-        if (result === "held") return false;
-        // The set-password email is logged with its subject and text, the link removed (review item 11).
-        if (result === "sent") await database.prepare("UPDATE payment_plans SET invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
-        else await record(deps, submissionId, deps.environment === "production" ? "email_failed" : "email_skipped", { template: "set_password", recipient: "player", result });
-        // Review round 6, item 1: in production only a sent invitation completes the step (an unavailable mailer is retried); elsewhere the mail guard's skip is on purpose.
-        return deps.environment === "production" ? result === "sent" : result !== "failed";
-      });
+      // Plan 0108 (owner decision 19 Nov 2026, criterion 3), unchanged by plan 0109: the WhatsApp copy carries the same set-password link as the email (the letter now). The live link
+      // is stored on the plan (`invite_link`), so a WhatsApp retry re-uses it. Every invitation writer and the set-password WhatsApp request hold the account's invitation lock.
       await once("whatsapp_set_password", async () => {
-        // Round 12: never while the email step is unfinished or held by another call.
-        const inviteDone = await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(`activation:invite:${submissionId}`).first();
-        if (!inviteDone) return false;
+        // Round 12: never while the email step (the letter, plan 0109) is unfinished or held by another call.
+        const letterDone = await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(`activation:letter:${submissionId}`).first();
+        if (!letterDone) return false;
         const values = { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href };
         const outcome = await withInviteLock(database, account.id, nowMs, async (): Promise<boolean | "no_contact"> => {
           let current = await currentInviteLink(database, submissionId, account.id, nowMs);
           if (current.state === "none") {
             // The stored link was revoked or expired (or none was stored: the guard refused the address outside production). A new link, and its one email, only
-            // when WhatsApp can deliver it, at most once per activation call; a failed GHL request below leaves the stored link for the next retry (no new email).
+            // when WhatsApp can deliver it; a failed GHL request below leaves the stored link for the next retry (no new email).
             const readiness = await whatsappReadiness(deps, submissionId);
             // Nothing could reach the player (stubbed, no contact, failed): the request is recorded without a link (nothing is sent), with the usual retry and give-up rules.
             if (readiness !== "live") return whatsappStep(await requestWhatsapp(deps, submissionId, "set_password", values));
+            // Plan 0109, the renewal_email checkpoint: one renewal email per stale link (`activation:renewal_email:<submission>:<stale invitation>`), so retries never send a stream of them.
+            const stale = (await database.prepare("SELECT invite_id FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ invite_id: string | null }>())?.invite_id ?? "none";
+            const key = `activation:renewal_email:${submissionId}:${stale}`;
+            const claimed = (await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(key, at).run()).meta.changes === 1;
+            if (!claimed) return false;
             const result = await invite();
             // No live link: in production (the mailer failed) the step fails and is retried; elsewhere the guard refused the address on purpose, skipped as the email was.
-            if (result !== "sent" && result !== "not_sent") return deps.environment !== "production";
+            if (result !== "sent" && result !== "not_sent") {
+              await database.prepare("DELETE FROM scheduled_sends WHERE key = ?").bind(key).run().catch(() => undefined);
+              return deps.environment !== "production";
+            }
+            await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, key).run();
             current = await currentInviteLink(database, submissionId, account.id, nowMs);
           }
           if (current.state === "accepted") {
@@ -294,23 +364,25 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
         return outcome === "held" ? false : outcome;
       });
     }
-    const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
-    // Review round 6, item 6: once Funds received is ticked the letter ("offer open until..., pay now") is never sent; its steps complete as skipped, with an evidence note.
-    const paidSkip = async (step: string) => {
-      const row = await database.prepare("SELECT funds_received_at FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ funds_received_at: string | null }>();
-      if (!row?.funds_received_at) return false;
-      await record(deps, submissionId, "letter_skipped", { step, reason: "funds_received" });
-      return true;
-    };
-    const attachment = () => ({ filename: "FUTXPERFORM-Acceptance-Letter.pdf", content: pdfBase64(acceptanceLetterPdf(input)) });
-    await once("letter", async () => {
-      if (await paidSkip("letter")) return true;
-      const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, to: plan.player_email, copy: false }), attachments: [attachment()] }, "acceptance_letter");
-      if (result === "sent") await database.prepare("UPDATE payment_plans SET letter_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
-      if (result !== "failed") await record(deps, submissionId, "letter_generated", { sent: result === "sent" });
-      return result !== "failed";
+    // Plan 0109, Gap 5 (J7): a guardian-filled registration gives the parent their own account and their own letter email with their own link (never the player's account).
+    const guardian = guardianOf(plan.answers_json);
+    // Issue #152 (Letter snapshot, Order): the copies wait until the player letter succeeded, then render from its frozen snapshot.
+    if (guardian) await once("parent_letter", async () => await playerLetterDone(database, submissionId) && (await setupParent(deps, submissionId)).done);
+    if (payerIsSeparate(plan)) await once("letter_copy", async () => {
+      if (await paidSkip("letter_copy")) return true;
+      if (!(await playerLetterDone(database, submissionId))) return false;
+      // The payer is the parent: one email to that address (the parent's letter), once the parent step is done; a parent who got no letter (refused, active, invited) gets the copy.
+      if (guardian && guardian.email === plan.payer_email.trim().toLowerCase()) {
+        if (!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(`activation:parent_letter:${submissionId}`).first())) return false;
+        if ((await database.prepare("SELECT parent_invite_sent_at FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ parent_invite_sent_at: string | null }>())?.parent_invite_sent_at) {
+          await record(deps, submissionId, "letter_skipped", { step: "letter_copy", reason: "parent_letter" });
+          return true;
+        }
+      }
+      const snapshot = await letterSnapshot(deps, (await loadPlan(database, submissionId)) ?? plan, nowMs), file = await letterAttachment(deps, snapshot, input, "copy");
+      if (!file) return false;
+      return await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, ...snapshotWords(snapshot, "copy"), to: plan.payer_email, copy: true }), attachments: [file] }, "acceptance_letter_copy") !== "failed";
     });
-    if (payerIsSeparate(plan)) await once("letter_copy", async () => await paidSkip("letter_copy") || await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, to: plan.payer_email, copy: true }), attachments: [attachment()] }, "acceptance_letter_copy") !== "failed");
     // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email).
     await once("whatsapp_letter", async () => await paidSkip("whatsapp_letter") || whatsappStep(await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference })));
     // A failed step (released) or one another call still holds leaves activation open for the retry.
@@ -320,6 +392,94 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
     if (done.meta.changes === 1) return "activated";
     return (await loadPlan(database, submissionId))?.activated_at ? "done" : "failed";
   } catch { log("payment_activation_failed"); return "failed"; }
+}
+
+/* ---------- Letter snapshot (issue #152) ---------- */
+
+const letterKey = (submissionId: string) => `activation:letter:${submissionId}`;
+/** The player letter step is completed (sent, or skipped after Funds received). */
+export const playerLetterDone = async (database: D1Database, submissionId: string) =>
+  !!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(letterKey(submissionId)).first());
+const firstNameOf = (plan: Pick<PlanRow, "answers_json">) => { try { return (JSON.parse(plan.answers_json) as { firstName?: unknown }).firstName; } catch { return undefined; } };
+/**
+ * The letter snapshot (Letter snapshot): while the player letter is unsent it is rebuilt from the live plan and saved (so a retry after an extension carries the new deadline), keeping
+ * the issue date of the first attempt; once the player letter step is completed it is frozen and every copy and retry reads it. A legacy plan sent before #152 (no snapshot) gets one
+ * built with the issue date of `letter_sent_at`, not saved.
+ */
+export async function letterSnapshot(deps: FlowDeps, plan: PlanRow, nowMs: number): Promise<LetterSnapshot> {
+  const database = deps.database, id = plan.submission_id, sent = await playerLetterDone(database, id);
+  if (plan.letter_snapshot_json && sent) return JSON.parse(plan.letter_snapshot_json) as LetterSnapshot;
+  const issuedOn = plan.letter_issued_on ?? todayIn(deps.zone, plan.letter_sent_at ? Date.parse(plan.letter_sent_at) : nowMs);
+  const snapshot = buildSnapshot(plan, { firstName: firstNameOf(plan), issuedOn, businessZone: deps.zone, priceLine: priceLine(letterPlan(plan)) });
+  if (sent) return snapshot;
+  await database.prepare(`UPDATE payment_plans SET letter_issued_on = COALESCE(letter_issued_on, ?), letter_snapshot_json = ? WHERE submission_id = ?
+    AND NOT EXISTS (SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL)`).bind(issuedOn, JSON.stringify(snapshot), id, letterKey(id)).run();
+  const stored = await database.prepare("SELECT letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_snapshot_json: string | null }>();
+  return stored?.letter_snapshot_json ? JSON.parse(stored.letter_snapshot_json) as LetterSnapshot : snapshot;
+}
+export const LETTER_FILE = "FUTXPERFORM-Acceptance-Letter.pdf";
+/**
+ * The letter PDF for one recipient from the snapshot: the Worker's personalised letter, or the plain letter for a legacy plan (Fallbacks). When the Worker fails, production answers
+ * undefined (the step fails and is retried); elsewhere (no Worker locally) the plain letter goes out.
+ */
+async function letterAttachment(deps: FlowDeps, snapshot: LetterSnapshot, input: LetterInput, audience: "player" | "copy") {
+  const values = valuesFor(snapshot, audience);
+  if (values && deps.letterPdf) {
+    const bytes = await deps.letterPdf(values);
+    if (bytes) return { filename: LETTER_FILE, content: pdfBase64(bytes) };
+    if (deps.environment === "production") return undefined;
+    log("letter_pdf_plain_fallback");
+  }
+  return { filename: LETTER_FILE, content: pdfBase64(acceptanceLetterPdf({ ...input, ...snapshotWords(snapshot, audience) })) };
+}
+/** The issue date and the deadline wording of the snapshot, for the plain letter and the email rows. */
+const snapshotWords = (snapshot: LetterSnapshot, audience: "player" | "copy") => ({ issuedOn: snapshot.issuedOn, heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil });
+
+/** The invitation settings of the payment flow (the set-password email is written to the evidence log, its link removed). */
+export const inviteDepsOf = (deps: FlowDeps): InviteDeps => ({
+  database: deps.database, mailer: withMailEvidence(deps.database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl,
+  now: deps.now, newId: deps.newId, contact: deps.contact, ghl: deps.ghl,
+});
+
+export type ParentSetupOutcome = "letter_sent" | "link_sent" | "linked" | "flagged" | "flag_off" | "no_guardian" | "failed" | "held";
+/**
+ * Plan 0109, Gap 5: the parent setup of one registration (at activation, and "Invite parent" on /approvals/[id]). `done` is false only when a retry may help (a failed or held send).
+ * A refused or flagged parent is recorded (`parent_flagged`, the reason, no address) and done: retrying does not help. Feature switch off: no parent account is made.
+ * The parent's own letter email carries the parent's own link (`getOrMintInvitation` on `parent_invite_link`); after Funds received no letter is sent, the parent gets the set-password email.
+ */
+export async function setupParent(deps: FlowDeps, submissionId: string, actorId: string | null = null): Promise<{ done: boolean; outcome: ParentSetupOutcome }> {
+  const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = iso(nowMs);
+  const plan = await loadPlan(database, submissionId);
+  const guardian = plan ? guardianOf(plan.answers_json) : null;
+  if (!plan || !guardian || !plan.player_account_id) return { done: true, outcome: "no_guardian" };
+  if (!(await (deps.flowEnabled ?? (() => newFlowEnabled(database, undefined)))())) {
+    await record(deps, submissionId, "parent_flagged", { reason: "flag_off" }, actorId);
+    return { done: true, outcome: "flag_off" };
+  }
+  const parent = await ensureParentAccount(database, { submissionId, playerAccountId: plan.player_account_id, playerEmail: plan.player_email, guardian, newId: deps.newId });
+  if (parent.kind === "refused") { await record(deps, submissionId, "parent_flagged", { reason: parent.reason }, actorId); return { done: true, outcome: "flagged" }; }
+  await record(deps, submissionId, "parent_linked", { status: parent.kind }, actorId);
+  if (parent.kind === "active") return { done: true, outcome: "linked" };
+  const inviteDeps = inviteDepsOf(deps);
+  if (parent.kind === "invited" || plan.funds_received_at) {
+    // Another child's parent (the old link may have expired), or a letter that may no longer go: a fresh link through the one policy.
+    const result = await sendLoginLink(inviteDeps, parent.account.id, "parent_setup", { skipCooldown: true, actorId });
+    const done = result === "in_progress" ? false : deps.environment === "production" ? result === "sent" : result !== "failed";
+    return { done, outcome: result === "sent" || result === "not_sent" ? "link_sent" : result === "in_progress" ? "held" : done ? "linked" : "failed" };
+  }
+  const input = { ...letterPlan(plan), playerName: nameOf(plan), package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
+  // Issue #152: the parent's letter is a copy, rendered from the player's (frozen) snapshot, with the deadline in the explicit zone.
+  const snapshot = await letterSnapshot(deps, plan, nowMs), file = await letterAttachment(deps, snapshot, input, "copy");
+  if (!file) return { done: false, outcome: "failed" };
+  const outcome = await withInviteLock(database, parent.account.id, nowMs, async () => {
+    const { href } = await getOrMintInvitation(inviteDeps, parent.account.id, submissionId, "parent");
+    const mail = { ...letterMail({ ...input, ...snapshotWords(snapshot, "copy"), to: parent.account.email, copy: false, parent: true, setPasswordUrl: href }), attachments: [file] };
+    const result = await sendLoggedResult(deps, submissionId, "parent", mail, "acceptance_letter_parent");
+    if (result === "sent") await database.prepare("UPDATE payment_plans SET parent_invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
+    return result;
+  });
+  if (outcome === "held") return { done: false, outcome: "held" };
+  return { done: outcome !== "failed", outcome: outcome === "failed" ? "failed" : "letter_sent" };
 }
 
 /** The player account for the plan (created, or the existing player account for that email), linked on the submission. Another role's address is never touched. */
@@ -387,6 +547,8 @@ export type PaymentScreen = {
   state: "terms" | "payment";
   status: PlanStatus; statusLabel: string; playerText: string;
   expiresOn: string; expiresText: string; expired: boolean;
+  /** Issue #152: the offer ends at an exact time (expiresText names it and its zone), not at the end of a day. */
+  timed?: boolean;
   packageLabel: string; windows: string;
   price: string; standardPrice: string; saving: string; priceLine: string;
   split: { first: string; secondText: string } | null;
@@ -438,7 +600,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
   // Review round 5, item 1: a proof waiting (not recorded) differs from a recorded part. Only a waiting proof stops another upload; any part (waiting or recorded) stops a card request.
   const firstOpen = payments.results.find(row => row.seq === 1 && !row.rejected_at), firstPending = payments.results.find(row => row.seq === 1 && !row.rejected_at && !row.recorded_at);
   const lastRejected = payments.results.find(row => row.seq === 1 && row.rejected_at), lastFirst = payments.results.find(row => row.seq === 1);
-  const status = plan.status as PlanStatus, expired = offerExpired(plan.offer_expires_on, deps.zone, nowMs);
+  const status = plan.status as PlanStatus, expired = deadlinePassed(plan, deps.zone, nowMs);
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor && plan.paid_in_full_card !== 1
     ? { first: euro(plan.split_first_minor), secondText: secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }) } : null;
   const due = dueOf(plan, 1), received = recordedMinor(payments.results, 1);
@@ -452,7 +614,8 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
   return {
     state: plan.terms_accepted_at ? "payment" : "terms",
     status, statusLabel: PLAN_STATUS_LABEL[status], playerText: PLAYER_STATUS_TEXT[status],
-    expiresOn: plan.offer_expires_on, expiresText: longDate(plan.offer_expires_on), expired,
+    // Issue #152: a timed offer shows its exact time and zone; a date-only plan keeps the date (and the end-of-day wording).
+    expiresOn: plan.offer_expires_on, expiresText: timedDeadlineText(plan) ?? longDate(plan.offer_expires_on), timed: !!plan.offer_deadline_at, expired,
     packageLabel: packageLabel(plan.package), windows: plan.windows,
     price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor), priceLine: priceLine(letterPlan(plan)),
     split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, fxRate: plan.fx_currency ? plan.fx_rate : null, amountsMinor: amounts }), reference: plan.reference,
@@ -494,7 +657,7 @@ export async function requestCard(request: Request, deps: FlowDeps, user: Player
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)(), database = deps.database;
     if (!plan.terms_accepted_at) return json({ error: "Accept the Terms of Service first." }, 409);
-    if (offerExpired(plan.offer_expires_on, deps.zone, nowMs)) return json({ error: "Offer expired. Contact your closer." }, 409);
+    if (deadlinePassed(plan, deps.zone, nowMs)) return json({ error: "Offer expired. Contact your closer." }, 409);
     const next = nextPlanStatus(plan.status, "request_card");
     // Review round 2, item 9: once any bank transfer part is recorded, the rest is paid by bank transfer too (a card request would leave that money stranded). This read gives
     // the message; the insert below re-checks it in its WHERE (round 3, item 6), so a part recorded in between still refuses the request.
@@ -590,7 +753,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
       topUp = firstShort(parts, dueOf(plan, 1));
     }
     if (second ? !second.canUpload : plan.status !== "awaiting_payment" && !topUp) return json({ error: "A proof of payment cannot be sent now." }, 409);
-    if (!second && !topUp && offerExpired(plan.offer_expires_on, deps.zone, nowMs)) return json({ error: "Offer expired. Contact your closer." }, 409);
+    if (!second && !topUp && deadlinePassed(plan, deps.zone, nowMs)) return json({ error: "Offer expired. Contact your closer." }, 409);
     const contentType = request.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().startsWith("multipart/form-data")) return json({ error: "Attach your proof of payment." }, 400);
     const length = Number(request.headers.get("content-length"));
@@ -664,6 +827,8 @@ export type PlanReview = {
   package: string; windows: string; paymentOption: string; price: string; standardPrice: string; saving: string; priceLine: string;
   split: { first: string; second: string; dueText: string; custom: boolean; approvedAt: string | null; declinedAt: string | null; declineReason: string | null } | null;
   offerExpiresOn: string; country: string; settlementCurrency: string; fxCurrency: string | null; fxRate: string | null;
+  /** Issue #152: a timed offer's deadline ("…, 18:00 Europe/London") and its local time and zone; null on a date-only plan. */
+  offerDeadlineText: string | null; offerExpiresTime: string | null; offerZone: string | null;
   payer: { name: string; email: string; whatsapp: string; separate: boolean };
   activatedAt: string | null; termsAcceptedAt: string | null; termsVersion: string | null; fundsReceivedAt: string | null;
   payments: PlanPayment[]; amountDue: string; amountStillDue: string | null; canFundsReceived: boolean;
@@ -680,6 +845,15 @@ export type PlanReview = {
   activationFailedAt: string | null; welcomeFailedAt: string | null; welcomeSentAt: string | null;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
   cvStatus: CvStoredStatus | null; videoStatus: VideoStatus | null;
+  /**
+   * Plan 0109, Gap 4 (J6): the logins, never a link. `canSend` (admins, funds reviewers included) shows "Resend login link" while an account is `invited` and the registration is not on
+   * hold, and "Invite parent" when the registration has a guardian email and no parent is linked. `flag`: why a parent setup was refused, for the admin.
+   */
+  login: {
+    canSend: boolean;
+    player: { status: string | null; canResend: boolean };
+    parent: { email: string; status: string | null; linked: boolean; canResend: boolean; canInvite: boolean; flag: string | null } | null;
+  };
 };
 export type CardRequestView = {
   id: string; open: boolean; reason: string; reasonLabel: string; otherText: string | null; tickTerms: boolean; tickCardholder: boolean; requestedAt: string;
@@ -695,7 +869,7 @@ const cardView = (row: CardRow): CardRequestView => ({
 const openCard = (database: D1Database, id: string) => database.prepare("SELECT * FROM card_requests WHERE submission_id = ? AND closed_at IS NULL").bind(id).first<CardRow>();
 
 /** The review for a funds reviewer, or a read-only one for other admins and the closer who sent it (owner set). Null when not a new-flow record (or not the closer's own). */
-export async function planReview(database: D1Database, id: string, viewer: { id: string; reviewer: boolean; owner?: string }): Promise<PlanReview | null> {
+export async function planReview(database: D1Database, id: string, viewer: { id: string; reviewer: boolean; owner?: string; admin?: boolean }): Promise<PlanReview | null> {
   if (!ID.test(id)) return null;
   const plan = await loadPlan(database, id);
   if (!plan || (viewer.owner && plan.submitted_by_user_id !== viewer.owner)) return null;
@@ -709,6 +883,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     secondPayment(database, plan),
     database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(id).first<{ ghl_contact_id: string | null }>().then(row => journeyAssets(database, row?.ghl_contact_id ?? null)),
   ]);
+  const login = await loginView(database, plan, viewer.admin ?? viewer.reviewer, events);
   const due = dueOf(plan, 1);
   // Review round 2, item 9: in Card link sent only card parts count toward the first payment.
   const recordedFirst = payments.filter(row => row.seq === 1 && !row.rejected_at && row.recorded_at && (plan.status !== "card_link_sent" || row.method === "card")), cardPaid = recordedFirst.some(row => row.method === "card" && !!row.shopify_order);
@@ -721,7 +896,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   return {
     id, status: plan.status, statusLabel: isPlanStatus(plan.status) ? PLAN_STATUS_LABEL[plan.status] : plan.status === "rejected" ? "On hold" : plan.status, playerName: nameOf(plan), playerEmail: plan.player_email, reference: plan.reference,
     package: packageLabel(plan.package), windows: plan.windows, paymentOption: plan.payment_option, price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor),
-    priceLine: priceLine(letterPlan(plan)), split, offerExpiresOn: plan.offer_expires_on, country: plan.country, settlementCurrency: plan.settlement_currency, fxCurrency: plan.fx_currency, fxRate: plan.fx_rate,
+    priceLine: priceLine(letterPlan(plan)), split, offerExpiresOn: plan.offer_expires_on, offerDeadlineText: timedDeadlineText(plan), offerExpiresTime: plan.offer_expires_time, offerZone: plan.offer_zone, country: plan.country, settlementCurrency: plan.settlement_currency, fxCurrency: plan.fx_currency, fxRate: plan.fx_rate,
     payer: { name: plan.payer_name, email: plan.payer_email, whatsapp: plan.payer_whatsapp, separate: payerIsSeparate(plan) },
     activatedAt: plan.activated_at, termsAcceptedAt: plan.terms_accepted_at, termsVersion: plan.terms_version, fundsReceivedAt: plan.funds_received_at,
     payments: payments.map(row => ({ id: row.id, seq: row.seq, fileType: row.file_type, fileSize: row.file_size, uploadedAt: row.uploaded_at, checkedAt: row.checked_at, rejectedAt: row.rejected_at, rejectReason: row.reject_reason,
@@ -736,7 +911,25 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null } : null,
     canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status),
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at, welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
-    ...assets,
+    ...assets, login,
+  };
+}
+
+/** The logins part of the review (plan 0109). Reads statuses only; never a link. */
+async function loginView(database: D1Database, plan: PlanRow, canSend: boolean, events: readonly { kind: string; detail_json: string }[]): Promise<PlanReview["login"]> {
+  const status = (accountId: string | null) => accountId ? database.prepare("SELECT status FROM account WHERE id = ?").bind(accountId).first<{ status: string }>().then(row => row?.status ?? null) : Promise.resolve(null);
+  const [playerStatus, parentStatus] = await Promise.all([status(plan.player_account_id), status(plan.parent_account_id)]);
+  const open = plan.status !== "rejected", guardian = guardianOf(plan.answers_json);
+  const flagged = [...events].reverse().find(event => event.kind === "parent_flagged" || event.kind === "parent_linked");
+  let flag: string | null = null;
+  if (flagged?.kind === "parent_flagged") { try { const reason = (JSON.parse(flagged.detail_json) as { reason?: string }).reason; flag = reason && reason in PARENT_FLAG_TEXT ? PARENT_FLAG_TEXT[reason as keyof typeof PARENT_FLAG_TEXT] : null; } catch { flag = null; } }
+  return {
+    canSend,
+    player: { status: playerStatus, canResend: canSend && open && playerStatus === "invited" },
+    parent: guardian ? {
+      email: guardian.email, status: parentStatus, linked: !!plan.parent_account_id,
+      canResend: canSend && open && !!plan.parent_account_id && parentStatus === "invited", canInvite: canSend && open && !plan.parent_account_id, flag: plan.parent_account_id ? null : flag,
+    } : null,
   };
 }
 
@@ -1132,7 +1325,15 @@ export async function welcomeDelivery(deps: FlowDeps, submissionId: string): Pro
       return pack;
     };
     await steps.run("youre_in", async () => await sendLoggedResult(deps, submissionId, "player", youreInMail({ to: plan.player_email, playerName: name, copy: false, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl() }), "youre_in") !== "failed");
-    if (payerIsSeparate(plan)) await steps.run("youre_in_copy", async () => await sendLoggedResult(deps, submissionId, "payer", youreInMail({ to: plan.payer_email, playerName: name, copy: true, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl() }), "youre_in_copy") !== "failed");
+    // Plan 0109, Gap 7 (J10): the parent's "You're in" carries the player's Welcome Pack as an attachment, read from the private bucket by the pack's id. Its own step: a failed
+    // attachment retries the parent only. When the payer is the parent, that address gets one email, the parent's.
+    const parent = plan.parent_account_id ? await database.prepare("SELECT email FROM account WHERE id = ? AND role = 'parent' AND status <> 'disabled'").bind(plan.parent_account_id).first<{ email: string }>() : null;
+    const payerIsParent = !!parent && parent.email.trim().toLowerCase() === plan.payer_email.trim().toLowerCase();
+    if (parent) await steps.run("youre_in_parent", async () => {
+      const attachments = await welcomePackAttachment(deps, await packUrl());
+      return await sendLoggedResult(deps, submissionId, "parent", { ...youreInMail({ to: parent.email, playerName: name, copy: false, parent: true, baseUrl: deps.baseUrl }), attachments }, "youre_in_parent") !== "failed";
+    });
+    if (payerIsSeparate(plan) && !payerIsParent) await steps.run("youre_in_copy", async () => await sendLoggedResult(deps, submissionId, "payer", youreInMail({ to: plan.payer_email, playerName: name, copy: true, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl() }), "youre_in_copy") !== "failed");
     await steps.run("pack_event", async () => { await eventStatement(database, { submissionId, kind: "welcome_pack", at, detail: { made: !!(await packUrl()) }, newId: deps.newId }).run(); return true; });
     await steps.run("whatsapp", async () => { const url = await packUrl(); return whatsappStep(await requestWhatsapp(deps, submissionId, "youre_in", { name, portalUrl: new URL("/login", deps.baseUrl).href, ...(url ? { welcomePackUrl: url } : {}) })); });
     if (plan.player_account_id) await steps.run("notice", async () => { await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
@@ -1143,6 +1344,19 @@ export async function welcomeDelivery(deps: FlowDeps, submissionId: string): Pro
     const done = await database.prepare(`UPDATE payment_plans SET welcome_sent_at = ? WHERE submission_id = ? AND welcome_sent_at IS NULL AND funds_received_at IS NOT NULL AND ${steps.allDoneSql()}`).bind(at, submissionId).run();
     return done.meta.changes === 1 ? "done" : "failed";
   } catch { log("payment_welcome_failed"); return "failed"; }
+}
+
+/**
+ * The Welcome Pack bytes as an email attachment (plan 0109, Gap 7): the welcome-pdf Worker stored the pack under `welcome/<id>.pdf` in PORTAL_FILES; the id is read from its link.
+ * No pack (no generator: tests, a run without the Worker): no attachment. A pack whose bytes cannot be read throws, so the parent's step is retried.
+ */
+export async function welcomePackAttachment(deps: Pick<FlowDeps, "files">, packUrl: string | undefined): Promise<{ filename: string; content: string }[]> {
+  if (!packUrl) return [];
+  const file = new URL(packUrl).pathname.split("/").pop() ?? "", key = welcomeKey(file);
+  if (!key || !deps.files) throw new Error("welcome pack not readable");
+  const object = await deps.files.get(key);
+  if (!object) throw new Error("welcome pack not found");
+  return [{ filename: WELCOME_DOWNLOAD_NAME, content: pdfBase64(new Uint8Array(await object.arrayBuffer())) }];
 }
 
 /** GET /api/approvals/[id]/plan/proof/[paymentId]: the stored proof for a funds reviewer, inline, private. */
@@ -1173,22 +1387,39 @@ export async function setOfferExpiry(request: Request, deps: FlowDeps, user: { i
     const plan = await loadPlan(deps.database, id);
     if (!plan || (user.role !== "admin" && plan.submitted_by_user_id !== user.id)) return json({ error: "Registration not found." }, 404);
     if (!(PAYMENT_ONLY as readonly string[]).includes(plan.status)) return json({ error: "The offer is paid. Its expiry date cannot change." }, 409);
-    const body = await request.json().catch(() => null) as { offerExpiresOn?: unknown } | null;
+    const body = await request.json().catch(() => null) as { offerExpiresOn?: unknown; offerExpiresTime?: unknown; offerZone?: unknown } | null;
     const nowMs = (deps.now ?? Date.now)(), today = todayIn(deps.zone, nowMs), date = typeof body?.offerExpiresOn === "string" ? body.offerExpiresOn.trim() : "";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || date < today) return json({ error: "Choose a new expiry date, today or later.", fields: { offerExpiresOn: "Choose a date, today or later." } }, 400);
+    // Issue #152: local date, time and IANA zone, the same checks as setup. A timed plan keeps its time and zone unless new ones are sent; a date-only plan stays date-only
+    // unless both are sent.
+    const sentTime = typeof body?.offerExpiresTime === "string" ? body.offerExpiresTime.trim() : "", sentZone = typeof body?.offerZone === "string" ? body.offerZone.trim() : "";
+    const time = sentTime || plan.offer_expires_time || "", zone = sentZone || plan.offer_zone || "";
+    let deadlineAt: string | null = null;
+    if (time || zone) {
+      const found = zonedInstant(date, time, zone);
+      if (!found.ok) {
+        const message = found.reason === "gap" ? "That time does not exist on that day in this time zone (the clocks change). Choose another time."
+          : found.reason === "overlap" ? "That time happens twice on that day in this time zone (the clocks change). Choose another time." : "Enter a time and choose the player's time zone.";
+        return json({ error: message, fields: { offerExpiresTime: message } }, 400);
+      }
+      if (found.ms <= nowMs) return json({ error: "The offer must end in the future.", fields: { offerExpiresTime: "The offer must end in the future." } }, 400);
+      deadlineAt = iso(found.ms);
+    }
     const at = iso(nowMs);
-    // The evidence row is the claim (review item 4): it goes in only while the date is the one this page read; the change checks for it.
+    // The evidence row is the claim (review item 4): it goes in only while the effective deadline is the one this page read (date and UTC deadline); the change checks for it.
     const eventId = crypto.randomUUID();
     const results = await deps.database.batch([
-      deps.database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND offer_expires_on = ?)")
-        .bind(eventId, id, at, "offer_expiry_changed", user.id, JSON.stringify({ from: plan.offer_expires_on, to: date }), id, plan.offer_expires_on),
-      deps.database.prepare("UPDATE payment_plans SET offer_expires_on = ?, reminder_expiry_at = NULL, closer_flag_at = NULL, updated_at = ? WHERE submission_id = ? AND offer_expires_on = ? AND EXISTS (SELECT 1 FROM plan_events WHERE id = ?)")
-        .bind(date, at, id, plan.offer_expires_on, eventId),
+      deps.database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND offer_expires_on = ? AND offer_deadline_at IS ?)")
+        .bind(eventId, id, at, "offer_expiry_changed", user.id, JSON.stringify({ from: plan.offer_expires_on, to: date, fromDeadline: plan.offer_deadline_at, toDeadline: deadlineAt, zone: deadlineAt ? zone : null }), id, plan.offer_expires_on, plan.offer_deadline_at),
+      deps.database.prepare(`UPDATE payment_plans SET offer_expires_on = ?, offer_expires_time = ?, offer_zone = ?, offer_deadline_at = ?, reminder_expiry_at = NULL, closer_flag_at = NULL, updated_at = ?
+        WHERE submission_id = ? AND offer_expires_on = ? AND offer_deadline_at IS ? AND EXISTS (SELECT 1 FROM plan_events WHERE id = ?)`)
+        .bind(date, deadlineAt ? time : null, deadlineAt ? zone : null, deadlineAt, at, id, plan.offer_expires_on, plan.offer_deadline_at, eventId),
     ]);
     if (results[0].meta.changes !== 1) return json({ error: "This registration changed since you opened it. Reload and try again." }, 409);
+    const until = deadlineAt ? deadlineText(Date.parse(deadlineAt), zone, "copy") : longDate(date);
     if (plan.player_account_id) await deps.database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
-      .bind(crypto.randomUUID(), plan.player_account_id, "payment_offer", "Your offer is open again", `Your offer is now open until ${longDate(date)}.`, "/player/payment", at).run().catch(() => log("payment_notice_failed"));
-    return json({ ok: true, offerExpiresOn: date });
+      .bind(crypto.randomUUID(), plan.player_account_id, "payment_offer", "Your offer is open again", `Your offer is now open until ${until}.`, "/player/payment", at).run().catch(() => log("payment_notice_failed"));
+    return json({ ok: true, offerExpiresOn: date, offerDeadlineAt: deadlineAt });
   } catch { log("payment_expiry_failed"); return json({ error: "The new date could not be saved. Try again." }, 500); }
 }
 

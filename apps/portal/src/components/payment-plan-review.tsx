@@ -9,10 +9,12 @@ import type { PlanReview } from "@/server/payment-flow";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
+import { OfferTimeFields } from "./letter-setup-section";
+import { emptySetup } from "@/lib/payment-plan";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "proof" | "record" | "funds";
+type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "proof" | "record" | "funds" | "login";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 
 /**
@@ -22,7 +24,7 @@ const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
-  const [expiry, setExpiry] = useState(""), [second, setSecond] = useState({ amount: "", receivedOn: "" });
+  const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
   const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
   const { reviewer } = review;
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
@@ -37,6 +39,18 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at }); }
     finally { setBusy(false); }
   }
+  // Plan 0109, Gap 4: Resend login link (player or parent) and Invite parent. The answer is the updated review; the link itself never reaches the page.
+  async function login(action: "resend_player" | "resend_parent" | "invite_parent") {
+    setBusy(true); setMessage(null);
+    try {
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; message?: string; error?: string };
+      if (data.review) setReview(data.review);
+      setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at: "login" } : { tone: "error", text: data.error || data.message || "The login link could not be sent. Try again.", at: "login" });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "login" }); }
+    finally { setBusy(false); }
+  }
+  const accountStatus = (status: string | null) => status === "invited" ? "Invited, password not set yet" : status === "active" ? "Active" : status === "disabled" ? "Disabled" : "No login yet";
   const rejectable = review.payments.some(payment => payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt);
   // Review round 2, item 2: a recorded part can be voided (a mistyped amount): the first payment only before Funds received, the second at Funds received.
   const voidable = (payment: PlanReview["payments"][number]) => !!payment.recordedAt && !payment.rejectedAt
@@ -45,9 +59,9 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   async function newExpiry() {
     setBusy(true); setMessage(null);
     try {
-      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/expiry`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: expiry }) });
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/expiry`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: expiry, ...expiryTime }) });
       const data = await response.json().catch(() => ({})) as { offerExpiresOn?: string; error?: string };
-      if (response.ok && data.offerExpiresOn) { setReview({ ...review, offerExpiresOn: data.offerExpiresOn }); setExpiry(""); setMessage({ tone: "success", text: "New expiry date saved. The player's payment screen is open until then.", at: "expiry" }); }
+      if (response.ok && data.offerExpiresOn) { setReview({ ...review, offerExpiresOn: data.offerExpiresOn, offerDeadlineText: null, offerExpiresTime: expiryTime.offerExpiresTime || null, offerZone: expiryTime.offerZone || null }); setExpiry(""); setMessage({ tone: "success", text: "New expiry date saved. The player's payment screen is open until then.", at: "expiry" }); }
       else setMessage({ tone: "error", text: data.error || "The new date could not be saved. Try again.", at: "expiry" });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "expiry" }); }
     finally { setBusy(false); }
@@ -56,7 +70,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows }, { label: "Payment option", value: review.paymentOption === "split" ? "Split" : "Pay in full" },
     { label: "Bank transfer price", value: review.price, figure: true }, { label: "Standard price", value: review.standardPrice, figure: true }, { label: "Saving", value: review.saving, figure: true },
     ...(review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
-    { label: "Offer expiry", value: longDate(review.offerExpiresOn) }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
+    { label: "Offer expiry", value: review.offerDeadlineText ?? longDate(review.offerExpiresOn) }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
     { label: "Rate fixed", value: review.fxCurrency ? `${review.fxRate} ${review.fxCurrency} per EUR` : "EUR" }, { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
     { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})` : "Not yet" },
@@ -139,6 +153,23 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
           </Card>
         )}
         <Card>
+          <h2>Logins</h2>
+          <PropertyList aria-label="Logins" labelWidth={160}>
+            <PropertyRow label="Player">{accountStatus(review.login.player.status)}</PropertyRow>
+            {review.login.parent && <PropertyRow label="Parent">{review.login.parent.email} · {review.login.parent.linked ? accountStatus(review.login.parent.status) : "Not linked"}</PropertyRow>}
+          </PropertyList>
+          {review.login.parent?.flag && <Alert tone="warning" title="Parent not linked">{review.login.parent.flag}</Alert>}
+          {(review.login.player.canResend || review.login.parent?.canResend || review.login.parent?.canInvite) ? (
+            <ActionStack notice={notice("login")}>
+              <ButtonGroup label="Login actions">
+                {review.login.player.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_player")}>Resend login link</ButtonGroupItem>}
+                {review.login.parent?.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_parent")}>Resend parent login link</ButtonGroupItem>}
+                {review.login.parent?.canInvite && <ButtonGroupItem disabled={busy} onClick={() => void login("invite_parent")}>Invite parent</ButtonGroupItem>}
+              </ButtonGroup>
+            </ActionStack>
+          ) : notice("login")}
+        </Card>
+        <Card>
           <h2>Proofs and payments</h2>
           <div className="fxp-stack">
             {review.payments.length === 0 && <p className="muted">No proof of payment yet.</p>}
@@ -210,9 +241,10 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         {review.canSetExpiry && (
           <Card>
             <h2>Offer expiry</h2>
-            <p className="muted">The offer is open until the end of {longDate(review.offerExpiresOn)}. After that the payment screen shows Offer expired. Set a new date to open it again.</p>
+            <p className="muted">The offer is open until {review.offerDeadlineText ?? `the end of ${longDate(review.offerExpiresOn)}`}. After that the payment screen shows Offer expired. Set a new date, time and time zone to open it again.</p>
             <form className="fxp-stack" aria-label="New expiry date" onSubmit={event => { event.preventDefault(); void newExpiry(); }}>
               <FormField label="New expiry date"><DatePicker name="offerExpiresOn" value={expiry} onChange={setExpiry} /></FormField>
+              <OfferTimeFields setup={{ ...emptySetup(), ...expiryTime }} errors={{}} onChange={patch => setExpiryTime(current => ({ ...current, ...patch }))} />
               <ActionStack notice={notice("expiry")}><Button type="submit" variant="secondary" disabled={busy || !expiry}>Set new expiry date</Button></ActionStack>
             </form>
           </Card>

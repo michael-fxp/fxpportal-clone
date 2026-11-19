@@ -66,7 +66,7 @@ export function UsersPage({ defaultPassword }: { defaultPassword: string }) {
           pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["user", "users"]}
           selectable rowActions={row => <ActionMenu label={`Actions for ${row.name}`} items={[
             { label: "Edit", onSelect: () => setEditing(row) },
-            ...(row.role === "player" ? (row.status === "invited" ? [{ label: "Resend invite", onSelect: () => setConfirming({ row, action: "resend-invite" }) }] : [])
+            ...(row.role === "player" || row.role === "parent" ? (row.status === "invited" ? [{ label: "Resend invite", onSelect: () => setConfirming({ row, action: "resend-invite" }) }] : [])
               : [{ label: "Reset to default password", onSelect: () => setConfirming({ row, action: "reset-password" }) }]),
             { label: actionCopy(row, "revoke").title, onSelect: () => setConfirming({ row, action: "revoke" }) },
             { label: "Disable", tone: "danger", disabled: row.status === "disabled", onSelect: () => setConfirming({ row, action: "disable" }) },
