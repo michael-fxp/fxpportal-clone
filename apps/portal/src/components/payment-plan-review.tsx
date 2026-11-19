@@ -11,7 +11,7 @@ import { OnboardingSteps } from "./onboarding-steps";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "proof" | "record" | "funds";
+type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "proof" | "record" | "funds" | "login";
 const when = (iso: string | null) => iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Not yet";
 
 /**
@@ -36,6 +36,18 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at }); }
     finally { setBusy(false); }
   }
+  // Plan 0109, Gap 4: Resend login link (player or parent) and Invite parent. The answer is the updated review; the link itself never reaches the page.
+  async function login(action: "resend_player" | "resend_parent" | "invite_parent") {
+    setBusy(true); setMessage(null);
+    try {
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; message?: string; error?: string };
+      if (data.review) setReview(data.review);
+      setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at: "login" } : { tone: "error", text: data.error || data.message || "The login link could not be sent. Try again.", at: "login" });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "login" }); }
+    finally { setBusy(false); }
+  }
+  const accountStatus = (status: string | null) => status === "invited" ? "Invited, password not set yet" : status === "active" ? "Active" : status === "disabled" ? "Disabled" : "No login yet";
   const rejectable = review.payments.some(payment => payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt);
   // Review round 2, item 2: a recorded part can be voided (a mistyped amount): the first payment only before Funds received, the second at Funds received.
   const voidable = (payment: PlanReview["payments"][number]) => !!payment.recordedAt && !payment.rejectedAt
@@ -137,6 +149,23 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {(review.split.approvedAt || review.split.declinedAt) && notice("split")}
           </Card>
         )}
+        <Card>
+          <h2>Logins</h2>
+          <PropertyList aria-label="Logins" labelWidth={160}>
+            <PropertyRow label="Player">{accountStatus(review.login.player.status)}</PropertyRow>
+            {review.login.parent && <PropertyRow label="Parent">{review.login.parent.email} · {review.login.parent.linked ? accountStatus(review.login.parent.status) : "Not linked"}</PropertyRow>}
+          </PropertyList>
+          {review.login.parent?.flag && <Alert tone="warning" title="Parent not linked">{review.login.parent.flag}</Alert>}
+          {(review.login.player.canResend || review.login.parent?.canResend || review.login.parent?.canInvite) ? (
+            <ActionStack notice={notice("login")}>
+              <ButtonGroup label="Login actions">
+                {review.login.player.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_player")}>Resend login link</ButtonGroupItem>}
+                {review.login.parent?.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_parent")}>Resend parent login link</ButtonGroupItem>}
+                {review.login.parent?.canInvite && <ButtonGroupItem disabled={busy} onClick={() => void login("invite_parent")}>Invite parent</ButtonGroupItem>}
+              </ButtonGroup>
+            </ActionStack>
+          ) : notice("login")}
+        </Card>
         <Card>
           <h2>Proofs and payments</h2>
           <div className="fxp-stack">
