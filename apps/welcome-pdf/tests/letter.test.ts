@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import worker from "../src/index";
-import { composeLetter, letterPageTexts, renderLetterPdf } from "../src/render-letter";
+import { composeLetter, letterPageTexts, renderLetterPdf, withMoney } from "../src/render-letter";
 import type { Env, LetterValues } from "../src/types";
 import { ValidationError } from "../src/validate";
 import { parseLetterValues } from "../src/validate-letter";
@@ -87,4 +87,11 @@ test("every free-text field at its max length renders and paginates (page number
   assert.ok(pages >= 1 && pages <= 3, `pages ${pages}`);
   const bytes = await renderLetterPdf(values);
   assert.equal(new TextDecoder().decode(bytes.slice(0, 5)), "%PDF-");
+});
+
+test("money amounts are drawn in Courier of the same weight; other text stays Helvetica", () => {
+  assert.deepEqual(withMoney({ text: "€1,250.00 due 28 days, then A$90 and CA$ 1,200.50", font: "regular" }), [
+    { text: "€1,250.00", font: "mono" }, { text: " due 28 days, then ", font: "regular" }, { text: "A$90", font: "mono" }, { text: " and ", font: "regular" }, { text: "CA$ 1,200.50", font: "mono" }]);
+  assert.deepEqual(withMoney({ text: "€2,500.00", font: "bold" }), [{ text: "€2,500.00", font: "monoBold" }]);
+  assert.deepEqual(withMoney({ text: "18:00 your time", font: "italic" }), [{ text: "18:00 your time", font: "italic" }]);
 });

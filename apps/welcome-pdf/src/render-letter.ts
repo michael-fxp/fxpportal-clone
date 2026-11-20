@@ -27,7 +27,24 @@ export const SIGNATURE = ["Jaden Gasking", "Founder and Director", "FUTXPERFORM 
 export const FOOTER = "Full terms: Networking Program Terms of Service.";
 export const CURRENCY_NOTE = "Amounts are in euros. Your portal shows the amount in your local currency.";
 
-type Fonts = { regular: PDFFont; bold: PDFFont; italic: PDFFont };
+type Fonts = { regular: PDFFont; bold: PDFFont; italic: PDFFont; mono: PDFFont; monoBold: PDFFont; monoItalic: PDFFont };
+type TextFont = "regular" | "bold" | "italic";
+/** A money amount with its currency symbol ("€2,500.00", "A$90", "CA$ 1,200.50"). Drawn in Courier so the figures line up. */
+export const MONEY = /(?:CA\$|A\$|[€£$])\s?\d[\d,]*(?:\.\d+)?/g;
+const MONO: Record<TextFont, keyof Fonts> = { regular: "mono", bold: "monoBold", italic: "monoItalic" };
+/** The segment split so each money amount is its own segment in the monospace font of the same weight. */
+export function withMoney(seg: Seg): Seg[] {
+  if (seg.font.startsWith("mono")) return [seg];
+  const out: Seg[] = [];
+  let at = 0;
+  for (const match of seg.text.matchAll(MONEY)) {
+    if (match.index > at) out.push({ ...seg, text: seg.text.slice(at, match.index) });
+    out.push({ ...seg, text: match[0], font: MONO[seg.font as TextFont] });
+    at = match.index + match[0].length;
+  }
+  if (at < seg.text.length) out.push({ ...seg, text: seg.text.slice(at) });
+  return out;
+}
 type Seg = { text: string; font: keyof Fonts; color?: RGB; url?: string };
 /** What was drawn, page by page: for tests. */
 export type Drawn = { page: number; text: string; url?: string };
@@ -61,7 +78,7 @@ class Writer {
   /** Words of the segments, wrapped to `width`. A word wider than the line is cut. */
   wrap(segs: readonly Seg[], size: number, width: number): Seg[][] {
     const words: (Seg & { width: number; space: boolean })[] = [];
-    for (const seg of segs) {
+    for (const seg of segs.flatMap(withMoney)) {
       const font = this.fonts[seg.font], text = drawable(font, seg.text);
       for (const part of text.split(/(\s+)/).filter(Boolean)) {
         if (/^\s+$/.test(part)) { if (words.length) words[words.length - 1].space = true; continue; }
@@ -208,7 +225,8 @@ function header(w: Writer, v: LetterValues) {
 /** The laid out letter: the document, what was drawn and the page count. */
 export async function composeLetter(v: LetterValues) {
   const doc = await PDFDocument.create();
-  const fonts: Fonts = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold), italic: await doc.embedFont(StandardFonts.HelveticaOblique) };
+  const fonts: Fonts = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold), italic: await doc.embedFont(StandardFonts.HelveticaOblique),
+    mono: await doc.embedFont(StandardFonts.Courier), monoBold: await doc.embedFont(StandardFonts.CourierBold), monoItalic: await doc.embedFont(StandardFonts.CourierOblique) };
   const w = new Writer(doc, fonts);
   header(w, v);
   w.text([{ text: `${v.headlineName}, YOU'VE BEEN ACCEPTED.`, font: "bold" }], { size: 24, leading: 30 });
