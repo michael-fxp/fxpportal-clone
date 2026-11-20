@@ -25,7 +25,7 @@ export const cvQueueColumns = (now: number): DataTableColumn<CvQueueRow>[] => [
 /** CV Review (plan 0075), admins only. The page's server part reads every row; the default view is the rows waiting on an admin, and a second view shows all. */
 export function CvReviewPage({ rows, now }: { rows: readonly CvQueueRow[]; now: number }) {
   const [view, setView] = useState<"needs" | "all">("needs"), [search, setSearch] = useState(""), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
-  const needs = useMemo(() => rows.filter(row => cvNeedsAdmin(row.status)), [rows]);
+  const needs = useMemo(() => rows.filter(row => cvNeedsAdmin(row.status, row.portalFlow)), [rows]);
   const shown = (view === "needs" ? needs : rows).filter(row => row.playerName.toLowerCase().includes(search.trim().toLowerCase()));
   const pages = Math.max(1, Math.ceil(shown.length / pageSize)), current = Math.min(page, pages);
   const tabs = VIEWS.map(item => ({ value: item.value, label: `${item.label} (${item.value === "needs" ? needs.length : rows.length})` }));

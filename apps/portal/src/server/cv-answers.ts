@@ -1,0 +1,167 @@
+import { z } from "zod";
+import { CV_PHOTO_ID, compactCvAnswers, cvDraftSchema, cvPhotoKey, cvSubmitErrors, prefillCvAnswers, readCvAnswers } from "@/lib/cv-answers";
+import type { CvAnswers } from "@/lib/cv-answers";
+import type { CvStatus } from "@/lib/cv";
+import { footageType, headMatches } from "@/lib/video-files";
+import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
+import { CvError, readCv } from "./cv";
+import type { GhlConfig } from "./ghl";
+import { notHeldSql } from "./held-players";
+import { readCapped } from "./onboarding";
+import { resolveOwnContact } from "./own-contact";
+import type { OwnAccount } from "./own-contact";
+
+/*
+ * Create CV with us (issue #164, plan 0112): the player's answers. The contact always comes from the session. The draft autosaves with a revision check; Send to team freezes the
+ * answers at that revision as `submitted_answers` (what admins and the generator read) and moves the CV to For Review in one conditional batch. Nothing here writes to GHL.
+ */
+export type AnswersRow = { contact_id: string; answers: string; revision: number; submitted_answers: string | null; submitted_revision: number | null; submission_id: string | null; portal_flow: number; submitted_at: string | null; updated_at: string };
+export const readAnswersRow = (database: D1Database, contactId: string) => database.prepare("SELECT * FROM player_cv_answers WHERE contact_id = ?").bind(contactId).first<AnswersRow>();
+
+const STALE = "Your answers changed in another tab or device. Reload to see the latest.";
+const CLOSED = "Your CV form is not open right now.";
+/** Where the player may save, upload a photo and send: `form_sent`, or `revision_requested` for a portal CV only. */
+const OPEN_SQL = "EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1 AND (c.status = 'form_sent' OR (c.status = 'revision_requested' AND EXISTS (SELECT 1 FROM player_cv_answers o WHERE o.contact_id = ?1 AND o.portal_flow = 1))))";
+const isOpen = (status: CvStatus | undefined, portal: boolean) => status === "form_sent" || (status === "revision_requested" && portal);
+
+async function ownContactOf(config: GhlConfig, database: D1Database, account: OwnAccount) {
+  const own = await resolveOwnContact(config, database, account);
+  if (own.status !== "ready") throw new CvError("Your CV cannot be changed here. Contact the FUTXPERFORM team.", 403);
+  return own;
+}
+
+export type OwnAnswers = { answers: CvAnswers; revision: number; editable: boolean };
+
+/** GET /api/player/cv/answers: the stored draft, or the GHL prefill (name, email, phone, date of birth) when there is no row yet. */
+export async function loadOwnAnswers(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<OwnAnswers> {
+  const own = await ownContactOf(config, database, account), [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
+  return { answers: row ? readCvAnswers(row.answers) : prefillCvAnswers(own.player), revision: row?.revision ?? 0, editable: isOpen(cv?.status, row?.portal_flow === 1) };
+}
+
+/** True when the photo is the player's own upload and is still in the bucket. Any other id (another player's, or made up) is false. */
+async function ownPhoto(files: Pick<R2Bucket, "head"> | undefined, contactId: string, id: string | null) {
+  if (!id) return true;
+  if (!CV_PHOTO_ID.test(id) || !files) return false;
+  return Boolean(await files.head(cvPhotoKey(contactId, id)).catch(() => null));
+}
+
+const saveSchema = z.object({ answers: cvDraftSchema, revision: z.number().int().min(0) }).strict();
+
+/**
+ * PUT /api/player/cv/answers: saves the draft only when the stored revision is the one the client had (else 409, and the client reloads) and only while the form is open.
+ * A pre-release `form_sent` player with no row gets one here with `portal_flow = 0`; their first successful submit makes it a portal CV.
+ */
+export async function saveOwnAnswers(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "head"> | undefined, account: OwnAccount, body: unknown): Promise<{ revision: number }> {
+  const input = saveSchema.safeParse(body);
+  if (!input.success) throw Response.json({ error: "Some answers are not valid. Check the highlighted fields.", errors: Object.fromEntries(input.error.issues.map(issue => [issue.path.slice(1).join("."), issue.message])) }, { status: 400, headers: { "cache-control": "no-store" } });
+  const own = await ownContactOf(config, database, account), { answers, revision } = input.data;
+  if (!(await ownPhoto(files, own.contactId, answers.photoFileId))) throw new CvError("That photo is not one of your uploads. Upload it again.", 400);
+  const at = new Date().toISOString(), json = JSON.stringify(answers);
+  const result = revision === 0
+    ? await database.prepare(`INSERT OR IGNORE INTO player_cv_answers(contact_id,answers,revision,portal_flow,updated_at) SELECT ?1,?2,1,0,?3 WHERE ${OPEN_SQL} AND NOT EXISTS (SELECT 1 FROM player_cv_answers WHERE contact_id = ?1)`).bind(own.contactId, json, at).run()
+    : { meta: { changes: 0 } };
+  if (result.meta.changes === 1) return { revision: 1 };
+  const updated = await database.prepare(`UPDATE player_cv_answers SET answers = ?2, revision = revision + 1, updated_at = ?3 WHERE contact_id = ?1 AND revision = ?4 AND ${OPEN_SQL} RETURNING revision`).bind(own.contactId, json, at, revision).first<{ revision: number }>();
+  if (updated) return { revision: updated.revision };
+  const cv = await readCv(database, own.contactId), row = await readAnswersRow(database, own.contactId);
+  throw new CvError(isOpen(cv?.status, row?.portal_flow === 1) ? STALE : CLOSED, 409);
+}
+
+/**
+ * The admins' "CV answers sent" notifications as one `INSERT OR IGNORE ... SELECT`: one row per active admin for each matching CV that is in For Review, has a submission and is visible in
+ * CV Review (not held before Funds received). It reads everything in SQL, so it runs inside the submit batch and inside the Funds received batch, in either order, and the unique index on
+ * `(account_id, cv_submission_id)` makes each submission notify each admin once. `where` narrows the CVs (with `?2...` values); `?1` is the time.
+ */
+export function cvSubmittedNoticeSql(where: string) {
+  return `INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at, cv_submission_id)
+    SELECT lower(hex(randomblob(16))), a.id, 'cv_submitted', 'CV answers from ' || coalesce(nullif(c.player_name, ''), 'a player'), 'The answers are ready. Open the CV Generator from CV Review.', '/cv-review/' || c.contact_id, ?1, x.submission_id
+    FROM player_cv_answers x JOIN player_cvs c ON c.contact_id = x.contact_id JOIN account a ON a.role = 'admin' AND a.status = 'active'
+    WHERE (${where}) AND c.status = 'for_review' AND x.portal_flow = 1 AND x.submission_id IS NOT NULL AND ${notHeldSql("c.contact_id")}`;
+}
+
+/** The notice statement for the Funds received batch of one registration: its account's and its contact's CVs. Runs after the status update, so the hold is already lifted. */
+export const fundsReceivedCvNotice = (database: D1Database, submissionId: string, at: string) => database.prepare(cvSubmittedNoticeSql(
+  "c.player_account_id = (SELECT player_account_id FROM onboarding_submissions WHERE id = ?2) OR c.contact_id = (SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?2)")).bind(at, submissionId);
+
+/**
+ * POST /api/player/cv/answers/submit `{ revision }`: checks the submit rules on the stored answers at that revision, freezes them, and moves `form_sent` or (portal CV) `revision_requested`
+ * to `for_review` in one batch. The first statement is the claim: it writes a new `submission_id` only while the status and the revision are still the ones read; every later statement
+ * checks that id, so a stale revision, an admin's legacy move first, or a double click changes nothing and answers 409.
+ */
+export async function submitOwnAnswers(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "head"> | undefined, account: OwnAccount, body: unknown): Promise<{ status: "for_review"; submissionId: string }> {
+  const input = z.object({ revision: z.number().int().min(1) }).strict().safeParse(body);
+  if (!input.success) throw new CvError("Save your answers first.", 400);
+  const own = await ownContactOf(config, database, account), [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
+  const from = cv?.status;
+  if (!row || !from || !isOpen(from, row.portal_flow === 1)) throw new CvError(CLOSED, 409);
+  if (row.revision !== input.data.revision) throw new CvError(STALE, 409);
+  const answers = readCvAnswers(row.answers), errors = cvSubmitErrors(answers);
+  if (!errors.photoFileId && !(await ownPhoto(files, own.contactId, answers.photoFileId))) errors.photoFileId = "Your photo could not be found. Upload it again.";
+  if (Object.keys(errors).length) throw Response.json({ error: "Some required answers are missing. Check the highlighted fields.", errors }, { status: 400, headers: { "cache-control": "no-store" } });
+  const at = new Date().toISOString(), submissionId = crypto.randomUUID(), claimed = "EXISTS (SELECT 1 FROM player_cv_answers WHERE contact_id = ? AND submission_id = ?)";
+  const results = await database.batch([
+    database.prepare("UPDATE player_cv_answers SET submitted_answers = ?, submitted_revision = revision, submission_id = ?, portal_flow = 1, submitted_at = ?, updated_at = ? WHERE contact_id = ? AND revision = ? AND EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = ?)")
+      .bind(JSON.stringify(compactCvAnswers(answers)), submissionId, at, at, own.contactId, input.data.revision, own.contactId, from),
+    database.prepare(`INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,?,'for_review',NULL,? WHERE ${claimed} AND EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = ?)`)
+      .bind(own.contactId, account.id, from, at, own.contactId, submissionId, own.contactId, from),
+    database.prepare(`UPDATE player_cvs SET status = 'for_review', source = 'generated', updated_at = ? WHERE contact_id = ? AND status = ? AND ${claimed}`).bind(at, own.contactId, from, own.contactId, submissionId),
+    database.prepare(cvSubmittedNoticeSql("x.contact_id = ?2 AND x.submission_id = ?3")).bind(at, own.contactId, submissionId),
+  ]);
+  if (results[0].meta.changes !== 1) throw new CvError(STALE, 409);
+  return { status: "for_review", submissionId };
+}
+
+export const CV_PHOTO_MESSAGES = {
+  type: "Choose a JPG, PNG or WebP photo.", content: "This file's content does not match its type. Choose a valid photo.", empty: "Choose a photo that is not empty.",
+  tooLarge: "Choose a photo up to 10 MB.", length: "The request needs a length.", unavailable: "Photos cannot be uploaded right now. Try again later.",
+} as const;
+
+/**
+ * POST /api/player/cv/photo: one JPG, PNG or WebP up to 10 MB as the raw body (`content-type` is its type), only while the form is open. Stored at
+ * `cvs/<contact>/answers-photo-<id>`; answers `{ id }`. The answers link it on the next save.
+ */
+export async function storeOwnCvPhoto(config: GhlConfig, database: D1Database, files: R2Bucket | undefined, account: OwnAccount, request: Request): Promise<{ id: string }> {
+  const type = footageType(request.headers.get("content-type") ?? "");
+  if (!type || type.kind !== "photo") throw new CvError(CV_PHOTO_MESSAGES.type, 415);
+  const length = Number(request.headers.get("content-length") ?? NaN);
+  if (!request.headers.get("content-length") || !Number.isInteger(length) || length < 0) throw new CvError(CV_PHOTO_MESSAGES.length, 411);
+  if (length > MAX_RECEIPT_BYTES) throw new CvError(CV_PHOTO_MESSAGES.tooLarge, 413);
+  if (length === 0) throw new CvError(CV_PHOTO_MESSAGES.empty, 400);
+  const own = await ownContactOf(config, database, account);
+  const [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
+  if (!isOpen(cv?.status, row?.portal_flow === 1)) throw new CvError(CLOSED, 409);
+  const bytes = await readCapped(request, MAX_RECEIPT_BYTES);
+  if (!bytes) throw new CvError(CV_PHOTO_MESSAGES.tooLarge, 413);
+  if (!bytes.byteLength) throw new CvError(CV_PHOTO_MESSAGES.empty, 400);
+  if (!headMatches(type, bytes.subarray(0, 16))) throw new CvError(CV_PHOTO_MESSAGES.content, 415);
+  if (!files) { console.error(JSON.stringify({ event: "cv_photo_storage_unconfigured" })); throw new CvError(CV_PHOTO_MESSAGES.unavailable, 503); }
+  const id = `${crypto.randomUUID().replaceAll("-", "")}.${type.ext}`;
+  await files.put(cvPhotoKey(own.contactId, id), bytes, { httpMetadata: { contentType: type.mime } });
+  return { id };
+}
+
+/** The key of the player's own photo for the preview, or undefined for an id of the wrong shape. Another player's id resolves to a key in this player's folder, which does not exist. */
+export async function ownCvPhotoKey(config: GhlConfig, database: D1Database, account: OwnAccount, id: string) {
+  if (!CV_PHOTO_ID.test(id)) return undefined;
+  return cvPhotoKey((await ownContactOf(config, database, account)).contactId, id);
+}
+
+const PHOTO_HEADERS = { "cache-control": "private, no-store", "x-robots-tag": "noindex, nofollow, noarchive", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; img-src 'self'; frame-ancestors 'self'" } as const;
+export const cvPhotoNotFound = () => new Response("Not found", { status: 404, headers: { "cache-control": "private, no-store", "x-robots-tag": "noindex", "content-type": "text/plain; charset=utf-8" } });
+
+/** Serves a CV photo with its stored image type. `download` makes it an attachment (the admin's Download photo); `extra` adds headers (CORS for the generator). */
+export async function serveCvPhoto(files: Pick<R2Bucket, "get"> | undefined, key: string | undefined, options: { download?: string; extra?: Record<string, string> } = {}): Promise<Response> {
+  if (!files || !key) return cvPhotoNotFound();
+  let object: R2ObjectBody | null;
+  try { object = await files.get(key); } catch { console.error(JSON.stringify({ event: "cv_photo_read_failed" })); return cvPhotoNotFound(); }
+  if (!object) return cvPhotoNotFound();
+  const type = footageType(object.httpMetadata?.contentType ?? "");
+  if (!type || type.kind !== "photo") { await object.body.cancel().catch(() => undefined); return cvPhotoNotFound(); }
+  return new Response(object.body, { headers: { ...PHOTO_HEADERS, "content-type": type.mime, "content-length": String(object.size), "content-disposition": options.download ? `attachment; filename="${options.download}.${type.ext}"` : "inline", ...options.extra } });
+}
+
+/** The submitted photo's key for a contact (admin download, generator). */
+export async function submittedPhotoKey(database: D1Database, contactId: string) {
+  const row = await readAnswersRow(database, contactId), id = row?.submitted_answers ? readCvAnswers(row.submitted_answers).photoFileId : null;
+  return id ? cvPhotoKey(contactId, id) : undefined;
+}

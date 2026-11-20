@@ -19,9 +19,9 @@ test("row 14: a local date and time in an IANA zone maps to exactly one instant;
   assert.deepEqual(zonedInstant("2026-11-01", "01:30", "America/New_York"), { ok: false, reason: "overlap" });
   assert.deepEqual(zonedInstant("2026-11-17", "18:00", "Mars/Olympus"), { ok: false, reason: "invalid" });
   assert.equal(zoneOk("UTC"), true); assert.equal(zoneOk("Europe/London"), true); assert.equal(zoneOk("not a zone"), false);
-  assert.equal(deadlineText(Date.parse("2026-11-17T18:00:00Z"), "Europe/London", "player"), "Tuesday 17 November 2026, 18:00 your time");
-  assert.equal(deadlineText(Date.parse("2026-11-17T18:00:00Z"), "Europe/London", "copy"), "Tuesday 17 November 2026, 18:00 Europe/London");
-  assert.equal(weekdayDate("2026-11-13"), "Friday 13 November 2026");
+  assert.equal(deadlineText(Date.parse("2026-11-17T18:00:00Z"), "Europe/London", "player"), "Tuesday, November 17, 2026, 18:00 your time");
+  assert.equal(deadlineText(Date.parse("2026-11-17T18:00:00Z"), "Europe/London", "copy"), "Tuesday, November 17, 2026, 18:00 Europe/London");
+  assert.equal(weekdayDate("2026-11-13"), "Friday, November 13, 2026");
 });
 
 test("one effective deadline: the UTC deadline, or the end of the date in the business zone for a date-only plan", () => {
@@ -79,12 +79,12 @@ const snap = (row: LetterPlanRow, firstName: unknown = "Daniel") => buildSnapsho
 
 test("the snapshot: every row worded once, amounts with the currency symbol and two decimals, the player's deadline in their time, copies with the zone name", () => {
   const snapshot = snap(plan()), values = valuesFor(snapshot, "player")!;
-  assert.equal(values.issuedOn, "13 November 2026"); assert.equal(values.reference, "FXP-867JRS"); assert.equal(values.headlineName, "DANIEL");
-  assert.equal(values.strategyCallOn, "Friday 13 November 2026"); assert.equal(values.packageLabel, "Two Window Pathway");
+  assert.equal(values.issuedOn, "November 13, 2026"); assert.equal(values.reference, "FXP-867JRS"); assert.equal(values.headlineName, "DANIEL");
+  assert.equal(values.strategyCallOn, "Friday, November 13, 2026"); assert.equal(values.packageLabel, "Two Window Pathway");
   assert.equal(values.fullPrice, "€2,500.00"); assert.equal(values.splitPrice, "€1,600.00 + €900.00"); assert.equal(values.selected, "split"); assert.equal(values.splitIsQuote, false);
   assert.equal(values.amountNow, "€1,600.00"); assert.equal(values.amountNowNote, "(first of two payments)"); assert.equal(values.splitCaption, "€900.00 due 28 days after we receive your first payment");
-  assert.equal(values.heldUntil, "Tuesday 17 November 2026, 18:00 your time");
-  assert.equal(valuesFor(snapshot, "copy")!.heldUntil, "Tuesday 17 November 2026, 18:00 Europe/London");
+  assert.equal(values.heldUntil, "Tuesday, November 17, 2026, 18:00 your time");
+  assert.equal(valuesFor(snapshot, "copy")!.heldUntil, "Tuesday, November 17, 2026, 18:00 Europe/London");
   assert.deepEqual(values.caseStudy, { name: "Robert", text: "Canada to New Zealand.", url: "https://stories.example/robert", sameRoute: true });
   assert.deepEqual(values.included, [...INCLUDED.two_window]); assert.equal(values.guaranteeIntro, GUARANTEE_INTRO.two_window);
   assert.ok(!values.guaranteeIntro.includes("["), "the unapproved guarantee wording is not in the letter");
@@ -102,7 +102,7 @@ test("fallbacks: PLAYER for a blank name, no story for 'no case study', no 'same
   assert.equal(valuesFor(snap(plan({ playing_level_detail: null })), "player")!.playingLevelDetail, "");
   const legacy = snap(plan({ strategy_call_on: null, offer_deadline_at: null, offer_zone: null }));
   assert.equal(legacy.personalised, null);
-  assert.equal(legacy.heldUntil, "the end of Tuesday 17 November 2026 (Asia/Manila)");
+  assert.equal(legacy.heldUntil, "the end of Tuesday, November 17, 2026 (Asia/Manila)");
   assert.equal(legacy.copyHeldUntil, legacy.heldUntil, "never 'your time' on a date-only plan");
   assert.equal(legacy.deadlineAt, "2026-11-17T16:00:00.000Z");
 });

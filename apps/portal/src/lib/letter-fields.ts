@@ -101,12 +101,12 @@ export function zonedInstant(date: string, time: string, zone: string): { ok: tr
   if (hits.length === 1) return { ok: true, ms: hits[0] };
   return { ok: false, reason: hits.length ? "overlap" : "gap" };
 }
-/** "Friday 13 November 2026" from YYYY-MM-DD. */
+/** "Friday, November 13, 2026" from YYYY-MM-DD: the onboarding date format (owner, 19 Nov 2026, lib/dates.ts) with the weekday. */
 export function weekdayDate(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(",", "");
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
-/** "Tuesday 17 November 2026, 18:00" in the zone, then "your time" for the player or the zone name for a copy. */
+/** "Tuesday, November 17, 2026, 18:00" in the zone, then "your time" for the player or the zone name for a copy. */
 export function deadlineText(ms: number, zone: string, audience: "player" | "copy"): string {
   const [date, time] = localOf(ms, zone).split("T");
   return `${weekdayDate(date)}, ${time} ${audience === "player" ? "your time" : zone}`;

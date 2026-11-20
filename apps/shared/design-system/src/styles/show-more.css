@@ -1,0 +1,8 @@
+/* Show more / Show less: closed content stops after --ds-show-more-lines lines and fades out; the toggle is a quiet text button under it. */
+.ds-show-more{display:grid;justify-items:start;gap:var(--space-1);min-width:0}
+.ds-show-more__content{width:100%;min-width:0;overflow-wrap:anywhere}
+.ds-show-more[data-state=closed] .ds-show-more__content{max-height:calc(var(--ds-show-more-lines,4) * 1lh);overflow:hidden}
+.ds-show-more__content[data-clipped]{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 1.5lh),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 1.5lh),transparent)}
+.ds-show-more__toggle{display:inline-flex;align-items:center;gap:var(--space-1);min-height:32px;padding:var(--space-1) var(--space-2);margin-inline:calc(var(--space-2) * -1);border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.ds-show-more__toggle:hover{background:var(--surface-subtle);color:var(--ink)}
+.ds-show-more__toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

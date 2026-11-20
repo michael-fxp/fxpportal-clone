@@ -27,7 +27,7 @@ export function letterLines(input: LetterInput): string[] {
     priceLine(input),
     input.heldUntil ? `This offer is open until ${input.heldUntil}.` : `This offer is open until ${longDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
-    "Next steps: set your password with the Set your password button in the email that carried this letter, accept the Program Terms, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
+    "Next steps: set your password with the Set your password button in the email that carried this letter, accept the Terms of Service, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
     "We look forward to working with you.",
     "The FUTXPERFORM team",
   ];
@@ -47,7 +47,7 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
   const lead = input.parent
     ? `${player}'s Acceptance Letter is attached. You have your own FUTXPERFORM parent login, separate from ${player}'s, to follow their first step.`
     : input.copy ? `A copy of ${player}'s Acceptance Letter is attached. You are listed as the payer.` : "Your Acceptance Letter is attached.";
-  const loginLine = login ? (input.parent ? "Set your password to open your parent page." : "Your login comes with this letter: set your password to open your Player Portal, accept the Program Terms and complete your payment.") : undefined;
+  const loginLine = login ? (input.parent ? "Set your password to open your parent page." : "Your login comes with this letter: set your password to open your Player Portal, accept the Terms of Service and complete your payment.") : undefined;
   const rows: [string, string][] = [["Program", packageLabel(input.package)], ["Window", bodyLine(input.windows)], ["Offer open until", input.heldUntil ?? longDate(input.offerExpiresOn)]];
   const price = priceLine(input);
   const signIn = new URL("/login", input.baseUrl).href;
@@ -62,7 +62,7 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
 }
 
 /** The invitation lead for a new-flow player: the account exists before any payment, so it must not say "approved". */
-export const SETUP_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your Player Portal, accept the Program Terms and complete your payment.";
+export const SETUP_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your Player Portal, accept the Terms of Service and complete your payment.";
 /** Plan 0109, Gap 5: the lead of a parent's set-password email (their own login, never the player's). */
 export const PARENT_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your own parent login and follow your child's first step.";
 

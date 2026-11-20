@@ -569,7 +569,7 @@ test("handover privacy: replacement history starts at its event, former editor l
       assert.equal(await footageKeyFor(database, { kind: "editor", id: "dan" }, fileId), `videos/contact-v/${fileId}`);
       for (const body of [{ finalUrl: "https://example.com/stale" }, { capcutUrl: "https://example.com/stale" }]) assert.equal((await post("final", "v", carla, body)).status, 404);
       assert.equal((await post("start", "v", carla)).status, 404);
-      const player = await readPlayerVideo(database, "contact-v");
+      const player = await readPlayerVideo(database, "contact-v", "player-v");
       assert.equal(player?.finalUrl, "");
       for (const hidden of ["dan", "carla", "editor", "capcut", "activity", "contactId"]) assert.ok(!JSON.stringify(player).toLowerCase().includes(hidden));
       assert.equal((await activity("v", admin)).status, 200);

@@ -59,6 +59,8 @@ export * from "./activity-feed";
 export * from "./property-list";
 export * from "./controls";
 export * from "./tooltip";
+export * from "./accordion";
+export * from "./show-more";
 export * from "./toast";
 export * from "./theme";
 export * from "./theme-preference";

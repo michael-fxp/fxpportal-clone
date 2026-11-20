@@ -10,7 +10,7 @@ export function TermsForm() {
   const [accepted, setAccepted] = useState(false), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!accepted) { setError("Tick the box to accept the Program Terms and the refund policy."); return; }
+    if (!accepted) { setError("Tick the box to accept the Terms of Service."); return; }
     setBusy(true); setError("");
     try {
       const response = await fetch("/api/player/payment/terms", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accept: true, version: TERMS_VERSION }) });
@@ -20,7 +20,7 @@ export function TermsForm() {
     finally { setBusy(false); }
   }
   return (
-    <form noValidate onSubmit={submit} aria-label="Accept the Program Terms">
+    <form noValidate onSubmit={submit} aria-label="Accept the Terms of Service">
       <Checkbox name="terms" label={TERMS_ACCEPT_LABEL} checked={accepted} aria-invalid={error ? true : undefined} onChange={event => { setAccepted(event.target.checked); setError(""); }} />
       <ActionStack notice={error ? <Alert tone="error" title="Not accepted yet">{error}</Alert> : undefined}>
         <FormActions align="start" submitLabel={busy ? "Saving…" : "Accept and continue"} busy={busy} />

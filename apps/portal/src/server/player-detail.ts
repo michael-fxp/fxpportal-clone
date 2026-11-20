@@ -5,9 +5,8 @@ import type { ApprovalStatus, RegistrationStatus } from "@/lib/player-approvals"
 import { intakeSections } from "@/lib/intake-fields";
 import type { GhlPlayerDetail } from "@/lib/players";
 import { editForm, editSpecs } from "@/lib/player-edit";
-import { cvFormUrl, cvSummary } from "./cv";
+import { cvSummary } from "./cv";
 import { isHeld } from "./held-players";
-import { cvFormPrefilled } from "@/lib/cv";
 import type { GhlConfig } from "./ghl";
 import { playerProfile } from "./ghl-copy";
 import { readGuardian } from "./guardian";
@@ -91,8 +90,6 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
   view.journey = { onboarding: current?.status ?? null, receipt: !!current?.has_receipt, video: video?.status ?? null, payNowUrl: usable ? link?.payment_url ?? null : null, linkState };
   const tasks = await playerTasks(database, account.id);
   if (tasks) view.journey.tasks = tasks;
-  if (view.cv?.status === "form_sent") view.cv.formUrl = await cvFormUrl();
-  if (!view.cv || view.cv.status === "own_failed" || view.cv.status === "form_sent") view.cvForm = cvFormPrefilled(await cvFormUrl(), own.contact);
   // Owner, 18 Nov: My profile has no Intake tab, so the player's intake is not built and not in the payload (plan 0086 had CV + highlights and Shortlist only).
   return { status: "ready", detail: view };
 }

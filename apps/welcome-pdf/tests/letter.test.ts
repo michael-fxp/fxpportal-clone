@@ -8,13 +8,13 @@ import { parseLetterValues } from "../src/validate-letter";
 
 /* Issue #152: POST /letter, the Acceptance Letter PDF from the letter snapshot. Bytes back, nothing stored. */
 export const SAMPLE: LetterValues = {
-  issuedOn: "13 November 2026", reference: "FXP-867JRS", headlineName: "DANIEL", strategyCallOn: "Friday 13 November 2026", packageLabel: "Two Window Pathway", windows: "Summer 2027 and Winter 2027/28",
+  issuedOn: "November 13, 2026", reference: "FXP-867JRS", headlineName: "DANIEL", strategyCallOn: "Friday, November 13, 2026", packageLabel: "Two Window Pathway", windows: "Summer 2027 and Winter 2027/28",
   goal: "Play first team men's football abroad on a paid contract, then step up within two seasons.", playingLevel: "Semi pro lower", playingLevelDetail: "US college, NCAA Division II",
   targetLevel: "Semi professional first team football in Northern Europe", firstMove: "Regular senior minutes and match footage at a level clubs higher up respect",
   pathway: "Your goal is two steps, not one. Window one gets you senior minutes. Window two uses them to move up, with your profile rebuilt from real club feedback in between.",
   included: ["Club ready CV, professional highlight video and player profile", "Private opportunity network"], guaranteeIntro: "Two 3 month pushes across two transfer windows.",
   fullPrice: "€2,500.00", splitPrice: "€1,250.00 + €1,250.00", splitCaption: "€1,250.00 due 28 days after we receive your first payment", selected: "split", splitIsQuote: false,
-  amountNow: "€1,250.00", amountNowNote: "(first of two payments)", secondPayment: "€1,250.00 due 28 days after we receive your first payment", heldUntil: "Tuesday 17 November 2026, 18:00 your time",
+  amountNow: "€1,250.00", amountNowNote: "(first of two payments)", secondPayment: "€1,250.00 due 28 days after we receive your first payment", heldUntil: "Tuesday, November 17, 2026, 18:00 your time",
   caseStudy: { name: "Robert", text: "Canada to the top division in New Zealand.", url: "https://futxperform.com/stories/robert", sameRoute: true },
 };
 const env = { WELCOME_FILES: new Proxy({}, { get: () => () => { throw new Error("/letter must not touch the bucket"); } }) } as unknown as Env;
@@ -52,7 +52,7 @@ test("validation: optional fields may be empty, the case study may be null, the 
 test("the letter shows every personalised row, the Selected badge, the portal line instead of bank details, and a clickable https case study link", async () => {
   const { drawn, pages } = await composeLetter(SAMPLE);
   const text = letterPageTexts(drawn, pages).join("\n");
-  for (const part of ["13 November 2026", "FXP-867JRS", "DANIEL,", "Friday 13 November 2026", "Two Window Pathway", "(US college, NCAA Division II)", "Northern Europe", "SELECTED",
+  for (const part of ["November 13, 2026", "FXP-867JRS", "DANIEL,", "Friday, November 13, 2026", "Two Window Pathway", "(US college, NCAA Division II)", "Northern Europe", "SELECTED",
     "€2,500.00", "€1,250.00 + €1,250.00", "(first of two payments)", "See your payment details in the portal", "18:00 your time", "Robert:", "Same route, same plan.", "Watch the story", "Jaden Gasking"])
     assert.ok(text.includes(part), part);
   assert.ok(!/account name|IBAN|price book|player report/i.test(text));

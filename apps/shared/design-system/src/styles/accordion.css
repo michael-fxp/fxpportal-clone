@@ -1,0 +1,14 @@
+/* Accordion (issue #138): flat rows split by the shared --ds-rule line, a full-width header button with a visible focus ring. */
+.ds-accordion{display:grid;min-width:0;border-top:var(--ds-rule);border-bottom:var(--ds-rule)}
+.ds-accordion__item{min-width:0}
+.ds-accordion__item+.ds-accordion__item{border-top:var(--ds-rule)}
+.ds-accordion__header{margin:0;font:inherit}
+.ds-accordion__trigger{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:44px;padding:var(--space-3) var(--space-1);border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+.ds-accordion__trigger:hover{background:var(--surface-subtle)}
+.ds-accordion__trigger:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ds-accordion__title{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.ds-accordion__meta{flex:0 0 auto;color:var(--muted);font-size:13px;font-weight:400}
+.ds-accordion__content{min-width:0}
+.ds-accordion__body{display:grid;gap:var(--space-3);min-width:0;padding:0 var(--space-1) var(--space-4);color:var(--text-secondary);font-size:14px;overflow-wrap:anywhere}
+@media(max-width:480px){.ds-accordion__trigger{flex-wrap:wrap;row-gap:2px}.ds-accordion__title{flex-basis:100%}.ds-accordion__meta{flex-basis:100%}}
+.ds-accordion__more{padding:0 var(--space-1) var(--space-4)}.ds-accordion__more .ds-accordion__body{padding:0}

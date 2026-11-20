@@ -1,0 +1,321 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { POST as choice } from "../src/app/api/player/cv/choice/route";
+import { POST as decision } from "../src/app/api/player/cv/decision/route";
+import { GET as ownFile } from "../src/app/api/player/cv/file/route";
+import { GET as loadAnswers, PUT as saveAnswers } from "../src/app/api/player/cv/answers/route";
+import { POST as submitAnswers } from "../src/app/api/player/cv/answers/submit/route";
+import { POST as uploadPhoto } from "../src/app/api/player/cv/photo/route";
+import { GET as ownPhoto } from "../src/app/api/player/cv/photo/[id]/route";
+import { POST as reviewUpload } from "../src/app/api/cv-review/[id]/file/route";
+import { POST as reviewStatus } from "../src/app/api/cv-review/[id]/status/route";
+import { POST as generatorToken } from "../src/app/api/cv-review/[id]/generator-token/route";
+import { GET as reviewPhoto } from "../src/app/api/cv-review/[id]/photo/route";
+import { OPTIONS as dataOptions, POST as generatorData } from "../src/app/api/cv-generator/data/route";
+import { GET as generatorPhoto } from "../src/app/api/cv-generator/photo/[id]/route";
+import { GET as videoCard, POST as videoSubmit } from "../src/app/api/player/video/route";
+import { POST as videoUpload } from "../src/app/api/player/video/upload/route";
+import { createAccountAuth } from "../src/server/account-auth";
+import { cvPdfRef, readCvReview } from "../src/server/cv";
+import { fundsReceivedCvNotice } from "../src/server/cv-answers";
+import { issueGeneratorToken } from "../src/server/cv-generator";
+import { resetFieldCache } from "../src/server/ghl";
+import { hashPassword } from "../src/server/password";
+import type { CvAnswers } from "../src/lib/cv-answers";
+import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
+
+/*
+ * Issue #164 (plan 0112), Create CV with us, through the real route handlers with real sessions on a local D1 and R2. GHL is a read-only stub and Resend the fake mailer, both answered by a
+ * fake fetch that records every request: GHL is only read and no real mail goes out. The generator's origin is https://futxperform.com; the Shopify page itself is not loaded here.
+ */
+const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "cv-answers-password-1", SHOP = "https://futxperform.com";
+const CONTEXT = Symbol.for("__cloudflare-context__");
+const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB, APP_ENV: "production", BETTER_AUTH_SECRET: TEST_SECRET, RESEND_API_KEY: "test-key", RESEND_MAIL_FROM: "portal@example.test", CV_PHOTO_SIGNING_KEY: "test-signing-key-for-cv-photos-0000000000" };
+const PDF = new TextEncoder().encode("%PDF-1.7 sample");
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+const PNG_AS_JPEG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+const contacts: Record<string, Record<string, unknown>> = {};
+const realFetch = globalThis.fetch, requests: { method: string; url: string }[] = [], mails: { to: string[]; subject: string }[] = [];
+test.before(() => {
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input), method = init?.method ?? "GET";
+    requests.push({ method, url });
+    if (url === "https://api.resend.com/emails") { mails.push(JSON.parse(String(init?.body)) as typeof mails[number]); return Response.json({ id: "m1" }); }
+    if (!url.startsWith(STUB)) throw new Error("Network is off in tests.");
+    const path = url.slice(STUB.length);
+    if (path.startsWith("/locations/")) return Response.json({ customFields: [{ id: "cvf", name: "Approved CV Link" }] });
+    const contact = contacts[decodeURIComponent(path.replace("/contacts/", ""))];
+    return contact ? Response.json({ contact }) : new Response("missing", { status: 400 });
+  }) as typeof fetch;
+});
+test.after(() => { globalThis.fetch = realFetch; });
+
+async function signedIn(database: D1Database, id: string, role: string) {
+  await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)").bind(id, id, `${id}@example.test`, role, await hashPassword(PASSWORD)).run();
+  await carryOverPasswords(database);
+  const login = await createAccountAuth(database, { APP_URL: LOCAL }).handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: `${id}@example.test`, password: PASSWORD }) }));
+  assert.equal(login.status, 200, `${id} signs in`);
+  return login.headers.get("set-cookie")!.split(";")[0];
+}
+/** A signed-in player linked to their GHL contact (name, email, phone and date of birth for the prefill). `held` makes the registration a new-flow one before Funds received. */
+async function player(database: D1Database, id: string, options: { held?: boolean } = {}) {
+  const cookie = await signedIn(database, id, "player"), at = "2026-09-01T10:00:00.000Z";
+  contacts[`c-${id}`] = { id: `c-${id}`, type: "customer", contactName: `Player ${id}`, email: `${id}@example.test`, phone: "+63 900 111 2222", dateOfBirth: "2008-03-14T00:00:00.000Z", tags: [] };
+  await database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id${options.held ? ",flow_version" : ""}) VALUES (?,?,?,?,?,?,'{}','[]',?,?${options.held ? ",2" : ""})`)
+    .bind(`s-${id}`, at, at, at, `${id}@example.test`, `c-${id}`, options.held ? "proof_uploaded" : "approved", id).run();
+  // A new-flow player past the terms reaches their contact during the payment check (plan 0108); CV Review holds the record until Funds received.
+  if (options.held) await database.prepare(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, terms_accepted_at, created_at, updated_at)
+    VALUES (?, ?, ?, 'one_window', '[]', 'full', 250000, 263000, 13000, '2026-12-31', 'PH', 'EUR', 'Payer', ?, '+63900', ?, ?, ?)`).bind(`s-${id}`, id.slice(0, 6).padEnd(6, "x").toUpperCase(), `REF-${id}`, `${id}@example.test`, at, at, at).run();
+  return cookie;
+}
+const headers = (cookie: string, extra: Record<string, string> = {}) => ({ host: "portal.test", origin: ORIGIN, ...(cookie ? { cookie } : {}), ...extra });
+const json = (method: string, path: string, cookie: string, body?: unknown, extra: Record<string, string> = {}) => new Request(`${ORIGIN}${path}`, { method, headers: headers(cookie, { "content-type": "application/json", ...extra }), body: body === undefined ? undefined : JSON.stringify(body) });
+const get = (path: string, cookie: string) => new Request(`${ORIGIN}${path}`, { headers: headers(cookie) });
+const photoRequest = (cookie: string, bytes: Uint8Array, type = "image/jpeg") => new Request(`${ORIGIN}/api/player/cv/photo`, { method: "POST", headers: headers(cookie, { "content-type": type, "content-length": String(bytes.byteLength) }), body: bytes });
+const generator = (body: unknown, origin: string | null = SHOP, ip = "198.51.100.7") => new Request(`${ORIGIN}/api/cv-generator/data`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip, ...(origin ? { origin } : {}) }, body: JSON.stringify(body) });
+async function multipart(path: string, cookie: string) {
+  const form = new FormData();
+  form.append("file", new File([PDF], "made.pdf", { type: "application/pdf" }));
+  const probe = new Response(form), body = await probe.arrayBuffer();
+  return new Request(`${ORIGIN}${path}`, { method: "POST", headers: headers(cookie, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body });
+}
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+const status = async (database: D1Database, id: string) => (await database.prepare("SELECT status FROM player_cvs WHERE contact_id = ?").bind(id).first<{ status: string }>())?.status;
+const notices = async (database: D1Database) => (await database.prepare("SELECT account_id, kind, cv_submission_id FROM notifications WHERE kind = 'cv_submitted' ORDER BY account_id").all<{ account_id: string; kind: string; cv_submission_id: string }>()).results;
+const pdfRefOf = async (database: D1Database, id: string) => cvPdfRef((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = ?").bind(id).first<{ file_key: string }>())!.file_key);
+
+async function withPortal(run: (portal: { database: D1Database; files: R2Bucket }) => Promise<void>, env: Record<string, unknown> = {}) {
+  const { proxy, database, files } = await openPortalDb(), global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
+  global[CONTEXT] = { env: { DB: database, PORTAL_FILES: files, ...ENV, ...env }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
+  requests.length = 0; mails.length = 0; resetFieldCache();
+  try { await run({ database, files }); } finally { global[CONTEXT] = previous; await proxy.dispose(); }
+}
+
+/** Loads the draft, applies `change`, saves it at the loaded revision, and answers the save. */
+async function edit(cookie: string, change: (answers: CvAnswers) => CvAnswers) {
+  const loaded = await (await loadAnswers(get("/api/player/cv/answers", cookie))).json() as { answers: CvAnswers; revision: number };
+  return saveAnswers(json("PUT", "/api/player/cv/answers", cookie, { answers: change(loaded.answers), revision: loaded.revision }));
+}
+const complete = (photoFileId: string) => (answers: CvAnswers): CvAnswers => ({
+  ...answers, position: "CB", aboutMe: "Strong in the air.", photoFileId,
+  personal: { ...answers.personal, pob: "Manila", passport: "Philippines", height: "182 cm", foot: "Right" },
+  clubs: [{ name: "FC One", country: "Philippines", years: "2022 to 2024" }], languages: [{ name: "English", level: 5 }],
+});
+const revisionOf = async (cookie: string) => ((await (await loadAnswers(get("/api/player/cv/answers", cookie))).json()) as { revision: number }).revision;
+const submit = async (cookie: string) => submitAnswers(json("POST", "/api/player/cv/answers/submit", cookie, { revision: await revisionOf(cookie) }));
+
+test("Create CV with us, end to end: the form prefilled, autosave with a revision check, photo, missing fields, send, one notice per admin, the generator handoff, the PDF, a change request, a resubmit and approval, then Video Highlights opens", async () => {
+  await withPortal(async ({ database, files }) => {
+    const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
+    await signedIn(database, "admin-b", "admin");
+
+    // Acceptance 9 (before): no CV yet, so no new video, and the upload writes nothing.
+    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "cv_required" });
+    const footage = await videoUpload(new Request(`${ORIGIN}/api/player/video/upload`, { method: "POST", headers: headers(ann, { "content-type": "image/jpeg", "content-length": String(JPEG.byteLength) }), body: JPEG }));
+    assert.equal(footage.status, 409, "the upload is gated before any R2 write");
+    assert.equal((await files.list({ prefix: "videos/" })).objects.length, 0);
+
+    // Acceptance 1: the choice opens the portal form, prefilled from GHL, with no form address.
+    const chosen = await choice(json("POST", "/api/player/cv/choice", ann));
+    assert.deepEqual(await chosen.json(), { status: "form_sent" });
+    const first = await (await loadAnswers(get("/api/player/cv/answers", ann))).json() as { answers: CvAnswers; revision: number; editable: boolean };
+    assert.deepEqual([first.answers.name, first.answers.contact.email, first.answers.contact.phone, first.answers.personal.dob, first.revision, first.editable], ["Player ann", "ann@example.test", "+63 900 111 2222", "2008-03-14", 0, true]);
+    assert.equal((await reviewStatus(json("POST", "/api/cv-review/c-ann/status", admin, { to: "for_review" }), params("c-ann"))).status, 409, "acceptance 8: the admin cannot move a portal CV by hand");
+    const queue = (await readCvReview(database, "c-ann"))!;
+    assert.equal(queue.portalFlow, true);
+
+    // Acceptance 2: the draft saves, and a stale revision (another device) gets 409.
+    const saved = await saveAnswers(json("PUT", "/api/player/cv/answers", ann, { answers: { ...first.answers, position: "CB" }, revision: 0 }));
+    assert.deepEqual(await saved.json(), { revision: 1 });
+    assert.equal((await saveAnswers(json("PUT", "/api/player/cv/answers", ann, { answers: first.answers, revision: 0 }))).status, 409, "stale revision");
+    assert.equal((await saveAnswers(json("PUT", "/api/player/cv/answers", ann, { answers: { ...first.answers, extra: 1 }, revision: 1 }))).status, 400, "nothing unknown");
+    assert.equal((await saveAnswers(json("PUT", "/api/player/cv/answers", ann, { answers: first.answers, revision: 1 }, { origin: "https://evil.test" }))).status, 403, "another origin");
+
+    // The photo uploads at once and previews for its owner only; a PNG sent as JPEG and a PDF are refused.
+    assert.equal((await uploadPhoto(photoRequest(ann, PNG_AS_JPEG))).status, 415);
+    assert.equal((await uploadPhoto(photoRequest(ann, PDF, "application/pdf"))).status, 415);
+    const photo = await uploadPhoto(photoRequest(ann, JPEG));
+    assert.equal(photo.status, 200);
+    const { id: photoId } = await photo.json() as { id: string };
+    assert.match(photoId, /^[0-9a-f]{32}\.jpg$/);
+    assert.ok(await files.head(`cvs/c-ann/answers-photo-${photoId}`), "stored under the player's own folder");
+    const preview = await ownPhoto(get(`/api/player/cv/photo/${photoId}`, ann), params(photoId));
+    assert.equal(preview.status, 200); assert.equal(preview.headers.get("content-type"), "image/jpeg"); await preview.body?.cancel();
+
+    // Acceptance 14: another player's photo id is a 400; their preview is a 404.
+    const bea = await player(database, "bea");
+    await choice(json("POST", "/api/player/cv/choice", bea));
+    assert.equal((await edit(bea, answers => ({ ...answers, photoFileId: photoId }))).status, 400, "another player's photo");
+    assert.equal((await ownPhoto(get(`/api/player/cv/photo/${photoId}`, bea), params(photoId))).status, 404);
+
+    // Acceptance 3: missing fields give an error under each, and the status stays.
+    const missing = await submit(ann);
+    assert.equal(missing.status, 400);
+    const { errors } = await missing.json() as { errors: Record<string, string> };
+    for (const path of ["photoFileId", "personal.pob", "personal.passport", "personal.height", "personal.foot"]) assert.ok(errors[path], path);
+    assert.equal(await status(database, "c-ann"), "form_sent");
+    assert.deepEqual(await notices(database), []);
+
+    // Acceptance 4 and 4a: a stale revision is a 409 with no move; the latest answers go; one notice per admin.
+    assert.equal((await edit(ann, complete(photoId))).status, 200);
+    const latest = await revisionOf(ann);
+    assert.equal((await submitAnswers(json("POST", "/api/player/cv/answers/submit", ann, { revision: latest - 1 }))).status, 409, "stale revision");
+    assert.equal(await status(database, "c-ann"), "form_sent");
+    const sent = await submitAnswers(json("POST", "/api/player/cv/answers/submit", ann, { revision: latest }));
+    assert.equal(sent.status, 200);
+    const { submissionId } = await sent.json() as { submissionId: string };
+    assert.equal(await status(database, "c-ann"), "for_review");
+    assert.deepEqual((await notices(database)).map(row => [row.account_id, row.cv_submission_id]), [["admin-a", submissionId], ["admin-b", submissionId]], "one per admin, none for the player");
+    assert.equal((await submitAnswers(json("POST", "/api/player/cv/answers/submit", ann, { revision: latest }))).status, 409, "the form is locked");
+    assert.equal((await edit(ann, answers => answers)).status, 409, "no saves in For Review");
+
+    // Acceptance 5: the admin sees the submitted answers, and the generator gets them through a one-time token.
+    const review = (await readCvReview(database, "c-ann"))!;
+    assert.equal(review.answers?.position, "CB"); assert.equal(review.submissionId, submissionId);
+    assert.equal((await generatorToken(json("POST", "/api/cv-review/c-ann/generator-token", ann), params("c-ann"))).status, 403, "admins only");
+    assert.equal((await generatorToken(json("POST", "/api/cv-review/c-ann/generator-token", admin, undefined, { origin: "https://evil.test" }), params("c-ann"))).status, 403, "same origin");
+    const tokenAnswer = await generatorToken(json("POST", "/api/cv-review/c-ann/generator-token", admin), params("c-ann"));
+    assert.equal(tokenAnswer.status, 200); assert.equal(tokenAnswer.headers.get("cache-control"), "no-store");
+    const { token } = await tokenAnswer.json() as { token: string };
+    assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+    const stored = await database.prepare("SELECT token_hash, submission_id FROM cv_generator_tokens").first<{ token_hash: string; submission_id: string }>();
+    assert.notEqual(stored!.token_hash, token, "only the hash is stored"); assert.equal(stored!.submission_id, submissionId);
+
+    // Acceptance 6: another or no origin is a 403 before the token is touched; the preflight answers only futxperform.com.
+    assert.equal((await generatorData(generator({ token }, null))).status, 403);
+    assert.equal((await generatorData(generator({ token }, "https://evil.test"))).status, 403);
+    assert.equal((await database.prepare("SELECT used_at FROM cv_generator_tokens").first<{ used_at: string | null }>())!.used_at, null, "still usable");
+    const preflight = dataOptions(new Request(`${ORIGIN}/api/cv-generator/data`, { method: "OPTIONS", headers: { origin: SHOP } }));
+    assert.equal(preflight.status, 204); assert.equal(preflight.headers.get("access-control-allow-origin"), SHOP);
+    assert.equal(dataOptions(new Request(`${ORIGIN}/api/cv-generator/data`, { method: "OPTIONS", headers: { origin: "https://evil.test" } })).status, 403);
+    const redeemed = await generatorData(generator({ token }));
+    assert.equal(redeemed.status, 200);
+    assert.equal(redeemed.headers.get("cache-control"), "no-store"); assert.equal(redeemed.headers.get("access-control-allow-origin"), SHOP);
+    const payload = await redeemed.json() as { data: { personal: { dob: string; weight: string }; summary: string }; aboutMe: string; missing: string[]; photo: string };
+    assert.equal(payload.data.personal.dob, "14/03/2008"); assert.equal(payload.data.personal.weight, ""); assert.equal(payload.data.summary, "");
+    assert.deepEqual(payload.missing, ["summary"]); assert.equal(payload.aboutMe, "Strong in the air.");
+    assert.ok(payload.photo.startsWith(`${ORIGIN}/api/cv-generator/photo/`) && !payload.photo.includes(token) && !payload.photo.includes("c-ann"), "no token or contact in the photo URL");
+    assert.equal((await generatorData(generator({ token }))).status, 401, "single use");
+    const photoUrl = new URL(payload.photo), photoIdParam = photoUrl.pathname.split("/").pop()!;
+    const fetchedPhoto = await generatorPhoto(new Request(payload.photo, { headers: { origin: SHOP } }), params(photoIdParam));
+    assert.equal(fetchedPhoto.status, 200); assert.equal(fetchedPhoto.headers.get("access-control-allow-origin"), SHOP); await fetchedPhoto.body?.cancel();
+    assert.equal((await generatorPhoto(new Request(`${ORIGIN}${photoUrl.pathname}?sig=1.bad`), params(photoIdParam))).status, 404, "a bad signature");
+    const expired = await issueGeneratorToken(database, "c-ann", "admin-a", Date.now() - 11 * 60_000);
+    assert.equal((await generatorData(generator({ token: expired.token }))).status, 401, "expired after 10 minutes");
+    const download = await reviewPhoto(get("/api/cv-review/c-ann/photo", admin), params("c-ann"));
+    assert.equal(download.status, 200); assert.match(download.headers.get("content-disposition")!, /^attachment/); await download.body?.cancel();
+    assert.equal((await reviewPhoto(get("/api/cv-review/c-ann/photo", ann), params("c-ann"))).status, 403);
+
+    // Acceptance 7: a stale submission is a 409 and nothing is sent; the right one sends the existing email.
+    assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=stale", admin), params("c-ann"))).status, 409);
+    assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file", admin), params("c-ann"))).status, 409, "a portal CV needs the submission");
+    assert.deepEqual(mails, []);
+    const made = await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"));
+    assert.equal(made.status, 200); assert.equal((await made.json() as { mail: string }).mail, "sent");
+    assert.equal(await status(database, "c-ann"), "ready_for_player"); assert.equal(mails.length, 1);
+
+    // Acceptance 8: Request changes needs a note; the player edits, the admin still sees the submitted copy, then the resubmit is new.
+    const shown = await pdfRefOf(database, "c-ann");
+    assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "revise", note: " ", pdfRef: shown }))).status, 400);
+    assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "revise", note: "Change my position.", pdfRef: shown }))).status, 200);
+    assert.equal((await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"))).status, 409, "the admin does not resend a portal CV");
+    const oldToken = await issueGeneratorToken(database, "c-ann", "admin-a").catch(error => error as Error);
+    assert.ok(oldToken instanceof Error, "no token outside For Review");
+    assert.equal((await edit(ann, answers => ({ ...answers, position: "LB" }))).status, 200);
+    assert.equal((await readCvReview(database, "c-ann"))!.answers?.position, "CB", "draft edits do not reach the admin");
+    assert.equal((await readCvReview(database, "c-ann"))!.latestNote, "Change my position.");
+    const again = await submit(ann);
+    assert.equal(again.status, 200);
+    const second = (await again.json() as { submissionId: string }).submissionId;
+    assert.notEqual(second, submissionId);
+    assert.equal((await readCvReview(database, "c-ann"))!.answers?.position, "LB");
+    assert.equal((await notices(database)).filter(row => row.cv_submission_id === second).length, 2, "a new notice per admin for the new submission");
+    const fresh = await issueGeneratorToken(database, "c-ann", "admin-a");
+    assert.equal((await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"))).status, 409, "the old submission is stale");
+    const newer = await generatorData(generator({ token: fresh.token }));
+    assert.equal((await newer.json() as { data: { position: string } }).data.position, "LB", "the generator loads the new answers");
+    await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${second}`, admin), params("c-ann"));
+
+    // Acceptance 13: an old tab after a replacement PDF gets 409; then approval opens Video Highlights (acceptance 9).
+    const current = await pdfRefOf(database, "c-ann");
+    assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "approve", pdfRef: shown }))).status, 409, "the PDF was replaced");
+    assert.equal((await ownFile(get(`/api/player/cv/file?ref=${shown}`, ann))).status, 409);
+    const file = await ownFile(get(`/api/player/cv/file?ref=${current}`, ann));
+    assert.equal(file.status, 200); await file.body?.cancel();
+    assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "approve", pdfRef: current }))).status, 200);
+    assert.equal(await status(database, "c-ann"), "approved");
+    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "/api/player/cv/file" });
+    assert.notEqual((await videoSubmit(json("POST", "/api/player/video", ann, {}))).status, 409, "no longer the CV gate");
+
+    assert.deepEqual(requests.filter(item => item.url.startsWith(STUB) && item.method !== "GET"), [], "GHL is only read");
+    assert.ok(!requests.some(item => item.url.includes(token)), "no token in any requested URL");
+  });
+});
+
+test("a pre-release form_sent player sees the new form: their first save makes a legacy row, the admin can still move a GHL submission by hand, and whichever goes first wins", async () => {
+  await withPortal(async ({ database }) => {
+    const cy = await player(database, "cy"), admin = await signedIn(database, "admin-a", "admin");
+    await choice(json("POST", "/api/player/cv/choice", cy));
+    await database.prepare("DELETE FROM player_cv_answers WHERE contact_id = 'c-cy'").run();
+    assert.equal((await edit(cy, answers => ({ ...answers, position: "ST" }))).status, 200);
+    assert.equal((await database.prepare("SELECT portal_flow FROM player_cv_answers WHERE contact_id = 'c-cy'").first<{ portal_flow: number }>())!.portal_flow, 0);
+    assert.equal((await reviewStatus(json("POST", "/api/cv-review/c-cy/status", admin, { to: "for_review" }), params("c-cy"))).status, 200, "the GHL submission, by hand");
+    assert.equal((await submit(cy)).status, 409, "the admin went first");
+    assert.equal((await reviewUpload(await multipart("/api/cv-review/c-cy/file", admin), params("c-cy"))).status, 200, "a legacy CV needs no submission id");
+    // Choosing to upload an own PDF instead deletes the answers row.
+    const dee = await player(database, "dee");
+    await choice(json("POST", "/api/player/cv/choice", dee));
+    const form = new FormData(); form.append("file", new File([PDF], "cv.pdf", { type: "application/pdf" }));
+    const probe = new Response(form), body = await probe.arrayBuffer();
+    const { POST: upload } = await import("../src/app/api/player/cv/upload/route");
+    assert.equal((await upload(new Request(`${ORIGIN}/api/player/cv/upload`, { method: "POST", headers: headers(dee, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }))).status, 200);
+    assert.equal(await database.prepare("SELECT 1 FROM player_cv_answers WHERE contact_id = 'c-dee'").first(), null);
+  });
+});
+
+test("notifications: a held player's submit notifies nobody until Funds received, then once per admin; the other order notifies at submit; retries never duplicate", async () => {
+  await withPortal(async ({ database, files }) => {
+    await signedIn(database, "admin-a", "admin");
+    const send = async (cookie: string) => {
+      assert.equal((await choice(json("POST", "/api/player/cv/choice", cookie))).status, 200);
+      const { id } = await (await uploadPhoto(photoRequest(cookie, JPEG))).json() as { id: string };
+      assert.equal((await edit(cookie, complete(id))).status, 200);
+      return submit(cookie);
+    };
+    const funds = async (submission: string) => {
+      await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(submission).run();
+      await fundsReceivedCvNotice(database, submission, new Date().toISOString()).run();
+    };
+    // Submit first, while held: no notice; Funds received writes it once; a retry adds nothing.
+    const held = await player(database, "held", { held: true });
+    assert.equal((await send(held)).status, 200);
+    assert.equal(await status(database, "c-held"), "for_review");
+    assert.deepEqual(await notices(database), [], "held: CV Review does not show the record yet");
+    await funds("s-held");
+    assert.equal((await notices(database)).length, 1, "once Funds received makes it visible");
+    await fundsReceivedCvNotice(database, "s-held", new Date().toISOString()).run();
+    assert.equal((await notices(database)).length, 1, "a retry is ignored");
+    // Funds received first: the submit notifies; the Funds received statement run again changes nothing.
+    const paid = await player(database, "paid", { held: true });
+    await funds("s-paid");
+    assert.equal((await send(paid)).status, 200);
+    assert.equal((await notices(database)).length, 2);
+    await fundsReceivedCvNotice(database, "s-paid", new Date().toISOString()).run();
+    assert.equal((await notices(database)).length, 2, "both orders send it once");
+    assert.ok(files);
+  });
+});
+
+test("rate limits: Send to team per player and the generator data route per address; a held player's token is refused", async () => {
+  await withPortal(async ({ database }) => {
+    const ann = await player(database, "ann");
+    await choice(json("POST", "/api/player/cv/choice", ann));
+    let last = 0;
+    for (let attempt = 0; attempt < 31; attempt++) last = (await submitAnswers(json("POST", "/api/player/cv/answers/submit", ann, { revision: 99 }))).status;
+    assert.equal(last, 429, "the 31st submit in an hour");
+    for (let attempt = 0; attempt < 60; attempt++) assert.equal((await generatorData(generator({ token: "x".repeat(43) }, SHOP, "203.0.113.9"))).status, 401);
+    assert.equal((await generatorData(generator({ token: "x".repeat(43) }, SHOP, "203.0.113.9"))).status, 429);
+    assert.equal((await generatorData(generator({ token: "x".repeat(43) }, SHOP, "203.0.113.10"))).status, 401, "per address");
+  });
+});

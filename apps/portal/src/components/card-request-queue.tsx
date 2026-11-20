@@ -4,9 +4,10 @@ import { useCallback } from "react";
 import { Card, Dropdown, FormField, RecordDataTable, StatusBadge } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
+import { longDateTime } from "@/lib/dates";
 import type { CardQueueRow } from "@/server/payment-flow";
 
-const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
+const when = (iso: string) => longDateTime(iso, "UTC") + " UTC";
 const TARGET_MS = 12 * 60 * 60 * 1000;
 const late = (row: CardQueueRow, now: number) => !row.firstActionAt && now - Date.parse(row.requestedAt) > TARGET_MS;
 const FILTERS = [{ value: "", label: "All requests" }, { value: "card_requested", label: "Card requested" }, { value: "card_link_sent", label: "Card link sent" }, { value: "late", label: "Over 12 hours" }];

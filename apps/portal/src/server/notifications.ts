@@ -5,12 +5,14 @@ import { clipCount, type VideoActor, type VideoStatus } from "@/lib/video";
  * Video Highlights moves write them through `notifyVideoMove`, after the move's own batch and best effort: a failure is logged and never fails the move.
  */
 export type Notice = { id: string; kind: string; title: string; body: string | null; href: string | null; createdAt: string; readAt: string | null };
-export type NoticeList = { unread: number; items: Notice[] };
+export type NoticeList = { unread: number; items: Notice[]; /** Issue #139: the account's "Play a sound" setting. */ sound: boolean };
 
 export const NOTICE_LIMIT = 50;
 export const PLAYER_VIDEO_HREF = "/player/home?step=video";
 export const ADMIN_VIDEO_HREF = "/video";
 export const EDITOR_VIDEO_HREF = "/video/editing";
+/** Issue #139: admin and editor links open the video's modal on their board (`?video=`); the player's link is the Home wizard's Video step. */
+export const videoHref = (base: string, videoId: string) => `${base}?video=${encodeURIComponent(videoId)}`;
 
 /** Signed-in players, admins and highlight editors (staff with the Highlight Editors hub, plan 0094) get notifications; other roles have none yet. */
 export const canUseNotifications = (user: { role: string; status?: string; mustChangePassword?: boolean | null; hubs?: readonly string[] | null }) =>
@@ -53,14 +55,14 @@ const PLAYER_RECIPIENTS = `a.role = 'player' AND coalesce(
   (SELECT c.contact_id FROM player_account_contacts c WHERE c.account_id = a.id)) = v.ghl_contact_id`;
 
 const RECIPIENTS: Record<Audience, string> = { player: PLAYER_RECIPIENTS, admins: "a.role = 'admin'", editor: "a.id = v.assigned_editor_id" };
-const HREFS: Record<Audience, string> = { player: PLAYER_VIDEO_HREF, admins: ADMIN_VIDEO_HREF, editor: EDITOR_VIDEO_HREF };
+const HREFS: Record<Audience, (videoId: string) => string> = { player: () => PLAYER_VIDEO_HREF, admins: id => videoHref(ADMIN_VIDEO_HREF, id), editor: id => videoHref(EDITOR_VIDEO_HREF, id) };
 
 /** The inserts for one move: one statement per audience, every recipient in one `INSERT ... SELECT`, never the actor. */
 export function videoNoticeStatements(database: D1Database, videoId: string, to: VideoStatus, actor: VideoActor, now: string, addedClips = 0): D1PreparedStatement[] {
   return videoNotices(to, actor, addedClips).map(notice => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
     SELECT lower(hex(randomblob(16))), a.id, ?1, replace(?2, '{player}', v.player_name), ?3, ?4, ?5 FROM player_videos v JOIN account a ON a.status = 'active' AND a.id <> ?6
     WHERE v.id = ?7 AND ${RECIPIENTS[notice.audience]}`)
-    .bind(notice.kind, notice.title, notice.body, HREFS[notice.audience], now, actor.id, videoId));
+    .bind(notice.kind, notice.title, notice.body, HREFS[notice.audience](videoId), now, actor.id, videoId));
 }
 
 /** Best effort, after the move has been written: a failure here is logged by name and never reaches the caller. */
@@ -75,17 +77,29 @@ export async function notifyVideoMove(database: D1Database, videoId: string, to:
 
 type NoticeRow = { id: string; kind: string; title: string; body: string | null; href: string | null; created_at: string; read_at: string | null };
 
-/** The account's own notifications, newest first, at most `limit` (capped at 50), and its unread count. */
+/** The account's own notifications, newest first, at most `limit` (capped at 50), its unread count and its sound setting, from one D1 batch (one snapshot, so badge and list agree). */
 export async function listNotifications(database: D1Database, accountId: string, limit = NOTICE_LIMIT): Promise<NoticeList> {
   const take = Math.max(1, Math.min(NOTICE_LIMIT, Math.floor(limit) || NOTICE_LIMIT));
-  const [rows, count] = await Promise.all([
-    database.prepare("SELECT id, kind, title, body, href, created_at, read_at FROM notifications WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?").bind(accountId, take).all<NoticeRow>(),
-    database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL").bind(accountId).first<{ n: number }>(),
+  const [rows, count, account] = await database.batch<unknown>([
+    database.prepare("SELECT id, kind, title, body, href, created_at, read_at FROM notifications WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?").bind(accountId, take),
+    database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL").bind(accountId),
+    database.prepare("SELECT notification_sound AS sound FROM account WHERE id = ?").bind(accountId),
   ]);
+  const items = (rows.results ?? []) as NoticeRow[];
   return {
-    unread: count?.n ?? 0,
-    items: rows.results.map(row => ({ id: row.id, kind: row.kind, title: row.title, body: row.body, href: row.href, createdAt: row.created_at, readAt: row.read_at })),
+    unread: (count.results?.[0] as { n: number } | undefined)?.n ?? 0,
+    items: items.map(row => ({ id: row.id, kind: row.kind, title: row.title, body: row.body, href: row.href, createdAt: row.created_at, readAt: row.read_at })),
+    sound: (account.results?.[0] as { sound: number } | undefined)?.sound !== 0,
   };
+}
+
+/** Issue #139: the account's "Play a sound" setting, default on. */
+export async function readNotificationSound(database: D1Database, accountId: string) {
+  return (await database.prepare("SELECT notification_sound AS sound FROM account WHERE id = ?").bind(accountId).first<{ sound: number }>())?.sound !== 0;
+}
+export async function saveNotificationSound(database: D1Database, accountId: string, sound: boolean) {
+  await database.prepare("UPDATE account SET notification_sound = ? WHERE id = ?").bind(sound ? 1 : 0, accountId).run();
+  return sound;
 }
 
 /** Marks the account's own unread notifications read: the given IDs, or all of them. Another account's IDs change nothing. Answers how many changed. */

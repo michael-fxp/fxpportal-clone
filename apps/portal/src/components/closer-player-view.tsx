@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Alert, buttonClass, Card, ReviewSections, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
+import { longDateTime } from "@/lib/dates";
 import { REGISTRATION_LABEL, REGISTRATION_TONE } from "@/lib/closers";
 import type { CloserPlayerDetail } from "@/lib/closers";
 import { PAYMENT_LINK_STATE_LABEL } from "@/lib/payment-link";
@@ -12,7 +13,7 @@ import { PaymentLinkButton } from "@/components/payment-link-button";
 import { PaymentsCard } from "@/components/payments-card";
 import { usePageFocus } from "@/hooks/use-page-focus";
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (iso: string) => longDateTime(iso);
 
 /** One player's summary for the closer who submitted it, or any admin, with the Payments card (plan 0037). The onboarding progress steps sit under the title; invoices are not tracked yet. */
 export function CloserPlayerView({ id }: { id: string }) {

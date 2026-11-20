@@ -18,7 +18,7 @@ const C = { ink: hex(0x17191c), muted: hex(0x667085), line: hex(0xd8dfeb), gold:
 export const OPPORTUNITY_TEXT = "One at the level we set together, tested against real club feedback in both directions. If clubs are interested, we push higher. If they need to see more, the target moves to where clubs are saying yes.";
 export const NEXT_STEPS = [
   "Log in to your portal (details sent with this letter). Your pathway and payment details are waiting there",
-  "Accept the Program Terms, then pay using your reference and upload your confirmation",
+  "Accept the Terms of Service, then pay using your reference and upload your confirmation",
   "Start building your profile straight away",
   "We verify your payment, and your team starts",
 ] as const;
@@ -252,7 +252,7 @@ export async function composeLetter(v: LetterValues) {
 
   w.heading("How to confirm your place");
   table(w, [
-    { label: "Program Terms", value: [{ text: "Accept them in your portal", font: "regular" }] },
+    { label: "Terms of Service", value: [{ text: "Accept them in your portal", font: "regular" }] },
     { label: "Account details", value: [{ text: "See your payment details in the portal", font: "regular" }] },
     { label: "Amount now", value: [{ text: v.amountNow, font: "bold" }, ...(v.amountNowNote ? [{ text: ` ${v.amountNowNote}`, font: "regular" as const }] : [])] },
     ...(v.secondPayment ? [{ label: "Second payment", value: [{ text: v.secondPayment, font: "regular" as const }] }] : []),

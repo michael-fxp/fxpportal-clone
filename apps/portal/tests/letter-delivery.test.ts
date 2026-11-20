@@ -70,10 +70,10 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
     assert.equal((await w.database.prepare("SELECT case_study_name FROM payment_plans WHERE submission_id = ?").bind(id).first<{ case_study_name: string }>())?.case_study_name, "Robert");
     // The letter: the Worker's PDF from the snapshot, the issue date saved, the deadline in "your time" for the player and with the zone name for the payer's copy.
     assert.deepEqual(w.sent.map(mail => mail.subject), [LETTER_SUBJECT, `${LETTER_SUBJECT} (copy)`]);
-    assert.deepEqual(w.rendered.map(values => values.heldUntil), ["Monday 30 November 2026, 18:00 your time", "Monday 30 November 2026, 18:00 Europe/London"]);
+    assert.deepEqual(w.rendered.map(values => values.heldUntil), ["Monday, November 30, 2026, 18:00 your time", "Monday, November 30, 2026, 18:00 Europe/London"]);
     assert.equal(w.rendered[0].headlineName, "DANIEL"); assert.equal(w.rendered[0].caseStudy?.sameRoute, true);
     assert.equal(Buffer.from(w.sent[0].attachments![0].content, "base64").toString().startsWith("%PDF-1.7 worker"), true);
-    assert.match(w.sent[1].text, /Offer open until: Monday 30 November 2026, 18:00 Europe\/London/);
+    assert.match(w.sent[1].text, /Offer open until: Monday, November 30, 2026, 18:00 Europe\/London/);
     const stored = await w.database.prepare("SELECT letter_issued_on, letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_issued_on: string; letter_snapshot_json: string }>();
     assert.equal(stored?.letter_issued_on, "2026-11-18");
     assert.equal((JSON.parse(stored!.letter_snapshot_json) as LetterSnapshot).deadlineAt, "2026-11-30T18:00:00.000Z");
@@ -98,7 +98,7 @@ test("order and freeze: the payer's copy waits for the player letter, then rende
     assert.equal((await w.database.prepare("SELECT offer_deadline_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ offer_deadline_at: string }>())?.offer_deadline_at, "2026-12-05T12:00:00.000Z");
     assert.equal((await w.database.prepare("SELECT letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_snapshot_json: string }>())!.letter_snapshot_json, frozen);
     const notice = await w.database.prepare("SELECT body FROM notifications WHERE kind = 'payment_offer'").first<{ body: string }>();
-    assert.match(notice?.body ?? "", /Saturday 5 December 2026, 12:00 Europe\/London/);
+    assert.match(notice?.body ?? "", /Saturday, December 5, 2026, 12:00 Europe\/London/);
   } finally { await w.proxy.dispose(); }
 });
 
@@ -119,7 +119,7 @@ test("held letter: an offer that expired before the player letter went out is no
       w.flow, { id: "closer-1", role: "closer", status: "active" }, id);
     assert.equal(extended.status, 200, await extended.clone().text());
     assert.equal(await quietly(() => activatePlan(w.flow, id)), "activated");
-    assert.equal(w.rendered.at(-2)?.heldUntil, "Wednesday 25 November 2026, 09:00 your time", "the retry carries the new deadline");
+    assert.equal(w.rendered.at(-2)?.heldUntil, "Wednesday, November 25, 2026, 09:00 your time", "the retry carries the new deadline");
   } finally { await w.proxy.dispose(); }
 });
 
@@ -133,7 +133,7 @@ test("a timed offer: reminders and the closer flag use the exact time and zone; 
     await quietly(() => runPaymentJobs(w.flow));
     const expiry = w.sent.find(mail => mail.subject.startsWith("Your FUTXPERFORM offer ends"));
     assert.ok(expiry, "inside the last 24 hours of the deadline");
-    assert.match(expiry!.text, /ends at Wednesday 25 November 2026, 18:00 Europe\/London/);
+    assert.match(expiry!.text, /ends at Wednesday, November 25, 2026, 18:00 Europe\/London/);
     const keys = (await w.database.prepare("SELECT key FROM scheduled_sends WHERE key LIKE 'reminder:expiry:%' OR key LIKE 'flag:closer:%'").all<{ key: string }>()).results.map(row => row.key);
     assert.ok(keys.includes(`reminder:expiry:${id}:${Date.parse("2026-11-25T18:00:00Z") / 1000}`), keys.join());
     await w.database.prepare("UPDATE payment_plans SET offer_expires_time = '18:30', offer_deadline_at = '2026-11-25T18:30:00.000Z' WHERE submission_id = ?").bind(id).run();

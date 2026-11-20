@@ -1,11 +1,11 @@
 import { Alert, BankDetailsList, Card, Divider, PaymentResult, buttonClass } from "@fxp/design-system";
-import { BANK_FIELDS, PROGRAM_TERMS } from "@/lib/payment-plan";
+import { BANK_FIELDS, TERMS_OF_SERVICE } from "@/lib/payment-plan";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
 import { ProofForm, SignOutLink, TermsForm } from "./payment-forms";
 import { PaymentWizard } from "./payment-wizard";
 
 /**
- * The player's payment page at /player/payment (plan 0108): first the Program Terms and the refund policy until accepted, then "Complete your payment": the offer expiry at the top,
+ * The player's payment page at /player/payment (plan 0108): first the Terms of Service until accepted, then "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
  * the package and price with the saving line, the split, the bank details in the PDF order with the amount to transfer, the reference, the proof upload and the small
  * "Can't pay by bank transfer?" button with the card request form (plan 2). Card requested and Card link sent show only their own panel (no upload); Card link sent shows the
  * Shopify invoice link. Funds received shows the second split payment (phase 3): due date, bank details, its own proof upload. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
@@ -15,9 +15,9 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
     return (
       <div className="admin-grid">
         <Card className="terms-card">
-          <h1>Program Terms and refund policy</h1>
-          <p className="muted">Read and accept the FXP Program Terms and the refund policy. Your payment screen opens after this.</p>
-          {PROGRAM_TERMS.map(section => <section key={section.title}><h2 className="section-title">{section.title}</h2><p>{section.body}</p></section>)}
+          <h1>Terms of Service</h1>
+          <p className="muted">Read and accept the FXP Terms of Service. Your payment screen opens after this.</p>
+          {TERMS_OF_SERVICE.map(section => <section key={section.title}><h2 className="section-title">{section.title}</h2><p>{section.body}</p></section>)}
           <TermsForm />
         </Card>
         {!embedded && <SignOutLink />}
@@ -31,11 +31,15 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
   // Review round 6, item 3: a rejected top-up proof (part paid, nothing waiting) is not "we're verifying": the reason shows beside the replacement upload.
   const proofUploaded = screen.status === "proof_uploaded", topUpRejected = proofUploaded && screen.canUpload && !!screen.rejection, verifying = proofUploaded && !topUpRejected, paid = screen.status === "funds_received";
   const requested = screen.status === "card_requested", linkSent = screen.status === "card_link_sent", card = requested || linkSent;
+  // Owner, 19 Nov: while the wizard shows, its title sits inside the step card and the offer alert below it.
+  const wizard = !proofUploaded && !paid && !card && !screen.expired;
+  const title = topUpRejected ? "Complete your payment" : screen.playerText;
+  const offerOpen = <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>{screen.timed ? "Complete your payment before then." : "Complete your payment before the end of that day."}</Alert>;
   return (
     <div className="admin-grid">
-      {!verifying && !card && !paid && <h1>{topUpRejected ? "Complete your payment" : screen.playerText}</h1>}
+      {!wizard && !verifying && !card && !paid && <h1>{title}</h1>}
       {verifying && !screen.canUpload ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
-        : !paid && !card && !verifying && <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>{screen.timed ? "Complete your payment before then." : "Complete your payment before the end of that day."}</Alert>}
+        : !wizard && !paid && !card && !verifying && offerOpen}
       {verifying && (
         // UI refresh: one icon, a short title, one next step, the receipt and one action.
         <PaymentResult icon="clock" tone="pending" title={screen.playerText} line="Your steps are open while we check it with the bank."
@@ -102,7 +106,7 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
       )}
       {!proofUploaded && !paid && !card && (screen.expired ? <p className="muted">The offer has expired, so a proof of payment cannot be sent.</p> : (
         // UI refresh: the payment as a wizard. The rejection and the declined card reason show on the first step.
-        <PaymentWizard price={screen.price} saving={screen.saving} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
+        <PaymentWizard title={title} after={offerOpen} price={screen.price} saving={screen.saving} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
           payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"}
           reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} canRequestCard={screen.canRequestCard}
           notice={(screen.rejection || screen.card.declined) ? <>

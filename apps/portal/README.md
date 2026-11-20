@@ -37,7 +37,9 @@ Settings are committed as dotenvx ciphertext in `.env.production` and `.env.stag
 | `GHL_READ_ONLY` | Blocks server-side GHL writes. Always enforced on staging |
 | `RESEND_API_KEY`, `RESEND_MAIL_FROM` | Email delivery. Sender must use a verified Resend domain |
 | `SUPPORT_CONTACT` | Support details in player emails and Welcome PDFs |
-| `CV_FORM_URL` | Player-facing CV form. HTTPS outside local development |
+| `CV_FORM_URL` | Legacy GHL CV form. No longer needed to choose Create CV with us (issue #164); removed in a later cleanup |
+| `CV_GENERATOR_URL` | The Shopify CV Generator page that **Open CV Generator** opens (issue #164). HTTPS. Staging and production both use the live page |
+| `CV_PHOTO_SIGNING_KEY` | Random 32-byte secret that signs the 5-minute photo URLs the CV Generator fetches (issue #164) |
 | `SEARCH_ENGINE_TOKEN` | Must match the search engine's token |
 | `SYNC_CRON_SECRET` | Must match the contact-sync Worker's secret |
 
@@ -124,7 +126,7 @@ Before issue #143 the player's Home had five tabs (plan 0091): Overview, Intake,
 
 The old `?tab=assets` link opens CV Upload. Highlight video and Transfermarkt links appear at the end of Overview's Player Information. Admins keep the Assets tab at `/players/<id>`.
 
-- **CV:** upload a PDF up to 10 MB or use `CV_FORM_URL`. Admins review at `/cv-review`, then the player approves or requests changes. CV revisions are unlimited. Only the current approved PDF has a public link for clubs and partners. Drafts and older versions do not open. In CV Review and on the player's CV tab the PDF opens in a modal (plan 0104, DS `PdfModal` with react-pdf); Approve unlocks once the PDF has loaded there. The pdf.js worker is copied to `public/pdfjs/` (git-ignored) by `scripts/copy-pdf-worker.mjs` on install, dev and build.
+- **CV:** upload a PDF up to 10 MB or choose **Create CV with us** (issue #164, plan 0112): a portal form in the CV Generator's sections, prefilled from GHL, that autosaves to D1 (`player_cv_answers`, revision checked) with the photo in R2 (`cvs/<contact>/answers-photo-<id>`). **Send to team** checks the required fields and moves the CV to For Review; admins get one in-app notice per submission (at submit, or at Funds received for a held player). On CV Review the admin reads the submitted answers and clicks **Open CV Generator**: the Shopify page (`CV_GENERATOR_URL#portal-launch`) gets a one-time token by `postMessage` (10 minutes, single use, hashed, bound to the submission) and loads the answers from `POST /api/cv-generator/data` (CORS `https://futxperform.com` only) with a photo URL signed by `CV_PHOTO_SIGNING_KEY`. The theme script is in `apps/shopify-theme/`. Request changes needs a note; a portal CV goes back to the player's form, a legacy (GHL form) CV keeps the admin's PDF resend. Video Highlights opens only after an approved CV or a legacy GHL CV link. Admins review at `/cv-review`, then the player approves or requests changes. CV revisions are unlimited. Only the current approved PDF has a public link for clubs and partners. Drafts and older versions do not open. In CV Review and on the player's CV tab the PDF opens in a modal (plan 0104, DS `PdfModal` with react-pdf); Approve unlocks once the PDF has loaded there. The pdf.js worker is copied to `public/pdfjs/` (git-ignored) by `scripts/copy-pdf-worker.mjs` on install, dev and build.
 ### Video workflow
 
 Players submit photo or clip links. Admins review them at `/video`.

@@ -1,4 +1,5 @@
 import { withSign } from "./payment-plan";
+import { longDateTime } from "./dates";
 import { z } from "zod";
 import { canUseCloserDashboard } from "./hubs";
 import { RESPONDENT_ROLES, paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
@@ -56,7 +57,7 @@ export const APPROVAL_TONE: Record<RegistrationStatus, StatusTone> = {
   proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success",
 };
 /** Date and time in the viewer's locale and zone. */
-export const submittedText = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+export const submittedText = (iso: string) => longDateTime(iso);
 
 /** Decisions the approver can record, the status each one moves the submission to, and the words used for them. */
 export const DECISIONS = ["approve", "request_changes", "reject"] as const;

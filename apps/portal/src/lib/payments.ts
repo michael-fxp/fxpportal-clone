@@ -1,4 +1,5 @@
 import { withSign } from "./payment-plan";
+import { longDate } from "./dates";
 import { CURRENCY_VALUES, amountOk, dateOk, normalizeAmount } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
 
@@ -60,7 +61,7 @@ export function formatMinor(minor: number, currency: string): string {
 /** Back to the plain decimal the form and the amount field use ("1200.5" is "1200.50"). */
 export const minorToDecimal = (minor: number) => `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, "0")}`;
 /** A calendar date (date paid, due date) in the viewer's locale. UTC, because the date has no time of day that a zone could shift. */
-export const dayText = (date: string) => new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
+export const dayText = (date: string) => longDate(date);
 
 const DAY_MS = 86_400_000;
 /** Calendar-date arithmetic on YYYY-MM-DD: UTC date math with no time of day, so no daylight saving or zone can shift the result. */

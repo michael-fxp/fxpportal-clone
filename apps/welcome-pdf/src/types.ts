@@ -24,13 +24,13 @@ export type WelcomeValues = {
  * symbol and two decimals, the deadline in the player's or the copy's wording). The Worker only lays it out; it computes nothing.
  */
 export type LetterValues = {
-  /** Row 1: "13 November 2026". */
+  /** Row 1: "November 13, 2026". */
   issuedOn: string;
   /** Row 2: "FXP-867JRS", the header and the payment table. */
   reference: string;
   /** Row 3: the first name in upper case, or PLAYER. */
   headlineName: string;
-  /** Row 4: "Friday 13 November 2026". */
+  /** Row 4: "Friday, November 13, 2026". */
   strategyCallOn: string;
   /** Row 5: "Two Window Pathway". */
   packageLabel: string;
@@ -46,7 +46,7 @@ export type LetterValues = {
   fullPrice: string; splitPrice: string; splitCaption: string; selected: "full" | "split"; splitIsQuote: boolean;
   /** Row 12: "€1,600.00", the note "(first of two payments)" (split only) and the second payment line (split only). */
   amountNow: string; amountNowNote: string; secondPayment: string;
-  /** Row 14: "Tuesday 17 November 2026, 18:00 your time" or "…, 18:00 Europe/London" on a copy. */
+  /** Row 14: "Tuesday, November 17, 2026, 18:00 your time" or "…, 18:00 Europe/London" on a copy. */
   heldUntil: string;
   /** Rows 17 and 18, or null: the block is left out. `sameRoute` adds "Same route, same plan." */
   caseStudy: { name: string; text: string; url: string; sameRoute: boolean } | null;

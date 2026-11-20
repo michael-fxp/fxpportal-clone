@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  BANK_CURRENCIES, CODE_PATTERN, PAYMENT_CLAUSE, PROGRAM_TERMS, addDays, amountDueMinor, bankBlocks, convertUp, defaultSplit, euro, fxCurrencyFor, nextPlanStatus, offerExpired, paymentReference,
+  BANK_CURRENCIES, CODE_PATTERN, PAYMENT_CLAUSE, TERMS_OF_SERVICE, addDays, amountDueMinor, bankBlocks, convertUp, defaultSplit, euro, fxCurrencyFor, nextPlanStatus, offerExpired, paymentReference,
   playerGate, priceLine, pricing, publicCode, secondDueText, settlementCurrency, standardPriceMinor, validateSetup,
 } from "../src/lib/payment-plan";
 import type { BankDetails } from "../src/lib/payment-plan";
@@ -59,13 +59,13 @@ test("AC6: the letter's price line is the PDF approved copy with the player's am
   const base = { btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, firstFundsOn: null };
   assert.equal(priceLine({ ...base, paymentOption: "full" }), "Your price: €2,500.00 by bank transfer. You save €130.00 on the standard price of €2,630.00.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 160000, splitSecondMinor: 90000, splitDueDate: "2026-12-20" }),
-    "Split payment by bank transfer: €1,600.00 now, €900.00 by 20 December 2026. You save €130.00 on the standard price of €2,630.00.");
+    "Split payment by bank transfer: €1,600.00 now, €900.00 by December 20, 2026. You save €130.00 on the standard price of €2,630.00.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 125000, splitSecondMinor: 125000 }),
     "Split payment by bank transfer: €1,250.00 now, €1,250.00 due 28 days after we receive your first payment. You save €130.00 on the standard price of €2,630.00.");
 });
 
 test("AC5: after the first funds are recorded, the default second due date is 28 days after the bank received them", () => {
-  assert.equal(secondDueText({ splitSecondMinor: 125000, splitDueDate: null, firstFundsOn: "2026-11-20" }), "€1,250.00 by 18 December 2026");
+  assert.equal(secondDueText({ splitSecondMinor: 125000, splitDueDate: null, firstFundsOn: "2026-11-20" }), "€1,250.00 by December 18, 2026");
   assert.equal(addDays("2026-12-20", 28), "2027-01-17");
 });
 
@@ -126,9 +126,9 @@ test("amount due: the bank transfer price in full, the first or second amount fo
   assert.equal(amountDueMinor({ ...plan, paidInFullCard: true }, 1), 263000);
 });
 
-test("AC6: the Program Terms carry the PDF payment clause verbatim", () => {
+test("AC6: the Terms of Service carry the PDF payment clause verbatim", () => {
   assert.equal(PAYMENT_CLAUSE, "Prices are shown as bank transfer prices, which include a saving on the standard price. Card payments are available on request, charged at the standard price and paid in full. Split payments are available by bank transfer only.");
-  assert.ok(PROGRAM_TERMS.some(section => section.body === PAYMENT_CLAUSE));
+  assert.ok(TERMS_OF_SERVICE.some(section => section.body === PAYMENT_CLAUSE));
 });
 
 test("plan 2 card transitions: request only from Awaiting payment; approve and decline from Card requested; return from either card status; the form needs a reason and both ticks", async () => {

@@ -161,19 +161,19 @@ test("the video step shows its forms in the content area, not in a modal", () =>
   assert.match(form, /Next: Clips<\/button>/);
   assert.match(form, /aria-label="Footage steps"/);
   assert.doesNotMatch(form, /role="dialog"|ds-kanban/);
-  const review = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "video", cvUrl: "", video: { status: "player_review", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionsLeft: 3, photos: [], clips: [], finalUrl: "https://example.test/final" } }, onChanged: () => undefined }));
+  const review = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "video", cvUrl: "", video: { status: "player_review", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionsLeft: 3, photos: [], clips: [], finalUrl: "https://example.test/final", revisions: [] } }, onChanged: () => undefined }));
   assert.match(review, /Ready for your review/);
   assert.match(review, /Approve video<\/button>/);
   assert.doesNotMatch(review, /role="dialog"/);
 });
 
-test("the CV step uses the player's CV form address (cvForm) when there is no CV row yet", () => {
-  const url = "https://forms.example.test/cv?first=James";
-  const none = view({ onboarding: "approved", cv: null, video: null }, "cv", { cvForm: url });
+test("issue #164: the CV step offers Create one with us, and in form_sent it is the portal form, never the GHL frame", () => {
+  const none = view({ onboarding: "approved", cv: null, video: null }, "cv");
   assert.match(none, /aria-label="How to add your CV"/); assert.match(none, /Create one with us/);
   const steps = wizardSteps({ onboarding: "approved", cv: "form_sent", video: null });
-  const sent = renderToStaticMarkup(createElement(PlayerWizardView, { detail: { ...detail, cvForm: url, cv: { status: "form_sent", source: "generated", note: null, hasFile: false } }, steps, selected: "cv", onSelect: () => undefined }));
-  assert.match(sent, /<iframe class="ds-embedded-frame" src="https:\/\/forms\.example\.test\/cv\?first=James" title="CV form"/);
+  const sent = renderToStaticMarkup(createElement(PlayerWizardView, { detail: { ...detail, cv: { status: "form_sent", source: "generated", note: null, hasFile: false } }, steps, selected: "cv", onSelect: () => undefined }));
+  assert.doesNotMatch(sent, /<iframe|ds-embedded-frame/);
+  assert.match(sent, /Loading your CV form/);
 });
 
 test("owner, 18 Nov: the player sidebar's steps are numbered, Continue keeps the button's own width, and the player shell is an inset card", () => {

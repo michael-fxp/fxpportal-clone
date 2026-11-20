@@ -10,6 +10,7 @@ import { assignEditor, decidePlayerVideo, finalCheck, markFilesMissing, seedVide
 import type { VideoActor } from "../src/lib/video";
 import { GET as list } from "../src/app/api/notifications/route";
 import { POST as read } from "../src/app/api/notifications/read/route";
+import { POST as saveSettings } from "../src/app/api/notifications/settings/route";
 import { openPortalDb, sessionCookieFor } from "./portal-db";
 
 Object.assign(globalThis, { React });
@@ -55,11 +56,11 @@ test("each video move tells the right accounts and never the actor", () => run(a
   assert.deepEqual(await kinds(database, "ed"), ["video_revision_editor"], "the assigned editor hears of the player's revision only, not of the admin's return (plan 0094)");
   const editorNotice = (await listNotifications(database, "ed")).items[0];
   assert.equal(editorNotice.title, "Pia (admin_review) asked for changes");
-  assert.equal(editorNotice.href, "/video/editing");
+  assert.match(editorNotice.href ?? "", /^\/video\/editing\?video=[^&]+$/, "issue #139: the editor's link opens that video's modal");
   for (const nobody of ["a3", "other", "closer"]) assert.deepEqual(await kinds(database, nobody), [], `${nobody} is told nothing`);
   const first = (await listNotifications(database, "a1")).items.at(-1)!;
   assert.equal(first.title, "New footage from Pia (admin_review)", "the seed names the player with its status");
-  assert.equal(first.href, "/video");
+  assert.equal(first.href, `/video?video=${VIDEO}`, "issue #139: the admin's link opens that video's modal");
   assert.equal((await listNotifications(database, "pl")).items[0].href, "/player/home?step=video");
 }));
 
@@ -117,6 +118,24 @@ test("the routes read the session's own rows, check the origin and refuse other 
   assert.deepEqual(await (await post(a1, { ids: [mine.items[0].id] })).json(), { ok: true, marked: 0 });
   assert.deepEqual(await (await post(pl, { ids: [mine.items[0].id] })).json(), { ok: true, marked: 1 });
   assert.equal((await (await get(pl)).json() as { unread: number }).unread, 0);
+}));
+
+test("issue #139: the sound setting route is strict, same origin, own account only, and GET returns the saved value", () => run(async database => {
+  const pl = await sessionCookieFor(database, "pl"), a1 = await sessionCookieFor(database, "a1"), closer = await sessionCookieFor(database, "closer");
+  const get = async (cookie: string) => (await (await list(new Request(`${LOCAL}/api/notifications`, { headers: { cookie } }))).json() as { sound: boolean }).sound;
+  const post = (cookie: string | undefined, body: unknown, origin = LOCAL) => saveSettings(new Request(`${LOCAL}/api/notifications/settings`, { method: "POST", headers: { ...(cookie ? { cookie } : {}), origin, "content-type": "application/json" }, body: JSON.stringify(body) }));
+  assert.equal(await get(pl), true, "on by default");
+  assert.equal((await post(undefined, { sound: false })).status, 401);
+  assert.equal((await post(closer, { sound: false })).status, 403);
+  assert.equal((await post(pl, { sound: false }, "https://evil.test")).status, 403);
+  for (const bad of [{ sound: "no" }, { sound: 0 }, {}, { sound: false, extra: 1 }]) assert.equal((await post(pl, bad)).status, 400, JSON.stringify(bad));
+  const saved = await post(pl, { sound: false });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { sound: false });
+  assert.equal(await get(pl), false);
+  assert.equal(await get(a1), true, "another account keeps its own");
+  assert.deepEqual(await (await post(pl, { sound: true })).json(), { sound: true });
+  assert.equal(await get(pl), true);
 }));
 
 const NOW = new Date(2026, 10, 12, 12, 0);

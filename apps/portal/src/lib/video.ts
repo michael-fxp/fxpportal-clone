@@ -125,10 +125,19 @@ export const finalLinkVisible = (status: VideoStatus) => status === "player_revi
 export const PLAYER_EDITABLE: readonly VideoStatus[] = ["uploaded", "files_missing"];
 
 /** A video as its own player sees it: no ID, contact, editor, CapCut link or staff note, on the server. Nothing in here can name another video. */
-export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: VideoClip[]; finalUrl: string };
+/**
+ * One of the player's own revision requests (issue #138): its number from 1, oldest first, the date it was sent, the player's own note and the clips added with it.
+ * `state`: "approved" (the newest request, and the video is done), "returned" (a later move back into player_review), else "with_editor". Nothing from staff is in here.
+ */
+export type PlayerRevisionState = "with_editor" | "returned" | "approved";
+export type PlayerRevision = { number: number; requestedAt: string; note: string; clips: { title: string; url: string }[]; state: PlayerRevisionState };
+export const PLAYER_REVISION_STATE_LABEL: Record<PlayerRevisionState, string> = { approved: "Approved", returned: "Sent back to you", with_editor: "With the editor" };
+export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: VideoClip[]; finalUrl: string; revisions: PlayerRevision[] };
 /** The player's card: the submit form, a video in the workflow, a video link already in GHL (decision 5), or no usable contact yet. `support` is only there when the player has to contact an admin. */
 export type PlayerVideoCardData =
   | { state: "not_ready" }
+  /** Issue #164: no approved CV yet, so no new video can start. */
+  | { state: "cv_required" }
   | { state: "form"; cvUrl: string }
   | { state: "complete"; cvUrl: string; videoUrl: string }
   | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string };

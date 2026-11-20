@@ -1,4 +1,5 @@
 import { applicantName } from "@/lib/player-approvals";
+import { fundsReceivedCvNotice } from "./cv-answers";
 import { mailAllowed } from "@/lib/mail-guard";
 import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } from "@/lib/receipt";
 import type { Mail } from "@/lib/approval-notice";
@@ -656,7 +657,7 @@ export async function requestCard(request: Request, deps: FlowDeps, user: Player
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)(), database = deps.database;
-    if (!plan.terms_accepted_at) return json({ error: "Accept the Program Terms first." }, 409);
+    if (!plan.terms_accepted_at) return json({ error: "Accept the Terms of Service first." }, 409);
     if (deadlinePassed(plan, deps.zone, nowMs)) return json({ error: "Offer expired. Contact your closer." }, 409);
     const next = nextPlanStatus(plan.status, "request_card");
     // Review round 2, item 9: once any bank transfer part is recorded, the rest is paid by bank transfer too (a card request would leave that money stranded). This read gives
@@ -703,7 +704,7 @@ export async function acceptTerms(request: Request, deps: FlowDeps, user: Player
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
     if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
     const body = await request.json().catch(() => null) as { accept?: unknown; version?: unknown } | null;
-    if (!body || body.accept !== true || body.version !== TERMS_VERSION) return json({ error: "Tick the box to accept the Program Terms and the refund policy." }, 400);
+    if (!body || body.accept !== true || body.version !== TERMS_VERSION) return json({ error: "Tick the box to accept the Terms of Service." }, 400);
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const at = iso((deps.now ?? Date.now)());
@@ -743,7 +744,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)();
-    if (!plan.terms_accepted_at) return json({ error: "Accept the Program Terms first." }, 409);
+    if (!plan.terms_accepted_at) return json({ error: "Accept the Terms of Service first." }, 409);
     // Phase 3 (item 9): at Funds received a split takes its second proof here; the status stays and the offer expiry does not apply (the second payment stays payable).
     const second = plan.status === "funds_received" ? await secondPayment(deps.database, plan) : null, seq = second ? 2 : 1;
     // Review round 4, item 4: in Proof uploaded a short first payment takes the proof of the rest (the status stays; the offer expiry does not apply, part is paid).
@@ -1187,6 +1188,8 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
         .bind(at, actor, earliest.received_on, at, id, eventId),
       // A paid card request is closed (its link is spent).
       database.prepare(`UPDATE card_requests SET closed_at = ? WHERE submission_id = ? AND closed_at IS NULL AND ${claimed}`).bind(at, id, eventId),
+      // Issue #164: CV answers sent while the player was held reach CV Review now; their admins' notice is written here, read in SQL after the status update (a no-op if the claim lost).
+      fundsReceivedCvNotice(database, id, at),
     ]);
     if (results[0].meta.changes !== 1) return stale();
     await later(deps, welcome(deps, id));

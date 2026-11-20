@@ -42,6 +42,8 @@ export type WizardInput = {
   onboarding: RegistrationStatus | null;
   /** null: no CV record yet (not started). */
   cv: CvStoredStatus | null;
+  /** Issue #164: a portal CV (answers from the portal form). In For Revision it is the player's turn: they edit their answers and send them again. */
+  cvPortal?: boolean;
   /** null: no portal video yet. */
   video: VideoStatus | null;
   /** The player's GHL record already has a highlight video link (a video made before the portal): the video step is done, as the board shows it complete. */
@@ -60,8 +62,9 @@ export function onboardingPhase(status: RegistrationStatus | null): WizardPhase 
   if (status === null || status === "approved" || NEW_FLOW_OPEN.includes(status)) return "done";
   return status === "awaiting_payment" ? "action" : "waiting";
 }
-export function cvPhase(status: CvStoredStatus | null): WizardPhase {
+export function cvPhase(status: CvStoredStatus | null, portal = false): WizardPhase {
   if (status === "approved") return "done";
+  if (portal && status === "revision_requested") return "action";
   return status && CV_WAITING.includes(status) ? "waiting" : "action";
 }
 export function videoPhase(status: VideoStatus | null, ghlVideo = false): WizardPhase {
@@ -75,12 +78,12 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
     const tasks = input.tasks, task = (done: string | null): WizardPhase => done ? "done" : "action";
     // UI refresh: Payment stays step 1 (done) after the proof, so the receipt, "You're in" and the second payment upload stay reachable inside the portal.
     const all = [{ id: "onboarding" as const, title: PAYMENT_STEP_TITLE }, ...NEW_FLOW_STEPS];
-    const phases: WizardPhase[] = ["done", task(tasks.welcome), task(tasks.details), task(tasks.rules), cvPhase(input.cv), videoPhase(input.video, input.ghlVideo)];
+    const phases: WizardPhase[] = ["done", task(tasks.welcome), task(tasks.details), task(tasks.rules), cvPhase(input.cv, input.cvPortal), videoPhase(input.video, input.ghlVideo)];
     const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
     return all.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : index === current ? "current" : "pending" }));
   }
   const first = onboardingPhase(input.onboarding), open = first === "done";
-  const phases: WizardPhase[] = [first, open ? cvPhase(input.cv) : "locked", open ? videoPhase(input.video, input.ghlVideo) : "locked", "soon", "soon"];
+  const phases: WizardPhase[] = [first, open ? cvPhase(input.cv, input.cvPortal) : "locked", open ? videoPhase(input.video, input.ghlVideo) : "locked", "soon", "soon"];
   const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
   return WIZARD_STEPS.map((step, index) => {
     const phase = phases[index];
@@ -90,9 +93,9 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
 }
 
 /** The steps of the signed-in player's own record (the wizard and the sidebar). Without a record, step 1 says the profile is being set up and the other steps stay locked. */
-export function playerWizardSteps(detail?: { journey?: { onboarding: RegistrationStatus | null; video: VideoStatus | null; tasks?: WizardInput["tasks"] } | null; cv?: { status: CvStoredStatus } | null; player: { videoUrl?: string | null } }): WizardStep[] {
+export function playerWizardSteps(detail?: { journey?: { onboarding: RegistrationStatus | null; video: VideoStatus | null; tasks?: WizardInput["tasks"] } | null; cv?: { status: CvStoredStatus; portalFlow?: boolean } | null; player: { videoUrl?: string | null } }): WizardStep[] {
   return wizardSteps(detail
-    ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, video: detail.journey?.video ?? null, ghlVideo: !!detail.player.videoUrl, tasks: detail.journey?.tasks ?? null }
+    ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, cvPortal: !!detail.cv?.portalFlow, video: detail.journey?.video ?? null, ghlVideo: !!detail.player.videoUrl, tasks: detail.journey?.tasks ?? null }
     : { onboarding: "pending_review", cv: null, video: null });
 }
 

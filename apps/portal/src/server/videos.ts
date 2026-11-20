@@ -2,7 +2,7 @@ import { publicCvFile } from "@/lib/cv";
 import { cvVersionSql } from "./cv";
 import { editKey, footageIdOf } from "@/lib/video-files";
 import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
-import type { AdminVideo, EditorVideo, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
+import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
 import { notHeldSql } from "./held-players";
 import { notifyVideoMove } from "./notifications";
@@ -309,15 +309,35 @@ type OwnRow = { id: string; status: VideoStatus; revision_count: number; assigne
 const ownRow = (database: D1Database, contactId: string) =>
   database.prepare("SELECT id, status, revision_count, assigned_editor_id, on_screen_label, clip_note, missing_files_note FROM player_videos WHERE ghl_contact_id = ? ORDER BY status = 'done', created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<OwnRow>();
 
-/** A player's own video in the words of `PlayerVideo`, or null without one. The missing-files note shows only while it is the reason for the status, and the final link only once it passed the admin's check. */
-export async function readPlayerVideo(database: D1Database, contactId: string): Promise<PlayerVideo | null> {
+type MoveRow = { id: string; actor_id: string; from_status: VideoStatus | null; to_status: VideoStatus; note: string | null; created_at: string };
+/**
+ * The player's revision requests (issue #138), oldest first (`created_at`, then `rowid`). A request is a move from player_review to revision by the player themself.
+ * Only real moves count (from differs from to), so a saved CapCut link or an assignment changes nothing. Staff moves decide the state; none of their notes or names is returned.
+ * A clip belongs to a request only by its ID, `<event ID>:clip-<n>` (`decidePlayerVideo`), on the same video; never by URL or time.
+ */
+export function playerRevisions(moves: readonly MoveRow[], clips: readonly { id: string; kind: string; url: string; title?: string | null }[], playerId: string, status: VideoStatus): PlayerRevision[] {
+  const requests = moves.flatMap((move, at) => (move.from_status === "player_review" && move.to_status === "revision" && move.actor_id === playerId ? [{ move, at }] : []));
+  return requests.map(({ move, at }, index) => ({
+    number: index + 1, requestedAt: move.created_at, note: move.note ?? "",
+    clips: clips.filter(file => file.kind === "clip" && file.id.startsWith(`${move.id}:clip-`)).map(file => ({ title: file.title ?? "", url: file.url })),
+    state: index === requests.length - 1 && status === "done" ? "approved" : moves.slice(at + 1).some(later => later.to_status === "player_review") ? "returned" : "with_editor",
+  }));
+}
+
+/**
+ * A player's own video in the words of `PlayerVideo`, or null without one. The missing-files note shows only while it is the reason for the status, and the final link only once it passed the admin's check.
+ * `playerId` is the signed-in player's account: only their own requests are listed in `revisions`.
+ */
+export async function readPlayerVideo(database: D1Database, contactId: string, playerId: string): Promise<PlayerVideo | null> {
   const row = await ownRow(database, contactId);
   if (!row) return null;
-  const { results } = await database.prepare(`SELECT ${FILE_COLUMNS} FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip','final') ORDER BY created_at, rowid`).bind(row.id).all<Omit<FileRow, "video_id">>();
+  const { results } = await database.prepare(`SELECT id, ${FILE_COLUMNS} FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip','final') ORDER BY created_at, rowid`).bind(row.id).all<Omit<FileRow, "video_id"> & { id: string }>();
+  const { results: moves } = await database.prepare("SELECT id, actor_id, from_status, to_status, note, created_at FROM player_video_events WHERE video_id = ? AND from_status IS NOT to_status ORDER BY created_at, rowid").bind(row.id).all<MoveRow>();
   const urls = (kind: FileRow["kind"]) => results.filter(file => file.kind === kind).map(file => file.url);
   return {
     status: row.status, onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.status === "files_missing" ? row.missing_files_note : null,
     revisionsLeft: Math.max(0, MAX_REVISIONS - row.revision_count), photos: urls("photo"), clips: results.filter(file => file.kind === "clip").map(clipOf), finalUrl: finalLinkVisible(row.status) ? urls("final").at(-1) ?? "" : "",
+    revisions: playerRevisions(moves, results, playerId, row.status),
   };
 }
 

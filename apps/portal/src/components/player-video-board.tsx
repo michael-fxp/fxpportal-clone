@@ -1,14 +1,15 @@
 "use client";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { FormEvent } from "react";
-import { Alert, Button, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ProgressSteps, ReadinessList, ReviewCard, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
+import { Alert, Button, buttonClass, Icon, Item, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ProgressSteps, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
 import type { FileSlotState, PrepItem, ProgressStep, ProgressStepState, ReadinessItem, StatusTone } from "@fxp/design-system";
-import { CLIPS_MAX, CLIP_TITLE_MAX, LABEL_MAX, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, clipProblem, footageLinkProblem, playerBoardColumns, playerBoardStatus } from "@/lib/video";
+import { CLIPS_MAX, CLIP_TITLE_MAX, LABEL_MAX, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_REVISION_STATE_LABEL, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, clipProblem, footageLinkProblem, playerBoardColumns, playerBoardStatus } from "@/lib/video";
 import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABEL, footageIdOf, maxBytesOf } from "@/lib/video-files";
 import type { FootageKind, FootageUpload } from "@/lib/video-files";
 import { FOOTAGE_DRAFT_KEY, FootageDraftOwner, clearFootageDraft } from "@/lib/footage-draft";
-import type { PlayerVideo, PlayerVideoCardData, VideoClip, VideoStatus } from "@/lib/video";
+import type { PlayerRevision, PlayerRevisionState, PlayerVideo, PlayerVideoCardData, VideoClip, VideoStatus } from "@/lib/video";
+import { longDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
 import { FootageStrip, footageKind } from "./video-card-modal";
 
@@ -496,6 +497,44 @@ function RevisionForm({ left, existingClips, onDone }: { left: number; existingC
   );
 }
 
+const REVISION_TONE: Record<PlayerRevisionState, StatusTone> = { approved: "success", returned: "warning", with_editor: "info" };
+/**
+ * Issue #138: the player's own revision requests, oldest first, as a plain list (every item shown). Each item: "Revision N of 3" and the UTC date of the request,
+ * the note as plain text with its line breaks, the clips added with it (title, or "Clip N") with an "Open clip" link,
+ * and where the request stands. Each item's body is cut to 3 lines with Show more / Show less when it is longer. Nothing when there is none.
+ */
+export function RevisionHistory({ revisions }: { revisions: PlayerRevision[] }) {
+  const title = useId();
+  if (!revisions.length) return null;
+  return (
+    <section className="video-section video-revisions" aria-labelledby={title}>
+      <h3 id={title} className="video-section__title">Revision requests</h3>
+      <ol className="video-revisions__list">
+        {revisions.map(revision => (
+          <li key={revision.number} className="video-revisions__item">
+            <div className="video-revisions__head">
+              <h4 className="video-revisions__title">Revision {revision.number} of {MAX_REVISIONS}</h4>
+              <time className="video-revisions__date" dateTime={revision.requestedAt}>{longDate(revision.requestedAt)}</time>
+            </div>
+            <ShowMore lines={3} className="video-revisions__more"><div className="video-revisions__body">
+            <p className="video-revisions__note">{revision.note}</p>
+            {revision.clips.length > 0 && (
+              <ul className="video-revisions__clips" aria-label={`Clips added with revision ${revision.number}`}>
+                {revision.clips.map((clip, index) => {
+                  const name = clip.title || `Clip ${index + 1}`;
+                  return <li key={`${index}-${clip.url}`}><span className="video-revisions__clip-title">{name}</span><a className="player-link" href={clip.url} target="_blank" rel="noopener noreferrer" aria-label={`Open clip: ${name}`}>Open clip <Icon name="external-link" size={14} /></a></li>;
+                })}
+              </ul>
+            )}
+            <p className="video-revisions__state"><span className="sr-only">Status: </span><StatusBadge tone={REVISION_TONE[revision.state]}>{PLAYER_REVISION_STATE_LABEL[revision.state]}</StatusBadge></p>
+            </div></ShowMore>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 /** The modal's body for the card: a portal video at its status, or a GHL video link (`complete`). Only what the server sent: no ID, editor, CapCut link or staff note exists here. */
 export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: PlayerVideoCardData; onDone: () => void; /** On Home: the footage form keeps its part in `?part=`. */ partInUrl?: boolean }) {
   if (card.state === "complete") return <div className="video-player-card"><p>Your highlight video is complete.</p><OpenLink href={card.videoUrl} label="Open video" /></div>;
@@ -504,26 +543,30 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
   return (
     <div className="video-player-card">
       {text && <p>{text}</p>}
-      {(video.finalUrl || (video.status !== "done" && used > 0)) && (
+      {(video.finalUrl || (video.status !== "done" && used > 0) || (!editable && (video.onScreenLabel || video.clipNote))) && (
         <dl className="player-info">
           {video.finalUrl && <div><dt>Final video</dt><dd>{footageIdOf(video.finalUrl)
             ? <MediaThumbnail kind="clip" url={video.finalUrl} label="Your final video" title="Play your final video" />
             : <OpenLink href={video.finalUrl} label="Open final video" />}</dd></div>}
           {video.status !== "done" && used > 0 && <div><dt>Revision requests</dt><dd>{used} of {MAX_REVISIONS} used</dd></div>}
+          {!editable && video.onScreenLabel && <div><dt>On-screen label</dt><dd>{video.onScreenLabel}</dd></div>}
+          {!editable && video.clipNote && <div><dt>Clip note</dt><dd>{video.clipNote}</dd></div>}
         </dl>
       )}
       {video.missingFilesNote && <Alert tone="warning" title="What is missing">{video.missingFilesNote}</Alert>}
       {editable
         ? <SubmissionForm video={video} onDone={onDone} partInUrl={partInUrl} />
-        : <div className="video-card">{video.onScreenLabel && <p><strong>On-screen label:</strong> {video.onScreenLabel}</p>}{video.clipNote && <p><strong>Clip note:</strong> {video.clipNote}</p>}<FootageStrip photos={video.photos} clips={video.clips} /></div>}
+        : <section className="video-section" aria-label="Your footage"><h3 className="video-section__title">Your footage</h3><FootageStrip photos={video.photos} clips={video.clips} /></section>}
+      <RevisionHistory revisions={video.revisions} />
       {video.status === "player_review" && (
-        <div className="video-card__form">
+        <section className="video-section video-card__form" aria-label="Your review">
+          <h3 className="video-section__title">Your review</h3>
           <p>{video.revisionsLeft > 0 ? "Watch your video, then approve it or ask for changes." : "Watch your video, then approve it."}</p>
           <ApproveButton onDone={onDone} />
           {video.revisionsLeft > 0
             ? <RevisionForm left={video.revisionsLeft} existingClips={video.clips.length} onDone={onDone} />
             : <p>You have used all {MAX_REVISIONS} revision requests. You can approve this video, or contact an admin {support ? `at ${support}` : "using the details in your Welcome guide"}.</p>}
-        </div>
+        </section>
       )}
     </div>
   );
@@ -554,11 +597,12 @@ export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCar
   useEffect(() => { if (open && !status) setOpen(false); }, [open, status]);
   useEffect(() => { if (sending && card.state !== "form") setSending(false); }, [sending, card.state]);
   const columns = playerBoardColumns(card).map(column => ({ ...column, cards: column.cards.map(item => ({ ...item, onOpen: () => setOpen(true) })) }));
-  const cvUrl = card.state === "not_ready" ? "" : card.cvUrl;
+  const cvUrl = "cvUrl" in card ? card.cvUrl : "";
   return (
     <section className="video-player-card player-video-board" aria-labelledby="player-video-title">
       <h2 id="player-video-title" className="sr-only">Video Highlights</h2>
       {card.state === "not_ready" && <p className="muted">Your profile is being set up. You can send your footage here once it is ready.</p>}
+      {card.state === "cv_required" && <CvRequiredNotice />}
       {card.state === "complete" && <p>Your highlight video is complete. Open the card in Done to watch it.</p>}
       {card.state === "video" && <p>Your video moves along the board as it goes through each step. Open the card to see where it stands.</p>}
       {(card.state === "form" || card.state === "video") && (cvUrl
@@ -581,6 +625,16 @@ export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCar
   );
 }
 
+/** Issue #164: the CV-specific lock, separate from the payment lock. Video Highlights opens once the CV is approved; the link goes to the CV step. */
+export function CvRequiredNotice() {
+  return (
+    <div className="video-card__locked" role="status">
+      <Item tone="warning" icon="lock" title="Approve your CV first" description="Video Highlights opens once your CV is approved. Finish your CV, then come back to send your footage." />
+      <a className={buttonClass({ variant: "secondary" })} href="/player/home?step=cv"><Icon name="arrow-right" size={16} /> Go to your CV</a>
+    </div>
+  );
+}
+
 /** The tab's loader: the player's own video from the session's contact, as `PlayerVideoCard` loaded it before. */
 export function PlayerVideoBoard() {
   const { data, problem, load } = useBoard<PlayerVideoCardData>("/api/player/video", "Your video could not be loaded.");
@@ -595,11 +649,12 @@ export function PlayerVideoBoard() {
 export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCardData; onChanged: () => unknown }) {
   // Footage is in (sent here or in another tab): a kept draft of the form has nothing left to restore.
   useEffect(() => { if (card.state === "video" || card.state === "complete") clearFootageDraft(); }, [card.state]);
-  const status = playerBoardStatus(card), cvUrl = card.state === "not_ready" ? "" : card.cvUrl;
+  const status = playerBoardStatus(card), cvUrl = "cvUrl" in card ? card.cvUrl : "";
   return (
     <section className="video-player-card player-video-step" aria-labelledby="player-video-step-title">
       <h2 id="player-video-step-title" className="sr-only">Your video</h2>
       {card.state === "not_ready" && <p className="muted">Your profile is being set up. You can send your footage here once it is ready.</p>}
+      {card.state === "cv_required" && <CvRequiredNotice />}
       {status && <p><StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge></p>}
       {(card.state === "form" || card.state === "video") && (cvUrl
         ? <p>Your CV goes with your footage: <OpenLink href={cvUrl} label="Open CV" /></p>

@@ -115,11 +115,25 @@
 .video-card__note{margin:0;font-size:13px;overflow-wrap:anywhere}
 /* The back of a video card (plan 0089): facts as label and value rows. */
 .modal .video-card__form{gap:10px}.modal .video-card__form+.video-card__form{padding-top:14px;border-top:1px solid var(--surface-subtle)}
-.video-player-card{display:grid;gap:12px;margin-top:24px;min-width:0;overflow-wrap:anywhere}
+.video-player-card{display:grid;gap:var(--space-6);margin-top:var(--space-6);min-width:0;overflow-wrap:anywhere}
 .video-player-card p{margin:0}
 /* The player's Video Highlights tab (plan 0091): the read-only board sits in the tab card and scrolls sideways inside it; the modal's body uses the same spacing. */
 .player-video-board{margin-top:0}.player-video-board .ds-kanban{min-width:0}
 .modal .video-player-card{margin-top:0}
+/* Issue #138: the player's revision requests, a plain list split by the shared rule; long notes use Show more; the note keeps its line breaks and long words wrap. */
+/* The player's video, one rhythm (UI refresh): 24px between sections, 12px inside one; one heading size for every section; labels muted 14px, values ink 14px. */
+.video-section{display:grid;gap:var(--space-3);min-width:0}
+.video-section>p{margin:0}
+.video-section__title{margin:0;color:var(--ink);font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.005em}
+.video-player-card>.player-info{gap:var(--space-3)}
+.video-player-card .video-card__form{gap:var(--space-3)}
+.video-revisions__list{display:grid;margin:0;padding:0;list-style:none;border-top:var(--ds-rule);border-bottom:var(--ds-rule)}.video-revisions__item{display:grid;gap:var(--space-2);min-width:0;padding:var(--space-3) 0 var(--space-4);line-height:1.55}.video-revisions__item+.video-revisions__item{border-top:var(--ds-rule)}.video-revisions__head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px var(--space-3)}.video-revisions__title{margin:0;color:var(--ink);font-size:14px;font-weight:600}.video-revisions__date{color:var(--muted);font-size:13px}.video-revisions__item p{margin:0}.video-revisions__body{display:grid;gap:var(--space-2);min-width:0}
+/* A sub-section inside a section ("Add clips" in Your review) steps down one level. */
+.video-section .ds-footage-section__title{font-size:14px}
+.video-revisions__note{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.video-revisions__clips{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.video-revisions__clips li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
+.video-revisions__clip-title{min-width:0;color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 
 /* CV workflow (plan 0075): the player's card on the Assets tab and the admin's review page. Notices sit under the button that triggers them. */
 .player-intake{min-width:0}
@@ -131,6 +145,17 @@
 .cv-card__note{margin:0;padding:12px 14px;border-radius:10px;background:var(--surface-subtle);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .cv-card__actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.cv-card__actions .btn{text-decoration:none}
 .cv-review{display:grid;gap:16px;min-width:0}
+/* Issue #164: the portal CV form, the admin's answers panel and the CV lock of Video Highlights. Tokens only. */
+.cv-form{display:grid;gap:var(--space-3);min-width:0}
+.cv-form__section{display:grid;gap:var(--space-3);min-width:0}
+.cv-form__row{display:grid;gap:8px;margin:0;padding:0 0 var(--space-3);border:0;border-bottom:1px solid var(--surface-subtle);min-width:0}
+.cv-form__row>.btn{justify-self:start}
+.cv-form__photo{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3)}
+.cv-answers{display:grid;gap:10px;min-width:0}
+.cv-answers__title{margin:8px 0 0;font-size:14px;font-weight:600}
+.cv-answers__list{margin:0;padding-left:20px;display:grid;gap:4px;font-size:14px}
+.cv-answers__about{white-space:pre-wrap;overflow-wrap:anywhere}
+.video-card__locked{display:grid;gap:var(--space-3);justify-items:start}
 .cv-review__field{max-width:520px}
 .cv-review__hint{display:flex;align-items:flex-start;gap:6px;margin:0;color:var(--muted);font-size:13px;line-height:1.45}.cv-review__hint svg{flex:none;margin-top:2px}
 .cv-review--action-first{gap:12px}.cv-review--action-first .form-card{padding-block:18px}
@@ -177,11 +202,16 @@
 .pay-wizard__card{display:grid;gap:var(--space-6);padding:clamp(20px,4vw,40px);border:1px solid var(--line);border-radius:20px;background:var(--surface)}
 .pay-wizard__step{display:grid;gap:var(--space-5);min-width:0}.pay-wizard__step[hidden]{display:none}
 .pay-wizard__step>:is(p,.fxp-alert,.ds-properties){margin-block:0}
-.pay-wizard__title{margin:0;font-size:22px;letter-spacing:-.01em;outline:none}
+/* Owner, 19 Nov: the stepper in its own card at the top; "Complete your payment" inside the step card (the biggest text there); the offer alert below the card. */
+.pay-wizard__steps-card{padding:var(--space-5) clamp(16px,3vw,32px);border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+.pay-wizard__heading{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em}
+.pay-wizard__title{margin:0;font-size:18px;letter-spacing:-.01em;outline:none}
 .pay-wizard__review{display:grid;gap:var(--space-4)}
 .pay-wizard__nav{padding-top:var(--space-5);border-top:var(--ds-rule)}
 @media(max-width:640px){.pay-wizard__count{display:block}.pay-wizard__steps .progress-step__title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
-.terms-card>h1{margin:0 0 var(--space-3);font-size:28px;letter-spacing:-.02em}
+/* Terms of Service: one clear hierarchy (owner, 19 Nov): the title is the biggest text, then the section headings, then the body. */
+.terms-card>h1{margin:0 0 var(--space-2);font-size:32px;line-height:1.15;letter-spacing:-.02em}.terms-card>.muted{margin:0 0 var(--space-5)}
+.terms-card>section{margin-bottom:var(--space-5)}.terms-card>section>.section-title{margin:0 0 var(--space-2);font-size:18px;line-height:1.3;letter-spacing:-.01em}.terms-card>section>p{margin:0}
 /* Review and send (UI refresh): one details card and a sticky summary. */
 .pay-review{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5);align-items:start}
 .pay-review__details{display:grid;gap:var(--space-4)}.pay-review__details>.ds-divider{margin:0}

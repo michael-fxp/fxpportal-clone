@@ -18,6 +18,8 @@ import { carryOverPasswords, openPortalDb } from "./portal-db";
  */
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "player-video-password-1";
 const CONTEXT = Symbol.for("__cloudflare-context__");
+/** Issue #164: Video Highlights needs an approved CV or a legacy GHL CV link; fixture players have the legacy link unless a test passes `cv: ""`. */
+const LEGACY_CV = "https://example.com/legacy-cv.pdf";
 const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB };
 
 const contacts: Record<string, Record<string, unknown>> = {};
@@ -56,7 +58,7 @@ async function signedIn(database: D1Database, id: string, role: string, hubs: st
 /** A signed-in player whose approved submission links to their own contact. */
 async function player(database: D1Database, id: string, fields: { cv?: string; video?: string } = {}) {
   const cookie = await signedIn(database, id, "player"), at = "2026-09-01T10:00:00.000Z";
-  contacts[`c-${id}`] = { id: `c-${id}`, type: "customer", contactName: `Player ${id}`, email: `${id}@example.test`, tags: [], customFields: [{ id: "cv", value: fields.cv ?? "" }, { id: "video", value: fields.video ?? "" }] };
+  contacts[`c-${id}`] = { id: `c-${id}`, type: "customer", contactName: `Player ${id}`, email: `${id}@example.test`, tags: [], customFields: [{ id: "cv", value: fields.cv ?? LEGACY_CV }, { id: "video", value: fields.video ?? "" }] };
   await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES (?,?,?,?,?,?,'{}','[]','approved',?)")
     .bind(`s-${id}`, at, at, at, `${id}@example.test`, `c-${id}`, id).run();
   return cookie;

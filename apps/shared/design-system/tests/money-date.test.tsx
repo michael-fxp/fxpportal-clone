@@ -42,7 +42,7 @@ test("DatePicker: a field button with the calendar icon and the date, a hidden i
   const html = renderToStaticMarkup(createElement(DatePicker, { id: "paid", name: "paymentDate", value: "2026-11-18", onChange: noop, max: "2026-11-19" }));
   assert.match(html, /<button id="paid" type="button" class="field ds-date-picker" aria-haspopup="dialog" aria-expanded="false"/);
   assert.match(html, /<svg[^>]*class="ds-date-picker__icon"/);
-  assert.match(html, /<span class="ds-date-picker__value">18 Nov 2026<\/span>/);
+  assert.match(html, /<span class="ds-date-picker__value">November 18, 2026<\/span>/);
   assert.match(html, /<input type="hidden" name="paymentDate" value="2026-11-18"\/>/);
   const empty = renderToStaticMarkup(createElement(DatePicker, { value: "", onChange: noop, placeholder: "Pick a date" }));
   assert.match(empty, /class="ds-date-picker__value is-placeholder">Pick a date</);

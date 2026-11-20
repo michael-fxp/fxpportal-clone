@@ -1,4 +1,5 @@
 import { withSign } from "./payment-plan";
+import { longDay } from "./dates";
 import type { CvStoredStatus } from "./cv";
 import type { VideoStatus } from "./video";
 import type { IconName, StatusTone } from "@fxp/design-system";
@@ -63,7 +64,7 @@ export const REGISTRATION_TONE: Record<RegistrationStatus, StatusTone> = {
 };
 
 /** Date of a submission in the viewer's locale. */
-export const submittedDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+export const submittedDate = (iso: string) => longDay(iso);
 
 /** How many of the latest submissions the dashboard lists under Recent Registrations (plan 0050). */
 export const RECENT_REGISTRATIONS = 5;

@@ -16,6 +16,8 @@ export type PaymentWizardProps = {
   price: string; saving: string; standardPrice: string; program: string; payment: string;
   reference: string; split: boolean; accounts: readonly BankAccountBlock[];
   canUpload: boolean; canRequestCard: boolean; notice?: ReactNode;
+  /** The page title, shown inside the step card (owner, 19 Nov). */ title?: string;
+  /** Shown below the step card, e.g. the offer expiry alert (owner, 19 Nov). */ after?: ReactNode;
 };
 
 /**
@@ -98,8 +100,11 @@ export function PaymentWizard(props: PaymentWizardProps) {
   return (
     <div className="pay-wizard">
       <p className="pay-wizard__count" aria-hidden="true">Step {index + 1} of {steps.length}</p>
-      <ProgressSteps steps={steps.map(item => ({ title: item.title }))} current={index} label="Payment steps" size="compact" className="pay-wizard__steps" onSelect={at => go(at)} canSelect={at => at < index} />
+      <div className="pay-wizard__steps-card">
+        <ProgressSteps steps={steps.map(item => ({ title: item.title }))} current={index} label="Payment steps" size="compact" className="pay-wizard__steps" onSelect={at => go(at)} canSelect={at => at < index} />
+      </div>
       <div className="pay-wizard__card">
+        {props.title && <h1 className="pay-wizard__heading">{props.title}</h1>}
         {panel("plan", <>
           {props.notice}
           <PriceWithSaving label="Your price by bank transfer" price={props.price} saving={`You save ${props.saving} on the standard price of ${props.standardPrice}.`} />
@@ -142,6 +147,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
           </ActionStack>
         </div>}
       </div>
+      {props.after}
     </div>
   );
 }

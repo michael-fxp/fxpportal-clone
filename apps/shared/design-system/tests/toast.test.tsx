@@ -43,3 +43,11 @@ test("useToast without a provider says what is missing", () => {
   const Probe = () => { useToast(); return null; };
   assert.throws(() => renderToStaticMarkup(createElement(Probe)), /ToastProvider/);
 });
+
+test("an info toast (issue #139) has the bell, a polite announcement (no alert role) and the longer life", () => {
+  const html = renderToStaticMarkup(createElement(Toast, { tone: "info" }, "Your video is ready for review"));
+  assert.match(html, /class="ds-toast ds-toast--md ds-toast--info"/);
+  assert.doesNotMatch(html, /role=/);
+  assert.notEqual(html, renderToStaticMarkup(createElement(Toast, null, "Your video is ready for review")), "the bell, not the check");
+  assert.equal(toastLife("info"), 4000);
+});

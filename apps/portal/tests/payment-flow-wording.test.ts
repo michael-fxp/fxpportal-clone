@@ -6,14 +6,14 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CARD_CARDHOLDER_TICK, CARD_REASONS, CARD_SPLIT_NOTICE, CARD_SUBMIT_LABEL, cardTermsText, cardTermsTickLabel } from "../src/lib/payment-plan";
-import { CARD_BUTTON_LABEL, CLOSER_CARD_LINE, PAYMENT_CLAUSE, PLAYER_STATUS_TEXT, PROGRAM_TERMS, TERMS_ACCEPT_LABEL, wordingProblems } from "../src/lib/payment-plan";
+import { CARD_BUTTON_LABEL, CLOSER_CARD_LINE, PAYMENT_CLAUSE, PLAYER_STATUS_TEXT, TERMS_OF_SERVICE, TERMS_ACCEPT_LABEL, wordingProblems } from "../src/lib/payment-plan";
 import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "../src/lib/payment-flow-mail";
 import { acceptanceLetterPdf } from "../src/server/acceptance-letter";
 import { PaymentScreenView } from "../src/components/payment-screen";
 import type { PaymentScreen } from "../src/server/payment-flow";
 
 /*
- * The wording rule (PDF, AC6): no new text says "extra" or "5% more", and card is mentioned only on the "Can't pay by bank transfer?" button, the card request screens, the Program Terms
+ * The wording rule (PDF, AC6): no new text says "extra" or "5% more", and card is mentioned only on the "Can't pay by bank transfer?" button, the card request screens, the Terms of Service
  * payment clause and the closer line. Every new string the player or the payer reads is scanned here.
  */
 // tsx compiles the design-system sources with the classic JSX runtime, which looks up a global React (see payment-link-ui.test.ts).
@@ -26,7 +26,7 @@ const texts = () => [
   ...[false, true].flatMap(copy => { const mail = youreInMail({ to: "p@example.test", playerName: "Test", copy, baseUrl: "https://portal.test", welcomePackUrl: "https://portal.test/welcome/x.pdf" }); return [mail.subject, mail.text, mail.html]; }),
   ...(() => { const mail = proofRejectedMail({ to: "p@example.test", playerName: "Test", reason: "Amount not found", baseUrl: "https://portal.test" }); return [mail.subject, mail.text]; })(),
   ...(["proof", "split"] as const).map(kind => reviewerAlertMail({ to: "a@example.test", kind, playerName: "Test", reviewUrl: "https://portal.test/approvals/x" }).text),
-  ...Object.entries(PLAYER_STATUS_TEXT).filter(([status]) => !status.startsWith("card_")).map(([, text]) => text), ...PROGRAM_TERMS.filter(section => section.body !== PAYMENT_CLAUSE).flatMap(section => [section.title, section.body]), TERMS_ACCEPT_LABEL, SETUP_INVITE_INTRO, CARD_BUTTON_LABEL,
+  ...Object.entries(PLAYER_STATUS_TEXT).filter(([status]) => !status.startsWith("card_")).map(([, text]) => text), ...TERMS_OF_SERVICE.filter(section => section.body !== PAYMENT_CLAUSE).flatMap(section => [section.title, section.body]), TERMS_ACCEPT_LABEL, SETUP_INVITE_INTRO, CARD_BUTTON_LABEL,
 ];
 
 test("AC6: no new text says extra or 5% more, and none mentions card outside the allowed places", () => {
@@ -47,17 +47,20 @@ test("AC6: the source of the new screens never says extra or 5% more", () => {
 });
 
 const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
-  state: "payment", status: "awaiting_payment", statusLabel: "Awaiting payment", playerText: "Complete your payment", expiresOn: "2026-11-30", expiresText: "30 November 2026", expired: false,
+  state: "payment", status: "awaiting_payment", statusLabel: "Awaiting payment", playerText: "Complete your payment", expiresOn: "2026-11-30", expiresText: "November 30, 2026", expired: false,
   packageLabel: "One Window", windows: "Winter 2027", price: "€2,500.00", standardPrice: "€2,630.00", saving: "€130.00", priceLine: "", split: { first: "€1,250.00", secondText: "€1,250.00 due 28 days after we receive your first payment" },
   banks: [{ currency: "EUR", primary: true, amounts: ["€1,250.00", "€1,250.00"], details: { accountName: "FXP", bankName: "Bank", accountNumber: "DE00", routing: "", address: "" } }],
-  reference: "FXP-7K2Q9M", canUpload: true, canRequestCard: true, cardButtonLabel: CARD_BUTTON_LABEL, amountStillDue: null, sent: { amount: "€2,500.00", onText: "18 November 2026" }, rejection: null,
+  reference: "FXP-7K2Q9M", canUpload: true, canRequestCard: true, cardButtonLabel: CARD_BUTTON_LABEL, amountStillDue: null, sent: { amount: "€2,500.00", onText: "November 18, 2026" }, rejection: null,
   card: { split: true, invoiceUrl: null, declined: null, returned: false }, second: null, ...patch,
 });
 const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
-test("AC5: the default payment screen shows the expiry first, the price with the saving, the split with the 28-day text, the bank details, the reference, the upload and the small button, and no card mention", () => {
+test("AC5 (owner, 19 Nov: stepper card, then the title inside the step card, then the expiry below it): the default payment screen shows the expiry, the price with the saving, the split with the 28-day text, the bank details, the reference, the upload and the small button, and no card mention", () => {
   const markup = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" })), text = visibleText(markup);
-  assert.ok(text.indexOf("Offer open until 30 November 2026") < text.indexOf("€2,500.00"), "the expiry is at the top");
+  assert.ok(text.includes("Offer open until November 30, 2026"), "the expiry shows");
+  assert.match(markup, /class="pay-wizard__steps-card"[\s\S]*class="pay-wizard__card"><h1 class="pay-wizard__heading">Complete your payment<\/h1>/, "the stepper card first, then the title inside the step card");
+  assert.ok(markup.indexOf("Offer open until November 30, 2026") > markup.indexOf('class="pay-wizard__nav"'), "the expiry is below the step card");
+  assert.equal((markup.match(/<h1\b/g) ?? []).length, 1, "one page title");
   for (const part of ["€2,500.00", "You save €130.00 on the standard price of €2,630.00.", "€1,250.00 due 28 days after we receive your first payment", "FXP-7K2Q9M", "DE00", "Pay and upload proof", "Can't pay by bank transfer?"]) assert.ok(text.includes(part), part);
   assert.deepEqual(wordingProblems(text), []);
   assert.match(markup, /class="ds-price"/); assert.match(markup, /class="ds-bank"/);
@@ -69,7 +72,8 @@ test("AC8: Proof uploaded reads 'Payment sent, we're verifying' and opens the st
   const expired = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ expired: true, canUpload: false, canRequestCard: false }), playerName: "Test" })));
   assert.ok(expired.includes("Offer expired")); assert.ok(!expired.includes("Upload proof of payment")); assert.ok(!expired.includes("Can't pay by bank transfer?"));
   const terms = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ state: "terms" }), playerName: "Test" })));
-  assert.ok(terms.includes(PAYMENT_CLAUSE)); assert.ok(terms.includes("Refund policy")); assert.ok(!terms.includes("FXP-7K2Q9M"), "no payment details before the terms");
+  assert.ok(terms.includes(PAYMENT_CLAUSE)); assert.ok(terms.includes("Refund policy"));
+  assert.ok(terms.includes("Terms of Service")); assert.ok(!terms.includes("Program Terms"), "owner, 19 Nov: the page is called Terms of Service"); assert.ok(!terms.includes("FXP-7K2Q9M"), "no payment details before the terms");
 });
 
 test("AC3 / AC6: the Acceptance Letter PDF is a PDF with the approved copy, the euro sign encoded in WinAnsi", () => {
@@ -95,7 +99,7 @@ test("AC12: the card form copy is the PDF text, verbatim with the standard price
   assert.deepEqual(CARD_REASONS.map(reason => reason.label), ["My bank doesn't allow international transfers", "Transfer fees are too high", "I'd prefer to pay by card", "Other"]);
   assert.equal(cardTermsText("€2,630.00"), "Card payment is available at the standard price of €2,630.00, paid in full. Split payments are bank transfer only.");
   assert.equal(CARD_SPLIT_NOTICE, "Requesting card switches you to pay in full.");
-  assert.equal(cardTermsTickLabel("€2,630.00"), "I agree to the FXP Program Terms and refund policy, including that card payment is at the standard price of €2,630.00, paid in full, and I'll contact FXP first about any payment issue.");
+  assert.equal(cardTermsTickLabel("€2,630.00"), "I agree to the FXP Terms of Service, including that card payment is at the standard price of €2,630.00, paid in full, and I'll contact FXP first about any payment issue.");
   assert.equal(CARD_CARDHOLDER_TICK, "I am the cardholder, or I have the cardholder's permission to make this payment.");
   assert.equal(CARD_SUBMIT_LABEL, "Request card payment");
 });
@@ -126,9 +130,9 @@ test("phase 3: payer reminders never name card, extra or 5% more; staff flags ne
 });
 
 test("AC16: at Funds received the screen shows the second payment with its due date, the bank details and the upload, and no card button", () => {
-  const second = { amount: "€1,250.00", dueText: "€1,250.00 due on 22 November 2026", banks: screen().banks, canUpload: true, uploaded: false, recorded: false, rejection: null };
+  const second = { amount: "€1,250.00", dueText: "€1,250.00 due on November 22, 2026", banks: screen().banks, canUpload: true, uploaded: false, recorded: false, rejection: null };
   const text = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "funds_received", playerText: "You're in", canUpload: false, canRequestCard: false, second }), playerName: "Test" })));
-  for (const part of ["You're in", "Second payment", "€1,250.00 due on 22 November 2026", "FXP-7K2Q9M", "Upload proof of payment"]) assert.ok(text.includes(part), part);
+  for (const part of ["You're in", "Second payment", "€1,250.00 due on November 22, 2026", "FXP-7K2Q9M", "Upload proof of payment"]) assert.ok(text.includes(part), part);
   assert.deepEqual(wordingProblems(text), []);
   const checking = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "funds_received", playerText: "You're in", canUpload: false, canRequestCard: false, second: { ...second, canUpload: false, uploaded: true } }), playerName: "Test" })));
   assert.ok(checking.includes("Second payment sent, we're verifying")); assert.ok(!checking.includes("Upload proof of payment"));
