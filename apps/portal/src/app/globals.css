@@ -120,14 +120,14 @@
 /* The player's Video Highlights tab (plan 0091): the read-only board sits in the tab card and scrolls sideways inside it; the modal's body uses the same spacing. */
 .player-video-board{margin-top:0}.player-video-board .ds-kanban{min-width:0}
 .modal .video-player-card{margin-top:0}
-/* Issue #138: the player's revision requests. The accordion brings its rows and lines; the note keeps its line breaks and long words wrap. */
+/* Issue #138: the player's revision requests, a plain list split by the shared rule; long notes use Show more; the note keeps its line breaks and long words wrap. */
 /* The player's video, one rhythm (UI refresh): 24px between sections, 12px inside one; one heading size for every section; labels muted 14px, values ink 14px. */
 .video-section{display:grid;gap:var(--space-3);min-width:0}
 .video-section>p{margin:0}
 .video-section__title{margin:0;color:var(--ink);font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.005em}
 .video-player-card>.player-info{gap:var(--space-3)}
 .video-player-card .video-card__form{gap:var(--space-3)}
-.video-revisions .ds-accordion__trigger{padding-inline:0}.video-revisions .ds-accordion__body{padding:var(--space-1) 0 var(--space-4);color:var(--ink);line-height:1.55}
+.video-revisions__list{display:grid;margin:0;padding:0;list-style:none;border-top:var(--ds-rule);border-bottom:var(--ds-rule)}.video-revisions__item{display:grid;gap:var(--space-2);min-width:0;padding:var(--space-3) 0 var(--space-4);line-height:1.55}.video-revisions__item+.video-revisions__item{border-top:var(--ds-rule)}.video-revisions__head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px var(--space-3)}.video-revisions__title{margin:0;color:var(--ink);font-size:14px;font-weight:600}.video-revisions__date{color:var(--muted);font-size:13px}.video-revisions__item p{margin:0}.video-revisions__body{display:grid;gap:var(--space-2);min-width:0}
 /* A sub-section inside a section ("Add clips" in Your review) steps down one level. */
 .video-section .ds-footage-section__title{font-size:14px}
 .video-revisions__note{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}

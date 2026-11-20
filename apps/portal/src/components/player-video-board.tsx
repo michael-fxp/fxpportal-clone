@@ -2,7 +2,7 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { FormEvent } from "react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Alert, Button, Icon, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ProgressSteps, ReadinessList, ReviewCard, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
+import { Alert, Button, Icon, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ProgressSteps, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
 import type { FileSlotState, PrepItem, ProgressStep, ProgressStepState, ReadinessItem, StatusTone } from "@fxp/design-system";
 import { CLIPS_MAX, CLIP_TITLE_MAX, LABEL_MAX, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_REVISION_STATE_LABEL, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, clipProblem, footageLinkProblem, playerBoardColumns, playerBoardStatus } from "@/lib/video";
 import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABEL, footageIdOf, maxBytesOf } from "@/lib/video-files";
@@ -499,34 +499,38 @@ function RevisionForm({ left, existingClips, onDone }: { left: number; existingC
 
 const REVISION_TONE: Record<PlayerRevisionState, StatusTone> = { approved: "success", returned: "warning", with_editor: "info" };
 /**
- * Issue #138: the player's own revision requests, oldest first, as an accordion (all closed, several open at once). Each item: "Revision N of 3" and the UTC date of the request;
- * open, the note as plain text with its line breaks, the clips added with it (title, or "Clip N") with an "Open clip" link, and where the request stands. Nothing when there is none.
+ * Issue #138: the player's own revision requests, oldest first, as a plain list (every item shown). Each item: "Revision N of 3" and the UTC date of the request,
+ * the note as plain text with its line breaks, the clips added with it (title, or "Clip N") with an "Open clip" link,
+ * and where the request stands. Each item's body is cut to 3 lines with Show more / Show less when it is longer. Nothing when there is none.
  */
-export function RevisionHistory({ revisions, defaultOpen = [] }: { revisions: PlayerRevision[]; /** Markup tests only: the numbers of the items to render open. */ defaultOpen?: number[] }) {
+export function RevisionHistory({ revisions }: { revisions: PlayerRevision[] }) {
   const title = useId();
   if (!revisions.length) return null;
   return (
     <section className="video-section video-revisions" aria-labelledby={title}>
       <h3 id={title} className="video-section__title">Revision requests</h3>
-      <Accordion type="multiple" className="video-revisions__list" defaultValue={defaultOpen.map(number => `revision-${number}`)}>
+      <ol className="video-revisions__list">
         {revisions.map(revision => (
-          <AccordionItem key={revision.number} value={`revision-${revision.number}`}>
-            <AccordionTrigger meta={longDate(revision.requestedAt)}>Revision {revision.number} of {MAX_REVISIONS}</AccordionTrigger>
-            <AccordionContent>
-              <p className="video-revisions__note">{revision.note}</p>
-              {revision.clips.length > 0 && (
-                <ul className="video-revisions__clips" aria-label={`Clips added with revision ${revision.number}`}>
-                  {revision.clips.map((clip, index) => {
-                    const name = clip.title || `Clip ${index + 1}`;
-                    return <li key={`${index}-${clip.url}`}><span className="video-revisions__clip-title">{name}</span><a className="player-link" href={clip.url} target="_blank" rel="noopener noreferrer" aria-label={`Open clip: ${name}`}>Open clip <Icon name="external-link" size={14} /></a></li>;
-                  })}
-                </ul>
-              )}
-              <p className="video-revisions__state"><span className="sr-only">Status: </span><StatusBadge tone={REVISION_TONE[revision.state]}>{PLAYER_REVISION_STATE_LABEL[revision.state]}</StatusBadge></p>
-            </AccordionContent>
-          </AccordionItem>
+          <li key={revision.number} className="video-revisions__item">
+            <div className="video-revisions__head">
+              <h4 className="video-revisions__title">Revision {revision.number} of {MAX_REVISIONS}</h4>
+              <time className="video-revisions__date" dateTime={revision.requestedAt}>{longDate(revision.requestedAt)}</time>
+            </div>
+            <ShowMore lines={3} className="video-revisions__more"><div className="video-revisions__body">
+            <p className="video-revisions__note">{revision.note}</p>
+            {revision.clips.length > 0 && (
+              <ul className="video-revisions__clips" aria-label={`Clips added with revision ${revision.number}`}>
+                {revision.clips.map((clip, index) => {
+                  const name = clip.title || `Clip ${index + 1}`;
+                  return <li key={`${index}-${clip.url}`}><span className="video-revisions__clip-title">{name}</span><a className="player-link" href={clip.url} target="_blank" rel="noopener noreferrer" aria-label={`Open clip: ${name}`}>Open clip <Icon name="external-link" size={14} /></a></li>;
+                })}
+              </ul>
+            )}
+            <p className="video-revisions__state"><span className="sr-only">Status: </span><StatusBadge tone={REVISION_TONE[revision.state]}>{PLAYER_REVISION_STATE_LABEL[revision.state]}</StatusBadge></p>
+            </div></ShowMore>
+          </li>
         ))}
-      </Accordion>
+      </ol>
     </section>
   );
 }

@@ -362,35 +362,36 @@ test("a kept footage draft is read only by the account that wrote it", async () 
   } finally { delete (globalThis as { window?: unknown }).window; }
 });
 
-/* Issue #138: the "Revision requests" accordion in `PlayerVideoDetail` (Home step and board modal). Opening and closing in a browser is e2e/99-revision-requests.spec.ts. */
+/* Issue #138: the "Revision requests" list in `PlayerVideoDetail` (Home step and board modal); long notes use Show more. The browser check is e2e/99-revision-requests.spec.ts. */
 const REVISIONS: PlayerRevision[] = [
   { number: 1, requestedAt: "2026-11-17T23:30:00.000Z", note: "Trim the intro.\n<script>alert(1)</script> & <b>keep</b>", clips: [], state: "returned" },
   { number: 2, requestedAt: "2026-11-18T08:00:00.000Z", note: "Add my late goal", clips: [{ title: "", url: "https://example.com/r2-a.mp4" }, { title: "Header from the corner", url: "https://example.com/r2-b.mp4" }], state: "with_editor" },
 ];
-const history = (revisions: PlayerRevision[], defaultOpen: number[] = []) => renderToStaticMarkup(createElement(RevisionHistory, { revisions, defaultOpen }));
-const triggers = (markup: string) => [...markup.matchAll(/<span class="ds-accordion__title">([^<]+)<\/span><span class="ds-accordion__meta">([^<]+)<\/span>/g)].map(match => [match[1], match[2]]);
+const history = (revisions: PlayerRevision[]) => renderToStaticMarkup(createElement(RevisionHistory, { revisions }));
+const triggers = (markup: string) => [...markup.matchAll(/<h4 class="video-revisions__title">([^<]+)<\/h4><time class="video-revisions__date"[^>]*>([^<]+)<\/time>/g)].map(match => [match[1], match[2]]);
 
 test("issue #138: no request, no Revision requests section, on the Home step and in the modal body", () => {
   for (const status of ["player_review", "editing", "done"] as const) {
     const markup = on(status);
-    assert.ok(!markup.includes("video-revisions") && !markup.includes("ds-accordion"), status);
+    assert.ok(!markup.includes("video-revisions"), status);
   }
   assert.ok(!renderToStaticMarkup(createElement(PlayerVideoStepView, { card: videoCard("player_review"), onChanged: () => undefined })).includes("video-revisions"));
 });
 
-test("issue #138: two requests are two closed items, oldest first, Revision N of 3 with the UTC calendar date, above the What should change form", () => {
+test("issue #138: two requests are two list items, oldest first, Revision N of 3 with the UTC calendar date, every note shown (no accordion), above the What should change form", () => {
   const markup = on("player_review", { revisionsLeft: 1, revisions: REVISIONS });
   assert.deepEqual(triggers(markup), [["Revision 1 of 3", "November 17, 2026"], ["Revision 2 of 3", "November 18, 2026"]]);
-  assert.equal(markup.match(/aria-expanded="false"/g)?.length, 2, "all items start closed");
-  assert.ok(!markup.includes("Trim the intro") && !markup.includes("Open clip"), "closed panels render nothing");
+  assert.ok(!markup.includes("ds-accordion") && !markup.includes("aria-expanded"), "a plain list, nothing to open");
+  assert.ok(markup.includes("Trim the intro") && markup.includes("Open clip"), "every note and clip is shown");
+  assert.equal(markup.match(/class="ds-show-more video-revisions__more"/g)?.length, 2, "each item's body (note, clips, status) is wrapped in Show more");
   assert.match(markup, /<h3[^>]*class="video-section__title">Revision requests<\/h3>/);
   assert.ok(markup.indexOf("video-revisions") < markup.indexOf("What should change"), "the section sits above the form");
   assert.ok(markup.includes("2 of 3 used") && markup.includes("1 of 3 revision requests left"), "the count line and the form stay");
-  assert.equal(renderToStaticMarkup(createElement(PlayerVideoStepView, { card: videoCard("player_review", { revisions: REVISIONS }), onChanged: () => undefined })).match(/class="ds-accordion__item"/g)?.length, 2, "the Home step shows it too");
+  assert.equal(renderToStaticMarkup(createElement(PlayerVideoStepView, { card: videoCard("player_review", { revisions: REVISIONS }), onChanged: () => undefined })).match(/class="video-revisions__item"/g)?.length, 2, "the Home step shows it too");
 });
 
-test("issue #138: an open item shows its note as escaped plain text with line breaks, its clips (title or Clip N, Open clip) and its status; no clip list without clips", () => {
-  const one = history(REVISIONS, [1]), two = history(REVISIONS, [2]);
+test("issue #138: an item shows its note as escaped plain text with line breaks, its clips (title or Clip N, Open clip) and its status; no clip list without clips", () => {
+  const one = history([REVISIONS[0]]), two = history([REVISIONS[1]]);
   assert.ok(one.includes('<p class="video-revisions__note">Trim the intro.\n&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;keep&lt;/b&gt;</p>'), "escaped, the line break kept for white-space: pre-wrap");
   assert.ok(!one.includes("<script>") && !one.includes("<b>keep"));
   assert.ok(!one.includes("video-revisions__clips") && !one.includes("Open clip"), "request 1 added no clips");
@@ -399,9 +400,7 @@ test("issue #138: an open item shows its note as escaped plain text with line br
   assert.deepEqual([...two.matchAll(/class="video-revisions__clip-title">([^<]+)<\/span><a class="player-link" href="([^"]+)" target="_blank" rel="noopener noreferrer" aria-label="Open clip: ([^"]+)">Open clip/g)].map(match => [match[1], match[2], match[3]]),
     [["Clip 1", "https://example.com/r2-a.mp4", "Clip 1"], ["Header from the corner", "https://example.com/r2-b.mp4", "Header from the corner"]]);
   assert.ok(two.includes("With the editor"));
-  assert.ok(history([{ ...REVISIONS[1], state: "approved" }], [2]).includes("Approved"));
-  const both = history(REVISIONS, [1, 2]);
-  assert.equal(both.match(/aria-expanded="true"/g)?.length, 2, "several items can be open at once");
+  assert.ok(history([{ ...REVISIONS[1], state: "approved" }]).includes("Approved"));
 });
 
 test("issue #138: 3 used and back in Player review: all 3 listed, no form, Approve available; request 3 just sent: all 3, the last With the editor, no Approve", () => {
@@ -412,10 +411,10 @@ test("issue #138: 3 used and back in Player review: all 3 listed, no form, Appro
   const sent = on("revision", { revisionsLeft: 0, revisions: three.map(revision => (revision.number === 3 ? { ...revision, state: "with_editor" as const } : revision)) });
   assert.equal(triggers(sent).length, 3);
   assert.ok(!sent.includes("Approve video") && !sent.includes("What should change"));
-  assert.ok(renderToStaticMarkup(createElement(RevisionHistory, { revisions: [{ ...three[2], state: "with_editor" }], defaultOpen: [3] })).includes("With the editor"));
+  assert.ok(renderToStaticMarkup(createElement(RevisionHistory, { revisions: [{ ...three[2], state: "with_editor" }] })).includes("With the editor"));
 });
 
 test("issue #138: the section carries only what the player sent: no staff words, editor, CapCut or final link", () => {
-  const markup = history(REVISIONS, [1, 2]);
+  const markup = history(REVISIONS);
   for (const hidden of ["capcut", "final", "editor@", "Admin"]) assert.ok(!markup.toLowerCase().includes(hidden.toLowerCase()), hidden);
 });

@@ -1,6 +1,6 @@
 "use client";
 import type { ComponentProps, ReactNode } from "react";
-import { Icon } from "./icons";
+import { ShowMore } from "./show-more";
 import * as Primitive from "./ui/accordion";
 import { cn } from "./ui/utils";
 
@@ -17,19 +17,19 @@ export function AccordionItem({ className, ...props }: ComponentProps<typeof Pri
   return <Primitive.AccordionItem className={cn("ds-accordion__item", className)} {...props} />;
 }
 
-/** The header row: a button inside Radix's header (an h3), the caret as the design system's chevron. `meta` sits on the right, before the caret. */
+/** The header row: a button inside Radix's header (an h3), no chevron. `meta` sits on the right. */
 export function AccordionTrigger({ className, children, meta, ...props }: ComponentProps<typeof Primitive.AccordionTrigger> & { meta?: ReactNode }) {
   return (
     <Primitive.AccordionHeader className="ds-accordion__header">
       <Primitive.AccordionTrigger className={cn("ds-accordion__trigger", className)} {...props}>
         <span className="ds-accordion__title">{children}</span>
         {meta !== undefined && <span className="ds-accordion__meta">{meta}</span>}
-        <Icon name="chevron" size={18} className="ds-accordion__caret" />
       </Primitive.AccordionTrigger>
     </Primitive.AccordionHeader>
   );
 }
 
-export function AccordionContent({ className, children, ...props }: ComponentProps<typeof Primitive.AccordionContent>) {
-  return <Primitive.AccordionContent className="ds-accordion__content" {...props}><div className={cn("ds-accordion__body", className)}>{children}</div></Primitive.AccordionContent>;
+/** The panel. Long content is cut to `lines` lines with Show more / Show less (ShowMore); short content shows as is. */
+export function AccordionContent({ className, children, lines = 4, ...props }: ComponentProps<typeof Primitive.AccordionContent> & { lines?: number }) {
+  return <Primitive.AccordionContent className="ds-accordion__content" {...props}><ShowMore lines={lines} className="ds-accordion__more"><div className={cn("ds-accordion__body", className)}>{children}</div></ShowMore></Primitive.AccordionContent>;
 }
