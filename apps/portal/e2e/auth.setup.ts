@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test as setup, expect } from "@playwright/test";
-import { AUTH_DIR, credentials, has, ready, statePath } from "./support/accounts";
+import { AUTH_DIR, credentials, has, loopback, ready, statePath } from "./support/accounts";
 import type { Role } from "./support/accounts";
 
 /**
@@ -40,6 +40,37 @@ for (const role of ["admin", "closer"] as Role[]) {
     await page.context().storageState({ path: statePath(role) });
   });
 }
+
+/**
+ * Issue #139, loopback only: the seeded local editor (staff with the Highlight Editors hub) and the local player past the payment gate. Each sign-in checks the page it needs
+ * opens (the editing board; the Home wizard's rendered Video step) before it saves the session. Never run against a deployed portal.
+ */
+const localSignIn = async (page: import("@playwright/test").Page, role: "editor" | "player") => {
+  const { email, password } = credentials[role];
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email!);
+  await page.locator('input[name="password"]').fill(password!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 30_000 });
+};
+setup("sign in as the local editor (issue #139)", async ({ page }) => {
+  setup.skip(!loopback(), "local only");
+  expect(has("editor"), "FUTXPERFORM_EDITOR_EMAIL and FUTXPERFORM_EDITOR_PASSWORD (a seeded local editor) are needed for the editor cases").toBe(true);
+  if (fresh("editor")) return;
+  await localSignIn(page, "editor");
+  await page.goto("/video/editing");
+  await expect(page.getByRole("region", { name: "Editing", exact: true }).and(page.locator(".ds-kanban__board"))).toBeVisible();
+  await page.context().storageState({ path: statePath("editor") });
+});
+setup("sign in as the local player (issue #139)", async ({ page }) => {
+  setup.skip(!loopback() || !has("player"), "local only, with FUTXPERFORM_PLAYER_EMAIL and FUTXPERFORM_PLAYER_PASSWORD (`pnpm video:player`)");
+  if (fresh("player")) return;
+  await localSignIn(page, "player");
+  await page.goto("/player/home?step=video");
+  await expect(page).toHaveURL(/step=video/);
+  await expect(page.locator(".video-player-card, .video-section").first()).toBeVisible();
+  await page.context().storageState({ path: statePath("player") });
+});
 
 setup("choose who fills in the form", async () => {
   const actor: Role = ready("closer") ? "closer" : "admin";

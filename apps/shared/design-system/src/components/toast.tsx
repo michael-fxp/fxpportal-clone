@@ -4,22 +4,22 @@ import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import { cx } from "./utils";
 
-export type ToastTone = "success" | "error";
+export type ToastTone = "success" | "error" | "info";
 export type ToastSize = "sm" | "md";
 export type ToastOptions = { tone?: ToastTone; size?: ToastSize; duration?: number };
 
 /** How long a toast stays: a confirmation is a quick glance, an error is on screen a little longer. */
-export const toastLife = (tone: ToastTone = "success", duration?: number) => duration ?? (tone === "error" ? 4000 : 2500);
+export const toastLife = (tone: ToastTone = "success", duration?: number) => duration ?? (tone === "success" ? 2500 : 4000);
 
 /**
- * One floating message pill: a filled Phosphor icon (green check for `success`, yellow warning for `error`) and a short line of text.
+ * One floating message pill: a filled Phosphor icon (green check for `success`, yellow warning for `error`) and a short line of text. `info` (issue #139, a new notification) has the bell and is announced politely like `success`.
  * `md` is the default, `sm` is the compact one. It carries no state, so it also works in server components; `ToastProvider` shows it.
  * An `error` toast is announced as an alert; a `success` one is announced by the provider's polite live region.
  */
 export function Toast({ children, tone = "success", size = "md", className }: { children: ReactNode; tone?: ToastTone; size?: ToastSize; className?: string }) {
   return (
     <div className={cx("ds-toast", `ds-toast--${size}`, `ds-toast--${tone}`, className)} role={tone === "error" ? "alert" : undefined}>
-      <Icon name={tone === "error" ? "warning" : "check-circle"} weight="fill" size={size === "sm" ? 18 : 24} className="ds-toast__icon" />
+      <Icon name={tone === "error" ? "warning" : tone === "info" ? "bell" : "check-circle"} weight="fill" size={size === "sm" ? 18 : 24} className="ds-toast__icon" />
       <span className="ds-toast__text">{children}</span>
     </div>
   );

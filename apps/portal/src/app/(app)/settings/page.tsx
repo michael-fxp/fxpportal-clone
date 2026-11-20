@@ -11,6 +11,8 @@ import { ghlConfig } from "@/server/ghl";
 import { guardianCardState } from "@/server/guardian";
 import { refusePasswordInUrl } from "@/server/password-url";
 import { PaymentSettingsCard } from "@/components/payment-settings-card";
+import { NotificationSettingsCard } from "@/components/notification-settings-card";
+import { canUseNotifications, readNotificationSound } from "@/server/notifications";
 import { isFundsReviewer, readPaymentSettings } from "@/server/payment-flow";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -21,6 +23,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const guardian = user?.role === "player" ? await guardianCardState(await db(), user, ghlConfig) : null;
   // Plan 0108: the payment settings are for funds reviewers only (the API checks again).
   const payment = user?.role === "admin" && await isFundsReviewer(await db(), user.id) ? await readPaymentSettings(await db()) : null;
+  // Issue #139: the "Play a sound" setting, for accounts with notifications only, read from D1 here.
+  const sound = user && canUseNotifications(user) ? await readNotificationSound(await db(), user.id) : null;
   return (
     <div className="admin-grid">
       <h1 className="sr-only">Settings</h1>
@@ -35,6 +39,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <p className="muted">Choose a password of 8–256 characters. Other sessions will be signed out.</p>
         <SettingsPasswordForm />
       </Card>
+      {sound !== null && <NotificationSettingsCard initialSound={sound} />}
       {payment && <PaymentSettingsCard initial={payment} />}
       <SignInSessions />
       <AboutCard version={APP_VERSION} environment={environment} />

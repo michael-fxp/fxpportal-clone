@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Alert, Button, ConfirmModal, KanbanBoard, RefreshCountdown, useBoardArrangement } from "@fxp/design-system";
 import type { KanbanColumnData, TaskCardData } from "@fxp/design-system";
 import type { ReactNode } from "react";
@@ -37,8 +38,12 @@ export const dropFor = (drops: readonly BoardDrop[], from: string, to: string) =
  * A board the viewer can arrange, with the drops above. A drop that changes column asks first, in the same words as the modal's button, then sends that button's request.
  * The card stays where it is until the server has answered and the board has reloaded; a failure shows in the dialog, under its button.
  */
-function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard }: {
+function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard, linkedId = null, onLinkClosed }: {
   storageKey: string; label: string; columns: KanbanColumnData[]; drops: readonly BoardDrop[];
+  /** Issue #139: the video named by `?video=` once it is on the board; its modal opens. Null closes a modal it opened (Back, or the card left the board). */
+  linkedId?: string | null;
+  /** The linked modal closed or its card left: remove `video` from the URL. */
+  onLinkClosed?: () => void;
   /** Reloads the board; settles when the new data is in, with false if the reload failed. */
   onChanged: () => unknown;
   /** The modal of the open card, from the board's current data, so it follows the video to its new status after an action. */
@@ -47,11 +52,17 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard }
   const arrangement = useBoardArrangement(storageKey);
   const [openId, setOpenId] = useState<string | null>(null);
   const openColumn = openId ? columns.find(column => column.cards.some(card => card.id === openId)) : undefined;
+  const linkedOpen = useRef(false);
+  useEffect(() => {
+    if (linkedId) { setOpenId(linkedId); linkedOpen.current = true; }
+    else if (linkedOpen.current) { linkedOpen.current = false; setOpenId(null); onLinkClosed?.(); }
+  }, [linkedId, onLinkClosed]);
   // The open video left the board (another admin's move, a reload without it): its modal has nothing to show.
   useEffect(() => { if (openId && !openColumn) setOpenId(null); }, [openId, openColumn]);
   const closeCard = () => {
     const closed = openId;
     setOpenId(null);
+    if (linkedOpen.current) { linkedOpen.current = false; onLinkClosed?.(); }
     // The dialog hands focus back to the card's name. After an action the card is a new node in another column, so that hand-back finds nothing and focus falls to the page: put it on the name there.
     // The timer runs after the dialog's own hand-back, which is also on a timer.
     if (closed) setTimeout(() => {
@@ -129,8 +140,8 @@ function cardOf(video: EditorVideo): TaskCardData {
 }
 
 /** Admin board. The modal has actions only where the admin has one: Review, active editing handovers and Final Check. */
-export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => unknown }) {
-  return <VideoBoard storageKey="fxp.board.videos" label="Videos" columns={toColumns(ADMIN_COLUMNS, videos, cardOf)} drops={ADMIN_DROPS} onChanged={onChanged}
+export function VideoAdminBoardView({ videos, editors, onChanged, linkedId, onLinkClosed }: { videos: readonly AdminVideo[]; editors: readonly VideoEditor[]; onChanged: () => unknown } & BoardLink) {
+  return <VideoBoard storageKey="fxp.board.videos" label="Videos" columns={toColumns(ADMIN_COLUMNS, videos, cardOf)} drops={ADMIN_DROPS} onChanged={onChanged} linkedId={linkedId} onLinkClosed={onLinkClosed}
     renderCard={(id, close) => {
       const video = videos.find(item => item.id === id);
       return video ? <VideoCardModal key={id} view={{ kind: "admin", video, editors }} onChanged={onChanged} onClose={close} /> : null;
@@ -138,27 +149,66 @@ export function VideoAdminBoardView({ videos, editors, onChanged }: { videos: re
 }
 
 /** Editor board: the modal has start, final link and CapCut link. An editor never gets another editor's video from the server. */
-export function VideoEditorBoardView({ videos, onChanged }: { videos: readonly EditorVideo[]; onChanged: () => unknown }) {
-  return <VideoBoard storageKey="fxp.board.editing" label="Editing" columns={toColumns(EDITOR_COLUMNS, videos, cardOf)} drops={EDITOR_DROPS} onChanged={onChanged}
+export function VideoEditorBoardView({ videos, onChanged, linkedId, onLinkClosed }: { videos: readonly EditorVideo[]; onChanged: () => unknown } & BoardLink) {
+  return <VideoBoard storageKey="fxp.board.editing" label="Editing" columns={toColumns(EDITOR_COLUMNS, videos, cardOf)} drops={EDITOR_DROPS} onChanged={onChanged} linkedId={linkedId} onLinkClosed={onLinkClosed}
     renderCard={(id, close) => {
       const video = videos.find(item => item.id === id);
       return video ? <VideoCardModal key={id} view={{ kind: "editor", video }} onChanged={onChanged} onClose={close} /> : null;
     }} />;
 }
 
+/**
+ * Loads a board. Issue #139: each request has a sequence number; an older response never overwrites newer data or a newer error.
+ * `committed` is the request ID of the last committed outcome (data or failure); `latest()` the ID of the last request sent. `load()` still resolves true or false.
+ */
 export function useBoard<T>(path: string, failure = "The board could not be loaded.") {
-  const [data, setData] = useState<T>(), [problem, setProblem] = useState("");
-  /** Resolves true once new data is in, false when the reload failed. */
+  const [data, setData] = useState<T>(), [problem, setProblem] = useState(""), [committed, setCommitted] = useState(0);
+  const issued = useRef(0), applied = useRef(0);
+  /** Resolves true once new data is in, false when the reload failed (or a newer request superseded it). */
   const load = useCallback(async () => {
+    const id = ++issued.current;
+    const commit = (apply: () => void) => { if (id < applied.current) return false; applied.current = id; apply(); setCommitted(id); return true; };
     try {
       const response = await fetch(path, { cache: "no-store" });
-      if (!response.ok) { setProblem(await failureMessage(response, failure)); return false; }
-      setData(await response.json() as T); setProblem("");
-      return true;
-    } catch { setProblem(failure); return false; }
+      if (!response.ok) { const message = await failureMessage(response, failure); commit(() => setProblem(message)); return false; }
+      const next = await response.json() as T;
+      return commit(() => { setData(next); setProblem(""); });
+    } catch { commit(() => setProblem(failure)); return false; }
   }, [path, failure]);
+  const latest = useCallback(() => issued.current, []);
   useEffect(() => { void load(); }, [load]);
-  return { data, problem, load };
+  return { data, problem, load, committed, latest };
+}
+
+export type BoardLink = { linkedId?: string | null; onLinkClosed?: () => void };
+
+/**
+ * Issue #139: `?video=<id>` opens that video's modal. Present on the board: open it. Absent: refresh the board once for this link attempt and look again in the outcome of
+ * that refresh (or a newer one); still absent, remove `video` from the URL with no error, so a later click is a new attempt. Closing removes `video` with `router.replace`.
+ * Back and Forward change the parameter, and the modal follows it.
+ */
+export function useVideoLink(ids: ReadonlySet<string> | null, board: { load: () => Promise<boolean>; committed: number; latest: () => number }): BoardLink {
+  const params = useSearchParams(), router = useRouter(), pathname = usePathname();
+  const wanted = params?.get("video") || null;
+  const present = !!wanted && !!ids?.has(wanted);
+  const attempt = useRef<{ id: string; request: number } | null>(null);
+  const query = params?.toString() ?? "";
+  const removeParam = useCallback(() => {
+    const next = new URLSearchParams(query);
+    if (!next.has("video")) return;
+    next.delete("video");
+    const rest = next.toString();
+    router.replace(rest ? `${pathname}?${rest}` : pathname, { scroll: false });
+  }, [query, pathname, router]);
+  const { load, committed, latest } = board;
+  useEffect(() => {
+    if (!ids) return;
+    if (!wanted || present) { attempt.current = null; return; }
+    const current = attempt.current;
+    if (!current || current.id !== wanted) { void load(); attempt.current = { id: wanted, request: latest() }; return; }
+    if (committed >= current.request) { attempt.current = null; removeParam(); }
+  }, [ids, wanted, present, committed, load, latest, removeParam]);
+  return { linkedId: present ? wanted : null, onLinkClosed: removeParam };
 }
 
 export function BoardState({ problem, onRetry }: { problem: string; onRetry: () => void }) {
@@ -167,14 +217,22 @@ export function BoardState({ problem, onRetry }: { problem: string; onRetry: () 
     : <p className="muted" role="status">Loading videos…</p>;
 }
 
+const videoIds = (videos?: readonly { id: string }[]) => (videos ? new Set(videos.map(video => video.id)) : null);
+
 export function VideoAdminBoard() {
-  const { data, problem, load } = useBoard<{ videos: AdminVideo[]; editors: VideoEditor[] }>("/api/videos");
+  const board = useBoard<{ videos: AdminVideo[]; editors: VideoEditor[] }>("/api/videos");
+  const { data, problem, load } = board;
+  const ids = useMemo(() => videoIds(data?.videos), [data]);
+  const link = useVideoLink(ids, board);
   if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
-  return <VideoAdminBoardView videos={data.videos} editors={data.editors} onChanged={load} />;
+  return <VideoAdminBoardView videos={data.videos} editors={data.editors} onChanged={load} {...link} />;
 }
 
 export function VideoEditorBoard() {
-  const { data, problem, load } = useBoard<{ videos: EditorVideo[] }>("/api/videos/editing");
+  const board = useBoard<{ videos: EditorVideo[] }>("/api/videos/editing");
+  const { data, problem, load } = board;
+  const ids = useMemo(() => videoIds(data?.videos), [data]);
+  const link = useVideoLink(ids, board);
   if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
-  return <VideoEditorBoardView videos={data.videos} onChanged={load} />;
+  return <VideoEditorBoardView videos={data.videos} onChanged={load} {...link} />;
 }

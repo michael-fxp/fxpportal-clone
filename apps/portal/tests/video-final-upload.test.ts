@@ -262,7 +262,7 @@ test("who opens the files: the player gets the final only from Player Review on,
 
     assert.equal((await decide(request("/api/player/video/decision", { method: "POST", cookie: pia, body: { decision: "revise", note: "Shorter" } }))).status, 200);
     const told = await database.prepare("SELECT kind, href FROM notifications WHERE account_id = 'carla'").all<{ kind: string; href: string }>();
-    assert.deepEqual(told.results, [{ kind: "video_revision_editor", href: "/video/editing" }], "the assigned editor hears of it (acceptance 9)");
+    assert.deepEqual(told.results, [{ kind: "video_revision_editor", href: "/video/editing?video=v" }], "the assigned editor hears of it (acceptance 9), linked to the video (issue #139)");
   });
 });
 

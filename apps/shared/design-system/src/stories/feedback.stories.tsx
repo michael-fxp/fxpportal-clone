@@ -79,6 +79,7 @@ export const Toasts: Story = {
     <div className="story-stack" style={{ justifyItems: "start", alignItems: "flex-start" }}>
       <Toast>Done</Toast>
       <Toast tone="error">Something Wrong</Toast>
+      <Toast tone="info">Your video is ready for review</Toast>
       <Toast size="sm">Done</Toast>
       <Toast size="sm" tone="error">Something Wrong</Toast>
     </div>

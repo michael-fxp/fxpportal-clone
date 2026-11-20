@@ -6,6 +6,7 @@
 .ds-toast__icon{flex:none}
 .ds-toast--success .ds-toast__icon{color:#52d681}
 .ds-toast--error .ds-toast__icon{color:#ffc233}
+.ds-toast--info .ds-toast__icon{color:#7cb8ff}
 .ds-toast__text{min-width:0;overflow-wrap:anywhere}
 [data-theme=dark] .ds-toast{background:var(--surface-subtle);color:var(--ink);box-shadow:0 8px 24px #00000066,0 0 0 1px var(--line)}
 @keyframes ds-toast-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
