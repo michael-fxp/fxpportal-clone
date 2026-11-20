@@ -95,7 +95,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           {tab === "intake" && <Intake collections={detail.intake ?? []} />}
           {tab === "assets" && <Assets detail={detail} />}
           {/* Plan 0091: the player's own Home has CV Upload and Video Highlights where its Assets tab was. */}
-          {tab === "cv" && <section aria-labelledby="player-cv-title" className="player-assets"><h2 id="player-cv-title" className="sr-only">CV Upload</h2><CvCard cv={detail.cv} oldLink={player.cvUrl} formUrl={detail.cvForm ?? detail.cv?.formUrl ?? ""} publicLink={detail.cv?.status === "approved" ? publicCvFile(detail.cv.version ?? 1, player.id) : ""} onChanged={onCvChanged} /></section>}
+          {tab === "cv" && <section aria-labelledby="player-cv-title" className="player-assets"><h2 id="player-cv-title" className="sr-only">CV Upload</h2><CvCard cv={detail.cv} oldLink={player.cvUrl} publicLink={detail.cv?.status === "approved" ? publicCvFile(detail.cv.version ?? 1, player.id) : ""} onChanged={onCvChanged} /></section>}
           {tab === "video" && <PlayerVideoBoard />}
           {tab === "opportunities" && <Opportunities detail={detail} />}
           {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now)} label="All activity" /></section>}

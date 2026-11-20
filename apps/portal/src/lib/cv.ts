@@ -3,6 +3,7 @@ import type { StatusTone } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, sniffReceipt } from "./receipt";
 import { safeUrl } from "./players";
 import type { AppEnvironment } from "./version";
+import type { CvAnswers } from "./cv-answers";
 
 /**
  * The CV workflow's rules (plan 0075). Pure: the one table of allowed moves, the labels and the file check. The server enforces the moves (`server/cv.ts`); the pages only choose which buttons to show.
@@ -27,23 +28,37 @@ export const CV_STATUS_TONE: Record<CvStatus, StatusTone> = {
 };
 
 const MOVES: Record<CvActor, Partial<Record<CvStatus, readonly CvStoredStatus[]>>> = {
-  player: { not_started: ["own_check", "form_sent"], own_failed: ["own_check", "form_sent"], form_sent: ["own_check"], ready_for_player: ["approved", "revision_requested"] },
+  player: { not_started: ["own_check", "form_sent"], own_failed: ["own_check", "form_sent"], form_sent: ["own_check", "for_review"], ready_for_player: ["approved", "revision_requested"], revision_requested: ["for_review"] },
   admin: { own_check: ["approved", "own_failed"], form_sent: ["for_review"], for_review: ["ready_for_player"], revision_requested: ["ready_for_player"] },
 };
-/** May this actor make this move? An admin cannot approve for a player, and a player cannot pass their own check. */
-export const canMoveCv = (actor: CvActor, from: CvStatus, to: CvStoredStatus) => MOVES[actor][from]?.includes(to) ?? false;
+/**
+ * Issue #164: moves that belong to one kind of CV. A portal CV (`portal_flow = 1`, answers sent from the portal form) is the player's turn in `form_sent` and `revision_requested`:
+ * the player sends it to the team and the admin cannot move it by hand. A legacy CV (GHL form, or no answers row) keeps the admin's manual For Review and PDF resend.
+ */
+const PORTAL_ONLY: Partial<Record<CvActor, Partial<Record<CvStatus, readonly CvStoredStatus[]>>>> = { player: { revision_requested: ["for_review"] } };
+const LEGACY_ONLY: Partial<Record<CvActor, Partial<Record<CvStatus, readonly CvStoredStatus[]>>>> = { admin: { form_sent: ["for_review"], revision_requested: ["ready_for_player"] } };
+/** May this actor make this move? An admin cannot approve for a player, and a player cannot pass their own check. `portal` is true for a portal CV (issue #164). */
+export const canMoveCv = (actor: CvActor, from: CvStatus, to: CvStoredStatus, portal = false) => {
+  if (!(MOVES[actor][from]?.includes(to) ?? false)) return false;
+  if (!portal && PORTAL_ONLY[actor]?.[from]?.includes(to)) return false;
+  if (portal && LEGACY_ONLY[actor]?.[from]?.includes(to)) return false;
+  return true;
+};
 
-/** The statuses waiting on an admin: the queue's default view, and "CV to review" in Next Action. */
+/** The statuses waiting on an admin: the queue's default view, and "CV to review" in Next Action. A portal CV in `form_sent` or `revision_requested` waits on the player (issue #164). */
 export const CV_NEEDS_ADMIN: readonly CvStatus[] = ["own_check", "form_sent", "for_review", "revision_requested"];
-export const cvNeedsAdmin = (status: CvStatus) => CV_NEEDS_ADMIN.includes(status);
+export const cvNeedsAdmin = (status: CvStatus, portal = false) => CV_NEEDS_ADMIN.includes(status) && !(portal && (status === "form_sent" || status === "revision_requested"));
 
 export const CV_NOTE_MAX = 2000;
 const note = z.string().trim().min(1, "Add a note.").max(CV_NOTE_MAX, `Keep the note to ${CV_NOTE_MAX} characters.`);
 
-/** The body of POST /api/player/cv/decision. */
+/** The first 16 hex of SHA-256 of the PDF's storage key (issue #164): the PDF the player was shown. Approve and Request changes send it back, so a stale tab cannot decide on a newer PDF. */
+export const CV_PDF_REF = /^[0-9a-f]{16}$/;
+const pdfRef = z.string().regex(CV_PDF_REF);
+/** The body of POST /api/player/cv/decision. Request changes needs a note. */
 export const cvDecisionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("approve") }).strict(),
-  z.object({ action: z.literal("revise"), note }).strict(),
+  z.object({ action: z.literal("approve"), pdfRef }).strict(),
+  z.object({ action: z.literal("revise"), note, pdfRef }).strict(),
 ]);
 
 /** The body of POST /api/cv-review/[id]/status. The move to `ready_for_player` is the file route's, because it needs the PDF. */
@@ -109,14 +124,18 @@ export async function checkCvFile(file: { name: string; type: string; size: numb
   return sniffReceipt(head) === "pdf" ? { ok: true } : { ok: false, status: 415, message: CV_MESSAGES.content };
 }
 
-/** What Player Detail holds about the CV. The admin's copy has `contactId` and `reviewUrl`; `toPlayerView` drops both. `formUrl` is only ever on the player's own view, and only in `form_sent`. */
-export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; formUrl?: string; /** Times approved (issue #87), for the public link. */ version?: number; /** Staff view: the player is held before Funds received (review round 5, item 2), so CV Review is not linked. */ held?: boolean };
+/**
+ * What Player Detail holds about the CV. The admin's copy has `contactId` and `reviewUrl`; `toPlayerView` drops both. Issue #164: `portalFlow` marks a portal CV (answers from the
+ * portal form), and `pdfRef` (player view, `ready_for_player` with a PDF) names the PDF shown, for the decision and the file link.
+ */
+export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; portalFlow?: boolean; pdfRef?: string; /** Times approved (issue #87), for the public link. */ version?: number; /** Staff view: the player is held before Funds received (review round 5, item 2), so CV Review is not linked. */ held?: boolean };
 
 /** One row of the admin's queue. */
-export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string };
+export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string; portalFlow?: boolean };
 /** The admin's review page. `history` is newest first. */
 /** `firstUpload` marks an entry derived from the record itself (plan 0087): an older record whose first upload has no event, so with no events at all the history shows one "First upload" entry at `created_at`. */
-export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; firstUpload?: boolean }[] };
+/** Issue #164: `answers` is the submitted copy (never the live draft), `submissionId` the submission it belongs to, `latestNote` the newest change-request note. */
+export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; firstUpload?: boolean }[]; answers?: CvAnswers | null; submissionId?: string | null; latestNote?: string | null; generatorUrl?: string };
 
 /** What became of the email that follows a move. A failed email never undoes the move. */
 export type CvMailResult = "sent" | "failed" | "refused" | "not_configured";

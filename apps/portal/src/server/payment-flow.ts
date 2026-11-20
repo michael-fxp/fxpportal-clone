@@ -1,4 +1,5 @@
 import { applicantName } from "@/lib/player-approvals";
+import { fundsReceivedCvNotice } from "./cv-answers";
 import { mailAllowed } from "@/lib/mail-guard";
 import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } from "@/lib/receipt";
 import type { Mail } from "@/lib/approval-notice";
@@ -1187,6 +1188,8 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
         .bind(at, actor, earliest.received_on, at, id, eventId),
       // A paid card request is closed (its link is spent).
       database.prepare(`UPDATE card_requests SET closed_at = ? WHERE submission_id = ? AND closed_at IS NULL AND ${claimed}`).bind(at, id, eventId),
+      // Issue #164: CV answers sent while the player was held reach CV Review now; their admins' notice is written here, read in SQL after the status update (a no-op if the claim lost).
+      fundsReceivedCvNotice(database, id, at),
     ]);
     if (results[0].meta.changes !== 1) return stale();
     await later(deps, welcome(deps, id));

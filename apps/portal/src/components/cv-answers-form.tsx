@@ -1,0 +1,247 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Alert, Button, Dropdown, FormField, Icon, Input, MediaThumbnail, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS } from "@/lib/cv-answers";
+import type { CvAnswers } from "@/lib/cv-answers";
+import { failureMessage } from "@/lib/http";
+import { MAX_IMAGE_BYTES, PHOTO_ACCEPT, PHOTO_TYPE_LABEL } from "@/lib/video-files";
+
+/** Autosave waits this long after the last keystroke. */
+export const AUTOSAVE_MS = 800;
+type Loaded = { answers: CvAnswers; revision: number; editable: boolean };
+type Errors = Record<string, string>;
+
+/** The section each error path belongs to, so Send to team can open the sections with a problem. */
+export function sectionOf(path: string): typeof CV_SECTIONS[number] {
+  if (path === "name" || path === "position" || path === "photoFileId") return "Player identity";
+  if (path.startsWith("personal.") || path.startsWith("contact.")) return "Personal details";
+  if (path.startsWith("clubs")) return "Club history";
+  if (path.startsWith("languages")) return "Languages";
+  if (path.startsWith("achievement")) return "Achievements";
+  if (path.startsWith("references")) return "References";
+  return "About me";
+}
+
+/**
+ * Create CV with us (issue #164): the player's CV form, in the generator's sections. Every change autosaves (debounced PUT with the revision); a 409 reloads the latest answers.
+ * Send to team flushes any pending save first, then sends the revision it got back, so the team always gets the latest answers. Errors show under each field.
+ * Fields come from `@fxp/design-system`. `onSubmitted` reloads the page's data (the CV moves to For Review and the form locks).
+ */
+export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void; intro?: string }) {
+  const [loaded, setLoaded] = useState<Loaded | null>(null), [problem, setProblem] = useState("");
+  const [errors, setErrors] = useState<Errors>({}), [notice, setNotice] = useState(""), [status, setStatus] = useState(""), [sending, setSending] = useState(false);
+  const [open, setOpen] = useState<string[]>([...CV_SECTIONS]), [photoBusy, setPhotoBusy] = useState(false), [photoError, setPhotoError] = useState("");
+  const answers = useRef<CvAnswers | null>(null), revision = useRef(0), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), saving = useRef<Promise<boolean> | null>(null), dirty = useRef(false);
+
+  const load = useCallback(async () => {
+    setProblem("");
+    try {
+      const response = await fetch("/api/player/cv/answers", { cache: "no-store" });
+      if (!response.ok) { setProblem(await failureMessage(response, "Your answers could not be loaded.")); return; }
+      const data = await response.json() as Loaded;
+      answers.current = data.answers; revision.current = data.revision; dirty.current = false;
+      setLoaded(data);
+    } catch { setProblem("Unable to connect. Please try again."); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  /** Writes the current answers once; a save already running is waited for first, so saves never overlap and each sends the revision the last one returned. */
+  const save = useCallback(async (): Promise<boolean> => {
+    if (saving.current) await saving.current;
+    if (!dirty.current || !answers.current) return true;
+    const run = (async () => {
+      dirty.current = false; setStatus("Saving…");
+      try {
+        const response = await fetch("/api/player/cv/answers", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: answers.current, revision: revision.current }) });
+        if (response.status === 409) { setStatus(""); setNotice(await failureMessage(response, "Your answers changed elsewhere.")); await load(); return false; }
+        if (!response.ok) {
+          dirty.current = true; setStatus("Not saved");
+          const body = await response.clone().json().catch(() => ({})) as { errors?: Errors };
+          if (body.errors) setErrors(body.errors);
+          setNotice(await failureMessage(response, "Your answers could not be saved."));
+          return false;
+        }
+        revision.current = (await response.json() as { revision: number }).revision;
+        setStatus("Saved"); setNotice("");
+        return true;
+      } catch { dirty.current = true; setStatus("Not saved"); setNotice("Unable to connect. Your answers will save when you are back online."); return false; }
+    })();
+    saving.current = run;
+    try { return await run; } finally { if (saving.current === run) saving.current = null; }
+  }, [load]);
+
+  /** Changes the answers and schedules the autosave. The changed field's error clears. */
+  function change(next: (current: CvAnswers) => CvAnswers, path?: string) {
+    if (!answers.current) return;
+    answers.current = next(answers.current); dirty.current = true;
+    setLoaded(current => current && { ...current, answers: answers.current! });
+    if (path) setErrors(current => { if (!(path in current)) return current; const rest = { ...current }; delete rest[path]; return rest; });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void save(), AUTOSAVE_MS);
+  }
+  const set = <K extends keyof CvAnswers>(key: K, value: CvAnswers[K]) => change(current => ({ ...current, [key]: value }), key);
+  const setPersonal = (key: keyof CvAnswers["personal"], value: string) => change(current => ({ ...current, personal: { ...current.personal, [key]: value } }), `personal.${key}`);
+  const setContact = (key: keyof CvAnswers["contact"], value: string) => change(current => ({ ...current, contact: { ...current.contact, [key]: value } }), `contact.${key}`);
+  function setRow<L extends "clubs" | "languages" | "references">(list: L, index: number, key: string, value: unknown) {
+    change(current => ({ ...current, [list]: (current[list] as object[]).map((row, at) => (at === index ? { ...row, [key]: value } : row)) }), `${list}.${index}.${key}`);
+    setErrors(current => { if (!(list in current)) return current; const rest = { ...current }; delete rest[list]; return rest; });
+  }
+
+  async function uploadPhoto(files: File[]) {
+    const file = files[0];
+    if (!file) return;
+    setPhotoBusy(true); setPhotoError("");
+    try {
+      const response = await fetch("/api/player/cv/photo", { method: "POST", headers: { "content-type": file.type }, body: file });
+      if (!response.ok) { setPhotoError(await failureMessage(response, "Your photo could not be uploaded.")); return; }
+      set("photoFileId", (await response.json() as { id: string }).id);
+    } catch { setPhotoError("Unable to connect. Please try again."); }
+    finally { setPhotoBusy(false); }
+  }
+
+  async function send() {
+    setSending(true); setNotice("");
+    try {
+      clearTimeout(timer.current);
+      if (!(await save())) return;
+      const response = await fetch("/api/player/cv/answers/submit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: revision.current }) });
+      if (response.ok) { setErrors({}); onSubmitted?.(); return; }
+      const body = await response.clone().json().catch(() => ({})) as { errors?: Errors };
+      if (body.errors) { setErrors(body.errors); setOpen(current => [...new Set([...current, ...Object.keys(body.errors!).map(sectionOf)])]); }
+      if (response.status === 409) await load();
+      setNotice(await failureMessage(response, "Your answers could not be sent."));
+    } catch { setNotice("Unable to connect. Please try again."); }
+    finally { setSending(false); }
+  }
+
+  if (!loaded) return problem ? <Alert tone="error" title="Your CV form could not be loaded">{problem} <Button type="button" variant="secondary" size="small" onClick={() => void load()}>Try again</Button></Alert> : <p className="muted" role="status">Loading your CV form…</p>;
+  const value = loaded.answers, locked = !loaded.editable || sending, err = (path: string) => errors[path];
+  const text = (label: string, path: string, current: string, onChange: (next: string) => void, options: { required?: boolean; max: number; type?: string; help?: string; placeholder?: string; autoComplete?: string }) => (
+    <FormField label={label} required={options.required} markOptional={!options.required} error={err(path)} help={options.help}>
+      <Input name={path} type={options.type ?? "text"} value={current} maxLength={options.max} disabled={locked} placeholder={options.placeholder} autoComplete={options.autoComplete ?? "off"} onChange={event => onChange(event.target.value)} />
+    </FormField>
+  );
+  const listError = (list: string) => err(list) && <p className="field-error" role="alert">{err(list)}</p>;
+  const remove = (list: "clubs" | "languages" | "references" | "achievements", index: number, label: string) => (
+    <Button type="button" variant="secondary" size="small" icon="trash" disabled={locked} onClick={() => change(current => ({ ...current, [list]: (current[list] as unknown[]).filter((_, at) => at !== index) }))}>{label}</Button>
+  );
+  const section = (title: typeof CV_SECTIONS[number], children: React.ReactNode, meta?: string) => (
+    <AccordionItem value={title}>
+      <AccordionTrigger meta={meta}>{title}</AccordionTrigger>
+      <AccordionContent lines={1000}><div className="cv-form__section">{children}</div></AccordionContent>
+    </AccordionItem>
+  );
+
+  return (
+    <div className="cv-form">
+      {intro && <p className="cv-card__text">{intro}</p>}
+      {!loaded.editable && <Alert tone="info">Your answers are with the team. You can change them again if they ask for a change.</Alert>}
+      <Accordion type="multiple" value={open} onValueChange={setOpen}>
+        {section("Player identity", <>
+          <div className="wizard-grid">
+            {text("Full name", "name", value.name, next => set("name", next), { required: true, max: 120, autoComplete: "name" })}
+            {text("Position", "position", value.position, next => set("position", next), { required: true, max: 120, placeholder: "For example CB, LB" })}
+          </div>
+          <FormField label="Photo" required error={err("photoFileId") || photoError} help="A clear photo of you, face visible. JPG, PNG or WebP, up to 10 MB. The team crops it for the CV.">
+            <UploadDropzone label="Photo" accept={PHOTO_ACCEPT} typeLabel={PHOTO_TYPE_LABEL} maxFiles={1} maxBytes={MAX_IMAGE_BYTES} value={[]} onChange={next => void uploadPhoto(next)} onReject={setPhotoError} disabled={locked || photoBusy} />
+          </FormField>
+          {photoBusy && <p className="muted" role="status">Uploading your photo…</p>}
+          {value.photoFileId && (
+            <div className="cv-form__photo">
+              <MediaThumbnail kind="photo" url={CV_PHOTO_PATH + value.photoFileId} label="Your CV photo" />
+              {loaded.editable && <Button type="button" variant="secondary" size="small" icon="trash" disabled={locked} onClick={() => set("photoFileId", null)}>Remove photo</Button>}
+            </div>
+          )}
+        </>)}
+        {section("Personal details", <div className="wizard-grid">
+          <FormField label="Date of birth" required error={err("personal.dob")}>
+            <Input name="personal.dob" type="date" value={value.personal.dob} disabled={locked} onChange={event => setPersonal("dob", event.target.value)} />
+          </FormField>
+          {text("Place of birth", "personal.pob", value.personal.pob, next => setPersonal("pob", next), { required: true, max: 120 })}
+          {text("Passport or nationality", "personal.passport", value.personal.passport, next => setPersonal("passport", next), { required: true, max: 120 })}
+          {text("Current club", "personal.currentClub", value.personal.currentClub, next => setPersonal("currentClub", next), { max: 120, help: "Leave blank if you are a free agent." })}
+          {text("Height", "personal.height", value.personal.height, next => setPersonal("height", next), { required: true, max: 20, placeholder: "For example 182 cm" })}
+          {text("Weight", "personal.weight", value.personal.weight, next => setPersonal("weight", next), { max: 20, placeholder: "For example 76 kg" })}
+          <FormField label="Preferred foot" required error={err("personal.foot")}>
+            <Dropdown name="personal.foot" options={CV_FEET.map(foot => ({ value: foot, label: foot }))} value={value.personal.foot} disabled={locked} placeholder="Choose a foot" onChange={next => setPersonal("foot", next)} />
+          </FormField>
+          {text("Phone", "contact.phone", value.contact.phone, next => setContact("phone", next), { required: true, max: 40, type: "tel", autoComplete: "tel" })}
+          {text("Email", "contact.email", value.contact.email, next => setContact("email", next), { required: true, max: 254, type: "email", autoComplete: "email" })}
+        </div>)}
+        {section("Club history", <>
+          <p className="muted">Newest club first. Add up to {CV_LIMITS.clubs}.</p>
+          {listError("clubs")}
+          {value.clubs.map((club, index) => (
+            <fieldset key={index} className="cv-form__row">
+              <legend className="sr-only">Club {index + 1}</legend>
+              <div className="wizard-grid">
+                {text("Club", `clubs.${index}.name`, club.name, next => setRow("clubs", index, "name", next), { required: true, max: 120 })}
+                {text("Country or division", `clubs.${index}.country`, club.country, next => setRow("clubs", index, "country", next), { required: true, max: 100 })}
+                {text("Years", `clubs.${index}.years`, club.years, next => setRow("clubs", index, "years", next), { required: true, max: 30, placeholder: "2022 to 2024" })}
+              </div>
+              {value.clubs.length > 1 && remove("clubs", index, "Remove club")}
+            </fieldset>
+          ))}
+          {value.clubs.length < CV_LIMITS.clubs && <Button type="button" variant="secondary" size="small" icon="plus" disabled={locked} onClick={() => change(current => ({ ...current, clubs: [...current.clubs, { name: "", country: "", years: "" }] }), "clubs")}>Add a club</Button>}
+        </>, `${value.clubs.length} of ${CV_LIMITS.clubs}`)}
+        {section("Languages", <>
+          <p className="muted">Level 1 is basic, level 5 is fluent or native. Add up to {CV_LIMITS.languages}.</p>
+          {listError("languages")}
+          {value.languages.map((language, index) => (
+            <fieldset key={index} className="cv-form__row">
+              <legend className="sr-only">Language {index + 1}</legend>
+              <div className="wizard-grid">
+                {text("Language", `languages.${index}.name`, language.name, next => setRow("languages", index, "name", next), { required: true, max: 24 })}
+                <FormField label="Level" required error={err(`languages.${index}.level`)}>
+                  <Dropdown name={`languages.${index}.level`} options={CV_LANGUAGE_LEVELS.map(level => ({ value: String(level), label: `Level ${level}` }))} value={language.level === null ? "" : String(language.level)} disabled={locked} placeholder="Choose a level" onChange={next => setRow("languages", index, "level", next ? Number(next) : null)} />
+                </FormField>
+              </div>
+              {value.languages.length > 1 && remove("languages", index, "Remove language")}
+            </fieldset>
+          ))}
+          {value.languages.length < CV_LIMITS.languages && <Button type="button" variant="secondary" size="small" icon="plus" disabled={locked} onClick={() => change(current => ({ ...current, languages: [...current.languages, { name: "", level: null }] }), "languages")}>Add a language</Button>}
+        </>, `${value.languages.length} of ${CV_LIMITS.languages}`)}
+        {section("Achievements", <>
+          {text("Heading", "achievementTitle", value.achievementTitle, next => set("achievementTitle", next), { max: 120, placeholder: "For example Honours" })}
+          {value.achievements.map((item, index) => (
+            <div key={index} className="cv-form__row">
+              {text(`Achievement ${index + 1}`, `achievements.${index}`, item, next => change(current => ({ ...current, achievements: current.achievements.map((old, at) => (at === index ? next : old)) })), { max: 200 })}
+              {remove("achievements", index, "Remove achievement")}
+            </div>
+          ))}
+          {value.achievements.length < CV_LIMITS.achievements && <Button type="button" variant="secondary" size="small" icon="plus" disabled={locked} onClick={() => change(current => ({ ...current, achievements: [...current.achievements, ""] }))}>Add an achievement</Button>}
+        </>, "Optional")}
+        {section("References", <>
+          {value.references.map((reference, index) => (
+            <fieldset key={index} className="cv-form__row">
+              <legend className="sr-only">Reference {index + 1}</legend>
+              <div className="wizard-grid">
+                {text("Name", `references.${index}.name`, reference.name, next => setRow("references", index, "name", next), { max: 120 })}
+                {text("Role", `references.${index}.role`, reference.role, next => setRow("references", index, "role", next), { max: 120, placeholder: "For example Head coach" })}
+                {text("Phone", `references.${index}.phone`, reference.phone, next => setRow("references", index, "phone", next), { max: 40, type: "tel" })}
+                {text("Email", `references.${index}.email`, reference.email, next => setRow("references", index, "email", next), { max: 254, type: "email" })}
+              </div>
+              {remove("references", index, "Remove reference")}
+            </fieldset>
+          ))}
+          {value.references.length < CV_LIMITS.references && <Button type="button" variant="secondary" size="small" icon="plus" disabled={locked} onClick={() => change(current => ({ ...current, references: [...current.references, { name: "", role: "", phone: "", email: "" }] }))}>Add a reference</Button>}
+        </>, "Optional")}
+        {section("About me", (
+          <FormField label="About me" markOptional error={err("aboutMe")} help="A few lines about you as a player. The team writes your CV profile from this.">
+            <TextareaField name="aboutMe" value={value.aboutMe} maxLength={3000} rows={5} disabled={locked} onChange={event => set("aboutMe", event.target.value)} />
+          </FormField>
+        ))}
+      </Accordion>
+      {loaded.editable && (
+        <div className="cv-card__actions">
+          <Button type="button" icon="paper-plane" loading={sending} onClick={() => void send()}>Send to team</Button>
+          {status && <span className="muted" role="status" aria-live="polite">{status}</span>}
+        </div>
+      )}
+      {notice && <Alert tone="error">{notice}</Alert>}
+      {!notice && Object.keys(errors).length > 0 && <Alert tone="error">Some required answers are missing. Check the fields marked above.</Alert>}
+      <p className="muted"><Icon name="info" size={14} /> Your answers save as you type, so you can finish later on any device.</p>
+    </div>
+  );
+}

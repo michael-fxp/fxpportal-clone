@@ -10,6 +10,7 @@ import { createAccountAuth } from "../src/server/account-auth";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
 import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
+import { cvPdfRef } from "../src/server/cv";
 import { ghlConfig } from "../src/server/ghl";
 import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 
@@ -66,6 +67,14 @@ async function multipart(path: string, cookie: string, file: File) {
 const pdf = (name = "cv.pdf") => new File([PDF], name, { type: "application/pdf" });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const status = async (database: D1Database, id: string) => (await database.prepare("SELECT status FROM player_cvs WHERE contact_id = ?").bind(id).first<{ status: string }>())?.status;
+/** Issue #164: the decision names the PDF the player was shown. */
+const pdfRefOf = async (database: D1Database, id: string) => cvPdfRef((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = ?").bind(id).first<{ file_key: string }>())!.file_key);
+const decide = async (database: D1Database, cookie: string, id: string, body: Record<string, unknown>) => decision(post("/api/player/cv/decision", cookie, { ...body, pdfRef: await pdfRefOf(database, id) }));
+/** A player in `form_sent` from before the release (issue #164): the GHL form, no portal answers row. The admin's manual For Review move is for these only. */
+async function legacyFormSent(database: D1Database, cookie: string, id: string) {
+  assert.equal((await choice(post("/api/player/cv/choice", cookie))).status, 200);
+  await database.prepare("DELETE FROM player_cv_answers WHERE contact_id = ?").bind(id).run();
+}
 const events = async (database: D1Database, id: string) => (await database.prepare("SELECT from_status, to_status FROM player_cv_events WHERE contact_id = ? ORDER BY rowid").bind(id).all<{ from_status: string; to_status: string }>()).results.map(row => `${row.from_status}>${row.to_status}`);
 
 async function withPortal(run: (portal: { database: D1Database; files: R2Bucket; env: Record<string, unknown> }) => Promise<void>, env: Record<string, unknown> = {}) {
@@ -129,16 +138,18 @@ test("a failed check needs a note, emails the player once without the note, and 
   }, { CV_FORM_URL: FORM });
 });
 
-test("the generator: refused while CV_FORM_URL is unset; the frame's address carries no contact details and only the player gets it; two revisions, then approved; one email per upload", async () => {
+test("a legacy GHL form CV (issue #164): choosing works with CV_FORM_URL unset and gives no form address; the admin moves the GHL submission to For Review; two revisions, then approved; one email per upload", async () => {
   await withPortal(async ({ database }) => {
     const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
     const chosen = await choice(post("/api/player/cv/choice", ann));
     assert.equal(chosen.status, 200);
-    assert.deepEqual(await chosen.json(), { status: "form_sent", formUrl: FORM }, "the address exactly as set");
+    assert.deepEqual(await chosen.json(), { status: "form_sent" }, "no form address: the portal form needs none");
     const account = { id: "ann", email: "ann@example.test", name: "ann" };
     const own = await getOwnPlayerDetail(await ghlConfig(), database, account);
-    assert.ok(own.status === "ready"); assert.equal(own.detail.cv?.formUrl, FORM, "a reload shows the form again"); assert.equal(own.detail.nextAction.title, "Complete your CV form");
-    assert.equal((await getPlayerDetail(await ghlConfig(), database, "c-ann"))?.cv?.formUrl, undefined, "admins do not get it");
+    assert.ok(own.status === "ready"); assert.equal(own.detail.nextAction.title, "Complete your CV form");
+    assert.doesNotMatch(JSON.stringify(own.detail), /formUrl|cvForm|forms\.example/, "no GHL form address in the player's data");
+    assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "for_review" }), params("c-ann"))).status, 409, "a portal CV is not moved by hand");
+    await database.prepare("DELETE FROM player_cv_answers WHERE contact_id = 'c-ann'").run();
     assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "for_review", reviewUrl: "not a link" }), params("c-ann"))).status, 400);
     assert.equal(await status(database, "c-ann"), "form_sent");
     assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "for_review", reviewUrl: "https://example.test/editor" }), params("c-ann"))).status, 200);
@@ -148,34 +159,26 @@ test("the generator: refused while CV_FORM_URL is unset; the frame's address car
       assert.equal(await status(database, "c-ann"), "ready_for_player"); assert.equal(mails.length, expected, "one email for this upload");
     };
     await round(1);
-    assert.equal((await decision(post("/api/player/cv/decision", ann, { action: "revise" }))).status, 400, "no note");
-    assert.equal((await decision(post("/api/player/cv/decision", ann, { action: "revise", note: "Fix my height." }))).status, 200);
+    assert.equal((await decide(database, ann, "c-ann", { action: "revise" })).status, 400, "no note");
+    assert.equal((await decide(database, ann, "c-ann", { action: "revise", note: "Fix my height." })).status, 200);
     await round(2);
-    assert.equal((await decision(post("/api/player/cv/decision", ann, { action: "revise", note: "And my club." }))).status, 200);
+    assert.equal((await decide(database, ann, "c-ann", { action: "revise", note: "And my club." })).status, 200);
     await round(3);
-    assert.equal((await decision(post("/api/player/cv/decision", ann, { action: "approve" }))).status, 200);
+    assert.equal((await decide(database, ann, "c-ann", { action: "approve" })).status, 200);
     assert.deepEqual(await events(database, "c-ann"), ["not_started>form_sent", "form_sent>for_review", "for_review>ready_for_player", "ready_for_player>revision_requested", "revision_requested>ready_for_player", "ready_for_player>revision_requested", "revision_requested>ready_for_player", "ready_for_player>approved"], "every allowed move once");
     const detail = await getOwnPlayerDetail(await ghlConfig(), database, account);
     assert.ok(detail.status === "ready");
     const payload = JSON.stringify(detail.detail);
     assert.doesNotMatch(payload, /example\.test\/editor|admin-a|reviewUrl|contactId/, "no review link, actor or admin ID in the player's data");
-  }, { CV_FORM_URL: FORM });
-  await withPortal(async ({ database }) => {
-    const ann = await player(database, "ann");
-    assert.equal((await choice(post("/api/player/cv/choice", ann))).status, 503);
-    assert.equal(await status(database, "c-ann"), undefined, "no status change");
+    assert.equal((await getPlayerDetail(await ghlConfig(), database, "c-ann"))?.cv?.status, "approved");
   });
-  await withPortal(async ({ database }) => {
-    const ann = await player(database, "ann");
-    assert.equal((await choice(post("/api/player/cv/choice", ann))).status, 503, "http outside a local run counts as unset");
-  }, { CV_FORM_URL: "http://forms.example.test/cv" });
 });
 
 test("moves out of order answer 409 and change nothing; a player cannot pass their own check and an admin cannot approve for a player", async () => {
   await withPortal(async ({ database }) => {
     const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
     await upload(await multipart("/api/player/cv/upload", ann, pdf()));
-    assert.equal((await decision(post("/api/player/cv/decision", ann, { action: "approve" }))).status, 409, "own check");
+    assert.equal((await decide(database, ann, "c-ann", { action: "approve" })).status, 409, "own check");
     assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 409, "a second upload while waiting");
     assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file", admin, pdf()), params("c-ann"))).status, 409, "the admin's upload is not for an own check");
     assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "approved" }), params("c-ann"))).status, 200);
@@ -186,13 +189,14 @@ test("moves out of order answer 409 and change nothing; a player cannot pass the
     assert.equal((await reviewStatus(post("/api/cv-review/none/status", admin, { to: "approved" }), params("none"))).status, 404);
 
     const bea = await player(database, "bea");
-    await choice(post("/api/player/cv/choice", bea));
+    await legacyFormSent(database, bea, "c-bea");
     await reviewStatus(post("/api/cv-review/c-bea/status", admin, { to: "for_review" }), params("c-bea"));
     await reviewUpload(await multipart("/api/cv-review/c-bea/file", admin, pdf()), params("c-bea"));
     assert.equal((await reviewStatus(post("/api/cv-review/c-bea/status", admin, { to: "approved" }), params("c-bea"))).status, 409, "an admin cannot approve for a player");
     assert.equal(await status(database, "c-bea"), "ready_for_player");
-    assert.equal((await decision(post("/api/player/cv/decision", bea, { action: "approve" }))).status, 200);
-    assert.equal((await decision(post("/api/player/cv/decision", bea, { action: "approve" }))).status, 409, "approving from a stale page");
+    const shown = await pdfRefOf(database, "c-bea");
+    assert.equal((await decision(post("/api/player/cv/decision", bea, { action: "approve", pdfRef: shown }))).status, 200);
+    assert.equal((await decision(post("/api/player/cv/decision", bea, { action: "approve", pdfRef: shown }))).status, 409, "approving from a stale page");
   }, { CV_FORM_URL: FORM });
 });
 
@@ -212,10 +216,10 @@ test("access: player A cannot reach B's CV; other roles and signed-out callers a
     for (const [who, cookie, code] of [["staff", staff, 403], ["closer", closer, 403], ["signed out", "", 401]] as const) {
       assert.equal((await choice(post("/api/player/cv/choice", cookie))).status, code, who);
       assert.equal((await upload(post("/api/player/cv/upload", cookie, {}))).status, code, who);
-      assert.equal((await decision(post("/api/player/cv/decision", cookie, { action: "approve" }))).status, code, who);
+      assert.equal((await decision(post("/api/player/cv/decision", cookie, { action: "approve", pdfRef: "0123456789abcdef" }))).status, code, who);
       assert.equal((await ownFile(get("/api/player/cv/file", cookie))).status, code, who);
     }
-    for (const call of [choice(post("/api/player/cv/choice", cy)), upload(await multipart("/api/player/cv/upload", cy, pdf())), decision(post("/api/player/cv/decision", cy, { action: "approve" })), ownFile(get("/api/player/cv/file", cy))]) assert.equal((await call).status, 403, "a guardian's contact");
+    for (const call of [choice(post("/api/player/cv/choice", cy)), upload(await multipart("/api/player/cv/upload", cy, pdf())), decision(post("/api/player/cv/decision", cy, { action: "approve", pdfRef: "0123456789abcdef" })), ownFile(get("/api/player/cv/file", cy))]) assert.equal((await call).status, 403, "a guardian's contact");
     assert.equal(await status(database, "c-cy"), undefined);
     const foreign = new Request(`${ORIGIN}/api/player/cv/choice`, { method: "POST", headers: { host: "portal.test", origin: "https://evil.test", cookie: ann } });
     assert.equal((await choice(foreign)).status, 403, "another origin");
@@ -226,7 +230,7 @@ test("access: player A cannot reach B's CV; other roles and signed-out callers a
 test("a failed or refused email does not undo the move, and the admin is told; no CV route writes to GHL", async () => {
   await withPortal(async ({ database }) => {
     const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
-    await choice(post("/api/player/cv/choice", ann));
+    await legacyFormSent(database, ann, "c-ann");
     await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "for_review" }), params("c-ann"));
     mailDown = true;
     const sent = await reviewUpload(await multipart("/api/cv-review/c-ann/file", admin, pdf()), params("c-ann"));
@@ -237,7 +241,7 @@ test("a failed or refused email does not undo the move, and the admin is told; n
   }, { CV_FORM_URL: FORM });
   await withPortal(async ({ database }) => {
     const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
-    await choice(post("/api/player/cv/choice", ann));
+    await legacyFormSent(database, ann, "c-ann");
     await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "for_review" }), params("c-ann"));
     const sent = await reviewUpload(await multipart("/api/cv-review/c-ann/file", admin, pdf()), params("c-ann"));
     assert.equal((await sent.json() as { mail: string }).mail, "refused", "staging's guard");

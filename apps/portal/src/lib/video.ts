@@ -136,6 +136,8 @@ export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; clipNote
 /** The player's card: the submit form, a video in the workflow, a video link already in GHL (decision 5), or no usable contact yet. `support` is only there when the player has to contact an admin. */
 export type PlayerVideoCardData =
   | { state: "not_ready" }
+  /** Issue #164: no approved CV yet, so no new video can start. */
+  | { state: "cv_required" }
   | { state: "form"; cvUrl: string }
   | { state: "complete"; cvUrl: string; videoUrl: string }
   | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string };

@@ -24,6 +24,8 @@ import { carryOverPasswords, openPortalDb } from "./portal-db";
  */
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "player-video-password-1";
 const CONTEXT = Symbol.for("__cloudflare-context__");
+/** Issue #164: Video Highlights needs an approved CV or a legacy GHL CV link; fixture players have the legacy link unless a test passes `cv: ""`. */
+const LEGACY_CV = "https://example.com/legacy-cv.pdf";
 const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB };
 const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://example.com/c1.mp4", title: "Header goal", timestamps: "", durationSeconds: null }];
 const VALID = { photos: PHOTOS, clips: CLIPS, onScreenLabel: "Header goal", clipNote: "Jersey 9, blue" };
@@ -64,7 +66,7 @@ async function signedIn(database: D1Database, id: string, role: string, hubs: st
 /** A signed-in player whose approved submission links to their own contact. */
 async function player(database: D1Database, id: string, fields: { cv?: string; video?: string } = {}) {
   const cookie = await signedIn(database, id, "player"), at = "2026-09-01T10:00:00.000Z";
-  contacts[`c-${id}`] = { id: `c-${id}`, type: "customer", contactName: `Player ${id}`, email: `${id}@example.test`, tags: [], customFields: [{ id: "cv", value: fields.cv ?? "" }, { id: "video", value: fields.video ?? "" }] };
+  contacts[`c-${id}`] = { id: `c-${id}`, type: "customer", contactName: `Player ${id}`, email: `${id}@example.test`, tags: [], customFields: [{ id: "cv", value: fields.cv ?? LEGACY_CV }, { id: "video", value: fields.video ?? "" }] };
   await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES (?,?,?,?,?,?,'{}','[]','approved',?)")
     .bind(`s-${id}`, at, at, at, `${id}@example.test`, `c-${id}`, id).run();
   return cookie;
@@ -187,7 +189,7 @@ test("no route can reach another player's video: the contact comes from the sess
     const anns = (await rowOf(database, "c-ann"))!;
     await toPlayerReview(anns.id, admin, carla);
 
-    assert.deepEqual(await read(bea), { state: "form", cvUrl: "" }, "Bea sees her own empty state, nothing of Ann's");
+    assert.deepEqual(await read(bea), { state: "form", cvUrl: LEGACY_CV }, "Bea sees her own empty state, nothing of Ann's");
     const before = await snapshot(database);
     for (const body of [{ decision: "approve", videoId: anns.id }, { decision: "approve", id: anns.id }, { decision: "approve", contactId: "c-ann" }, { decision: "revise", note: "x", ghl_contact_id: "c-ann" }]) {
       assert.equal((await decision(ann, body)).status, 400, "even the owner's request is refused with a named video");
@@ -298,19 +300,19 @@ test("a move from the wrong status is refused and changes nothing, and a double 
   });
 });
 
-test("a GHL video link means complete, unless the player has a video in the workflow; no CV stops nothing (acceptance 22, 23)", async () => {
+test("a GHL video link means complete, unless the player has a video in the workflow; a legacy GHL CV link opens the form (acceptance 22, 23; issue #164)", async () => {
   await run(async database => {
-    const old = await player(database, "old", { video: "https://example.com/old.mp4", cv: "https://example.com/cv.pdf" }), noCv = await player(database, "nocv");
+    const old = await player(database, "old", { video: "https://example.com/old.mp4", cv: "https://example.com/cv.pdf" }), noCv = await player(database, "nocv", { cv: "" });
+    assert.deepEqual(await read(noCv), { state: "cv_required" }, "issue #164: no CV, no new video");
+    assert.equal((await send(noCv)).status, 409, "and POST is refused");
+    contacts["c-nocv"].customFields = [{ id: "cv", value: "https://example.com/legacy-cv.pdf" }];
     assert.deepEqual(await read(old), { state: "complete", cvUrl: "https://example.com/cv.pdf", videoUrl: "https://example.com/old.mp4" });
     const refused = await send(old);
     assert.equal(refused.status, 409);
     assert.match(await errorOf(refused), /already complete/);
     assert.equal(await rowOf(database, "c-old"), null, "no form for them, on the server too");
 
-    assert.equal((await send(noCv)).status, 200, "no CV gate");
-    const row = (await rowOf(database, "c-nocv"))!;
-    assert.equal(row.cv_url, null);
-    assert.equal((await listAdminVideos(database))[0].cvUrl, "", "the admin card shows No CV");
+    assert.equal((await send(noCv)).status, 200, "a legacy GHL CV link opens the form");
     contacts["c-nocv"].customFields = [{ id: "video", value: "https://example.com/late.mp4" }];
     const open = await read(noCv);
     assert.ok(open.state === "video" && open.video.status === "admin_review", "a video link set later does not strand the open video");
@@ -319,11 +321,14 @@ test("a GHL video link means complete, unless the player has a video in the work
 
 test("an approved CV from plan 0075 is the CV of the player's card and of the admin card, which needs no GHL link; any other CV status leaves GHL's link; editors get neither", async () => {
   await run(async database => {
-    const { admin, carla } = await staffSide(database), pia = await player(database, "pia"), ola = await player(database, "ola", { cv: "https://example.com/old-cv.pdf" });
+    const { admin, carla } = await staffSide(database), pia = await player(database, "pia", { cv: "" }), ola = await player(database, "ola", { cv: "https://example.com/old-cv.pdf" });
     const cvAt = async (contactId: string, status: string) => {
       await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES (?,'x','x','own',?,'cv/x.pdf','x.pdf','t','t') ON CONFLICT(contact_id) DO UPDATE SET status = excluded.status").bind(contactId, status).run();
     };
     const adminCv = async (contactId: string) => (await listAdminVideos(database)).find(video => video.contactId === contactId)?.cvUrl;
+    // Issue #164: pia has no CV at all, so her video waits on an approved CV; with a row (any status) the card keeps its state.
+    assert.equal((await send(pia)).status, 409, "no approved CV: refused");
+    await cvAt("c-pia", "approved");
     assert.equal((await send(pia)).status, 200); assert.equal((await send(ola)).status, 200);
     for (const status of ["own_check", "own_failed", "form_sent", "for_review", "ready_for_player", "revision_requested"]) {
       await cvAt("c-pia", status); await cvAt("c-ola", status);
@@ -394,7 +399,10 @@ test("a portal-only (skipped-) player sends footage: the video is keyed by the s
       .bind(at, at, at, JSON.stringify({ firstName: "Pia", lastName: "Portal", playerEmail: "pia@example.test" })).run();
     assert.equal((await send(pia, VALID, "https://evil.test")).status, 403, "cross origin");
     assert.equal((await send(pia, { ...VALID, clips: ["ftp://x"] })).status, 400, "links are checked");
-    assert.deepEqual(await read(pia), { state: "form", cvUrl: "" });
+    // Issue #164: a portal-only player has no GHL CV link; their video opens once their CV is approved.
+    assert.deepEqual(await read(pia), { state: "cv_required" });
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('skipped-pia','pia','Pia Portal','own','approved','cv/skipped-pia/x.pdf','x.pdf',?,?)").bind(at, at).run();
+    assert.deepEqual(await read(pia), { state: "form", cvUrl: "/api/player/cv/file" });
     assert.equal((await send(pia)).status, 200);
     const board = await (await adminBoard(request("/api/videos", { cookie: admin }))).json() as { videos: AdminVideo[] };
     assert.ok(board.videos.some(video => video.contactId === "skipped-pia" && video.playerName === "Pia Portal"), "on the admin board");

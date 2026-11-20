@@ -87,7 +87,7 @@ function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep
   return (
     <>
       {step.phase === "waiting" && waiting && <StatusPanel title={CV_PLAYER_LABEL[status]}>{waiting}</StatusPanel>}
-      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} formUrl={detail.cvForm ?? detail.cv?.formUrl ?? ""} publicLink={status === "approved" ? publicCvFile(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
+      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} publicLink={status === "approved" ? publicCvFile(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
     </>
   );
 }
