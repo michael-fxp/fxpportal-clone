@@ -3,4 +3,5 @@ packages:
   - apps/portal-search-engine
   - apps/welcome-pdf
   - apps/ghl-contact-sync
+  - apps/demo-video
   - apps/shared/design-system

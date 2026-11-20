@@ -1,0 +1,840 @@
+{
+  "seed": 384002,
+  "size": {
+    "w": 1755,
+    "h": 1041
+  },
+  "durationMs": 251037,
+  "steps": [
+    {
+      "n": 1,
+      "label": "Closer setup",
+      "role": "Closer",
+      "caption": "Register the player on the call: Pay in full",
+      "tStart": 11924,
+      "tEnd": 137325
+    },
+    {
+      "n": 2,
+      "label": "Letter email",
+      "role": "Email",
+      "caption": "One email: the Acceptance Letter and the login",
+      "tStart": 137325,
+      "tEnd": 143261
+    },
+    {
+      "n": 3,
+      "label": "Acceptance Letter PDF",
+      "role": "Email",
+      "caption": "Acceptance Letter PDF · FXP-DUU935",
+      "tStart": 143261,
+      "tEnd": 149665
+    },
+    {
+      "n": 4,
+      "label": "Set password",
+      "role": "Player",
+      "caption": "Set a password from the email's button",
+      "tStart": 149665,
+      "tEnd": 160209
+    },
+    {
+      "n": 5,
+      "label": "Payment",
+      "role": "Player",
+      "caption": "Step 1 Payment: Terms of Service, then the wizard",
+      "tStart": 160209,
+      "tEnd": 210841
+    },
+    {
+      "n": 6,
+      "label": "Proof sent",
+      "role": "Player",
+      "caption": "Proof sent: we're verifying, steps 2 to 6 open",
+      "tStart": 210841,
+      "tEnd": 220427
+    },
+    {
+      "n": 7,
+      "label": "Funds received",
+      "role": "Admin",
+      "caption": "Check the proof, record €2,500.00, Funds received",
+      "tStart": 220427,
+      "tEnd": 235676
+    },
+    {
+      "n": 8,
+      "label": "You're in",
+      "role": "Player",
+      "caption": "You're in. Go do Step 1",
+      "tStart": 235676,
+      "tEnd": 251037
+    }
+  ],
+  "waits": [
+    {
+      "label": "sign in",
+      "tStart": 9643,
+      "tEnd": 10979
+    },
+    {
+      "label": "save",
+      "tStart": 116299,
+      "tEnd": 117042
+    },
+    {
+      "label": "sign in",
+      "tStart": 127743,
+      "tEnd": 128257
+    },
+    {
+      "label": "open link",
+      "tStart": 149665,
+      "tEnd": 150281
+    },
+    {
+      "label": "set password",
+      "tStart": 157069,
+      "tEnd": 157685
+    },
+    {
+      "label": "portal",
+      "tStart": 157685,
+      "tEnd": 160209
+    },
+    {
+      "label": "terms reload",
+      "tStart": 168281,
+      "tEnd": 171434
+    },
+    {
+      "label": "send proof",
+      "tStart": 208081,
+      "tEnd": 210841
+    },
+    {
+      "label": "approvals",
+      "tStart": 219486,
+      "tEnd": 220416
+    },
+    {
+      "label": "step 1",
+      "tStart": 241904,
+      "tEnd": 244831
+    }
+  ],
+  "typing": [
+    {
+      "label": "Email",
+      "tStart": 4907,
+      "tEnd": 5923
+    },
+    {
+      "label": "Password",
+      "tStart": 7265,
+      "tEnd": 8239
+    },
+    {
+      "label": "First name",
+      "tStart": 33036,
+      "tEnd": 33798
+    },
+    {
+      "label": "Last name",
+      "tStart": 35127,
+      "tEnd": 36611
+    },
+    {
+      "label": "Email",
+      "tStart": 37942,
+      "tEnd": 42269
+    },
+    {
+      "label": "WhatsApp",
+      "tStart": 43593,
+      "tEnd": 44539
+    },
+    {
+      "label": "Windows",
+      "tStart": 48502,
+      "tEnd": 49548
+    },
+    {
+      "label": "Bank transfer price",
+      "tStart": 52111,
+      "tEnd": 52527
+    },
+    {
+      "label": "Payer",
+      "tStart": 68794,
+      "tEnd": 70955
+    },
+    {
+      "label": "Payer email",
+      "tStart": 72309,
+      "tEnd": 76069
+    },
+    {
+      "label": "Payer WhatsApp",
+      "tStart": 77406,
+      "tEnd": 78354
+    },
+    {
+      "label": "Goal",
+      "tStart": 80949,
+      "tEnd": 85381
+    },
+    {
+      "label": "Playing level",
+      "tStart": 86710,
+      "tEnd": 87672
+    },
+    {
+      "label": "Target",
+      "tStart": 90576,
+      "tEnd": 92871
+    },
+    {
+      "label": "First move",
+      "tStart": 94209,
+      "tEnd": 98003
+    },
+    {
+      "label": "Why this pathway",
+      "tStart": 99333,
+      "tEnd": 108126
+    },
+    {
+      "label": "Email",
+      "tStart": 123191,
+      "tEnd": 124089
+    },
+    {
+      "label": "Password",
+      "tStart": 125427,
+      "tEnd": 126411
+    },
+    {
+      "label": "Password",
+      "tStart": 152588,
+      "tEnd": 153490
+    },
+    {
+      "label": "Confirm password",
+      "tStart": 154827,
+      "tEnd": 155734
+    },
+    {
+      "label": "Amount",
+      "tStart": 225138,
+      "tEnd": 225377
+    }
+  ],
+  "markers": [
+    {
+      "t": 4341,
+      "kind": "click",
+      "label": "Email",
+      "step": 0
+    },
+    {
+      "t": 6718,
+      "kind": "click",
+      "label": "Password",
+      "step": 0
+    },
+    {
+      "t": 9039,
+      "kind": "click",
+      "label": "Sign in",
+      "step": 0
+    },
+    {
+      "t": 32488,
+      "kind": "click",
+      "label": "First name",
+      "step": 1
+    },
+    {
+      "t": 34581,
+      "kind": "click",
+      "label": "Last name",
+      "step": 1
+    },
+    {
+      "t": 37397,
+      "kind": "click",
+      "label": "Email",
+      "step": 1
+    },
+    {
+      "t": 43052,
+      "kind": "click",
+      "label": "WhatsApp",
+      "step": 1
+    },
+    {
+      "t": 45323,
+      "kind": "click",
+      "label": "Package",
+      "step": 1
+    },
+    {
+      "t": 46781,
+      "kind": "click",
+      "label": "One Window",
+      "step": 1
+    },
+    {
+      "t": 47959,
+      "kind": "click",
+      "label": "Windows",
+      "step": 1
+    },
+    {
+      "t": 50077,
+      "kind": "hover",
+      "label": "Pay in full",
+      "step": 1
+    },
+    {
+      "t": 51565,
+      "kind": "click",
+      "label": "Bank transfer price",
+      "step": 1
+    },
+    {
+      "t": 53777,
+      "kind": "hover",
+      "label": "Standard price €2,630.00",
+      "step": 1
+    },
+    {
+      "t": 55402,
+      "kind": "hover",
+      "label": "Saving",
+      "step": 1
+    },
+    {
+      "t": 57186,
+      "kind": "click",
+      "label": "Offer expiry date",
+      "step": 1
+    },
+    {
+      "t": 58974,
+      "kind": "click",
+      "label": "Last day",
+      "step": 1
+    },
+    {
+      "t": 60661,
+      "kind": "click",
+      "label": "Offer ends at",
+      "step": 1
+    },
+    {
+      "t": 62240,
+      "kind": "click",
+      "label": "Country",
+      "step": 1
+    },
+    {
+      "t": 65279,
+      "kind": "click",
+      "label": "Time zone",
+      "step": 1
+    },
+    {
+      "t": 66976,
+      "kind": "click",
+      "label": "Default zone",
+      "step": 1
+    },
+    {
+      "t": 68246,
+      "kind": "click",
+      "label": "Payer",
+      "step": 1
+    },
+    {
+      "t": 71766,
+      "kind": "click",
+      "label": "Payer email",
+      "step": 1
+    },
+    {
+      "t": 76858,
+      "kind": "click",
+      "label": "Payer WhatsApp",
+      "step": 1
+    },
+    {
+      "t": 78894,
+      "kind": "hover",
+      "label": "Strategy call date (today)",
+      "step": 1
+    },
+    {
+      "t": 80391,
+      "kind": "click",
+      "label": "Goal",
+      "step": 1
+    },
+    {
+      "t": 86164,
+      "kind": "click",
+      "label": "Playing level",
+      "step": 1
+    },
+    {
+      "t": 88968,
+      "kind": "click",
+      "label": "Confirm level",
+      "step": 1
+    },
+    {
+      "t": 90028,
+      "kind": "click",
+      "label": "Target",
+      "step": 1
+    },
+    {
+      "t": 93654,
+      "kind": "click",
+      "label": "First move",
+      "step": 1
+    },
+    {
+      "t": 98789,
+      "kind": "click",
+      "label": "Why this pathway",
+      "step": 1
+    },
+    {
+      "t": 108931,
+      "kind": "click",
+      "label": "Route",
+      "step": 1
+    },
+    {
+      "t": 110404,
+      "kind": "click",
+      "label": "North America to Europe",
+      "step": 1
+    },
+    {
+      "t": 112553,
+      "kind": "hover",
+      "label": "Case study",
+      "step": 1
+    },
+    {
+      "t": 114065,
+      "kind": "click",
+      "label": "Consent",
+      "step": 1
+    },
+    {
+      "t": 115660,
+      "kind": "click",
+      "label": "Save registration",
+      "step": 1
+    },
+    {
+      "t": 122641,
+      "kind": "click",
+      "label": "Email",
+      "step": 1
+    },
+    {
+      "t": 124882,
+      "kind": "click",
+      "label": "Password",
+      "step": 1
+    },
+    {
+      "t": 127197,
+      "kind": "click",
+      "label": "Sign in",
+      "step": 1
+    },
+    {
+      "t": 129356,
+      "kind": "role",
+      "label": "Admin",
+      "step": 1
+    },
+    {
+      "t": 129356,
+      "kind": "hover",
+      "label": "Admin: stepper Onboarding done, Payment current",
+      "step": 1
+    },
+    {
+      "t": 131187,
+      "kind": "hover",
+      "label": "Logins card (Resend login link)",
+      "step": 1
+    },
+    {
+      "t": 133131,
+      "kind": "hover",
+      "label": "Payment plan",
+      "step": 1
+    },
+    {
+      "t": 137949,
+      "kind": "hover",
+      "label": "Your FUTXPERFORM Acceptance Letter",
+      "step": 2
+    },
+    {
+      "t": 143302,
+      "kind": "hover",
+      "label": "Acceptance Letter PDF",
+      "step": 3
+    },
+    {
+      "t": 152040,
+      "kind": "click",
+      "label": "Password",
+      "step": 4
+    },
+    {
+      "t": 154280,
+      "kind": "click",
+      "label": "Confirm password",
+      "step": 4
+    },
+    {
+      "t": 156529,
+      "kind": "click",
+      "label": "Set password",
+      "step": 4
+    },
+    {
+      "t": 161750,
+      "kind": "hover",
+      "label": "Locked step",
+      "step": 5
+    },
+    {
+      "t": 163481,
+      "kind": "hover",
+      "label": "My profile locked",
+      "step": 5
+    },
+    {
+      "t": 166785,
+      "kind": "click",
+      "label": "Accept the Terms of Service",
+      "step": 5
+    },
+    {
+      "t": 167737,
+      "kind": "click",
+      "label": "Accept and continue",
+      "step": 5
+    },
+    {
+      "t": 172539,
+      "kind": "hover",
+      "label": "Price",
+      "step": 5
+    },
+    {
+      "t": 173975,
+      "kind": "hover",
+      "label": "Saving",
+      "step": 5
+    },
+    {
+      "t": 175413,
+      "kind": "hover",
+      "label": "Plan row",
+      "step": 5
+    },
+    {
+      "t": 176449,
+      "kind": "hover",
+      "label": "Plan row",
+      "step": 5
+    },
+    {
+      "t": 177485,
+      "kind": "hover",
+      "label": "How you pay: Bank transfer",
+      "step": 5
+    },
+    {
+      "t": 179281,
+      "kind": "click",
+      "label": "Continue",
+      "step": 5
+    },
+    {
+      "t": 180807,
+      "kind": "hover",
+      "label": "Payment reference",
+      "step": 5
+    },
+    {
+      "t": 182896,
+      "kind": "click",
+      "label": "EUR",
+      "step": 5
+    },
+    {
+      "t": 184929,
+      "kind": "hover",
+      "label": "Upload proof",
+      "step": 5
+    },
+    {
+      "t": 186884,
+      "kind": "hover",
+      "label": "proof.png",
+      "step": 5
+    },
+    {
+      "t": 188575,
+      "kind": "click",
+      "label": "Continue",
+      "step": 5
+    },
+    {
+      "t": 190100,
+      "kind": "hover",
+      "label": "Review row",
+      "step": 5
+    },
+    {
+      "t": 191442,
+      "kind": "hover",
+      "label": "Review row",
+      "step": 5
+    },
+    {
+      "t": 192774,
+      "kind": "hover",
+      "label": "Review row",
+      "step": 5
+    },
+    {
+      "t": 194368,
+      "kind": "click",
+      "label": "Change transfer",
+      "step": 5
+    },
+    {
+      "t": 196758,
+      "kind": "click",
+      "label": "Continue",
+      "step": 5
+    },
+    {
+      "t": 198844,
+      "kind": "click",
+      "label": "Preview proof",
+      "step": 5
+    },
+    {
+      "t": 202208,
+      "kind": "hover",
+      "label": "You send",
+      "step": 5
+    },
+    {
+      "t": 204097,
+      "kind": "click",
+      "label": "Copy reference",
+      "step": 5
+    },
+    {
+      "t": 205981,
+      "kind": "click",
+      "label": "I sent the transfer",
+      "step": 5
+    },
+    {
+      "t": 207536,
+      "kind": "click",
+      "label": "Send proof",
+      "step": 5
+    },
+    {
+      "t": 212454,
+      "kind": "hover",
+      "label": "Receipt row",
+      "step": 6
+    },
+    {
+      "t": 213441,
+      "kind": "hover",
+      "label": "Receipt row",
+      "step": 6
+    },
+    {
+      "t": 214433,
+      "kind": "hover",
+      "label": "Receipt row",
+      "step": 6
+    },
+    {
+      "t": 215422,
+      "kind": "hover",
+      "label": "Receipt row",
+      "step": 6
+    },
+    {
+      "t": 216411,
+      "kind": "hover",
+      "label": "Receipt row",
+      "step": 6
+    },
+    {
+      "t": 217401,
+      "kind": "hover",
+      "label": "Step 2 open",
+      "step": 6
+    },
+    {
+      "t": 222212,
+      "kind": "click",
+      "label": "Proof checked",
+      "step": 7
+    },
+    {
+      "t": 224596,
+      "kind": "click",
+      "label": "Amount",
+      "step": 7
+    },
+    {
+      "t": 226170,
+      "kind": "click",
+      "label": "Date",
+      "step": 7
+    },
+    {
+      "t": 227298,
+      "kind": "click",
+      "label": "Today",
+      "step": 7
+    },
+    {
+      "t": 228395,
+      "kind": "click",
+      "label": "Record payment",
+      "step": 7
+    },
+    {
+      "t": 230691,
+      "kind": "click",
+      "label": "Funds received",
+      "step": 7
+    },
+    {
+      "t": 232913,
+      "kind": "hover",
+      "label": "Evidence log",
+      "step": 7
+    },
+    {
+      "t": 236142,
+      "kind": "hover",
+      "label": "You're in: welcome to FUTXPERFORM",
+      "step": 8
+    },
+    {
+      "t": 244831,
+      "kind": "hover",
+      "label": "Step 1: You're in",
+      "step": 8
+    },
+    {
+      "t": 247593,
+      "kind": "click",
+      "label": "Continue to step 2",
+      "step": 8
+    }
+  ],
+  "masks": [
+    {
+      "t": 172340,
+      "rects": []
+    },
+    {
+      "t": 179440,
+      "rects": [
+        [
+          1444,
+          597,
+          210,
+          21
+        ],
+        [
+          1427,
+          647,
+          227,
+          21
+        ],
+        [
+          1562,
+          672,
+          92,
+          21
+        ]
+      ]
+    },
+    {
+      "t": 188756,
+      "rects": []
+    },
+    {
+      "t": 194528,
+      "rects": [
+        [
+          1444,
+          597,
+          210,
+          21
+        ],
+        [
+          1427,
+          647,
+          227,
+          21
+        ],
+        [
+          1562,
+          672,
+          92,
+          21
+        ]
+      ]
+    },
+    {
+      "t": 196854,
+      "rects": []
+    },
+    {
+      "t": 210841,
+      "rects": []
+    }
+  ],
+  "player": {
+    "name": "Steven BashirianDooley",
+    "email": "steven.bashiriandooley.120@example.test",
+    "whatsapp": "+12025550162",
+    "letter": {
+      "goal": "Get to a full-time professional club in Europe",
+      "level": "US college",
+      "target": "Semi pro club in Germany",
+      "firstMove": "A trial that turns into a first contract",
+      "pathway": "One window in Europe puts the player in front of clubs that sign players from US college."
+    }
+  },
+  "fails": []
+}
