@@ -13,6 +13,9 @@ import { cvOpenedFor, cvOpenedKey, markCvOpened, pdfModalLinkProps, wasCvOpened 
 import { CvPdfModal } from "./cv-pdf-modal";
 import { CvDropzone } from "./cv-card";
 import { CvSteps } from "./cv-steps";
+import { CvAnswersPanel } from "./cv-answers-panel";
+import { createHandoff, generatorLaunchUrl } from "@/lib/cv-generator-handoff";
+import type { GeneratorEnv } from "@/lib/cv-generator-handoff";
 import { useCrumbTitle } from "./crumb-title";
 
 /** What the admin is told about the email after a move. A failed email does not undo the move. */
@@ -46,8 +49,8 @@ export const cvCopyLink = (review: Pick<CvReview, "contactId" | "status" | "hist
   ? publicCvFile(Math.max(1, review.history.filter(event => event.to === "approved").length), review.contactId)
   : cvReviewFile(review.contactId);
 
-export function CvReviewDetail({ review, now }: { review: CvReview; now: number }) {
-  const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review;
+export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = "production" }: { review: CvReview; now: number; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; generatorEnv?: GeneratorEnv }) {
+  const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review, portal = Boolean(review.portalFlow);
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
@@ -87,14 +90,38 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
     if (!checked.ok) { setError(checked.message); return; }
     const body = new FormData();
     body.append("file", file);
-    if (await send(`/api/cv-review/${id}/file`, { body }, "The PDF could not be uploaded.")) setFiles([]);
+    // Issue #164: a portal CV's upload names the submission this page loaded; a newer one is a 409.
+    const submission = portal && review.submissionId ? `?submission=${encodeURIComponent(review.submissionId)}` : "";
+    if (await send(`/api/cv-review/${id}/file${submission}`, { body }, "The PDF could not be uploaded.")) setFiles([]);
   }
   /** The action's message sits under the buttons; bring it on screen when it appears (plan 0085, the Next step card is low on a short screen). */
   const message = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error || notice) message.current?.scrollIntoView({ block: "nearest" }); }, [error, notice]);
   const closeDialog = () => { setDialog(null); setDialogError(""); };
   useEffect(() => { if (approveBlock) setDialog(current => (current === "approve" ? null : current)); }, [approveBlock]);
-  const canUpload = status === "for_review" || status === "revision_requested";
+  const canUpload = status === "for_review" || (status === "revision_requested" && !portal);
+  const [opening, setOpening] = useState(false);
+  /**
+   * Open CV Generator (issue #164): the tab opens synchronously on the click (a pop-up blocker allows it), then the token is fetched. `createHandoff` sends it to the tab once both the
+   * token and the tab's `cv-ready` are in, in either order. The listener goes after the handoff or after 2 minutes.
+   */
+  async function openGenerator() {
+    setError(""); setNotice(null);
+    const tab = window.open(generatorLaunchUrl(generatorUrl), "_blank");
+    if (!tab) { setError("The generator tab was blocked. Allow pop-ups for the portal, then try again."); return; }
+    const handoff = createHandoff(tab, generatorEnv);
+    const listen = (event: MessageEvent) => { if (handoff.receive(event)) stop(); };
+    const stop = () => { window.removeEventListener("message", listen); clearTimeout(timer); };
+    window.addEventListener("message", listen);
+    const timer = setTimeout(stop, 120_000);
+    setOpening(true);
+    try {
+      const response = await fetch(`/api/cv-review/${id}/generator-token`, { method: "POST" });
+      if (!response.ok) { stop(); tab.close(); setError(await failureMessage(response, "The generator could not be opened.")); return; }
+      if (handoff.setToken((await response.json() as { token: string }).token)) stop();
+    } catch { stop(); tab.close(); setError("Unable to connect. Please try again."); }
+    finally { setOpening(false); }
+  }
 
   return (
     <div className="cv-review cv-review--action-first">
@@ -117,7 +144,18 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
             </>
           )}
           {status === "own_failed" && <p className="cv-card__text">Waiting on the player: they upload again or choose the CV form.</p>}
-          {status === "form_sent" && (
+          {status === "form_sent" && portal && <p className="cv-card__text">The player is filling in the CV form in the portal. Nothing to do until they send it to the team.</p>}
+          {status === "revision_requested" && portal && <p className="cv-card__text">Waiting on the player: they edit their answers and send them again. Their note is under Answers.</p>}
+          {status === "for_review" && review.answers && (
+            <div className="cv-card__actions">
+              <ButtonGroup label="CV Generator" stack>
+                {generatorUrl && <ButtonGroupItem disabled={opening} onClick={() => void openGenerator()} icon="external-link">Open CV Generator</ButtonGroupItem>}
+                {review.answers.photoFileId && <ButtonGroupLink href={`/api/cv-review/${id}/photo`} download icon="download">Download photo</ButtonGroupLink>}
+              </ButtonGroup>
+            </div>
+          )}
+          {status === "for_review" && review.answers && !generatorUrl && <p className="cv-review__hint">The CV Generator address is not set here (CV_GENERATOR_URL).</p>}
+          {status === "form_sent" && !portal && (
             <>
               <p className="cv-card__text">The player has the form in the portal. The portal cannot see whether it was sent, so move this on once GHL's form notification arrives.</p>
               <div className="cv-review__field"><FormField label="CV review link (optional)"><Input name="reviewUrl" type="url" autoComplete="off" disabled={busy} value={reviewLink} onChange={event => { setReviewLink(event.target.value); setError(""); }} /></FormField></div>
@@ -150,6 +188,7 @@ export function CvReviewDetail({ review, now }: { review: CvReview; now: number 
           <div><dt>Player</dt><dd><Link className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></Link></dd></div>
         </dl>
       </Card>
+      <CvAnswersPanel answers={review.answers} latestNote={review.latestNote} generated={review.source === "generated" && !portal} />
       <Card>
         <h2 className="section-title">History</h2>
         <Timeline items={cvHistoryItems(review.history, now)} label="CV history" />

@@ -25,8 +25,11 @@ const realFetch = globalThis.fetch, outbound: string[] = [];
 test.before(() => { globalThis.fetch = (async (input: unknown) => { outbound.push(String(input)); throw new Error("Network is off in tests."); }) as typeof fetch; });
 test.after(() => { globalThis.fetch = realFetch; });
 
-/** Routes that are open on purpose: sign-in itself, the health check, the GHL webhook and the player's own payment page (its one-time token is the credential). Everything else needs a session and a role. */
-const PUBLIC = [/^auth\//, /^health\//, /^pay\//, /^webhooks\/ghl\/contact-sync\//];
+/**
+ * Routes that are open on purpose: sign-in itself, the health check, the GHL webhook and the player's own payment page (its one-time token is the credential). Everything else needs a session and a role.
+ * Issue #164: the CV Generator's data and photo routes take no session; their credentials are the one-time token and the 5-minute signature, and only https://futxperform.com may call them (tested in cv-answers-api).
+ */
+const PUBLIC = [/^auth\//, /^health\//, /^pay\//, /^webhooks\/ghl\/contact-sync\//, /^cv-generator\//];
 /** The cron entries (the nightly sync, plan 0083 PR C; the payment jobs, plan 0108): no session at all, their only credential is the shared secret in x-fxp-cron, so anyone without it (a player included) gets 401. Tested in player-sync-api and payment-flow-cron. */
 const MACHINE = [/^players\/sync\/cron\//, /^payment-flow\/cron\//];
 /** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api), their own video (plan 0076, tested in player-video-api) and their own CV (plan 0075, tested in player-cv-api) and their own terms and payment screen (plan 0108, tested in payment-flow-api) and their own Steps 1 to 5 tasks (plan 0108, tested in payment-flow-review-fixes). */

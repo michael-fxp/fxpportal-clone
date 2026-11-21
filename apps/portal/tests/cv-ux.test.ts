@@ -121,7 +121,7 @@ test("8: the player badge for own_check reads We're checking your CV; the admin 
   assert.equal(CV_STATUS_LABEL.own_check, "Own CV check");
 });
 
-test("9: one primary button when ready; Previous version in the PDF row; the form opens in a new tab; no sample image", async () => {
+test("9: one primary button when ready; Previous version in the PDF row; the form is the portal form; no sample image", async () => {
   const cardSource = await readFile("src/components/cv-card.tsx", "utf8");
   assert.doesNotMatch(cardSource, /cv-sample|<img/);
   await assert.rejects(access("public/cv-sample-placeholder.svg"), "the placeholder file is gone");
@@ -135,8 +135,10 @@ test("9: one primary button when ready; Previous version in the PDF row; the for
   assert.doesNotMatch(card(own("revision_requested", { hasFile: false })), /cv-card__pdf/);
   assert.match(revising, /^<div class="cv-card--player"><section class="form-card cv-card__progress">[^]*<section class="form-card cv-card__main">/, "the player's CV: a progress card, then a main card, left aligned (issue #143)");
   assert.doesNotMatch(revising, /Open the PDF you last had/);
-  const form = card({ ...own("form_sent", { hasFile: false, source: "generated" }), formUrl: "https://forms.example.test/cv" });
-  assert.match(form, /<a class="[^"]*btn-secondary[^"]*cv-card__open[^"]*" href="https:\/\/forms\.example\.test\/cv" target="_blank"/);
+  // Issue #164: Create CV with us is the portal form, so no GHL form link and no frame.
+  const form = card(own("form_sent", { hasFile: false, source: "generated" }));
+  assert.doesNotMatch(form, /forms\.example\.test|<iframe|target="_blank"/);
+  assert.match(form, /Loading your CV form/);
   for (const status of ["not_started", "own_failed"] as const) assert.doesNotMatch(card(status === "not_started" ? null : own(status)), /<img|cv-sample/);
 });
 

@@ -1,0 +1,124 @@
+import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { loopback, statePath } from "./support/accounts";
+import { needs } from "./support/page";
+import { fixturePdf } from "./support/fixture-pdf";
+
+/*
+ * Issue #164 (plan 0112): Create CV with us. The Shopify CV Generator is never loaded: its address is answered here by a stub page that does what the theme script does
+ * (posts cv-ready to its opener and records the token message). Nothing is published to Shopify, no GHL write, no real mail.
+ * - Admin cases (any environment): the token reaches the generator tab in both orders (token first, cv-ready first), never in a URL, and a stale submission id is a 409.
+ *   They need a CV in For Review with portal answers; otherwise they skip. The token route is stubbed, so no real token is issued.
+ * - The full flow runs only against a local portal (loopback) with the seeded player: form, send, generator, PDF, change request, resend, approve, video unlocked.
+ */
+const GENERATOR = /^https:\/\/futxperform\.com\/pages\/admin-cv-generator-2026/;
+const FAKE_TOKEN = "e2e-fake-token-0000000000000000000000000000";
+
+/** The stub generator page: posts `cv-ready` to its opener after `readyMs`, stores any `cv-token` message in `window.received`. */
+const stubPage = (readyMs: number) => `<!doctype html><html><body><p id="state">waiting</p><script>
+  window.received = [];
+  window.addEventListener("message", event => { window.received.push({ origin: event.origin, data: event.data }); document.getElementById("state").textContent = "token"; });
+  setTimeout(() => { if (window.opener) window.opener.postMessage({ type: "cv-ready" }, "*"); }, ${readyMs});
+</script></body></html>`;
+
+/** The first CV in For Review whose page offers Open CV Generator, or null. */
+async function forReviewWithAnswers(page: Page) {
+  await page.goto("/cv-review");
+  const links = await page.locator('a.player-name-link[href^="/cv-review/"]').evaluateAll(nodes => nodes.map(node => (node as HTMLAnchorElement).getAttribute("href")!));
+  for (const href of links.slice(0, 15)) {
+    await page.goto(href);
+    if (await page.getByRole("button", { name: "Open CV Generator" }).isVisible().catch(() => false)) return href;
+  }
+  return null;
+}
+
+/** Clicks Open CV Generator with the token route answering after `tokenMs` and the stub page posting cv-ready after `readyMs`; answers what the tab received and its address. */
+async function handoff(page: Page, href: string, tokenMs: number, readyMs: number) {
+  await page.context().unroute(GENERATOR);
+  await page.context().route(GENERATOR, route => route.fulfill({ status: 200, contentType: "text/html", body: stubPage(readyMs) }));
+  await page.route(/\/api\/cv-review\/[^/]+\/generator-token$/, async route => { await new Promise(done => setTimeout(done, tokenMs)); await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ token: FAKE_TOKEN, expiresAt: new Date().toISOString() }) }); });
+  await page.goto(href);
+  const [tab] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("button", { name: "Open CV Generator" }).click()]);
+  await expect(tab.locator("#state")).toHaveText("token", { timeout: 15_000 });
+  const received = await tab.evaluate(() => (window as unknown as { received: { origin: string; data: { type: string; token: string; env: string } }[] }).received);
+  const url = tab.url();
+  await tab.close();
+  return { received, url };
+}
+
+test.describe("admin: the CV Generator handoff", () => {
+  test.use({ storageState: statePath("admin") });
+  test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
+
+  for (const [name, tokenMs, readyMs] of [["token first", 0, 1500], ["cv-ready first", 2500, 0]] as const) {
+    test(`the token reaches the generator tab once, ${name}, and never appears in a URL`, async ({ page }) => {
+      const href = await forReviewWithAnswers(page);
+      test.skip(!href, "no CV in For Review with portal answers here");
+      const { received, url } = await handoff(page, href!, tokenMs, readyMs);
+      expect(received).toHaveLength(1);
+      expect(received[0].data).toMatchObject({ type: "cv-token", token: FAKE_TOKEN });
+      expect(url).toMatch(/#portal-launch$/);
+      expect(url).not.toContain(FAKE_TOKEN);
+    });
+  }
+
+  test("a PDF sent for a stale submission is a 409 and nothing is sent", async ({ page }) => {
+    const href = await forReviewWithAnswers(page);
+    test.skip(!href, "no CV in For Review with portal answers here");
+    const response = await page.request.post(`/api${href}/file?submission=stale-e2e`, { multipart: { file: { name: "made.pdf", mimeType: "application/pdf", buffer: Buffer.from(fixturePdf(1)) } }, headers: { origin: new URL(page.url()).origin } });
+    expect(response.status()).toBe(409);
+  });
+});
+
+test.describe("local: the full Create CV with us flow", () => {
+  test.skip(!loopback(), "writes CV data: a local portal only");
+
+  test("form, send, generator, PDF, change request, resend, approve; then Video Highlights opens", async ({ browser }) => {
+    test.skip(!loopback(), "local only");
+    const playerContext = await browser.newContext({ storageState: statePath("player") }), adminContext = await browser.newContext({ storageState: statePath("admin") });
+    const player = await playerContext.newPage(), admin = await adminContext.newPage();
+    await player.goto("/player/home?step=video");
+    await expect(player.getByText("Approve your CV first")).toBeVisible();
+    await player.goto("/player/home?step=cv");
+    await player.getByRole("radio", { name: "Create one with us" }).click();
+    await expect(player.getByRole("button", { name: "Send to team" })).toBeVisible();
+    await player.locator('input[name="position"]').fill("CB");
+    await player.locator('input[type="file"]').first().setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]) });
+    await expect(player.getByRole("button", { name: "Your CV photo" })).toBeVisible();
+    await player.getByRole("button", { name: "Send to team" }).click();
+    await expect(player.getByText("Choose your preferred foot.")).toBeVisible();
+    for (const [name, value] of [["personal.pob", "Manila"], ["personal.passport", "Philippines"], ["personal.height", "182 cm"], ["clubs.0.name", "FC One"], ["clubs.0.country", "Philippines"], ["clubs.0.years", "2022 to 2024"], ["languages.0.name", "English"]] as const) await player.locator(`input[name="${name}"]`).fill(value);
+    for (const [name, option] of [["personal.foot", "Right"], ["languages.0.level", "Level 5"]] as const) { await player.locator(`.fxp-dropdown:has(select[name="${name}"]) [role="combobox"]`).click(); await player.getByRole("option", { name: option }).click(); }
+    await player.getByRole("button", { name: "Send to team" }).click();
+    await expect(player.getByText("The team is preparing your CV.")).toBeVisible();
+
+    await admin.goto("/cv-review");
+    await admin.getByRole("link", { name: /./ }).filter({ hasText: /Player|player/ }).first().click();
+    const href = new URL(admin.url()).pathname;
+    const { received } = await handoff(admin, href, 0, 500);
+    expect(received[0].data.type).toBe("cv-token");
+    await admin.locator('input[type="file"]').setInputFiles({ name: "made.pdf", mimeType: "application/pdf", buffer: Buffer.from(fixturePdf(1)) });
+    await admin.getByRole("button", { name: "Upload PDF" }).click();
+    await expect(admin.getByText(/Saved/)).toBeVisible();
+
+    await player.reload();
+    await player.getByRole("button", { name: "Ask for a change" }).click();
+    await player.getByRole("textbox").last().fill("Change my position to LB.");
+    await player.getByRole("button", { name: "Send" }).click();
+    await expect(player.getByRole("heading", { name: "Edit your answers" })).toBeVisible();
+    await player.locator('input[name="position"]').fill("LB");
+    await player.getByRole("button", { name: "Send to team" }).click();
+    await expect(player.getByText("The team is preparing your CV.")).toBeVisible();
+
+    await admin.reload();
+    await admin.locator('input[type="file"]').setInputFiles({ name: "made-2.pdf", mimeType: "application/pdf", buffer: Buffer.from(fixturePdf(1)) });
+    await admin.getByRole("button", { name: "Upload PDF" }).click();
+    await expect(admin.getByText(/Saved/)).toBeVisible();
+
+    await player.reload();
+    await player.getByRole("button", { name: "Approve" }).click();
+    await player.goto("/player/home?step=video");
+    await expect(player.getByText("Approve your CV first")).toHaveCount(0);
+    await playerContext.close(); await adminContext.close();
+  });
+});

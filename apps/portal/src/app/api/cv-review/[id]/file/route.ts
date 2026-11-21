@@ -15,12 +15,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   } catch (error) { return cvFailure(error, "cv_review_file_failed", "The CV could not be opened. Try again."); }
 }
 
-/** The admin uploads the prepared PDF and the player is emailed (plan 0075). The session is checked before the body is read. A failed email does not undo the move. */
+/**
+ * The admin uploads the prepared PDF and the player is emailed (plan 0075). The session is checked before the body is read. A failed email does not undo the move.
+ * Issue #164: for a portal CV, `?submission=<id>` is the submission the page loaded; a newer one is a 409 and nothing is sent.
+ */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     requireSameOrigin(request);
     const user = await cvUser(request, "admin"), { id } = await params;
     if (!CONTACT_ID.test(id)) return cvAnswer({ error: "CV not found." }, 404);
-    return cvAnswer(await uploadCvAsAdmin(await db(), await cvFiles(), () => cvMailDeps(request), id, user.id, await readCvUpload(request)));
+    return cvAnswer(await uploadCvAsAdmin(await db(), await cvFiles(), () => cvMailDeps(request), id, user.id, await readCvUpload(request), new URL(request.url).searchParams.get("submission")));
   } catch (error) { return cvFailure(error, "cv_review_upload_failed", "The PDF could not be uploaded. Try again."); }
 }

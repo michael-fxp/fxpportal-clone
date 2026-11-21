@@ -11,16 +11,23 @@ import type { CvActor, CvStatus, CvStoredStatus } from "../src/lib/cv";
 import { CV_FAILED_SUBJECT, CV_READY_SUBJECT, cvTabLink, cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
 
 /* Plan 0075: the pure rules. Every (actor, from, to) is checked against the plan's table, so a move added by accident fails here. */
-const ALLOWED: Record<CvActor, [CvStatus, CvStoredStatus][]> = {
-  player: [["not_started", "own_check"], ["not_started", "form_sent"], ["own_failed", "own_check"], ["own_failed", "form_sent"], ["form_sent", "own_check"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"]],
-  admin: [["own_check", "approved"], ["own_check", "own_failed"], ["form_sent", "for_review"], ["for_review", "ready_for_player"], ["revision_requested", "ready_for_player"]],
+/* Issue #164: the player sends the form (form_sent to for_review). A portal CV is resent by the player from For Revision; a legacy CV keeps the admin's For Review move and PDF resend. */
+const ALLOWED: Record<"legacy" | "portal", Record<CvActor, [CvStatus, CvStoredStatus][]>> = {
+  legacy: {
+    player: [["not_started", "own_check"], ["not_started", "form_sent"], ["own_failed", "own_check"], ["own_failed", "form_sent"], ["form_sent", "own_check"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"]],
+    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["form_sent", "for_review"], ["for_review", "ready_for_player"], ["revision_requested", "ready_for_player"]],
+  },
+  portal: {
+    player: [["not_started", "own_check"], ["not_started", "form_sent"], ["own_failed", "own_check"], ["own_failed", "form_sent"], ["form_sent", "own_check"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"], ["revision_requested", "for_review"]],
+    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["for_review", "ready_for_player"]],
+  },
 };
 const pdfBytes = new TextEncoder().encode("%PDF-1.7 sample");
 const pdf = (name = "cv.pdf", type = "application/pdf", bytes: Uint8Array = pdfBytes) => new File([bytes.slice()], name, { type });
 
 test("the moves are exactly the plan's table, by actor; an approved CV has no next move", () => {
-  for (const actor of ["player", "admin"] as const) for (const from of Object.keys(CV_STATUS_LABEL) as CvStatus[]) for (const to of CV_STORED_STATUSES) {
-    assert.equal(canMoveCv(actor, from, to), ALLOWED[actor].some(([a, b]) => a === from && b === to), `${actor}: ${from} to ${to}`);
+  for (const kind of ["legacy", "portal"] as const) for (const actor of ["player", "admin"] as const) for (const from of Object.keys(CV_STATUS_LABEL) as CvStatus[]) for (const to of CV_STORED_STATUSES) {
+    assert.equal(canMoveCv(actor, from, to, kind === "portal"), ALLOWED[kind][actor].some(([a, b]) => a === from && b === to), `${kind} ${actor}: ${from} to ${to}`);
   }
   assert.equal(canMoveCv("player", "own_check", "approved"), false, "a player cannot pass their own check");
   assert.equal(canMoveCv("admin", "ready_for_player", "approved"), false, "an admin cannot approve for a player");
@@ -37,7 +44,8 @@ test("eight statuses, seven stored; the migration's CHECK lists the seven, and e
 });
 
 test("the queue's default view is the statuses waiting on an admin", () => {
-  assert.deepEqual((Object.keys(CV_STATUS_LABEL) as CvStatus[]).filter(cvNeedsAdmin), ["own_check", "form_sent", "for_review", "revision_requested"]);
+  assert.deepEqual((Object.keys(CV_STATUS_LABEL) as CvStatus[]).filter(status => cvNeedsAdmin(status)), ["own_check", "form_sent", "for_review", "revision_requested"]);
+  assert.deepEqual((Object.keys(CV_STATUS_LABEL) as CvStatus[]).filter(status => cvNeedsAdmin(status, true)), ["own_check", "for_review"], "issue #164: a portal CV in form_sent or revision_requested is the player's turn");
 });
 
 test("checkCvFile: PDF only, by name, type and first bytes", async () => {
@@ -87,12 +95,15 @@ test("CV_FORM_URL: https only, http on a local run only, anything else counts as
 });
 
 test("the schemas: a revision and a failed check need a note of at most 2,000 characters; a pasted link must be a web address; nothing can name a contact", () => {
-  assert.equal(cvDecisionSchema.safeParse({ action: "approve" }).success, true);
-  assert.equal(cvDecisionSchema.safeParse({ action: "revise" }).success, false);
-  assert.equal(cvDecisionSchema.safeParse({ action: "revise", note: "   " }).success, false);
-  assert.equal(cvDecisionSchema.safeParse({ action: "revise", note: "x".repeat(2001) }).success, false);
-  assert.equal(cvDecisionSchema.safeParse({ action: "revise", note: "x".repeat(2000) }).success, true);
-  assert.equal(cvDecisionSchema.safeParse({ action: "approve", contactId: "other" }).success, false);
+  const pdfRef = "0123456789abcdef";
+  assert.equal(cvDecisionSchema.safeParse({ action: "approve", pdfRef }).success, true);
+  assert.equal(cvDecisionSchema.safeParse({ action: "approve" }).success, false, "issue #164: the decision names the PDF shown");
+  assert.equal(cvDecisionSchema.safeParse({ action: "approve", pdfRef: "xyz" }).success, false);
+  assert.equal(cvDecisionSchema.safeParse({ action: "revise", pdfRef }).success, false, "Request changes needs a note");
+  assert.equal(cvDecisionSchema.safeParse({ action: "revise", note: "   ", pdfRef }).success, false);
+  assert.equal(cvDecisionSchema.safeParse({ action: "revise", note: "x".repeat(2001), pdfRef }).success, false);
+  assert.equal(cvDecisionSchema.safeParse({ action: "revise", note: "x".repeat(2000), pdfRef }).success, true);
+  assert.equal(cvDecisionSchema.safeParse({ action: "approve", pdfRef, contactId: "other" }).success, false);
   assert.equal(cvAdminMoveSchema.safeParse({ to: "own_failed" }).success, false);
   assert.equal(cvAdminMoveSchema.safeParse({ to: "ready_for_player" }).success, false, "that move needs the PDF");
   assert.equal(cvReviewUrl(undefined), ""); assert.equal(cvReviewUrl("  "), "");
