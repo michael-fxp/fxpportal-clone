@@ -150,8 +150,15 @@ export async function uploadOwnCv(config: GhlConfig, database: D1Database, files
   return { status: "own_check" };
 }
 
+/** Plan 0113: called once after a move to `approved` succeeded, with the contact and the new approval version, to start the partner copy (`getRedactedCv` in `ctx.waitUntil`). */
+export type AfterApprove = (contactId: string, version: number) => void;
+async function approved(database: D1Database, contactId: string, afterApprove?: AfterApprove) {
+  if (!afterApprove) return;
+  try { afterApprove(contactId, (await database.prepare(`SELECT ${cvVersionSql("?")} AS version`).bind(contactId).first<{ version: number }>())?.version ?? 1); } catch { console.error(JSON.stringify({ event: "cv_redact_trigger_failed" })); }
+}
+
 /** The player approves the PDF, or asks for a change with a note. */
-export async function decideCv(config: GhlConfig, database: D1Database, account: OwnAccount, body: unknown): Promise<{ status: CvStoredStatus }> {
+export async function decideCv(config: GhlConfig, database: D1Database, account: OwnAccount, body: unknown, afterApprove?: AfterApprove): Promise<{ status: CvStoredStatus }> {
   const input = cvDecisionSchema.safeParse(body);
   if (!input.success) throw new CvError(input.error.issues[0]?.path[0] === "note" ? input.error.issues[0].message : "Choose approve, or ask for a change with a note.", 400);
   const to = input.data.action === "approve" ? "approved" : "revision_requested", at = new Date().toISOString();
@@ -160,6 +167,7 @@ export async function decideCv(config: GhlConfig, database: D1Database, account:
   if (!row?.file_key || await cvPdfRef(row.file_key) !== input.data.pdfRef) throw new CvError(STALE, 409);
   const moved = await applyMove(database, { contactId: own.contactId, actorId: account.id, from, to, at, note: input.data.action === "revise" ? input.data.note : null, fields: to === "approved" ? { approved_at: at } : {}, guard: { sql: "file_key = ?", values: [row.file_key] } });
   if (!moved) throw new CvError(STALE, 409);
+  if (to === "approved") await approved(database, own.contactId, afterApprove);
   return { status: to };
 }
 
@@ -224,7 +232,7 @@ async function adminRow(database: D1Database, contactId: string) {
 }
 
 /** An admin's move that needs no file: pass the check, fail it with a note, or move a filled form to For Review. Only a failed check emails the player. */
-export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<CvMailDeps>, contactId: string, actorId: string, body: unknown): Promise<{ status: CvStoredStatus; mail?: CvMailResult }> {
+export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<CvMailDeps>, contactId: string, actorId: string, body: unknown, afterApprove?: AfterApprove): Promise<{ status: CvStoredStatus; mail?: CvMailResult }> {
   const input = cvAdminMoveSchema.safeParse(body);
   if (!input.success) throw new CvError(input.error.issues[0]?.path[0] === "note" ? "Add a note for the player, up to 2,000 characters." : "Choose a move this page offers.", 400);
   const fields: Move["fields"] = {}, at = new Date().toISOString();
@@ -239,6 +247,7 @@ export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<Cv
   if (!canMoveCv("admin", row.status, input.data.to, await portalFlow(database, contactId))) throw new CvError(STALE, 409);
   const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note: input.data.to === "own_failed" ? input.data.note : null, fields, guard: LEGACY_GUARD(contactId) });
   if (!moved) throw new CvError(STALE, 409);
+  if (input.data.to === "approved") await approved(database, contactId, afterApprove);
   if (input.data.to !== "own_failed") return { status: input.data.to };
   return { status: input.data.to, mail: await emailPlayer(database, await mail(), contactId, cvFailedMail) };
 }

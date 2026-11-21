@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert, Button, Card, Checkbox, Icon, Item, ProgressSteps, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
-import { CV_PLAYER_LABEL, publicCvFile } from "@/lib/cv";
+import { CV_PLAYER_LABEL, publicCvPage } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
 import { approvalStatusLabel } from "@/lib/player-approvals";
@@ -87,7 +87,7 @@ function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep
   return (
     <>
       {step.phase === "waiting" && waiting && <StatusPanel title={CV_PLAYER_LABEL[status]}>{waiting}</StatusPanel>}
-      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} publicLink={status === "approved" ? publicCvFile(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
+      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} publicLink={status === "approved" ? publicCvPage(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
     </>
   );
 }

@@ -65,6 +65,7 @@ Answered by the owner on 5 Nov 2026 while writing the Confluence page.
 - **Numbers stay fixed.** A player who starts late gets the next number, even with an earlier start date, because changing it would break links already shared. The start-date order only applies to the backfill.
 - **When:** assign at approval, which is when the player is confirmed.
 - **File route:** `src/app/player/[id]/cv.pdf/route.ts`. GET only, approved CV only, nothing but `cv/` keys, with rate limiting. Update the public route tests.
+- **Note (plan 0113, 21 Nov 2026):** the public CV link no longer serves the original. `/cv/<version>/<id>` is a partner page that shows only the copy an admin confirmed (contact details removed, image only, no Download); `/cv/<version>/<id>/file` serves only that copy to the page's viewer and sends any other open to the page. A public route built here must follow the same rule: never the original, only the confirmed partner copy (`partnerCv` in `apps/portal/src/server/cv-redact.ts`).
 
 **Part 2: Shortlist form**
 

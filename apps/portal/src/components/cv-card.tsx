@@ -33,6 +33,9 @@ export function CvDropzone({ id, label, files, onFiles, onRefused, disabled }: {
  * An old GHL link stays beside the flow until a new CV is approved (decision 7). Notices sit under the button that triggers them.
  */
 /** Issue #164: Create CV with us is the portal form (`CvAnswersForm`), not the GHL form. A portal CV in For Revision shows the note and "Edit your answers"; a legacy one shows the note only. */
+/** Plan 0113: under Open CV of an approved CV, so the player knows partners see it only once the team checked it. */
+export const CV_PARTNER_HINT = "Clubs can open this link after the FUTXPERFORM team checks your CV.";
+
 export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: PlayerCv | null; oldLink: string; /** The approved CV's public link, copied from the PDF modal. */ publicLink?: string; onChanged?: () => void }) {
   const status: CvStatus = cv?.status ?? "not_started", replacing = !cv && Boolean(oldLink);
   const [step, setStep] = useState<Step>(status === "own_failed" ? "choose" : replacing ? "start" : "choose");
@@ -144,13 +147,16 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
       )}
 
       {status === "approved" && (
-        <div className="cv-card__actions"><PdfLink onOpen={openPdf} variant="primary">Open CV</PdfLink></div>
+        <>
+          <div className="cv-card__actions"><PdfLink onOpen={openPdf} variant="primary">Open CV</PdfLink></div>
+          <p className="cv-card__text">{CV_PARTNER_HINT}</p>
+        </>
       )}
 
       {cv?.hasFile && (status === "own_check" || status === "own_failed" || status === "revision_requested") && (
         <div className="cv-card__pdf"><CvPdfThumbnail src={FILE_ROUTE} label={status === "own_check" ? "The CV you uploaded" : "Previous version"} onOpen={openPdf} /></div>
       )}
-      {pdfOpen && <CvPdfModal title="Your CV" src={shownFile} copyLink={publicLink || FILE_ROUTE} onClose={() => setPdfOpen(false)} />}
+      {pdfOpen && <CvPdfModal title="Your CV" src={shownFile} copyLink={publicLink || FILE_ROUTE} downloadHref={`${FILE_ROUTE}?download=1`} onClose={() => setPdfOpen(false)} />}
       </Card>
     </div>
   );
