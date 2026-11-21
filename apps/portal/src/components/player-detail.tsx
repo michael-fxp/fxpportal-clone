@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert, Avatar, Button, ButtonGroup, ButtonGroupItem, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
-import { publicCvFile } from "@/lib/cv";
+import { cvReviewFile, publicCvPage } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
 import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
@@ -95,7 +95,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           {tab === "intake" && <Intake collections={detail.intake ?? []} />}
           {tab === "assets" && <Assets detail={detail} />}
           {/* Plan 0091: the player's own Home has CV Upload and Video Highlights where its Assets tab was. */}
-          {tab === "cv" && <section aria-labelledby="player-cv-title" className="player-assets"><h2 id="player-cv-title" className="sr-only">CV Upload</h2><CvCard cv={detail.cv} oldLink={player.cvUrl} publicLink={detail.cv?.status === "approved" ? publicCvFile(detail.cv.version ?? 1, player.id) : ""} onChanged={onCvChanged} /></section>}
+          {tab === "cv" && <section aria-labelledby="player-cv-title" className="player-assets"><h2 id="player-cv-title" className="sr-only">CV Upload</h2><CvCard cv={detail.cv} oldLink={player.cvUrl} publicLink={detail.cv?.status === "approved" ? publicCvPage(detail.cv.version ?? 1, player.id) : ""} onChanged={onCvChanged} /></section>}
           {tab === "video" && <PlayerVideoBoard />}
           {tab === "opportunities" && <Opportunities detail={detail} />}
           {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now)} label="All activity" /></section>}
@@ -168,11 +168,11 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
 const linkOrMissing = (url: string, open: string) => (url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">{open} <Icon name="external-link" size={16} /></a> : missing);
 /**
  * The asset link rows: label, link, the link's words. The CV row is the admin's only (the player's CV is all in the CV card).
- * Plan 0075: for an admin an approved CV in D1 wins over the GHL link; until then the GHL link stays.
+ * Plan 0075: for an admin an approved CV in D1 wins over the GHL link; until then the GHL link stays. Plan 0113: it opens the original (admins' file route), not the partner copy.
  * Plan 0076: GHL's video link wins; without one, a finished portal video's final link from D1 (`doneVideoUrl`). Nothing is written to GHL.
  */
 function assetLinks(detail: Detail, withCv: boolean): [string, string, string][] {
-  const { player, cv } = detail, cvLink = cv?.status === "approved" ? publicCvFile(cv.version ?? 1, player.id) : player.cvUrl;
+  const { player, cv } = detail, cvLink = cv?.status === "approved" ? cvReviewFile(player.id) : player.cvUrl;
   return [...(withCv ? [["CV", cvLink, "Open CV"] as [string, string, string]] : []), ["Highlight video", player.videoUrl || detail.doneVideoUrl || "", "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
 }
 

@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CvCard } from "../src/components/cv-card";
 import { PlayerDetailView, RECENT_ACTIVITY } from "../src/components/player-detail";
-import { publicCvFile } from "../src/lib/cv";
+import { publicCvPage } from "../src/lib/cv";
 import type { DetailTab, PlayerDetail } from "../src/lib/player-detail";
 
 /*
@@ -201,7 +201,7 @@ test("the player's badge shows only for a Players list: never the raw Program St
 test("the player's CV card (plan 0075, the wizard's CV step since issue #143): the choice, the old link with Replace my CV, the portal form, Approved with Open CV; no staff link", () => {
   // Issue #143: the card is the wizard's CV step now; it is rendered as that step renders it.
   const view = (cv: PlayerDetail["cv"], cvUrl = "") => ({ cv, cvUrl });
-  const html = (state: { cv: PlayerDetail["cv"]; cvUrl: string }) => renderToStaticMarkup(createElement(CvCard, { cv: state.cv, oldLink: state.cvUrl, publicLink: state.cv?.status === "approved" ? publicCvFile(1, "c1") : "" }));
+  const html = (state: { cv: PlayerDetail["cv"]; cvUrl: string }) => renderToStaticMarkup(createElement(CvCard, { cv: state.cv, oldLink: state.cvUrl, publicLink: state.cv?.status === "approved" ? publicCvPage(1, "c1") : "" }));
   const base = { source: "own", note: null, hasFile: true } as const;
   const none = html(view(null));
   assert.match(none, /Upload my own CV/); assert.match(none, /Create one with us/); assert.doesNotMatch(none, /Replace my CV/);
@@ -219,6 +219,7 @@ test("the player's CV card (plan 0075, the wizard's CV step since issue #143): t
   assert.match(ready, /Your CV is ready/); assert.match(ready, /Approve/); assert.match(ready, /Ask for a change/);
   const approved = html(view({ ...base, status: "approved" }, "https://example.test/old.pdf"));
   assert.match(approved, /Approved/); assert.match(approved, /href="\/api\/player\/cv\/file"[^>]*aria-haspopup="dialog">.*?<\/svg> Open CV<\/a>/, "Open CV opens the PDF modal (plan 0104)"); assert.doesNotMatch(approved, /old\.pdf/, "the D1 CV wins once approved");
+  assert.match(approved, /Clubs can open this link after the FUTXPERFORM team checks your CV\./, "plan 0113: the hint line under Open CV");
   for (const markup of [none, old, during, frame, failed, ready, approved]) assert.doesNotMatch(markup, /cv-review|CV workflow/, "no staff link");
   assert.doesNotMatch(none, /Highlight video/, "the link rows moved to the Overview (plan 0091)");
 });
@@ -229,7 +230,7 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
   assert.match(row(waiting, "CV"), /href="https:\/\/example\.test\/cv"/);
   assert.match(waiting, /Own CV check/); assert.match(waiting, /Check the player&#x27;s PDF/); assert.doesNotMatch(waiting, /Quick check of your CV/); assert.match(waiting, /href="\/cv-review\/c1"/);
   assert.doesNotMatch(waiting, /Upload my own CV|<iframe/);
-  assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /\/cv\/0001\/[^"]+\/file/);
+  assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /href="\/api\/cv-review\/c1\/file"/, "plan 0113: the Assets row opens the original");
   assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);
 });
 

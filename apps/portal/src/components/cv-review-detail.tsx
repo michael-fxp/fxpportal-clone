@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
-import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewFile, cvReviewUrl, publicCvFile } from "@/lib/cv";
+import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewFile, cvReviewUrl, publicCvPage } from "@/lib/cv";
+import type { PartnerSection } from "@/lib/cv-redact";
 import type { CvMailResult, CvReview } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { eventDate, relativeTime } from "@/lib/player-detail";
@@ -14,6 +15,7 @@ import { CvPdfModal } from "./cv-pdf-modal";
 import { CvDropzone } from "./cv-card";
 import { CvSteps } from "./cv-steps";
 import { CvAnswersPanel } from "./cv-answers-panel";
+import { CvPartnerCopy } from "./cv-partner-copy";
 import { createHandoff, generatorLaunchUrl } from "@/lib/cv-generator-handoff";
 import type { GeneratorEnv } from "@/lib/cv-generator-handoff";
 import { useCrumbTitle } from "./crumb-title";
@@ -44,12 +46,12 @@ export const CV_FAIL_REASONS = [
 export const cvApproveBlock = (hasFile: boolean, opened: boolean) => !hasFile ? "There is no PDF to check yet, so it cannot be approved. Fail the check to ask the player to upload it." : !opened ? "Open the PDF first. Approve unlocks once you have looked at it." : "";
 
 /** One player's CV (plan 0075), admins only: name, status, CV review link, PDF, upload, actions and history. The buttons follow the status; the server allows or refuses each move. */
-/** The link the PDF modal copies: an approved CV's public link (its version is how many times it was approved), else the admins' file route. */
+/** The link the PDF modal copies: an approved CV's partner page (plan 0113; its version is how many times it was approved), else the admins' file route. */
 export const cvCopyLink = (review: Pick<CvReview, "contactId" | "status" | "history">) => review.status === "approved"
-  ? publicCvFile(Math.max(1, review.history.filter(event => event.to === "approved").length), review.contactId)
+  ? publicCvPage(Math.max(1, review.history.filter(event => event.to === "approved").length), review.contactId)
   : cvReviewFile(review.contactId);
 
-export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = "production" }: { review: CvReview; now: number; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; generatorEnv?: GeneratorEnv }) {
+export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = "production", partner = null }: { review: CvReview; now: number; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; generatorEnv?: GeneratorEnv; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
   const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review, portal = Boolean(review.portalFlow);
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
@@ -127,6 +129,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
     <div className="cv-review cv-review--action-first">
       <h1 className="sr-only">{review.playerName || "Unnamed player"}</h1>
       <CvSteps progress={cvProgress(status, review.source, "admin")} />
+      {status === "approved" && partner && <CvPartnerCopy contactId={review.contactId} section={partner} onChange={() => router.refresh()} />}
       <Card>
         <h2 className="section-title">Next step</h2>
         <div className="fxp-stack">
@@ -193,7 +196,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
         <h2 className="section-title">History</h2>
         <Timeline items={cvHistoryItems(review.history, now)} label="CV history" />
       </Card>
-      {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} copyLink={cvCopyLink(review)} onClose={() => setPdfOpen(false)} onLoad={setOpened} />}
+      {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} copyLink={cvCopyLink(review)} downloadHref={`${fileHref}?download=1`} onClose={() => setPdfOpen(false)} onLoad={setOpened} />}
       {/* A new PDF (new key) while the dialog is open relocks Approve: the dialog closes and its confirm is guarded too (plan 0087, final QA). */}
       {dialog === "approve" && !approveBlock && <ConfirmModal open title="Approve this CV?" description="The player sees it as Approved and can open it. This cannot be reopened here." confirmLabel="Approve" busy={busy} error={dialogError}
         onClose={closeDialog} onConfirm={() => { if (approveBlock) { closeDialog(); return; } void move({ to: "approved" }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}

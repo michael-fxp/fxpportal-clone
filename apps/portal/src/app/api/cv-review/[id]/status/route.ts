@@ -1,6 +1,6 @@
 import { CONTACT_ID } from "@/server/own-contact";
 import { moveCvAsAdmin } from "@/server/cv";
-import { cvAnswer, cvFailure, cvMailDeps, cvUser } from "@/server/cv-routes";
+import { afterApproveHook, cvAnswer, cvFailure, cvMailDeps, cvUser } from "@/server/cv-routes";
 import { db } from "@/server/db";
 import { requireSameOrigin } from "@/server/security";
 
@@ -10,6 +10,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     requireSameOrigin(request);
     const user = await cvUser(request, "admin"), { id } = await params;
     if (!CONTACT_ID.test(id)) return cvAnswer({ error: "CV not found." }, 404);
-    return cvAnswer(await moveCvAsAdmin(await db(), () => cvMailDeps(request), id, user.id, await request.json().catch(() => undefined)));
+    return cvAnswer(await moveCvAsAdmin(await db(), () => cvMailDeps(request), id, user.id, await request.json().catch(() => undefined), await afterApproveHook()));
   } catch (error) { return cvFailure(error, "cv_review_move_failed", "The CV could not be changed. Try again."); }
 }
