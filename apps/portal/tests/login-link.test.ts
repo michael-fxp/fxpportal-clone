@@ -18,7 +18,8 @@ import { TEST_SECRET, applyMigrationFile, openPortalDb, sessionCookieFor } from 
  * Plan 0109 (issue #152): the login goes out with the Acceptance Letter, links last 72 hours, "Send me a new link", the approvals resend, the parent's own login and the parent's
  * Welcome Pack attachment, all through one invitation policy.
  */
-const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z");
+// The test clock follows the real time: Better Auth checks the 72 h set-password link against the real clock, so a fixed date made these tests fail once it was 72 h past.
+const ORIGIN = "https://portal.test", NOW = Math.floor(Date.now() / 3_600_000) * 3_600_000, OFFER_EXPIRES_ON = new Date(NOW + 12 * 86_400_000).toISOString().slice(0, 10);
 const ID = seedSubmissionId("awaiting_payment"), PLAYER = "seed-pay-awaiting_payment", PLAYER_EMAIL = "pay-awaiting-payment@example.test";
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error, warn = console.warn; console.log = console.error = console.warn = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; console.warn = warn; } };
@@ -29,7 +30,7 @@ const tokenOf = (link: string) => new URL(link).searchParams.get("token")!;
 async function setup(options: { guardian?: string; payer?: string; states?: ("awaiting_payment" | "funds_received")[] } = {}) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
   await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
-  for (const state of options.states ?? ["awaiting_payment"]) await run(database, seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-30" }));
+  for (const state of options.states ?? ["awaiting_payment"]) await run(database, seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: OFFER_EXPIRES_ON }));
   if (!options.states || options.states.includes("awaiting_payment")) await database.batch([
     database.prepare("UPDATE payment_plans SET activated_at = NULL, letter_sent_at = NULL, invite_sent_at = NULL, payer_email = ? WHERE submission_id = ?").bind(options.payer ?? "payer@example.test", ID),
     database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(PLAYER),
