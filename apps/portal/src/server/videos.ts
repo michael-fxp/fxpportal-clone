@@ -1,4 +1,4 @@
-import { publicCvFile } from "@/lib/cv";
+import { cvReviewFile } from "@/lib/cv";
 import { cvVersionSql } from "./cv";
 import { editKey, footageIdOf } from "@/lib/video-files";
 import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
@@ -49,7 +49,7 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
     const own = byVideo.get(row.id) ?? [], urls = (kind: FileRow["kind"]) => own.filter(file => file.kind === kind).map(file => file.url);
     const clips = own.filter(file => file.kind === "clip").map(clipOf);
     return {
-      id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? publicCvFile(row.cv_version, row.ghl_contact_id) : row.cv_url ?? "",
+      id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
       onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
       photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "",
     };

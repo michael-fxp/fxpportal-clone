@@ -207,6 +207,11 @@ export function inlineDisposition(name: string): string {
   return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name || "receipt")}`;
 }
 
+/** The same as `inlineDisposition`, as a download (plan 0113: Download of a CV for admins and players). */
+export function attachmentDisposition(name: string): string {
+  return inlineDisposition(name).replace(/^inline;/, "attachment;");
+}
+
 /** What each decision is called once recorded, in the history. */
 const RECORDED: Record<ApprovalStatus, string> = { awaiting_payment: "Awaiting payment", pending_review: "Submitted", approved: "Approved", changes_requested: "Changes requested", rejected: "On hold" };
 /** A recorded decision as the approval API sends it. `paymentCheck` is true when the approver ticked that they verified the actual payment (plan 0039); null for older decisions and for rejections and change requests. */

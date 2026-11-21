@@ -1,11 +1,12 @@
 /**
- * Phase A: capture the raw footage of the full-payment onboarding flow (local only).
+ * Phase A: capture the raw footage of the player onboarding flow, from closer setup through Video Highlights (local only).
  *
- * Prerequisites (see ../README.md): the portal dev server on :3003 with payment_flow_v2 on and migrations 0039–0040 applied, the welcome-pdf Worker on :8787
+ * Prerequisites (see ../README.md): the portal dev server on :3003 (GHL_READ_ONLY=1, GHL stub) with payment_flow_v2 on and every migration applied, the welcome-pdf Worker on :8787
  * (`wrangler dev`), a mail frame server on :8765 serving MAIL_DIR, and a separate Helium on :9222 with only MultiLogin Tabs loaded.
  *
  * Output: capture/marks.json (steps, hover/click markers, faker seed) and assets/raw.mp4 (full window size).
- * Env: PORTAL_DIR (apps/portal of this checkout), PASSWORD_FILE (local staff password), CLOSER_EMAIL, ADMIN_EMAIL, SEED (optional).
+ * Env: PORTAL_DIR (apps/portal of this checkout), PASSWORD_FILE (local staff password), CLOSER_EMAIL, ADMIN_EMAIL, SEED (optional), SAMPLES_DIR (default /tmp/demo/samples).
+ * The player's CV PDF, photos and clip are made at run time in SAMPLES_DIR (capture/samples.mjs) and are never committed.
  */
 import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
@@ -13,11 +14,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { faker } from "@faker-js/faker";
+import { makeSamples } from "./samples.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "..");
 const B = "http://localhost:3003", MAILB = "http://127.0.0.1:8765";
 const PORTAL = process.env.PORTAL_DIR ?? path.resolve(ROOT, "../portal");
-const MAIL_DIR = process.env.MAIL_DIR ?? "/tmp/demo/mail", FRAMES = process.env.FRAMES_DIR ?? "/tmp/demo/frames";
+const MAIL_DIR = process.env.MAIL_DIR ?? "/tmp/demo/mail", FRAMES = process.env.FRAMES_DIR ?? "/tmp/demo/frames", SAMPLES_DIR = process.env.SAMPLES_DIR ?? "/tmp/demo/samples";
 const PASS = fs.readFileSync(process.env.PASSWORD_FILE ?? "/tmp/demo/pw", "utf8").trim();
 const CLOSER = process.env.CLOSER_EMAIL ?? "qa95-closer@example.test", ADMIN = process.env.ADMIN_EMAIL ?? "qa-admin@example.test";
 
@@ -37,18 +39,21 @@ const LETTER = {
   pathway: faker.helpers.arrayElement(["One window in Europe puts the player in front of clubs that sign players from US college.", "A European window gives the player trials at clubs that match the level and the goal."]),
 };
 const PLAYER_PASS = `Demo-${faker.string.alphanumeric(10)}-2026!`;
+const ON_SCREEN = `${NAME}, striker, 2026`, CLIP_TITLE = faker.helpers.arrayElement(["Near-post finish from a cross", "Header goal from a corner", "Run in behind and finish"]);
+const SAMPLES = makeSamples(SAMPLES_DIR, { first: FIRST, last: LAST, name: NAME, email: EMAIL, whatsapp: `+1${PHONE}`, level: LETTER.level, goal: LETTER.goal });
 
 // ---------- Recording ----------
 fs.rmSync(FRAMES, { recursive: true, force: true }); fs.mkdirSync(FRAMES, { recursive: true });
 const frames = [], steps = [], markers = [];
 const now = () => Date.now(), rel = t => (frames.length ? t - frames[0].t : 0);
 const pause = (ms = 1200) => new Promise(r => setTimeout(r, ms));
-const STEP_LABEL = { 1: "Closer setup", 2: "Letter email", 3: "Acceptance Letter PDF", 4: "Set password", 5: "Payment", 6: "Proof sent", 7: "Funds received", 8: "You're in" };
+const STEP_LABEL = { 1: "Closer setup", 2: "Letter email", 3: "Letter PDF", 4: "Set password", 5: "Payment", 6: "Proof sent", 7: "Funds received", 8: "You're in", 9: "CV upload", 10: "Video highlights", 11: "What's next" };
 function step(n, role, caption) {
   const t = rel(now()); const last = steps.at(-1); if (last && last.tEnd == null) last.tEnd = t;
   steps.push({ n, label: STEP_LABEL[n], role, caption, tStart: t, tEnd: null }); console.error(`step ${n} ${STEP_LABEL[n]}`);
 }
-const marker = (kind, label) => markers.push({ t: rel(now()), kind, label, step: steps.at(-1)?.n ?? 0 });
+// A "role" marker changes who acts inside a step: phase B starts a new info card there, with `caption`.
+const marker = (kind, label, caption) => markers.push({ t: rel(now()), kind, label, step: steps.at(-1)?.n ?? 0, ...(caption ? { caption } : {}) });
 const waits = []; // spans with nothing to see (loads), sped up in phase B
 async function wait(label, fn) { const a = rel(now()); const r = await fn(); waits.push({ label, tStart: a, tEnd: rel(now()) }); return r; }
 
@@ -176,7 +181,7 @@ try {
     await pause(1800);
     // Admin view after setup.
     await login(p, ADMIN, PASS); await p.goto(`${B}/approvals/${encodeURIComponent(id)}`); await p.waitForLoadState("networkidle"); await p.evaluate(CURSOR).catch(() => {});
-    marker("role", "Admin"); marker("hover", "Admin: stepper Onboarding done, Payment current"); await pause(1500);
+    marker("role", "Admin", "Registered: Onboarding done, Payment is current"); marker("hover", "Admin: stepper Onboarding done, Payment current"); await pause(1500);
     await hover(p, p.getByText(/Logins?/).first(), "Logins card (Resend login link)", 1400).catch(() => {});
     await hover(p, p.getByRole("heading", { name: "Payment plan" }).first(), "Payment plan", 1400).catch(() => {}); await wheel(p, 300);
   });
@@ -185,12 +190,15 @@ try {
     const plan = sql(`SELECT reference FROM payment_plans WHERE submission_id = '${id}'`)[0];
     fs.mkdirSync(MAIL_DIR, { recursive: true });
     execSync(`npx tsx scripts/.demo-mails.tmp.ts ${JSON.stringify(id)} ${JSON.stringify(NAME)} ${JSON.stringify(EMAIL)}`, { cwd: PORTAL, stdio: "ignore" });
-    execSync(`sips -s format png ${MAIL_DIR}/letter.pdf --out ${MAIL_DIR}/letter.png`, { stdio: "ignore" });
+    // Page 1 of the letter (the investment and the amount now, drawn in Courier) at 160 dpi with pdftoppm (Homebrew poppler); sips (72 dpi) if it is missing.
+    try { execFileSync("pdftoppm", ["-png", "-r", "160", "-f", "1", "-l", "1", "-singlefile", `${MAIL_DIR}/letter.pdf`, `${MAIL_DIR}/letter`], { stdio: "ignore" }); }
+    catch { execSync(`sips -s format png ${MAIL_DIR}/letter.pdf --out ${MAIL_DIR}/letter.png`, { stdio: "ignore" }); }
     mails = JSON.parse(fs.readFileSync(`${MAIL_DIR}/mails.json`, "utf8"));
     step(2, "Email", "One email: the Acceptance Letter and the login"); await showMail("letter", "FUTXPERFORM-Acceptance-Letter.pdf");
     step(3, "Email", `Acceptance Letter PDF · ${plan.reference}`);
     fs.writeFileSync(`${MAIL_DIR}/pdf.html`, FRAME({ subject: "FUTXPERFORM-Acceptance-Letter.pdf", to: EMAIL }, `<img alt="Acceptance Letter" src="letter.png">`, "PDF"));
     await showPage("pdf.html", "Acceptance Letter PDF", 700);
+    marker("hover", "Letter amounts"); await pause(3200);
   });
 
   await run("password", async () => {
@@ -262,6 +270,86 @@ try {
     await wait("step 1", async () => { await p.goto(`${B}/player/home?step=onboarding`); await settle(p); await p.getByText("You're in").first().waitFor(); });
     steps.at(-1).role = "Player"; marker("hover", "Step 1: You're in"); await pause(2200);
     await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue to step 2"); await pause(2500);
+  });
+
+  const setup = p => p.locator('[aria-label="Setup steps"]');
+  await run("cv", async () => {
+    const p = player; await focus(p);
+    step(9, "Player", "CV upload: the player's own CV, one PDF");
+    await hover(p, setup(p), "Setup steps", 900).catch(() => {});
+    await click(p, setup(p).getByText("CV information").first(), "CV information");
+    await wait("cv step", async () => { await p.waitForURL(u => u.search.includes("step=cv")); await p.locator(".cv-card__main").waitFor(); await settle(p, 1200); });
+    await hover(p, p.locator(".cv-card__progress"), "CV progress", 2000);
+    await hover(p, p.getByText("Upload my own CV").first(), "Upload my own CV", 900);
+    await hover(p, p.locator(".cv-card__main").getByText("Drag your PDF here").first(), "Drop zone", 600).catch(() => {});
+    await p.locator(".cv-card__main input[type=file]").first().setInputFiles(SAMPLES.cv); await pause(900);
+    await hover(p, p.getByText(path.basename(SAMPLES.cv)).first(), "CV file", 900).catch(() => {});
+    await click(p, p.locator(".cv-card__main").getByRole("button", { name: "Upload", exact: true }), "Upload");
+    await wait("cv upload", async () => { await p.getByText("We are doing a quick check").first().waitFor({ timeout: 30000 }); await settle(p, 1000); });
+    await hover(p, p.locator(".cv-card__pdf").first(), "The CV you uploaded", 2600).catch(() => {});
+    await hover(p, p.locator(".cv-card__progress"), "Quick check", 900);
+
+    const a = admin; await focus(a); marker("role", "Admin", "CV Review: open the PDF, then approve");
+    await wait("cv review", async () => { await a.goto(`${B}/cv-review`); await a.waitForLoadState("networkidle"); }); await a.evaluate(CURSOR).catch(() => {}); await pause(900);
+    const row = a.getByRole("link", { name: NAME, exact: true }).first();
+    await hover(a, row, "Queue: Needs an admin", 1900);
+    await click(a, row, "Open the player's CV");
+    await wait("cv detail", async () => { await a.waitForURL(u => /\/cv-review\/.+/.test(u.pathname)); await a.getByRole("heading", { name: "Next step" }).waitFor(); await a.waitForLoadState("networkidle"); }); await a.evaluate(CURSOR).catch(() => {}); await pause(900);
+    await hover(a, a.locator(".cv-review__hint").first(), "Approve unlocks after the PDF", 1200).catch(() => {});
+    await click(a, a.getByRole("link", { name: "Open PDF" }).first(), "Open PDF");
+    // The first PDF view compiles the viewer in dev: wait (sped up in phase B) until the page is drawn, then show it at 1x.
+    await wait("pdf", async () => { await a.getByRole("dialog").getByText(/Page 1 of/).first().waitFor({ timeout: 60000 }); await pause(500); }); marker("hover", "CV PDF"); await pause(2600);
+    await a.keyboard.press("Escape"); await pause(900);
+    await click(a, a.getByRole("button", { name: "Approve", exact: true }).first(), "Approve"); await pause(700);
+    await click(a, a.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }), "Confirm approve");
+    await wait("approve", async () => { await a.getByText("Approved. Nothing more to do.").first().waitFor({ timeout: 30000 }); }); await pause(1200);
+    await hover(a, a.getByRole("heading", { name: "History" }), "History", 1400); await wheel(a, 300); await pause(1500);
+
+    await focus(p); marker("role", "Player", "CV approved: ready for partners");
+    await wait("cv approved", async () => { await p.goto(`${B}/player/home?step=cv`); await settle(p); await p.locator(".cv-card__main").getByText("Open CV").first().waitFor(); }); await pause(900);
+    await hover(p, p.locator(".cv-card__progress"), "CV approved", 2400);
+  });
+
+  await run("video", async () => {
+    const p = player; await focus(p);
+    step(10, "Player", "Video highlights: photos, a clip, the on-screen label");
+    await click(p, setup(p).getByText("Footage").first(), "Footage");
+    const part = () => p.locator(".footage-wizard__part:not([hidden])"), next = label => p.locator(".footage-form__send").getByRole("button", { name: label });
+    const quiet = async label => wait(label, async () => { await p.waitForFunction(() => !document.querySelector(".footage-wizard__part:not([hidden]) .ds-file-slot__bar")); await pause(400); });
+    await wait("footage step", async () => { await p.waitForURL(u => u.search.includes("step=video")); await p.locator(".footage-wizard").waitFor(); await settle(p, 1200); });
+    await hover(p, p.locator(".video-step__progress"), "Video progress", 1800);
+    for (const [i, file] of SAMPLES.photos.entries()) {
+      const slot = part().locator(".ds-file-slot:not(.ds-file-slot--filled)").first();
+      await hover(p, slot, `Photo ${i + 1}`, 900);
+      await slot.locator("input[type=file]").setInputFiles(file); await quiet(`photo ${i + 1}`); await pause(700);
+    }
+    await hover(p, part().locator(".ds-file-slot--filled").first(), "Photos added", 900);
+    await click(p, next("Next: Clips"), "Next: Clips"); await pause(900);
+    const clipSlot = part().locator(".ds-file-slot").first();
+    await hover(p, clipSlot, "Clip 1", 500);
+    await clipSlot.locator("input[type=file]").setInputFiles(SAMPLES.clip); await quiet("clip"); await pause(800);
+    await type(p, part().getByPlaceholder("e.g. Header goal from a corner").first(), CLIP_TITLE, "Clip title");
+    await hover(p, part().locator(".ds-file-slot--filled").first(), "Clip uploaded", 900);
+    await click(p, next("Next: Details"), "Next: Details"); await pause(900);
+    await type(p, part().getByPlaceholder("e.g. White shirt, number 9"), "White shirt, number 9", "Clip note");
+    await type(p, part().getByPlaceholder("e.g. Alex Cruz, striker, 2026"), ON_SCREEN, "On-screen label");
+    await click(p, next("Next: Review & send"), "Next: Review & send"); await pause(1200);
+    for (const card of await part().locator(".review-card").all()) await hover(p, card, "Review card", 1300);
+    await hover(p, part().locator(".ds-readiness").first(), "Ready to send", 900).catch(() => {});
+    await click(p, next("Send for review"), "Send for review");
+    await wait("send footage", async () => { await p.locator(".player-video-step").getByText("In review", { exact: true }).first().waitFor({ timeout: 30000 }); await settle(p, 1000); });
+    await pause(900); await hover(p, p.locator(".player-video-step").getByText("In review", { exact: true }).first(), "In review", 2600);
+    await hover(p, p.locator(".player-video-step").getByText("Your footage").first(), "Your footage", 1800).catch(() => {});
+    await hover(p, p.locator(".video-step__progress"), "Video progress", 2000);
+  });
+
+  await run("next", async () => {
+    const p = admin; await focus(p);
+    await wait("approvals", async () => { await p.goto(`${B}/approvals/${encodeURIComponent(id)}`); await p.waitForLoadState("networkidle"); }); await p.evaluate(CURSOR).catch(() => {});
+    step(11, "Admin", "Next: Shortlist and Opportunities, locked for now"); await pause(1200);
+    const stops = p.locator('[aria-label="Player progress"] .progress-step');
+    for (const [i, label] of [[2, "CV Upload: Approved"], [3, "Video Highlights: In review"], [4, "Shortlist: coming soon"], [5, "Opportunities: coming soon"]]) await hover(p, stops.nth(i), label, i > 3 ? 2400 : 1800);
+    await pause(2500);
   });
 } catch {}
 

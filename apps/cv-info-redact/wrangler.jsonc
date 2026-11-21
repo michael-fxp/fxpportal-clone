@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "cv-info-redact",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-20",
+  // Private (plan 0113): no workers.dev address, no preview URLs and no route. The only caller is the portal, through its service binding CV_REDACT.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Workers Logs: event names, codes, counts and timings only (never a contact value, a contact id or a file name).
+  "observability": { "enabled": true },
+  // Workers Paid (plan 0113 decision 5). max(10000, 3 x the measured p95 of the local spike); see the plan's As built.
+  "limits": { "cpu_ms": 10000 },
+  // No bucket, database, KV, variable or secret: the portal sends the PDF and the contact values and stores the answer itself.
+  // Staging and production are cv-info-redact-staging and cv-info-redact-production (name + env); everything above is inherited.
+  "env": {
+    "staging": {},
+    "production": {},
+  },
+}

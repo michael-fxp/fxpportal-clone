@@ -1,14 +1,17 @@
-# Full payment onboarding: voiceover script
+# Player onboarding: voiceover script
 
-Voice: local Kokoro, `af_heart`. One line per step, aligned to the step start. The same lines are burned in as captions. The TTS reads "€2,500.00" as "two thousand five hundred euros".
+Voice: local Kokoro, `af_heart`. One line per step, aligned to the step start. ` // ` splits a line into parts. A part that begins with `[[Marker label]]` starts at that marker of the capture (`capture/marks.json`; the label is not spoken); a part without one starts when the next person acts in that step (the next role marker). So the words match the screen. Each sentence is spoken and captioned on its own, so keep sentences short (one or two caption lines). The TTS reads "€2,500.00" as "two thousand five hundred euros". Lines are plain spoken words: no symbols, file names or codes.
 
 | Step | Role | Line |
 |---|---|---|
-| 1 Closer setup | Closer | On the strategy call, the closer registers the player: contact details, Pay in full at €2,500.00, the offer deadline, and the player's own words for the Acceptance Letter. |
-| 2 Letter email | Email | Saving sends one email. It carries the Acceptance Letter and the player's login, with a Set your password button. |
-| 3 Acceptance Letter PDF | Email | The attached letter is personal: the player's goal, current level, first target, and the price with the bank transfer saving. |
-| 4 Set password | Player | The player opens that button, sets a password, and lands in the portal at step one, Payment. |
-| 5 Payment | Player | Step one starts with the Terms of Service. Then a short wizard: the plan, the bank details with the payment reference, the proof of payment, and a review before sending. |
-| 6 Proof sent | Player | The proof is sent. The player sees that the team is verifying it, and the next steps open. |
-| 7 Funds received | Admin | An admin checks the proof, records €2,500.00, and marks Funds received. Each action goes into the evidence log. |
-| 8 You're in | Player | The player gets the You're in email. Step one now shows You're in, and Continue leads to step two. |
+| 1 Closer setup | Closer | This is the full onboarding of a new player, from the strategy call to the highlight video. On the call, the closer registers the player in the portal, starting with the contact details. // [[Package]] Then the package and the window. // [[Pay in full]] The player pays in full by bank transfer, at €2,500.00, with the saving shown against the standard price. // [[Offer expiry date]] The closer sets the offer deadline and the player's country. // [[Goal]] Then the player's own words for the Acceptance Letter: the goal, the level, and the first target. // An admin opens the new registration. Onboarding is done, and Payment is the current step. |
+| 2 Letter email | Email | Saving the registration sends one email. It carries the Acceptance Letter and the player's login together. The Set your password button opens the portal. |
+| 3 Letter PDF | Email | The attached letter is personal. It names the player's goal, current level, and first target. // [[Letter amounts]] Then the investment: the full payment of €2,500.00, marked as selected. The amounts are set in a typewriter font, so every digit lines up. Below are the amount to send now and the payment reference. |
+| 4 Set password | Player | The player opens the button and sets a password. They land in the portal at step one, Payment. |
+| 5 Payment | Player | Step one starts with the Terms of Service. The player reads them and accepts. // [[Price]] Then a short wizard. First the plan and the price. // [[Payment reference]] Next, the bank details with the payment reference. The player can switch currency to see the amount to send. // [[Upload proof]] They add the proof of payment. // [[Review row]] The review shows everything before sending. The player confirms that the transfer was sent. |
+| 6 Proof sent | Player | The proof is sent. The player sees that the team is verifying it. The next steps open now, so the player can carry on. |
+| 7 Funds received | Admin | An admin opens the registration and checks the proof. They record the payment of €2,500.00 and mark Funds received. Each action goes into the evidence log. |
+| 8 You're in | Player | The player gets the You're in email. In the portal, step one now says You're in. Continue leads to the work steps. |
+| 9 CV upload | Player | Next is the CV. The player uploads their own CV as one PDF. // [[Upload]] It goes to a quick check by the team. // An admin finds it in CV Review and opens the PDF. Approve unlocks only after the PDF is opened. // [[Approve]] Then the admin approves the CV. // Back in the portal, the player's CV step shows Approved, ready for partners. |
+| 10 Video highlights | Player | Then the highlight video. The player adds two photos. // [[Clip 1]] Then one clip, with a title for the clip. // [[Clip note]] They add a note for the editor and the label to show on screen. // [[Review card]] They check everything on the review, then send it. // [[In review]] The card now says In review, and an admin checks the footage next. |
+| 11 What's next | Admin | Back on the admin's view, the journey shows the progress. // [[CV Upload: Approved]] Onboarding and Payment are complete. CV Upload is approved, and Video Highlights is in review. // [[Shortlist: coming soon]] Shortlist and Opportunities are the next steps. They are locked until they open. |

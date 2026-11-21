@@ -5,6 +5,8 @@ import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runti
 import { getAuth } from "./auth";
 import { CvError } from "./cv";
 import type { CvMailDeps } from "./cv";
+import { getRedactedCv } from "./cv-redact";
+import type { RedactEnv } from "./cv-redact";
 import { GhlError, ghlConfig } from "./ghl";
 import { readCapped } from "./onboarding";
 
@@ -18,6 +20,9 @@ export async function cvUser(request: Request, role: "player" | "admin") {
   if (user.mustChangePassword || user.role !== role) throw cvAnswer({ error: "Not allowed." }, 403);
   return user;
 }
+
+/** The bindings the partner copy needs (plan 0113): D1, the private bucket and the CV_REDACT Worker. */
+export async function redactEnv() { return (await getCloudflareContext({ async: true })).env as unknown as RedactEnv; }
 
 export async function cvFiles() { return ((await getCloudflareContext({ async: true })).env as { PORTAL_FILES?: R2Bucket }).PORTAL_FILES; }
 
@@ -48,4 +53,10 @@ export function cvFailure(error: unknown, event: string, message: string) {
 export async function cvMailDeps(request: Request): Promise<CvMailDeps> {
   const [mailer, context, base] = await Promise.all([approvalMailer().catch(() => undefined), mailContext(), appBaseUrl()]);
   return { config: ghlConfig, mailer, ...context, baseUrl: base || new URL(request.url).origin };
+}
+
+/** Plan 0113: starts the partner copy of a just-approved CV after the response (`ctx.waitUntil`); never fails the approval. */
+export async function afterApproveHook(): Promise<(contactId: string, version: number) => void> {
+  const { env, ctx } = await getCloudflareContext({ async: true });
+  return (contactId, version) => ctx.waitUntil(getRedactedCv(env as unknown as RedactEnv, contactId, version, { timeoutMs: 25000 }));
 }

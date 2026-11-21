@@ -4,11 +4,11 @@ import { unstable_readConfig } from "wrangler";
 
 // Service bindings are not inherited by the env blocks, so each environment has to repeat the search engine binding (plan 0034) and the Welcome PDF binding (plan 0067).
 // Production binds portal-search-engine-production (plan 0056) and staging portal-search-engine-staging (plan 0055); the default (local development) keeps portal-search-engine.
-// The Welcome PDF Worker follows the same names: welcome-pdf-generator, welcome-pdf-generator-staging, welcome-pdf-generator-production.
-for (const [env, engine, welcome] of [[undefined, "portal-search-engine", "welcome-pdf-generator"], ["staging", "portal-search-engine-staging", "welcome-pdf-generator-staging"], ["production", "portal-search-engine-production", "welcome-pdf-generator-production"]] as const) {
-  test(`the ${env ?? "default"} environment binds the search engine Worker as SEARCH_ENGINE and the Welcome PDF Worker as WELCOME_PDF`, () => {
+// The Welcome PDF Worker follows the same names: welcome-pdf-generator, welcome-pdf-generator-staging, welcome-pdf-generator-production. So does the CV redaction Worker (plan 0113): cv-info-redact, -staging, -production.
+for (const [env, engine, welcome, redact] of [[undefined, "portal-search-engine", "welcome-pdf-generator", "cv-info-redact"], ["staging", "portal-search-engine-staging", "welcome-pdf-generator-staging", "cv-info-redact-staging"], ["production", "portal-search-engine-production", "welcome-pdf-generator-production", "cv-info-redact-production"]] as const) {
+  test(`the ${env ?? "default"} environment binds the search engine Worker as SEARCH_ENGINE, the Welcome PDF Worker as WELCOME_PDF and the CV redaction Worker as CV_REDACT`, () => {
     const config = unstable_readConfig({ config: "wrangler.jsonc", env });
-    assert.deepEqual(config.services?.map(({ binding, service }) => ({ binding, service })), [{ binding: "SEARCH_ENGINE", service: engine }, { binding: "WELCOME_PDF", service: welcome }]);
+    assert.deepEqual(config.services?.map(({ binding, service }) => ({ binding, service })), [{ binding: "SEARCH_ENGINE", service: engine }, { binding: "WELCOME_PDF", service: welcome }, { binding: "CV_REDACT", service: redact }]);
   });
 }
 
@@ -50,4 +50,16 @@ test("APP_ENV says which environment each block is (shown by /api/health and Set
   assert.equal(vars().APP_ENV, "local");
   assert.deepEqual(vars("staging"), { APP_ENV: "staging" });
   assert.deepEqual(vars("production"), { APP_ENV: "production" });
+});
+
+test("both deploy workflows deploy the CV redaction Worker before the portal (plan 0113)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const [file, env] of [["deploy-staging.yml", "staging"], ["deploy-production.yml", "production"]] as const) {
+    const workflow = await readFile(new URL(`../../../.github/workflows/${file}`, import.meta.url), "utf8");
+    const job = workflow.match(/\n  deploy-cv-redact:\n([\s\S]*?)\n  deploy-/)?.[1] ?? "";
+    assert.ok(job, `${file} has a deploy-cv-redact job`);
+    assert.match(job, new RegExp(`group: deploy-${env}-cv-redact\\n`), "its own concurrency group");
+    assert.match(job, /working-directory: apps\/cv-info-redact\n\s+run: pnpm exec wrangler deploy --env /);
+    assert.match(workflow, /\n  deploy-portal:\n    needs: \[[^\]]*\bdeploy-cv-redact\b[^\]]*\]/, "the portal waits for it");
+  }
 });

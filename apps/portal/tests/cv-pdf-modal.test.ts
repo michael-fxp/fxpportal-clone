@@ -37,6 +37,20 @@ test("the viewer asks for /pdfjs/pdf.worker.<pdf.js version>.min.mjs, sets no CM
   assert.match(await readFile("../../.gitignore", "utf8"), /\/apps\/portal\/public\/pdfjs\//, "the copied worker is not committed");
 });
 
+test("plan 0113: every viewer file asks for the self-hosted worker only, and the partner viewer and review modal load @fxp/design-system/pdf in the browser only", async () => {
+  for (const file of ["../shared/design-system/src/components/pdf-modal.tsx", "../shared/design-system/src/components/pdf-modal-frame.tsx", "../shared/design-system/src/components/pdf-thumbnail.tsx", "src/components/cv-partner-review.tsx", "src/components/cv-partner-copy.tsx"]) {
+    assert.doesNotMatch(await readFile(file, "utf8"), /cMapUrl:|standardFontDataUrl:|wasmUrl:|iccUrl:|https?:\/\//, file);
+  }
+  const wrapper = await readFile("src/components/cv-pdf-modal.tsx", "utf8");
+  assert.match(wrapper, /CvPdfViewer = dynamic\(\(\) => import\("@fxp\/design-system\/pdf"\)\.then\(module => module\.PdfViewer\), \{ ssr: false \}\)/);
+  assert.match(await readFile("src/components/cv-partner-viewer.tsx", "utf8"), /CvPdfViewer/);
+  assert.doesNotMatch(await readFile("src/app/cv/[version]/[id]/page.tsx", "utf8"), /design-system\/pdf|react-pdf/, "the partner page renders on the server without pdf.js");
+  const copy = await readFile("src/components/cv-partner-copy.tsx", "utf8");
+  assert.match(copy, /dynamic\(\(\) => import\("\.\/cv-partner-review"\)[^)]*\)[^,]*, \{ ssr: false \}\)/, "the review modal loads in the browser only");
+  assert.match(copy, /await import\("@fxp\/design-system\/pdf"\)/, "Prepare loads pdf.js on the click");
+  assert.doesNotMatch(copy, /^import .*design-system\/pdf/m);
+});
+
 test("a plain click opens the modal and does not unlock; a modifier click or middle click opens a new tab and unlocks; a right click does nothing", () => {
   let opened = 0, newTab = 0, prevented = 0;
   const props = pdfModalLinkProps(() => { opened += 1; }, () => { newTab += 1; });

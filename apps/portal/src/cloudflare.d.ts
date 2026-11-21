@@ -12,6 +12,8 @@ interface CloudflareEnv {
   SUPPORT_CONTACT?: string;
   /** Service binding to the welcome-pdf Worker (apps/welcome-pdf, plan 0067): the portal's only way to make the Welcome PDF. Absent when the Worker is not running locally. */
   WELCOME_PDF?: Fetcher;
+  /** Service binding to the cv-info-redact Worker (apps/cv-info-redact, plan 0113): removes contact details from approved CVs and assembles partner copies. Absent = not available (fail closed). */
+  CV_REDACT?: Fetcher;
   GHL_PRIVATE_TOKEN?: string;
   GHL_LOCATION_ID?: string;
   REQUIRED_CONTACT_TYPE?: string;

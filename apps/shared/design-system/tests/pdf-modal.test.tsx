@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PDF_ZOOM_OPTIONS, PdfModalFrame, absoluteLink, nextPdfZoom, pdfPageLabel, pdfZoomScale } from "../src/components/pdf-modal-frame";
+import { PDF_ZOOM_OPTIONS, PDF_ZOOM_STEPS_WIDE, PdfModalFrame, PdfToolbar, PdfViewerFrame, absoluteLink, nextPdfZoom, pdfPageLabel, pdfZoomScale } from "../src/components/pdf-modal-frame";
 import { Icon } from "../src/components/icons";
 
 const frame = (state: "loading" | "ready" | "error", extra: Partial<Parameters<typeof PdfModalFrame>[0]> = {}) => createElement(PdfModalFrame, { title: "cv.pdf", state, page: 2, total: 3, zoom: "fit", fitScale: 1.1, onZoom: () => {}, onRetry: () => {}, onClose: () => {}, ...extra });
@@ -79,4 +79,25 @@ test("copy link: a button after zoom in only when a link is given; a path is cop
   assert.match(withLink, /aria-label="Zoom in"[\s\S]*?<\/button><button type="button" class="ds-pdf-modal__tool" aria-label="Copy link"/);
   assert.equal(absoluteLink("/cv/0001/c1/file", "https://portal.example.test"), "https://portal.example.test/cv/0001/c1/file");
   assert.equal(absoluteLink("https://other.example.test/x.pdf", "https://portal.example.test"), "https://other.example.test/x.pdf");
+});
+
+// Plan 0113: Download (admins and players) only when the caller gives downloadHref; the toolbar and the page viewer frame share it.
+test("Download shows only with downloadHref, after copy link, as a Download PDF link with the download icon", () => {
+  assert.ok(!/Download PDF/.test(renderToStaticMarkup(frame("ready", { copyLink: "/cv/0001/c1" }))), "no Download without downloadHref");
+  const html = renderToStaticMarkup(frame("ready", { copyLink: "/cv/0001/c1", downloadHref: "/api/player/cv/file?download=1" }));
+  assert.match(html, /aria-label="Copy link"[\s\S]*<a class="ds-pdf-modal__tool" href="\/api\/player\/cv\/file\?download=1" download="" aria-label="Download PDF" title="Download PDF"><svg/);
+});
+
+test("PdfToolbar: wide steps reach 400%; PdfViewerFrame puts the toolbar above the pages and can hide Try again", () => {
+  const toolbar = renderToStaticMarkup(createElement(PdfToolbar, { ready: true, zoom: 3, steps: PDF_ZOOM_STEPS_WIDE, onZoom: () => {} }));
+  assert.match(toolbar, /class="fxp-dropdown__summary">300%</);
+  assert.equal(nextPdfZoom(3, 1, undefined, PDF_ZOOM_STEPS_WIDE), 4);
+  assert.equal(nextPdfZoom(4, 1, undefined, PDF_ZOOM_STEPS_WIDE), null);
+  const viewer = (state: "ready" | "error", extra = {}) => renderToStaticMarkup(createElement(PdfViewerFrame, { title: "CV", state, page: 1, total: 2, zoom: "fit", onZoom: () => {}, onRetry: () => {}, ...extra }));
+  const ready = viewer("ready");
+  assert.match(ready, /class="ds-pdf-viewer"[^>]*><div class="ds-pdf-viewer__toolbar"><div class="ds-pdf-modal__zoom"[\s\S]*class="ds-pdf-modal__viewport"/);
+  assert.ok(!/Download PDF|Copy link/.test(ready), "no Download or copy link unless given");
+  const error = viewer("error", { errorTitle: "CV not available", errorText: "This CV cannot be shown right now.", onRetry: undefined });
+  assert.match(error, /CV not available[\s\S]*This CV cannot be shown right now\./);
+  assert.ok(!error.includes("Try again"));
 });

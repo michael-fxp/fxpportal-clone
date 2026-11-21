@@ -27,7 +27,7 @@ test.describe("admin", () => {
   test.use({ storageState: statePath("admin") });
   test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
 
-  test("Open PDF shows every page in a modal; Approve unlocks only once it has loaded; zoom dropdown (Fit to width default), zoom buttons, counter, no footer links, Escape", async ({ page, baseURL }) => {
+  test("Open PDF shows every page in a modal; Approve unlocks only once it has loaded; zoom dropdown (Fit to width default), zoom buttons, counter, no footer links, Download of the original (plan 0113), Escape", async ({ page, baseURL }) => {
     await page.addInitScript(() => sessionStorage.clear());
     const href = await ownCheckWithPdf(page);
     test.skip(!href, "no CV in Own CV check with a PDF here");
@@ -70,7 +70,8 @@ test.describe("admin", () => {
     await dialog.locator(".ds-pdf-modal__page").nth(2).scrollIntoViewIfNeeded();
     await expect(dialog.getByText("Page 3 of 3")).toBeVisible();
     await expect(dialog.getByRole("link", { name: "Open in new tab" })).toHaveCount(0);
-    await expect(dialog.getByRole("link", { name: "Download" })).toHaveCount(0);
+    // Plan 0113: admins get Download of the original, as an attachment.
+    await expect(dialog.getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", /\/api\/cv-review\/[^/]+\/file\?download=1$/);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(open).toBeFocused();
@@ -98,6 +99,7 @@ test.describe("admin", () => {
     await serveFixture(page, /\/api\/cv-review\/[^/]+\/file$/);
     await dialog.getByRole("button", { name: "Try again" }).click();
     await expect(dialog.locator(".ds-pdf-modal__page canvas")).toHaveCount(3);
+    await expect(dialog.getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", "/api/player/cv/file?download=1");
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(page.getByRole("button", { name: "Approve" })).not.toHaveAttribute("aria-disabled", "true");
   });
@@ -164,8 +166,24 @@ test.describe("player", () => {
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "Your CV" });
     await expect(dialog.locator(".ds-pdf-modal__page canvas")).toHaveCount(3);
+    await expect(dialog.getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", "/api/player/cv/file?download=1");
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
+  });
+});
+
+test.describe("partner CV page (plan 0113)", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  test("signed out, an old /file link goes to the partner page, which says CV not available without a confirmed copy and has no download or copy link", async ({ page, request }) => {
+    const direct = await request.get("/cv/0001/no-such-contact/file", { maxRedirects: 0 });
+    expect(direct.status()).toBe(303);
+    expect(direct.headers().location).toMatch(/\/cv\/0001\/no-such-contact$/);
+    const viewerOnly = await request.get("/cv/0001/no-such-contact/file?viewer=1", { maxRedirects: 0 });
+    expect(viewerOnly.status()).toBe(303);
+    const response = await page.goto("/cv/0001/no-such-contact");
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole("link", { name: "Download PDF" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /copy link/i })).toHaveCount(0);
   });
 });

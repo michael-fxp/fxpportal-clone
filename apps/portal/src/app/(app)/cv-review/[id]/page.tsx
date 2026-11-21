@@ -4,7 +4,11 @@ import { notFound, redirect } from "next/navigation";
 import { notFoundMetadata } from "@/lib/not-found";
 import { CvReviewDetail } from "@/components/cv-review-detail";
 import { session } from "@/server/auth";
-import { readCvReview } from "@/server/cv";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { readCvReview, readStaffCv } from "@/server/cv";
+import { getRedactedCv, readPartnerSection } from "@/server/cv-redact";
+import type { RedactEnv } from "@/server/cv-redact";
+import type { PartnerSection } from "@/lib/cv-redact";
 import { db } from "@/server/db";
 import { appEnvironment } from "@/server/environment";
 import { envValue } from "@/server/runtime-env";
@@ -30,5 +34,15 @@ export default async function CvReviewPlayer({ params }: { params: Promise<{ id:
   if (!review) notFound();
   // Issue #164: the CV Generator page (CV_GENERATOR_URL, https only); "" hides Open CV Generator.
   const generator = safeUrl(await envValue("CV_GENERATOR_URL").catch(() => undefined));
-  return <CvReviewDetail review={review} now={Date.now()} generatorUrl={generator.startsWith("https://") ? generator : ""} generatorEnv={await appEnvironment()} />;
+  // Plan 0113: the Partner copy section of an approved CV, and the redaction when the candidate has neither a copy nor a stored failure yet (after the response).
+  let partner: PartnerSection | null = null;
+  if (review.status === "approved") {
+    try {
+      const { env, ctx } = await getCloudflareContext({ async: true }), redact = env as unknown as RedactEnv, row = await readStaffCv(redact.DB, id);
+      const read = row ? await readPartnerSection(redact, row, current.user.id) : null;
+      if (read?.trigger) ctx.waitUntil(getRedactedCv(redact, read.trigger.contactId, read.trigger.version, { timeoutMs: 25000 }));
+      partner = read?.section ?? null;
+    } catch { console.error(JSON.stringify({ event: "cv_partner_section_failed" })); }
+  }
+  return <CvReviewDetail review={review} now={Date.now()} partner={partner} generatorUrl={generator.startsWith("https://") ? generator : ""} generatorEnv={await appEnvironment()} />;
 }
