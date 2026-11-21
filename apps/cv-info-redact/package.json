@@ -1,0 +1,31 @@
+{
+  "name": "@fxp/cv-info-redact",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "fixtures": "tsx scripts/make-fixtures.ts",
+    "spike": "tsx scripts/spike.ts",
+    "lint": "eslint src tests scripts --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@pdf-lib/standard-fonts": "1.0.0",
+    "jpeg-js": "0.4.4",
+    "pdf-lib": "1.17.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261019.1",
+    "@napi-rs/canvas": "1.2.0",
+    "@types/node": "24.10.1",
+    "eslint": "10.13.0",
+    "tsx": "4.21.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.0",
+    "unpdf": "2.2.1",
+    "wrangler": "4.151.3"
+  }
+}
