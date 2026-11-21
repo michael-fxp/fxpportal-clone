@@ -15,7 +15,7 @@ import type { Mail } from "../src/lib/approval-notice";
 import { TEST_SECRET, applyMigrationFile, openPortalDb, sessionCookieFor } from "./portal-db";
 
 /*
- * Plan 0109 (issue #152): the login goes out with the Acceptance Letter, links last 72 hours, "Send me a new link", the approvals resend, the parent's own login and the parent's
+ * Plan 0109 (issue #152): the login goes out with the Acceptance Letter, links last 30 days (issue #172; 72 hours before), "Send me a new link", the approvals resend, the parent's own login and the parent's
  * Welcome Pack attachment, all through one invitation policy.
  */
 // The test clock follows the real time: Better Auth checks the 72 h set-password link against the real clock, so a fixed date made these tests fail once it was 72 h past.
@@ -45,7 +45,7 @@ async function setup(options: { guardian?: string; payer?: string; states?: ("aw
   return { ...opened, sent, flow, inviteDeps, events, auth, post, setClock: (ms: number) => { clock = ms; } };
 }
 
-test("Gap 1 and 2: setup sends ONE player email (letter attached, Set your password, 72 hours); a failed letter keeps its link and the retry carries the same link", async () => {
+test("Gap 1 and 2: setup sends ONE player email (letter attached, Set your password, 30 days); a failed letter keeps its link and the retry carries the same link", async () => {
   const { proxy, database, sent, flow, events } = await setup();
   try {
     const mailer = flow.mailer!;
@@ -60,9 +60,9 @@ test("Gap 1 and 2: setup sends ONE player email (letter attached, Set your passw
     assert.equal(toPlayer[0]!.subject, LETTER_SUBJECT);
     assert.equal(toPlayer[0]!.attachments?.[0]?.filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.equal(linkIn(toPlayer[0]), stored, "the current valid link, never a revoked one");
-    assert.match(toPlayer[0]!.text, /expires in 72 hours/); assert.match(toPlayer[0]!.html, />Set your password</);
+    assert.match(toPlayer[0]!.text, /stays valid for 30 days/); assert.match(toPlayer[0]!.html, />Set your password</);
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ?").bind(PLAYER).first<{ n: number }>())?.n, 1, "one invitation across the retry");
-    assert.equal((await database.prepare("SELECT (expires_at - created_at) / 3600.0 AS h FROM auth_tokens WHERE account_id = ?").bind(PLAYER).first<{ h: number }>())?.h, 72, "a 72-hour link");
+    assert.equal((await database.prepare("SELECT (expires_at - created_at) / 3600.0 AS h FROM auth_tokens WHERE account_id = ?").bind(PLAYER).first<{ h: number }>())?.h, 720, "a 30-day link");
     const evidence = (await events("email_sent")).map(row => JSON.parse(row.detail_json) as { template: string; text: string; attachments: string[] });
     const letter = evidence.find(row => row.template === "acceptance_letter")!;
     assert.deepEqual(letter.attachments, ["FUTXPERFORM-Acceptance-Letter.pdf"]); assert.ok(!letter.text.includes("token="), "link redacted");
@@ -88,7 +88,7 @@ test("AC3 and 4: a link sets the password once; Send me a new link revokes the o
     assert.ok(answers.every(answer => answer === JSON.stringify({ status: true, message: NEW_LINK_ANSWER })), answers.join(" | "));
     const resent = sent.filter(mail => mail.to === PLAYER_EMAIL).slice(1);
     assert.equal(resent.length, 1, "the cooldown sends once");
-    assert.match(resent[0]!.text, /expires in 72 hours/);
+    assert.match(resent[0]!.text, /stays valid for 30 days/);
     const second = linkIn(resent[0])!;
     assert.notEqual(second, first);
     const reset = (token: string) => post("reset-password", { token: tokenOf(token), newPassword: "a-new-password" });
@@ -115,7 +115,7 @@ test("AC3 and 4: a link sets the password once; Send me a new link revokes the o
   } finally { await proxy.dispose(); }
 });
 
-test("one policy: Forgot password for an invited new-flow player sends a 72-hour link (never the 7-day token); the cooldown is atomic across entry points; staff resends skip it", async () => {
+test("one policy: Forgot password for an invited new-flow player sends a 30-day link (never the 7-day token); the cooldown is atomic across entry points; staff resends skip it", async () => {
   const { proxy, database, sent, flow, inviteDeps, post, events } = await setup();
   try {
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
@@ -128,7 +128,7 @@ test("one policy: Forgot password for an invited new-flow player sends a 72-hour
     assert.equal((await quietly(() => post("request-password-reset", { email: PLAYER_EMAIL }))).status, 200);
     assert.equal(sent.length, 1);
     const hours = await database.prepare("SELECT (expires_at - created_at) / 3600.0 AS h FROM auth_tokens WHERE account_id = ? AND kind = 'invite'").bind(PLAYER).first<{ h: number }>();
-    assert.equal(hours?.h, 72, "not the 7-day staff token");
+    assert.equal(hours?.h, 720, "not the 7-day staff token");
     // Users > Resend invite and the approvals resend skip the cooldown (staff), and record invite_resent without the link.
     assert.equal(await quietly(() => resendPlayerInvitation(inviteDeps, PLAYER, "lore")), "sent");
     assert.equal(sent.length, 2);
@@ -231,7 +231,7 @@ test("Gap 5: a second child with an invited parent links it and sends a fresh li
     const answer = await quietly(() => loginAction(new Request(`${ORIGIN}/api/approvals/${ID}/login`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify({ action: "invite_parent" }) }), flow, { id: "lore", role: "admin", status: "active" }, ID));
     assert.equal(answer.status, 200, await answer.clone().text());
     const mail = sent.find(item => item.to === "twice@example.test")!;
-    assert.equal(mail.subject, PARENT_INVITE_SUBJECT); assert.match(mail.text, /72 hours/);
+    assert.equal(mail.subject, PARENT_INVITE_SUBJECT); assert.match(mail.text, /30 days/);
     assert.ok(await database.prepare("SELECT 1 FROM parent_links WHERE parent_account_id = 'pt' AND player_account_id = ?").bind(PLAYER).first());
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = 'pt' AND revoked_at IS NULL AND accepted_at IS NULL").first<{ n: number }>())?.n, 1);
   } finally { await proxy.dispose(); }

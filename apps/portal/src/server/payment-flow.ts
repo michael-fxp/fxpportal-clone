@@ -19,6 +19,7 @@ import { issueInvitation } from "./player-invite";
 import { getOrMintInvitation, sendLoginLink } from "./login-link";
 import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
 import { NEW_FLOW_INVITE_HOURS } from "@/lib/player-invite-mail";
+import { extendInvitations } from "./invite-landing";
 import type { InviteDeps } from "./player-invite";
 import { readCapped } from "./onboarding";
 import { requireSameOrigin } from "./security";
@@ -286,7 +287,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
       return true;
     };
     const inviteDeps = inviteDepsOf(deps);
-    // The standard set-password email (72-hour link, stored on the plan): only where no letter can carry the login (a letter skipped after Funds received) and for a WhatsApp renewal.
+    // The standard set-password email (30-day link, stored on the plan): only where no letter can carry the login (a letter skipped after Funds received) and for a WhatsApp renewal.
     const invite = () => issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, hours: NEW_FLOW_INVITE_HOURS, newFlow: true, onLink: async (href, id) => { await storeInviteLink(database, submissionId, href, id); } });
     const inviteDone = (result: Awaited<ReturnType<typeof invite>>) => deps.environment === "production" ? result === "sent" : result !== "failed";
     /*
@@ -1419,6 +1420,9 @@ export async function setOfferExpiry(request: Request, deps: FlowDeps, user: { i
         .bind(date, deadlineAt ? time : null, deadlineAt ? zone : null, deadlineAt, at, id, plan.offer_expires_on, plan.offer_deadline_at, eventId),
     ]);
     if (results[0].meta.changes !== 1) return json({ error: "This registration changed since you opened it. Reload and try again." }, 409);
+    // Issue #172: a new deadline (a reopen) moves the player's and the parent's set-password links to it when it is later.
+    const newDeadlineMs = deadlineAt ? Date.parse(deadlineAt) : Date.parse(`${date}T23:59:59Z`);
+    for (const account of [plan.player_account_id, plan.parent_account_id]) if (account) await extendInvitations(deps.database, account, newDeadlineMs).catch(() => log("invite_extend_failed"));
     const until = deadlineAt ? deadlineText(Date.parse(deadlineAt), zone, "copy") : longDate(date);
     if (plan.player_account_id) await deps.database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), plan.player_account_id, "payment_offer", "Your offer is open again", `Your offer is now open until ${until}.`, "/player/payment", at).run().catch(() => log("payment_notice_failed"));

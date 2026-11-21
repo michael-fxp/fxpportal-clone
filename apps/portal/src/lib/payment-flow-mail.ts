@@ -1,7 +1,7 @@
 import type { Mail } from "./approval-notice";
 import { bodyLine, emailButton, emailLayout, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows } from "./email-layout";
 import { euro, longDate, packageLabel, priceLine } from "./payment-plan";
-import { NEW_FLOW_INVITE_HOURS, SET_PASSWORD_BUTTON } from "./player-invite-mail";
+import { NEW_FLOW_EXPIRY_NOTE, SET_PASSWORD_BUTTON } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 
 /**
@@ -35,8 +35,8 @@ export function letterLines(input: LetterInput): string[] {
 
 export const LETTER_SUBJECT = "Your FUTXPERFORM Acceptance Letter";
 export const PARENT_LETTER_SUBJECT = "Your FUTXPERFORM parent login and Acceptance Letter";
-/** Plan 0109: the line under the "Set your password" button (J4: works once, 72 hours; J5: a new link from the sign-in page). */
-export const LINK_EXPIRY_NOTE = `This link works once and expires in ${NEW_FLOW_INVITE_HOURS} hours. If it has expired, select Send me a new link on the sign-in page.`;
+/** Plan 0109: the line under the "Set your password" button (issue #172: 30 days, then opens sign-in; J5: a new link from the sign-in page). */
+export const LINK_EXPIRY_NOTE = NEW_FLOW_EXPIRY_NOTE;
 /**
  * The email that carries the letter PDF. `copy` is the separate payer's copy (never a login button). Plan 0109, Gap 1 (J2): with `setPasswordUrl` it is the ONE setup email, the letter
  * and the login together: a primary "Set your password" button. Gap 5 (J7): `parent` is the parent's own letter email, with the parent's own link.

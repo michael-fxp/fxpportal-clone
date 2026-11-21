@@ -96,7 +96,7 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
   async function requestPasswordReset({ body, reason = "forgot_password" }: { body: { email: string; redirectTo?: string }; reason?: "new_link" | "forgot_password" }) {
     const account = await database.prepare("SELECT id,email,status FROM account WHERE email=? COLLATE NOCASE").bind(body.email.trim().toLowerCase()).first<{ id: string; email: string; status: string }>();
     if (!account || account.status === "disabled") return { status: true };
-    // Plan 0109: an invited new-flow player or parent gets a new 72-hour set-password link through the one policy (cooldown, lock, stored link), never the 7-day staff token.
+    // Plan 0109: an invited new-flow player or parent gets a new 30-day set-password link through the one policy (cooldown, lock, stored link), never the 7-day staff token.
     if (account.status === "invited" && config.loginLink && await config.loginLink(account.id, reason) !== "legacy") return { status: true };
     if (!deliverMail) throw new Response(JSON.stringify({ error: "Email delivery is unavailable." }), { status: 503, headers: { "content-type": "application/json" } });
     const kind = account.status === "invited" ? "invite" : "reset";

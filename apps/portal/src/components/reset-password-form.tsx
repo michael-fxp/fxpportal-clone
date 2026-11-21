@@ -45,7 +45,7 @@ export function ResetPasswordForm({ acceptInvite = false, linkToken }: { acceptI
         <PasswordField label="New password" name="password" minLength={8} required autoComplete="new-password" disabled={busy} />
         <PasswordField label="Confirm password" name="confirmPassword" minLength={8} required autoComplete="new-password" disabled={busy} />
       </> : <FormField label="Email address"><Input name="email" type="email" required autoComplete="email" /></FormField>}
-      <Button disabled={busy}>{token ? (acceptInvite ? "Set password and accept invitation" : "Set new password") : "Send reset link"}</Button>
+      <Button disabled={busy}>{token ? (acceptInvite ? "Set password" : "Set new password") : "Send reset link"}</Button>
       {message && <Alert tone={ok ? "info" : "error"} title={expired ? "Invalid or expired link" : undefined}>{message}</Alert>}
     </AuthForm>
     {expired && <NewLinkForm />}
