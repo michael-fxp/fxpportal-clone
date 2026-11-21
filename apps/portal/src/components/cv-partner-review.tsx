@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Modal } from "@fxp/design-system";
 import { PDF_ZOOM_STEPS_WIDE, PdfToolbar, renderPdfPages } from "@fxp/design-system/pdf";
 import type { PdfZoom } from "@fxp/design-system";
+import { turnPage, type ReviewView } from "@/lib/cv-review-page";
 import { failureMessage } from "@/lib/http";
 
 /**
- * The partner copy review (plan 0113): the stored partner copy, every page rendered, one page at a time, each first scaled to fit the modal; zoom up to 400%, scroll to pan, Next and Back.
+ * The partner copy review (plan 0113): the stored partner copy, every page rendered, one page at a time, each scaled to fit the modal on every page change; zoom up to 400%, scroll to pan, Next and Back.
  * In review mode, once the last page was shown and every page rendered it sends `reviewed`; "Confirm it is clean" is enabled when that answers 200. A render error shows no Confirm.
  * Browser only (pdf.js): loaded with `next/dynamic` and `ssr: false` by `cv-partner-copy.tsx`.
  */
@@ -23,7 +24,8 @@ export type PartnerReviewProps = {
 export function CvPartnerReview({ contactId, copyKey, sha256, stem, expectedConfirmationId = null, onClose, onConfirmed, onRejected, rejectBody }: PartnerReviewProps) {
   const id = encodeURIComponent(contactId), base = `/api/cv-review/${id}`;
   const [pages, setPages] = useState<{ url: string; width: number; height: number }[] | null>(null), [failed, setFailed] = useState(false);
-  const [page, setPage] = useState(1), [seenLast, setSeenLast] = useState(false), [zoom, setZoom] = useState<PdfZoom>("fit");
+  const [view, setView] = useState<ReviewView>({ page: 1, zoom: "fit" }), [seenLast, setSeenLast] = useState(false);
+  const { page, zoom } = view, setZoom = (next: PdfZoom) => setView(current => ({ ...current, zoom: next }));
   const [reviewed, setReviewed] = useState<"no" | "sending" | "yes" | "failed">("no"), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const frame = useRef<HTMLDivElement>(null), [box, setBox] = useState({ width: 800, height: 600 });
 
@@ -78,8 +80,8 @@ export function CvPartnerReview({ contactId, copyKey, sha256, stem, expectedConf
   const reject = () => post("reject", rejectBody ?? { target: "candidate", stem }, onRejected);
   const footer = (
     <>
-      <Button type="button" variant="secondary" disabled={busy || page <= 1} onClick={() => setPage(page - 1)} icon="arrow-left">Back</Button>
-      <Button type="button" variant="secondary" disabled={busy || page >= total} onClick={() => setPage(page + 1)}>Next</Button>
+      <Button type="button" variant="secondary" disabled={busy || page <= 1} onClick={() => setView(current => turnPage(current, -1, total))} icon="arrow-left">Back</Button>
+      <Button type="button" variant="secondary" disabled={busy || page >= total} onClick={() => setView(current => turnPage(current, 1, total))}>Next</Button>
       {(stem || rejectBody) && <Button type="button" variant="secondary" disabled={busy} onClick={reject}>Not clean</Button>}
       {stem && !failed && <Button type="button" loading={busy} disabled={reviewed !== "yes"} onClick={confirm}>Confirm it is clean</Button>}
     </>
