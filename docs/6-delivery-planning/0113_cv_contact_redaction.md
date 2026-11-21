@@ -279,3 +279,20 @@ Local wall time stands in for CPU time (no I/O in the Worker). The real-CV sampl
 - `getRedactedCv` adds its own timer next to `AbortSignal.timeout`.
 - The Video board Open CV links to the admin-only original (as planned); editors who are not admins get 403 there.
 - Not run here: Playwright (needs sign-ins), browser checks of acceptance 15, 17 and 26, staging (step 5, acceptance 33).
+
+## Retro
+
+### Round 1 (QA 21 Nov 2026, PR #169)
+
+| Bug | Class | Root cause | Why missed |
+|---|---|---|---|
+| 1. Review modal keeps zoom on Next (acceptance 17 fails) | **Major** (fix) | `setPage` in `components/cv-partner-review.tsx` changes the page but not `zoom`; the modal scrolls one shared zoom state. Confirm then unlocks on the last page although pages 2–n were never shown whole, which weakens the "every page seen" guarantee the confirm stands on. | Plan said "each first scaled to fit" but no test step for zoom then Next; portal tests check Confirm gating by page index only, not the zoom on arrival. Browser check of 17 was left to QA. |
+| 2. `pnpm dev`: every `CV_REDACT` call refused `invalid_request` | Minor (local only) | Under the Vite dev proxy (`getPlatformProxy`) a streamed `FormData` body to a service binding loses its multipart body; workerd (`pnpm preview`, staging, production) is fine. | Worker and portal tests use a fake binding or `wrangler dev` direct; nobody ran the portal under `pnpm dev` against the real binding. Staging confirms (acceptance 33). |
+| 3. Partner page footer: "Your details are sent over a secure connection…" | Cosmetic | `/cv/<v>/<id>` reuses DS `PublicLayout` (`public-layout.tsx`), whose footer holds form-privacy copy. | Plan listed page content limits (no contact, no file name) but not the shared footer; tests check absence of values, not copy. |
+| 4. Zoom menu reads "Fit to width" while pages fit whole | Cosmetic | Review modal reuses DS `PdfToolbar` with the plan 0104 label; the modal's fit mode is fit-to-page. | Label not in the plan's toolbar spec; no copy test. |
+
+**Fix list**
+
+1. Bug 1: on Next/Back (any page change) reset zoom to fit, so each page first shows whole; Confirm gating unchanged. Add a portal/DS test: zoom 400%, Next, expect fit.
+
+**Minor (for the owner, not fixed this round unless asked)**: Bug 2 (dev proxy; use `pnpm preview` locally, check on staging; optional workaround is to pre-buffer the body with its multipart Content-Type), Bug 3 (footer copy on partner page), Bug 4 ("Fit to page" label in the review modal). None needs scope outside the plan.
