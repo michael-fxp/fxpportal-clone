@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
-import { activatePlan, paymentScreen, planAction, requestCard, welcome } from "../src/server/payment-flow";
+import { activatePlan, paymentScreen, planAction, welcome } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
-import { bankBlocks } from "../src/lib/payment-plan";
+import { bankBlocks, lockedRatesOf } from "../src/lib/payment-plan";
 import type { BankCurrency, BankDetails } from "../src/lib/payment-plan";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
@@ -176,8 +176,8 @@ test("round 3 item 5: after a short recorded part the bank instructions show the
       return Object.fromEntries(results.map(row => [row.key.slice(5), JSON.parse(row.value) as BankDetails])) as Partial<Record<BankCurrency, BankDetails>>;
     };
     const expected = async (state: "proof_uploaded" | "overdue", amountsMinor: number[]) => {
-      const row = await database.prepare("SELECT settlement_currency, fx_currency, fx_rate FROM payment_plans WHERE submission_id = ?").bind(sub(state)).first<{ settlement_currency: string; fx_currency: string | null; fx_rate: string | null }>();
-      return bankBlocks(await banks(), { settlement: row!.settlement_currency, fxRate: row!.fx_currency ? row!.fx_rate : null, amountsMinor });
+      const row = await database.prepare("SELECT settlement_currency, fx_currency, fx_rate, fx_rates_json FROM payment_plans WHERE submission_id = ?").bind(sub(state)).first<{ settlement_currency: string; fx_currency: string | null; fx_rate: string | null; fx_rates_json: string | null }>();
+      return bankBlocks(await banks(), { settlement: row!.settlement_currency, rates: lockedRatesOf(row!), amountsMinor });
     };
     await paymentScreen(flow, player("proof_uploaded"));
     assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "500", receivedOn: "2026-11-18" })).status, 200);
@@ -191,23 +191,6 @@ test("round 3 item 5: after a short recorded part the bank instructions show the
     assert.equal((await act("overdue", { action: "record_payment", seq: 2, method: "bank_transfer", amount: "500", receivedOn: "2026-11-18" })).status, 200);
     const second = (await paymentScreen(flow, player("overdue")))?.second;
     assert.deepEqual(second?.banks, await expected("overdue", [125000 - 50000]));
-  } finally { await proxy.dispose(); }
-});
-
-test("round 3 item 6: a bank part recorded after the card request's read still refuses it (the insert re-checks)", async () => {
-  const { proxy, database, flow } = await setupDb(["awaiting_payment"]);
-  try {
-    const id = sub("awaiting_payment");
-    const racing: FlowDeps = { ...flow, database: hooked(database, (sql, real) => !(sql.startsWith("SELECT 1 FROM plan_payments") && sql.includes("method = 'bank_transfer'")) ? real
-      : { bind: (...values: unknown[]) => ({ first: async () => {
-        const found = await real.bind(...values).first();
-        await database.prepare("INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, received_on, recorded_at, created_at) VALUES ('late-bank', ?, 1, 'bank_transfer', 50000, '2026-11-18', '2026-11-18T00:00:00Z', '2026-11-18T00:00:00Z')").bind(id).run();
-        return found;
-      } }) } as unknown as D1PreparedStatement) };
-    const response = await quietly(() => requestCard(jsonRequest("/api/player/payment/card", { reason: "fees", tickTerms: true, tickCardholder: true }), racing, player("awaiting_payment")));
-    assert.equal(response.status, 409);
-    assert.equal(await database.prepare("SELECT 1 FROM card_requests WHERE submission_id = ?").bind(id).first(), null);
-    assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(id).first<{ status: string }>())?.status, "awaiting_payment");
   } finally { await proxy.dispose(); }
 });
 

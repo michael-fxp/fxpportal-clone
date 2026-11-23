@@ -20,7 +20,7 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
   ]);
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
   return {
-    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp),
+    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp), // Issue #177 email footer; issue #180 payment screen "Message us".
     welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name),
     // Issue #152: the Acceptance Letter from the same Worker (POST /letter), as bytes.
     letterPdf: values => createLetterPdf(worker, values),

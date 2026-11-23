@@ -4,7 +4,7 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
-import { acceptTerms, evidenceRows, paymentScreen, planAction, planReview, requestCard, settingStatement, uploadProof } from "../src/server/payment-flow";
+import { evidenceRows, paymentScreen, planAction, planReview, settingStatement, uploadProof } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
@@ -17,7 +17,7 @@ import { listCvQueue } from "../src/server/cv";
 import { listAdminVideos } from "../src/server/videos";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
-import { LETTER_SETUP, receiptFile, validAnswers } from "./onboarding-fixtures";
+import { LETTER_SETUP, receiptFile, seedOldCardRequest, validAnswers } from "./onboarding-fixtures";
 
 /*
  * Plan 0108, acceptance coverage (audit of PR #150): one test per criterion sub-point that the other files covered only in part. Local D1 and R2, a recording mailer, a fixed clock,
@@ -32,7 +32,7 @@ const sub = seedSubmissionId;
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const jsonRequest = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 async function proofRequest() {
-  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name);
+  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name); form.set("terms", TERMS_VERSION);
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   return new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
 }
@@ -125,9 +125,9 @@ test("AC5: an approved non-default second due date shows on the payment screen a
     const account = (await database.prepare("SELECT id FROM account WHERE email = 'dora.date@example.test'").first<{ id: string }>())!;
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(account.id).run();
     const user = { id: account.id, role: "player", status: "active" };
-    assert.equal((await acceptTerms(jsonRequest("/api/player/payment/terms", { accept: true, version: TERMS_VERSION }), flow, user)).status, 200);
+    // Issue #180: no separate Terms step; the payment screen opens at once.
     const screen = await paymentScreen(flow, user);
-    assert.equal(screen?.state, "payment");
+    assert.ok(screen);
     assert.equal(screen?.split?.secondText, "€1,250.00 by 15/01/2027");
     assert.doesNotMatch(JSON.stringify(screen), /28 days after/);
   } finally { await proxy.dispose(); }
@@ -195,9 +195,10 @@ test("AC11: Funds received requests the \"You're in\" WhatsApp (youre_in); a CV 
 });
 
 test("AC13: a card request by a split player stops the split reminders (no split amount, no second-payment reminder) in Card requested and Card link sent", async () => {
-  const { proxy, database, flow, sent, jobs, events, setClock } = await seeded(["awaiting_payment_split"]);
+  const { proxy, database, sent, jobs, events, setClock } = await seeded(["awaiting_payment_split"]);
   try {
-    assert.equal((await requestCard(jsonRequest("/api/player/payment/card", { reason: "fees", tickTerms: true, tickCardholder: true }), flow, player("awaiting_payment_split"))).status, 200);
+    // A card request made before issue #180 (the player API now answers 410).
+    await seedOldCardRequest(database, sub("awaiting_payment_split"));
     assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(sub("awaiting_payment_split")).first<{ status: string }>())?.status, "card_requested");
     const payerMails = () => sent.filter(mail => mail.to === "payer@example.test" && Object.values(REMINDER_SUBJECT).includes(mail.subject));
     const secondSubjects = [REMINDER_SUBJECT.second_7d, REMINDER_SUBJECT.second_2d, REMINDER_SUBJECT.second_due];

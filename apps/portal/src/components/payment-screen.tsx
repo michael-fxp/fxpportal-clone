@@ -1,33 +1,22 @@
 import { Alert, BankDetailsList, Card, DeadlineCountdown, Divider, PaymentResult, buttonClass } from "@fxp/design-system";
-import { BANK_FIELDS, TERMS_OF_SERVICE } from "@/lib/payment-plan";
+import { BANK_FIELDS } from "@/lib/payment-plan";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
-import { ProofForm, SignOutLink, TermsForm } from "./payment-forms";
+import { ProofForm, SignOutLink } from "./payment-forms";
 import { PaymentWizard } from "./payment-wizard";
 
 /**
- * The player's payment page at /player/payment (plan 0108): first the Terms of Service until accepted, then "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
- * the package and price with the saving line, the split, the bank details in the PDF order with the amount to transfer, the reference, the proof upload and the small
- * "Can't pay by bank transfer?" button with the card request form (plan 2). Card requested and Card link sent show only their own panel (no upload); Card link sent shows the
- * Shopify invoice link. Funds received shows the second split payment (phase 3): due date, bank details, its own proof upload. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
+ * The player's payment page at /player/payment (plan 0108): "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
+ * the package and price with the saving line, the split, the bank details of the offer currency with the amount to transfer and the reference (each with a copy button), the switch
+ * to another currency, "Having trouble paying?", the Revolut card and the proof upload with the "I sent it" tick that accepts the Terms of Service (issue #180: no separate Terms
+ * page, no card option for players). Card requested (a request made before issue #180) and Card link sent show only their own panel (no upload); Card link sent shows the Shopify
+ * invoice link. Funds received shows the second split payment (phase 3): due date, bank details, its own proof upload. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
  */
 export function PaymentScreenView({ screen, embedded = false }: { screen: Screen; /** Kept for callers; the checkout no longer greets by name (UI refresh). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean }) {
-  if (screen.state === "terms") {
-    return (
-      <div className="admin-grid">
-        <Card className="terms-card">
-          <h1>Terms of Service</h1>
-          <p className="muted">Read and accept the FXP Terms of Service. Your payment screen opens after this.</p>
-          {TERMS_OF_SERVICE.map(section => <section key={section.title}><h2 className="section-title">{section.title}</h2><p>{section.body}</p></section>)}
-          <TermsForm />
-        </Card>
-        {!embedded && <SignOutLink />}
-      </div>
-    );
-  }
-  const accounts = screen.banks.map(block => ({
+  const toAccounts = (blocks: Screen["banks"]) => blocks.map(block => ({
     currency: block.currency, primary: block.primary, amounts: block.amounts,
     rows: BANK_FIELDS.map(field => ({ label: field.label, value: block.details[field.key] ?? "" })),
   }));
+  const accounts = toAccounts(screen.banks), secondAccounts = toAccounts(screen.second?.banks ?? []);
   // Review round 6, item 3: a rejected top-up proof (part paid, nothing waiting) is not "we're verifying": the reason shows beside the replacement upload.
   const proofUploaded = screen.status === "proof_uploaded", topUpRejected = proofUploaded && screen.canUpload && !!screen.rejection, verifying = proofUploaded && !topUpRejected, paid = screen.status === "funds_received";
   const requested = screen.status === "card_requested", linkSent = screen.status === "card_link_sent", card = requested || linkSent;
@@ -66,7 +55,7 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
           </>}
           <BankDetailsList accounts={accounts} reference={screen.reference} referenceHelp="Quote the same reference as your first transfer." />
           <Divider />
-          <ProofForm />
+          <ProofForm accounts={accounts} reference={screen.reference} termsPath={screen.termsPath} />
         </Card>
       )}
       {paid && (
@@ -87,9 +76,8 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
             {screen.second.stillDue && <Alert tone="warning" title="Amount still due">We received part of your second payment. {screen.second.stillDue} is still due. Upload the proof of the rest below.</Alert>}
             {screen.second.rejection && <Alert tone="error" title="We could not confirm your second payment">{screen.second.rejection}</Alert>}
             {screen.second.uploaded && <Alert tone="info" title="Second payment sent, we're verifying">The team is checking your payment with the bank. Your portal stays open.</Alert>}
-            <BankDetailsList accounts={screen.second.banks.map(block => ({ currency: block.currency, primary: block.primary, amounts: block.amounts, rows: BANK_FIELDS.map(field => ({ label: field.label, value: block.details[field.key] ?? "" })) }))}
-              reference={screen.reference} referenceHelp="Quote the same reference as your first payment." />
-            {screen.second.canUpload && <><Divider /><ProofForm /></>}
+            <BankDetailsList accounts={secondAccounts} reference={screen.reference} referenceHelp="Quote the same reference as your first payment." />
+            {screen.second.canUpload && <><Divider /><ProofForm accounts={secondAccounts} reference={screen.reference} termsPath={screen.termsPath} /></>}
           </>}
         </Card>
       )}
@@ -97,20 +85,21 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
         <PaymentResult align="start" icon="clock" tone="pending" title="Card requested" line="We'll reply within 12 hours."
           details={[
             ...(screen.card.reasonLabel ? [{ label: "Reason", value: screen.card.reasonLabel }] : []),
-            { label: "Card price", value: `${screen.standardPrice}, paid in full` },
+            { label: "Card price", value: `${screen.card.price}, paid in full` },
             ...(screen.card.requestedText ? [{ label: "Requested", value: screen.card.requestedText }] : []),
           ]} />
       )}
       {linkSent && (
         <PaymentResult align="start" icon="check-circle" title="Card link sent" line="Pay through the secure Shopify invoice."
-          details={[{ label: "Card price", value: `${screen.standardPrice}, paid in full` }, ...(screen.card.requestedText ? [{ label: "Requested", value: screen.card.requestedText }] : [])]}
+          details={[{ label: "Card price", value: `${screen.card.price}, paid in full` }, ...(screen.card.requestedText ? [{ label: "Requested", value: screen.card.requestedText }] : [])]}
           action={screen.card.invoiceUrl ? <a className={buttonClass()} href={screen.card.invoiceUrl} target="_blank" rel="noopener noreferrer">Pay by card</a> : <p className="muted">Your card payment link is no longer open. Contact FXP.</p>} />
       )}
       {!proofUploaded && !paid && !card && (screen.expired ? <p className="muted">The offer has expired, so a proof of payment cannot be sent.</p> : (
         // UI refresh: the payment as a wizard. The rejection and the declined card reason show on the first step.
         <PaymentWizard title={title} after={offerOpen} price={screen.price} saving={screen.saving} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
           payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"}
-          reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} canRequestCard={screen.canRequestCard} payInFull={screen.payInFull}
+          reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} payInFull={screen.payInFull}
+          termsPath={screen.termsPath} revolutTag={screen.help.revolutTag} whatsappUrl={screen.help.whatsappUrl}
           notice={(screen.rejection || screen.card.declined) ? <>
             {screen.rejection && <Alert tone="error" title="We could not confirm your payment">{screen.rejection}</Alert>}
             {screen.card.declined && <Alert tone="warning" title="Pay by bank transfer">{screen.card.declined}</Alert>}

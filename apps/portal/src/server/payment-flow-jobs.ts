@@ -224,9 +224,11 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       if (nowMs >= deadlineMs) {
         // Item 6: the offer ended. A Card link sent with its invoice still open goes to the admins to cancel; nothing else is sent for an expired offer.
         if (row.status === "card_link_sent") {
-          const open = await database.prepare("SELECT 1 FROM card_requests WHERE submission_id = ? AND closed_at IS NULL AND invoice_url IS NOT NULL AND invoice_cancelled_at IS NULL").bind(row.id).first();
+          // Issue #180: or a staff-issued card link still open and not cancelled.
+          const openSql = "(EXISTS (SELECT 1 FROM card_requests WHERE submission_id = ? AND closed_at IS NULL AND invoice_url IS NOT NULL AND invoice_cancelled_at IS NULL) OR EXISTS (SELECT 1 FROM card_links WHERE submission_id = ? AND closed_at IS NULL AND cancelled_at IS NULL))";
+          const open = await database.prepare(`SELECT 1 WHERE ${openSql}`).bind(row.id, row.id).first();
           if (open && await once(deps, `flag:expired-invoice:${row.id}:${row.offer_deadline_at ? epoch : row.offer_expires_on}`, at, null, () => raiseFlag(deps, plan, "expired_invoice", at), both(sameState(row.id, row.state), {
-            sql: "EXISTS (SELECT 1 FROM card_requests WHERE submission_id = ? AND closed_at IS NULL AND invoice_url IS NOT NULL AND invoice_cancelled_at IS NULL)", binds: [row.id] }))) counts.expiredInvoiceFlags++;
+            sql: openSql, binds: [row.id, row.id] }))) counts.expiredInvoiceFlags++;
         }
         continue;
       }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
-import { canSetFundsReviewer, paymentScreen, planAction, planReview, requestCard, setFundsReviewer, uploadProof } from "../src/server/payment-flow";
+import { canSetFundsReviewer, paymentScreen, planAction, planReview, setFundsReviewer, uploadProof } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { bootstrapFundsReviewerSql, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
@@ -15,7 +15,8 @@ import { onboardingPhase, playerWizardSteps, wizardSteps } from "../src/lib/play
 import { cvFailedMail } from "../src/lib/cv-mail";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
-import { receiptFile } from "./onboarding-fixtures";
+import { receiptFile, seedOldCardRequest } from "./onboarding-fixtures";
+import { TERMS_VERSION } from "../src/lib/payment-plan";
 
 /*
  * Plan 0108, the review fixes of PR #150, against a local D1 with a recording mailer and no network: the funds reviewer permission (1), a short second payment (2), concurrent card
@@ -30,7 +31,7 @@ const sub = seedSubmissionId;
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const jsonRequest = (path: string, body: unknown, method = "POST") => new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 async function proofRequest() {
-  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name);
+  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name); form.set("terms", TERMS_VERSION);
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   return new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
 }
@@ -115,10 +116,10 @@ test("item 2: a short second payment stays due: amount on the screen, reminders,
 });
 
 test("item 3: approve and decline at the same time: one wins, the other changes nothing (no mixed state); two declines write one event", async () => {
-  const { proxy, database, flow, act, status, count } = await setupDb(["awaiting_payment_split", "awaiting_payment"]);
+  const { proxy, database, act, status, count } = await setupDb(["awaiting_payment_split", "awaiting_payment"]);
   try {
-    const card = { reason: "fees", tickTerms: true, tickCardholder: true };
-    for (const state of ["awaiting_payment_split", "awaiting_payment"] as const) assert.equal((await requestCard(jsonRequest("/api/player/payment/card", card), flow, player(state))).status, 200);
+    // Card requests made before issue #180 (the player API now answers 410).
+    for (const state of ["awaiting_payment_split", "awaiting_payment"] as const) await seedOldCardRequest(database, sub(state));
     const both = await Promise.all([act("awaiting_payment_split", { action: "approve_card", invoiceUrl: "https://fxp.myshopify.com/invoices/x" }), act("awaiting_payment_split", { action: "decline_card", reason: "No" })]);
     assert.deepEqual(codes(both), [200, 409]);
     const row = await database.prepare("SELECT s.status, p.paid_in_full_card, c.action, c.closed_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id JOIN card_requests c ON c.submission_id = s.id WHERE s.id = ?")

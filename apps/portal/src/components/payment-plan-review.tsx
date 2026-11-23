@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, DatePicker, DetailHeader, Dropdown, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, StatusBadge, TextareaField, buttonClass } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import type { StatusTone } from "@fxp/design-system";
-import { BANK_CURRENCIES, PAYMENT_METHODS, countryName } from "@/lib/payment-plan";
+import { PAYMENT_METHODS, countryName, moneyMinor } from "@/lib/payment-plan";
 import { longDate, longDateTime } from "@/lib/dates";
 import type { PlanReview } from "@/server/payment-flow";
 import type { RegistrationStatus } from "@/lib/player-approvals";
@@ -14,7 +14,7 @@ import { emptySetup } from "@/lib/payment-plan";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "proof" | "record" | "funds" | "login" | "invoice";
+type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 
 /**
@@ -26,8 +26,11 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
   const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
-  // Issue #176: the currency and the amount actually received, for the invoice (decision Q4). Empty: euros, or the euro amount at the plan's fixed rate.
-  const [currency, setCurrency] = useState(initial.paymentCurrency), [received, setReceived] = useState(""), [secondCurrency, setSecondCurrency] = useState(initial.paymentCurrency), [secondReceived, setSecondReceived] = useState("");
+  // Issue #180: the currency each transfer arrived in, defaulting to what the player declared with the waiting proof, else the plan's payment currency (issue #176); the card link
+  // form (invoice link and reason). The amount is typed in that currency (its euro value at the locked rate counts), so it is also the amount received for the invoice.
+  const declaredOf = (seq: 1 | 2) => initial.payments.find(payment => payment.seq === seq && payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt)?.declaredCurrency ?? initial.paymentCurrency;
+  const [currency, setCurrency] = useState(declaredOf(1)), [secondCurrency, setSecondCurrency] = useState(declaredOf(2));
+  const [linkUrl, setLinkUrl] = useState(""), [linkReason, setLinkReason] = useState("");
   const { reviewer } = review;
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
   const notice = (at: Spot) => message?.at === at ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
@@ -36,7 +39,12 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/plan`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string };
-      if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "success", text: done, at }); setReason(""); setCardReason(""); if (data.review.status === "card_link_sent") setMethod("card"); }
+      const short = (data as { shortOfQuote?: string; quote?: string }).shortOfQuote;
+      if (response.ok && data.review) {
+        setReview(data.review); setMessage({ tone: "success", text: short ? `${done} It is ${short} short of the locked quote of ${(data as { quote?: string }).quote}; the rest stays due.` : done, at }); setReason(""); setCardReason("");
+        if (data.review.status === "card_link_sent") { setMethod("card"); setCurrency("EUR"); }
+        if (at === "cardLink") { setLinkUrl(""); setLinkReason(""); }
+      }
       else setMessage({ tone: "error", text: data.error || "The change could not be saved. Try again.", at });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at }); }
     finally { setBusy(false); }
@@ -73,11 +81,27 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     { label: "Bank transfer price", value: review.price, figure: true }, { label: "Standard price", value: review.standardPrice, figure: true }, { label: "Saving", value: review.saving, figure: true },
     ...(review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
     { label: "Offer expiry", value: review.offerDeadlineText ?? longDate(review.offerExpiresOn) }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
-    { label: "Rate fixed", value: review.fxCurrency ? `${review.fxRate} ${review.fxCurrency} per EUR` : "EUR" }, { label: "Reference", value: review.reference, figure: true },
+    { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)})` : ""}` : "EUR only" },
+    { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
     { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})` : "Not yet" },
   ];
   const recordable = reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status);
+  // Issue #180: the locked quote of what is due now in the chosen currency, and whether the amount typed is below it (staff can still record it).
+  const quoteOf = (seq: 1 | 2, code: string) => review.quotes.find(quote => quote.seq === seq && quote.currency === code);
+  const currencies = (seq: 1 | 2) => review.quotes.filter(quote => quote.seq === seq).map(quote => quote.currency);
+  const shortfall = (seq: 1 | 2, code: string, typed: string) => {
+    const quote = quoteOf(seq, code), minor = Math.round(Number(typed) * 100);
+    return quote && typed && Number.isFinite(minor) && minor > 0 && minor < quote.amountMinor ? moneyMinor(quote.amountMinor - minor, code) : null;
+  };
+  const quoteLine = (seq: 1 | 2, code: string, typed: string) => {
+    const quote = quoteOf(seq, code), short = shortfall(seq, code, typed);
+    return <>
+      {quote && <p className="muted">Locked quote for what is due now: <strong className="fxp-figure">{quote.text}</strong>{code !== "EUR" ? " (at the rate locked on the offer)" : ""}.</p>}
+      {short && <Alert tone="warning" title="Below the locked quote">This is {short} short of the quote in {code}. You can still record it; the rest stays due.</Alert>}
+    </>;
+  };
+  const firstCurrency = method === "card" ? "EUR" : currency;
   return (
     <div className="admin-grid plan-review">
       <DetailHeader title={review.playerName || review.playerEmail} meta={[review.playerEmail]} badges={<StatusBadge tone={TONE[review.status] ?? "neutral"}>{review.statusLabel}</StatusBadge>} />
@@ -134,6 +158,37 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {!(reviewer && review.card.open) && notice("card")}
           </Card>
         )}
+        {(review.cardLinks.length > 0 || review.canIssueCardLink) && (
+          <Card className="card-review">
+            <div className="plan-review__head"><h2>Card link</h2>{review.cardLinks[0] && <StatusBadge tone={review.cardLinks[0].open ? "info" : "neutral"}>{review.cardLinks[0].open ? (review.cardLinks[0].cancelledAt ? "Invoice cancelled" : "Open") : "Closed"}</StatusBadge>}</div>
+            {review.cardLinks.map(link => (
+              <PropertyList key={link.id} aria-label="Card link" labelWidth={160}>
+                <PropertyRow label="Issued">{when(link.issuedAt)} by {link.issuedBy}</PropertyRow>
+                <PropertyRow label="Reason">{link.reason}</PropertyRow>
+                <PropertyRow label="Card price">{link.price}, paid in full</PropertyRow>
+                <PropertyRow label="Shopify invoice"><a href={link.invoiceUrl} target="_blank" rel="noopener noreferrer">open the invoice</a>{link.cancelledAt ? ` · cancelled ${when(link.cancelledAt)}` : ""}</PropertyRow>
+                {link.closedAt && <PropertyRow label="Closed">{when(link.closedAt)}</PropertyRow>}
+              </PropertyList>
+            ))}
+            {reviewer && review.status === "card_link_sent" && review.cardLinks[0]?.open && !review.card?.open && (
+              <ActionStack notice={notice("cardLink")}>
+                <ButtonGroup label="Card link actions">
+                  {!review.cardLinks[0].cancelledAt && <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm("Record that you cancelled the unpaid Shopify invoice?")) void act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "cardLink"); }}>Invoice cancelled</ButtonGroupItem>}
+                  <ButtonGroupItem disabled={busy || !review.cardLinks[0].cancelledAt} onClick={() => void act({ action: "return_to_bank" }, "Returned to bank transfer. The link was removed.", "cardLink")}>Return to bank transfer</ButtonGroupItem>
+                </ButtonGroup>
+              </ActionStack>
+            )}
+            {review.canIssueCardLink && (
+              <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={event => { event.preventDefault(); if (window.confirm(`Issue a card link at ${review.cardLinkPrice}, paid in full? The player is told by email.`)) void act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink"); }}>
+                <Alert tone="info" title="Card payment is not offered on request">Only when the team agrees. Create the Shopify draft order by hand at {review.cardLinkPrice} (the full price + 5%, paid in full; a split becomes one payment) and paste its invoice link. The player sees the price, never how it was worked out.</Alert>
+                <FormField label="Shopify invoice link" required><Input name="cardLinkUrl" type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} placeholder="https://" /></FormField>
+                <FormField label="Why card" required help="Kept on the player record and in the evidence log. The player does not see it."><TextareaField bare rows={2} maxLength={1000} value={linkReason} onChange={event => setLinkReason(event.target.value)} /></FormField>
+                <ActionStack notice={notice("cardLink")}><Button type="submit" variant="secondary" disabled={busy || !linkUrl.trim() || !linkReason.trim()}>Issue card link</Button></ActionStack>
+              </form>
+            )}
+            {!reviewer && notice("cardLink")}
+          </Card>
+        )}
         {review.split?.custom && (
           <Card>
             <h2>Split approval</h2>
@@ -178,7 +233,8 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {review.payments.map(payment => (
               <div key={payment.id} className="plan-review__payment">
                 <p><strong>{payment.seq === 1 ? "First payment" : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.voidedAt ? ` · voided: ${payment.voidReason}` : payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
-                {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.amount}{payment.received ? ` (${payment.received})` : ""} received {payment.receivedOn ? longDate(payment.receivedOn) : ""}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
+                {payment.declared && <p className="muted">Player ticked they sent {payment.declared} ({payment.declaredCurrency})</p>}
+                {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.received ? `${payment.received} (${payment.amount}${payment.paidRate ? " at the locked rate" : ""})` : payment.amount} received {payment.receivedOn ? longDate(payment.receivedOn) : ""}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
                 {reviewer && voidable(payment) && (
                   <ButtonGroup label="Recorded part actions">
                     <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => { if (window.confirm(`Void the recorded ${payment.amount ?? "amount"}? It stops counting; record the right amount after.`)) void act({ action: "void_payment", paymentId: payment.id, reason }, "Recorded part voided. Record the right amount.", "proof"); }}>Void recorded part</ButtonGroupItem>
@@ -197,16 +253,16 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {notice("proof")}
           </div>
           {recordable && (
-            <form className="fxp-stack plan-review__section" aria-label="Record payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 1, method, amount, receivedOn, currency, ...(received && currency !== "EUR" ? { receivedAmount: received } : {}), ...(method === "card" ? { shopifyOrder: order } : {}) }, "Payment recorded.", "record"); }}>
+            <form className="fxp-stack plan-review__section" aria-label="Record payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 1, method, amount, currency: firstCurrency, receivedOn, ...(method === "card" ? { shopifyOrder: order } : {}) }, "Payment recorded.", "record"); }}>
               <h3>Record payment</h3>
-              <p className="muted">Check the bank (or Shopify) for the reference {review.reference} first. Enter the amount that arrived.</p>
+              <p className="muted">Check the bank (or Shopify) for the reference {review.reference} first. Enter the amount that arrived, in the currency it arrived in.</p>
               <div className="wizard-grid">
                 <FormField label="Method"><Dropdown name="method" options={PAYMENT_METHODS} value={method} onChange={setMethod} /></FormField>
-                <FormField label="Amount received"><MoneyInput name="amount" currency="EUR" value={amount} onChange={setAmount} /></FormField>
+                <FormField label="Amount received"><MoneyInput name="amount" currency={firstCurrency} currencies={method === "card" ? undefined : currencies(1)} onCurrencyChange={setCurrency} value={amount} onChange={setAmount} /></FormField>
                 <FormField label="Date received"><DatePicker name="receivedOn" value={receivedOn} onChange={setReceivedOn} /></FormField>
-                <FormField label="Amount in the currency received" help="For the invoice. Leave it empty for euros, or for the euro amount at the plan's fixed rate."><MoneyInput name="receivedAmount" currency={currency} currencies={BANK_CURRENCIES} onCurrencyChange={setCurrency} value={currency === "EUR" ? amount : received} disabled={currency === "EUR"} onChange={setReceived} /></FormField>
                 {method === "card" && <FormField label="Shopify order number"><Input name="shopifyOrder" value={order} onChange={event => setOrder(event.target.value)} /></FormField>}
               </div>
+              {quoteLine(1, firstCurrency, amount)}
               <ActionStack notice={notice("record")}><Button type="submit" variant="secondary" disabled={busy}>Record payment</Button></ActionStack>
             </form>
           )}
@@ -229,13 +285,13 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
                 Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}
               </Alert>}
               {reviewer && !review.second.recorded ? (
-                <form className="fxp-stack" aria-label="Record second payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 2, method: "bank_transfer", amount: second.amount, receivedOn: second.receivedOn, currency: secondCurrency, ...(secondReceived && secondCurrency !== "EUR" ? { receivedAmount: secondReceived } : {}) }, "Second payment recorded.", "second"); }}>
+                <form className="fxp-stack" aria-label="Record second payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 2, method: "bank_transfer", amount: second.amount, currency: secondCurrency, receivedOn: second.receivedOn }, "Second payment recorded.", "second"); }}>
                   <p className="muted">Bank transfer only. Check the bank for the reference {review.reference} first. The status stays Funds received.</p>
                   <div className="wizard-grid">
-                    <FormField label="Amount received"><MoneyInput name="secondAmount" currency="EUR" value={second.amount} onChange={value => setSecond({ ...second, amount: value })} /></FormField>
+                    <FormField label="Amount received"><MoneyInput name="secondAmount" currency={secondCurrency} currencies={currencies(2)} onCurrencyChange={setSecondCurrency} value={second.amount} onChange={value => setSecond({ ...second, amount: value })} /></FormField>
                     <FormField label="Date received"><DatePicker name="secondReceivedOn" value={second.receivedOn} onChange={value => setSecond({ ...second, receivedOn: value })} /></FormField>
-                    <FormField label="Amount in the currency received" help="For the invoice. Leave it empty for euros, or for the euro amount at the plan's fixed rate."><MoneyInput name="secondReceivedAmount" currency={secondCurrency} currencies={BANK_CURRENCIES} onCurrencyChange={setSecondCurrency} value={secondCurrency === "EUR" ? second.amount : secondReceived} disabled={secondCurrency === "EUR"} onChange={setSecondReceived} /></FormField>
                   </div>
+                  {quoteLine(2, secondCurrency, second.amount)}
                   <ActionStack notice={notice("second")}><Button type="submit" variant="secondary" disabled={busy}>Record second payment</Button></ActionStack>
                 </form>
               ) : notice("second")}

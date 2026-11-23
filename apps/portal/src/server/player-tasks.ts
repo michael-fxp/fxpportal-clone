@@ -26,8 +26,9 @@ type Registration = { id: string; flow_version: number; status: string; answers_
 const newest = (database: D1Database, accountId: string) => database.prepare(`SELECT s.id, s.flow_version, s.status, s.answers_json, p.payer_name, p.payer_email, p.payer_whatsapp, p.terms_accepted_at,
   EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id) AS details
   FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(accountId).first<Registration>();
+// Issue #180: the Terms of Service are accepted with the proof (or not at all for a card link a funds reviewer issued), so they no longer gate Steps 1 to 5; the status does.
 // Issue #176: the steps stay locked until the invoice details are sent (the compulsory screen comes first).
-const open = (row: Registration | null): row is Registration => !!row && row.flow_version === 2 && NEW_FLOW_OPEN.includes(row.status) && !!row.terms_accepted_at && row.details === 1;
+const open = (row: Registration | null): row is Registration => !!row && row.flow_version === 2 && NEW_FLOW_OPEN.includes(row.status) && row.details === 1;
 
 /** The wizard's view of the three stored tasks, or null when the old steps apply (an old-flow registration, or a new-flow one before the payment check). Never throws. */
 export async function playerTasks(database: D1Database, accountId: string): Promise<PlayerTasksView | null> {

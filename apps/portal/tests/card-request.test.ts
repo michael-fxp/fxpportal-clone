@@ -5,15 +5,18 @@ import type { FlowDeps } from "../src/server/payment-flow";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { CARD_DECLINED_SUBJECT, CARD_LINK_SUBJECT, CARD_RETURNED_SUBJECT } from "../src/lib/payment-flow-mail";
+import { wordingProblems } from "../src/lib/payment-plan";
 import { ownContactId } from "../src/server/own-contact";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
 import { receiptFile } from "./onboarding-fixtures";
+import { TERMS_VERSION } from "../src/lib/payment-plan";
 
 /*
- * Plan 0108, plan 2 (AC 9, 10, 12, 13, 18 card parts): the card request against a local D1, with a recording mailer and no network. The request, both ticks, the switch to pay in full
- * and the split coming back, Approve with the Shopify invoice link, Decline with a reason, Contact first, Invoice cancelled and Return to bank transfer, card Funds received, the
- * reviewer alert, the permission, the payment-screen-only gate in the card statuses and the evidence events.
+ * Plan 0108, plan 2 (AC 9, 10, 13, 18 card parts) and issue #180 against a local D1, with a recording mailer and no network. Issue #180: the player card API refuses every request
+ * (410, nothing written); a funds reviewer issues a card link directly (full price + 5%, full payment only, logged with who and why). A card request made before #180 (seeded) still
+ * works for staff: the switch to pay in full and the split coming back, Approve with the Shopify invoice link, Decline with a reason, Contact first, Invoice cancelled and Return to
+ * bank transfer, card Funds received, the permission, the payment-screen-only gate in the card statuses and the evidence events.
  */
 const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z"), INVOICE = "https://fxp.myshopify.com/invoices/abc123";
 const REVIEWER = { id: "lore", role: "admin", status: "active", mustChangePassword: false };
@@ -23,9 +26,19 @@ const sub = seedSubmissionId;
 const jsonRequest = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 const ask = (body: unknown) => jsonRequest("/api/player/payment/card", body);
 const VALID = { reason: "fees", tickTerms: true, tickCardholder: true };
+/** A card request made before issue #180 (the player API no longer takes one): the request row, the switch to pay in full with the split kept, Card requested. */
+async function oldRequest(database: D1Database, state: SeedState, reason = "fees", otherText: string | null = null) {
+  const id = sub(state), requestId = `old-cr-${crypto.randomUUID()}`;
+  await database.batch([
+    database.prepare("INSERT INTO card_requests(id, submission_id, reason, other_text, tick_terms, tick_cardholder, requested_at) VALUES (?,?,?,?,1,1,?)").bind(requestId, id, reason, otherText, "2026-11-18T01:00:00.000Z"),
+    database.prepare(`UPDATE payment_plans SET paid_in_full_card = 1, split_saved_json = CASE WHEN payment_option = 'split' THEN json_object('firstMinor', split_first_minor, 'secondMinor', split_second_minor, 'dueDate', split_due_date) END WHERE submission_id = ?`).bind(id),
+    database.prepare("UPDATE onboarding_submissions SET status = 'card_requested', version = version + 1 WHERE id = ?").bind(id),
+    database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(), id, "2026-11-18T01:00:00.000Z", "card_requested", null, JSON.stringify({ requestId, reason, tickTerms: true, tickCardholder: true })),
+  ]);
+}
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 async function proofRequest() {
-  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name);
+  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name); form.set("terms", TERMS_VERSION);
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   return new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
 }
@@ -44,29 +57,108 @@ async function setupDb() {
   return { ...opened, sent, flow, status, act };
 }
 
-test("AC12 / AC13: the form's rules, the request switches a split to pay in full, Decline brings the split back, Approve sends the link, card Funds received unlocks the steps", async () => {
-  const { proxy, database, sent, flow, status, act } = await setupDb();
+test("issue #180: the player card API refuses every request and writes nothing; the player screen has no card option", async () => {
+  const { proxy, database, sent, flow, status } = await setupDb();
   try {
     const split = player("awaiting_payment_split");
     const before = await paymentScreen(flow, split);
-    assert.equal(before?.canRequestCard, true); assert.equal(before?.card.split, true, "the form adds the switch notice for a split");
-
-    // AC12: a reason is required, Other needs its text box, both ticks are required.
-    for (const body of [{ ...VALID, reason: "" }, { ...VALID, reason: "other" }, { ...VALID, tickTerms: false }, { reason: "fees", tickTerms: true }, { ...VALID, standardPrice: "1" }])
-      assert.equal((await requestCard(ask(body), flow, split)).status, 400, JSON.stringify(body));
+    assert.ok(before && !("canRequestCard" in before) && !("cardButtonLabel" in before), "no card option on the screen");
+    const count = async (sql: string) => (await database.prepare(sql).bind(sub("awaiting_payment_split")).first<{ n: number }>())?.n;
+    const events = await count("SELECT COUNT(*) n FROM plan_events WHERE submission_id = ?");
+    for (const body of [VALID, { reason: "other", otherText: "My bank blocks it", tickTerms: true, tickCardholder: true }, { reason: "" }, {}]) {
+      const response = await requestCard(ask(body), flow, split);
+      assert.equal(response.status, 410, JSON.stringify(body));
+      assert.doesNotMatch(((await response.json()) as { error: string }).error, /5\s*%|extra/i);
+    }
     assert.equal(await status("awaiting_payment_split"), "awaiting_payment", "nothing changed");
-    assert.equal((await requestCard(ask(VALID), flow, { ...split, role: "admin" })).status, 401);
+    assert.equal(await count("SELECT COUNT(*) n FROM card_requests WHERE submission_id = ?"), 0);
+    assert.equal(await count("SELECT COUNT(*) n FROM plan_events WHERE submission_id = ?"), events, "no event");
+    assert.equal((await database.prepare("SELECT paid_in_full_card FROM payment_plans WHERE submission_id = ?").bind(sub("awaiting_payment_split")).first<{ paid_in_full_card: number }>())?.paid_in_full_card, 0);
+    assert.deepEqual(sent, [], "no alert");
+  } finally { await proxy.dispose(); }
+});
 
-    // AC13 / AC9: the request sets Card requested, switches to pay in full, keeps the split, alerts the reviewer in-app and by email.
+test("issue #180: a funds reviewer issues a card link directly at the full price + 5%, full payment only, logged with who and why; the player pays it and is in", async () => {
+  const { proxy, database, sent, flow, status, act } = await setupDb();
+  try {
+    const split = player("awaiting_payment_split"), id = sub("awaiting_payment_split");
+    const issue = { action: "issue_card_link", invoiceUrl: INVOICE, reason: "Bank blocks international transfers; agreed on the call" };
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.canIssueCardLink, true);
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.cardLinkPrice, "€2,625.00", "€2,500.00 + 5%, exact cents");
+    assert.equal((await act("awaiting_payment_split", issue, OTHER_ADMIN)).status, 403, "funds reviewers only");
+    assert.equal((await act("awaiting_payment_split", { ...issue, invoiceUrl: "http://not-secure.test/x" })).status, 400);
+    assert.equal((await act("awaiting_payment_split", { ...issue, reason: " " })).status, 400, "a reason is required");
+    assert.equal((await act("awaiting_payment_split", { ...issue, reason: "x".repeat(1001) })).status, 400);
+    assert.equal((await act("awaiting_payment_split", { ...issue, price: "1" })).status, 400, "the price is never taken from the browser");
     sent.length = 0;
-    const done = await requestCard(ask({ reason: "other", otherText: "My bank blocks it", tickTerms: true, tickCardholder: true }), flow, split);
-    assert.equal(done.status, 200, await done.clone().text());
+    assert.equal((await act("awaiting_payment_split", issue)).status, 200);
+    assert.equal(await status("awaiting_payment_split"), "card_link_sent");
+    const plan = await database.prepare("SELECT paid_in_full_card, split_saved_json, card_price_minor FROM payment_plans WHERE submission_id = ?").bind(id).first<{ paid_in_full_card: number; split_saved_json: string; card_price_minor: number }>();
+    assert.equal(plan?.paid_in_full_card, 1, "full payment only"); assert.equal(plan?.card_price_minor, 262500);
+    assert.deepEqual(JSON.parse(plan!.split_saved_json), { firstMinor: 125000, secondMinor: 125000, dueDate: null }, "the split is kept");
+    const link = await database.prepare("SELECT invoice_url, price_minor, reason, issued_by, closed_at FROM card_links WHERE submission_id = ?").bind(id).first();
+    assert.deepEqual(link, { invoice_url: INVOICE, price_minor: 262500, reason: issue.reason, issued_by: "lore", closed_at: null });
+    const event = await database.prepare("SELECT actor_user_id, detail_json FROM plan_events WHERE submission_id = ? AND kind = 'card_link_issued'").bind(id).first<{ actor_user_id: string; detail_json: string }>();
+    assert.equal(event?.actor_user_id, "lore");
+    assert.deepEqual((({ by, reason, price }) => ({ by, reason, price }))(JSON.parse(event!.detail_json) as Record<string, unknown>), { by: "lore", reason: issue.reason, price: "€2,625.00" });
+    assert.equal((await act("awaiting_payment_split", issue)).status, 409, "one link at a time");
+    // On the player record: who issued it, why and the price.
+    const review = await planReview(database, id, { id: "lore", reviewer: true });
+    assert.equal(review?.cardLinks.length, 1); assert.equal(review?.cardLinks[0].issuedBy, "Lore"); assert.equal(review?.cardLinks[0].reason, issue.reason); assert.equal(review?.cardLinks[0].price, "€2,625.00");
+    assert.equal(review?.canIssueCardLink, false);
+    // The player (and the separate payer) get the link: the price, never how it was worked out.
+    assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [["pay-awaiting-payment-split@example.test", CARD_LINK_SUBJECT], ["payer@example.test", CARD_LINK_SUBJECT]]);
+    assert.ok(sent[0].text.includes("€2,625.00") && sent[0].text.includes(INVOICE)); assert.deepEqual(wordingProblems(sent[0].text, true), []); assert.doesNotMatch(sent[0].text, /5\s*%/);
+    const screen = await paymentScreen(flow, split);
+    assert.equal(screen?.card.invoiceUrl, INVOICE); assert.equal(screen?.card.price, "€2,625.00"); assert.equal(screen?.split, null); assert.equal(screen?.canUpload, false);
+    assert.equal(await playerRedirect(database, split), "/player/payment");
+    // Paid by card in full: Funds received closes the link.
+    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "2625", receivedOn: "2026-11-18", shopifyOrder: "#2001" })).status, 200);
+    assert.equal((await act("awaiting_payment_split", { action: "funds_received" })).status, 200);
+    assert.equal(await status("awaiting_payment_split"), "funds_received");
+    assert.ok((await database.prepare("SELECT closed_at FROM card_links WHERE submission_id = ?").bind(id).first<{ closed_at: string }>())?.closed_at);
+    assert.equal((await paymentScreen(flow, split))?.second, null, "full payment only: no second payment");
+
+    // Not once a proof waits: the player is paying by bank transfer.
+    const full = player("awaiting_payment");
+    assert.equal((await uploadProof(await proofRequest(), flow, full)).status, 200);
+    await database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = ?").bind(sub("awaiting_payment")).run();
+    assert.equal((await act("awaiting_payment", issue)).status, 409);
+    assert.equal((await database.prepare("SELECT COUNT(*) n FROM card_links WHERE submission_id = ?").bind(sub("awaiting_payment")).first<{ n: number }>())?.n, 0);
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #180: a staff-issued card link: Invoice cancelled, then Return to bank transfer brings back the bank price", async () => {
+  const { proxy, database, sent, flow, status, act } = await setupDb();
+  try {
+    const full = player("awaiting_payment");
+    assert.equal((await act("awaiting_payment", { action: "issue_card_link", invoiceUrl: INVOICE, reason: "Agreed exception" })).status, 200);
+    assert.equal((await act("awaiting_payment", { action: "return_to_bank" })).status, 409, "the unpaid invoice is not cancelled yet");
+    assert.equal((await act("awaiting_payment", { action: "invoice_cancelled" })).status, 200);
+    assert.equal((await act("awaiting_payment", { action: "invoice_cancelled" })).status, 409, "once");
+    assert.equal((await paymentScreen(flow, full))?.card.invoiceUrl, null, "a cancelled invoice is not offered");
+    sent.length = 0;
+    assert.equal((await act("awaiting_payment", { action: "return_to_bank" })).status, 200);
+    assert.equal(await status("awaiting_payment"), "awaiting_payment");
+    assert.equal(sent[0].subject, CARD_RETURNED_SUBJECT);
+    const plan = await database.prepare("SELECT paid_in_full_card, card_price_minor FROM payment_plans WHERE submission_id = ?").bind(sub("awaiting_payment")).first();
+    assert.deepEqual(plan, { paid_in_full_card: 0, card_price_minor: null });
+    assert.equal((await paymentScreen(flow, full))?.canUpload, true);
+    const kinds = (await database.prepare("SELECT kind FROM plan_events WHERE submission_id = ?").bind(sub("awaiting_payment")).all<{ kind: string }>()).results.map(row => row.kind);
+    for (const kind of ["card_link_issued", "invoice_cancelled", "card_returned"]) assert.ok(kinds.includes(kind), kind);
+  } finally { await proxy.dispose(); }
+});
+
+test("AC13 (a card request made before issue #180): the request switches a split to pay in full, Decline brings the split back, Approve sends the link, card Funds received unlocks the steps", async () => {
+  const { proxy, database, sent, flow, status, act } = await setupDb();
+  try {
+    const split = player("awaiting_payment_split");
+    assert.equal((await paymentScreen(flow, split))?.card.split, true);
+    sent.length = 0;
+    await oldRequest(database, "awaiting_payment_split", "other", "My bank blocks it");
     assert.equal(await status("awaiting_payment_split"), "card_requested");
     const plan = await database.prepare("SELECT paid_in_full_card, split_saved_json, split_first_minor FROM payment_plans WHERE submission_id = ?").bind(sub("awaiting_payment_split")).first<{ paid_in_full_card: number; split_saved_json: string; split_first_minor: number }>();
     assert.equal(plan?.paid_in_full_card, 1); assert.deepEqual(JSON.parse(plan!.split_saved_json), { firstMinor: 125000, secondMinor: 125000, dueDate: null }); assert.equal(plan?.split_first_minor, 125000);
-    assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [["lore@example.test", "Card request to review: Pay awaiting payment split"]]);
-    assert.match(sent[0].text, /Other: My bank blocks it/);
-    assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE account_id = 'lore' AND kind = 'payment_card'").first<{ n: number }>())?.n, 1);
     const stored = await database.prepare("SELECT reason, other_text, tick_terms, tick_cardholder FROM card_requests WHERE submission_id = ?").bind(sub("awaiting_payment_split")).first();
     assert.deepEqual(stored, { reason: "other", other_text: "My bank blocks it", tick_terms: 1, tick_cardholder: 1 });
 
@@ -74,9 +166,9 @@ test("AC12 / AC13: the form's rules, the request switches a split to pay in full
     assert.equal(await playerRedirect(database, split), "/player/payment");
     assert.equal(await ownContactId(database, split.id), null, "the CV and footage APIs refuse");
     const requested = await paymentScreen(flow, split);
-    assert.equal(requested?.canUpload, false); assert.equal(requested?.canRequestCard, false); assert.equal(requested?.split, null, "pay in full at the standard price");
+    assert.equal(requested?.canUpload, false); assert.equal(requested?.split, null, "pay in full at the standard price"); assert.equal(requested?.card.price, "€2,630.00");
     assert.equal((await uploadProof(await proofRequest(), flow, split)).status, 409);
-    assert.equal((await requestCard(ask(VALID), flow, split)).status, 409);
+    assert.equal((await requestCard(ask(VALID), flow, split)).status, 410);
     assert.equal((await act("awaiting_payment_split", { action: "funds_received" })).status, 409);
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-18" })).status, 409);
 
@@ -101,8 +193,8 @@ test("AC12 / AC13: the form's rules, the request switches a split to pay in full
     assert.equal((await act("awaiting_payment_split", { action: "decline_card", reason: "again" })).status, 409, "a second click changes nothing");
     assert.equal((await cardQueue(database)).length, 0);
 
-    // A new request, then Approve with the Shopify invoice link: Card link sent, the player sees the link.
-    assert.equal((await requestCard(ask(VALID), flow, split)).status, 200);
+    // A new (older-style) request, then Approve with the Shopify invoice link: Card link sent, the player sees the link.
+    await oldRequest(database, "awaiting_payment_split");
     sent.length = 0;
     assert.equal((await act("awaiting_payment_split", { action: "approve_card", invoiceUrl: "http://not-secure.test/x" })).status, 400);
     assert.equal((await act("awaiting_payment_split", { action: "approve_card", invoiceUrl: INVOICE })).status, 200);
@@ -137,6 +229,7 @@ test("AC12 / AC13: the form's rules, the request switches a split to pay in full
     const csv = await (await evidenceExport(new Request(`${ORIGIN}/api/approvals/x/evidence?format=json`, { headers: { host: "portal.test" } }), flow, REVIEWER, sub("awaiting_payment_split"))).json() as { events: { kind: string; at: string; detail: string }[] };
     const kinds = csv.events.map(event => event.kind);
     for (const kind of ["card_requested", "card_contact_first", "card_declined", "card_approved", "invoice_sent", "payment_recorded", "funds_received"]) assert.ok(kinds.includes(kind), kind);
+    assert.ok(!kinds.includes("card_link_issued"));
     const first = csv.events.find(event => event.kind === "card_requested")!;
     assert.ok(first.at); assert.match(first.detail, /"reason":"other"/); assert.match(first.detail, /"tickTerms":true/); assert.match(first.detail, /"tickCardholder":true/);
     assert.equal(csv.events.filter(event => event.kind === "card_declined").length, 1, "the refused second decline wrote no event");
@@ -144,17 +237,17 @@ test("AC12 / AC13: the form's rules, the request switches a split to pay in full
   } finally { await proxy.dispose(); }
 });
 
-test("AC13: Return to bank transfer from Card link sent only after Invoice cancelled; the link goes away; no card button after the first payment or after expiry", async () => {
+test("AC13 (a card request made before issue #180): Return to bank transfer from Card link sent only after Invoice cancelled; the link goes away; the card API stays closed", async () => {
   const { proxy, database, sent, flow, status, act } = await setupDb();
   try {
     const full = player("awaiting_payment");
     assert.equal((await paymentScreen(flow, full))?.card.split, false, "pay in full: no switch notice");
-    assert.equal((await requestCard(ask({ reason: "prefer_card", tickTerms: true, tickCardholder: true }), flow, full)).status, 200);
+    await oldRequest(database, "awaiting_payment", "prefer_card");
     // A return straight from Card requested works too (a transfer in progress).
     assert.equal((await act("awaiting_payment", { action: "return_to_bank" })).status, 200);
     assert.equal(await status("awaiting_payment"), "awaiting_payment");
     assert.equal((await paymentScreen(flow, full))?.card.returned, true);
-    assert.equal((await requestCard(ask(VALID), flow, full)).status, 200);
+    await oldRequest(database, "awaiting_payment");
     assert.equal((await act("awaiting_payment", { action: "approve_card", invoiceUrl: INVOICE })).status, 200);
     assert.equal((await act("awaiting_payment", { action: "return_to_bank" })).status, 409, "the unpaid invoice is not cancelled yet");
     assert.equal((await act("awaiting_payment", { action: "invoice_cancelled" })).status, 200);
@@ -170,15 +263,10 @@ test("AC13: Return to bank transfer from Card link sent only after Invoice cance
     const kinds = (await database.prepare("SELECT kind FROM plan_events WHERE submission_id = ?").bind(sub("awaiting_payment")).all<{ kind: string }>()).results.map(row => row.kind);
     for (const kind of ["card_returned", "invoice_cancelled", "invoice_sent"]) assert.ok(kinds.includes(kind), kind);
 
-    // After the first payment (proof uploaded) the button does not show and a request is refused.
+    // After the first payment (proof uploaded) and after the offer expiry the card API stays closed.
     assert.equal((await uploadProof(await proofRequest(), flow, full)).status, 200);
-    assert.equal((await paymentScreen(flow, full))?.canRequestCard, false);
-    assert.equal((await requestCard(ask(VALID), flow, full)).status, 409);
-
-    // After the offer expiry: no card request.
+    assert.equal((await requestCard(ask(VALID), flow, full)).status, 410);
     const late: FlowDeps = { ...flow, now: () => Date.parse("2026-12-02T02:00:00Z") };
-    const split = player("awaiting_payment_split");
-    assert.equal((await paymentScreen(late, split))?.canRequestCard, false);
-    assert.equal((await requestCard(ask(VALID), late, split)).status, 409);
+    assert.equal((await requestCard(ask(VALID), late, player("awaiting_payment_split"))).status, 410);
   } finally { await proxy.dispose(); }
 });

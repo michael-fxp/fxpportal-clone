@@ -46,14 +46,13 @@ export function nextPlanStatus(from: string, action: PlanAction): PlanStatus | u
 }
 
 /**
- * Where a signed-in player must go (direct route enforcement). Old-flow players and players with no new-flow record are never redirected. A new-flow player who has not accepted the
- * terms, or whose status allows only the payment screen, goes to `/player/payment`. From Proof uploaded (bank transfer) and from Funds received (card players never pass Proof
- * uploaded) the invoice details come first (`/player/invoice-details`, issue #176); then Steps 1 to 5 open. A rejected first proof is Awaiting payment again: locked, with what the
- * player sent kept.
+ * Where a signed-in player must go (direct route enforcement). Old-flow players and players with no new-flow record are never redirected. A new-flow player whose status allows only
+ * the payment screen goes to `/player/payment`. From Proof uploaded (bank transfer) and from Funds received (card players never pass Proof uploaded) the invoice details come first
+ * (`/player/invoice-details`, issue #176); then Steps 1 to 5 open. A rejected first proof is Awaiting payment again: locked, with what the player sent kept. Issue #180: the Terms of
+ * Service are accepted in the "I sent it" tick of the proof upload (or not at all for a card link a funds reviewer issued), so they no longer gate the payment screen.
  */
-export function playerGate(record: { flowVersion: number; status: string; termsAccepted: boolean; invoiceDetails: boolean } | null): "/player/payment" | "/player/invoice-details" | null {
+export function playerGate(record: { flowVersion: number; status: string; invoiceDetails: boolean } | null): "/player/payment" | "/player/invoice-details" | null {
   if (!record || record.flowVersion !== 2) return null;
-  if (!record.termsAccepted) return "/player/payment";
   if ((PAYMENT_ONLY as readonly string[]).includes(record.status)) return "/player/payment";
   // Issue #176: after the payment, the compulsory invoice details screen (no skip, no close) until they are sent. Card players meet it at Funds received.
   return (record.status === "proof_uploaded" || record.status === "funds_received") && !record.invoiceDetails ? "/player/invoice-details" : null;
@@ -76,6 +75,11 @@ export function defaultSplit(btMinor: number): { firstMinor: number; secondMinor
   const firstMinor = Math.ceil(btMinor / 2);
   return { firstMinor, secondMinor: btMinor - firstMinor };
 }
+/**
+ * Issue #180: the price of a card payment link a funds reviewer issues without a player request: the full price + 5%, in exact cents (half a cent rounds up). Full payment only.
+ * Staff copy only; the player reads the amount, never how it was worked out.
+ */
+export const cardLinkPriceMinor = (fullMinor: number) => Math.floor((fullMinor * 105 + 50) / 100);
 /** Days from the first funds to the default second due date (PDF). */
 export const SPLIT_DAYS = 28;
 
@@ -156,6 +160,8 @@ export const bankDetailsSchema = z.strictObject({
 });
 /** Units of a currency per 1 EUR, as the admin sets it: a positive decimal. */
 export const rateOk = (value: string) => /^\d{1,6}(\.\d{1,6})?$/.test(value) && Number(value) > 0;
+/** The rate in millionths (a rate with up to 6 decimals, `rateOk`), exact. */
+const microRate = (rate: string) => { const [whole, fraction = ""] = rate.split("."); return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0").slice(0, 6) || "0"); };
 /** The euro amount in another currency at the fixed rate, rounded up to the next whole unit (item 17). */
 export function convertUp(eurMinor: number, rate: string): number {
   // Work in millionths of the rate so 1.0843 is exact.
@@ -165,13 +171,70 @@ export function convertUp(eurMinor: number, rate: string): number {
   return Number((product + unit - 1n) / unit);
 }
 
-/** The bank details the screen shows, in the PDF order, with the amount to transfer for the player's currency only (at the fixed rate) and EUR always in euros. */
+/** A transfer received in a currency (minor units) in EUR cents at the locked rate (units per 1 EUR), rounded down. An exact quote always covers its euro amount (the quote rounds up). */
+export function toEurMinor(localMinor: number, perEur: string): number {
+  return Number((BigInt(localMinor) * 1_000_000n) / microRate(perEur));
+}
+/** 1 ÷ rate (units per 1 EUR to EUR per unit, PR #196's meaning), rounded down to 10 decimals. */
+export function invertRate(perEur: string): string {
+  const scale = 10n ** 10n, value = (scale * 1_000_000n) / microRate(perEur), fraction = (value % scale).toString().padStart(10, "0").replace(/0+$/, "");
+  return fraction ? `${value / scale}.${fraction}` : `${value / scale}`;
+}
+
+/* ---------- Rates locked on the offer (issue #180) ---------- */
+
+/**
+ * The rates locked on an offer (`payment_plans.fx_rates_json`), taken from the admin's fx: settings when the offer is made or reopened. `rates` is 1 unit of the currency in EUR, the
+ * meaning PR #196 gives the column; `perEur` is the admin's own figure (units per 1 EUR), which the quotes use so they stay exact.
+ */
+export type LockedRates = { rates: Partial<Record<string, string>>; perEur: Partial<Record<string, string>>; takenAt: string; source: string };
+/** The JSON to lock on an offer from the admin's rates, or null when there is none (the offer then fixes its rate on first view, as before). */
+export function lockRates(settingsRates: Partial<Record<string, string>>, takenAt: string): string | null {
+  const perEur = Object.fromEntries(BANK_CURRENCIES.filter(currency => currency !== "EUR" && settingsRates[currency] && rateOk(settingsRates[currency]!)).map(currency => [currency, settingsRates[currency]!]));
+  if (!Object.keys(perEur).length) return null;
+  const locked: LockedRates = { rates: Object.fromEntries(Object.entries(perEur).map(([currency, rate]) => [currency, invertRate(rate)])), perEur, takenAt, source: "settings" };
+  return JSON.stringify(locked);
+}
+/**
+ * The rates an offer pays at, as units per 1 EUR by currency (EUR itself is never listed). A locked offer reads `fx_rates_json`; an older offer has at most the one rate fixed on
+ * its first view (`fx_currency`, `fx_rate`); none: EUR only.
+ */
+export function lockedRatesOf(plan: { fx_rates_json?: string | null; fx_currency?: string | null; fx_rate?: string | null }): Partial<Record<BankCurrency, string>> {
+  if (plan.fx_rates_json) {
+    try {
+      const locked = JSON.parse(plan.fx_rates_json) as Partial<LockedRates>;
+      return Object.fromEntries(Object.entries(locked.perEur ?? {}).filter(([currency, rate]) => currency !== "EUR" && (BANK_CURRENCIES as readonly string[]).includes(currency) && typeof rate === "string" && rateOk(rate))) as Partial<Record<BankCurrency, string>>;
+    } catch { return {}; }
+  }
+  return plan.fx_currency && plan.fx_rate && rateOk(plan.fx_rate) && (BANK_CURRENCIES as readonly string[]).includes(plan.fx_currency) ? { [plan.fx_currency]: plan.fx_rate } as Partial<Record<BankCurrency, string>> : {};
+}
+/** A euro amount in a currency at the locked rate, in that currency's minor units: EUR as is, any other rounded up to the next whole unit. Undefined without a locked rate. */
+export function quoteMinor(eurMinor: number, currency: string, perEur: Partial<Record<string, string>>): number | undefined {
+  if (currency === "EUR") return eurMinor;
+  const rate = perEur[currency];
+  return rate ? convertUp(eurMinor, rate) * 100 : undefined;
+}
+/** An amount in minor units with its currency's sign and two decimals. */
+export const moneyMinor = (minor: number, currency: string) => currency === "EUR" ? euro(minor) : withSign(minor / 100, currency);
+
+/**
+ * The bank details the screen shows (issue #180): every currency with FXP bank details and a locked rate (EUR always), in the PDF order, each with the amount or amounts to transfer
+ * at the locked rate. `primary` is the offer currency: the player's settlement currency when it can be paid, else EUR. All amounts are worked out here, on the server, so a currency
+ * switch on the screen needs no request and cannot change the price.
+ */
 export type BankBlock = { currency: BankCurrency; details: BankDetails; amounts: string[]; primary: boolean };
-export function bankBlocks(stored: Partial<Record<BankCurrency, BankDetails>>, input: { settlement: string; fxRate: string | null; amountsMinor: number[] }): BankBlock[] {
-  const local = input.settlement !== "EUR" && stored[input.settlement as BankCurrency] && input.fxRate ? input.settlement as BankCurrency : "EUR";
-  return BANK_CURRENCIES.filter(currency => stored[currency]).map(currency => ({
-    currency, details: stored[currency]!, primary: currency === local,
-    amounts: currency === "EUR" ? input.amountsMinor.map(euro) : currency === local ? input.amountsMinor.map(minor => money(convertUp(minor, input.fxRate!), currency)) : [],
+export function payableCurrencies(stored: Partial<Record<BankCurrency, unknown>>, perEur: Partial<Record<string, string>>): BankCurrency[] {
+  return BANK_CURRENCIES.filter(currency => stored[currency] && (currency === "EUR" || !!perEur[currency]));
+}
+export const offerCurrencyOf = (settlement: string, stored: Partial<Record<BankCurrency, unknown>>, perEur: Partial<Record<string, string>>): BankCurrency => {
+  const payable = payableCurrencies(stored, perEur);
+  return (payable as string[]).includes(settlement) ? settlement as BankCurrency : "EUR";
+};
+export function bankBlocks(stored: Partial<Record<BankCurrency, BankDetails>>, input: { settlement: string; rates: Partial<Record<string, string>>; amountsMinor: number[] }): BankBlock[] {
+  const primary = offerCurrencyOf(input.settlement, stored, input.rates);
+  return payableCurrencies(stored, input.rates).map(currency => ({
+    currency, details: stored[currency]!, primary: currency === primary,
+    amounts: input.amountsMinor.map(minor => moneyMinor(quoteMinor(minor, currency, input.rates)!, currency)),
   }));
 }
 /** The currency whose rate is fixed when the instructions first show: the player's local currency when FXP has details and a rate for it, else none (EUR). */
@@ -321,26 +384,38 @@ export function priceLine(plan: LetterPlan): string {
   return `Your price: ${euro(plan.btPriceMinor)} by bank transfer. ${save}`;
 }
 
-/** The terms version stored with each acceptance. Change it whenever the text below changes. 1.1: renamed from "Program Terms and refund policy" to "Terms of Service" (owner, 19 Nov). */
-export const TERMS_VERSION = "terms-of-service-1.1-2026-11-19";
-/** Issue #178: the public page that shows the Terms of Service (the letter's small print links to it). */
+/**
+ * The terms version stored with each acceptance. Change it whenever the text below changes. 1.1: renamed from "Program Terms and refund policy" to "Terms of Service" (owner, 19 Nov).
+ * 2.0 (issue #180, DRAFT until JAY approves it): bank transfer only, no standard-price saving, no card on request; accepted in the "I sent it" tick of the payment screen.
+ */
+export const TERMS_VERSION = "terms-of-service-2.0-2026-11-23";
+/** Issue #178: the public page that shows the Terms of Service (the letter's small print and, issue #180, the payment screen's "I sent it" tick link to it). */
 export const TERMS_PATH = "/terms";
-/** The Terms of Service payment clause, verbatim (PDF). */
-export const PAYMENT_CLAUSE = "Prices are shown as bank transfer prices, which include a saving on the standard price. Card payments are available on request, charged at the standard price and paid in full. Split payments are available by bank transfer only.";
-/** The Terms of Service the player accepts before the payment screen. The payment clause is the PDF text; the other sections await the owner's final text. */
+/** The Terms of Service payment clause (issue #180 draft, for JAY's approval). */
+export const PAYMENT_CLAUSE = "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only.";
+/** The Terms of Service the player accepts with the "I sent it" tick (issue #180). The payment clause is the issue #180 draft; the other sections await the owner's final text. */
 export const TERMS_OF_SERVICE: readonly { title: string; body: string }[] = [
   { title: "The program", body: "FUTXPERFORM builds your player profile, CV and highlight video and presents you to clubs during the window or windows in your Acceptance Letter. Work starts once we receive your payment." },
   { title: "Payment", body: PAYMENT_CLAUSE },
-  { title: "Your payment reference", body: "Quote your payment reference on every transfer so we can match it to you. Contact FXP first about any payment issue." },
+  { title: "Your payment reference", body: "Quote your payment reference on every transfer and send the exact amount on your payment screen, so we can match it to you. Message FXP first about any payment issue." },
   { title: "Refund policy", body: "Refunds follow the FXP refund policy for your program. Ask the team before you pay if anything about the program or the refund policy is unclear." },
+  { title: "Accepting these terms", body: "You accept these Terms of Service when you confirm on your payment screen that you sent your payment." },
 ];
-export const TERMS_ACCEPT_LABEL = "I have read and I accept the FXP Terms of Service.";
+/** The final tick of the payment screen (issue #180, verbatim): the amount in the currency the player chose and the reference. The screen links "Terms of Service" to TERMS_PATH. */
+export const sentTickLabel = (amount: string, reference: string) => `I sent ${amount} with reference ${reference} and agree to the Terms of Service`;
 
-/** The closer line, only when the player asks about card (PDF, verbatim). Shown to closers on the setup form, never to the player. */
-export const CLOSER_CARD_LINE = "Card is possible, but it's the standard price and has to be paid in full. Tap 'Can't pay by bank transfer?' on your payment screen and we'll sort it.";
-/** The one place on the default payment screen that may mention card (PDF exception). */
-export const CARD_BUTTON_LABEL = "Can't pay by bank transfer?";
-
+/** The closer line when the player asks for another way to pay (issue #180: bank transfer only, no card on request). Shown to closers on the setup form, never to the player. */
+export const CLOSER_CARD_LINE = "We take bank transfer only. Your payment screen shows your currency and others you can switch to. If a transfer is hard for you, tap 'Having trouble paying?' there and we'll help.";
+/** The help link under the bank details (issue #180). */
+export const TROUBLE_LABEL = "Having trouble paying?";
+/** The Revolut card (issue #180): the tag (portal_settings `revolut:tag`, this default), the safety line verbatim, and the app link with its web fallback. No payment link, no checkout. */
+export const REVOLUT_TAG_SETTING = "revolut:tag";
+export const DEFAULT_REVOLUT_TAG = "@futxperform";
+export const revolutTagOk = (value: string) => /^@[A-Za-z0-9_.-]{2,40}$/.test(value);
+export const REVOLUT_TITLE = "Have Revolut? Pay instantly.";
+export const REVOLUT_SAFETY_LINE = "You'll see FUTXPERFORM LTD with our logo. If you don't, stop and message us.";
+export const REVOLUT_APP_URL = "revolut://";
+export const REVOLUT_WEB_URL = "https://www.revolut.com/";
 /* ---------- Card request (plan 2, PDF "Card request flow") ---------- */
 
 /** The four reasons, in the PDF order and wording. */
@@ -350,28 +425,15 @@ export const CARD_REASONS = [
 ] as const;
 export type CardReason = typeof CARD_REASONS[number]["value"];
 export const cardReasonLabel = (value: string | null) => CARD_REASONS.find(item => item.value === value)?.label ?? "";
-/** The card terms shown on the form (PDF, verbatim with the player's standard price). */
-export const cardTermsText = (standardPrice: string) => `Card payment is available at the standard price of ${standardPrice}, paid in full. Split payments are bank transfer only.`;
-/** Added for a split (PDF): the switch to pay in full happens at the request. */
-export const CARD_SPLIT_NOTICE = "Requesting card switches you to pay in full.";
-/** The two checkboxes, PDF labels verbatim. Both are required. */
-export const cardTermsTickLabel = (standardPrice: string) => `I agree to the FXP Terms of Service, including that card payment is at the standard price of ${standardPrice}, paid in full, and I'll contact FXP first about any payment issue.`;
-export const CARD_CARDHOLDER_TICK = "I am the cardholder, or I have the cardholder's permission to make this payment.";
-export const CARD_SUBMIT_LABEL = "Request card payment";
-export const cardRequestSchema = z.strictObject({
-  reason: z.enum(["no_international", "fees", "prefer_card", "other"], { message: "Choose a reason." }),
-  otherText: z.string().trim().max(1000, "Keep this under 1,000 characters.").optional(),
-  tickTerms: z.literal(true, { message: "Tick both boxes to request card payment." }),
-  tickCardholder: z.literal(true, { message: "Tick both boxes to request card payment." }),
-}).superRefine((value, ctx) => { if (value.reason === "other" && !value.otherText) ctx.addIssue({ code: "custom", path: ["otherText"], message: "Tell us why you can't pay by bank transfer." }); });
+/** Issue #180: players can no longer request card payment (the API answers 410); requests made before stay readable with their reason. */
 /** A Shopify invoice link as the admin pastes it: https only (the database checks it too). */
 export const invoiceUrlOk = (value: string) => { try { const url = new URL(value); return url.protocol === "https:" && value.length <= 2000; } catch { return false; } };
 
 /* ---------- Wording rule (PDF) ---------- */
 
 /**
- * Problems in a text under the wording rule: never "extra" or "5% more" about card, and no card mention outside the allowed places. `cardAllowed` is true only for the card button,
- * the card request screens, the Terms of Service payment clause and the closer line.
+ * Problems in a text under the wording rule: never "extra" or "5% more" about card, and no card mention outside the allowed places. `cardAllowed` is true only for the card screens
+ * of requests made before issue #180 and of a staff-issued card link, the Terms of Service payment clause and the closer line.
  */
 export function wordingProblems(text: string, cardAllowed = false): string[] {
   const problems: string[] = [];
@@ -385,7 +447,7 @@ export function wordingProblems(text: string, cardAllowed = false): string[] {
 
 export const PAYMENT_METHODS = [{ value: "bank_transfer", label: "Bank transfer" }, { value: "card", label: "Card (Shopify)" }] as const;
 export const methodLabel = (value: string | null) => PAYMENT_METHODS.find(item => item.value === value)?.label ?? "Not recorded";
-const minorAmount = z.string().trim().refine(amountOk, "Enter the amount received in euros.").transform(toMinor);
+const minorAmount = z.string().trim().refine(amountOk, "Enter the amount received.").transform(toMinor);
 const isoDay = z.string().trim().refine(dateOk, "Enter the date the funds arrived.");
 export const planActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("approve_split") }),
@@ -395,11 +457,16 @@ export const planActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("void_payment"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give the reason for voiding this recorded amount.").max(1000) }),
   z.strictObject({
     action: z.literal("record_payment"), seq: z.union([z.literal(1), z.literal(2)]), method: z.enum(["bank_transfer", "card"]),
-    amount: minorAmount, receivedOn: isoDay, shopifyOrder: z.string().trim().max(60).optional(),
-    // Issue #176: the currency and the amount actually received, for the invoice. Left out: the plan's payment currency, and the euro amount at the fixed rate.
-    currency: z.enum(BANK_CURRENCIES).optional(),
+    // Issue #180: the currency the transfer arrived in (EUR when left out); the amount is in that currency, its euro value at the rate locked on the offer.
+    // Issue #176: with `receivedAmount`, `amount` is the euro value and `receivedAmount` what arrived in `currency` (for the invoice).
+    amount: minorAmount, currency: z.enum(BANK_CURRENCIES).optional(), receivedOn: isoDay, shopifyOrder: z.string().trim().max(60).optional(),
     receivedAmount: z.string().trim().refine(amountOk, "Enter the amount received in that currency.").transform(toMinor).optional(),
-  }).superRefine((value, ctx) => { if (value.method === "card" && !value.shopifyOrder) ctx.addIssue({ code: "custom", path: ["shopifyOrder"], message: "Enter the Shopify order number." }); }),
+  }).superRefine((value, ctx) => {
+    if (value.method === "card" && !value.shopifyOrder) ctx.addIssue({ code: "custom", path: ["shopifyOrder"], message: "Enter the Shopify order number." });
+    if (value.method === "card" && value.currency && value.currency !== "EUR") ctx.addIssue({ code: "custom", path: ["currency"], message: "Card payments are recorded in EUR." });
+  }),
+  // Issue #180: a funds reviewer issues one card payment link without a player request, at the full price + 5%, paid in full, with the reason.
+  z.strictObject({ action: z.literal("issue_card_link"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…)."), reason: z.string().trim().min(1, "Give the reason for the card link.").max(1000, "Keep this under 1,000 characters.") }),
   z.strictObject({ action: z.literal("funds_received") }),
   z.strictObject({ action: z.literal("approve_card"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…).") }),
   z.strictObject({ action: z.literal("decline_card"), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
@@ -415,11 +482,12 @@ export const planActionSchema = z.discriminatedUnion("action", [
 export type PlanActionBody = z.infer<typeof planActionSchema>;
 
 /**
- * The amount due for a payment: the whole price for pay in full (the standard price after a card switch), else the first or second split amount. Issue #178: a split paid in
- * full ("I paid in full") is due as the full bank transfer price in one payment.
+/**
+ * The amount due for a payment: the whole price for pay in full (after a card switch the card price: a staff-issued link's price, issue #180, or the standard price of an older card
+ * request), else the first or second split amount. Issue #178: a split paid in full ("I paid in full") is due as the full bank transfer price in one payment.
  */
-export function amountDueMinor(plan: { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; paidInFullCard: boolean; paidInFull?: boolean }, seq: 1 | 2): number {
-  if (plan.paidInFullCard) return seq === 1 ? plan.standardPriceMinor : 0;
+export function amountDueMinor(plan: { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; paidInFullCard: boolean; cardPriceMinor?: number | null; paidInFull?: boolean }, seq: 1 | 2): number {
+  if (plan.paidInFullCard) return seq === 1 ? plan.cardPriceMinor ?? plan.standardPriceMinor : 0;
   if (plan.paymentOption !== "split" || plan.paidInFull) return seq === 1 ? plan.btPriceMinor : 0;
   return (seq === 1 ? plan.splitFirstMinor : plan.splitSecondMinor) ?? 0;
 }

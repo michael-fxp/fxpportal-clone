@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  BANK_CURRENCIES, CODE_PATTERN, PAYMENT_CLAUSE, TERMS_OF_SERVICE, addDays, amountDueMinor, bankBlocks, convertUp, defaultSplit, euro, fxCurrencyFor, nextPlanStatus, offerExpired, paymentReference,
-  playerGate, priceLine, pricing, publicCode, secondDueText, settlementCurrency, standardPriceMinor, validateSetup,
+  BANK_CURRENCIES, CODE_PATTERN, PAYMENT_CLAUSE, TERMS_OF_SERVICE, TERMS_VERSION, addDays, amountDueMinor, bankBlocks, cardLinkPriceMinor, convertUp, defaultSplit, euro, fxCurrencyFor, lockRates, lockedRatesOf, nextPlanStatus, offerExpired, paymentReference,
+  playerGate, quoteMinor, sentTickLabel, toEurMinor, priceLine, pricing, publicCode, secondDueText, settlementCurrency, standardPriceMinor, validateSetup,
 } from "../src/lib/payment-plan";
 import type { BankDetails } from "../src/lib/payment-plan";
 import { LETTER_SETUP } from "./onboarding-fixtures";
@@ -79,16 +79,26 @@ test("AC7: two players get different references, FXP- and a 6-character code wit
   assert.notEqual(publicCode(fixed), publicCode(fixed));
 });
 
-test("AC5 / item 17: bank details in the order EUR, USD, GBP, AUD, CAD; the local currency shows the amount at the fixed rate rounded up; no local account shows EUR", () => {
+test("AC5 / item 17, issue #180: bank details in the order EUR, USD, GBP, AUD, CAD for every currency with a locked rate, each amount rounded up; the offer currency is primary; no local account shows EUR", () => {
   const details = (name: string): BankDetails => ({ accountName: "FXP", bankName: name, accountNumber: "1", routing: "", address: "" });
   const stored = { CAD: details("c"), EUR: details("e"), GBP: details("g"), USD: details("u") };
-  const blocks = bankBlocks(stored, { settlement: "USD", fxRate: "1.0843", amountsMinor: [250000] });
-  assert.deepEqual(blocks.map(block => block.currency), ["EUR", "USD", "GBP", "CAD"]);
+  const blocks = bankBlocks(stored, { settlement: "USD", rates: { USD: "1.0843", GBP: "0.85" }, amountsMinor: [250000] });
+  assert.deepEqual(blocks.map(block => block.currency), ["EUR", "USD", "GBP"], "CAD has no locked rate, so it cannot be paid in");
   assert.deepEqual(blocks.find(block => block.currency === "USD")?.amounts, ["$2,711.00"], "2500 × 1.0843 = 2710.75, rounded up");
+  assert.deepEqual(blocks.find(block => block.currency === "GBP")?.amounts, ["£2,125.00"]);
   assert.equal(blocks.find(block => block.primary)?.currency, "USD");
   assert.deepEqual(blocks.find(block => block.currency === "EUR")?.amounts, ["€2,500.00"]);
-  const none = bankBlocks(stored, { settlement: "AUD", fxRate: null, amountsMinor: [250000] });
+  const none = bankBlocks(stored, { settlement: "AUD", rates: {}, amountsMinor: [250000] });
   assert.equal(none.find(block => block.primary)?.currency, "EUR", "no AUD account: EUR details and the euro amount");
+  // The rates locked on the offer (issue #180): the admin's figures, and PR #196's EUR-per-unit meaning; an older offer has its one fixed rate; a transfer back to EUR rounds down.
+  const json = lockRates({ USD: "1.0843", GBP: "0.85", AUD: "bad" }, "2026-11-18T00:00:00.000Z")!;
+  assert.deepEqual(JSON.parse(json), { rates: { USD: "0.9222539887", GBP: "1.1764705882" }, perEur: { USD: "1.0843", GBP: "0.85" }, takenAt: "2026-11-18T00:00:00.000Z", source: "settings" });
+  assert.equal(lockRates({}, "2026-11-18T00:00:00.000Z"), null);
+  assert.deepEqual(lockedRatesOf({ fx_rates_json: json, fx_currency: "USD", fx_rate: "1.5" }), { USD: "1.0843", GBP: "0.85" }, "the lock wins");
+  assert.deepEqual(lockedRatesOf({ fx_rates_json: null, fx_currency: "USD", fx_rate: "1.0843" }), { USD: "1.0843" }, "an older offer: the rate fixed on first view");
+  assert.deepEqual(lockedRatesOf({ fx_rates_json: null, fx_currency: null, fx_rate: null }), {});
+  assert.equal(quoteMinor(250000, "GBP", { GBP: "0.85" }), 212500); assert.equal(quoteMinor(250000, "AUD", {}), undefined); assert.equal(quoteMinor(250000, "EUR", {}), 250000);
+  assert.equal(toEurMinor(212500, "0.85"), 250000, "the exact quote covers the price"); assert.equal(toEurMinor(271100, "1.0843"), 250023);
   assert.equal(convertUp(250000, "1"), 2500); assert.equal(convertUp(100, "1.000001"), 2);
   assert.equal(fxCurrencyFor("USD", stored, { USD: "1.08" }), "USD"); assert.equal(fxCurrencyFor("AUD", stored, { AUD: "1.6" }), null); assert.equal(fxCurrencyFor("EUR", stored, {}), null);
   assert.deepEqual([...BANK_CURRENCIES], ["EUR", "USD", "GBP", "AUD", "CAD"]);
@@ -105,14 +115,13 @@ test("status transitions: first proof, rejected proof, Funds received; everythin
   assert.equal(nextPlanStatus("funds_received", "funds_received"), undefined);
 });
 
-test("gating: a new-flow player sees only the payment screen until the terms are accepted and in Awaiting payment, Card requested and Card link sent; old-flow players are never redirected", () => {
+test("gating: a new-flow player sees only the payment screen in Awaiting payment, Card requested and Card link sent (issue #180: the Terms no longer gate it); old-flow players are never redirected", () => {
   assert.equal(playerGate(null), null);
-  assert.equal(playerGate({ flowVersion: 1, status: "awaiting_payment", termsAccepted: false, invoiceDetails: false }), null);
-  assert.equal(playerGate({ flowVersion: 2, status: "proof_uploaded", termsAccepted: false, invoiceDetails: false }), "/player/payment");
-  for (const status of ["awaiting_payment", "card_requested", "card_link_sent"]) assert.equal(playerGate({ flowVersion: 2, status, termsAccepted: true, invoiceDetails: true }), "/player/payment", status);
-  // Issue #176: after the payment, the invoice details screen until they are sent.
-  for (const status of ["proof_uploaded", "funds_received"]) assert.equal(playerGate({ flowVersion: 2, status, termsAccepted: true, invoiceDetails: false }), "/player/invoice-details", status);
-  for (const status of ["proof_uploaded", "funds_received"]) assert.equal(playerGate({ flowVersion: 2, status, termsAccepted: true, invoiceDetails: true }), null, status);
+  assert.equal(playerGate({ flowVersion: 1, status: "awaiting_payment", invoiceDetails: false }), null);
+  for (const status of ["awaiting_payment", "card_requested", "card_link_sent"]) assert.equal(playerGate({ flowVersion: 2, status, invoiceDetails: true }), "/player/payment", status);
+  // Issue #176: after the payment, the invoice details screen until they are sent. Issue #180: the Terms no longer gate (accepted with the proof).
+  for (const status of ["proof_uploaded", "funds_received"]) assert.equal(playerGate({ flowVersion: 2, status, invoiceDetails: false }), "/player/invoice-details", status);
+  for (const status of ["proof_uploaded", "funds_received"]) assert.equal(playerGate({ flowVersion: 2, status, invoiceDetails: true }), null, status);
 });
 
 test("the offer expires at the end of its date in the business time zone", () => {
@@ -126,24 +135,26 @@ test("amount due: the bank transfer price in full, the first or second amount fo
   assert.equal(amountDueMinor(plan, 1), 160000); assert.equal(amountDueMinor(plan, 2), 90000);
   assert.equal(amountDueMinor({ ...plan, paymentOption: "full" }, 1), 250000);
   assert.equal(amountDueMinor({ ...plan, paidInFullCard: true }, 1), 263000);
+  // Issue #180: a staff-issued card link is the full price + 5%, exact cents, full payment only.
+  assert.equal(cardLinkPriceMinor(250000), 262500); assert.equal(cardLinkPriceMinor(99999), 104999);
+  assert.equal(amountDueMinor({ ...plan, paidInFullCard: true, cardPriceMinor: 262500 }, 1), 262500); assert.equal(amountDueMinor({ ...plan, paidInFullCard: true, cardPriceMinor: 262500 }, 2), 0);
 });
 
-test("AC6: the Terms of Service carry the PDF payment clause verbatim", () => {
-  assert.equal(PAYMENT_CLAUSE, "Prices are shown as bank transfer prices, which include a saving on the standard price. Card payments are available on request, charged at the standard price and paid in full. Split payments are available by bank transfer only.");
+test("issue #180: the revised Terms of Service (new version): bank transfer only, no standard-price saving, no card on request; accepted in the tick", () => {
+  assert.equal(TERMS_VERSION, "terms-of-service-2.0-2026-11-23");
+  assert.equal(PAYMENT_CLAUSE, "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only.");
   assert.ok(TERMS_OF_SERVICE.some(section => section.body === PAYMENT_CLAUSE));
+  for (const section of TERMS_OF_SERVICE) assert.doesNotMatch(section.body, /saving|standard price|available on request,/i, section.title);
+  assert.equal(sentTickLabel("£2,125.00", "FXP-7K2Q9M"), "I sent £2,125.00 with reference FXP-7K2Q9M and agree to the Terms of Service");
 });
 
-test("plan 2 card transitions: request only from Awaiting payment; approve and decline from Card requested; return from either card status; the form needs a reason and both ticks", async () => {
-  const { nextPlanStatus: next, cardRequestSchema, invoiceUrlOk } = await import("../src/lib/payment-plan");
+test("plan 2 card transitions: request only from Awaiting payment; approve and decline from Card requested; return from either card status; an invoice link is https", async () => {
+  const { nextPlanStatus: next, invoiceUrlOk } = await import("../src/lib/payment-plan");
   assert.equal(next("awaiting_payment", "request_card"), "card_requested");
   for (const from of ["proof_uploaded", "card_requested", "card_link_sent", "funds_received"]) assert.equal(next(from, "request_card"), undefined, from);
   assert.equal(next("card_requested", "approve_card"), "card_link_sent"); assert.equal(next("card_link_sent", "approve_card"), undefined);
   assert.equal(next("card_requested", "decline_card"), "awaiting_payment"); assert.equal(next("card_link_sent", "decline_card"), undefined);
   assert.equal(next("card_requested", "return_to_bank"), "awaiting_payment"); assert.equal(next("card_link_sent", "return_to_bank"), "awaiting_payment"); assert.equal(next("awaiting_payment", "return_to_bank"), undefined);
   assert.equal(next("card_link_sent", "funds_received"), "funds_received"); assert.equal(next("card_requested", "funds_received"), undefined);
-  assert.ok(cardRequestSchema.safeParse({ reason: "fees", tickTerms: true, tickCardholder: true }).success);
-  assert.ok(!cardRequestSchema.safeParse({ reason: "fees", tickTerms: true, tickCardholder: false }).success);
-  assert.ok(!cardRequestSchema.safeParse({ reason: "other", tickTerms: true, tickCardholder: true }).success);
-  assert.ok(cardRequestSchema.safeParse({ reason: "other", otherText: "x", tickTerms: true, tickCardholder: true }).success);
   assert.ok(invoiceUrlOk("https://shop.test/i")); assert.ok(!invoiceUrlOk("http://shop.test/i")); assert.ok(!invoiceUrlOk("javascript:alert(1)"));
 });

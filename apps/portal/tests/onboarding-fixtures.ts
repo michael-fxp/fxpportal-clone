@@ -44,3 +44,18 @@ export const LETTER_SETUP = {
   strategyCallOn: "2026-01-05", goal: "move_abroad", letterGoal: "Play first team football abroad on a paid contract.", playingLevel: "Semi pro", playingLevelDetail: "",
   pathway: "Two steps, not one.", route: "north_america_to_europe", targetCountry: "SE", routeConfirmed: "yes", caseStudy: "none", euHome: "no",
 } as const;
+
+/**
+ * Issue #180: a card request as a player made it before the card API closed (it now answers 410). The request row, the switch to pay in full with the split kept, Card requested
+ * and its event, as `requestCard` wrote them, so the staff card actions on older requests stay tested.
+ */
+export async function seedOldCardRequest(database: D1Database, submissionId: string, reason = "fees", otherText: string | null = null, at = "2026-11-18T01:00:00.000Z") {
+  const requestId = `old-cr-${crypto.randomUUID()}`;
+  await database.batch([
+    database.prepare("INSERT INTO card_requests(id, submission_id, reason, other_text, tick_terms, tick_cardholder, requested_at) VALUES (?,?,?,?,1,1,?)").bind(requestId, submissionId, reason, otherText, at),
+    database.prepare("UPDATE payment_plans SET paid_in_full_card = 1, split_saved_json = CASE WHEN payment_option = 'split' THEN json_object('firstMinor', split_first_minor, 'secondMinor', split_second_minor, 'dueDate', split_due_date) END WHERE submission_id = ?").bind(submissionId),
+    database.prepare("UPDATE onboarding_submissions SET status = 'card_requested', version = version + 1 WHERE id = ? AND status = 'awaiting_payment'").bind(submissionId),
+    database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(), submissionId, at, "card_requested", null, JSON.stringify({ requestId, reason, tickTerms: true, tickCardholder: true })),
+  ]);
+  return requestId;
+}

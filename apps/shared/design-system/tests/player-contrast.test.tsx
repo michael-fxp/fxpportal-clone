@@ -300,9 +300,9 @@ test("the shell's upload and secondary-button edges win the cascade over the dar
   assert.ok(contrast(resolve("control-line"), resolve("surface-subtle")) >= UI && contrast(resolve("control-line"), resolve("surface")) >= UI);
 });
 
-test("the portaled payment-reason dropdown carries player tokens and a visible focus outline", () => {
-  const wizard = readFileSync(new URL("../../../portal/src/components/payment-wizard.tsx", import.meta.url), "utf8");
-  assert.match(wizard, /<Dropdown name="reason".*menuClassName="ds-player-menu" \/>/);
+test("a portaled player dropdown (the CV form's foot; issue #180 removed the payment-reason one) carries player tokens and a visible focus outline", () => {
+  const form = readFileSync(new URL("../../../portal/src/components/cv-answers-form.tsx", import.meta.url), "utf8");
+  assert.match(form, /<Dropdown name="personal.foot".*menuClassName="ds-player-menu"/);
   assert.match(readFileSync(new URL("../src/components/dropdown.tsx", import.meta.url), "utf8"), /className=\{cx\("fxp-dropdown__menu"[^}]*menuClassName\)\}/);
   assert.match(css, /\.ds-player-shell,\.ds-player-menu\{--fxp-gold/, "the menu gets the shell tokens outside the shell");
   const focus = /(\.ds-player-menu \.fxp-dropdown__option:is\(\[data-highlighted\],\.is-highlighted,:focus-visible\))\{outline:2px solid var\(--focus\);outline-offset:-6px\}/.exec(css);

@@ -13,6 +13,7 @@ import { nextActionFor } from "../src/lib/player-detail";
 import { CvAdminSummary } from "../src/components/cv-card";
 import { openPortalDb } from "./portal-db";
 import { receiptFile } from "./onboarding-fixtures";
+import { TERMS_VERSION } from "../src/lib/payment-plan";
 
 /*
  * Plan 0108, review fixes round 5 of PR #150 (items 1 and 2), against a local D1 with a recording mailer and no network.
@@ -24,7 +25,7 @@ const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n
 const jsonRequest = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error, warn = console.warn; console.log = console.error = console.warn = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; console.warn = warn; } };
 async function proofRequest() {
-  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name);
+  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name); form.set("terms", TERMS_VERSION);
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   return new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
 }
@@ -54,7 +55,6 @@ test("round 5 item 1: a rejected top-up proof keeps Proof uploaded; the player s
     assert.equal(await status(), "proof_uploaded", "part of the first payment is recorded: not back to Awaiting payment");
     const screen = await paymentScreen(flow, payer);
     assert.equal(screen?.canUpload, true, "a replacement proof of the rest can be sent");
-    assert.equal(screen?.canRequestCard, false, "no card once a bank part is recorded");
     assert.equal(screen?.rejection, "Blurry receipt");
     assert.equal(screen?.amountStillDue !== null, true);
     assert.ok(renderToStaticMarkup(createElement((await import("../src/components/payment-screen")).PaymentScreenView, { screen: screen!, playerName: "Pay" })).includes("Pay the rest"));

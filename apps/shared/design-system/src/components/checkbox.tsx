@@ -1,9 +1,9 @@
-import type { InputHTMLAttributes } from "react";
+import type { InputHTMLAttributes, ReactNode } from "react";
 import { useId } from "react";
 import { cx } from "./utils";
 import { Label } from "./ui/label";
 
-type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: string; description?: string; compact?: boolean; wrapperClassName?: string };
+type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { /** Text, or text with an inline link (issue #180: the Terms of Service link in the payment tick). */ label: ReactNode; description?: string; compact?: boolean; wrapperClassName?: string };
 
 /** Rounded checkbox with an optional supporting description. */
 export function Checkbox({ label, description, compact = false, wrapperClassName, className, id, ...props }: CheckboxProps) {

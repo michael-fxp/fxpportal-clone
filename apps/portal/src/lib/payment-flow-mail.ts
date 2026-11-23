@@ -165,7 +165,7 @@ export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" |
   const lead = input.kind === "proof"
     ? `${name} uploaded a proof of ${input.seq === 2 ? "the second payment" : "payment"}${input.amountMinor ? ` (amount due ${euro(input.amountMinor)})` : ""}. Check the bank for the payment reference, then record the payment.`
     : input.kind === "split" ? `${name}'s setup has a split with amounts or a due date that are not the default. Nothing is sent to the player until you approve it.`
-    : `${name} asked to pay by card${input.reason ? ` (reason: ${bodyLine(input.reason)})` : ""}. Approve with a Shopify invoice link at the standard price, decline with a reason, or contact the player first.`;
+    : `${name} has an open card request from before card payment stopped being available on request${input.reason ? ` (reason: ${bodyLine(input.reason)})` : ""}. Decline it with a reason, or approve it with a Shopify invoice link if the team agreed to it.`;
   const label = input.kind === "proof" ? "Check the proof" : input.kind === "split" ? "Review the split" : "Review the card request";
   const note = input.kind === "card" ? "Target: act within 12 hours." : "Target: a check within 24 hours.";
   const html = emailLayout({ preheader: lead, logoUrl: emailLogoUrl(input.reviewUrl), blocks: [emailParagraph(lead), emailButton(input.reviewUrl, label), emailNote(note)] });
@@ -173,19 +173,20 @@ export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" |
 }
 
 /*
- * Card request mails to the player (plan 2). These are card screens under the wording rule: they may name card, never "extra" or "5% more". The standard price is the card price.
+ * Card mails to the player (plan 2; issue #180: no card on request, a funds reviewer may issue a card link). These are card screens under the wording rule: they may name card, never
+ * "extra" or "5% more". The price is the card price of the link: a staff-issued link's own price, or the standard price of an older request. Never how it was worked out.
  */
 export const CARD_LINK_SUBJECT = "Your card payment link";
 export const CARD_DECLINED_SUBJECT = "About your card payment request";
 export const CARD_RETURNED_SUBJECT = "Pay by bank transfer";
-export function cardLinkMail(input: { to: string; playerName: string; standardPrice: string; invoiceUrl: string; baseUrl: string; whatsappUrl?: string }): Mail {
+export function cardLinkMail(input: { to: string; playerName: string; price: string; invoiceUrl: string; baseUrl: string; whatsappUrl?: string }): Mail {
   const name = bodyLine(input.playerName) || "there";
-  const lead = `Hi ${name}, your card payment link is ready. Pay ${input.standardPrice}, the standard price, in full through the secure Shopify invoice.`;
+  const lead = `Hi ${name}, your card payment link is ready. Pay ${input.price} in full through the secure Shopify invoice.`;
   const next = "We confirm your payment once Shopify shows it, then you're in. The link is also on your payment screen.";
   const screen = new URL("/player/payment", input.baseUrl).href;
   const html = brandEmailLayout({
     preheader: "Your card payment link is ready.", logoUrl: emailLogoUrl(screen), headline: headlineFor(input.playerName, "your card payment link is ready"), whatsappUrl: input.whatsappUrl,
-    line: `Pay ${input.standardPrice}, the standard price, in full through the secure Shopify invoice.`, blocks: [brandButton(input.invoiceUrl, "Pay by card"), brandParagraph(next), brandLink(screen, "Open your payment screen")],
+    line: `Pay ${input.price} in full through the secure Shopify invoice.`, blocks: [brandButton(input.invoiceUrl, "Pay by card"), brandParagraph(next), brandLink(screen, "Open your payment screen")],
   });
   return { to: input.to, subject: CARD_LINK_SUBJECT, html, text: [lead, `Pay by card: ${input.invoiceUrl}`, next, `Open your payment screen: ${screen}`].join("\n\n") };
 }
@@ -260,7 +261,7 @@ export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string
 export const FLAG_BODY: Record<FlagKind, string> = {
   check: "Open the proof and select Proof checked, or reject it with a reason.",
   funds: "Check the bank for the payment reference. Record the payment when it arrives, or contact the player.",
-  card: "Approve with a Shopify invoice link, decline with a reason, or contact the player first.",
+  card: "This card request is from before card payment stopped being available on request. Decline it with a reason, or approve it with a Shopify invoice link if the team agreed to it.",
   closer: "The offer ends within 24 hours. Contact the player, or set a new expiry date on the registration.",
   overdue: "The player is flagged as payment overdue. The flag clears when the second payment is recorded.",
   expired_invoice: "Cancel the unpaid Shopify invoice, then record Invoice cancelled. The portal removes the link.",

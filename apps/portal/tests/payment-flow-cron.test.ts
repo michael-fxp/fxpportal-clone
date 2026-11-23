@@ -10,6 +10,7 @@ import { POST as cronRoute } from "../src/app/api/payment-flow/cron/route";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
 import { receiptFile } from "./onboarding-fixtures";
+import { TERMS_VERSION } from "../src/lib/payment-plan";
 
 /*
  * Plan 0108, phase 3 (AC 14, 15, 16, 17): the scheduled jobs against a local D1 with a recording mailer, no network and a fixed clock. Every job runs twice and the sends are
@@ -23,7 +24,7 @@ const sub = seedSubmissionId;
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const jsonRequest = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 async function proofRequest() {
-  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name);
+  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name); form.set("terms", TERMS_VERSION);
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   return new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
 }
@@ -120,9 +121,9 @@ test("AC15: reminders stop at a proof upload; an expired offer shows Offer expir
 
     // Expired: screen, upload and card request refused; nothing scheduled for it.
     const screen = await paymentScreen(flow, player("expired"));
-    assert.equal(screen?.expired, true); assert.equal(screen?.canUpload, false); assert.equal(screen?.canRequestCard, false);
+    assert.equal(screen?.expired, true); assert.equal(screen?.canUpload, false);
     assert.equal((await uploadProof(await proofRequest(), flow, player("expired"))).status, 409);
-    assert.equal((await requestCard(jsonRequest("/api/player/payment/card", { reason: "fees", tickTerms: true, tickCardholder: true }), flow, player("expired"))).status, 409);
+    assert.equal((await requestCard(jsonRequest("/api/player/payment/card", { reason: "fees", tickTerms: true, tickCardholder: true }), flow, player("expired"))).status, 410, "issue #180: no card on request");
     assert.equal(await status("expired"), "awaiting_payment", "never rejected automatically");
 
     // A new expiry date: only the closer who sent it (or an admin), today or later.
@@ -150,7 +151,7 @@ test("AC16: the second split payment: upload from the payment screen, own alert,
   const { proxy, database, flow, sent, jobs, events, status, act } = await setupDb(["funds_received_split", "overdue"]);
   try {
     const screen = await paymentScreen(flow, player("funds_received_split"));
-    assert.equal(screen?.canRequestCard, false, "no card button");
+    assert.ok(screen && !("canRequestCard" in screen), "no card button");
     assert.equal(screen?.second?.canUpload, true);
     // First funds on 2026-10-25 (24 days before), default due date 28 days later.
     assert.match(screen?.second?.dueText ?? "", /due on 22\/11\/2026/);
