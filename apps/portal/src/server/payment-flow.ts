@@ -1,3 +1,4 @@
+import { WELCOME_VIDEO_SETTING, welcomeVideoUrl } from "@/lib/player-tasks";
 import { playerDate } from "@/lib/dates";
 import { applicantName } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
@@ -91,12 +92,14 @@ export async function newFlowEnabled(database: D1Database, envFlag: string | und
   try { return (await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(FLOW_SETTING).first<{ value: string }>())?.value === "on"; }
   catch { log("payment_flow_setting_failed"); return false; }
 }
-export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankCurrency, BankDetails>>; rates: Partial<Record<string, string>> };
+/** Issue #179: `welcomeVideoUrl` is the welcome video's embed link (https), or "" while it is not set. */
+export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankCurrency, BankDetails>>; rates: Partial<Record<string, string>>; welcomeVideoUrl: string };
 export async function readPaymentSettings(database: D1Database): Promise<PaymentSettings> {
-  const { results } = await database.prepare("SELECT key, value FROM portal_settings WHERE key = ? OR key LIKE 'bank:%' OR key LIKE 'fx:%'").bind(FLOW_SETTING).all<{ key: string; value: string }>();
-  const settings: PaymentSettings = { flow: false, banks: {}, rates: {} };
+  const { results } = await database.prepare("SELECT key, value FROM portal_settings WHERE key = ? OR key = ? OR key LIKE 'bank:%' OR key LIKE 'fx:%'").bind(FLOW_SETTING, WELCOME_VIDEO_SETTING).all<{ key: string; value: string }>();
+  const settings: PaymentSettings = { flow: false, banks: {}, rates: {}, welcomeVideoUrl: "" };
   for (const row of results) {
     if (row.key === FLOW_SETTING) settings.flow = row.value === "on";
+    else if (row.key === WELCOME_VIDEO_SETTING) settings.welcomeVideoUrl = welcomeVideoUrl(row.value) ?? "";
     else if (row.key.startsWith("bank:")) { const currency = row.key.slice(5) as BankCurrency; if (BANK_CURRENCIES.includes(currency)) try { settings.banks[currency] = JSON.parse(row.value) as BankDetails; } catch { log("payment_bank_setting_invalid"); } }
     else if (row.key.startsWith("fx:") && rateOk(row.value)) settings.rates[row.key.slice(3)] = row.value;
   }
@@ -1566,7 +1569,7 @@ export async function paymentSettingsRoute(request: Request, deps: FlowDeps, use
     const denial = await reviewerGate(request, deps, user);
     if (denial) return denial;
     if (request.method === "GET") return json({ settings: await readPaymentSettings(deps.database) });
-    const body = await request.json().catch(() => null) as { flow?: unknown; banks?: Record<string, unknown>; rates?: Record<string, unknown> } | null;
+    const body = await request.json().catch(() => null) as { flow?: unknown; banks?: Record<string, unknown>; rates?: Record<string, unknown>; welcomeVideoUrl?: unknown } | null;
     if (!body || typeof body !== "object") return json({ error: "Invalid request." }, 400);
     const at = iso((deps.now ?? Date.now)()), statements: D1PreparedStatement[] = [];
     if (body.flow !== undefined) { if (typeof body.flow !== "boolean") return json({ error: "Invalid request." }, 400); statements.push(settingStatement(deps.database, FLOW_SETTING, body.flow ? "on" : "off", at, user!.id)); }
@@ -1582,6 +1585,12 @@ export async function paymentSettingsRoute(request: Request, deps: FlowDeps, use
       if (value === null) { statements.push(settingStatement(deps.database, `fx:${currency}`, null, at, user!.id)); continue; }
       if (typeof value !== "string" || !rateOk(value.trim())) return json({ error: `Enter the ${currency} rate as units per 1 EUR, for example 1.08.` }, 400);
       statements.push(settingStatement(deps.database, `fx:${currency}`, value.trim(), at, user!.id));
+    }
+    // Issue #179: the welcome video's embed link, https only; empty or null clears it (the player sees the placeholder).
+    if (body.welcomeVideoUrl !== undefined) {
+      const text = typeof body.welcomeVideoUrl === "string" ? body.welcomeVideoUrl.trim() : body.welcomeVideoUrl === null ? "" : undefined;
+      if (text === undefined || text.length > 500 || (text && !welcomeVideoUrl(text))) return json({ error: "Enter the welcome video's embed link, starting with https://." }, 400);
+      statements.push(settingStatement(deps.database, WELCOME_VIDEO_SETTING, text || null, at, user!.id));
     }
     if (statements.length) await deps.database.batch(statements);
     // The values are not logged: only that settings changed.

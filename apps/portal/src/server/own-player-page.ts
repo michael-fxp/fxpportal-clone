@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { cardPosition, eligibleCountries } from "@/lib/player-detail";
+import { getPassportRegion } from "@/lib/passport-region";
 import type { PlayerDetail } from "@/lib/player-detail";
 import { session } from "./auth";
 import { db } from "./db";
@@ -70,5 +71,20 @@ export const ownPlayerPosition = cache(async (): Promise<{ code: string; name: s
     return own.status === "ready" ? cardPosition(own.player.positions) : undefined;
   } catch {
     return undefined;
+  }
+});
+
+/**
+ * Issue #179: what the unpaid Home needs from the signed-in player's contact: the positions, the passport countries and their region (EU, Non-EU, or "" when none is recorded).
+ * Cached per request, from the same contact read as the flags. Empty for anyone who is not a player, with no record, or on a read failure.
+ */
+export const ownPlayerProfile = cache(async (): Promise<{ positions: string[]; passports: string[]; passportRegion: "EU" | "Non-EU" | "" }> => {
+  const current = await session(), none = { positions: [], passports: [], passportRegion: "" as const };
+  if (current?.user.role !== "player") return none;
+  try {
+    const own = await ownContact(current.user);
+    return own.status === "ready" ? { positions: own.player.positions, passports: own.player.passportCountry, passportRegion: getPassportRegion(own.player.passportCountry) } : none;
+  } catch {
+    return none;
   }
 });

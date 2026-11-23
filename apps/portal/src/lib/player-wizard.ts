@@ -48,8 +48,8 @@ export type WizardInput = {
   video: VideoStatus | null;
   /** The player's GHL record already has a highlight video link (a video made before the portal): the video step is done, as the board shows it complete. */
   ghlVideo?: boolean;
-  /** A new-flow registration at Proof uploaded or Funds received: the three stored tasks (done or not). Absent or null: the old steps. */
-  tasks?: Pick<PlayerTasksView, "welcome" | "details" | "rules" | "workOpen"> | null;
+  /** A new-flow registration at Proof uploaded or Funds received: the two stored tasks (done or not). Absent or null: the old steps. The welcome video is always done (issue #179). */
+  tasks?: Pick<PlayerTasksView, "details" | "rules" | "workOpen"> | null;
 };
 
 export type WizardStep = { id: WizardStepId; title: string; state: StepListState; phase: WizardPhase };
@@ -80,7 +80,7 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
     const all = [{ id: "onboarding" as const, title: PAYMENT_STEP_TITLE }, ...NEW_FLOW_STEPS];
     // Issue #176: CV information and Footage open only when the first funds are confirmed and the invoice details are in (replacing the unlock at Proof uploaded).
     const work = tasks.workOpen !== false;
-    const phases: WizardPhase[] = ["done", task(tasks.welcome), task(tasks.details), task(tasks.rules), work ? cvPhase(input.cv, input.cvPortal) : "locked", work ? videoPhase(input.video, input.ghlVideo) : "locked"];
+    const phases: WizardPhase[] = ["done", "done", task(tasks.details), task(tasks.rules), work ? cvPhase(input.cv, input.cvPortal) : "locked", work ? videoPhase(input.video, input.ghlVideo) : "locked"];
     const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
     return all.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : phases[index] === "locked" ? "locked" : index === current ? "current" : "pending" }));
   }

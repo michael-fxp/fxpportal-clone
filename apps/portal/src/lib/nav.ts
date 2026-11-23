@@ -38,6 +38,11 @@ const GROUPS: GroupSpec[] = [
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
     { label: "Messages", icon: "messages", ...soon },
   ] },
+  // Issue #179: the unpaid journey's two tables, admins only.
+  { adminOnly: true, items: [
+    { label: "Opportunities log", icon: "opportunities", href: "/opportunities", adminOnly: true },
+    { label: "Window Dates", icon: "calendar", href: "/window-dates", adminOnly: true },
+  ] },
   { adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }] },
   // Plans 0099 and 0103: the User Manual is for admins only, in its own pinned group directly above Workspaces. The page layout also refuses everyone else.
   { pinned: true, adminOnly: true, items: [{ label: "User Manual", icon: "book", href: "/manual", adminOnly: true }] },
@@ -77,6 +82,8 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
+  if (path === "/opportunities") return [home, { label: "Opportunities log" }];
+  if (path === "/window-dates") return [home, { label: "Window Dates" }];
   if (path === "/manual") return [home, { label: "User Manual" }];
   if (path.startsWith("/manual/")) return [home, { label: "User Manual", href: "/manual" }, { label: title?.trim() || "Manual" }];
   if (path === "/settings") return [home, { label: "Settings" }];

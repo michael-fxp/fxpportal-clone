@@ -2,13 +2,14 @@ import { z } from "zod";
 
 /**
  * Steps 1 to 5 of the new payment flow (issue #145, plan 0108, review item 10): welcome video, confirm details, tick the rules, CV information and footage. The last two are
- * the existing CV and video steps. The first three are stored here (D1 `player_tasks`, migration 0034), one row per registration and task, with the time; the rules row keeps
+ * the existing CV and video steps; the welcome video is done on its own (issue #179). Confirm details and the rules are stored here (D1 `player_tasks`, migration 0034), one row per registration and task, with the time; the rules row keeps
  * the rules version and the ticked rules. Pure: shared by the API, the wizard and the tests. The steps open at Proof uploaded (bank transfer) or Funds received (card).
  */
-export const PLAYER_TASKS = ["welcome_video", "confirm_details", "rules"] as const;
+// Issue #179: the welcome video is no task any more (it plays on the unpaid Home and again here); it has no "I watched" button. Rows stored before keep the old name.
+export const PLAYER_TASKS = ["confirm_details", "rules"] as const;
 export type PlayerTask = typeof PLAYER_TASKS[number];
 
-/** The portal setting with the welcome video's embed link (https). Without it the step shows a placeholder and can still be marked watched. */
+/** The portal setting with the welcome video's embed link (https), set on the payment settings card. Without it the video's place shows a placeholder. */
 export const WELCOME_VIDEO_SETTING = "welcome_video_url";
 /** Only an https link is embedded. */
 export const welcomeVideoUrl = (value: string | null | undefined) => {
@@ -31,16 +32,15 @@ export const PLAYER_RULES = [
 
 /** The body of POST /api/player/tasks. The rules need every rule ticked; confirm details may say what is wrong instead. */
 export const playerTaskSchema = z.discriminatedUnion("task", [
-  z.strictObject({ task: z.literal("welcome_video") }),
   z.strictObject({ task: z.literal("confirm_details") }),
   z.strictObject({ task: z.literal("rules"), version: z.literal(RULES_VERSION), ticked: z.array(z.string().max(60)).max(PLAYER_RULES.length) })
     .refine(value => PLAYER_RULES.every(rule => value.ticked.includes(rule.id)) && value.ticked.length === PLAYER_RULES.length, { message: "Tick every rule to continue.", path: ["ticked"] }),
 ]);
 export type PlayerTaskBody = z.infer<typeof playerTaskSchema>;
 
-/** What the wizard needs for the three stored tasks: when each was done (null: not yet), the welcome video link and the details the player confirms. */
+/** What the wizard needs for the two stored tasks: when each was done (null: not yet), the welcome video link and the details the player confirms. */
 export type PlayerTasksView = {
-  welcome: string | null; details: string | null; rules: string | null;
+  details: string | null; rules: string | null;
   videoUrl: string | null;
   confirm: { label: string; value: string }[];
   /** Issue #176: CV information and Footage are open (the first funds confirmed and the invoice details in). Absent: open (old callers). */

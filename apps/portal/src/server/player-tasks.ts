@@ -7,13 +7,19 @@ import type { OnboardingAnswers } from "@/lib/onboarding";
 import { requireSameOrigin } from "./security";
 
 /**
- * Steps 1 to 5 of the new payment flow on the server (plan 0108, review item 10): the stored tasks (welcome video watched, details confirmed, rules ticked) for the wizard, and
+ * Steps 1 to 5 of the new payment flow on the server (plan 0108, review item 10): the stored tasks (details confirmed, rules ticked; the welcome video is no task since issue #179) for the wizard, and
  * POST /api/player/tasks. Only for the signed-in player's own newest registration, a new-flow one at Proof uploaded or Funds received. Each completion is stored once (the first
  * time wins) and written to the evidence log (`plan_events`, kind `task_completed`). Logs carry an event name only.
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
-const TASK_KEY: Record<PlayerTask, "welcome" | "details" | "rules"> = { welcome_video: "welcome", confirm_details: "details", rules: "rules" };
+const TASK_KEY: Record<PlayerTask, "details" | "rules"> = { confirm_details: "details", rules: "rules" };
+
+/** The welcome video's embed link (the `welcome_video_url` setting, https only), or null: the unpaid Home and the welcome step both read it here (issue #179). Never throws. */
+export async function readWelcomeVideoUrl(database: D1Database): Promise<string | null> {
+  try { return welcomeVideoUrl((await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(WELCOME_VIDEO_SETTING).first<{ value: string }>())?.value); }
+  catch { log("welcome_video_read_failed"); return null; }
+}
 
 type Registration = { id: string; flow_version: number; status: string; answers_json: string; payer_name: string | null; payer_email: string | null; payer_whatsapp: string | null; terms_accepted_at: string | null; details: number };
 /** The account's newest registration with its plan (null without one). */
@@ -28,11 +34,11 @@ export async function playerTasks(database: D1Database, accountId: string): Prom
   try {
     const row = await newest(database, accountId);
     if (!open(row)) return null;
-    const [{ results }, setting] = await Promise.all([
-      database.prepare("SELECT task, completed_at FROM player_tasks WHERE submission_id = ?").bind(row.id).all<{ task: PlayerTask; completed_at: string }>(),
-      database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(WELCOME_VIDEO_SETTING).first<{ value: string }>(),
+    const [{ results }, videoUrl] = await Promise.all([
+      database.prepare("SELECT task, completed_at FROM player_tasks WHERE submission_id = ? AND task IN ('confirm_details', 'rules')").bind(row.id).all<{ task: PlayerTask; completed_at: string }>(),
+      readWelcomeVideoUrl(database),
     ]);
-    const done = Object.fromEntries(results.map(task => [TASK_KEY[task.task], task.completed_at])) as Partial<Record<"welcome" | "details" | "rules", string>>;
+    const done = Object.fromEntries(results.map(task => [TASK_KEY[task.task], task.completed_at])) as Partial<Record<"details" | "rules", string>>;
     let answers: Partial<OnboardingAnswers> = {};
     try { answers = JSON.parse(row.answers_json) as Partial<OnboardingAnswers>; } catch { /* shown empty */ }
     const confirm = [
@@ -41,11 +47,11 @@ export async function playerTasks(database: D1Database, accountId: string): Prom
       { label: "WhatsApp", value: whatsappNumber({ phoneCountry: answers.phoneCountry ?? "", whatsappNational: answers.whatsappNational ?? "" }) || answers.whatsappNational || "" },
       ...(row.payer_name ? [{ label: "Payer", value: [row.payer_name, row.payer_email].filter(Boolean).join(", ") }] : []),
     ];
-    return { welcome: done.welcome ?? null, details: done.details ?? null, rules: done.rules ?? null, videoUrl: welcomeVideoUrl(setting?.value), confirm, workOpen: row.status === "funds_received" };
+    return { details: done.details ?? null, rules: done.rules ?? null, videoUrl, confirm, workOpen: row.status === "funds_received" };
   } catch { log("player_tasks_read_failed"); return null; }
 }
 
-/** POST /api/player/tasks: `{ task: "welcome_video" | "confirm_details" }` or `{ task: "rules", version, ticked: [every rule id] }`. */
+/** POST /api/player/tasks: `{ task: "confirm_details" }` or `{ task: "rules", version, ticked: [every rule id] }`. */
 export async function completePlayerTask(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string } | null): Promise<Response> {
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }

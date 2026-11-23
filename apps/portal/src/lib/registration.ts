@@ -81,7 +81,13 @@ export const GOALS = [
 export const goalLabel = (value: string) => GOALS.find(item => item.value === value)?.label ?? "";
 export const LEVEL_TIERS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"] as const;
 export const LEVEL_OPTIONS = LEVEL_TIERS.map(tier => ({ value: tier, label: tier }));
-export const tierOk = (value: string) => (LEVEL_TIERS as readonly string[]).includes(value);
+export type LevelTier = typeof LEVEL_TIERS[number];
+export const tierOk = (value: string): value is LevelTier => (LEVEL_TIERS as readonly string[]).includes(value);
+/** The tier a free-text level names (case and spaces ignored), or null: an older plan's free text that is not a tier matches no opportunity (issue #179). */
+export function levelTier(value: string | null | undefined): LevelTier | null {
+  const text = (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  return LEVEL_TIERS.find(tier => tier.toLowerCase() === text) ?? null;
+}
 
 /** The letter's goal line: the player's own words when given, else the goal chosen. */
 export const letterGoalText = (goal: string, words: string) => words.trim() || goalLabel(goal);

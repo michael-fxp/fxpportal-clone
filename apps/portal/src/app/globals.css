@@ -188,6 +188,19 @@
 /* A locked or coming-soon step (owner, 18 Nov): its notice centred in a full-width card. */
 .player-wizard__notice{display:grid;justify-items:center;gap:8px;padding-block:40px;text-align:center;color:var(--muted)}
 .player-wizard__notice p{margin:0}.player-wizard__notice strong{color:var(--ink)}
+/* The unpaid Home (issue #179): the draft CV preview in the FXP CV layout. The sharp header, then placeholder bars under the design system's BlurredPreview. */
+.draft-cv{padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.draft-cv__header{display:grid;grid-template-columns:auto 1fr;gap:12px 14px;align-items:center;padding:16px;background:var(--gold-surface);color:var(--ink);border-bottom:2px solid var(--accent)}
+.draft-cv__identity{min-width:0}.draft-cv__eyebrow{margin:0;color:var(--gold-text);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.draft-cv__name{margin:2px 0 0;font-size:22px;line-height:1.2;overflow-wrap:anywhere;color:inherit}
+.draft-cv__facts{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.draft-cv__facts div{min-width:0}.draft-cv__facts dt{font-size:11px;opacity:.75;text-transform:uppercase;letter-spacing:.05em}.draft-cv__facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+@media(max-width:480px){.draft-cv__facts{grid-template-columns:1fr}}
+.draft-cv .ds-blurred-preview__locked{border-radius:0}
+.draft-cv__body{display:grid;gap:16px;padding:16px}
+.draft-cv__section{display:grid;gap:6px}
+.draft-cv__bar{display:block;height:10px;border-radius:5px;background:var(--line)}
+.draft-cv__bar--head{width:38%;height:12px;background:var(--muted)}
 /* CV Upload tab: the two ways to add a CV as a centred segment, then the dropzone or the form (17 Nov 2026). */
 .cv-choice{display:grid;gap:14px;min-width:0}
 .cv-choice__switch{display:flex;justify-content:flex-start}

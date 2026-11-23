@@ -212,9 +212,9 @@ test("items 8 and 9: the Payments to check tab, and closer tabs, labels and mone
 });
 
 test("item 10: Steps 1 to 5 for a new-flow player at Proof uploaded: five open tasks, stored with the time; the old steps stay for everyone else", async () => {
-  const pure = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { welcome: null, details: null, rules: null } });
-  // UI refresh: Payment stays step 1 (done) inside the portal, then the five tasks.
-  assert.deepEqual(pure.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "action"], ["details", "action"], ["rules", "action"], ["cv", "action"], ["video", "action"]]);
+  const pure = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null, rules: null } });
+  // UI refresh: Payment stays step 1 (done) inside the portal, then the five tasks. Issue #179: the welcome video is always done (no "I watched" button).
+  assert.deepEqual(pure.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "done"], ["details", "action"], ["rules", "action"], ["cv", "action"], ["video", "action"]]);
   assert.equal(onboardingPhase("proof_uploaded"), "done", "never waiting"); assert.equal(onboardingPhase("funds_received"), "done");
   assert.deepEqual(wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null }).map(step => step.phase).slice(0, 3), ["done", "action", "action"], "without tasks, CV and footage are still open");
   assert.equal(playerWizardSteps({ journey: { onboarding: "approved", video: null }, cv: null, player: {} })[0].id, "onboarding", "the old flow keeps its steps");
@@ -225,18 +225,19 @@ test("item 10: Steps 1 to 5 for a new-flow player at Proof uploaded: five open t
     assert.equal(await playerTasks(database, player("awaiting_payment").id), null, "before the payment check: the payment screen, no tasks");
     await database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('welcome_video_url', 'https://player.vimeo.com/video/1', '2026-11-01', 'lore')").run();
     const before = await playerTasks(database, ready.id);
-    assert.deepEqual({ welcome: before?.welcome, details: before?.details, rules: before?.rules, videoUrl: before?.videoUrl }, { welcome: null, details: null, rules: null, videoUrl: "https://player.vimeo.com/video/1" });
+    assert.deepEqual({ details: before?.details, rules: before?.rules, videoUrl: before?.videoUrl }, { details: null, rules: null, videoUrl: "https://player.vimeo.com/video/1" });
     assert.equal(before?.confirm.find(row => row.label === "Email")?.value, "pay-proof-uploaded@example.test");
 
     const post = (body: unknown, user = ready) => completePlayerTask(jsonRequest("/api/player/tasks", body), deps, user);
     assert.equal((await post({ task: "rules", version: RULES_VERSION, ticked: PLAYER_RULES.slice(1).map(rule => rule.id) })).status, 400, "every rule must be ticked");
-    assert.equal((await post({ task: "welcome_video" }, player("awaiting_payment"))).status, 409);
-    for (const body of [{ task: "welcome_video" }, { task: "confirm_details" }, { task: "rules", version: RULES_VERSION, ticked: PLAYER_RULES.map(rule => rule.id) }]) assert.equal((await post(body)).status, 200);
-    assert.deepEqual(await (await post({ task: "welcome_video" })).json(), { ok: true, task: "welcome_video", stored: false }, "stored once");
+    assert.equal((await post({ task: "confirm_details" }, player("awaiting_payment"))).status, 409);
+    assert.equal((await post({ task: "welcome_video" })).status, 400, "issue #179: the welcome video is no task");
+    for (const body of [{ task: "confirm_details" }, { task: "rules", version: RULES_VERSION, ticked: PLAYER_RULES.map(rule => rule.id) }]) assert.equal((await post(body)).status, 200);
+    assert.deepEqual(await (await post({ task: "confirm_details" })).json(), { ok: true, task: "confirm_details", stored: false }, "stored once");
     const after = await playerTasks(database, ready.id);
-    assert.ok(after?.welcome && after.details && after.rules);
+    assert.ok(after?.details && after.rules);
     assert.equal(JSON.parse((await database.prepare("SELECT detail_json FROM player_tasks WHERE task = 'rules'").first<{ detail_json: string }>())!.detail_json).version, RULES_VERSION);
-    assert.equal(await count("proof_uploaded", "task_completed"), 3);
+    assert.equal(await count("proof_uploaded", "task_completed"), 2);
     assert.deepEqual(wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: after }).map(step => step.phase).slice(0, 3), ["done", "done", "done"]);
   } finally { await proxy.dispose(); }
 });

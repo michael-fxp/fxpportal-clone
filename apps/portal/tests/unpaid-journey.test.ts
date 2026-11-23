@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { matchOpportunities, opportunityCard } from "../src/lib/opportunities";
+import type { Opportunity } from "../src/lib/opportunities";
+import { PREPARATION_MESSAGE, SPRING_MESSAGE, windowMessage } from "../src/lib/window-dates";
+import type { WindowRow } from "../src/lib/window-dates";
+import { UnpaidHomeView } from "../src/components/unpaid-home";
+import { planProfile } from "../src/server/unpaid-home";
+import { levelTier } from "../src/lib/registration";
+
+/* Issue #179: the unpaid player's journey. The three tests the issue asks for: the opportunity matching filter, the countdown message by date, no club name or salary rendered. */
+Object.assign(globalThis, { React });
+
+const TODAY = "2026-11-23";
+const row = (id: string, patch: Partial<Opportunity> = {}): Opportunity => ({ id, country: "SE", levelTier: "Semi pro", position: "CM", kind: "trial", opportunityOn: "2026-11-01", passport: "any", archived: false, ...patch });
+
+test("opportunity matching: not archived, last 60 days, the player's position, tier and passport; newest first, at most 3", () => {
+  const rows = [
+    row("old", { opportunityOn: "2026-09-23" }), row("edge", { opportunityOn: "2026-09-24" }), row("future", { opportunityOn: "2026-11-24" }),
+    row("archived", { archived: true }), row("other-position", { position: "ST" }), row("other-tier", { levelTier: "Mid pro" }),
+    row("eu-only", { passport: "eu", opportunityOn: "2026-11-20" }), row("non-eu", { passport: "non_eu", opportunityOn: "2026-11-21" }),
+    row("today", { opportunityOn: TODAY }), row("a", { opportunityOn: "2026-11-10" }),
+  ];
+  const ids = (player: Parameters<typeof matchOpportunities>[1]) => matchOpportunities(rows, player, TODAY).map(item => item.id);
+  // A full name from GHL matches the code; newest first, three at most.
+  assert.deepEqual(ids({ positions: ["Central Midfielder"], passport: "Non-EU", tier: "Semi pro" }), ["today", "non-eu", "a"]);
+  assert.deepEqual(ids({ positions: ["CM"], passport: "EU", tier: "Semi pro" }), ["today", "eu-only", "a"]);
+  // An unknown passport sees only "any" rows; the 60-day edge is in, day 61 is out.
+  assert.deepEqual(matchOpportunities(rows.filter(item => item.id !== "today" && item.id !== "a"), { positions: ["CM"], passport: "", tier: "Semi pro" }, TODAY).map(item => item.id), ["edge"]);
+  // No tier or no position: nothing.
+  assert.deepEqual(ids({ positions: ["CM"], passport: "EU", tier: null }), []);
+  assert.deepEqual(ids({ positions: [], passport: "EU", tier: "Semi pro" }), []);
+  assert.deepEqual(ids({ positions: ["ST", "CM"], passport: "Non-EU", tier: "Mid pro" }), ["other-tier"]);
+});
+
+test("countdown message by date: rules 1 to 5 in order, the All other leagues Summer row, about on estimates", () => {
+  const rows: WindowRow[] = [
+    { id: "se-w", country: "SE", window: "Winter", opensOn: "2027-01-01", closesOn: "2027-01-31", status: "confirmed" },
+    { id: "se-sp", country: "SE", window: "Spring", opensOn: "2027-02-01", closesOn: "2027-03-31", status: "estimate" },
+    { id: "se-su", country: "SE", window: "Summer", opensOn: "2027-07-01", closesOn: "2027-08-31", status: "estimate" },
+    { id: "it-su", country: "IT", window: "Summer", opensOn: "2027-07-01", closesOn: "2027-09-01", status: "confirmed" },
+    { id: "all", country: "ALL", window: "Summer", opensOn: "2027-07-01", closesOn: null, status: "default" },
+  ];
+  const at = (today: string, country: string | null = "SE") => windowMessage({ today, country, rows });
+  // 1. Until the January window closes (from before it opens).
+  assert.deepEqual(at(TODAY), { rule: 1, text: "69 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false } });
+  assert.equal(at("2027-01-31").text, "0 days until the January window closes in Sweden.");
+  // 2. From 1 February until the summer opens: the spring message, with the spring close while it is open; without a spring row, the message alone.
+  assert.deepEqual(at("2027-03-30"), { rule: 2, text: `${SPRING_MESSAGE} 1 day until the spring window closes in Sweden.`, date: { label: "Closes", on: "2027-03-31", about: true } });
+  assert.deepEqual(at("2027-05-01"), { rule: 2, text: SPRING_MESSAGE, date: null });
+  assert.deepEqual(at("2027-02-01", "IT"), { rule: 2, text: SPRING_MESSAGE, date: null });
+  // 3. A window open now.
+  assert.deepEqual(at("2027-08-01"), { rule: 3, text: "30 days until the summer window closes in Sweden.", date: { label: "Closes", on: "2027-08-31", about: true } });
+  // A country missing from the table (or unknown) uses the Default Summer row: open, no countdown.
+  assert.deepEqual(at("2027-08-01", "FR"), { rule: 3, text: "The summer window is open in France", date: null });
+  assert.equal(at("2027-08-01", null).text, "The summer window is open in your target country");
+  // 4. The next window 90 days away or more, or none: the preparation message.
+  assert.deepEqual(at("2027-09-10"), { rule: 4, text: PREPARATION_MESSAGE, date: null });
+  assert.equal(at("2026-04-02", "IT").rule, 4, "the summer of 2027 is 455 days away");
+  // 5. The next window under 90 days away.
+  const later = [...rows, { id: "se-w28", country: "SE", window: "Winter" as const, opensOn: "2027-12-01", closesOn: "2028-01-31", status: "estimate" as const }];
+  assert.deepEqual(windowMessage({ today: "2026-06-15", country: "IT", rows: [{ id: "it-w", country: "IT", window: "Spring", opensOn: "2026-07-01", closesOn: "2026-07-31", status: "estimate" }] }),
+    { rule: 5, text: "16 days until the spring window opens in Italy.", date: { label: "Opens", on: "2026-07-01", about: true } });
+  assert.equal(windowMessage({ today: "2027-09-10", country: "SE", rows: later }).rule, 1, "rule 1 wins once the next Winter row is in the table");
+});
+
+test("no club name and no salary rendered: an opportunity card shows only country, level, position, trial or signing, and month", () => {
+  // A stored row with extra fields (a club, a salary) never reaches the card: the card is built from the five fields only.
+  const stored = { ...row("o1", { kind: "signing", opportunityOn: "2026-11-05" }), club: "Secret FC", salary: "€9,999 a month" } as Opportunity;
+  const card = opportunityCard(stored);
+  assert.deepEqual(card, { id: "o1", country: "Sweden", level: "Semi pro", position: "Central Midfielder", kind: "Signing", month: "November 2026" });
+  const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: {
+    videoUrl: null, countdown: windowMessage({ today: TODAY, country: null, rows: [] }),
+    cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [card],
+  } }));
+  for (const forbidden of ["Secret FC", "9,999", "€", /salary/i, /\bclub name\b/i, /your opportunities/i]) assert.ok(typeof forbidden === "string" ? !html.includes(forbidden) : !forbidden.test(html), String(forbidden));
+  assert.ok(html.includes("Recent opportunities shared with FXP players."));
+  assert.ok(html.includes("Signing · Central Midfielder") && html.includes("Sweden · Semi pro · November 2026"));
+  assert.ok(html.includes("Complete your payment"), "the payment is the main button");
+  assert.ok(html.includes("Sam Player") && html.includes("Goes live to clubs when your payment lands"));
+});
+
+test("#194 closer profile: profile_json read null-safe (older plans, bad JSON), passports split, positions kept; level tiers shared with the closer form", () => {
+  assert.deepEqual(planProfile(null), { nationality: "", passports: [], positions: [] });
+  assert.deepEqual(planProfile("not json"), { nationality: "", passports: [], positions: [] });
+  assert.deepEqual(planProfile(JSON.stringify({ dateOfBirth: "2004-01-02", nationality: " Irish ", passports: "Ireland, Canada", positions: ["CM", "", 7] })),
+    { nationality: "Irish", passports: ["Ireland", "Canada"], positions: ["CM"] });
+  assert.equal(levelTier("  semi   PRO "), "Semi pro");
+  assert.equal(levelTier("Top flight"), null);
+});

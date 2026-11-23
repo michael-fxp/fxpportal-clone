@@ -115,12 +115,12 @@ test("the compulsory screen (UI): the title, every field and the exact tick; no 
   assert.ok(html.includes('value="Pat Payer"') && html.includes('value="pat@example.test"'), "name and email prefilled");
   assert.doesNotMatch(html, /type="checkbox"[^>]*checked/, "the tick is never prefilled");
   assert.doesNotMatch(html, />(Skip|Close|Later|Cancel)</i, "no way past it");
-  // Details sent before the funds: the three tasks open, CV information and Footage stay locked with their notice.
-  const steps = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { welcome: null, details: null, rules: null, workOpen: false } });
-  assert.deepEqual(steps.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "action"], ["details", "action"], ["rules", "action"], ["cv", "locked"], ["video", "locked"]]);
+  // Details sent before the funds: the two tasks open (the welcome video is done on its own, issue #179), CV information and Footage stay locked with their notice.
+  const steps = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null, rules: null, workOpen: false } });
+  assert.deepEqual(steps.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "done"], ["details", "action"], ["rules", "action"], ["cv", "locked"], ["video", "locked"]]);
   assert.deepEqual(steps.slice(4).map(step => step.state), ["locked", "locked"]);
   assert.match(renderToStaticMarkup(createElement(PlayerWizardView, { steps, selected: "cv", onSelect: () => undefined })), /This step opens once we confirm your payment\./);
-  const open = wizardSteps({ onboarding: "funds_received", cv: null, video: null, tasks: { welcome: null, details: null, rules: null, workOpen: true } });
+  const open = wizardSteps({ onboarding: "funds_received", cv: null, video: null, tasks: { details: null, rules: null, workOpen: true } });
   assert.deepEqual(open.slice(4).map(step => step.phase), ["action", "action"]);
 });
 
@@ -133,7 +133,7 @@ test("unlock, funds then details: the gate cannot be skipped (UI redirect and ev
     assert.equal(await ownContactId(database, me.id), null, "no contact: CV and footage APIs refuse");
     assert.equal(await workOpenFor(database, me.id), false);
     assert.equal(await playerTasks(database, me.id), null);
-    assert.equal((await quietly(() => completePlayerTask(jsonRequest("/api/player/tasks", { task: "welcome_video" }), { database }, me))).status, 409);
+    assert.equal((await quietly(() => completePlayerTask(jsonRequest("/api/player/tasks", { task: "confirm_details" }), { database }, me))).status, 409);
     await assert.rejects(chooseCvForm(NO_GHL, database, account("proof_uploaded")), (error: Error & { status?: number }) => error.status === 403 && error.message === WORK_LOCKED_MESSAGE);
     assert.deepEqual(await invoicePrefill(database, me.id), { legalName: "Pat Payer", email: "payer@example.test", country: "US" }, "the payer's name and email (Q14)");
 
@@ -190,7 +190,7 @@ test("unlock, details then funds; a card payer meets the screen after staff reco
     assert.equal(await playerRedirect(database, me), null, "the tasks open");
     assert.equal(await workOpenFor(database, me.id), false, "CV and footage wait for the funds");
     assert.equal((await playerTasks(database, me.id))?.workOpen, false);
-    assert.equal((await quietly(() => completePlayerTask(jsonRequest("/api/player/tasks", { task: "welcome_video" }), { database }, me))).status, 200);
+    assert.equal((await quietly(() => completePlayerTask(jsonRequest("/api/player/tasks", { task: "confirm_details" }), { database }, me))).status, 200);
     await assert.rejects(chooseCvForm(NO_GHL, database, account("proof_uploaded")), (error: Error & { status?: number }) => error.status === 403);
     assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-17" })).status, 200);
     assert.equal((await act("proof_uploaded", { action: "funds_received" })).status, 200);

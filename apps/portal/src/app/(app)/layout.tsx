@@ -6,7 +6,7 @@ import { roleLabels } from "@/lib/hubs";
 import type { Role } from "@/lib/hubs";
 import { canDecide, canView } from "@/lib/player-approvals";
 import { buildNav } from "@/lib/nav";
-import { ownPlayerCountries, ownPlayerPosition, ownPlayerSteps } from "@/server/own-player-page";
+import { ownPlayerCountries, ownPlayerPosition, ownPlayerProfile, ownPlayerSteps } from "@/server/own-player-page";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { canUseNotifications } from "@/server/notifications";
@@ -16,6 +16,8 @@ import { flowDeps } from "@/server/payment-flow-runtime";
 import { lockNav, paymentGateSteps, usesPlayerShell } from "@/lib/player-wizard";
 import { PaymentScreenView } from "@/components/payment-screen";
 import { PlayerPaymentStep } from "@/components/player-payment-step";
+import { UnpaidGate, UnpaidHomeView } from "@/components/unpaid-home";
+import { unpaidHome } from "@/server/unpaid-home";
 import { InvoiceDetailsScreen } from "@/components/invoice-details-screen";
 import { invoicePrefill } from "@/server/invoice-details";
 import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
@@ -29,10 +31,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Plan 0109: a parent's only page is /parent (read only).
   if (current.user.role === "parent") redirect("/parent");
   if (current.user.mustChangePassword) redirect("/change-password");
-  // Plan 0108, UI refresh: a new-flow player who has not accepted the terms, or who has not paid, sees the payment as step 1 inside the portal, in place of any page here;
+  // Plan 0108, UI refresh: a new-flow player who has not accepted the terms, or who has not paid, sees the unpaid Home (issue #179) and the payment as step 1 inside the portal, in place of any page here;
   // the other steps, My profile and Settings are locked until the payment is sent.
   const gate = await playerRedirect(await db(), current.user);
-  const screen = gate === "/player/payment" ? await paymentScreen(await flowDeps(), current.user) : null;
+  const deps = gate === "/player/payment" ? await flowDeps() : null, screen = deps ? await paymentScreen(deps, current.user) : null;
+  // Issue #179: before the payment, Home shows what the journey unlocks (five blocks, the payment as the main button); the payment wizard opens at ?step=onboarding.
+  const home = deps && screen ? await unpaidHome(deps, current.user, await ownPlayerProfile()).catch(() => null) : null;
   // Issue #176: after the payment, the compulsory invoice details screen, in place of any page, until it is sent (no skip, no close).
   const invoice = gate === INVOICE_DETAILS_GATE ? await invoicePrefill(await db(), current.user.id) : null;
   const locked = !!screen || !!invoice;
@@ -43,7 +47,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // so Home compares its own fresh steps with these and refreshes when they differ (PlayerWizard).
   const steps = locked ? paymentGateSteps() : user.role === "player" ? await ownPlayerSteps() : undefined;
   const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : buildNav(user, { pendingApprovals });
-  const body = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep>
+  const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : null;
+  const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} /> : payment
     : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} /></PlayerPaymentStep> : children;
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
   if (usesPlayerShell(user.role)) return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked}>{body}</PlayerPortalShell>;

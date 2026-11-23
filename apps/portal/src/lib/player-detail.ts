@@ -52,6 +52,15 @@ const POSITION_NAMES: Record<string, string> = {
   GK: "Goalkeeper", RB: "Right Back", CB: "Centre Back", LB: "Left Back", CDM: "Defensive Midfielder", CM: "Central Midfielder", CAM: "Attacking Midfielder",
   RW: "Right Winger", LW: "Left Winger", ST: "Striker",
 };
+/** Issue #179: the positions an opportunity can name, code and full name, for the Opportunities log. */
+export const POSITION_OPTIONS = Object.entries(POSITION_NAMES).map(([value, name]) => ({ value, label: `${name} (${value})` }));
+/** "Central Midfielder" for "CM"; anything else as it is. */
+export const positionName = (code: string) => POSITION_NAMES[code.toUpperCase()] ?? code;
+/** The position code of a GHL answer ("CM" or "Central Midfielder"), or null when it is not one of the known positions. */
+export function positionCode(value: string): string | null {
+  const text = value.trim(), upper = text.toUpperCase();
+  return POSITION_NAMES[upper] ? upper : Object.keys(POSITION_NAMES).find(key => POSITION_NAMES[key].toLowerCase() === text.toLowerCase()) ?? null;
+}
 /**
  * The player card's position chip (issue #171): the first position, as a short code with its full name. A known code ("CM") or full name ("Central Midfielder") maps to
  * the code; anything else keeps GHL's text for both. undefined without a position.

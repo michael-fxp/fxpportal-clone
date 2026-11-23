@@ -18,6 +18,7 @@ import type { VideoStatus } from "@/lib/video";
 import { videoProgress } from "@/lib/video-progress";
 import { CvCard } from "./cv-card";
 import { useCrumbTitle } from "./crumb-title";
+import { WelcomeVideo } from "./welcome-video";
 import { PlayerVideoStep } from "./player-video-board";
 import { FOCUS_STEP_KEY, SidebarStepsContext, focusHeading, stepsDiffer } from "./player-sidebar-steps";
 
@@ -125,20 +126,11 @@ function useTask(onChanged: () => void) {
 // Issue #171: DD/MM/YYYY on player screens.
 const doneText = (iso: string) => playerDateTime(iso);
 
-/** Step 1 of the new flow: the welcome video (the embed link is the `welcome_video_url` setting; a placeholder until it is set), then "I watched it". */
-export function WelcomeStep({ detail, onChanged }: { detail?: Detail; onChanged: () => void }) {
-  const tasks = detail?.journey?.tasks, { busy, error, save } = useTask(onChanged);
+/** Step 1 of the new flow: the welcome video (issue #179: the same video as the unpaid Home, no "I watched" button; the step is always done). */
+export function WelcomeStep({ detail }: { detail?: Detail }) {
+  const tasks = detail?.journey?.tasks;
   if (!tasks) return null;
-  return (
-    <Card className="fxp-stack">
-      {tasks.videoUrl
-        ? <div className="welcome-video"><iframe src={tasks.videoUrl} title="Welcome to FUTXPERFORM" allow="fullscreen; picture-in-picture" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" style={{ width: "100%", aspectRatio: "16 / 9", border: 0 }} /></div>
-        : <Item tone="info" icon="play" title="Welcome video" description="Your welcome video will appear here soon. You can carry on with the other steps now." />}
-      {tasks.welcome ? <Alert tone="success" title="Watched">Marked watched on {doneText(tasks.welcome)}.</Alert>
-        : <PrimaryAction><Button type="button" disabled={busy} onClick={() => void save("welcome_video")}>I watched the welcome video</Button></PrimaryAction>}
-      {error && <Alert tone="error">{error}</Alert>}
-    </Card>
-  );
+  return <Card className="fxp-stack"><WelcomeVideo url={tasks.videoUrl} /></Card>;
 }
 
 /** Step 2 of the new flow: the player confirms the details the closer entered. A wrong detail goes to the team (contact line), not into this form. */
@@ -210,7 +202,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else if (step.phase === "locked") body = <Card className="player-wizard__notice"><Icon name="lock" size={22} /><p>This step opens when <strong>{stepTitle("onboarding")}</strong> is done.</p></Card>;
   else if (step.id === "onboarding" && payment) body = payment;
   else if (step.id === "onboarding") body = <Card className="onboarding-step__main"><OnboardingStep detail={detail} step={step} /></Card>;
-  else if (step.id === "welcome") body = <WelcomeStep detail={detail} onChanged={onChanged} />;
+  else if (step.id === "welcome") body = <WelcomeStep detail={detail} />;
   else if (step.id === "details") body = <DetailsStep detail={detail} onChanged={onChanged} />;
   else if (step.id === "rules") body = <RulesStep detail={detail} onChanged={onChanged} />;
   else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;

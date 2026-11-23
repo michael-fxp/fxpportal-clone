@@ -84,3 +84,4 @@ export * from "./player-identity";
 export * from "./player-shield-card";
 export * from "./player-shell";
 export { PlayerStepStrip } from "./player-stepper";
+export * from "./locked-preview";
