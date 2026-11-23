@@ -7,6 +7,7 @@ import { clearPasswordStatements } from "./credentials";
 import { randomToken, tokenHash } from "./password";
 import type { GhlConfig } from "./ghl";
 import { sendLoginLink } from "./login-link";
+import { offerDeadlineMs } from "./invite-landing";
 
 /**
  * The player's approval email (plan 0067, from the design of plan 0059). After an admin approves a registration, `inviteApprovedPlayer` creates the player account (or reuses and
@@ -47,9 +48,10 @@ export type MintedInvitation = { href: string; id: string; hash: string };
  * Plan 0109, Gap 1: the token half of an invitation, with no email. Revokes every older open invitation of the account, then stores a new one (only the token's SHA-256) that lasts
  * `hours`. Callers that store the link on a plan or send it hold the account's invitation lock (`withInviteLock`). Throws only when the database fails.
  */
-export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId">, accountId: string, hours: number): Promise<MintedInvitation> {
+/** `untilMs` (issue #172): the link lasts at least to this moment (a later offer deadline). */
+export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId">, accountId: string, hours: number, untilMs?: number | null): Promise<MintedInvitation> {
   const { database } = deps;
-  const now = Math.floor((deps.now ?? Date.now)() / 1000), expires = now + (hours * 3600);
+  const now = Math.floor((deps.now ?? Date.now)() / 1000), expires = Math.max(now + (hours * 3600), untilMs ? Math.floor(untilMs / 1000) : 0);
   const token = randomToken(), hash = await tokenHash(token), id = (deps.newId ?? crypto.randomUUID.bind(crypto))();
   await database.batch([
     database.prepare("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(accountId),
@@ -74,7 +76,8 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
     if (!allowed) { log("player_invite_refused"); return "refused"; }
   }
   const hours = options.hours ?? INVITE_HOURS;
-  const { href, id, hash } = await mintInvitation(deps, account.id, hours);
+  // Issue #172: a new-flow link lasts 30 days or to the latest offer deadline, whichever is later.
+  const { href, id, hash } = await mintInvitation(deps, account.id, hours, options.newFlow ? await offerDeadlineMs(database, account.id) : null);
   const note = (sql: string, ...values: unknown[]) => database.prepare(sql).bind(...values, id).run();
   if (!deps.mailer || !allowed) {
     // Only a local run gets here: nothing is emailed, so the link is printed for the developer.
@@ -152,7 +155,7 @@ export const inviteRefusal = (environment: AppEnvironment) => mailRefusalMessage
 
 /**
  * Admin "Resend invite" (Users) for a player or parent who has not activated yet: a new link-only email (no new PDF), older links revoked. Returns the result for the response.
- * Plan 0109: a new-flow player or a parent goes through the one invitation policy (`sendLoginLink`, a staff resend: no cooldown check, 72-hour link, the same lock, the stored link
+ * Plan 0109: a new-flow player or a parent goes through the one invitation policy (`sendLoginLink`, a staff resend: no cooldown check, 30-day link, the same lock, the stored link
  * and the set-password WhatsApp for a player); a legacy player keeps the 24-hour approval email.
  */
 export async function resendPlayerInvitation(deps: InviteDeps, accountId: string, actorId: string | null = null): Promise<InviteResult | "not_found" | "not_pending" | "in_progress"> {

@@ -16,11 +16,9 @@ test.describe("send me a new link", () => {
     expect(alert!.y).toBeGreaterThan(button!.y);
   });
 
-  test("an expired /accept-invite link answers Invalid or expired link and offers a new link", async ({ page }) => {
+  test("an expired /accept-invite link answers Invalid or expired link on load, with no password form, and offers a new link", async ({ page }) => {
     await page.goto(`/accept-invite?token=${"0".repeat(64)}`);
-    await page.getByLabel("New password").fill("pwtest-password-1");
-    await page.getByLabel("Confirm password").fill("pwtest-password-1");
-    await page.getByRole("button", { name: "Set password and accept invitation" }).click();
+    await expect(page.getByLabel("New password")).toHaveCount(0);
     await expect(page.getByText("Invalid or expired link", { exact: true })).toBeVisible();
     const form = page.getByRole("form", { name: "Send me a new link" });
     await form.getByLabel("Email for a new link").fill("pwtest-nobody@example.test");

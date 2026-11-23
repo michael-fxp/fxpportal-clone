@@ -1,6 +1,7 @@
 import { NEW_FLOW_INVITE_HOURS, PARENT_INVITE_SUBJECT } from "@/lib/player-invite-mail";
 import { PARENT_INVITE_INTRO, SETUP_INVITE_INTRO } from "@/lib/payment-flow-mail";
 import { issueInvitation, mintInvitation } from "./player-invite";
+import { offerDeadlineMs } from "./invite-landing";
 import type { InviteDeps, InviteResult } from "./player-invite";
 import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
 import type { LinkHolder } from "./set-password-link";
@@ -14,7 +15,7 @@ import type { LinkHolder } from "./set-password-link";
  *   Not a "send": no cooldown.
  * - `sendLoginLink`: every deliberate resend ("Send me a new link", Forgot password for an invited account, Users > Resend invite, the approvals resend). Always a new link (older revoked),
  *   then the standard set-password email. One per account per 10 minutes, checked and recorded in one statement inside the lock (concurrent requests send once); staff skip the check.
- * Links last 72 hours. A link is never logged (outside a local run) and never written to the evidence log.
+ * Links last 30 days, or to the latest offer deadline when later (issue #172). A link is never logged (outside a local run) and never written to the evidence log.
  */
 export const LOGIN_LINK_COOLDOWN_MS = 10 * 60_000;
 export type LoginReason = "new_link" | "forgot_password" | "users_resend" | "approvals_resend" | "parent_setup";
@@ -59,7 +60,7 @@ export async function getOrMintInvitation(deps: Pick<InviteDeps, "database" | "b
   const nowMs = (deps.now ?? Date.now)();
   const current = await currentInviteLink(deps.database, submissionId, accountId, nowMs, holder);
   if (current.state === "live") return { href: current.link, reused: true };
-  const minted = await mintInvitation(deps, accountId, NEW_FLOW_INVITE_HOURS);
+  const minted = await mintInvitation(deps, accountId, NEW_FLOW_INVITE_HOURS, await offerDeadlineMs(deps.database, accountId));
   if (!(await storeInviteLink(deps.database, submissionId, minted.href, minted.id, holder))) log("login_link_store_failed");
   if (deps.environment === "local") console.log(JSON.stringify({ event: "player_invite_local_link", link: minted.href }));
   return { href: minted.href, reused: false };
