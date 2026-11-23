@@ -260,7 +260,7 @@ export const headlineName = (firstName: unknown) => (typeof firstName === "strin
 export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; issuedOn: string; businessZone: string; priceLine: string }): LetterSnapshot {
   const deadlineMs = effectiveDeadlineMs(plan, input.businessZone), timed = !!(plan.offer_deadline_at && plan.offer_zone);
   const zone = timed ? plan.offer_zone! : input.businessZone;
-  const heldUntil = timed ? deadlineText(deadlineMs, zone, "player") : `the end of ${weekdayDate(plan.offer_expires_on)} (${zone})`;
+  const heldUntil = timed ? deadlineText(deadlineMs, zone, "player") : `${DATE_ONLY_PREFIX}${weekdayDate(plan.offer_expires_on)} (${zone})`;
   const copyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy") : heldUntil;
   const base = { issuedOn: input.issuedOn, deadlineAt: new Date(deadlineMs).toISOString(), zone, heldUntil, copyHeldUntil, priceLine: input.priceLine };
   if (!personalised(plan)) return { ...base, personalised: null };
@@ -286,6 +286,16 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
     },
   };
 }
+/**
+ * Issue #177: the offer deadline's day (YYYY-MM-DD) in the snapshot's zone, for the email summary. A date-only plan's deadline is the start of the next day there, so its day is the
+ * one before (the expiry date); a timed offer's is the deadline's own day.
+ */
+export function offerDeadlineDay(snapshot: Pick<LetterSnapshot, "deadlineAt" | "zone" | "heldUntil">): string {
+  const ms = Date.parse(snapshot.deadlineAt), dateOnly = snapshot.heldUntil.startsWith(DATE_ONLY_PREFIX);
+  return localOf(dateOnly ? ms - 1 : ms, snapshot.zone).slice(0, 10);
+}
+/** How a date-only plan's deadline starts ("the end of Monday, November 30, 2026 (Asia/Manila)"). */
+const DATE_ONLY_PREFIX = "the end of ";
 /** The Worker's values for one recipient: the player reads "your time", a copy (payer, parent) the zone name. */
 export const valuesFor = (snapshot: LetterSnapshot, audience: "player" | "copy"): LetterValues | null =>
   snapshot.personalised ? { ...snapshot.personalised, heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil } : null;

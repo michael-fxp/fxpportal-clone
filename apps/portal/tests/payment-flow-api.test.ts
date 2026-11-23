@@ -6,7 +6,7 @@ import { acceptTerms, evidenceExport, paymentScreen, planAction, playerRedirect,
 import type { FlowDeps } from "../src/server/payment-flow";
 import { NEW_FLOW_REFUSED, decideApproval } from "../src/server/player-approvals";
 import { TERMS_VERSION } from "../src/lib/payment-plan";
-import { LETTER_SUBJECT, YOURE_IN_SUBJECT } from "../src/lib/payment-flow-mail";
+import { LETTER_SUBJECT, YOURE_IN_SUBJECT, playerLetterSubject } from "../src/lib/payment-flow-mail";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
 import { LETTER_SETUP, SIGNATURES, receiptFile, validAnswers } from "./onboarding-fixtures";
@@ -68,11 +68,11 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal(row?.settlement_currency, "USD"); assert.ok(row?.activated_at); assert.ok(row?.letter_sent_at);
     const account = await database.prepare("SELECT id, role, status FROM account WHERE email = 'paul.player@example.test'").first<{ id: string; role: string; status: string }>();
     assert.equal(account?.role, "player"); assert.equal(account?.status, "invited"); assert.equal(row?.player_account_id, account?.id);
-    // Plan 0109, Gap 1: ONE setup email to the player, the letter with the "Set your password" button; the payer's copy has no login.
+    // Plan 0109, Gap 1: ONE setup email to the player, the letter with the set-password link (issue #177: the "Open your portal" button); the payer's copy has no login.
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [
-      ["paul.player@example.test", LETTER_SUBJECT], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
+      ["paul.player@example.test", playerLetterSubject("Test")], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
     ]);
-    assert.match(sent[0].text, /Set your password: https:\/\/portal\.test\/accept-invite\?token=/); assert.doesNotMatch(sent[0].text, /approved/);
+    assert.match(sent[0].text, /Open your portal: https:\/\/portal\.test\/accept-invite\?token=/); assert.doesNotMatch(sent[0].text, /approved/);
     assert.match(sent[0].text, /stays valid for 30 days/); assert.doesNotMatch(sent[1].text, /accept-invite/);
     assert.equal(sent[0].attachments?.[0].filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.ok(Buffer.from(sent[0].attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
@@ -89,7 +89,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE account_id = 'lore' AND kind = 'payment_split'").first<{ n: number }>())?.n, 1);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "approve_split" }), flow, OTHER_ADMIN, customId)).status, 403);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "approve_split" }), flow, REVIEWER, customId)).status, 200);
-    assert.deepEqual(sent.slice(1).map(mail => mail.subject), [LETTER_SUBJECT, `${LETTER_SUBJECT} (copy)`]);
+    assert.deepEqual(sent.slice(1).map(mail => mail.subject), [playerLetterSubject("Test"), `${LETTER_SUBJECT} (copy)`]);
     assert.match(sent[1].text, /Split payment by bank transfer: €1,600.00 now, €900.00 due 28 days after we receive your first payment\./);
 
     // AC4 and gating: an active player who has not accepted the terms sees only the terms; the API refuses an upload before.
@@ -185,7 +185,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     // Review item 11: the set-password email is in the evidence with its subject and text; the sign-in link is removed (the token never reaches the log or GHL).
     // Plan 0109: the set-password link is in the letter email; the evidence keeps it with the link removed.
     const invite = json.events.find(event => event.kind === "email_sent" && (event as unknown as { detail: string }).detail.includes("acceptance_letter")) as unknown as { detail: string } | undefined;
-    assert.ok(invite, "acceptance_letter email_sent"); assert.ok(invite.detail.includes(LETTER_SUBJECT)); assert.ok(invite.detail.includes("Set your password")); assert.ok(invite.detail.includes("[link removed]")); assert.ok(!invite.detail.includes("token="));
+    assert.ok(invite, "acceptance_letter email_sent"); assert.ok(invite.detail.includes(playerLetterSubject("Test"))); assert.ok(invite.detail.includes("Open your portal")); assert.ok(invite.detail.includes("[link removed]")); assert.ok(!invite.detail.includes("token="));
 
     // Plan verification: nothing in the logs carries the reference, bank details or the file name.
     const all = logs.join("\n");

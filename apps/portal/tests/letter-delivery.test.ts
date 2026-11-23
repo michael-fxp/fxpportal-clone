@@ -7,7 +7,7 @@ import type { FlowDeps } from "../src/server/payment-flow";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
 import { handleCaseStudyChoices, handlePlayingLevelLookup } from "../src/server/onboarding-contacts";
 import type { GhlConfig } from "../src/server/ghl";
-import { LETTER_SUBJECT } from "../src/lib/payment-flow-mail";
+import { LETTER_SUBJECT, playerLetterSubject } from "../src/lib/payment-flow-mail";
 import { PLAYING_LEVEL_FIELD_ID } from "../src/lib/intake-fields";
 import type { LetterSnapshot, LetterValues } from "../src/lib/letter-fields";
 import type { Mail } from "../src/lib/approval-notice";
@@ -72,12 +72,12 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
     await w.database.prepare("UPDATE case_studies SET name = 'Changed' WHERE id = 'story-robert'").run();
     assert.equal((await w.database.prepare("SELECT case_study_name FROM payment_plans WHERE submission_id = ?").bind(id).first<{ case_study_name: string }>())?.case_study_name, "Robert");
     // The letter: the Worker's PDF from the snapshot, the issue date saved, the deadline in "your time" for the player and with the zone name for the payer's copy.
-    assert.deepEqual(w.sent.map(mail => mail.subject), [LETTER_SUBJECT, `${LETTER_SUBJECT} (copy)`]);
+    assert.deepEqual(w.sent.map(mail => mail.subject), [playerLetterSubject("Daniel"), `${LETTER_SUBJECT} (copy)`]);
     assert.deepEqual(w.rendered.map(values => values.heldUntil), ["Monday, November 30, 2026, 23:59 your time", "Monday, November 30, 2026, 23:59 Europe/London"]);
     assert.equal(w.rendered[0].headlineName, "DANIEL"); assert.equal(w.rendered[0].caseStudy?.sameRoute, true);
     assert.equal(Buffer.from(w.sent[0].attachments![0].content, "base64").toString().startsWith("%PDF-1.7 worker"), true);
-    // Issue #173: emails show the date only; the attached letter and the portal keep the time.
-    assert.match(w.sent[1].text, /Offer open until: Monday, November 30, 2026\n/); assert.doesNotMatch(w.sent[0].text, /23:59/);
+    // Issue #177: the email summary shows the deadline as a date only (DD/MM/YYYY); the exact time and zone stay in the attached letter.
+    assert.match(w.sent[1].text, /Offer deadline: 30\/11\/2026/); assert.doesNotMatch(w.sent[0].text, /23:59/);
     const stored = await w.database.prepare("SELECT letter_issued_on, letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_issued_on: string; letter_snapshot_json: string }>();
     assert.equal(stored?.letter_issued_on, "2026-11-18");
     assert.equal((JSON.parse(stored!.letter_snapshot_json) as LetterSnapshot).deadlineAt, "2026-11-30T23:59:00.000Z");
@@ -86,14 +86,14 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
 
 test("order and freeze: the payer's copy waits for the player letter, then renders from the frozen snapshot even after an extension", async () => {
   let playerDown = true;
-  const w = await world({ failMail: mail => playerDown && mail.subject === LETTER_SUBJECT });
+  const w = await world({ failMail: mail => playerDown && mail.subject === playerLetterSubject("Daniel") });
   try {
     const saved = await quietly(() => onboard(w.deps, "bo@example.test"));
     const { id } = await saved.json() as { id: string };
     assert.deepEqual(w.sent.map(mail => mail.subject), [], "the player letter failed, so no copy went out");
     playerDown = false;
     assert.equal(await quietly(() => activatePlan(w.flow, id)), "activated");
-    assert.deepEqual(w.sent.map(mail => mail.subject), [LETTER_SUBJECT, `${LETTER_SUBJECT} (copy)`]);
+    assert.deepEqual(w.sent.map(mail => mail.subject), [playerLetterSubject("Daniel"), `${LETTER_SUBJECT} (copy)`]);
     const frozen = (await w.database.prepare("SELECT letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_snapshot_json: string }>())!.letter_snapshot_json;
     // An extension after the letter changes live data, never the snapshot.
     const extended = await setOfferExpiry(new Request(`${ORIGIN}/api/approvals/${id}/expiry`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: "2026-12-05", offerExpiresTime: "12:00", offerZone: "Europe/London" }) }),
@@ -118,7 +118,7 @@ test("held letter: an offer that expired before the player letter went out is no
     const attempts = await w.database.prepare("SELECT activation_attempts, activated_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ activation_attempts: number; activated_at: string | null }>();
     assert.equal(attempts?.activation_attempts, 0, "held plans are not picked and use no retry"); assert.equal(attempts?.activated_at, null);
     assert.equal(await quietly(() => activatePlan(w.flow, id)), "failed", "the send claim rechecks the deadline");
-    assert.deepEqual(w.sent.filter(mail => mail.subject.startsWith(LETTER_SUBJECT)), []);
+    assert.deepEqual(w.sent.filter(mail => mail.subject.includes("Acceptance Letter")), []);
     const extended = await setOfferExpiry(new Request(`${ORIGIN}/api/approvals/${id}/expiry`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: "2026-11-25" }) }),
       w.flow, { id: "closer-1", role: "closer", status: "active" }, id);
     assert.equal(extended.status, 200, await extended.clone().text());

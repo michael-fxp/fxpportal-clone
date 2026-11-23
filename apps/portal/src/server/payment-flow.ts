@@ -14,7 +14,7 @@ import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, l
 import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
-import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
+import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
 import type { LetterSnapshot, LetterValues } from "@/lib/letter-fields";
 import { issueInvitation } from "./player-invite";
 import { getOrMintInvitation, sendLoginLink } from "./login-link";
@@ -58,6 +58,8 @@ export type FlowDeps = {
   /** BUSINESS_TIME_ZONE: the offer expires at the end of its date there. */
   zone: string;
   contact?: string;
+  /** Issue #177: the WhatsApp support link of the player emails' footer (SUPPORT_WHATSAPP as https://wa.me/<digits>). Without it the footer has no WhatsApp link. */
+  whatsappUrl?: string;
   /** Issue #152: the Acceptance Letter PDF from the welcome-pdf Worker (POST /letter), or undefined when it could not be made. Never throws. Without it: the plain letter. */
   letterPdf?: (values: LetterValues) => Promise<Uint8Array | undefined>;
   /** Makes the Welcome Pack and returns its link (welcome-pdf Worker). Never throws. */
@@ -327,7 +329,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
       const file = await letterAttachment(deps, snapshot, input, "player");
       if (!file) return false;
       const send = async (setPasswordUrl?: string) => {
-        const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.player_email, copy: false, setPasswordUrl }), attachments: [file] }, "acceptance_letter");
+        const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.player_email, copy: false, setPasswordUrl, firstName: String(firstNameOf(plan) ?? ""), whatsappUrl: deps.whatsappUrl }), attachments: [file] }, "acceptance_letter");
         if (result === "sent") await database.prepare(`UPDATE payment_plans SET letter_sent_at = ?${setPasswordUrl ? ", invite_sent_at = ?" : ""} WHERE submission_id = ?`).bind(...(setPasswordUrl ? [at, at] : [at]), submissionId).run();
         if (result !== "failed") await record(deps, submissionId, "letter_generated", { sent: result === "sent", login: !!setPasswordUrl });
         return result !== "failed";
@@ -397,7 +399,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
       }
       const snapshot = await letterSnapshot(deps, (await loadPlan(database, submissionId)) ?? plan, nowMs), file = await letterAttachment(deps, snapshot, input, "copy");
       if (!file) return false;
-      return await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.payer_email, copy: true }), attachments: [file] }, "acceptance_letter_copy") !== "failed";
+      return await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.payer_email, copy: true, whatsappUrl: deps.whatsappUrl }), attachments: [file] }, "acceptance_letter_copy") !== "failed";
     });
     // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email).
     await once("whatsapp_letter", async () => await paidSkip("whatsapp_letter") || whatsappStep(await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference })));
@@ -451,12 +453,12 @@ async function letterAttachment(deps: FlowDeps, snapshot: LetterSnapshot, input:
 /** The issue date and the deadline wording of the snapshot, for the plain letter and the email rows. */
 const snapshotWords = (snapshot: LetterSnapshot, audience: "player" | "copy") => ({ issuedOn: snapshot.issuedOn, heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil });
 /** Issue #173: the email rows and body show the offer's date only (the attached letter and the portal keep the time). */
-const mailWords = (snapshot: LetterSnapshot) => ({ issuedOn: snapshot.issuedOn, heldUntil: deadlineDateText(Date.parse(snapshot.deadlineAt), snapshot.zone) });
+const mailWords = (snapshot: LetterSnapshot) => ({ issuedOn: snapshot.issuedOn, heldUntil: deadlineDateText(Date.parse(snapshot.deadlineAt), snapshot.zone), deadlineOn: offerDeadlineDay(snapshot) });
 
 /** The invitation settings of the payment flow (the set-password email is written to the evidence log, its link removed). */
 export const inviteDepsOf = (deps: FlowDeps): InviteDeps => ({
   database: deps.database, mailer: withMailEvidence(deps.database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl,
-  now: deps.now, newId: deps.newId, contact: deps.contact, ghl: deps.ghl,
+  now: deps.now, newId: deps.newId, contact: deps.contact, ghl: deps.ghl, whatsappUrl: deps.whatsappUrl,
 });
 
 export type ParentSetupOutcome = "letter_sent" | "link_sent" | "linked" | "flagged" | "flag_off" | "no_guardian" | "failed" | "held";
@@ -491,7 +493,7 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
   if (!file) return { done: false, outcome: "failed" };
   const outcome = await withInviteLock(database, parent.account.id, nowMs, async () => {
     const { href } = await getOrMintInvitation(inviteDeps, parent.account.id, submissionId, "parent");
-    const mail = { ...letterMail({ ...input, ...mailWords(snapshot), to: parent.account.email, copy: false, parent: true, setPasswordUrl: href }), attachments: [file] };
+    const mail = { ...letterMail({ ...input, ...mailWords(snapshot), to: parent.account.email, copy: false, parent: true, setPasswordUrl: href, whatsappUrl: deps.whatsappUrl }), attachments: [file] };
     const result = await sendLoggedResult(deps, submissionId, "parent", mail, "acceptance_letter_parent");
     if (result === "sent") await database.prepare("UPDATE payment_plans SET parent_invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
     return result;
@@ -1093,7 +1095,7 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
           .bind(id, at, id, eventId)] : []),
       ]);
       if (results[0].meta.changes !== 1) return stale();
-      const mail = proofRejectedMail({ to: plan.player_email, playerName: nameOf(plan), reason: body.reason, baseUrl: deps.baseUrl });
+      const mail = proofRejectedMail({ to: plan.player_email, playerName: nameOf(plan), reason: body.reason, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl });
       await later(deps, (async () => {
         await sendLogged(deps, id, "player", mail, "proof_rejected");
         if (payerIsSeparate(plan)) await sendLogged(deps, id, "payer", { ...mail, to: plan.payer_email }, "proof_rejected_copy");
@@ -1295,7 +1297,7 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
     ]);
     if (!done) return ctx.stale();
     await later(deps, (async () => {
-      await toPlayer(cardLinkMail({ to: plan.player_email, playerName: nameOf(plan), standardPrice: euro(plan.standard_price_minor), invoiceUrl: body.invoiceUrl, baseUrl: deps.baseUrl }), "card_link");
+      await toPlayer(cardLinkMail({ to: plan.player_email, playerName: nameOf(plan), standardPrice: euro(plan.standard_price_minor), invoiceUrl: body.invoiceUrl, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "card_link");
       await notify("Your card payment link is ready", "Open your payment screen to pay by card.");
     })());
     return ctx.review();
@@ -1310,7 +1312,7 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
     ]);
     if (!done) return ctx.stale();
     await later(deps, (async () => {
-      await toPlayer(cardDeclinedMail({ to: plan.player_email, playerName: nameOf(plan), reason: body.reason, baseUrl: deps.baseUrl }), "card_declined");
+      await toPlayer(cardDeclinedMail({ to: plan.player_email, playerName: nameOf(plan), reason: body.reason, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "card_declined");
       await notify("About your card payment request", body.reason);
     })());
     return ctx.review();
@@ -1346,7 +1348,7 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
   ]);
   if (!done) return ctx.stale();
   await later(deps, (async () => {
-    await toPlayer(cardReturnedMail({ to: plan.player_email, playerName: nameOf(plan), baseUrl: deps.baseUrl }), "card_returned");
+    await toPlayer(cardReturnedMail({ to: plan.player_email, playerName: nameOf(plan), baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "card_returned");
     await notify("Pay by bank transfer", "Your bank transfer payment screen is open again.");
   })());
   return ctx.review();
@@ -1377,16 +1379,16 @@ export async function welcomeDelivery(deps: FlowDeps, submissionId: string): Pro
       if (deps.welcomePdf && !pack) { log("payment_welcome_pack_failed"); throw new Error("welcome pack not made"); }
       return pack;
     };
-    await steps.run("youre_in", async () => await sendLoggedResult(deps, submissionId, "player", youreInMail({ to: plan.player_email, playerName: name, copy: false, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl() }), "youre_in") !== "failed");
+    await steps.run("youre_in", async () => await sendLoggedResult(deps, submissionId, "player", youreInMail({ to: plan.player_email, playerName: name, copy: false, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl(), whatsappUrl: deps.whatsappUrl }), "youre_in") !== "failed");
     // Plan 0109, Gap 7 (J10): the parent's "You're in" carries the player's Welcome Pack as an attachment, read from the private bucket by the pack's id. Its own step: a failed
     // attachment retries the parent only. When the payer is the parent, that address gets one email, the parent's.
     const parent = plan.parent_account_id ? await database.prepare("SELECT email FROM account WHERE id = ? AND role = 'parent' AND status <> 'disabled'").bind(plan.parent_account_id).first<{ email: string }>() : null;
     const payerIsParent = !!parent && parent.email.trim().toLowerCase() === plan.payer_email.trim().toLowerCase();
     if (parent) await steps.run("youre_in_parent", async () => {
       const attachments = await welcomePackAttachment(deps, await packUrl());
-      return await sendLoggedResult(deps, submissionId, "parent", { ...youreInMail({ to: parent.email, playerName: name, copy: false, parent: true, baseUrl: deps.baseUrl }), attachments }, "youre_in_parent") !== "failed";
+      return await sendLoggedResult(deps, submissionId, "parent", { ...youreInMail({ to: parent.email, playerName: name, copy: false, parent: true, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), attachments }, "youre_in_parent") !== "failed";
     });
-    if (payerIsSeparate(plan) && !payerIsParent) await steps.run("youre_in_copy", async () => await sendLoggedResult(deps, submissionId, "payer", youreInMail({ to: plan.payer_email, playerName: name, copy: true, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl() }), "youre_in_copy") !== "failed");
+    if (payerIsSeparate(plan) && !payerIsParent) await steps.run("youre_in_copy", async () => await sendLoggedResult(deps, submissionId, "payer", youreInMail({ to: plan.payer_email, playerName: name, copy: true, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl(), whatsappUrl: deps.whatsappUrl }), "youre_in_copy") !== "failed");
     await steps.run("pack_event", async () => { await eventStatement(database, { submissionId, kind: "welcome_pack", at, detail: { made: !!(await packUrl()) }, newId: deps.newId }).run(); return true; });
     await steps.run("whatsapp", async () => { const url = await packUrl(); return whatsappStep(await requestWhatsapp(deps, submissionId, "youre_in", { name, portalUrl: new URL("/login", deps.baseUrl).href, ...(url ? { welcomePackUrl: url } : {}) })); });
     if (plan.player_account_id) await steps.run("notice", async () => { await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")

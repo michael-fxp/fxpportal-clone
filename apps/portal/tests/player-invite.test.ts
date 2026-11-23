@@ -342,7 +342,7 @@ test("the email: exact subject, escaped first name and contact, the link and 24 
   assert.equal(mail.subject, PLAYER_INVITE_SUBJECT, "the name and contact never reach the subject");
   assert.equal(mail.to, "a@example.com", "nor the recipient header");
   assert.ok(!mail.html.includes("<b>") && !mail.html.includes("<script>"), "markup in the name or the contact never renders");
-  assert.ok(mail.html.includes("Hi &lt;b&gt;Ana&lt;/b&gt; Bcc: x@y.test,"), "the name shows with its brackets, escaped");
+  assert.ok(mail.html.includes("&lt;b&gt;Ana&lt;/b&gt; Bcc: x@y.test, your FUTXPERFORM login is ready."), "the name shows with its brackets, escaped (issue #177: in the headline)");
   assert.ok(mail.html.includes("Contact us: help@fut.example &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"), "the contact shows with its brackets, escaped");
   assert.ok(mail.text.startsWith("Hi <b>Ana</b> Bcc: x@y.test,\n\n") && mail.text.includes(`Questions? Contact us: ${contact}`), "the text part shows them literally, the name on one line");
   assert.ok(mail.text.includes("token=abc") && mail.text.includes("24 hours"));
@@ -367,9 +367,11 @@ test("the invitation email: the agreed wording in the text part, the same senten
     `Questions? Contact us: ${contact}`,
     "We never email passwords. If you did not expect this message, you can ignore it.",
   ].join("\n\n"));
-  for (const sentence of mail.text.split("\n\n").filter(line => !line.includes("https://"))) assert.ok(mail.html.includes(sentence), sentence);
+  // Issue #177: the html greets in its first-name headline in place of "Hi Ana,"; every other sentence is the same.
+  assert.ok(mail.html.includes("Ana, your FUTXPERFORM login is ready."));
+  for (const sentence of mail.text.split("\n\n").filter(line => !line.includes("https://") && line !== "Hi Ana,")) assert.ok(mail.html.includes(sentence), sentence);
   assert.ok(mail.html.includes('href="https://p.example/accept-invite?token=abc"') && />Activate portal<\/a>/.test(mail.html));
-  assert.ok(mail.html.includes("https://p.example/email/futxperform-logo.png") && mail.html.includes('content="light"'));
+  assert.ok(mail.html.includes("https://p.example/email/futxperform-logo.png") && mail.html.includes('content="light dark"'));
   assert.doesNotMatch(mail.text + mail.html, /program|price|amount|USD/i, "nothing about the player beyond the first name");
   const plain = playerInviteMail({ to: "a@example.com", firstName: "Ana", link });
   assert.equal(plain.text, mail.text.replace(`\n\nWelcome guide (PDF): ${PDF_URL}`, "").replace(`Contact us: ${contact}`, "Reply to the FUTXPERFORM team."));

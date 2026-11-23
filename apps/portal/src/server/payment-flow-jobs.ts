@@ -141,7 +141,7 @@ async function remindWhatsapp(deps: FlowDeps, plan: PlanRow, kind: ReminderKind,
  */
 async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string, key: string, at: string) {
   const database = deps.database, separate = payerIsSeparate(plan), deadline = kind.startsWith("second_") ? undefined : timedDeadlineDate(plan) ?? undefined;
-  await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline }), `reminder_${kind}`);
+  await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline, whatsappUrl: deps.whatsappUrl }), `reminder_${kind}`);
   await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(`${key}:wa`, at).run();
   if (await remindWhatsapp(deps, plan, kind, amountMinor, date)) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, `${key}:wa`).run();
   await record(deps, plan.submission_id, "reminder_sent", { kind, recipient: "payer", date });

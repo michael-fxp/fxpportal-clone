@@ -34,6 +34,8 @@ export type InviteDeps = {
   welcomePdf?: (playerEmail: string, recipientName: string) => Promise<string | undefined>;
   /** SUPPORT_CONTACT: the support text shown in the email. */
   contact?: string;
+  /** Issue #177: the WhatsApp support link of the email's footer (SUPPORT_WHATSAPP as https://wa.me/<digits>). */
+  whatsappUrl?: string;
   /** GHL settings (plan 0108, round 13): Resend invite for a new-flow player also asks GHL to send the new link by WhatsApp. Without it that request is stubbed. */
   ghl?: () => Promise<GhlConfig>;
 };
@@ -88,7 +90,7 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
-    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject }));
+    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, whatsappUrl: deps.whatsappUrl }));
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
     // Plan 0108 (owner decision 19 Nov 2026): the payment flow sends this same link by WhatsApp too. Only a link that is live (emailed, or printed locally) is handed out.
     // A failure to store the link must not revoke a link that was emailed: it is logged and the WhatsApp step finds no stored link.

@@ -136,7 +136,7 @@ export const userManagement: ManualSection = {
         "The portal sends an activation link to the player by email.",
         "The activation link works one time only. It is valid for 24 hours.",
         "With the new payment flow, the closer setup makes the account.",
-        "The Acceptance Letter email then carries a Set your password button. That link is valid for 30 days.",
+        "The Acceptance Letter email then carries an Open your portal button, which opens the set-password page. That link is valid for 30 days.",
         "The player opens the link and sets a password. Then the status becomes Active.",
       ],
       resendInvite: [

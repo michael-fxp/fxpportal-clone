@@ -128,7 +128,7 @@ async function issueInvoice(deps: FlowDeps, provider: InvoiceProvider, paymentId
         if (!object) throw new ZohoError("pdf_missing");
         bytes = new Uint8Array(await object.arrayBuffer());
       }
-      const mail = invoiceMail({ to: details.email, name: details.legal_name, invoiceNumber: number, amount: withSign(row.amount_minor / 100, row.currency), baseUrl: deps.baseUrl, attachment: { filename: invoiceFileName(number), content: pdfBase64(bytes) } });
+      const mail = invoiceMail({ to: details.email, name: details.legal_name, invoiceNumber: number, amount: withSign(row.amount_minor / 100, row.currency), baseUrl: deps.baseUrl, attachment: { filename: invoiceFileName(number), content: pdfBase64(bytes) }, whatsappUrl: deps.whatsappUrl });
       const recipient = details.email === plan.player_email.trim().toLowerCase() ? "player" : "payer";
       const sent = await sendLoggedResult(deps, submissionId, recipient, mail, "invoice");
       if (sent === "failed") throw new ZohoError("email_failed");

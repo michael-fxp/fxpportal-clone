@@ -6,6 +6,7 @@ import type { FlowDeps } from "./payment-flow";
 import { createWelcomePdf } from "./welcome-pdf";
 import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
+import { supportWhatsappUrl } from "@/lib/email-layout";
 import { zohoProvider } from "./zoho-books";
 
 /**
@@ -13,12 +14,13 @@ import { zohoProvider } from "./zoho-books";
  * The Welcome Pack comes from the welcome-pdf Worker (service binding WELCOME_PDF). A settings problem can only cost an email, never a save.
  */
 export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<FlowDeps> {
-  const [{ env, ctx }, mailer, context, base, contact, zone] = await Promise.all([
+  const [{ env, ctx }, mailer, context, base, contact, zone, whatsapp] = await Promise.all([
     getCloudflareContext({ async: true }), approvalMailer().catch(() => undefined), mailContext(), appBaseUrl(), envValue("SUPPORT_CONTACT").catch(() => undefined), envValue("BUSINESS_TIME_ZONE").catch(() => undefined),
+    envValue("SUPPORT_WHATSAPP").catch(() => undefined),
   ]);
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
   return {
-    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila",
+    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp),
     welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name),
     // Issue #152: the Acceptance Letter from the same Worker (POST /letter), as bytes.
     letterPdf: values => createLetterPdf(worker, values),

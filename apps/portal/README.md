@@ -37,6 +37,7 @@ Settings are committed as dotenvx ciphertext in `.env.production` and `.env.stag
 | `GHL_READ_ONLY` | Blocks server-side GHL writes. Always enforced on staging |
 | `RESEND_API_KEY`, `RESEND_MAIL_FROM` | Email delivery. Sender must use a verified Resend domain |
 | `SUPPORT_CONTACT` | Support details in player emails and Welcome PDFs |
+| `SUPPORT_WHATSAPP` | Optional. WhatsApp support number (E.164) linked in the footer of the player emails (issue #177) |
 | `CV_FORM_URL` | Legacy GHL CV form. No longer needed to choose Create CV with us (issue #164); removed in a later cleanup |
 | `CV_GENERATOR_URL` | The Shopify CV Generator page that **Open CV Generator** opens (issue #164). HTTPS. Staging and production both use the live page |
 | `CV_PHOTO_SIGNING_KEY` | Random 32-byte secret that signs the 5-minute photo URLs the CV Generator fetches (issue #164) |

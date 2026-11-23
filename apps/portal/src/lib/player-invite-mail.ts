@@ -1,5 +1,5 @@
 import type { Mail } from "./approval-notice";
-import { bodyLine, emailButton, emailLayout, emailLink, emailLogoUrl, emailNote, emailParagraph } from "./email-layout";
+import { bodyLine, brandButton, brandEmailLayout, brandLink, brandNote, emailLogoUrl } from "./email-layout";
 
 /**
  * The approval email for a new player (plan 0067, from the design of plan 0059; look: plan 0069). Pure. It carries the first name, the one-time activation link and how long it lasts,
@@ -26,7 +26,8 @@ export const WELCOME_GUIDE_LABEL = "Welcome guide (PDF)";
  * Plan 0109: `hours` is how long the link lasts (24 legacy, 30 days new flow). `newFlow` points an expired link to "Send me a new link" on the sign-in page and labels the button "Set your
  * password"; `subject` replaces the subject (the parent's own email).
  */
-export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string }): Mail {
+/** Issue #177: the brand template (first-name headline, the intro as its line, one gold button); `whatsappUrl` is the footer's WhatsApp support link (SUPPORT_WHATSAPP). */
+export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; whatsappUrl?: string }): Mail {
   const name = bodyLine(input.firstName) || "there";
   const contact = bodyLine(input.contact ?? "");
   const greeting = `Hi ${name},`;
@@ -37,13 +38,13 @@ export function playerInviteMail(input: { to: string; firstName: string; link: s
   const button = input.newFlow ? SET_PASSWORD_BUTTON : PLAYER_INVITE_BUTTON;
   const help = contact ? `Questions? Contact us: ${contact}` : "Questions? Reply to the FUTXPERFORM team.";
   const never = "We never email passwords. If you did not expect this message, you can ignore it.";
-  const html = emailLayout({
+  const html = brandEmailLayout({
     preheader: input.intro ? "Set your password to open your Player Portal." : "Your registration is approved. Activate your Player Portal.",
-    logoUrl: emailLogoUrl(input.link),
+    logoUrl: emailLogoUrl(input.link), headline: name === "there" ? "Your FUTXPERFORM login is ready." : `${name}, your FUTXPERFORM login is ready.`, line: intro, whatsappUrl: input.whatsappUrl,
     blocks: [
-      emailParagraph(greeting), emailParagraph(intro), emailButton(input.link, button),
-      ...(input.welcomePdfUrl ? [emailLink(input.welcomePdfUrl, WELCOME_GUIDE_LABEL)] : []),
-      emailNote(expiry), emailNote(help), emailNote(never),
+      brandButton(input.link, button),
+      ...(input.welcomePdfUrl ? [brandLink(input.welcomePdfUrl, WELCOME_GUIDE_LABEL)] : []),
+      brandNote(expiry), brandNote(help), brandNote(never),
     ],
   });
   const text = [greeting, intro, `${button}: ${input.link}`, ...(input.welcomePdfUrl ? [`${WELCOME_GUIDE_LABEL}: ${input.welcomePdfUrl}`] : []), expiry, help, never].join("\n\n");

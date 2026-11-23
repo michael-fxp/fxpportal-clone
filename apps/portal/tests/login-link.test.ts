@@ -8,7 +8,7 @@ import { createAccountAuth } from "../src/server/account-auth";
 import { resendPlayerInvitation } from "../src/server/player-invite";
 import { parentChildren } from "../src/server/parent-accounts";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
-import { LETTER_SUBJECT, PARENT_LETTER_SUBJECT, PARENT_PACK_LINE, STEP_ONE_PATH, YOURE_IN_STEP_ONE, YOURE_IN_SUBJECT, letterMail } from "../src/lib/payment-flow-mail";
+import { OPEN_PORTAL_BUTTON, PARENT_LETTER_SUBJECT, PARENT_PACK_LINE, START_PROFILE_BUTTON, START_PROFILE_PATH, YOURE_IN_SUBJECT, YOURE_IN_WELCOME, letterMail, playerLetterSubject } from "../src/lib/payment-flow-mail";
 import { INVITE_HOURS, PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/lib/player-invite-mail";
 import { NEW_LINK_ANSWER } from "../src/lib/login-link";
 import type { Mail } from "../src/lib/approval-notice";
@@ -45,7 +45,7 @@ async function setup(options: { guardian?: string; payer?: string; states?: ("aw
   return { ...opened, sent, flow, inviteDeps, events, auth, post, setClock: (ms: number) => { clock = ms; } };
 }
 
-test("Gap 1 and 2: setup sends ONE player email (letter attached, Set your password, 30 days); a failed letter keeps its link and the retry carries the same link", async () => {
+test("Gap 1 and 2: setup sends ONE player email (letter attached, Open your portal to the set-password link, 30 days); a failed letter keeps its link and the retry carries the same link", async () => {
   const { proxy, database, sent, flow, events } = await setup();
   try {
     const mailer = flow.mailer!;
@@ -57,10 +57,10 @@ test("Gap 1 and 2: setup sends ONE player email (letter attached, Set your passw
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
     const toPlayer = sent.filter(mail => mail.to === PLAYER_EMAIL);
     assert.equal(toPlayer.length, 1, "one setup email");
-    assert.equal(toPlayer[0]!.subject, LETTER_SUBJECT);
+    assert.equal(toPlayer[0]!.subject, playerLetterSubject("Pay"));
     assert.equal(toPlayer[0]!.attachments?.[0]?.filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.equal(linkIn(toPlayer[0]), stored, "the current valid link, never a revoked one");
-    assert.match(toPlayer[0]!.text, /stays valid for 30 days/); assert.match(toPlayer[0]!.html, />Set your password</);
+    assert.match(toPlayer[0]!.text, /stays valid for 30 days/); assert.match(toPlayer[0]!.html, new RegExp(`>${OPEN_PORTAL_BUTTON}<`));
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ?").bind(PLAYER).first<{ n: number }>())?.n, 1, "one invitation across the retry");
     assert.equal((await database.prepare("SELECT (expires_at - created_at) / 3600.0 AS h FROM auth_tokens WHERE account_id = ?").bind(PLAYER).first<{ h: number }>())?.h, 720, "a 30-day link");
     const evidence = (await events("email_sent")).map(row => JSON.parse(row.detail_json) as { template: string; text: string; attachments: string[] });
@@ -258,7 +258,7 @@ test("payer equal to parent: one letter email to that address (the parent's) and
     assert.equal(await quietly(() => welcome(withPack, ID)), true);
     const player = sent.find(mail => mail.to === PLAYER_EMAIL)!, parent = sent.find(mail => mail.to === "pat@example.test")!;
     assert.equal(sent.filter(mail => mail.to === PLAYER_EMAIL).length, 1, "the player is not sent twice");
-    assert.equal(player.subject, YOURE_IN_SUBJECT); assert.match(player.text, new RegExp(`${YOURE_IN_STEP_ONE.replace(".", "\\.")}`)); assert.ok(player.text.includes(`${ORIGIN}${STEP_ONE_PATH}`));
+    assert.equal(player.subject, YOURE_IN_SUBJECT); assert.ok(player.text.includes(YOURE_IN_WELCOME)); assert.ok(player.text.includes(`${START_PROFILE_BUTTON}: ${ORIGIN}${START_PROFILE_PATH}`)); assert.doesNotMatch(player.text, /Step 1/);
     assert.match(parent.text, new RegExp(PARENT_PACK_LINE));
     assert.equal(Buffer.from(parent.attachments![0]!.content, "base64").toString("latin1"), Buffer.from(pdf).toString("latin1"), "the stored PDF bytes");
     assert.ok(!sent.some(mail => mail.subject.endsWith("(copy)")), "payer = parent: one email to that address");
