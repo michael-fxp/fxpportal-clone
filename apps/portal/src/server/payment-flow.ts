@@ -1,3 +1,4 @@
+import { playerDate } from "@/lib/dates";
 import { applicantName } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
 import { mailAllowed } from "@/lib/mail-guard";
@@ -604,7 +605,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
   const lastRejected = payments.results.find(row => row.seq === 1 && row.rejected_at), lastFirst = payments.results.find(row => row.seq === 1);
   const status = plan.status as PlanStatus, expired = deadlinePassed(plan, deps.zone, nowMs);
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor && plan.paid_in_full_card !== 1
-    ? { first: euro(plan.split_first_minor), secondText: secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }) } : null;
+    ? { first: euro(plan.split_first_minor), secondText: secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }, playerDate) } : null;
   const due = dueOf(plan, 1), received = recordedMinor(payments.results, 1);
   // Review round 3, item 5: after a short recorded part the instructions ask for the remaining balance (EUR, and the local amount at the fixed rate, rounded up), not the full instalment.
   const firstLeft = Math.max(due - received, 0);
@@ -617,7 +618,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     state: plan.terms_accepted_at ? "payment" : "terms",
     status, statusLabel: PLAN_STATUS_LABEL[status], playerText: PLAYER_STATUS_TEXT[status],
     // Issue #152: a timed offer shows its exact time and zone; a date-only plan keeps the date (and the end-of-day wording).
-    expiresOn: plan.offer_expires_on, expiresText: timedDeadlineText(plan) ?? longDate(plan.offer_expires_on), timed: !!plan.offer_deadline_at, expired,
+    expiresOn: plan.offer_expires_on, expiresText: timedDeadlineText(plan, playerDate) ?? playerDate(plan.offer_expires_on), timed: !!plan.offer_deadline_at, expired,
     packageLabel: packageLabel(plan.package), windows: plan.windows,
     price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor), priceLine: priceLine(letterPlan(plan)),
     split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, fxRate: plan.fx_currency ? plan.fx_rate : null, amountsMinor: amounts }), reference: plan.reference,
@@ -626,18 +627,18 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     canRequestCard: status === "awaiting_payment" && !expired && !firstOpen && !plan.funds_received_at,
     cardButtonLabel: CARD_BUTTON_LABEL,
     amountStillDue: received > 0 && received < due ? euro(due - received) : null,
-    sent: { amount: euro(due), onText: firstOpen?.uploaded_at ? longDate(firstOpen.uploaded_at.slice(0, 10)) : null },
+    sent: { amount: euro(due), onText: firstOpen?.uploaded_at ? playerDate(firstOpen.uploaded_at.slice(0, 10)) : null },
     rejection: status === "awaiting_payment" && lastRejected?.reject_reason ? lastRejected.reject_reason
       : status === "proof_uploaded" && lastFirst?.rejected_at && lastFirst.reject_reason && firstShort(payments.results, due) ? lastFirst.reject_reason : null,
     card: {
       split: plan.payment_option === "split" && plan.paid_in_full_card !== 1,
-      reasonLabel: cardReasonLabel(lastCard?.reason ?? null), requestedText: lastCard?.requested_at ? longDate(lastCard.requested_at.slice(0, 10)) : null,
+      reasonLabel: cardReasonLabel(lastCard?.reason ?? null), requestedText: lastCard?.requested_at ? playerDate(lastCard.requested_at.slice(0, 10)) : null,
       invoiceUrl: status === "card_link_sent" && lastCard && !lastCard.closed_at && !lastCard.invoice_cancelled_at ? lastCard.invoice_url : null,
       declined: status === "awaiting_payment" && lastCard?.action === "declined" ? lastCard.decline_reason : null,
       returned: status === "awaiting_payment" && lastCard?.action === "returned",
     },
     second: second ? {
-      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${longDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }),
+      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }, playerDate),
       banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, fxRate: plan.fx_currency ? plan.fx_rate : null, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)] }),
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
       stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null,

@@ -1,43 +1,93 @@
 /* ProgressSteps: read-only steps of a flow that spans pages. Centred markers joined by a dotted line, title and description under each marker. */
-.progress-steps{--ps-marker:26px;display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;margin:0;padding:4px 0;list-style:none;min-width:0}
-.progress-step{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;min-width:0;padding:0 8px;text-align:center}
+.progress-steps{--ps-marker:26px;display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;margin:0;padding:var(--space-1) 0;list-style:none;min-width:0}
+.progress-step{position:relative;display:flex;flex-direction:column;align-items:center;gap:var(--space-3);min-width:0;padding:0 var(--space-2);text-align:center}
 /* The connector runs from the previous marker's centre to this one's, behind both markers. */
-.progress-step+.progress-step::before{content:"";position:absolute;top:calc(var(--ps-marker) / 2);right:50%;left:-50%;border-top:2px dotted var(--line)}
+.progress-step+.progress-step::before{content:"";position:absolute;top:calc(var(--ps-marker) / 2);right:50%;left:-50%;border-top:2px dotted var(--control-line,var(--line))}
 .progress-step+.progress-step--after-complete::before{border-top-style:solid;border-top-color:var(--success)}
-.progress-step__marker{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--ps-marker);height:var(--ps-marker);box-sizing:border-box;border:1.5px solid var(--line);border-radius:50%;background:var(--surface);color:var(--muted);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.progress-step__marker{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--ps-marker);height:var(--ps-marker);box-sizing:border-box;border:1.5px solid var(--control-line,var(--line));border-radius:50%;background:var(--surface);color:var(--muted);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .progress-step--complete .progress-step__marker{border-color:var(--success);background:var(--success);color:var(--surface)}
 .progress-step--current .progress-step__marker{border-color:var(--accent);color:var(--ink);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}
 .progress-step--error .progress-step__marker{border-color:var(--error);background:var(--error);color:var(--surface);box-shadow:0 0 0 4px color-mix(in srgb,var(--error) 20%,transparent)}
 .progress-step__text{display:grid;gap:2px;min-width:0}
+.ds-player-shell .progress-step__text{gap:var(--space-1)}
 .progress-step__title{color:var(--ink);font-size:14px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
 .progress-step__description{color:var(--muted);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
 .progress-step--upcoming .progress-step__title{color:var(--muted);font-weight:600}
 /* Narrow screens (the design system's 760px reflow point): a vertical list, the line running down the left between markers. */
 @media(max-width:760px){
   .progress-steps{grid-auto-flow:row;grid-auto-columns:auto;gap:18px}
-  .progress-step{flex-direction:row;align-items:flex-start;gap:12px;padding:0;text-align:left}
+  .progress-step{flex-direction:row;align-items:flex-start;gap:var(--space-3);padding:0;text-align:left}
   .progress-step+.progress-step::before{content:none}
   /* Each stop draws the line down to the next one, from under its marker across the gap. */
-  .progress-step:not(:last-child)::after{content:"";position:absolute;top:calc(var(--ps-marker) + 4px);bottom:-14px;left:calc(var(--ps-marker) / 2 - 1px);border-left:2px dotted var(--line)}
+  .progress-step:not(:last-child)::after{content:"";position:absolute;top:calc(var(--ps-marker) + var(--space-1));bottom:-14px;left:calc(var(--ps-marker) / 2 - 1px);border-left:2px dotted var(--control-line,var(--line))}
   .progress-step--complete:not(:last-child)::after{border-left-style:solid;border-left-color:var(--success)}
   .progress-step__text{padding-top:3px}
+  .ds-player-shell .progress-step:not(:last-child)::after{bottom:calc(var(--space-1) - var(--space-4))}
 }
+/* Vertical at every width (`orientation="vertical"`): the same list as the narrow-screen rules above, for a list in a narrow card. */
+.progress-steps--vertical{grid-auto-flow:row;grid-auto-columns:auto;gap:18px}
+.progress-steps--vertical .progress-step{flex-direction:row;align-items:flex-start;gap:var(--space-3);padding:0;text-align:left}
+.progress-steps--vertical .progress-step+.progress-step::before{content:none}
+.progress-steps--vertical .progress-step:not(:last-child)::after{content:"";position:absolute;top:calc(var(--ps-marker) + var(--space-1));bottom:-14px;left:calc(var(--ps-marker) / 2 - 1px);border-left:2px dotted var(--control-line,var(--line))}
+.progress-steps--vertical .progress-step--complete:not(:last-child)::after{border-left-style:solid;border-left-color:var(--success)}
+.progress-steps--vertical .progress-step__text{padding-top:3px}
+.ds-player-shell .progress-steps--vertical .progress-step:not(:last-child)::after{bottom:calc(var(--space-1) - var(--space-4))}
 /* A stop the player can go back to (a form wizard's finished part): the marker and title are one button. */
 .progress-step__button{display:flex;flex-direction:inherit;align-items:inherit;gap:inherit;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:inherit;cursor:pointer}
 .progress-step__button:hover .progress-step__title{text-decoration:underline;text-underline-offset:3px}
 .progress-step__button:focus-visible{outline:none}
 .progress-step__button:focus-visible .progress-step__marker{outline:2px solid var(--focus);outline-offset:3px}
 .progress-step__button:focus-visible .progress-step__title{text-decoration:underline;text-underline-offset:3px}
+/* A stop that is its own link or button in a vertical list (the player's journey): a 44px target with the --inner-radius hover and current tint,
+   inset by negative margins so the marker, text and connector sit exactly where the read-only list puts them. Locked stops: dashed marker, not a target. */
+.progress-steps--vertical .progress-step__button{flex:1;min-height:44px;margin:calc((var(--ps-marker) - 44px) / 2) calc(-1 * var(--space-2));padding:calc((44px - var(--ps-marker)) / 2) var(--space-2);border-radius:var(--inner-radius,12px);text-decoration:none}
+.progress-steps--vertical .progress-step__button:hover{background:var(--surface-subtle)}
+.progress-steps--vertical .progress-step__button[aria-current=step]{background:var(--surface-subtle)}
+.progress-steps--vertical .progress-step__button[aria-current=step] .progress-step__title{color:var(--ink);font-weight:700}
+.progress-steps--vertical .progress-step__button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.progress-steps--vertical .progress-step__button:focus-visible .progress-step__marker{outline:none}
+.progress-step--locked .progress-step__marker{border-style:dashed}
 /* The compact bar of a form: smaller markers, titles only, and one row on every width. */
 .progress-steps--compact{--ps-marker:24px;padding:0}
-.progress-steps--compact .progress-step{gap:8px;padding:0 4px}
+.progress-steps--compact .progress-step{gap:var(--space-2);padding:0 var(--space-1)}
 .progress-steps--compact .progress-step__title{font-size:13px}
 @media(max-width:760px){
   .progress-steps--compact{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0}
   .progress-steps--compact .progress-step{flex-direction:column;align-items:center;gap:6px;padding:0 2px;text-align:center}
-  .progress-steps--compact .progress-step+.progress-step::before{content:"";position:absolute;top:calc(var(--ps-marker) / 2);right:50%;left:-50%;border-top:2px dotted var(--line)}
+  .ds-player-shell .progress-steps--compact .progress-step{gap:var(--space-2);padding:0 var(--space-1)}
+  .progress-steps--compact .progress-step+.progress-step::before{content:"";position:absolute;top:calc(var(--ps-marker) / 2);right:50%;left:-50%;border-top:2px dotted var(--control-line,var(--line))}
   .progress-steps--compact .progress-step+.progress-step--after-complete::before{border-top-style:solid;border-top-color:var(--success)}
   .progress-steps--compact .progress-step:not(:last-child)::after{content:none}
   .progress-steps--compact .progress-step__text{padding-top:0}
   .progress-steps--compact .progress-step__title{font-size:12px;line-height:1.25}
 }
+/* ProgressStepsDisclosure (issue #171): a card whose header row previews the active stop and opens the full steps. Flat: surface, hairline inset edge, 16px corners. */
+.ds-progress-disclosure{display:grid;min-width:0;padding:var(--space-4);border-radius:16px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.ds-progress-disclosure__toggle{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:44px;margin:0;padding:0;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer;border-radius:10px}
+.ds-progress-disclosure__toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-progress-disclosure__summary{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;line-height:1.35}
+.ds-progress-disclosure__title{font-weight:600;color:var(--ink)}
+/* The state tints the title (no marker): AA on the card surface (player-contrast test). */
+.ds-progress-disclosure__title[data-state=current]{color:var(--gold-text,var(--ink))}
+.ds-progress-disclosure__title[data-state=complete]{color:var(--success)}
+.ds-progress-disclosure__title[data-state=error]{color:var(--error)}
+.ds-progress-disclosure__count{color:var(--muted);font-variant-numeric:tabular-nums}
+.ds-progress-disclosure__label{display:none;flex:1;min-width:0;font-size:15px;font-weight:600;line-height:1.35}
+.ds-progress-disclosure:is([data-state=open],[data-state=auto]) .ds-progress-disclosure__summary{display:none}
+.ds-progress-disclosure:is([data-state=open],[data-state=auto]) .ds-progress-disclosure__label{display:block}
+.ds-progress-disclosure__caret{flex:none;color:var(--accent);transition:transform .2s ease}
+.ds-progress-disclosure[data-state=open] .ds-progress-disclosure__caret,.ds-progress-disclosure[data-state=auto] .ds-progress-disclosure__caret{transform:rotate(180deg)}
+.ds-progress-disclosure__panel{margin-top:var(--space-3);padding-top:var(--space-3);border-top:1px solid var(--line)}
+/* Before the script runs, the width decides: closed on a phone. */
+@media(max-width:640px){
+  .ds-progress-disclosure[data-state=auto] .ds-progress-disclosure__panel{display:none}
+  .ds-progress-disclosure[data-state=auto] .ds-progress-disclosure__caret{transform:none}
+  .ds-progress-disclosure[data-state=auto] .ds-progress-disclosure__summary{display:block}
+  .ds-progress-disclosure[data-state=auto] .ds-progress-disclosure__label{display:none}
+}
+/* Flush: inside a parent card (the player's profile card). No edge of its own; the open panel is split off by the card's full-width inner divider. */
+.ds-progress-disclosure--flush{padding:0;border-radius:0;background:transparent;box-shadow:none}
+.ds-progress-disclosure--flush .ds-progress-disclosure__panel{margin:var(--card-gap,var(--space-3)) calc(-1 * var(--card-pad,var(--space-4))) 0;padding:var(--card-gap,var(--space-3)) var(--card-pad,var(--space-4)) 0}
+/* Head of a card (`flush="head"`): the row first in the card, the card's full-width inner divider under it, as the journey sits in the player card. */
+.ds-progress-disclosure--head{margin:0 calc(-1 * var(--card-pad,var(--space-4)));padding:0 var(--card-pad,var(--space-4)) var(--card-gap,var(--space-3));border-bottom:1px solid var(--line)}
+@media(prefers-reduced-motion:reduce){.ds-progress-disclosure__caret{transition:none}}

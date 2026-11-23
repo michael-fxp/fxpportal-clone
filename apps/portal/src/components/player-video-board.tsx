@@ -9,7 +9,7 @@ import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABE
 import type { FootageKind, FootageUpload } from "@/lib/video-files";
 import { FOOTAGE_DRAFT_KEY, FootageDraftOwner, clearFootageDraft } from "@/lib/footage-draft";
 import type { PlayerRevision, PlayerRevisionState, PlayerVideo, PlayerVideoCardData, VideoClip, VideoStatus } from "@/lib/video";
-import { longDate } from "@/lib/dates";
+import { playerDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
 import { FootageStrip, footageKind } from "./video-card-modal";
 
@@ -514,7 +514,7 @@ export function RevisionHistory({ revisions }: { revisions: PlayerRevision[] }) 
           <li key={revision.number} className="video-revisions__item">
             <div className="video-revisions__head">
               <h4 className="video-revisions__title">Revision {revision.number} of {MAX_REVISIONS}</h4>
-              <time className="video-revisions__date" dateTime={revision.requestedAt}>{longDate(revision.requestedAt)}</time>
+              <time className="video-revisions__date" dateTime={revision.requestedAt}>{playerDate(revision.requestedAt.slice(0, 10))}</time>
             </div>
             <ShowMore lines={3} className="video-revisions__more"><div className="video-revisions__body">
             <p className="video-revisions__note">{revision.note}</p>

@@ -50,7 +50,7 @@ export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title,
 /** The sign-in card. The logo and eyebrow are optional. Give the form `aria-labelledby="auth-title"` so it is named by the heading. */
 export function AuthCard({ eyebrow, title, hideTitle = false, description, logo = false, children }: { eyebrow?: string; title: string; /** Keep the title for screen readers only (it still names the form). */ hideTitle?: boolean; description?: string; logo?: boolean; children: ReactNode }) {
   return (
-    <Card className="auth-card">
+    <Card className="auth-card ds-glass">
       {logo && <Logo width={52} alt="" />}
       {eyebrow && <p className="auth-eyebrow">{eyebrow}</p>}
       <h2 id="auth-title" className={hideTitle ? "sr-only" : undefined}>{title}</h2>

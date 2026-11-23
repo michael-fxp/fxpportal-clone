@@ -2,14 +2,14 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Button, Card, Checkbox, Icon, Item, ProgressSteps, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
-import { CV_PLAYER_LABEL, publicCvFile } from "@/lib/cv";
+import { Alert, Button, Card, Checkbox, Icon, Item, PrimaryAction, ProgressStepsDisclosure, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
+import { CV_PLAYER_LABEL, publicCvPage } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
 import { approvalStatusLabel } from "@/lib/player-approvals";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
-import { longDateTime } from "@/lib/dates";
+import { playerDateTime } from "@/lib/dates";
 import { PLAYER_RULES, RULES_VERSION } from "@/lib/player-tasks";
 import type { PlayerTask } from "@/lib/player-tasks";
 import { nextOpenStep, stepFromQuery, stepSearch, wizardStepTitle } from "@/lib/player-wizard";
@@ -87,7 +87,7 @@ function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep
   return (
     <>
       {step.phase === "waiting" && waiting && <StatusPanel title={CV_PLAYER_LABEL[status]}>{waiting}</StatusPanel>}
-      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} publicLink={status === "approved" ? publicCvFile(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
+      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} publicLink={status === "approved" ? publicCvPage(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
     </>
   );
 }
@@ -97,10 +97,12 @@ function VideoStep({ detail, step, onChanged }: { detail?: Detail; step: WizardS
   return (
     <>
       {step.phase === "waiting" && waiting && <StatusPanel title="Your video is with the team">{waiting}</StatusPanel>}
-      {/* Owner, 18 Nov: the CV Upload layout. Two cards, full width and left aligned: the video's progress, then the work for the player. */}
+      {/* Owner, 18 Nov, and #171: the CV Upload layout. One card, full width and left aligned: the video progress as its flush head, then the work for the player. */}
       <div className="video-step">
-        <Card className="video-step__progress"><ProgressSteps label="Video progress" {...videoProgress(status, step.phase === "done")} /></Card>
-        <Card className="video-step__main"><PlayerVideoStep onChanged={onChanged} /></Card>
+        <Card className="video-step__main">
+          <ProgressStepsDisclosure className="video-step__progress" flush="head" orientation="vertical" label="Video progress" {...videoProgress(status, step.phase === "done")} />
+          <PlayerVideoStep onChanged={onChanged} />
+        </Card>
       </div>
     </>
   );
@@ -120,7 +122,8 @@ function useTask(onChanged: () => void) {
   }
   return { busy, error, save };
 }
-const doneText = (iso: string) => longDateTime(iso);
+// Issue #171: DD/MM/YYYY on player screens.
+const doneText = (iso: string) => playerDateTime(iso);
 
 /** Step 1 of the new flow: the welcome video (the embed link is the `welcome_video_url` setting; a placeholder until it is set), then "I watched it". */
 export function WelcomeStep({ detail, onChanged }: { detail?: Detail; onChanged: () => void }) {
@@ -132,7 +135,7 @@ export function WelcomeStep({ detail, onChanged }: { detail?: Detail; onChanged:
         ? <div className="welcome-video"><iframe src={tasks.videoUrl} title="Welcome to FUTXPERFORM" allow="fullscreen; picture-in-picture" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" style={{ width: "100%", aspectRatio: "16 / 9", border: 0 }} /></div>
         : <Item tone="info" icon="play" title="Welcome video" description="Your welcome video will appear here soon. You can carry on with the other steps now." />}
       {tasks.welcome ? <Alert tone="success" title="Watched">Marked watched on {doneText(tasks.welcome)}.</Alert>
-        : <div><Button type="button" disabled={busy} onClick={() => void save("welcome_video")}>I watched the welcome video</Button></div>}
+        : <PrimaryAction><Button type="button" disabled={busy} onClick={() => void save("welcome_video")}>I watched the welcome video</Button></PrimaryAction>}
       {error && <Alert tone="error">{error}</Alert>}
     </Card>
   );
@@ -147,7 +150,7 @@ export function DetailsStep({ detail, onChanged }: { detail?: Detail; onChanged:
       <dl className="player-info">{tasks.confirm.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value || "Not given"}</dd></div>)}</dl>
       {tasks.details ? <Alert tone="success" title="Details confirmed">Confirmed on {doneText(tasks.details)}.</Alert> : <>
         <p className="muted">Something wrong? Contact the FUTXPERFORM team using the details in your Welcome guide before you confirm.</p>
-        <div><Button type="button" disabled={busy} onClick={() => void save("confirm_details")}>My details are correct</Button></div>
+        <PrimaryAction><Button type="button" disabled={busy} onClick={() => void save("confirm_details")}>My details are correct</Button></PrimaryAction>
       </>}
       {error && <Alert tone="error">{error}</Alert>}
     </Card>
@@ -167,7 +170,7 @@ export function RulesStep({ detail, onChanged }: { detail?: Detail; onChanged: (
       </> : <>
         {PLAYER_RULES.map(rule => <Checkbox key={rule.id} name={`rule-${rule.id}`} label={rule.text} checked={ticked.includes(rule.id)}
           onChange={event => setTicked(event.target.checked ? [...ticked, rule.id] : ticked.filter(id => id !== rule.id))} />)}
-        <div><Button type="button" disabled={busy || !all} onClick={() => void save("rules", { version: RULES_VERSION, ticked })}>I accept the rules</Button></div>
+        <PrimaryAction><Button type="button" disabled={busy || !all} onClick={() => void save("rules", { version: RULES_VERSION, ticked })}>I accept the rules</Button></PrimaryAction>
       </>}
       {error && <Alert tone="error">{error}</Alert>}
     </Card>

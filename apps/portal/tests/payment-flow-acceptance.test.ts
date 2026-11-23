@@ -128,7 +128,7 @@ test("AC5: an approved non-default second due date shows on the payment screen a
     assert.equal((await acceptTerms(jsonRequest("/api/player/payment/terms", { accept: true, version: TERMS_VERSION }), flow, user)).status, 200);
     const screen = await paymentScreen(flow, user);
     assert.equal(screen?.state, "payment");
-    assert.equal(screen?.split?.secondText, "€1,250.00 by January 15, 2027");
+    assert.equal(screen?.split?.secondText, "€1,250.00 by 15/01/2027");
     assert.doesNotMatch(JSON.stringify(screen), /28 days after/);
   } finally { await proxy.dispose(); }
 });

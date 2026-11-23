@@ -2,6 +2,7 @@
 import type { ComponentProps } from "react";
 import { Select as SelectPrimitive } from "radix-ui";
 import { cn } from "./utils";
+import { usePortalTheme } from "./portal-theme";
 
 /**
  * shadcn/ui Select on Radix Select, without Tailwind classes or icons. `SelectContent` always uses popper positioning
@@ -17,9 +18,10 @@ function SelectTrigger({ className, ...props }: ComponentProps<typeof SelectPrim
 }
 
 function SelectContent({ className, viewportClassName, children, position = "popper", ...props }: ComponentProps<typeof SelectPrimitive.Content> & { viewportClassName?: string }) {
+  const portal = usePortalTheme();
   return (
     <SelectPrimitive.Portal>
-      <SelectPrimitive.Content className={cn(className)} position={position} {...props}>
+      <SelectPrimitive.Content data-theme={portal["data-theme"]} className={cn(portal.className, className)} position={position} {...props}>
         <SelectPrimitive.Viewport className={cn(viewportClassName)}>{children}</SelectPrimitive.Viewport>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>

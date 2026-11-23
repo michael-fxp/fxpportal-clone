@@ -19,8 +19,9 @@ import { createServer } from "node:http";
 import { parseArgs } from "node:util";
 import { MANUAL_CV_PLAYERS } from "../manual-cv-data";
 import { ghlStubAnswer, stubRoster } from "./ghl-read-stub-answer";
+import { LOCAL_PLAYER_NAME } from "../lib/local-player-name";
 
-const { values } = parseArgs({ options: { email: { type: "string", default: "player@example.test" }, contact: { type: "string", default: "local-video-player" }, name: { type: "string", default: "Local Player" }, cv: { type: "string", default: "" }, video: { type: "string", default: "" }, port: { type: "string", default: "4976" }, players: { type: "string", default: "0" }, notes: { type: "string", default: "180000" }, rename: { type: "string", multiple: true, default: [] }, "program-status": { type: "string", multiple: true, default: [] }, "manual-cv": { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { email: { type: "string", default: "player@example.test" }, contact: { type: "string", default: "local-video-player" }, name: { type: "string", default: LOCAL_PLAYER_NAME }, cv: { type: "string", default: "" }, video: { type: "string", default: "" }, port: { type: "string", default: "4976" }, players: { type: "string", default: "0" }, notes: { type: "string", default: "180000" }, rename: { type: "string", multiple: true, default: [] }, "program-status": { type: "string", multiple: true, default: [] }, "manual-cv": { type: "boolean", default: false } } });
 const pairs = (list: string[]) => new Map(list.map(entry => [entry.slice(0, entry.indexOf("=")), entry.slice(entry.indexOf("=") + 1)] as const).filter(([id]) => id));
 const renamed = pairs(values.rename), statuses = pairs(values["program-status"]);
 const contacts = stubRoster(Number(values.players) || 0, Number(values.notes) || 0).map(contact => {

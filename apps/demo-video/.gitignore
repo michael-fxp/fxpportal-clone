@@ -3,3 +3,4 @@ out/
 node_modules/
 .thumbnails/
 .hyperframes/
+.transcode-cache/

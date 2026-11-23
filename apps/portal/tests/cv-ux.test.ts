@@ -133,7 +133,7 @@ test("9: one primary button when ready; Previous version in the PDF row; the for
   assert.match(revising, /<div class="cv-card__pdf">/, "the PDF shows as a first-page thumbnail (drawn in the browser)");
   assert.match(cardSource, /<CvPdfThumbnail src=\{FILE_ROUTE\} label=\{status === "own_check" \? "The CV you uploaded" : "Previous version"\} onOpen=\{openPdf\} \/>/);
   assert.doesNotMatch(card(own("revision_requested", { hasFile: false })), /cv-card__pdf/);
-  assert.match(revising, /^<div class="cv-card--player"><section class="form-card cv-card__progress">[^]*<section class="form-card cv-card__main">/, "the player's CV: a progress card, then a main card, left aligned (issue #143)");
+  assert.match(revising, /^<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress">/, "the player's CV: one card, the progress as its flush head (issue #171)");
   assert.doesNotMatch(revising, /Open the PDF you last had/);
   // Issue #164: Create CV with us is the portal form, so no GHL form link and no frame.
   const form = card(own("form_sent", { hasFile: false, source: "generated" }));
@@ -197,10 +197,10 @@ test("a PDF key change while the Approve dialog is open closes it, and its confi
   assert.match(relocked, /Open the PDF first/, "a new upload while the dialog is open blocks the approve");
 });
 
-test("the CV PDF modal copies an approved CV's public link (version = times approved), else the admins' file route", async () => {
+test("the CV PDF modal copies an approved CV's partner page (version = times approved), else the admins' file route", async () => {
   const { cvCopyLink } = await import("../src/components/cv-review-detail");
   const approved = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i), from: "ready_for_player", to: "approved", note: null, actorName: null, at: "" })) as never;
-  assert.equal(cvCopyLink({ contactId: "c 1", status: "approved", history: approved(2) }), "/cv/0002/c%201/file");
-  assert.equal(cvCopyLink({ contactId: "c1", status: "approved", history: [] }), "/cv/0001/c1/file");
+  assert.equal(cvCopyLink({ contactId: "c 1", status: "approved", history: approved(2) }), "/cv/0002/c%201", "plan 0113: the partner page");
+  assert.equal(cvCopyLink({ contactId: "c1", status: "approved", history: [] }), "/cv/0001/c1");
   assert.equal(cvCopyLink({ contactId: "c1", status: "own_check", history: [] }), "/api/cv-review/c1/file");
 });

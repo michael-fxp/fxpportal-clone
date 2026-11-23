@@ -28,6 +28,6 @@ export default defineConfig({
   projects: [
     { name: "setup", testMatch: /auth\.setup\.ts/ },
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, colorScheme: scheme }, dependencies: ["setup"], testIgnore: /auth\.setup\.ts/ },
-    { name: "mobile", use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, colorScheme: scheme }, dependencies: ["setup"], testIgnore: [/auth\.setup\.ts/, /submit\.spec\.ts/, /admin\.spec\.ts/, /payments\.spec\.ts/, /approval\.spec\.ts/] },
+    { name: "mobile", use: { ...devices["Desktop Chrome"], viewport: { width: 375, height: 667 }, colorScheme: scheme }, dependencies: ["setup"], testIgnore: [/auth\.setup\.ts/, /submit\.spec\.ts/, /admin\.spec\.ts/, /payments\.spec\.ts/, /approval\.spec\.ts/] },
   ],
 });

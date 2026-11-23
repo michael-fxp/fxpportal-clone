@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ActionStack, Alert, BankAccountTabs, Button, Checkbox, ChoiceGroup, Divider, Dropdown, FileViewerModal, FormField, Icon, PriceWithSaving, ProgressSteps, PropertyList, PropertyRow, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { ActionStack, Alert, BankAccountTabs, Button, Checkbox, ChoiceGroup, Divider, Dropdown, FileViewerModal, FormField, Icon, PriceWithSaving, ProgressStepsDisclosure, PropertyList, PropertyRow, TextareaField, UploadDropzone } from "@fxp/design-system";
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CARD_BUTTON_LABEL, CARD_CARDHOLDER_TICK, CARD_REASONS, CARD_SPLIT_NOTICE, CARD_SUBMIT_LABEL, cardReasonLabel, cardTermsText, cardTermsTickLabel } from "@/lib/payment-plan";
@@ -99,11 +99,10 @@ export function PaymentWizard(props: PaymentWizardProps) {
   );
   return (
     <div className="pay-wizard">
-      <p className="pay-wizard__count" aria-hidden="true">Step {index + 1} of {steps.length}</p>
-      <div className="pay-wizard__steps-card">
-        <ProgressSteps steps={steps.map(item => ({ title: item.title }))} current={index} label="Payment steps" size="compact" className="pay-wizard__steps" onSelect={at => go(at)} canSelect={at => at < index} />
-      </div>
       <div className="pay-wizard__card">
+        {/* Owner, 23 Nov: the expandable stepper as the card's flush head, as in the CV and video steps. Done steps go back; later steps are locked. */}
+        <ProgressStepsDisclosure className="pay-wizard__progress" flush="head" orientation="vertical" label="Payment steps" current={index}
+          steps={steps.map((item, at) => ({ title: item.title, ...(at < index ? { onSelect: () => go(at) } : at > index ? { locked: true } : {}) }))} />
         {props.title && <h1 className="pay-wizard__heading">{props.title}</h1>}
         {panel("plan", <>
           {props.notice}
@@ -122,7 +121,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
         </>)}
         {method === "card" && panel("why", <>
           <FormField label="Why can't you pay by bank transfer?" required>
-            <Dropdown name="reason" options={CARD_REASONS} value={reason} onChange={value => { setReason(value); setStepError(""); }} placeholder="Choose a reason" />
+            <Dropdown name="reason" options={CARD_REASONS} value={reason} onChange={value => { setReason(value); setStepError(""); }} placeholder="Choose a reason" menuClassName="ds-player-menu" />
           </FormField>
           {reason === "other" && <FormField label="Tell us more" required><TextareaField bare rows={2} maxLength={1000} value={otherText} onChange={event => setOtherText(event.target.value)} /></FormField>}
           <p className="muted">{cardTermsText(props.standardPrice)}</p>

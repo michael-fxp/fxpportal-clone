@@ -46,3 +46,7 @@
 .ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}
 .ds-result--start .ds-result__details{margin-top:var(--space-4)}
 .ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}
+/* Issue #171: each detail has its own copy button. */
+.ds-bank__row{align-items:center}
+.ds-bank__amount{display:flex;flex-wrap:wrap;gap:8px 16px}
+.ds-bank__reference-value.ds-copy-value{justify-content:flex-start}

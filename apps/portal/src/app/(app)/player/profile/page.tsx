@@ -13,8 +13,8 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
   const { tab } = await searchParams;
   if (tab === "cv" || tab === "assets") redirect("/player/home?step=cv");
   if (tab === "video") redirect("/player/home?step=video");
-  const { detail, failure } = await ownPlayerPage();
-  if (detail) return <PlayerDetail detail={detail} now={Date.now()} audience="player" />;
+  const { detail, accountId, failure } = await ownPlayerPage();
+  if (detail) return <PlayerDetail detail={detail} now={Date.now()} audience="player" avatarSeed={accountId} />;
   return (
     <div className="admin-grid">
       <h1 className="sr-only">My profile</h1>

@@ -164,7 +164,7 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
           {text("Height", "personal.height", value.personal.height, next => setPersonal("height", next), { required: true, max: 20, placeholder: "For example 182 cm" })}
           {text("Weight", "personal.weight", value.personal.weight, next => setPersonal("weight", next), { max: 20, placeholder: "For example 76 kg" })}
           <FormField label="Preferred foot" required error={err("personal.foot")}>
-            <Dropdown name="personal.foot" options={CV_FEET.map(foot => ({ value: foot, label: foot }))} value={value.personal.foot} disabled={locked} placeholder="Choose a foot" onChange={next => setPersonal("foot", next)} />
+            <Dropdown name="personal.foot" options={CV_FEET.map(foot => ({ value: foot, label: foot }))} value={value.personal.foot} disabled={locked} placeholder="Choose a foot" menuClassName="ds-player-menu" onChange={next => setPersonal("foot", next)} />
           </FormField>
           {text("Phone", "contact.phone", value.contact.phone, next => setContact("phone", next), { required: true, max: 40, type: "tel", autoComplete: "tel" })}
           {text("Email", "contact.email", value.contact.email, next => setContact("email", next), { required: true, max: 254, type: "email", autoComplete: "email" })}
@@ -194,7 +194,7 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
               <div className="wizard-grid">
                 {text("Language", `languages.${index}.name`, language.name, next => setRow("languages", index, "name", next), { required: true, max: 24 })}
                 <FormField label="Level" required error={err(`languages.${index}.level`)}>
-                  <Dropdown name={`languages.${index}.level`} options={CV_LANGUAGE_LEVELS.map(level => ({ value: String(level), label: `Level ${level}` }))} value={language.level === null ? "" : String(language.level)} disabled={locked} placeholder="Choose a level" onChange={next => setRow("languages", index, "level", next ? Number(next) : null)} />
+                  <Dropdown name={`languages.${index}.level`} options={CV_LANGUAGE_LEVELS.map(level => ({ value: String(level), label: `Level ${level}` }))} value={language.level === null ? "" : String(language.level)} disabled={locked} placeholder="Choose a level" menuClassName="ds-player-menu" onChange={next => setRow("languages", index, "level", next ? Number(next) : null)} />
                 </FormField>
               </div>
               {value.languages.length > 1 && remove("languages", index, "Remove language")}

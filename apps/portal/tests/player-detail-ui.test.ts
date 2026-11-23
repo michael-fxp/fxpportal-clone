@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CvCard } from "../src/components/cv-card";
 import { PlayerDetailView, RECENT_ACTIVITY } from "../src/components/player-detail";
-import { publicCvFile } from "../src/lib/cv";
+import { publicCvPage } from "../src/lib/cv";
 import type { DetailTab, PlayerDetail } from "../src/lib/player-detail";
 
 /*
@@ -175,8 +175,10 @@ test("the player's My profile (issue #143; plans 0073 and 0088): no back link, t
   const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FUTXPERFORM team if you have questions." } };
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
-  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header".*?<\/header><section class="[^"]*player-detail__body/);
-  assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/); assert.match(markup, />1-Window Pathway</);
+  // Issue #171: standalone PlayerShieldCard (name as the h1, country and flag, position with the mini pitch) centred over the ambient glow, with the facts block below it.
+  assert.match(markup, /^<div class="player-detail ds-glass-backdrop"><header class="player-detail__identity"><article class="ds-shield-card ds-player-shell__shield" data-accent="gold"[^>]*>.*?<\/article><p class="player-detail__facts">.*?<\/header><section class="[^"]*player-detail__body/);
+  assert.match(markup, /<h1 class="ds-shield-card__name" title="James T\.">James T\.<\/h1>/); assert.match(markup, /fi fi-us fis" role="img" aria-label="United States"/);
+  assert.match(markup, /title="ST · Striker"><span class="ds-shield-card__pos-code" aria-hidden="true">ST<\/span><span class="sr-only">Position: Striker<\/span><svg class="ds-position-pitch ds-shield-card__pitch"[^>]*data-position="ST"/); assert.match(markup, /<p class="player-detail__facts">Age 24 · 1-Window Pathway</);
   assert.doesNotMatch(markup, /ds-detail-header__actions|ds-tooltip-wrap/, "no Send Message or Edit for the player");
   assert.equal(markup.match(/<h1/g)?.length, 1);
   assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Activity"], "owner, 18 Nov: no Intake tab");
@@ -201,7 +203,7 @@ test("the player's badge shows only for a Players list: never the raw Program St
 test("the player's CV card (plan 0075, the wizard's CV step since issue #143): the choice, the old link with Replace my CV, the portal form, Approved with Open CV; no staff link", () => {
   // Issue #143: the card is the wizard's CV step now; it is rendered as that step renders it.
   const view = (cv: PlayerDetail["cv"], cvUrl = "") => ({ cv, cvUrl });
-  const html = (state: { cv: PlayerDetail["cv"]; cvUrl: string }) => renderToStaticMarkup(createElement(CvCard, { cv: state.cv, oldLink: state.cvUrl, publicLink: state.cv?.status === "approved" ? publicCvFile(1, "c1") : "" }));
+  const html = (state: { cv: PlayerDetail["cv"]; cvUrl: string }) => renderToStaticMarkup(createElement(CvCard, { cv: state.cv, oldLink: state.cvUrl, publicLink: state.cv?.status === "approved" ? publicCvPage(1, "c1") : "" }));
   const base = { source: "own", note: null, hasFile: true } as const;
   const none = html(view(null));
   assert.match(none, /Upload my own CV/); assert.match(none, /Create one with us/); assert.doesNotMatch(none, /Replace my CV/);
@@ -212,13 +214,14 @@ test("the player's CV card (plan 0075, the wizard's CV step since issue #143): t
   // Issue #164: the portal form replaces the GHL frame (no iframe, no new-tab link).
   const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false }));
   assert.doesNotMatch(frame, /<iframe|Open the form in a new tab|Save and upload/);
-  assert.match(frame, /Loading your CV form/); assert.match(frame, /aria-label="How to add your CV"/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__progress">/, "two cards: the progress, then the main card (issue #143)"); assert.doesNotMatch(frame, /cv-card-title/);
+  assert.match(frame, /Loading your CV form/); assert.match(frame, /aria-label="How to add your CV"/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress">/, "one card: the progress as its flush head, then the work (issue #171)"); assert.doesNotMatch(frame, /cv-card-title/);
   const failed = html(view({ ...base, status: "own_failed", note: "Add your position." }));
   assert.match(failed, /Add your position\./); assert.match(failed, /Upload your CV again/); assert.match(failed, /Create one with us/);
   const ready = html(view({ ...base, status: "ready_for_player" }));
   assert.match(ready, /Your CV is ready/); assert.match(ready, /Approve/); assert.match(ready, /Ask for a change/);
   const approved = html(view({ ...base, status: "approved" }, "https://example.test/old.pdf"));
   assert.match(approved, /Approved/); assert.match(approved, /href="\/api\/player\/cv\/file"[^>]*aria-haspopup="dialog">.*?<\/svg> Open CV<\/a>/, "Open CV opens the PDF modal (plan 0104)"); assert.doesNotMatch(approved, /old\.pdf/, "the D1 CV wins once approved");
+  assert.match(approved, /Clubs can open this link after the FUTXPERFORM team checks your CV\./, "plan 0113: the hint line under Open CV");
   for (const markup of [none, old, during, frame, failed, ready, approved]) assert.doesNotMatch(markup, /cv-review|CV workflow/, "no staff link");
   assert.doesNotMatch(none, /Highlight video/, "the link rows moved to the Overview (plan 0091)");
 });
@@ -229,7 +232,7 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
   assert.match(row(waiting, "CV"), /href="https:\/\/example\.test\/cv"/);
   assert.match(waiting, /Own CV check/); assert.match(waiting, /Check the player&#x27;s PDF/); assert.doesNotMatch(waiting, /Quick check of your CV/); assert.match(waiting, /href="\/cv-review\/c1"/);
   assert.doesNotMatch(waiting, /Upload my own CV|<iframe/);
-  assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /\/cv\/0001\/[^"]+\/file/);
+  assert.match(row(html({ ...full, cv: { ...cv, status: "approved" } }, "assets"), "CV"), /href="\/api\/cv-review\/c1\/file"/, "plan 0113: the Assets row opens the original");
   assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);
 });
 

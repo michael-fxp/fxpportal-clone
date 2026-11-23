@@ -32,23 +32,18 @@ Every new recording must meet all of these. Check each one on the snapshots (`np
 
 ## Phase A: capture (local)
 
-1. Portal: `pnpm dev` in `apps/portal` on port 3003 (`PORT=3003`), with `GHL_READ_ONLY=1` and `GHL_API_BASE=http://127.0.0.1:4599`. Start the GHL stub on that port with `pnpm --filter @fxp/portal verify:cv-stub`. Apply all migrations (`pnpm db:migrate:local`). The `payment_flow_v2` setting must be on, placeholder bank details must be stored, and the admin must be a funds reviewer (`seedSettingsSql` in `src/server/payment-flow-seed.ts`).
+1. Portal: `CI=1 PORT=3171 GHL_READ_ONLY=1 GHL_API_BASE=http://127.0.0.1:4976 pnpm dev` in `apps/portal`. Start the GHL stub on port 4976 with `pnpm --filter @fxp/portal video:stub`. Apply all migrations (`pnpm db:migrate:local`). The `payment_flow_v2` setting must be on, placeholder bank details must be stored, and the admin must be a funds reviewer (`seedSettingsSql` and `seedLetterSql` in `src/server/payment-flow-seed.ts`).
 2. Acceptance Letter PDF: `npx wrangler dev --port 8787` in `apps/welcome-pdf`.
-3. Mail frames: `python3 -m http.server 8765 --bind 127.0.0.1` in the mail folder (`MAIL_DIR`, default `/tmp/demo/mail`).
-4. Mail builder: a temporary `apps/portal/scripts/.demo-mails.tmp.ts`. It builds `letterMail` (with the D1 invite link, token masked) and `youreInMail` with the portal's own code, and it fetches the letter PDF from `POST /letter`. It writes `letter.pdf` and `mails.json` (`{ letter, youre }`, each `{ to, subject, html }`) to `MAIL_DIR`. Create it for the run, delete it after, and never commit it.
-5. Browser: a separate Helium with a new profile in `/tmp/helium-debug`, with only MultiLogin Tabs loaded (copy its folder from the Helium profile and remove `_metadata`):
-   `open -n -a Helium --args --user-data-dir=/tmp/helium-debug --remote-debugging-port=9222 --start-fullscreen --no-first-run --disable-extensions-except=<MultiLogin dir> --load-extension=<MultiLogin dir>`
-   - In the extension's options, turn on "Playwright / Automation API". A new profile has it off.
-   - If the window does not open full screen, set it to the screen size with `Browser.setWindowBounds`.
-6. Run `node capture/capture.mjs`. It writes `capture/marks.json` and `assets/raw.mp4`.
-   - Inputs: `PASSWORD_FILE` (the local staff password, never printed), `CLOSER_EMAIL`, `ADMIN_EMAIL`, `SEED` (optional) and `SAMPLES_DIR` (optional, default `/tmp/demo/samples`).
-   - The closer and admin accounts in the local database must have the password in `PASSWORD_FILE` (staff logins come from the root `.env`; write the file without printing it).
-   - Start each run with only one blank tab open in that Helium. A tab left from an earlier run can be reloaded by MultiLogin during sign-in, and the run stops at step 1.
+3. Mail frames: `python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/demo/mail` (default `MAIL_DIR`).
+4. Mail builder: a temporary `apps/portal/scripts/.demo-mails.tmp.ts`. It builds `letterMail` (token masked) and `youreInMail` with the portal's own code, and it fetches the letter PDF from `POST /letter`. It writes `letter.pdf` and `mails.json` (`{ letter, youre }`, each `{ to, subject, html }`) to `MAIL_DIR`. Create it for the run, delete it after, and never commit it.
+5. Run `node capture/capture.mjs`. It launches Playwright Chromium (falling back to system Chrome with `channel: "chrome"`), uses a desktop context (`1480×832 @1x`) for closer/admin/email and an iPhone 11 context (`414×896 @2x` = `828×1792`) for the player, encodes each contiguous device segment to `assets/seg-<n>.mp4` while immediately deleting raw JPEG frames, and writes `capture/marks.json`.
+   - Inputs: `PASSWORD_FILE` (the local staff password, never printed), `CLOSER_EMAIL`, `ADMIN_EMAIL`, `PORTAL_URL` (default `http://localhost:3171`), `SEED` (optional) and `SAMPLES_DIR` (optional, default `/tmp/demo/samples`).
+   - Only use `@example.test` accounts in the local database.
    - Faker makes a new player for each run: name, `<first>.<last>.<n>@example.test` and +1 202 555 01xx. The seed is in `marks.json`.
    - The letter's first page is drawn with `pdftoppm` (Homebrew `poppler`) at 160 dpi, so the Courier amounts stay sharp; without it the run falls back to `sips` (72 dpi).
    - `capture/samples.mjs` makes the player's CV PDF, two photos and an 8-second clip in `SAMPLES_DIR` at run time (macOS `qlmanage` and `sips`, and FFmpeg). They are test data and are never committed.
 
-Afterwards, quit that Helium and stop the servers. Then delete `/tmp/helium-debug`, the frames, the mail files, the samples and the temporary mail builder.
+Afterwards, stop the servers, restore the local database, and delete the temporary mail files, samples and mail builder.
 
 ## Phase B: compose, narrate, render
 
@@ -60,7 +55,7 @@ npx hyperframes snapshot --at <times>
 HF_SEGMENTED_CAPTURE=true npx hyperframes render -o out/onboarding-full.mp4 --fps 30 --quality looks --video-frame-format png
 ```
 
-`index.html` is generated. Edit `scripts/build.mjs` or `script.md` and build again.
+`index.html` is generated. Edit `scripts/build.mjs`, `script.md`, or the reusable device-frame sub-compositions in `compositions/` (`macos-browser-frame.html`, `iphone11-frame.html`) and build again.
 
 - **Disk:** a plain render keeps every captured frame until the end (about 1 MB a frame, roughly 10 GB for 5 minutes) on top of the extracted source frames (about 3.5 GB in `<tmpdir>/hyperframes-extract-cache-<uid>`). `HF_SEGMENTED_CAPTURE=true` encodes in segments and needs far less. Do not use `--start`/`--end` for this video: a range render goes through a plan with a 2 GB cap and fails. Delete the extract cache when you are done.
 - **Voice timing:** in `script.md`, ` // ` splits a step's line into parts. `[[Marker label]]` at the start of a part puts it at that marker of `capture/marks.json`; a part without one starts at the step's next role marker. Each part's span lasts at least its voiceover, so the words stay on the action. After a new capture, check that the labels still exist (the build stops with the missing label).

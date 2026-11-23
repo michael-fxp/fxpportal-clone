@@ -7,20 +7,21 @@ import { cx, initials } from "./utils";
 import type { ChartTone } from "./charts";
 import { Progress as ProgressPrimitive } from "./ui/progress";
 import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from "./ui/avatar";
-import { avatarArt } from "./avatar-art";
+import { avatarArt, playerAvatarArt } from "./avatar-art";
 
 /** Person shown as an avatar. Without `src`, a `seed` (usually the email) draws a Lorelei avatar; with neither the avatar shows initials on its tone. */
-export type Person = { name: string; tone?: ChartTone; src?: string; seed?: string; online?: boolean };
+export type Person = { name: string; tone?: ChartTone; src?: string; seed?: string; art?: "player"; online?: boolean };
 
 /**
- * Round avatar: a photo on the shadcn/Radix Avatar (with the initials until it loads or if it fails), else the Lorelei avatar drawn from `seed` (usually the email,
+ * Round avatar: a photo on the shadcn/Radix Avatar (with the initials until it loads or if it fails), else a DiceBear avatar drawn from `seed` (usually the email,
  * drawn locally, see `avatarArt`), else initials. The tone tints the background and keeps text on ink.
  */
-export function Avatar({ name, tone = 1, src, seed, size = "md", className, decorative = false }: { name: string; tone?: ChartTone; src?: string; seed?: string; size?: "sm" | "md" | "lg"; className?: string; /** Hidden from screen readers, for an avatar next to the visible name. */ decorative?: boolean }) {
+export function Avatar({ name, tone = 1, src, seed, art, size = "md", className, decorative = false }: { name: string; tone?: ChartTone; src?: string; seed?: string; art?: Person["art"]; size?: "sm" | "md" | "lg"; className?: string; /** Hidden from screen readers, for an avatar next to the visible name. */ decorative?: boolean }) {
   const classes = cx("ds-avatar", `ds-avatar--${size}`, className);
   const a11y = decorative ? { "aria-hidden": true as const } : { role: "img", "aria-label": name };
+  const artwork = !src && seed?.trim() ? (art === "player" ? playerAvatarArt(seed) : avatarArt(seed)) : undefined;
   // The drawn avatar is a data URI: nothing to wait for, so a plain img renders the same on the server and the client.
-  if (!src && seed?.trim()) return <span className={cx(classes, "ds-avatar--art")} data-tone={tone} {...a11y}><img className="ds-avatar__image" src={avatarArt(seed)} alt="" /></span>;
+  if (artwork) return <span className={cx(classes, "ds-avatar--art")} data-tone={tone} {...a11y}><img className="ds-avatar__image" src={artwork} alt="" /></span>;
   // Without a photo there is nothing to load, so no Radix Avatar is needed: the initials are one span, as before.
   if (!src) return <span className={classes} data-tone={tone} {...a11y}>{initials(name)}</span>;
   return (
@@ -38,7 +39,7 @@ export function AvatarGroup({ people, max = 3, size = "sm" }: { people: readonly
   const label = names.length > 2 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(" and ");
   return (
     <span className="ds-avatar-group" role="group" aria-label={people.length ? `Assigned to ${label}` : "Nobody assigned"}>
-      {shown.map((person, index) => <Avatar key={`${person.name}-${index}`} name={person.name} tone={person.tone ?? ((index % 4) + 1) as ChartTone} src={person.src} seed={person.seed} size={size} />)}
+      {shown.map((person, index) => <Avatar key={`${person.name}-${index}`} name={person.name} tone={person.tone ?? ((index % 4) + 1) as ChartTone} src={person.src} seed={person.seed} art={person.art} size={size} />)}
       {rest > 0 && <span className={cx("ds-avatar", `ds-avatar--${size}`, "ds-avatar--more")} aria-hidden="true">+{rest}</span>}
     </span>
   );
@@ -53,7 +54,7 @@ export function ProfileSummary({ name, role, location, email, avatar, completion
   return (
     <section className="ds-profile" aria-labelledby={titleId}>
       <div className="ds-profile__identity">
-        <Avatar name={name} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed ?? email} size="lg" />
+        <Avatar name={name} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed ?? email} art={avatar?.art} size="lg" />
         <div>
           <h2 id={titleId}>{name}</h2>
           <p className="ds-profile__meta">
@@ -115,7 +116,7 @@ export function ActivityList({ items, empty = "No recent activity." }: { items: 
     <ul className="ds-rail__list">
       {items.map(item => (
         <li key={item.id}>
-          <Avatar name={item.person.name} tone={item.person.tone} src={item.person.src} seed={item.person.seed} size="sm" />
+          <Avatar name={item.person.name} tone={item.person.tone} src={item.person.src} seed={item.person.seed} art={item.person.art} size="sm" />
           <div><p>{item.text}</p><time>{item.time}</time></div>
         </li>
       ))}
@@ -142,7 +143,7 @@ export function ContactList({ items, onSelect, empty = "No contacts yet." }: { i
 function ContactBody({ person, index }: { person: Person; index: number }) {
   return (
     <>
-      <Avatar name={person.name} tone={person.tone ?? ((index % 4) + 1) as ChartTone} src={person.src} seed={person.seed} size="sm" />
+      <Avatar name={person.name} tone={person.tone ?? ((index % 4) + 1) as ChartTone} src={person.src} seed={person.seed} art={person.art} size="sm" />
       <span className="ds-rail__name">{person.name}</span>
       {person.online !== undefined && <span className={cx("ds-presence", person.online && "is-online")}><span aria-hidden="true" />{person.online ? "Online" : "Offline"}</span>}
     </>

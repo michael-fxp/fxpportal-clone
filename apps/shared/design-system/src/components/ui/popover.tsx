@@ -2,6 +2,7 @@
 import type { ComponentProps } from "react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { cn } from "./utils";
+import { usePortalTheme } from "./portal-theme";
 
 /** shadcn/ui Popover on Radix Popover, without Tailwind classes. */
 function Popover(props: ComponentProps<typeof PopoverPrimitive.Root>) {
@@ -13,9 +14,10 @@ function PopoverTrigger(props: ComponentProps<typeof PopoverPrimitive.Trigger>) 
 }
 
 function PopoverContent({ className, align = "center", sideOffset = 4, ...props }: ComponentProps<typeof PopoverPrimitive.Content>) {
+  const portal = usePortalTheme();
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content align={align} sideOffset={sideOffset} className={cn(className)} {...props} />
+      <PopoverPrimitive.Content align={align} sideOffset={sideOffset} data-theme={portal["data-theme"]} className={cn(portal.className, className)} {...props} />
     </PopoverPrimitive.Portal>
   );
 }

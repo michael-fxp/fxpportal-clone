@@ -100,6 +100,13 @@ export const cvReviewFile = (contactId: string) => `/api/cv-review/${encodeURICo
  */
 export const publicCvFile = (version: number, contactId: string) => `/cv/${String(version).padStart(4, "0")}/${encodeURIComponent(contactId)}/file`;
 export const CV_VERSION = /^\d{4}$/;
+/**
+ * Plan 0113: the partner page of an approved CV, `/cv/<version>/<contact id>`. Partners (anyone with the link) see only the copy an admin confirmed, without contact details and with no Download.
+ * Copy links of approved CVs use this address; `/file` stays for links already sent and now serves only that copy, to the page's viewer.
+ */
+export const publicCvPage = (version: number, contactId: string) => `/cv/${String(version).padStart(4, "0")}/${encodeURIComponent(contactId)}`;
+/** The header the partner page's viewer sends with its fetch of `/file?viewer=1`; any other open of `/file` is sent to the page. */
+export const CV_VIEWER_HEADER = "x-fxp-viewer";
 
 export const CV_ACCEPT = "application/pdf";
 export const CV_TYPE_LABEL = "PDF file";
