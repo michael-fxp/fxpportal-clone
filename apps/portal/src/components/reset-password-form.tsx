@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Alert, AuthForm, Button, FormField, Input, PasswordField } from "@fxp/design-system";
 import { NewLinkForm } from "./new-link-form";
 
-const EXPIRED_COPY = "Invalid or expired link. Send yourself a new one below.";
+const EXPIRED_COPY = "Send yourself a new one below.";
 
 /**
  * Reset password, accept invitation and "send me a reset link" in one form. With a token it asks for the new password twice, each with a show/hide button, and checks they match
