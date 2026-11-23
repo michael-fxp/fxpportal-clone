@@ -40,7 +40,8 @@ export type InviteLanding = { state: "open"; firstName: string } | { state: "use
 
 /**
  * What /accept-invite shows for `token` at `nowMs`: "open" (set the password; greets the first name), "used" (the password is set and the link has not expired: go to sign-in),
- * or "none" (no such link, revoked or expired: the form answers "Invalid or expired link"). Never logs the token.
+ * or "none" (no such link, revoked, replaced or expired: the page shows "Invalid or expired link" and the new-link form, no password form). Read-only: never claims
+ * or consumes the token, never logs it.
  */
 export async function inviteLanding(database: D1Database, token: string | null | undefined, nowMs: number): Promise<InviteLanding> {
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return { state: "none" };
@@ -49,5 +50,9 @@ export async function inviteLanding(database: D1Database, token: string | null |
     .bind(await tokenHash(token), Math.floor(nowMs / 1000)).first<{ name: string | null; status: string; accepted_at: string | null }>();
   if (!row) return { state: "none" };
   if (row.accepted_at || row.status === "active") return { state: "used" };
+  // Read-only twin of the submit-time claim in account-auth: the link's token must still be unclaimed and unexpired (a replaced or claimed token answers "none").
+  const live = await database.prepare("SELECT 1 FROM auth_tokens WHERE token_hash = ? AND kind = 'invite' AND claim IS NULL AND expires_at > ?")
+    .bind(await tokenHash(token), Math.floor(nowMs / 1000)).first();
+  if (!live) return { state: "none" };
   return { state: "open", firstName: (row.name ?? "").trim().split(/\s+/)[0] ?? "" };
 }

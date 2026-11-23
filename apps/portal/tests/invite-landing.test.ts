@@ -12,6 +12,7 @@ import { NEW_FLOW_EXPIRY_NOTE, NEW_FLOW_INVITE_DAYS, playerInviteMail } from "..
 import { inviteGreeting } from "../src/lib/invite-greeting";
 import { ThemeProvider } from "@fxp/design-system";
 import { AUTH_TAGLINE, PortalAuthLayout } from "../src/components/portal-auth-layout";
+import { ResetPasswordForm } from "../src/components/reset-password-form";
 import { TEST_SECRET, openPortalDb } from "./portal-db";
 
 Object.assign(globalThis, { React }); // the design system uses the classic JSX runtime under tsx
@@ -100,4 +101,47 @@ test("the signed-out screen: player tagline, no staff chips, the greeting replac
   assert.ok(render({ page: "Sign in", children: null }).includes("Welcome back"));
   const mail = playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true });
   assert.ok(mail.text.includes(NEW_FLOW_EXPIRY_NOTE) && /30 days/.test(NEW_FLOW_EXPIRY_NOTE));
+});
+
+/* QA on PR #193: the token is checked (read-only) before the form renders; a dead link shows "Invalid or expired link" and "Send me a new link", no password form. */
+const renderForm = (invalidLink: boolean) => renderToStaticMarkup(React.createElement(ThemeProvider, null, React.createElement(ResetPasswordForm, { acceptInvite: true, linkToken: "t", invalidLink })));
+const showsForm = (html: string) => html.includes("New password") && !html.includes("Invalid or expired link");
+const showsExpired = (html: string) => html.includes("Invalid or expired link") && html.includes("Send me a new link") && !html.includes("New password");
+const pageFor = async (database: D1Database, token: string | null, nowMs: number) => renderForm((await inviteLanding(database, token, nowMs)).state === "none");
+
+test("pre-check: a valid link shows the password form, and checking it does not consume the token", async () => {
+  const { proxy, database, mint } = await setup();
+  try {
+    const token = await mint();
+    assert.ok(showsForm(await pageFor(database, token, NOW)));
+    assert.ok(showsForm(await pageFor(database, token, NOW)), "a second load still shows the form");
+    const row = await database.prepare("SELECT claim FROM auth_tokens WHERE account_id = ? AND kind = 'invite'").bind(PLAYER).first<{ claim: string | null }>();
+    assert.equal(row!.claim, null, "never claimed by the check");
+  } finally { await proxy.dispose(); }
+});
+
+test("pre-check: an expired link shows the message straight away", async () => {
+  const { proxy, database, mint } = await setup();
+  try {
+    const token = await mint();
+    assert.ok(showsExpired(await pageFor(database, token, NOW + 31 * DAY)));
+  } finally { await proxy.dispose(); }
+});
+
+test("pre-check: a used link (token claimed, or used and expired) shows the message", async () => {
+  const { proxy, database, mint } = await setup();
+  try {
+    const token = await mint();
+    await database.prepare("UPDATE auth_tokens SET claim = 'x' WHERE account_id = ? AND kind = 'invite'").bind(PLAYER).run();
+    assert.ok(showsExpired(await pageFor(database, token, NOW)), "claimed token");
+    await database.prepare("UPDATE invitations SET accepted_at = CURRENT_TIMESTAMP WHERE user_id = ?").bind(PLAYER).run();
+    assert.ok(showsExpired(await pageFor(database, token, NOW + 31 * DAY)), "used and past its expiry");
+  } finally { await proxy.dispose(); }
+});
+
+test("pre-check: an unknown or malformed link shows the message", async () => {
+  const { proxy, database } = await setup();
+  try {
+    for (const token of ["0".repeat(64), "not-a-token", null]) assert.ok(showsExpired(await pageFor(database, token, NOW)), String(token));
+  } finally { await proxy.dispose(); }
 });
