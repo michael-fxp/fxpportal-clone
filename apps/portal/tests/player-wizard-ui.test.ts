@@ -167,9 +167,9 @@ test("the video step shows its forms in the content area, not in a modal", () =>
   assert.doesNotMatch(review, /role="dialog"/);
 });
 
-test("issue #164: the CV step offers Create one with us, and in form_sent it is the portal form, never the GHL frame", () => {
+test("issue #164 & #182: the CV step opens directly on the FXP portal form, never Upload my own CV or the GHL frame", () => {
   const none = view({ onboarding: "approved", cv: null, video: null }, "cv");
-  assert.match(none, /aria-label="How to add your CV"/); assert.match(none, /Create one with us/);
+  assert.doesNotMatch(none, /Upload my own CV|aria-label="How to add your CV"/); assert.match(none, /Loading your CV form/);
   const steps = wizardSteps({ onboarding: "approved", cv: "form_sent", video: null });
   const sent = renderToStaticMarkup(createElement(PlayerWizardView, { detail: { ...detail, cv: { status: "form_sent", source: "generated", note: null, hasFile: false } }, steps, selected: "cv", onSelect: () => undefined }));
   assert.doesNotMatch(sent, /<iframe|ds-embedded-frame/);

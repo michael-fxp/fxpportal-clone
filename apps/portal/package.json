@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -45,6 +45,7 @@
     "better-call": "1.4.5",
     "eciesjs": "0.5.0",
     "next": "16.4.2",
+    "pdf-lib": "1.17.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",

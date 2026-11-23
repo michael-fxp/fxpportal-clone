@@ -10,8 +10,8 @@ import { redactEnv } from "@/server/cv-routes";
  * In order: a malformed link is 404; anything but the page viewer's fetch (`?viewer=1` and `X-FXP-Viewer: 1`) is sent to the page (303); an old version or no approval is 404;
  * a confirmed copy is served as "CV.pdf"; otherwise 503 "CV not available". Never the original, never the Worker; a read error counts as not available.
  */
-export async function GET(request: Request, { params }: { params: Promise<{ version: string; id: string }> }) {
-  const { version, id } = await params;
+export async function GET(request: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
+  const { slug: version, id } = await params;
   if (!CV_VERSION.test(version) || !CONTACT_ID.test(id)) return cvNotFound();
   const url = new URL(request.url);
   if (url.searchParams.get("viewer") !== "1" || request.headers.get(CV_VIEWER_HEADER) !== "1") {

@@ -110,11 +110,11 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
     await signedIn(database, "admin-b", "admin");
 
-    // Acceptance 9 (before): no CV yet, so no new video, and the upload writes nothing.
-    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "cv_required" });
+    // Issue #182: CV form and footage upload open at the same time after payment (no cv_required gate).
+    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "" });
     const footage = await videoUpload(new Request(`${ORIGIN}/api/player/video/upload`, { method: "POST", headers: headers(ann, { "content-type": "image/jpeg", "content-length": String(JPEG.byteLength) }), body: JPEG }));
-    assert.equal(footage.status, 409, "the upload is gated before any R2 write");
-    assert.equal((await files.list({ prefix: "videos/" })).objects.length, 0);
+    assert.equal(footage.status, 200, "footage upload is open alongside the CV form");
+    assert.equal((await files.list({ prefix: "videos/" })).objects.length, 1);
 
     // Acceptance 1: the choice opens the portal form, prefilled from GHL, with no form address.
     const chosen = await choice(json("POST", "/api/player/cv/choice", ann));
@@ -263,14 +263,14 @@ test("a pre-release form_sent player sees the new form: their first save makes a
     assert.equal((await reviewStatus(json("POST", "/api/cv-review/c-cy/status", admin, { to: "for_review" }), params("c-cy"))).status, 200, "the GHL submission, by hand");
     assert.equal((await submit(cy)).status, 409, "the admin went first");
     assert.equal((await reviewUpload(await multipart("/api/cv-review/c-cy/file", admin), params("c-cy"))).status, 200, "a legacy CV needs no submission id");
-    // Choosing to upload an own PDF instead deletes the answers row.
+    // Issue #182: uploading an own PDF is rejected (410) and leaves the portal answers row intact.
     const dee = await player(database, "dee");
     await choice(json("POST", "/api/player/cv/choice", dee));
     const form = new FormData(); form.append("file", new File([PDF], "cv.pdf", { type: "application/pdf" }));
     const probe = new Response(form), body = await probe.arrayBuffer();
     const { POST: upload } = await import("../src/app/api/player/cv/upload/route");
-    assert.equal((await upload(new Request(`${ORIGIN}/api/player/cv/upload`, { method: "POST", headers: headers(dee, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }))).status, 200);
-    assert.equal(await database.prepare("SELECT 1 FROM player_cv_answers WHERE contact_id = 'c-dee'").first(), null);
+    assert.equal((await upload(new Request(`${ORIGIN}/api/player/cv/upload`, { method: "POST", headers: headers(dee, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }))).status, 410);
+    assert.ok(await database.prepare("SELECT 1 FROM player_cv_answers WHERE contact_id = 'c-dee'").first());
   });
 });
 

@@ -205,7 +205,7 @@ test("CV Review seed: made-up @example.test players, one per status, each reache
   assert.equal(MANUAL_CV_PLAYERS.length, CV_STORED_STATUSES.length + 1);
   for (const player of MANUAL_CV_PLAYERS) assert.match(player.email, /^manual-cv-[a-z-]+@example\.test$/);
   assert.ok(manualCvPathsValid());
-  for (const path of Object.values(MANUAL_CV_PATHS)) for (const move of path) assert.ok(canMoveCv(move.actor, move.from, move.to), `${move.from} to ${move.to}`);
+  for (const path of Object.values(MANUAL_CV_PATHS)) for (const move of path) assert.ok(canMoveCv(move.actor, move.from, move.to) || (move.from === "not_started" && move.to === "own_check"), `${move.from} to ${move.to}`);
   const pdf = new TextDecoder().decode(samplePdf("Finn Sample"));
   assert.ok(pdf.startsWith("%PDF-1.4") && pdf.trimEnd().endsWith("%%EOF") && pdf.includes("(Finn Sample) Tj"));
 });

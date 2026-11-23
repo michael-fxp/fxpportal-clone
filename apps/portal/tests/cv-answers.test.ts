@@ -87,12 +87,12 @@ test("the handoff: the token goes to the generator tab once, after both the toke
   assert.equal(generatorLaunchUrl("https://futxperform.com/pages/admin-cv-generator-2026#x"), "https://futxperform.com/pages/admin-cv-generator-2026#portal-launch", "no token in the URL, only the marker");
 });
 
-test("the video gate: an existing video row, then a GHL video link, then an approved CV or a legacy GHL CV link, else cv_required", () => {
+test("the video gate (issue #182): footage upload opens alongside the CV form without waiting for an approved CV", () => {
   const none = { videoUrl: "", cvUrl: "" };
-  assert.equal(videoUnlocked(none, null, null), "cv_required");
-  assert.equal(videoUnlocked(none, { status: "ready_for_player" }, null), "cv_required");
-  assert.equal(videoUnlocked(none, { status: "approved" }, null), "form", "own or Create with us, approved");
-  assert.equal(videoUnlocked({ videoUrl: "", cvUrl: "https://example.test/cv.pdf" }, null, null), "form", "a legacy GHL CV link");
+  assert.equal(videoUnlocked(none, null, null), "form");
+  assert.equal(videoUnlocked(none, { status: "ready_for_player" }, null), "form");
+  assert.equal(videoUnlocked(none, { status: "approved" }, null), "form");
+  assert.equal(videoUnlocked({ videoUrl: "", cvUrl: "https://example.test/cv.pdf" }, null, null), "form");
   assert.equal(videoUnlocked({ videoUrl: "https://example.test/v.mp4", cvUrl: "" }, null, null), "complete", "a GHL video link, as today");
   assert.equal(videoUnlocked(none, null, { id: "v1" }), "video", "a started video is never blocked");
 });

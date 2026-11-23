@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ProgressStepsDisclosure, ReasonModal, SegmentedControl, StatusBadge, UploadDropzone } from "@fxp/design-system";
-import { CV_ACCEPT, CV_MESSAGES, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
+import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ProgressStepsDisclosure, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
+import { CV_ACCEPT, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
@@ -15,8 +15,6 @@ import { CvAnswersForm } from "./cv-answers-form";
 const FILE_ROUTE = CV_OWN_FILE;
 
 type Step = "start" | "choose";
-type Mode = "own" | "form";
-const CV_MODES = [{ value: "own", label: "Upload my own CV" }, { value: "form", label: "Create one with us" }] as const;
 
 /** A button-styled link that opens the player's own CV in the PDF modal (plan 0104); a modifier click or middle click still opens a new tab. */
 function PdfLink({ onOpen, children, variant = "secondary", className, href = FILE_ROUTE }: { onOpen: () => void; children: React.ReactNode; variant?: "primary" | "secondary"; className?: string; href?: string }) {
@@ -40,10 +38,9 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
   const status: CvStatus = cv?.status ?? "not_started", replacing = !cv && Boolean(oldLink);
   const [step, setStep] = useState<Step>(status === "own_failed" ? "choose" : replacing ? "start" : "choose");
   const [pdfOpen, setPdfOpen] = useState(false), openPdf = () => setPdfOpen(true);
-  const [mode, setMode] = useState<Mode>(status === "form_sent" ? "form" : "own");
   // Issue #164: the PDF the player is shown in Sent to Player; the decision and the file link carry it, so a replaced PDF is a 409.
   const shownFile = status === "ready_for_player" && cv?.pdfRef ? `${FILE_ROUTE}?ref=${cv.pdfRef}` : FILE_ROUTE;
-  const [files, setFiles] = useState<File[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [revising, setRevising] = useState(false), [reviseError, setReviseError] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [revising, setRevising] = useState(false), [reviseError, setReviseError] = useState("");
 
   /** Calls a player route. The answer is ignored on success: `onChanged` reloads what the page shows. */
   async function send(path: string, init: RequestInit, fallback: string, setFailure: (message: string) => void = setError) {
@@ -56,30 +53,14 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
     } catch { setFailure("Unable to connect. Please try again."); return false; }
     finally { setBusy(false); }
   }
-  const chooseForm = () => send("/api/player/cv/choice", {}, "Your choice could not be saved.");
-  /** Picking the form records the choice once (the admin's queue lists the player); going back to upload needs no call. */
-  async function pick(next: Mode) {
-    setError("");
-    if (next === "form" && status !== "form_sent" && !(await chooseForm())) return;
-    setMode(next);
-  }
-  async function upload() {
-    const file = files[0];
-    if (!file) { setError(current => cvNoFileNotice(current, CV_MESSAGES.missing)); return; }
-    const checked = await checkCvFile(file);
-    if (!checked.ok) { setError(checked.message); return; }
-    const body = new FormData();
-    body.append("file", file);
-    if (await send("/api/player/cv/upload", { body }, "Your CV could not be uploaded.")) setFiles([]);
-  }
   const decision = (body: Record<string, unknown>, setFailure?: (message: string) => void) => send("/api/player/cv/decision", { headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, pdfRef: cv?.pdfRef }) }, "Your answer could not be saved.", setFailure);
 
-  const needsChoice = status === "not_started" || status === "own_failed";
+  const formOpen = status === "not_started" || status === "own_failed" || status === "form_sent";
   return (
     // Issue #171 (owner): one card, full width and left aligned: the CV progress as its flush head, then the work for the player.
     <div className="cv-card--player">
       <Card className="cv-card__main">
-      <ProgressStepsDisclosure className="cv-card__progress" flush="head" orientation="vertical" label="CV progress" {...cvProgress(status, cv?.source ?? "own", "player")} />
+      <ProgressStepsDisclosure className="cv-card__progress" flush="head" orientation="vertical" label="CV progress" {...cvProgress(status, cv?.source ?? "generated", "player")} />
 
       {oldLink && status !== "approved" && (
         <div className="cv-card__actions">
@@ -93,28 +74,21 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
       {status === "own_failed" && cv?.note && <><p className="cv-card__text">The team checked your CV and left you this note.</p><p className="cv-card__note">{cv.note}</p></>}
 
-      {(needsChoice || status === "form_sent") && step !== "start" && (
+      {formOpen && step !== "start" && (
         <div className="cv-choice">
-          <div className="cv-choice__switch">
-            <SegmentedControl label="How to add your CV" clearable={false} disabled={busy} options={CV_MODES} value={mode} onChange={next => { if (next) void pick(next); }} />
-          </div>
-          {mode === "own" && (
-            <>
-              <p className="cv-card__text">{status === "own_failed" ? "Upload your CV again as one PDF." : "Partners see this CV. Upload one ready-to-send PDF with your details, clubs and contacts."}</p>
-              <CvDropzone id="cv-file" label="Your CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setFiles([]); setError(message); }} disabled={busy} />
-              <div className="cv-card__actions"><Button type="button" loading={busy} onClick={upload} icon="upload">Upload</Button></div>
-            </>
-          )}
-          {mode === "form" && status === "form_sent" && (
-            <CvAnswersForm onSubmitted={onChanged} intro="Fill in your details and send them to the team. We make your CV from your answers, then you review it here." />
-          )}
+          <CvAnswersForm onSubmitted={onChanged} intro="Fill in your details on the FUTXPERFORM CV form. We generate your FXP-branded CV from your answers and review it for accuracy." />
           {error && <Alert tone="error">{error}</Alert>}
         </div>
       )}
 
       {status === "own_check" && <p className="cv-card__text">We are doing a quick check of the CV you uploaded. We will let you know if it needs a change.</p>}
 
-      {status === "for_review" && <p className="cv-card__text">The team is preparing your CV. We will email you when it is ready to review.</p>}
+      {status === "for_review" && (
+        <>
+          <p className="cv-card__text">Your FUTXPERFORM CV has been generated and sent to the team for a final accuracy check.</p>
+          {cv?.hasFile && <div className="cv-card__actions"><PdfLink onOpen={openPdf}>Preview my CV</PdfLink></div>}
+        </>
+      )}
 
       {status === "revision_requested" && (cv?.portalFlow
         ? (

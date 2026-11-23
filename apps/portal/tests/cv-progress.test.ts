@@ -9,8 +9,8 @@ const ACTORS: CvActor[] = ["player", "admin"], SOURCES: CvSource[] = ["own", "ge
 const STATUSES: CvStatus[] = ["not_started", "own_check", "own_failed", "form_sent", "for_review", "ready_for_player", "revision_requested", "approved"];
 
 test("four steps, with player and admin wording", () => {
-  assert.deepEqual(CV_STEPS.player.map(step => step.title), ["Add your CV", "Team check", "Your review", "Approved"]);
-  assert.deepEqual(CV_STEPS.admin.map(step => step.title), ["CV added", "Team check", "Player review", "Approved"]);
+  assert.deepEqual(CV_STEPS.player.map(step => step.title), ["Complete CV form", "Team check", "Your review", "Approved"]);
+  assert.deepEqual(CV_STEPS.admin.map(step => step.title), ["CV submitted", "Accuracy check", "Player review", "Approved"]);
 });
 
 test("each status maps to its step; only own_failed is an error", () => {

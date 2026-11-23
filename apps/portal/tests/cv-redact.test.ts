@@ -10,7 +10,7 @@ import { POST as prepareRoute } from "../src/app/api/cv-review/[id]/redaction/pr
 import { POST as reviewedRoute } from "../src/app/api/cv-review/[id]/redaction/reviewed/route";
 import { POST as confirmRoute } from "../src/app/api/cv-review/[id]/redaction/confirm/route";
 import { POST as rejectRoute } from "../src/app/api/cv-review/[id]/redaction/reject/route";
-import { GET as publicFile } from "../src/app/cv/[version]/[id]/file/route";
+import { GET as publicFile } from "../src/app/cv/[slug]/[id]/file/route";
 import { CV_PARTNER_HINT } from "../src/components/cv-card";
 import { publicCvFile, publicCvPage } from "../src/lib/cv";
 import { REDACTOR_VERSION, candidateNotice, cleanValues, hashedValues, isPartnerKeyOf, isStemOf, partnerScale, redactionStem } from "../src/lib/cv-redact";
@@ -101,7 +101,7 @@ const headers = (cookie: string, extra: Record<string, string> = {}) => ({ host:
 const get = (path: string, cookie = "", extra: Record<string, string> = {}) => new Request(`${ORIGIN}${path}`, { headers: { host: "portal.test", ...(cookie ? { cookie } : {}), ...extra } });
 const post = (path: string, cookie: string, body: unknown, extra: Record<string, string> = {}) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: headers(cookie, { "content-type": "application/json", ...extra }), body: JSON.stringify(body) });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
-const publicParams = (version: string, id: string) => ({ params: Promise.resolve({ version, id }) });
+const publicParams = (version: string, id: string) => ({ params: Promise.resolve({ slug: version, id }) });
 const listKeys = async (files: R2Bucket, prefix = "cv-redacted/") => (await files.list({ prefix })).objects.map(object => object.key).sort();
 const JPEG = (n: number) => new File([new Uint8Array([0xff, 0xd8, 0xff, n, 0xff, 0xd9])], `p${n}.jpg`, { type: "image/jpeg" });
 const prepareForm = (stem: string, sha256: string, pages: File[]) => { const form = new FormData(); form.append("stem", stem); form.append("sha256", sha256); for (const page of pages) form.append("pages", page); return form; };
@@ -464,7 +464,7 @@ test("27 to 31: the public file: 303 to the page unless the viewer asks, 404 mal
 
 test("30, 31: the partner page has no download, print or copy link, a neutral title, noindex and no-referrer; approved copy links use the page", async () => {
   const { readFile } = await import("node:fs/promises");
-  const page = await readFile("src/app/cv/[version]/[id]/page.tsx", "utf8");
+  const page = await readFile("src/app/cv/[slug]/[id]/page.tsx", "utf8");
   assert.match(page, /title: "CV · FUTXPERFORM"/); assert.match(page, /robots: \{ index: false, follow: false \}/); assert.match(page, /referrer: "no-referrer"/);
   assert.match(page, /export const dynamic = "force-dynamic"/); assert.match(page, /brandLabel="Player CV" brandHref="\/"/);
   assert.match(page, /\?viewer=1/);

@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert, Button, Card, Checkbox, Icon, Item, PrimaryAction, ProgressStepsDisclosure, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
-import { CV_PLAYER_LABEL, publicCvPage } from "@/lib/cv";
+import { CV_PLAYER_LABEL, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
 import { approvalStatusLabel } from "@/lib/player-approvals";
@@ -87,7 +87,7 @@ function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep
   return (
     <>
       {step.phase === "waiting" && waiting && <StatusPanel title={CV_PLAYER_LABEL[status]}>{waiting}</StatusPanel>}
-      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} publicLink={status === "approved" ? publicCvPage(detail.cv?.version ?? 1, detail.player.id) : ""} onChanged={onChanged} />
+      <CvCard key={status} cv={detail.cv} oldLink={detail.player.cvUrl} publicLink={status === "approved" ? (detail.cv?.portalFlow ? hostedCvPage(detail.player.id) : publicCvPage(detail.cv?.version ?? 1, detail.player.id)) : ""} onChanged={onChanged} />
     </>
   );
 }
@@ -182,7 +182,7 @@ const DESCRIPTIONS: Record<WizardStepId, string> = {
   details: "Check the details we have for you.",
   rules: "The rules of the program.",
   onboarding: "Your registration, payment and approval. The next steps open once the team approves your registration.",
-  cv: "Upload your own CV, or create one with us. The team checks it before partners see it.",
+  cv: "Fill in the FUTXPERFORM CV form. Your FXP-branded CV is generated from your answers and reviewed by the team.",
   video: "Send your photos and clips. An editor makes your highlight video, and you approve it.",
   shortlist: "The clubs and agents interested in you.",
   opportunities: "Trials and offers that match your profile.",

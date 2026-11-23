@@ -197,6 +197,9 @@
 .ds-player-shell :is(.cv-card__actions,.cv-card__head,.cv-choice__bar){gap:var(--space-3)}
 .ds-player-shell .cv-card:not(.cv-card--flat){padding:var(--card-pad)}
 .ds-player-shell .cv-card__note{padding:var(--space-3) var(--space-4)}
+/* Issue #182: the player's CV form on the shell tokens: hairline row separators (--line, decorative), --space-* gaps and the inner radius on the photo preview. */
+.ds-player-shell .cv-form__row{gap:var(--space-2);border-bottom-color:var(--line)}
+.ds-player-shell .cv-form__photo .ds-media__tile{border-radius:var(--inner-radius)}
 .report-month{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.report-month .form-field{margin:0}
 .card-queue__head{display:grid;gap:4px;margin-bottom:16px}.card-queue__head>*{margin:0}
 .plan-review__head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}.plan-review__head>h2{margin:0}

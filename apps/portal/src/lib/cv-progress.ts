@@ -7,15 +7,15 @@ import type { CvActor, CvSource, CvStatus } from "./cv";
  */
 export const CV_STEPS: Record<CvActor, readonly ProgressStep[]> = {
   player: [
-    { title: "Add your CV", description: "Upload yours or use the CV form" },
-    { title: "Team check", description: "We check or prepare it" },
-    { title: "Your review", description: "Approve or ask for a change" },
-    { title: "Approved", description: "Your CV is ready" },
+    { title: "Complete CV form", description: "Fill in the FUTXPERFORM CV form" },
+    { title: "Team check", description: "We check your generated CV for accuracy" },
+    { title: "Your review", description: "Review or update if requested" },
+    { title: "Approved", description: "Your FXP CV is live" },
   ],
   admin: [
-    { title: "CV added", description: "Player uploads or uses the form" },
-    { title: "Team check", description: "Check or prepare the PDF" },
-    { title: "Player review", description: "Player approves or asks for a change" },
+    { title: "CV submitted", description: "Player fills in the FXP CV form" },
+    { title: "Accuracy check", description: "Review and approve the generated CV" },
+    { title: "Player review", description: "Optional player check" },
     { title: "Approved", description: "Done" },
   ],
 };

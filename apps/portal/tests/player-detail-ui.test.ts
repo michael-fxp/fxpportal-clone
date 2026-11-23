@@ -206,17 +206,17 @@ test("the player's CV card (plan 0075, the wizard's CV step since issue #143): t
   const html = (state: { cv: PlayerDetail["cv"]; cvUrl: string }) => renderToStaticMarkup(createElement(CvCard, { cv: state.cv, oldLink: state.cvUrl, publicLink: state.cv?.status === "approved" ? publicCvPage(1, "c1") : "" }));
   const base = { source: "own", note: null, hasFile: true } as const;
   const none = html(view(null));
-  assert.match(none, /Upload my own CV/); assert.match(none, /Create one with us/); assert.doesNotMatch(none, /Replace my CV/);
+  assert.doesNotMatch(none, /Upload my own CV/); assert.match(none, /Loading your CV form/); assert.doesNotMatch(none, /Replace my CV/);
   const old = html(view(null, "https://example.test/old.pdf"));
   assert.match(old, /href="https:\/\/example\.test\/old\.pdf"/); assert.match(old, /Replace my CV/); assert.doesNotMatch(old, /Upload my own CV/);
   const during = html(view({ ...base, status: "own_check" }, "https://example.test/old.pdf"));
   assert.match(during, /quick check of the CV you uploaded/); assert.doesNotMatch(during, /Own CV check/); assert.match(during, /href="https:\/\/example\.test\/old\.pdf"/, "the old link stays during a replacement");
-  // Issue #164: the portal form replaces the GHL frame (no iframe, no new-tab link).
+  // Issue #164 & #182: the portal form replaces the GHL frame and Upload my own CV (no iframe, no new-tab link, no mode switch).
   const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false }));
-  assert.doesNotMatch(frame, /<iframe|Open the form in a new tab|Save and upload/);
-  assert.match(frame, /Loading your CV form/); assert.match(frame, /aria-label="How to add your CV"/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress">/, "one card: the progress as its flush head, then the work (issue #171)"); assert.doesNotMatch(frame, /cv-card-title/);
+  assert.doesNotMatch(frame, /<iframe|Open the form in a new tab|Save and upload|Upload my own CV/);
+  assert.match(frame, /Loading your CV form/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress">/, "one card: the progress as its flush head, then the work (issue #171)"); assert.doesNotMatch(frame, /cv-card-title/);
   const failed = html(view({ ...base, status: "own_failed", note: "Add your position." }));
-  assert.match(failed, /Add your position\./); assert.match(failed, /Upload your CV again/); assert.match(failed, /Create one with us/);
+  assert.match(failed, /Add your position\./); assert.doesNotMatch(failed, /Upload your CV again/); assert.match(failed, /Loading your CV form/);
   const ready = html(view({ ...base, status: "ready_for_player" }));
   assert.match(ready, /Your CV is ready/); assert.match(ready, /Approve/); assert.match(ready, /Ask for a change/);
   const approved = html(view({ ...base, status: "approved" }, "https://example.test/old.pdf"));
