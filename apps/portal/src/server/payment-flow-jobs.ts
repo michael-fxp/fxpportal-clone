@@ -61,7 +61,7 @@ const both = (a: Guard, b: Guard): Guard => ({ sql: `(${a.sql}) AND (${b.sql})`,
  */
 const stateSql = (idSql: string) => `(SELECT json_array(fs.version, fs.status, fs.flow_version, fp.payment_option, fp.bt_price_minor, fp.split_first_minor, fp.split_second_minor,
   fp.split_due_date, fp.split_custom, fp.split_approved_at, fp.split_declined_at, fp.offer_expires_on, fp.activated_at, fp.invite_sent_at, fp.funds_received_at, fp.first_funds_on,
-  fp.paid_in_full_card, fp.payer_name, fp.payer_email, fp.payer_whatsapp,
+  fp.paid_in_full_card, fp.paid_in_full_at, fp.payer_name, fp.payer_email, fp.payer_whatsapp,
   (SELECT json_group_array(json_array(fx.id, fx.seq, fx.uploaded_at, fx.checked_at, fx.rejected_at, fx.voided_at, fx.recorded_at, fx.amount_minor)) FROM (SELECT * FROM plan_payments WHERE submission_id = fs.id ORDER BY id) fx),
   (SELECT json_group_array(json_array(fc.id, fc.action, fc.first_action_at, fc.invoice_url, fc.invoice_cancelled_at, fc.closed_at)) FROM (SELECT * FROM card_requests WHERE submission_id = fs.id ORDER BY id) fc))
   FROM onboarding_submissions fs JOIN payment_plans fp ON fp.submission_id = fs.id WHERE fs.id = ${idSql})`;
@@ -89,7 +89,7 @@ const deadlineKey = (ms: number) => String(Math.floor(ms / 1000));
 /** Round 7, item 2: the second-payment reminders send only while the plan is in Funds received, the second payment is still short, and no second proof waits. Binds: the id. */
 const secondGuard = (id: string): Guard => ({
   sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status = 'funds_received'
-    AND p.payment_option = 'split' AND p.paid_in_full_card = 0
+    AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL
     AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < p.split_second_minor
     AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL))`,
   binds: [id],
@@ -290,7 +290,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   // The second split payment: reminders 7 days and 2 days before and on the due date, the overdue flag at 4 days.
   await job("second", async () => {
     const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, p.second_reminder_7d_at, p.second_reminder_2d_at, p.second_reminder_due_at, p.overdue_flag_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
-      WHERE s.flow_version = 2 AND s.status = 'funds_received' AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.split_second_minor > 0
+      WHERE s.flow_version = 2 AND s.status = 'funds_received' AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL AND p.split_second_minor > 0
       AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < p.split_second_minor`)
       .all<{ id: string; state: string; second_reminder_7d_at: string | null; second_reminder_2d_at: string | null; second_reminder_due_at: string | null; overdue_flag_at: string | null }>();
     for (const row of results) {
@@ -313,7 +313,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       // Item 10: the overdue flag at 4 days. Stored for the club presentation and Apply features; cleared when the second payment is recorded in full.
       // Review round 2, item 3: the stamp is the claim and re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.
       if (!row.overdue_flag_at && today >= addDays(due, 4)) {
-        const flagged = await database.prepare(`UPDATE payment_plans SET overdue_flag_at = ?, overdue_cleared_at = NULL WHERE submission_id = ? AND overdue_flag_at IS NULL AND paid_in_full_card = 0
+        const flagged = await database.prepare(`UPDATE payment_plans SET overdue_flag_at = ?, overdue_cleared_at = NULL WHERE submission_id = ? AND overdue_flag_at IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL
           AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND status = 'funds_received' AND flow_version = 2)
           AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = payment_plans.submission_id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < split_second_minor
           AND ${stateSql("payment_plans.submission_id")} = ?`)

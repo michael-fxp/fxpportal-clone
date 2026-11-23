@@ -110,7 +110,7 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
         // UI refresh: the payment as a wizard. The rejection and the declined card reason show on the first step.
         <PaymentWizard title={title} after={offerOpen} price={screen.price} saving={screen.saving} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
           payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"}
-          reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} canRequestCard={screen.canRequestCard}
+          reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} canRequestCard={screen.canRequestCard} payInFull={screen.payInFull}
           notice={(screen.rejection || screen.card.declined) ? <>
             {screen.rejection && <Alert tone="error" title="We could not confirm your payment">{screen.rejection}</Alert>}
             {screen.card.declined && <Alert tone="warning" title="Pay by bank transfer">{screen.card.declined}</Alert>}

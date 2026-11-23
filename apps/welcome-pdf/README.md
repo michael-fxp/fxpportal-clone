@@ -18,6 +18,10 @@ The Worker has **no public address**. It disables `workers_dev` and preview URLs
 
 `POST /letter` makes the Acceptance Letter PDF and returns the bytes (`200`, `application/pdf`). It stores nothing and does not use the bucket. The portal sends the plan's letter snapshot (an `application/json` body up to 16 KB, the `LetterValues` type in [`src/types.ts`](src/types.ts)): every date, amount and deadline is already worded by the portal. [`src/validate-letter.ts`](src/validate-letter.ts) accepts only the known keys, single-line text within each limit, and an `https:` case study link. A bad body gets `400 { "error": "Invalid request." }`; a render failure gets `500`. The portal attaches the bytes to the letter email and renders again from the same frozen snapshot for a retry or a copy.
 
+Issue #178 puts the letter on the FXP letterhead (logo, wordmark and company block on page 1, a slim header after, a grey footer band, numbered gold headings). The body carries the chosen plan only (`plan`: `full`, `split` with an optional pay-in-full line, or `custom`), the guarantee lines by program, the offer currency's bank details (`pay`, read by the portal from its settings at render time) and the public Terms of Service link (`termsUrl`). During the rollout the #152 body (`fullPrice`, `selected`, `amountNow`...) is still accepted: it gets the same plan and the "see your portal" payment line. Deploy this Worker before the portal.
+
+The logo is `assets/futxperform-logo.png` (the design system badge at 1024 px), embedded as `src/logo-png.ts` by `pnpm run logo:embed`. To use the owner's letterhead artwork, replace the PNG and run the script again.
+
 The letter uses the same WinAnsi fonts. Accented Latin letters and `€` draw as they are. Other letters are drawn without their accent (`ł` as `l`, `ș` as `s`); anything else becomes `?`. The case study link is a clickable PDF link.
 
 Local check: `pnpm dev`, then `curl -X POST localhost:8787/letter -H 'content-type: application/json' -d @letter.json -o letter.pdf` with a body like `SAMPLE` in `tests/letter.test.ts`.

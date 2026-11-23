@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  GUARANTEE_INTRO, INCLUDED, LETTER_LIMITS, NO_CASE_STUDY, buildSnapshot, caseStudyChoices, deadlineText, effectiveDeadlineMs, headlineName, resolveCaseStudy, validateLetterSetup, valuesFor,
+  GUARANTEE, GUARANTEE_DECLINE, GUARANTEE_INTRO, INCLUDED, LETTER_LIMITS, NO_CASE_STUDY, buildSnapshot, caseStudyChoices, letterPlan, deadlineText, effectiveDeadlineMs, headlineName, resolveCaseStudy, validateLetterSetup, valuesFor,
   weekdayDate, zoneOk, zonedInstant,
 } from "../src/lib/letter-fields";
-import type { CaseStudy, LetterPlanRow } from "../src/lib/letter-fields";
+import type { CaseStudy, LetterPlanRow, LetterValues } from "../src/lib/letter-fields";
 import { LETTER_SETUP } from "./onboarding-fixtures";
 
 /* Issue #152, "Acceptance Letter: personalised fields": the pure rules (validation, deadline, case study choice, the snapshot the Worker draws). */
@@ -79,31 +79,64 @@ const plan = (patch: Partial<LetterPlanRow> = {}): LetterPlanRow => ({
   playing_level: "Semi pro lower", playing_level_detail: "US college", target_level: "Target.", first_move: "Move.", pathway_text: "Why.", case_study_choice: "a", case_study_name: "Robert",
   case_study_text: "Canada to New Zealand.", case_study_url: "https://stories.example/robert", case_study_match: 1, ...patch,
 });
-const snap = (row: LetterPlanRow, firstName: unknown = "Daniel") => buildSnapshot(row, { firstName, issuedOn: "2026-11-13", businessZone: "Asia/Manila", priceLine: "Price line." });
+const snap = (row: LetterPlanRow, firstName: unknown = "Daniel") => buildSnapshot(row, { firstName, issuedOn: "2026-11-13", businessZone: "Asia/Manila", priceLine: "Price line.", baseUrl: "https://portal.example" });
+/** Fake bank details per currency (never a real account). */
+const BANKS = {
+  EUR: { accountName: "Example Payee Ltd", bankName: "Example Bank EU", accountNumber: "XX00 TEST 0000", routing: "TESTXX00", address: "" },
+  GBP: { accountName: "Example Payee Ltd", bankName: "Example Bank UK", accountNumber: "00000000", routing: "00-00-00", address: "" },
+};
+const values = (snapshot: ReturnType<typeof snap>, audience: "player" | "copy" = "player") => valuesFor(snapshot, audience, BANKS) as LetterValues;
 
-test("the snapshot: every row worded once, amounts with the currency symbol and two decimals, the player's deadline in their time, copies with the zone name", () => {
-  const snapshot = snap(plan()), values = valuesFor(snapshot, "player")!;
-  assert.equal(values.issuedOn, "November 13, 2026"); assert.equal(values.reference, "FXP-867JRS"); assert.equal(values.headlineName, "DANIEL");
-  assert.equal(values.strategyCallOn, "Friday, November 13, 2026"); assert.equal(values.packageLabel, "Two Window Pathway");
-  assert.equal(values.fullPrice, "€2,500.00"); assert.equal(values.splitPrice, "€1,600.00 + €900.00"); assert.equal(values.selected, "split"); assert.equal(values.splitIsQuote, false);
-  assert.equal(values.amountNow, "€1,600.00"); assert.equal(values.amountNowNote, "(first of two payments)"); assert.equal(values.splitCaption, "€900.00 due 28 days after we receive your first payment");
-  assert.equal(values.heldUntil, "Tuesday, November 17, 2026, 18:00 your time");
-  assert.equal(valuesFor(snapshot, "copy")!.heldUntil, "Tuesday, November 17, 2026, 18:00 Europe/London");
-  assert.deepEqual(values.caseStudy, { name: "Robert", text: "Canada to New Zealand.", url: "https://stories.example/robert", sameRoute: true });
-  assert.deepEqual(values.included, [...INCLUDED.two_window]); assert.equal(values.guaranteeIntro, GUARANTEE_INTRO.two_window);
-  assert.ok(!values.guaranteeIntro.includes("["), "the unapproved guarantee wording is not in the letter");
-  // Pay in full: no installment wording, the split box is a quote at the default amounts with the 28-day caption.
-  const full = valuesFor(snap(plan({ payment_option: "full", split_first_minor: null, split_second_minor: null })), "player")!;
-  assert.deepEqual([full.selected, full.splitIsQuote, full.amountNow, full.amountNowNote, full.secondPayment, full.splitPrice], ["full", true, "€2,500.00", "", "", "€1,250.00 + €1,250.00"]);
-  assert.equal(full.splitCaption, "€1,250.00 due 28 days after we receive your first payment");
+test("the snapshot: every row worded once, dates DD/MM/YYYY, amounts with the currency symbol and two decimals, the player's deadline in their time, copies with the zone name", () => {
+  const snapshot = snap(plan()), v = values(snapshot);
+  assert.equal(v.issuedOn, "13/11/2026"); assert.equal(v.reference, "FXP-867JRS"); assert.equal(v.headlineName, "Daniel");
+  assert.equal(v.strategyCallOn, "13/11/2026"); assert.equal(v.packageLabel, "Two Window Pathway");
+  assert.equal(v.heldUntil, "17/11/2026, 18:00 your time");
+  assert.equal(values(snapshot, "copy").heldUntil, "17/11/2026, 18:00 Europe/London");
+  assert.equal(snapshot.heldUntil, "Tuesday, November 17, 2026, 18:00 your time", "the email keeps its wording");
+  assert.deepEqual(v.caseStudy, { name: "Robert", text: "Canada to New Zealand.", url: "https://stories.example/robert", sameRoute: true });
+  assert.deepEqual(v.included, [...INCLUDED.two_window]); assert.equal(v.guaranteeIntro, GUARANTEE_INTRO.two_window);
+  assert.equal(v.termsUrl, "https://portal.example/terms"); assert.ok(snapshot.termsVersion);
+  assert.ok(!("targetLevel" in v) && !("firstMove" in v), "no target or first move on the letter");
+  assert.ok(!JSON.stringify(snapshot).includes("Example Bank"), "the snapshot holds no bank details");
 });
 
-test("fallbacks: PLAYER for a blank name, no story for 'no case study', no 'same route' for a default, legacy plans keep the plain letter with a zoned date-only deadline", () => {
-  assert.equal(headlineName("  "), "PLAYER"); assert.equal(headlineName(undefined), "PLAYER"); assert.equal(headlineName(" josé "), "JOSÉ");
-  assert.equal(valuesFor(snap(plan(), ""), "player")!.headlineName, "PLAYER");
-  assert.equal(valuesFor(snap(plan({ case_study_choice: NO_CASE_STUDY, case_study_name: null, case_study_text: null, case_study_url: null, case_study_match: null })), "player")!.caseStudy, null);
-  assert.equal(valuesFor(snap(plan({ case_study_match: 0 })), "player")!.caseStudy?.sameRoute, false);
-  assert.equal(valuesFor(snap(plan({ playing_level_detail: null })), "player")!.playingLevelDetail, "");
+test("investment: full shows the full price only; split shows the snapshot's amounts and the pay-in-full line, with a saving only when the split costs more", () => {
+  const full = values(snap(plan({ payment_option: "full", split_first_minor: null, split_second_minor: null })));
+  assert.deepEqual(full.plan, { kind: "full", lines: [{ amount: "€2,500.00", when: "" }] });
+  assert.deepEqual([full.pay?.currency, full.pay?.amount], ["EUR", "€2,500.00"]);
+  const split = values(snap(plan()));
+  assert.deepEqual(split.plan, { kind: "split", lines: [{ amount: "€1,600.00", when: "now" }, { amount: "€900.00", when: "due 28 days after we receive your first payment" }], payInFull: { amount: "€2,500.00" } });
+  assert.equal(split.pay?.amount, "€1,600.00");
+  const dated = values(snap(plan({ split_due_date: "2026-12-15" })));
+  assert.equal(dated.plan.lines[1].when, "by 15/12/2026");
+  // A split total above the full price (Declan's prices: €850 + €850 against €1,600) shows the saving.
+  const declan = letterPlan({ payment_option: "split", bt_price_minor: 160000, split_first_minor: 85000, split_second_minor: 85000, split_due_date: null, first_funds_on: null });
+  assert.deepEqual(declan.payInFull, { amount: "€1,600.00", save: "€100.00" });
+});
+
+test("how to pay: the bank block of the offer currency from the settings; none for that currency fails the letter", () => {
+  const snapshot = snap(plan());
+  assert.equal(values(snapshot).pay?.bank.bankName, "Example Bank EU");
+  const gbp = { ...snapshot, personalised: { ...snapshot.personalised!, pay: { currency: "GBP", amount: "£730.00" } } };
+  assert.equal((valuesFor(gbp, "player", BANKS) as LetterValues).pay?.bank.bankName, "Example Bank UK");
+  assert.equal(valuesFor(snapshot, "player", { GBP: BANKS.GBP }), "missing_bank");
+});
+
+test("the guarantee by program, word for word, with the decline line", () => {
+  assert.equal(GUARANTEE.one_window, "a trial or signing at the level agreed within 3 months, or FXP keeps working up to 3 more months at no cost.");
+  assert.equal(GUARANTEE.two_window, "an opportunity (trial or signing) in each window. A window without one does not count and FXP pushes again next window at no cost.");
+  assert.equal(GUARANTEE_DECLINE, "If we present a suitable opportunity and you decline it, it counts as delivered.");
+  assert.deepEqual(values(snap(plan())).guarantee, [GUARANTEE.two_window, GUARANTEE_DECLINE]);
+  assert.deepEqual(values(snap(plan({ package: "one_window" }))).guarantee, [GUARANTEE.one_window, GUARANTEE_DECLINE]);
+});
+
+test("fallbacks: Player for a blank name, no story for 'no case study', no 'same route' for a default, legacy plans keep the plain letter with a zoned date-only deadline", () => {
+  assert.equal(headlineName("  "), "Player"); assert.equal(headlineName(undefined), "Player"); assert.equal(headlineName(" José "), "José");
+  assert.equal(values(snap(plan(), "")).headlineName, "Player");
+  assert.equal(values(snap(plan({ case_study_choice: NO_CASE_STUDY, case_study_name: null, case_study_text: null, case_study_url: null, case_study_match: null }))).caseStudy, null);
+  assert.equal(values(snap(plan({ case_study_match: 0 }))).caseStudy?.sameRoute, false);
+  assert.equal(values(snap(plan({ playing_level_detail: null }))).playingLevelDetail, "");
   const legacy = snap(plan({ strategy_call_on: null, offer_deadline_at: null, offer_zone: null }));
   assert.equal(legacy.personalised, null);
   assert.equal(legacy.heldUntil, "the end of Tuesday, November 17, 2026 (Asia/Manila)");

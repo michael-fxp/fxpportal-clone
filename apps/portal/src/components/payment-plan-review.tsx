@@ -69,7 +69,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     finally { setBusy(false); }
   }
   const setup = [
-    { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows }, { label: "Payment option", value: review.paymentOption === "split" ? "Split" : "Pay in full" },
+    { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows }, { label: "Payment option", value: review.paymentOption === "split" ? (review.paidInFull ? "Split, player paid in full" : "Split") : "Pay in full" },
     { label: "Bank transfer price", value: review.price, figure: true }, { label: "Standard price", value: review.standardPrice, figure: true }, { label: "Saving", value: review.saving, figure: true },
     ...(review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
     { label: "Offer expiry", value: review.offerDeadlineText ?? longDate(review.offerExpiresOn) }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },

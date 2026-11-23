@@ -19,35 +19,50 @@ export type WelcomeValues = {
   contact: string;
 };
 
+/** One payment of the plan: the amount with its currency symbol and when it is due ("now", "due 28 days after we receive your first payment", "by 15/12/2026"; may be empty). */
+export type LetterPlanLine = { amount: string; when: string };
 /**
- * What the portal sends to POST /letter (issue #152): the Acceptance Letter, every value already worded by the portal from the plan's letter snapshot (dates, money with the currency
- * symbol and two decimals, the deadline in the player's or the copy's wording). The Worker only lays it out; it computes nothing.
+ * The chosen plan only (issue #178). `full`: one line, the full price. `split`: the two amounts of the plan's snapshot, plus `payInFull` (the full price, and `save` only when the
+ * split costs more than paying in full). `custom`: each approved amount and date, never a pay-in-full line.
+ */
+export type LetterPlan = { kind: "full" | "split" | "custom"; lines: LetterPlanLine[]; payInFull?: { amount: string; save?: string } };
+/** One currency's bank details, as the funds reviewers keep them in the portal settings. Read at render time, never frozen in the snapshot. */
+export type LetterBank = { accountName: string; bankName: string; accountNumber: string; routing: string; address: string };
+/** How to pay (issue #178): the offer currency's bank details, the amount to transfer now. The reference is `reference`. */
+export type LetterPay = { currency: string; amount: string; bank: LetterBank };
+
+/**
+ * What the portal sends to POST /letter (issues #152, #178): the Acceptance Letter, every value already worded by the portal from the plan's letter snapshot (dates DD/MM/YYYY,
+ * money with the currency symbol and two decimals, the deadline in the player's or the copy's wording). The Worker only lays it out; it computes nothing.
+ * Rollout (issue #178): the #152 payload (fullPrice, selected, amountNow...) is still accepted and turned into `plan` with `pay` null (the portal line) by validate-letter.ts.
  */
 export type LetterValues = {
-  /** Row 1: "November 13, 2026". */
+  /** "13/11/2026". */
   issuedOn: string;
-  /** Row 2: "FXP-867JRS", the header and the payment table. */
+  /** "FXP-867JRS", the header and the payment rows. */
   reference: string;
-  /** Row 3: the first name in upper case, or PLAYER. */
+  /** The first name for the headline "[First name], you've been accepted." */
   headlineName: string;
-  /** Row 4: "Friday, November 13, 2026". */
+  /** "13/11/2026". */
   strategyCallOn: string;
-  /** Row 5: "Two Window Pathway". */
+  /** "Two Window Pathway". */
   packageLabel: string;
   /** The agreed windows, after the package label in the intro line. */
   windows: string;
-  /** Rows 6 to 9. `playingLevelDetail` may be empty (then no brackets). */
-  goal: string; playingLevel: string; playingLevelDetail: string; targetLevel: string; firstMove: string;
-  /** Row 10. */
-  pathway: string;
-  /** Per-package fixed copy: "What's included" and the guarantee intro (empty: the block is left out). */
+  /** Goal, current level and why this pathway. `playingLevelDetail` may be empty (then no brackets). */
+  goal: string; playingLevel: string; playingLevelDetail: string; pathway: string;
+  /** Per-package fixed copy: "What's included" and the guarantee intro (empty: left out). */
   included: string[]; guaranteeIntro: string;
-  /** Row 11: the two boxes. `splitIsQuote`: pay in full was chosen, the split box is a quote. */
-  fullPrice: string; splitPrice: string; splitCaption: string; selected: "full" | "split"; splitIsQuote: boolean;
-  /** Row 12: "€1,600.00", the note "(first of two payments)" (split only) and the second payment line (split only). */
-  amountNow: string; amountNowNote: string; secondPayment: string;
-  /** Row 14: "Tuesday, November 17, 2026, 18:00 your time" or "…, 18:00 Europe/London" on a copy. */
+  /** The program's guarantee, word for word, then the decline line (issue #178). Empty on a #152 payload. */
+  guarantee: string[];
+  /** The chosen plan only. */
+  plan: LetterPlan;
+  /** How to pay, or null on a #152 payload: the letter then points to the portal. */
+  pay: LetterPay | null;
+  /** The public Terms of Service address for the small print; empty on a #152 payload. */
+  termsUrl: string;
+  /** "17/11/2026, 18:00 your time" or "…, 18:00 Europe/London" on a copy. */
   heldUntil: string;
-  /** Rows 17 and 18, or null: the block is left out. `sameRoute` adds "Same route, same plan." */
+  /** The case study, or null: the block is left out. `sameRoute` adds "Same route, same plan." */
   caseStudy: { name: string; text: string; url: string; sameRoute: boolean } | null;
 };

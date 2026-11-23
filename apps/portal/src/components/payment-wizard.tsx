@@ -16,6 +16,8 @@ export type PaymentWizardProps = {
   price: string; saving: string; standardPrice: string; program: string; payment: string;
   reference: string; split: boolean; accounts: readonly BankAccountBlock[];
   canUpload: boolean; canRequestCard: boolean; notice?: ReactNode;
+  /** Issue #178: on a 2-payment split, "I paid in full" against the full-price quote; null when not offered. */
+  payInFull?: { amount: string } | null;
   /** The page title, shown inside the step card (owner, 19 Nov). */ title?: string;
   /** Shown below the step card, e.g. the offer expiry alert (owner, 19 Nov). */ after?: ReactNode;
 };
@@ -29,6 +31,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
   const [method, setMethod] = useState<Method>("bank"), [index, setIndex] = useState(0);
   const [currency, setCurrency] = useState((accounts.find(account => account.primary) ?? accounts[0])?.currency ?? "");
   const [file, setFile] = useState<File | undefined>(), [fileError, setFileError] = useState("");
+  const [full, setFull] = useState(false);
   const [reason, setReason] = useState(""), [otherText, setOtherText] = useState(""), [tickTerms, setTickTerms] = useState(false), [tickCardholder, setTickCardholder] = useState(false);
   const [stepError, setStepError] = useState(""), [sendError, setSendError] = useState(""), [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null), moved = useRef(false);
@@ -81,6 +84,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
       } else {
         if (!file) { setSendError(RECEIPT_MESSAGES.missing.replace("payment receipt", "proof of payment")); return; }
         const body = new FormData(); body.set("proof", file, file.name);
+        if (full && props.payInFull) body.set("payInFull", "1");
         response = await fetch("/api/player/payment/proof", { method: "POST", body });
       }
       if (response.ok) { window.location.replace("/player/home?step=onboarding"); return; }
@@ -116,6 +120,8 @@ export function PaymentWizard(props: PaymentWizardProps) {
         </>)}
         {method === "bank" && panel("pay", <>
           <BankAccountTabs accounts={accounts} reference={props.reference} active={currency} onActiveChange={setCurrency} referenceHelp={props.split ? "Use it on both transfers." : "Use it on your transfer."} />
+          {props.payInFull && <ChoiceGroup label="What did you pay?" name="payAmount" value={full ? "full" : "first"} onChange={value => setFull(value === "full")}
+            options={[{ value: "first", label: "I'm paying the first payment" }, { value: "full", label: `I paid in full: ${props.payInFull.amount}` }]} />}
           <UploadDropzone id="proof" label="Proof of payment *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
             prompt="Drag your proof here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={file ? [file] : []} onChange={files => void choose(files)} error={fileError} />
         </>)}
@@ -129,7 +135,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
           <Checkbox name="tickTerms" label={cardTermsTickLabel(props.standardPrice)} checked={tickTerms} onChange={event => { setTickTerms(event.target.checked); setStepError(""); }} />
           <Checkbox name="tickCardholder" label={CARD_CARDHOLDER_TICK} checked={tickCardholder} onChange={event => { setTickCardholder(event.target.checked); setStepError(""); }} />
         </>)}
-        {panel("review", <ReviewCheckout method={method} props={props} currency={currency} amount={account?.amounts?.[0] ?? props.price} file={file}
+        {panel("review", <ReviewCheckout method={method} props={props} currency={currency} amount={full && props.payInFull ? props.payInFull.amount : account?.amounts?.[0] ?? props.price} full={full && !!props.payInFull} file={file}
           reason={reason === "other" ? `${cardReasonLabel(reason)}: ${otherText}` : cardReasonLabel(reason)} onChange={goTo}
           footer={<ActionStack notice={sendError ? <Alert tone="error" title="Not sent">{sendError}</Alert> : undefined}>
             <div className="fxp-row pay-review__actions">
@@ -155,8 +161,8 @@ export function PaymentWizard(props: PaymentWizardProps) {
  * Review and send as one checkout-style card (UI refresh): the details in sections (Plan, Transfer or Reason, Proof) with a Change link each, full width; below them the
  * summary: the amount once, large, the payment option, the reference with a copy button, an optional tick and the footer (Back, Send proof). Stacks on narrow screens.
  */
-function ReviewCheckout({ method, props, currency, amount, file, reason, onChange, footer }: {
-  method: Method; props: PaymentWizardProps; currency: string; amount: string; file?: File; reason: string; onChange: (key: StepKey) => void; footer: ReactNode;
+function ReviewCheckout({ method, props, currency, amount, full, file, reason, onChange, footer }: {
+  method: Method; props: PaymentWizardProps; currency: string; amount: string; full: boolean; file?: File; reason: string; onChange: (key: StepKey) => void; footer: ReactNode;
 }) {
   const [copied, setCopied] = useState(false), [ticked, setTicked] = useState(false), [preview, setPreview] = useState(false);
   const url = useMemo(() => file ? URL.createObjectURL(file) : "", [file]);
@@ -171,7 +177,7 @@ function ReviewCheckout({ method, props, currency, amount, file, reason, onChang
   return (
     <div className="pay-review">
       <div className="pay-review__details">
-        {section("Plan", "plan", [["Program", props.program], ["Payment", props.payment]])}
+        {section("Plan", "plan", [["Program", props.program], ["Payment", full ? `In full: ${amount}` : props.payment]])}
         <Divider />
         {card ? section("Reason", "why", [["Reason", reason], ["Card price", `${props.standardPrice}, paid in full`]])
           : section("Transfer", "pay", [["Method", "Bank transfer"], ["Currency", currency]])}
@@ -189,7 +195,7 @@ function ReviewCheckout({ method, props, currency, amount, file, reason, onChang
       <aside className="pay-review__summary" aria-label="Summary">
         <p className="pay-review__label">{card ? "Card price" : "You send"}</p>
         <p className="pay-review__total fxp-figure">{total}</p>
-        <p className="muted">{card ? "Paid in full, after the team approves" : props.split ? "First of two payments" : "In full"}</p>
+        <p className="muted">{card ? "Paid in full, after the team approves" : props.split && !full ? "First of two payments" : "In full"}</p>
         {!card && <div className="pay-review__ref">
           <span className="pay-review__label">Reference</span>
           <span className="pay-review__ref-row"><code className="fxp-figure">{props.reference}</code>

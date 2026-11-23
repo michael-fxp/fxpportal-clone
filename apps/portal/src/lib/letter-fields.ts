@@ -1,5 +1,7 @@
-import { addDays, defaultSplit, euro, longDate, secondDueText } from "./payment-plan";
+import { TERMS_PATH, TERMS_VERSION, addDays, euro, secondDueText } from "./payment-plan";
+import type { BankDetails } from "./payment-plan";
 import { dateOk } from "./onboarding";
+import { playerDate } from "./dates";
 import { GOALS, countryCode, letterGoalText, tierOk } from "./registration";
 import { phoneCountries } from "@fxp/design-system/phone";
 
@@ -54,6 +56,17 @@ export const GUARANTEE_INTRO: Record<string, string> = {
   two_window: "Two 3 month pushes across two transfer windows within 18 months, six months of planned work in total, each working toward a genuine trial or contract opportunity.",
   one_window: "",
 };
+
+/**
+ * Issue #178: the guarantee by program, word for word from Brief 9.2, then the line for both. Frozen in the letter snapshot, so a later edit never changes a sent letter.
+ */
+export const GUARANTEE: Record<string, string> = {
+  one_window: "a trial or signing at the level agreed within 3 months, or FXP keeps working up to 3 more months at no cost.",
+  two_window: "an opportunity (trial or signing) in each window. A window without one does not count and FXP pushes again next window at no cost.",
+};
+export const GUARANTEE_DECLINE = "If we present a suitable opportunity and you decline it, it counts as delivered.";
+/** The guarantee lines of a program: its own line and the decline line; none for an unknown program. */
+export const guaranteeLines = (pkg: string): string[] => GUARANTEE[pkg] ? [GUARANTEE[pkg], GUARANTEE_DECLINE] : [];
 
 /** What the closer types for the letter. Strings, like the rest of the setup. */
 /**
@@ -221,15 +234,26 @@ export function resolveCaseStudy(stories: readonly CaseStudy[], route: string, p
 
 /* ---------- The letter values (the snapshot; welcome-pdf POST /letter) ---------- */
 
+/** One payment of the plan: the amount and when it is due ("now", "due 28 days after we receive your first payment", "by 15/12/2026"; may be empty). */
+export type LetterPlanLine = { amount: string; when: string };
+/**
+ * Issue #178: the chosen plan only. `full`: the full price. `split`: the two amounts from the plan's snapshot, and the pay-in-full line (`save` only when the split costs more).
+ * `custom`: each approved amount and date, no pay-in-full line (filled by the Price Book schedule, #195).
+ */
+export type LetterPlanShape = { kind: "full" | "split" | "custom"; lines: LetterPlanLine[]; payInFull?: { amount: string; save?: string } };
+/** How to pay: the offer currency's bank details (read from the settings at render time), the amount to transfer now. */
+export type LetterPay = { currency: string; amount: string; bank: BankDetails };
 /** What the Worker draws: the same shape as `LetterValues` in apps/welcome-pdf/src/types.ts. */
 export type LetterValues = {
   issuedOn: string; reference: string; headlineName: string; strategyCallOn: string; packageLabel: string; windows: string;
-  goal: string; playingLevel: string; playingLevelDetail: string; targetLevel: string; firstMove: string; pathway: string;
-  included: string[]; guaranteeIntro: string;
-  fullPrice: string; splitPrice: string; splitCaption: string; selected: "full" | "split"; splitIsQuote: boolean;
-  amountNow: string; amountNowNote: string; secondPayment: string; heldUntil: string;
+  goal: string; playingLevel: string; playingLevelDetail: string; pathway: string;
+  included: string[]; guaranteeIntro: string; guarantee: string[];
+  plan: LetterPlanShape; pay: LetterPay | null; termsUrl: string;
+  heldUntil: string;
   caseStudy: { name: string; text: string; url: string; sameRoute: boolean } | null;
 };
+/** The letter values as frozen in the snapshot: How to pay keeps the currency and the amount only; the bank details are read when the PDF is made (issue #178). */
+export type SnapshotValues = Omit<LetterValues, "pay"> & { pay: { currency: string; amount: string } };
 /** The plan as the letter reads it. */
 export type LetterPlanRow = {
   reference: string; package: string; windows: string; payment_option: string; bt_price_minor: number; split_first_minor: number | null; split_second_minor: number | null;
@@ -239,50 +263,64 @@ export type LetterPlanRow = {
 };
 /**
  * The letter snapshot (Letter snapshot): saved on the plan before the first delivery attempt. `personalised` holds the Worker's values with the player's deadline wording; a copy
- * swaps in `copyHeldUntil`. `plain` is the legacy letter (Fallbacks). Both carry the issue date and the deadline (UTC and zone) used.
+ * swaps in `pdfCopyHeldUntil`. `plain` is the legacy letter (Fallbacks). Both carry the issue date and the deadline (UTC and zone) used.
+ * Issue #178: the PDF's dates read DD/MM/YYYY (`pdfCopyHeldUntil`, the values); `heldUntil` and `copyHeldUntil` keep the email's wording. `termsVersion` is the Terms of Service
+ * version the letter's small print points to. A snapshot frozen before #178 has the #152 values (no `plan`): it is sent as it is and the Worker still draws it.
  */
 export type LetterSnapshot = {
   issuedOn: string; deadlineAt: string; zone: string; heldUntil: string; copyHeldUntil: string;
   /** Rows 11 and 12 as text (also the plain letter's price line). */
   priceLine: string;
-  personalised: LetterValues | null;
+  pdfCopyHeldUntil?: string; termsVersion?: string;
+  personalised: SnapshotValues | null;
 };
 /** Has every required new field: else it is a legacy plan and keeps the plain letter. */
 export const personalised = (plan: LetterPlanRow) => !!(plan.strategy_call_on && plan.letter_goal?.trim() && plan.playing_level?.trim() && plan.target_level?.trim()
   && plan.pathway_text?.trim() && plan.offer_deadline_at && plan.offer_zone && plan.case_study_choice);
-/** Row 3: the first name, trimmed, upper case; PLAYER when blank. */
-export const headlineName = (firstName: unknown) => (typeof firstName === "string" && firstName.trim() ? firstName.trim().toLocaleUpperCase("en") : "PLAYER");
+/** The headline's name (issue #178, "[First name], you've been accepted."): the first name, trimmed; Player when blank. */
+export const headlineName = (firstName: unknown) => (typeof firstName === "string" && firstName.trim() ? firstName.trim() : "Player");
+
+/**
+ * Issue #178: the chosen plan only. A split reads its amounts from the plan row (the snapshot freezes them); the pay-in-full line is the full price, with the saving only when the
+ * split total is above it (on the 50/50 split of the bank transfer price it is not, so no saving shows). The second date in DD/MM/YYYY.
+ */
+export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_price_minor" | "split_first_minor" | "split_second_minor" | "split_due_date" | "first_funds_on">): LetterPlanShape {
+  if (plan.payment_option !== "split" || !plan.split_first_minor || !plan.split_second_minor) return { kind: "full", lines: [{ amount: euro(plan.bt_price_minor), when: "" }] };
+  const second = secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }, playerDate);
+  const saving = plan.split_first_minor + plan.split_second_minor - plan.bt_price_minor;
+  return {
+    kind: "split",
+    lines: [{ amount: euro(plan.split_first_minor), when: "now" }, { amount: euro(plan.split_second_minor), when: second.slice(euro(plan.split_second_minor).length).trim() }],
+    payInFull: { amount: euro(plan.bt_price_minor), ...(saving > 0 ? { save: euro(saving) } : {}) },
+  };
+}
 
 /**
  * Builds the snapshot from the live plan. `issuedOn` (YYYY-MM-DD, business zone) is kept from an earlier snapshot. Row 14 for a date-only plan: the end of the day in the business
- * zone, labelled with that zone, never "your time".
+ * zone, labelled with that zone, never "your time". `baseUrl` (APP_URL) gives the absolute Terms of Service link.
  */
-export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; issuedOn: string; businessZone: string; priceLine: string }): LetterSnapshot {
+export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; issuedOn: string; businessZone: string; priceLine: string; baseUrl: string }): LetterSnapshot {
   const deadlineMs = effectiveDeadlineMs(plan, input.businessZone), timed = !!(plan.offer_deadline_at && plan.offer_zone);
   const zone = timed ? plan.offer_zone! : input.businessZone;
   const heldUntil = timed ? deadlineText(deadlineMs, zone, "player") : `${DATE_ONLY_PREFIX}${weekdayDate(plan.offer_expires_on)} (${zone})`;
   const copyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy") : heldUntil;
-  const base = { issuedOn: input.issuedOn, deadlineAt: new Date(deadlineMs).toISOString(), zone, heldUntil, copyHeldUntil, priceLine: input.priceLine };
+  const pdfHeldUntil = timed ? deadlineText(deadlineMs, zone, "player", playerDate) : `${DATE_ONLY_PREFIX}${playerDate(plan.offer_expires_on)} (${zone})`;
+  const pdfCopyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy", playerDate) : pdfHeldUntil;
+  const base = { issuedOn: input.issuedOn, deadlineAt: new Date(deadlineMs).toISOString(), zone, heldUntil, copyHeldUntil, priceLine: input.priceLine, pdfCopyHeldUntil, termsVersion: TERMS_VERSION };
   if (!personalised(plan)) return { ...base, personalised: null };
-  const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor;
-  const quote = defaultSplit(plan.bt_price_minor);
-  const first = split ? plan.split_first_minor! : quote.firstMinor, second = split ? plan.split_second_minor! : quote.secondMinor;
-  const due = secondDueText({ splitSecondMinor: second, splitDueDate: split ? plan.split_due_date : null, firstFundsOn: split ? plan.first_funds_on : null });
+  const shape = letterPlan(plan);
   const story = plan.case_study_choice !== NO_CASE_STUDY && plan.case_study_name && plan.case_study_text && plan.case_study_url
     ? { name: plan.case_study_name, text: plan.case_study_text, url: plan.case_study_url, sameRoute: plan.case_study_match === 1 } : null;
   return {
     ...base,
     personalised: {
-      issuedOn: longDate(input.issuedOn), reference: plan.reference, headlineName: headlineName(input.firstName), strategyCallOn: weekdayDate(plan.strategy_call_on!),
+      issuedOn: playerDate(input.issuedOn), reference: plan.reference, headlineName: headlineName(input.firstName), strategyCallOn: playerDate(plan.strategy_call_on!),
       packageLabel: LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, windows: plan.windows,
-      goal: plan.letter_goal!, playingLevel: plan.playing_level!, playingLevelDetail: plan.playing_level_detail?.trim() ?? "", targetLevel: plan.target_level!, firstMove: plan.first_move?.trim() ?? "",
-      pathway: plan.pathway_text!, included: [...(INCLUDED[plan.package] ?? [])], guaranteeIntro: GUARANTEE_INTRO[plan.package] ?? "",
-      fullPrice: euro(plan.bt_price_minor), splitPrice: `${euro(first)} + ${euro(second)}`,
-      // Full selected: the split box is a quote, its caption the default 28 days.
-      splitCaption: split ? due : `${euro(second)} due 28 days after we receive your first payment`,
-      selected: split ? "split" : "full", splitIsQuote: !split,
-      amountNow: euro(split ? first : plan.bt_price_minor), amountNowNote: split ? "(first of two payments)" : "", secondPayment: split ? due : "",
-      heldUntil, caseStudy: story,
+      goal: plan.letter_goal!, playingLevel: plan.playing_level!, playingLevelDetail: plan.playing_level_detail?.trim() ?? "", pathway: plan.pathway_text!,
+      included: [...(INCLUDED[plan.package] ?? [])], guaranteeIntro: GUARANTEE_INTRO[plan.package] ?? "", guarantee: guaranteeLines(plan.package),
+      // Issue #178, How to pay: the offer currency (EUR: every offer is priced in euros) and the amount due now. The bank details are added at render time.
+      plan: shape, pay: { currency: "EUR", amount: shape.lines[0].amount }, termsUrl: new URL(TERMS_PATH, input.baseUrl).href,
+      heldUntil: pdfHeldUntil, caseStudy: story,
     },
   };
 }
@@ -296,6 +334,17 @@ export function offerDeadlineDay(snapshot: Pick<LetterSnapshot, "deadlineAt" | "
 }
 /** How a date-only plan's deadline starts ("the end of Monday, November 30, 2026 (Asia/Manila)"). */
 const DATE_ONLY_PREFIX = "the end of ";
-/** The Worker's values for one recipient: the player reads "your time", a copy (payer, parent) the zone name. */
-export const valuesFor = (snapshot: LetterSnapshot, audience: "player" | "copy"): LetterValues | null =>
-  snapshot.personalised ? { ...snapshot.personalised, heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil } : null;
+/**
+ * The Worker's values for one recipient: the player reads "your time", a copy (payer, parent) the zone name. Issue #178: the bank details of the snapshot's currency come from
+ * the settings now; "missing_bank" when there are none (the letter step fails and is retried). Null for a legacy plan (the plain letter). A snapshot frozen before #178 goes as it is.
+ */
+export function valuesFor(snapshot: LetterSnapshot, audience: "player" | "copy", banks: Partial<Record<string, BankDetails>>): LetterValues | null | "missing_bank" {
+  const values = snapshot.personalised;
+  if (!values) return null;
+  const heldUntil = audience === "player" ? values.heldUntil : snapshot.pdfCopyHeldUntil ?? snapshot.copyHeldUntil;
+  if (!("plan" in values)) return { ...(values as unknown as LetterValues), heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil };
+  const bank = banks[values.pay.currency];
+  if (!bank) return "missing_bank";
+  const { accountName, bankName, accountNumber, routing, address } = bank;
+  return { ...values, heldUntil, pay: { ...values.pay, bank: { accountName, bankName, accountNumber, routing: routing ?? "", address: address ?? "" } } };
+}

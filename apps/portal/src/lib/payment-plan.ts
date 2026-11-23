@@ -323,6 +323,8 @@ export function priceLine(plan: LetterPlan): string {
 
 /** The terms version stored with each acceptance. Change it whenever the text below changes. 1.1: renamed from "Program Terms and refund policy" to "Terms of Service" (owner, 19 Nov). */
 export const TERMS_VERSION = "terms-of-service-1.1-2026-11-19";
+/** Issue #178: the public page that shows the Terms of Service (the letter's small print links to it). */
+export const TERMS_PATH = "/terms";
 /** The Terms of Service payment clause, verbatim (PDF). */
 export const PAYMENT_CLAUSE = "Prices are shown as bank transfer prices, which include a saving on the standard price. Card payments are available on request, charged at the standard price and paid in full. Split payments are available by bank transfer only.";
 /** The Terms of Service the player accepts before the payment screen. The payment clause is the PDF text; the other sections await the owner's final text. */
@@ -412,9 +414,12 @@ export const planActionSchema = z.discriminatedUnion("action", [
 ]);
 export type PlanActionBody = z.infer<typeof planActionSchema>;
 
-/** The amount due for a payment: the whole price for pay in full (the standard price after a card switch), else the first or second split amount. */
-export function amountDueMinor(plan: { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; paidInFullCard: boolean }, seq: 1 | 2): number {
+/**
+ * The amount due for a payment: the whole price for pay in full (the standard price after a card switch), else the first or second split amount. Issue #178: a split paid in
+ * full ("I paid in full") is due as the full bank transfer price in one payment.
+ */
+export function amountDueMinor(plan: { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; paidInFullCard: boolean; paidInFull?: boolean }, seq: 1 | 2): number {
   if (plan.paidInFullCard) return seq === 1 ? plan.standardPriceMinor : 0;
-  if (plan.paymentOption !== "split") return seq === 1 ? plan.btPriceMinor : 0;
+  if (plan.paymentOption !== "split" || plan.paidInFull) return seq === 1 ? plan.btPriceMinor : 0;
   return (seq === 1 ? plan.splitFirstMinor : plan.splitSecondMinor) ?? 0;
 }

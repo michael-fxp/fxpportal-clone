@@ -40,6 +40,9 @@ async function world(options: { failMail?: (mail: Mail) => boolean } = {}) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [], rendered: LetterValues[] = [];
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)").run();
   await database.prepare("INSERT INTO case_studies(id, route_key, package, name, text, url, is_default, created_at, updated_at) VALUES ('story-robert','north_america_to_oceania','two_window','Robert','Canada to the top division in New Zealand.','https://stories.example/robert',0,'x','x'), ('story-other','uk_to_europe','two_window','Ola','UK to Norway.','https://stories.example/ola',0,'x','x')").run();
+  // Issue #178: the letter's How to pay reads the offer currency's bank details from the settings (fake details).
+  await database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('bank:EUR', ?, 'x', 'test')")
+    .bind(JSON.stringify({ accountName: "Example Payee Ltd", bankName: "Example Bank", accountNumber: "XX00 TEST 0000", routing: "TESTXX00", address: "" })).run();
   let clock = NOW;
   const flow: FlowDeps = {
     database, files: opened.files, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "Asia/Manila", now: () => clock,
@@ -73,8 +76,8 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
     assert.equal((await w.database.prepare("SELECT case_study_name FROM payment_plans WHERE submission_id = ?").bind(id).first<{ case_study_name: string }>())?.case_study_name, "Robert");
     // The letter: the Worker's PDF from the snapshot, the issue date saved, the deadline in "your time" for the player and with the zone name for the payer's copy.
     assert.deepEqual(w.sent.map(mail => mail.subject), [playerLetterSubject("Daniel"), `${LETTER_SUBJECT} (copy)`]);
-    assert.deepEqual(w.rendered.map(values => values.heldUntil), ["Monday, November 30, 2026, 23:59 your time", "Monday, November 30, 2026, 23:59 Europe/London"]);
-    assert.equal(w.rendered[0].headlineName, "DANIEL"); assert.equal(w.rendered[0].caseStudy?.sameRoute, true);
+    assert.deepEqual(w.rendered.map(values => values.heldUntil), ["30/11/2026, 23:59 your time", "30/11/2026, 23:59 Europe/London"]);
+    assert.equal(w.rendered[0].headlineName, "Daniel"); assert.equal(w.rendered[0].pay?.bank.bankName, "Example Bank"); assert.equal(w.rendered[0].caseStudy?.sameRoute, true);
     assert.equal(Buffer.from(w.sent[0].attachments![0].content, "base64").toString().startsWith("%PDF-1.7 worker"), true);
     // Issue #177: the email summary shows the deadline as a date only (DD/MM/YYYY); the exact time and zone stay in the attached letter.
     assert.match(w.sent[1].text, /Offer deadline: 30\/11\/2026/); assert.doesNotMatch(w.sent[0].text, /23:59/);
@@ -123,7 +126,7 @@ test("held letter: an offer that expired before the player letter went out is no
       w.flow, { id: "closer-1", role: "closer", status: "active" }, id);
     assert.equal(extended.status, 200, await extended.clone().text());
     assert.equal(await quietly(() => activatePlan(w.flow, id)), "activated");
-    assert.equal(w.rendered.at(-2)?.heldUntil, "Wednesday, November 25, 2026, 23:59 your time", "the retry carries the new deadline");
+    assert.equal(w.rendered.at(-2)?.heldUntil, "25/11/2026, 23:59 your time", "the retry carries the new deadline");
   } finally { await w.proxy.dispose(); }
 });
 
