@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   BANK_CURRENCIES, CODE_PATTERN, PAYMENT_CLAUSE, TERMS_OF_SERVICE, TERMS_VERSION, addDays, amountDueMinor, bankBlocks, cardLinkPriceMinor, convertUp, defaultSplit, euro, fxCurrencyFor, lockRates, lockedRatesOf, nextPlanStatus, offerExpired, paymentReference,
-  playerGate, quoteMinor, sentTickLabel, toEurMinor, priceLine, pricing, publicCode, secondDueText, settlementCurrency, standardPriceMinor, validateSetup,
+  playerGate, quoteMinor, sentTickLabel, toEurMinor, priceLine, pricing, publicCode, secondDueText, settlementCurrency, validateSetup,
 } from "../src/lib/payment-plan";
 import type { BankDetails } from "../src/lib/payment-plan";
 import { LETTER_SETUP } from "./onboarding-fixtures";
@@ -13,20 +13,17 @@ const setup = (patch: Record<string, string> = {}) => ({
   payerName: "Pat Payer", payerEmail: "Payer@Example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0147", ...LETTER_SETUP, ...patch,
 });
 
-test("AC1: €2,500.00 gives a standard price of €2,630.00 and a saving of €130.00; the price is the closer's, not a list", () => {
-  assert.equal(standardPriceMinor(250000), 263000);
-  assert.deepEqual(pricing(250000), { btMinor: 250000, standardMinor: 263000, savingMinor: 13000 });
+test("issue #174: the agreed price is the price: no worked-out standard price or saving; the full price is kept for a card payment", () => {
+  assert.deepEqual(pricing(250000), { btMinor: 250000, standardMinor: 250000, savingMinor: 0 });
+  assert.deepEqual(pricing(260000, 250000), { btMinor: 260000, standardMinor: 250000, savingMinor: 0 }, "a split total above the full price");
   assert.equal(euro(263000), "€2,630.00");
-  // Another player's own price: ÷ 0.95 and the nearest €10.00.
-  assert.deepEqual(pricing(180000), { btMinor: 180000, standardMinor: 189000, savingMinor: 9000 });
-  assert.equal(standardPriceMinor(310000), 326000, "3100 / 0.95 = 3263.16, nearest 10 is 3260");
 });
 
 test("AC1: the server ignores a sent standard price and saving and recalculates them", () => {
   const checked = validateSetup({ ...setup(), standardPrice: "9999", saving: "1" }, TODAY, NOW_MS);
   assert.ok(checked.ok);
-  assert.equal(checked.setup.price.standardMinor, 263000);
-  assert.equal(checked.setup.price.savingMinor, 13000);
+  assert.equal(checked.setup.price.standardMinor, 250000);
+  assert.equal(checked.setup.price.savingMinor, 0);
   assert.equal(validateSetup({ ...setup(), surprise: "x" }, TODAY, NOW_MS).ok, false, "other unknown keys are refused");
 });
 
@@ -57,11 +54,13 @@ test("setup checks: required PDF fields, expiry not in the past, the country set
 
 test("AC6: the letter's price line is the PDF approved copy with the player's amounts; the default due date reads the 28-day text, an approved date reads the date", () => {
   const base = { btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, firstFundsOn: null };
-  assert.equal(priceLine({ ...base, paymentOption: "full" }), "Your price: €2,500.00 by bank transfer. You save €130.00 on the standard price of €2,630.00.");
+  assert.equal(priceLine({ ...base, paymentOption: "full" }), "Your price: €2,500.00 by bank transfer.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 160000, splitSecondMinor: 90000, splitDueDate: "2026-12-20" }),
-    "Split payment by bank transfer: €1,600.00 now, €900.00 by December 20, 2026. You save €130.00 on the standard price of €2,630.00.");
+    "Split payment by bank transfer: €1,600.00 now, €900.00 by December 20, 2026.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 125000, splitSecondMinor: 125000 }),
-    "Split payment by bank transfer: €1,250.00 now, €1,250.00 due 28 days after we receive your first payment. You save €130.00 on the standard price of €2,630.00.");
+    "Split payment by bank transfer: €1,250.00 now, €1,250.00 due 28 days after we receive your first payment.");
+  assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 80000, splitSecondMinor: 170000, schedule: [{ amountMinor: 80000, dueOn: "2026-12-01" }, { amountMinor: 80000, dueOn: "2027-01-01" }, { amountMinor: 90000, dueOn: "2027-02-01" }] }),
+    "Payment plan by bank transfer: €800.00 by December 1, 2026, €800.00 by January 1, 2027 and €900.00 by February 1, 2027.", "a Custom schedule");
 });
 
 test("AC5: after the first funds are recorded, the default second due date is 28 days after the bank received them", () => {

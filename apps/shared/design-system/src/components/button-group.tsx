@@ -1,6 +1,6 @@
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
-import { cx } from "./internal";
+import { cx } from "./utils";
 import { ActionMenu, type ActionMenuEntry } from "./action-menu";
 
 export type ButtonGroupSize = "md" | "sm";

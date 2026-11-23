@@ -13,7 +13,7 @@ import type { LetterSnapshot, LetterValues } from "../src/lib/letter-fields";
 import type { Mail } from "../src/lib/approval-notice";
 import { applyMigrationFile, openPortalDb } from "./portal-db";
 import { seedPlayerSql, seedSettingsSql } from "../src/server/payment-flow-seed";
-import { LETTER_SETUP, validAnswers } from "./onboarding-fixtures";
+import { LETTER_SETUP, validAnswers, seedTestPriceList } from "./onboarding-fixtures";
 
 /*
  * Issue #152 end to end on a local D1: the setup saves the letter fields and the chosen story, the letter goes out with the Worker's PDF from the snapshot, copies wait for the
@@ -22,7 +22,7 @@ import { LETTER_SETUP, validAnswers } from "./onboarding-fixtures";
 const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z");
 const CLOSER: OnboardingActor = { id: "closer-1", email: "closer@example.test", role: "closer", status: "active", mustChangePassword: false, name: "Cara Closer" };
 const setup = (patch: Record<string, string> = {}) => ({
-  package: "two_window", windows: "Summer 2027", paymentOption: "full", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "GB",
+  package: "two_window", windows: "Summer 2027", paymentOption: "full", priceRowId: "pr-test-two", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "GB",
   payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...LETTER_SETUP,
   // Issue #173: the offer ends at 23:59 in the player's country (GB: Europe/London), whatever time or zone a browser sends.
   route: "north_america_to_oceania", caseStudy: "story-robert", offerExpiresTime: "18:00", offerZone: "Asia/Tokyo", ...patch,
@@ -38,6 +38,7 @@ const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, 
 
 async function world(options: { failMail?: (mail: Mail) => boolean } = {}) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [], rendered: LetterValues[] = [];
+  await seedTestPriceList(database);
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)").run();
   await database.prepare("INSERT INTO case_studies(id, route_key, package, name, text, url, is_default, created_at, updated_at) VALUES ('story-robert','north_america_to_oceania','two_window','Robert','Canada to the top division in New Zealand.','https://stories.example/robert',0,'x','x'), ('story-other','uk_to_europe','two_window','Ola','UK to Norway.','https://stories.example/ola',0,'x','x')").run();
   // Issue #178: the letter's How to pay reads the offer currency's bank details from the settings (fake details).
@@ -182,6 +183,7 @@ function ghl(contacts: { id: string; email: string; level?: string }[], fail = f
 
 test("row 7 lookup: one exact match answers its Application Playing Level only; none, several or a GHL error answer blank; the usual checks apply", async () => {
   const { proxy, database } = await openPortalDb();
+  await seedTestPriceList(database);
   try {
     const deps = (config: GhlConfig, actor: OnboardingActor | null = CLOSER) => ({ database, session: async () => actor, ghl: async () => config, now: () => NOW });
     const level = async (config: GhlConfig, email = "ana@example.test", actor?: OnboardingActor | null) => {

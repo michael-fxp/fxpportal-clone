@@ -159,12 +159,12 @@ export function proofRejectedMail(input: { to: string; playerName: string; reaso
   return { to: input.to, subject: PROOF_REJECTED_SUBJECT, html, text: [lead, reason, next, `Open your payment screen: ${link}`].join("\n\n") };
 }
 /** Alerts to the funds reviewers (item 16): a proof to check, a split to approve, a card request to review (plan 2). No amount, reference or file name in the subject. */
-export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" | "card"; playerName: string; reviewUrl: string; amountMinor?: number; reason?: string; seq?: 1 | 2 }): Mail {
+export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" | "card"; playerName: string; reviewUrl: string; amountMinor?: number; reason?: string; seq?: number }): Mail {
   const name = bodyLine(input.playerName) || "A player";
-  const subject = input.kind === "proof" ? `${input.seq === 2 ? "Second payment proof" : "Proof of payment"} to check: ${name}` : input.kind === "split" ? `Split to approve: ${name}` : `Card request to review: ${name}`;
+  const subject = input.kind === "proof" ? `${(input.seq ?? 1) > 2 ? `Instalment ${input.seq} proof` : input.seq === 2 ? "Second payment proof" : "Proof of payment"} to check: ${name}` : input.kind === "split" ? `Split to approve: ${name}` : `Card request to review: ${name}`;
   const lead = input.kind === "proof"
-    ? `${name} uploaded a proof of ${input.seq === 2 ? "the second payment" : "payment"}${input.amountMinor ? ` (amount due ${euro(input.amountMinor)})` : ""}. Check the bank for the payment reference, then record the payment.`
-    : input.kind === "split" ? `${name}'s setup has a split with amounts or a due date that are not the default. Nothing is sent to the player until you approve it.`
+    ? `${name} uploaded a proof of ${(input.seq ?? 1) > 2 ? `instalment ${input.seq}` : input.seq === 2 ? "the second payment" : "payment"}${input.amountMinor ? ` (amount due ${euro(input.amountMinor)})` : ""}. Check the bank for the payment reference, then record the payment.`
+    : input.kind === "split" ? `${name}'s setup has a custom price, custom amounts, a Custom plan or a due date that is not the default. Nothing is sent to the player until you approve it.`
     : `${name} has an open card request from before card payment stopped being available on request${input.reason ? ` (reason: ${bodyLine(input.reason)})` : ""}. Decline it with a reason, or approve it with a Shopify invoice link if the team agreed to it.`;
   const label = input.kind === "proof" ? "Check the proof" : input.kind === "split" ? "Review the split" : "Review the card request";
   const note = input.kind === "card" ? "Target: act within 12 hours." : "Target: a check within 24 hours.";
@@ -251,8 +251,8 @@ export function payerReminderMail(input: { to: string; kind: ReminderKind; playe
 
 export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice";
 export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string> = {
-  check: (name, seq) => `${seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
-  funds: (name, seq) => `${seq === 2 ? "Second payment" : "Funds"} not received 3 days after the proof: ${name}`,
+  check: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq} proof` : seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
+  funds: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq}` : seq === 2 ? "Second payment" : "Funds"} not received 3 days after the proof: ${name}`,
   card: name => `Card request not acted on in 12 hours: ${name}`,
   closer: name => `Offer ends in 24 hours with no payment: ${name}`,
   overdue: name => `Second payment 4 days overdue: ${name}`,

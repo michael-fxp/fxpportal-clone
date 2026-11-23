@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, HTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
-import { cx } from "./internal";
+import { cx } from "./utils";
 
 /**
  * A row of related `Button`s (`ChoiceGroup` is the single-choice pill field; `ButtonGroup` joins actions in one rounded box): one gap between them, wrapping on a narrow screen (each button then takes the full width below

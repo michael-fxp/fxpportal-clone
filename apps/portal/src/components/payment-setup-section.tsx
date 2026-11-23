@@ -1,27 +1,33 @@
 "use client";
-import { Checkbox, ChoiceGroup, DatePicker, Dropdown, FormField, FormSection, Input, MoneyInput, PhoneField, PriceWithSaving, localIsoDate } from "@fxp/design-system";
-import { CLOSER_CARD_LINE, PACKAGES, PAYMENT_OPTIONS, defaultSplit, euro, pricing } from "@/lib/payment-plan";
+import { Alert, Button, Checkbox, ChoiceGroup, DatePicker, Dropdown, FormField, FormSection, Input, MoneyInput, PhoneField, PriceWithSaving, localIsoDate } from "@fxp/design-system";
+import { CLOSER_CARD_LINE, PAYMENT_OPTIONS, euro } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
+import { MAX_INSTALMENTS, bookEuro, parseInstalments, programsIn, rowPriceLabel, rowsFor } from "@/lib/price-book";
+import type { InstalmentAnswer, PriceRow } from "@/lib/price-book";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
 import { EXPIRY_PRESETS, OFFER_CURRENCIES, OFFER_END_TIME, PAYER_KINDS, VAT_OPTIONS, VAT_QUESTION, countryZone } from "@/lib/registration";
 import { weekdayDate } from "@/lib/letter-fields";
 
-export const SETUP_SECTION = { title: "Payment setup", description: "What was agreed on the call. The portal works out the standard price and the saving." } as const;
+export const SETUP_SECTION = { title: "Payment setup", description: "What was agreed on the call. Program and price come from your price list." } as const;
 const minor = (text: string) => amountOk(text) ? Math.round(Number(normalizeAmount(text)) * 100) : undefined;
 
 /**
- * The closer setup on the onboarding form (plan 0108, PDF fields): package, window(s), payment option, bank transfer price (the standard price and the saving are worked out and read only),
- * split amounts and the second due date (empty = the default: 28 days after the first funds). Issue #173: the offer currency (from the player's country, changeable), the expiry
- * presets (every offer ends at 23:59 in the player's country, no time zone field), the VAT question and the payer ("Player is paying" ticked by default; under 18 a parent pays).
- * The server recalculates every amount and the deadline.
+ * The closer setup on the onboarding form (plan 0108, PDF fields). Issue #174: program and price are dropdowns showing only the closer's Price Book rows; the payment option is
+ * Full (the full price), Split (the row's two payments) or Custom (the closer enters every amount and date). A separate "Custom amount" overrides the full price; with Split the
+ * closer then edits both instalments. Any override, and every Custom plan, waits for approval before the letter goes. There is no standard price or saving line.
+ * Split keeps the second due date (empty = 28 days after the first funds). Issue #173: the offer currency, the expiry presets, the VAT question and the payer.
+ * The server resolves the row against the signed-in closer's list and recalculates every amount and the deadline.
  */
-export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; minor?: boolean }) {
-  const bt = minor(setup.btPrice), price = bt ? pricing(bt) : undefined, split = bt ? defaultSplit(bt) : undefined;
+export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false, book = [] }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; minor?: boolean; book?: readonly PriceRow[] }) {
+  const programs = programsIn(book), row = book.find(item => item.id === setup.priceRowId && !item.archived);
+  const custom = minor(setup.customAmount), instalments = parseInstalments(setup.instalments);
+  const setInstalments = (items: InstalmentAnswer[]) => onChange({ instalments: JSON.stringify(items) });
+  const total = instalments.reduce((sum, item) => sum + (minor(item.amount) ?? 0), 0);
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const zone = setup.country ? countryZone(setup.country) : "";
   const playerPays = setup.payerIsPlayer === "yes";
-  const euroInput = (name: "btPrice" | "splitFirst" | "splitSecond", label: string, placeholder: string, help?: string) => (
-    <FormField label={label} required={name === "btPrice"} error={err(name)} help={help}>
+  const euroInput = (name: "splitFirst" | "splitSecond", label: string, placeholder: string, help?: string) => (
+    <FormField label={label} required error={err(name)} help={help}>
       <MoneyInput name={name} value={setup[name]} placeholder={placeholder} maxLength={16} currency="EUR" currencies={["EUR"]} onCurrencyChange={() => undefined} onChange={value => onChange({ [name]: value })} />
     </FormField>
   );
@@ -30,20 +36,57 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
   return (
     <FormSection id="setup" {...SETUP_SECTION}>
       <div className="wizard-grid">
-        <FormField label="Package" required error={err("package")}><Dropdown name="package" options={PACKAGES} placeholder="One Window or Two Window" value={setup.package} onChange={value => onChange({ package: value })} /></FormField>
+        <FormField label="Program" required error={err("package")}>
+          <Dropdown name="package" options={programs} placeholder={programs.length ? "Choose a program" : "No price list assigned"} value={setup.package} disabled={!programs.length}
+            onChange={value => onChange({ package: value, priceRowId: rowsFor(book, value).length === 1 ? rowsFor(book, value)[0].id : "" })} />
+        </FormField>
+        <FormField label="Price" required error={err("priceRowId")} help={row ? `Price list: ${row.listName}` : undefined}>
+          <Dropdown name="priceRowId" options={rowsFor(book, setup.package).map(item => ({ value: item.id, label: rowPriceLabel(item) }))} placeholder="Choose a price" value={setup.priceRowId}
+            disabled={!setup.package} onChange={value => onChange({ priceRowId: value })} />
+        </FormField>
         <FormField label="Window(s)" required error={err("windows")}><Input name="windows" value={setup.windows} maxLength={200} placeholder="As agreed on the call" onChange={event => onChange({ windows: event.target.value })} /></FormField>
-        <FormField label="Payment option" required error={err("paymentOption")}><Dropdown name="paymentOption" options={PAYMENT_OPTIONS} value={setup.paymentOption} onChange={value => onChange({ paymentOption: value })} /></FormField>
-        {euroInput("btPrice", "Bank transfer price", "2500")}
+        <FormField label="Payment option" required error={err("paymentOption")}>
+          <Dropdown name="paymentOption" options={PAYMENT_OPTIONS} value={setup.paymentOption}
+            onChange={value => onChange(value === "custom" && !instalments.length ? { paymentOption: value, instalments: JSON.stringify([{ amount: "", dueOn: "" }, { amount: "", dueOn: "" }]) } : { paymentOption: value })} />
+        </FormField>
+        <FormField label="Custom amount" error={err("customAmount")} help="Optional. Overrides the full price. Needs approval before the letter goes.">
+          <MoneyInput name="customAmount" value={setup.customAmount} placeholder={row ? normalizeAmount(String(row.fullMinor / 100)) : ""} maxLength={16} currency="EUR" currencies={["EUR"]} onCurrencyChange={() => undefined} onChange={value => onChange({ customAmount: value })} />
+        </FormField>
       </div>
-      {price && <PriceWithSaving label="Standard price (worked out, cannot be changed)" price={euro(price.standardMinor)} saving={`Saving ${euro(price.savingMinor)} with the bank transfer price of ${euro(price.btMinor)}`} />}
+      {!book.length && <Alert tone="warning" title="No price list">No price list is assigned to you. Ask an admin to assign one in the Price Book.</Alert>}
+      {row && setup.paymentOption === "full" && <PriceWithSaving label="Full price" price={euro(custom ?? row.fullMinor)} />}
+      {row && setup.paymentOption === "split" && (custom === undefined
+        ? <PriceWithSaving label="Split" price={`${bookEuro(row.firstMinor)} + ${bookEuro(row.secondMinor)}`} rows={[{ label: "First payment", value: euro(row.firstMinor) }, { label: "Second payment", value: euro(row.secondMinor) }]} />
+        : <div className="wizard-grid">
+          {euroInput("splitFirst", "First payment", normalizeAmount(String(row.firstMinor / 100)), "Custom amount: enter both instalments.")}
+          {euroInput("splitSecond", "Second payment", normalizeAmount(String(row.secondMinor / 100)))}
+        </div>)}
       {setup.paymentOption === "split" && (
         <div className="wizard-grid">
-          {euroInput("splitFirst", "First amount", split ? normalizeAmount(String(split.firstMinor / 100)) : "1250", "Empty: half the price. Amounts that are not 50/50 need admin approval.")}
-          {euroInput("splitSecond", "Second amount", split ? normalizeAmount(String(split.secondMinor / 100)) : "1250", "The two amounts add up to the bank transfer price.")}
           <FormField label="Second due date" error={err("splitDueDate")} help="Empty: 28 days after the first funds arrive. Another date needs admin approval.">
             <DatePicker name="splitDueDate" value={setup.splitDueDate} min={localIsoDate()} placeholder="Default (28 days)" onChange={value => onChange({ splitDueDate: value })} />
           </FormField>
         </div>
+      )}
+      {setup.paymentOption === "custom" && (
+        <fieldset className="fxp-stack" aria-describedby="instalments-help">
+          <legend><strong>Instalments</strong></legend>
+          <p id="instalments-help" className="muted">Enter every amount and due date, in order. A Custom plan needs approval before the letter goes.{total ? ` Total ${euro(total)}.` : ""}</p>
+          {instalments.map((item, index) => (
+            <div key={index} className="wizard-grid">
+              <FormField label={`Instalment ${index + 1}`}>
+                <MoneyInput name={`instalment-${index + 1}-amount`} value={item.amount} placeholder="800" maxLength={16} currency="EUR" currencies={["EUR"]} onCurrencyChange={() => undefined}
+                  onChange={value => setInstalments(instalments.map((other, at) => at === index ? { ...other, amount: value } : other))} />
+              </FormField>
+              <FormField label={`Due date ${index + 1}`}>
+                <DatePicker name={`instalment-${index + 1}-due`} value={item.dueOn} min={localIsoDate()} placeholder="Due date" onChange={value => setInstalments(instalments.map((other, at) => at === index ? { ...other, dueOn: value } : other))} />
+              </FormField>
+              {instalments.length > 2 && <div><Button type="button" variant="clear" icon="trash" onClick={() => setInstalments(instalments.filter((_, at) => at !== index))}>Remove</Button></div>}
+            </div>
+          ))}
+          {err("instalments") && <p className="field-error" role="alert">{err("instalments")}</p>}
+          {instalments.length < MAX_INSTALMENTS && <div><Button type="button" variant="secondary" icon="plus" onClick={() => setInstalments([...instalments, { amount: "", dueOn: "" }])}>Add instalment</Button></div>}
+        </fieldset>
       )}
       <div className="wizard-grid">
         <FormField label="Currency" required error={err("currency")} help="Starts from the player's country. Change it if the player asked.">

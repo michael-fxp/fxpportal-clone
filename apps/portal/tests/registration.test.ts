@@ -16,7 +16,7 @@ import { resetFieldCache } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
 import { PaymentSetupSection } from "../src/components/payment-setup-section";
 import { openPortalDb } from "./portal-db";
-import { LETTER_SETUP, validAnswers } from "./onboarding-fixtures";
+import { LETTER_SETUP, validAnswers, seedTestPriceList } from "./onboarding-fixtures";
 
 // The components are compiled with the classic JSX runtime under tsx.
 Object.assign(globalThis, { React });
@@ -26,7 +26,7 @@ const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z"), 
 const CLOSER: OnboardingActor = { id: "closer-1", email: "closer@example.test", role: "closer", status: "active", mustChangePassword: false, name: "Cara Closer" };
 const PLAYER = { firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "202 555 0147" };
 const setup = (patch: Record<string, string> = {}) => ({
-  ...emptySetup(), package: "two_window", windows: "Summer 2027", paymentOption: "full", btPrice: "2500", country: "US", expiryPreset: "72h", payerIsPlayer: "yes", ...LETTER_SETUP, ...patch,
+  ...emptySetup(), package: "two_window", windows: "Summer 2027", paymentOption: "full", btPrice: "2500", priceRowId: "pr-test-two", country: "US", expiryPreset: "72h", payerIsPlayer: "yes", ...LETTER_SETUP, ...patch,
 });
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
 
@@ -151,6 +151,7 @@ test("editing the prefilled email keeps the stored GHL contact ID: the offer sto
   const live: GhlConfig = { token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" };
   resetFieldCache();
   const { proxy, database, files } = await openPortalDb();
+  await seedTestPriceList(database);
   try {
     const flow: FlowDeps = { database, files, mailer: async () => undefined, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "Asia/Manila", now: () => NOW, ghl: async () => live };
     const deps = { database, session: async () => CLOSER, newFlow: true, zone: "Asia/Manila", now: () => NOW };
@@ -176,6 +177,7 @@ test("editing the prefilled email keeps the stored GHL contact ID: the offer sto
 
 test("a parent payer makes the parent the registration's guardian; an under-18 player paying is refused", async () => {
   const { proxy, database } = await openPortalDb();
+  await seedTestPriceList(database);
   try {
     const deps = { database, session: async () => CLOSER, newFlow: true, zone: "Asia/Manila", now: () => NOW };
     const refused = await quietly(() => onboard(deps, { playerEmail: "kid@example.test" }, { dateOfBirth: "2010-03-04" }));
@@ -206,6 +208,7 @@ test("lead lookups: search by WhatsApp number, prefill by contact ID, only the p
   const config: GhlConfig = { token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" };
   resetFieldCache();
   const { proxy, database } = await openPortalDb();
+  await seedTestPriceList(database);
   try {
     const deps = (actor: OnboardingActor | null = CLOSER) => ({ database, session: async () => actor, ghl: async () => config, now: () => NOW });
     const get = (path: string) => new Request(`${ORIGIN}${path}`, { headers: { host: "portal.test", "sec-fetch-site": "same-origin" } });

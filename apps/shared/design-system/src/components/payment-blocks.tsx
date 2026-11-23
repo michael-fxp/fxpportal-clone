@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { CopyValue, copyKindFor } from "./copy-button";
+import { CopyValue } from "./copy-button";
+import { copyKindFor } from "./copy-kind";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { cx } from "./utils";
@@ -11,7 +12,9 @@ import { cx } from "./utils";
 
 /** The price a player pays, large, with the saving line under it ("You save €130 on the standard price of €2,630.") and optional rows such as a split. */
 export function PriceWithSaving({ label, price, saving, rows = [], className }: {
-  label: string; price: string; saving: ReactNode;
+  label: string; price: string;
+  /** The saving line under the price. Optional: without it only the label and the price show (the portal's agreed price has no saving, issue #174). */
+  saving?: ReactNode;
   /** Label and value lines under the saving, for example the split amounts. */
   rows?: readonly { label: string; value: ReactNode }[];
   className?: string;
@@ -20,7 +23,7 @@ export function PriceWithSaving({ label, price, saving, rows = [], className }: 
     <div className={cx("ds-price", className)}>
       <span className="ds-price__label">{label}</span>
       <strong className="ds-price__value fxp-figure">{price}</strong>
-      <span className="ds-price__saving"><Icon name="tag" size={14} /> {saving}</span>
+      {saving ? <span className="ds-price__saving"><Icon name="tag" size={14} /> {saving}</span> : null}
       {rows.length > 0 && (
         <dl className="ds-price__rows">
           {rows.map(row => <div key={row.label} className="ds-price__row"><dt>{row.label}</dt><dd>{row.value}</dd></div>)}

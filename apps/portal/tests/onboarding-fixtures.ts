@@ -46,6 +46,21 @@ export const LETTER_SETUP = {
 } as const;
 
 /**
+ * Issue #174: a test price list ("Test": €2,500 in full, or €1,250 + €1,250) assigned to the given accounts, so a setup with `priceRowId: TEST_PRICE_ROW` keeps the amounts the
+ * older tests were written with. The server resolves the row against the signed-in account's list, as in production.
+ */
+export const TEST_PRICE_ROW = "pr-test-one";
+export async function seedTestPriceList(database: D1Database, accountIds: readonly string[] = ["closer-1"]) {
+  const at = "2026-11-01T00:00:00.000Z";
+  await database.batch([
+    database.prepare("INSERT INTO price_lists(id, name, created_at, updated_at) VALUES ('pl-test', 'Test', ?, ?) ON CONFLICT DO NOTHING").bind(at, at),
+    database.prepare(`INSERT INTO price_book_rows(id, list_id, program, full_minor, first_minor, second_minor, created_at, updated_at) VALUES
+      ('pr-test-one', 'pl-test', 'one_window', 250000, 125000, 125000, ?, ?), ('pr-test-two', 'pl-test', 'two_window', 250000, 125000, 125000, ?, ?) ON CONFLICT DO NOTHING`).bind(at, at, at, at),
+    ...accountIds.map(id => database.prepare("INSERT INTO price_list_closers(account_id, list_id, assigned_at) VALUES (?, 'pl-test', ?) ON CONFLICT(account_id) DO UPDATE SET list_id = 'pl-test'").bind(id, at)),
+  ]);
+}
+
+/**
  * Issue #180: a card request as a player made it before the card API closed (it now answers 410). The request row, the switch to pay in full with the split kept, Card requested
  * and its event, as `requestCard` wrote them, so the staff card actions on older requests stay tested.
  */

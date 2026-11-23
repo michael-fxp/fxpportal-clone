@@ -2,24 +2,10 @@
 import { useEffect, useState } from "react";
 import { Icon } from "./icons";
 import { cx } from "./utils";
+import { copyText, type CopyKind } from "./copy-kind";
 
-/**
- * What a copy puts on the clipboard (issue #171). `iban` and `account` drop the spaces a bank app rejects; `amount` keeps only the figure ("€2,630.00" to "2630.00");
- * `text` copies the value as shown (a reference or a Revolut tag).
- */
-export type CopyKind = "text" | "iban" | "account" | "amount";
-export function copyText(value: string, kind: CopyKind = "text"): string {
-  const trimmed = value.trim();
-  if (kind === "iban" || kind === "account") return trimmed.replace(/\s+/g, "");
-  if (kind === "amount") return trimmed.replace(/[^\d.,-]/g, "").replace(/,(?=\d{3}(\D|$))/g, "");
-  return trimmed;
-}
-/** The copy kind for a bank detail's label: IBAN, an account or sort number, or plain text (a reference, BIC or Revolut tag). */
-export function copyKindFor(label: string): CopyKind {
-  if (/iban/i.test(label)) return "iban";
-  if (/account (number|no)|sort code|routing|bsb/i.test(label)) return "account";
-  return "text";
-}
+// The pure helpers live in copy-kind.ts so server components can call them; re-exported here for existing imports.
+export { copyText, copyKindFor, type CopyKind } from "./copy-kind";
 
 /**
  * A button that copies one value (issue #171): every IBAN, account number, amount, reference and Revolut tag on a player screen has its own. 44px square, so it is easy to tap.

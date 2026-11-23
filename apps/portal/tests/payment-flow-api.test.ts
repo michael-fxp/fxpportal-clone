@@ -9,7 +9,7 @@ import { TERMS_VERSION } from "../src/lib/payment-plan";
 import { LETTER_SUBJECT, YOURE_IN_SUBJECT, playerLetterSubject } from "../src/lib/payment-flow-mail";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
-import { LETTER_SETUP, SIGNATURES, receiptFile, validAnswers } from "./onboarding-fixtures";
+import { LETTER_SETUP, SIGNATURES, receiptFile, validAnswers, TEST_PRICE_ROW, seedTestPriceList } from "./onboarding-fixtures";
 
 /*
  * Plan 0108, plan 1 end to end against a local D1 and R2, with a recording mailer and no network: closer setup, letter, account and set-password link, a custom split waiting for approval,
@@ -23,7 +23,7 @@ const OTHER_ADMIN = { id: "admin-2", role: "admin", status: "active", mustChange
 const SECRET_ACCOUNT = "DE89370400440532013000", PROOF_NAME = "my-bank-screenshot-secret.png";
 
 const setup = (patch: Record<string, string> = {}) => ({
-  package: "one_window", windows: "Winter 2027", paymentOption: "full", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
+  package: "one_window", windows: "Winter 2027", paymentOption: "full", priceRowId: TEST_PRICE_ROW, splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
   payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...LETTER_SETUP, ...patch,
 });
 async function onboard(deps: Parameters<typeof handleOnboarding>[1], email: string, setupPatch: Record<string, string> = {}) {
@@ -43,6 +43,7 @@ async function proofRequest(file: File, parts: Record<string, string> = { terms:
 
 test("plan 1: setup, letter, account, terms, payment screen, proof, short transfer, Funds received, evidence, permissions and logs", async () => {
   const { proxy, database, files } = await openPortalDb();
+  await seedTestPriceList(database);
   const logs: string[] = [], original = { error: console.error, log: console.log };
   console.error = (...args: unknown[]) => { logs.push(args.map(String).join(" ")); };
   console.log = (...args: unknown[]) => { logs.push(args.map(String).join(" ")); };
@@ -67,7 +68,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const row = await database.prepare("SELECT s.status, s.flow_version, s.player_account_id, p.* FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ?").bind(id)
       .first<{ status: string; flow_version: number; player_account_id: string; standard_price_minor: number; saving_minor: number; reference: string; settlement_currency: string; activated_at: string | null; letter_sent_at: string | null }>();
     assert.equal(row?.status, "awaiting_payment"); assert.equal(row?.flow_version, 2);
-    assert.equal(row?.standard_price_minor, 263000); assert.equal(row?.saving_minor, 13000); assert.match(row!.reference, /^FXP-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
+    assert.equal(row?.standard_price_minor, 250000); assert.equal(row?.saving_minor, 0); assert.match(row!.reference, /^FXP-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
     assert.equal(row?.settlement_currency, "USD"); assert.ok(row?.activated_at); assert.ok(row?.letter_sent_at);
     const account = await database.prepare("SELECT id, role, status FROM account WHERE email = 'paul.player@example.test'").first<{ id: string; role: string; status: string }>();
     assert.equal(account?.role, "player"); assert.equal(account?.status, "invited"); assert.equal(row?.player_account_id, account?.id);
@@ -79,13 +80,13 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.match(sent[0].text, /stays valid for 30 days/); assert.doesNotMatch(sent[1].text, /accept-invite/);
     assert.equal(sent[0].attachments?.[0].filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.ok(Buffer.from(sent[0].attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
-    assert.match(sent[0].text, /Your price: €2,500.00 by bank transfer\. You save €130.00 on the standard price of €2,630.00\./);
+    assert.match(sent[0].text, /Your price: €2,500.00 by bank transfer\./); assert.doesNotMatch(sent[0].text, /standard price|You save/);
     // One registration per player: the open new-flow record blocks a second one.
     assert.equal((await onboard(deps, "paul.player@example.test")).status, 409);
 
     // AC2 / item 4: a custom split waits for a funds reviewer; nothing reaches the player before; another admin cannot approve.
     sent.length = 0;
-    const custom = await onboard(deps, "sara.split@example.test", { paymentOption: "split", splitFirst: "1600", splitSecond: "900", country: "NZ" });
+    const custom = await onboard(deps, "sara.split@example.test", { paymentOption: "split", customAmount: "2500", splitFirst: "1600", splitSecond: "900", country: "NZ" });
     const customId = (await custom.json() as { id: string }).id;
     assert.deepEqual(sent.map(mail => mail.to), ["lore@example.test"], "only the reviewer alert");
     assert.equal(await database.prepare("SELECT id FROM account WHERE email = 'sara.split@example.test'").first(), null, "no account before approval");
@@ -229,6 +230,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
 
 test("the switch: without it a setup part is refused and the old flow saves flow_version 1", async () => {
   const { proxy, database } = await openPortalDb();
+  await seedTestPriceList(database);
   try {
     const deps = { database, session: async () => CLOSER, now: () => NOW };
     assert.equal((await onboard(deps, "old.flow@example.test")).status, 400, "a setup part without the switch is not our form");

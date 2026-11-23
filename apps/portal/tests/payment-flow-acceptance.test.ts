@@ -17,7 +17,7 @@ import { listCvQueue } from "../src/server/cv";
 import { listAdminVideos } from "../src/server/videos";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
-import { LETTER_SETUP, receiptFile, seedOldCardRequest, validAnswers } from "./onboarding-fixtures";
+import { LETTER_SETUP, receiptFile, seedOldCardRequest, validAnswers, TEST_PRICE_ROW, seedTestPriceList } from "./onboarding-fixtures";
 
 /*
  * Plan 0108, acceptance coverage (audit of PR #150): one test per criterion sub-point that the other files covered only in part. Local D1 and R2, a recording mailer, a fixed clock,
@@ -41,6 +41,7 @@ const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, 
 /** Seeded players (the payment-flow-cron shape): one per state, a funds reviewer, the closer. */
 async function seeded(states: readonly SeedState[]) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
+  await seedTestPriceList(database);
   await database.batch([
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)"),
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('cl','Cleo','cleo@example.test','closer','active',1)"),
@@ -56,11 +57,12 @@ async function seeded(states: readonly SeedState[]) {
 
 /** The closer's onboarding form through the API (the payment-flow-api shape). */
 const setupFields = (patch: Record<string, string> = {}) => ({
-  package: "one_window", windows: "Winter 2027", paymentOption: "split", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
+  package: "one_window", windows: "Winter 2027", paymentOption: "split", priceRowId: TEST_PRICE_ROW, splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
   payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...LETTER_SETUP, ...patch,
 });
 async function viaApi() {
   const { proxy, database, files } = await openPortalDb(), sent: Mail[] = [];
+  await seedTestPriceList(database);
   await database.batch([
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)"),
     settingStatement(database, "bank:EUR", JSON.stringify({ accountName: "FXP Ltd", bankName: "EU Bank", accountNumber: "DE00", routing: "X", address: "" }), "2026-11-01", "lore"),
@@ -206,7 +208,7 @@ test("AC13: a card request by a split player stops the split reminders (no split
       assert.equal(mails.length, 1, `${label}: one reminder`);
       for (const mail of mails) {
         assert.ok(!secondSubjects.includes(mail.subject), `${label}: not a second-payment reminder`);
-        assert.match(mail.text, /€2,630.00/, `${label}: the card standard price`); assert.doesNotMatch(mail.text, /1,250/, `${label}: no split amount`);
+        assert.match(mail.text, /€2,500.00/, `${label}: the card standard price`); assert.doesNotMatch(mail.text, /1,250/, `${label}: no split amount`);
       }
     };
     // The set-password link went out at NOW with no reminder sent yet, so each phase below has its own reminder due.

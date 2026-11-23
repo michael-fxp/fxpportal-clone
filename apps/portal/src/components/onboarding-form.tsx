@@ -14,6 +14,7 @@ import { LetterSetupSection } from "./letter-setup-section";
 import { RegistrationPlayerSection } from "./registration-player-section";
 import { countryZone, defaultCurrency, isMinor, payerContactPatch, presetExpiryDate } from "@/lib/registration";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
+import type { PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
 
 /** Quick-add chips under the amounts. */
@@ -26,12 +27,13 @@ const DEFAULT_CURRENCY = "USD";
  * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. A saved registration goes straight to its detail page, where the payment link is sent (plan 0079). Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false, businessToday }: {
+export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false, businessToday, book = [] }: {
   initial?: OnboardingAnswers;
   /** The id of the sent-back submission this one corrects (plan 0031). The player uploads a new receipt from a new payment link. */ replaces?: string;
   /** Where the saved registration is opened to send its payment link: `/approvals` for an admin, `/closers` for a closer (plan 0067). */ detailBase?: "/approvals" | "/closers";
   /** Plan 0108: the new payment flow is on. The payment section is the closer setup (package, price, split, expiry, payer) and is sent as `setup`. */ newFlow?: boolean;
   /** Issue #152: today in the business time zone (the strategy call date's default and latest day). */ businessToday?: string;
+  /** Issue #174: the signed-in account's Price Book rows (the program and price dropdowns). The server checks the row again. */ book?: readonly PriceRow[];
 } = {}) {
   // Issue #173: "Player is paying" starts ticked and the offer starts on the 48 hour preset.
   const [setup, setSetup] = useState<SetupAnswers>(() => ({ ...emptySetup(), strategyCallOn: businessToday ?? "", payerIsPlayer: "yes", expiryPreset: "48h" }));
@@ -133,7 +135,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     if (busy) return;
     // Check the whole form at once; show every problem, then move to the first one on the page.
     const sent = newFlow ? { ...answers, ...payerContactPatch(setup) } : answers;
-    const checked = validateAll(sent), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now(), { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail.trim().toLowerCase(), phoneCountry: answers.phoneCountry, whatsappNational: answers.whatsappNational }) : undefined;
+    const checked = validateAll(sent), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now(), { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail.trim().toLowerCase(), phoneCountry: answers.phoneCountry, whatsappNational: answers.whatsappNational }, book) : undefined;
     if (!checked.ok || (checkedSetup && !checkedSetup.ok)) {
       setErrors({ ...(checked.ok ? {} : checked.errors), ...(checkedSetup && !checkedSetup.ok ? checkedSetup.errors : {}) });
       setFormError("Some answers need attention. Check the highlighted fields.");
@@ -232,7 +234,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
             {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name" })}
           </div>
         </FormSection>}
-        {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={changeSetup} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
+        {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
         {newFlow && <LetterSetupSection setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} />}
         <FormSection id="payment" {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">

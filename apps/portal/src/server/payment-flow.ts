@@ -8,8 +8,8 @@ import type { Mail } from "@/lib/approval-notice";
 import type { AppEnvironment } from "@/lib/version";
 import {
   BANK_CURRENCIES, DEFAULT_REVOLUT_TAG, PAYMENT_ONLY, PLAN_STATUSES, REVOLUT_TAG_SETTING, TERMS_PATH, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
-  fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, longDate, methodLabel, moneyMinor, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
-  publicCode, quoteMinor, rateOk, revolutTagOk, secondDueOn, todayIn, secondDueText, toEurMinor,
+  fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, longDate, methodLabel, moneyMinor, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
+  publicCode, quoteMinor, rateOk, revolutTagOk, scheduleText, secondDueOn, todayIn, secondDueText, toEurMinor,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
@@ -166,17 +166,21 @@ export async function planStatements(database: D1Database, input: { submissionId
     database.prepare(`INSERT INTO payment_plans(submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, split_first_minor, split_second_minor,
         split_due_date, split_custom, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, created_at, updated_at,
         strategy_call_on, letter_goal, playing_level, playing_level_detail, target_level, first_move, pathway_text, route_key, case_study_choice, case_study_name, case_study_text, case_study_url,
-        case_study_match, offer_expires_time, offer_zone, offer_deadline_at, lead_contact_id, payer_kind, eu_home, expiry_preset, goal_key, target_country, profile_json, vat_state, fx_rates_json)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2)`)
-      .bind(input.submissionId, code, paymentReference(code), setup.package, setup.windows, setup.paymentOption, setup.price.btMinor, setup.price.standardMinor, setup.price.savingMinor,
+        case_study_match, offer_expires_time, offer_zone, offer_deadline_at, lead_contact_id, payer_kind, eu_home, expiry_preset, goal_key, target_country, profile_json, vat_state, fx_rates_json,
+        price_row_id, price_list_name, price_override, schedule_json, next_due_minor)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2)`)
+      .bind(input.submissionId, code, paymentReference(code), setup.package, setup.windows, setup.paymentOption === "custom" ? "split" : setup.paymentOption, setup.price.btMinor, setup.price.standardMinor, setup.price.savingMinor,
         split?.firstMinor ?? null, split?.secondMinor ?? null, split?.dueDate ?? null, setup.custom ? 1 : 0, setup.offerExpiresOn, setup.country, setup.settlementCurrency,
         setup.payer.name, setup.payer.email, setup.payer.whatsapp, input.at, input.at,
         letter.strategyCallOn, letter.letterGoal, letter.playingLevel, letter.playingLevelDetail || null, letter.targetLevel, null, letter.pathway, letter.route,
         story ? letter.caseStudy : "none", story?.name ?? null, story?.text ?? null, story?.url ?? null, story ? (story.match ? 1 : 0) : null,
         letter.offerExpiresTime, letter.offerZone, iso(letter.deadlineMs), setup.leadContactId, setup.payerKind, setup.euHome, setup.expiryPreset, letter.goal, letter.targetCountry,
-        JSON.stringify(setup.profile), vatState({ country: setup.country, euHome: setup.euHome }), locked, input.submissionId),
+        JSON.stringify(setup.profile), vatState({ country: setup.country, euHome: setup.euHome }), locked,
+        // Issue #174: the price snapshot. A Custom plan stores its schedule; the stored split is its first instalment and the rest, and instalment 2 is payable after the first.
+        setup.priceRow?.id ?? null, setup.priceRow?.listName ?? null, setup.override ? 1 : 0, setup.schedule ? JSON.stringify(setup.schedule) : null, setup.schedule?.[1]?.amountMinor ?? null,
+        input.submissionId),
     database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
-      .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country }), input.submissionId),
+      .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country, priceRowId: setup.priceRow?.id ?? null, priceList: setup.priceRow?.listName ?? null, instalments: setup.schedule?.length ?? null }), input.submissionId),
   ];
 }
 
@@ -194,6 +198,8 @@ type PlanRow = {
   strategy_call_on: string | null; letter_goal: string | null; playing_level: string | null; playing_level_detail: string | null; target_level: string | null; first_move: string | null;
   pathway_text: string | null; route_key: string | null; case_study_choice: string | null; case_study_name: string | null; case_study_text: string | null; case_study_url: string | null;
   case_study_match: number | null; offer_expires_time: string | null; offer_zone: string | null; offer_deadline_at: string | null; letter_issued_on: string | null; letter_snapshot_json: string | null;
+  // Issue #174: the price snapshot and a Custom schedule (NULL otherwise); next_seq is the later instalment now payable (2 for a plain split), next_due_minor its amount (NULL: split_second_minor).
+  price_row_id: string | null; price_list_name: string | null; price_override: number; schedule_json: string | null; next_seq: number; next_due_minor: number | null;
   // Issue #180: the rates locked on the offer (NULL on an older offer) and the card price of a staff-issued card link.
   fx_rates_json: string | null; card_price_minor: number | null;
 };
@@ -203,16 +209,30 @@ const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.p
   p.fx_currency, p.fx_rate, p.fx_fixed_at, p.funds_received_at, p.first_funds_on, p.paid_in_full_card, p.paid_in_full_at, p.welcome_sent_at, p.activation_failed_at, p.welcome_failed_at,
   p.parent_account_id, p.parent_invite_sent_at,
   p.strategy_call_on, p.letter_goal, p.playing_level, p.playing_level_detail, p.target_level, p.first_move, p.pathway_text, p.route_key, p.case_study_choice, p.case_study_name, p.case_study_text,
-  p.case_study_url, p.case_study_match, p.offer_expires_time, p.offer_zone, p.offer_deadline_at, p.letter_issued_on, p.letter_snapshot_json, p.fx_rates_json, p.card_price_minor
+  p.case_study_url, p.case_study_match, p.offer_expires_time, p.offer_zone, p.offer_deadline_at, p.letter_issued_on, p.letter_snapshot_json, p.fx_rates_json, p.card_price_minor,
+  p.price_row_id, p.price_list_name, p.price_override, p.schedule_json, p.next_seq, p.next_due_minor
   FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id`;
 export type { PlanRow };
 export const loadPlan = (database: D1Database, submissionId: string) => database.prepare(`${PLAN_SELECT} WHERE s.id = ? AND s.flow_version = 2`).bind(submissionId).first<PlanRow>();
 export const nameOf = (plan: Pick<PlanRow, "answers_json">) => { try { return applicantName(JSON.parse(plan.answers_json) as { firstName: string; lastName: string }); } catch { return ""; } };
+/** Issue #174: a Custom plan's schedule, or null (a plain plan, or unreadable JSON). */
+export function scheduleOf(plan: Pick<PlanRow, "schedule_json">): { amountMinor: number; dueOn: string }[] | null {
+  if (!plan.schedule_json) return null;
+  try { const value = JSON.parse(plan.schedule_json) as { amountMinor: number; dueOn: string }[]; return Array.isArray(value) && value.length ? value : null; } catch { return null; }
+}
 const letterPlan = (plan: PlanRow) => ({
   paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, savingMinor: plan.saving_minor,
   splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on,
+  schedule: plan.paid_in_full_card === 1 ? null : scheduleOf(plan),
 });
-export const dueOf = (plan: PlanRow, seq: 1 | 2) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1, cardPriceMinor: plan.card_price_minor, paidInFull: !!plan.paid_in_full_at }, seq);
+export const dueOf = (plan: PlanRow, seq: number) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1,
+  savingMinor: plan.saving_minor, cardPriceMinor: plan.card_price_minor, paidInFull: !!plan.paid_in_full_at, schedule: scheduleOf(plan) }, seq);
+/**
+ * SQL for the later instalment now payable (issue #174): its seq and its amount, on a `payment_plans` row aliased `alias`. A plain split is always seq 2 at split_second_minor; a
+ * Custom plan moves on to the next instalment once one is recorded in full, so only one later instalment is payable (and reminded) at a time, in order.
+ */
+export const nextSeqSql = (alias: string) => `${alias}.next_seq`;
+export const nextDueSql = (alias: string) => `COALESCE(${alias}.next_due_minor, ${alias}.split_second_minor)`;
 /**
  * Issue #176, decision Q4: the currency a payment is received in, by default: the currency the payer was told to transfer, i.e. the local currency fixed with its rate when the
  * instructions first showed, else euros (the settlement currency alone has no rate, and the screen then shows euros only). A card payment is the euro standard price through
@@ -543,14 +563,14 @@ async function ensurePlayerAccount(deps: FlowDeps, plan: PlanRow, name: string) 
 /* ---------- Reviewer alerts (item 16) ---------- */
 
 /** In-app notice and email to every funds reviewer; the Player Approvers when no reviewer is set yet. Never throws. */
-export async function alertReviewers(deps: FlowDeps, plan: PlanRow, kind: "proof" | "split" | "card", reason?: string, seq: 1 | 2 = 1) {
+export async function alertReviewers(deps: FlowDeps, plan: PlanRow, kind: "proof" | "split" | "card", reason?: string, seq = 1) {
   try {
     const database = deps.database, at = iso((deps.now ?? Date.now)());
     let { results } = await database.prepare("SELECT id, email FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1").all<{ id: string; email: string }>();
     if (!results.length) results = (await database.prepare("SELECT id, email FROM account WHERE role = 'admin' AND status = 'active' AND is_player_approver = 1").all<{ id: string; email: string }>()).results;
     if (!results.length) { log("payment_alert_no_recipient"); return; }
     const name = nameOf(plan) || "A player", href = `/approvals/${plan.submission_id}`;
-    const title = kind === "proof" ? `${seq === 2 ? "Second payment proof" : "Proof of payment"} from ${name}` : kind === "split" ? `Split to approve for ${name}` : `Card request from ${name}`;
+    const title = kind === "proof" ? `${seq > 2 || (seq === 2 && scheduleOf(plan)) ? `Instalment ${seq} proof` : seq === 2 ? "Second payment proof" : "Proof of payment"} from ${name}` : kind === "split" ? `${plan.price_override === 1 ? "Custom price" : "Split"} to approve for ${name}` : `Card request from ${name}`;
     const body = kind === "proof" ? "Check the bank for the payment reference, then record the payment." : kind === "split" ? "The split is not the default. Nothing goes to the player until you approve it."
       : "Approve with a Shopify invoice link, decline with a reason, or contact the player first. Target: 12 hours.";
     await database.batch(results.map(row => database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
@@ -615,7 +635,8 @@ export type PaymentScreen = {
   termsPath: string;
   help: { revolutTag: string; whatsappUrl: string | null };
   /** Phase 3: the second split payment at Funds received (upload from this screen), null otherwise. */
-  second: { amount: string; dueText: string; banks: BankBlock[]; canUpload: boolean; uploaded: boolean; recorded: boolean; rejection: string | null; stillDue: string | null } | null;
+  second: { amount: string; dueText: string; banks: BankBlock[]; canUpload: boolean; uploaded: boolean; recorded: boolean; rejection: string | null; stillDue: string | null;
+    /** Issue #174: "Second payment", or "Instalment 3 of 4" in a Custom plan. */ title: string } | null;
 };
 
 /**
@@ -623,10 +644,30 @@ export type PaymentScreen = {
  * (migration 0034). A payment is covered when its recorded total reaches the amount due.
  */
 export type PaymentPart = { seq: number; amount_minor: number | null; rejected_at: string | null; reject_reason: string | null; uploaded_at: string | null; recorded_at: string | null };
-export const recordedMinor = (rows: readonly Pick<PaymentPart, "seq" | "amount_minor" | "rejected_at" | "recorded_at">[], seq: 1 | 2) =>
+export const recordedMinor = (rows: readonly Pick<PaymentPart, "seq" | "amount_minor" | "rejected_at" | "recorded_at">[], seq: number) =>
   rows.filter(row => row.seq === seq && !row.rejected_at && row.recorded_at).reduce((sum, row) => sum + (row.amount_minor ?? 0), 0);
 /** The SQL of a payment's recorded total, for conditional writes. Binds: the submission id. */
-const recordedSql = (seq: 1 | 2, cardOnly = false) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NOT NULL${cardOnly ? " AND method = 'card'" : ""})`;
+const recordedSql = (seq: number | string, cardOnly = false) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NOT NULL${cardOnly ? " AND method = 'card'" : ""})`;
+
+/**
+ * Issue #174: a Custom plan's next instalment opens once instalment `seq` is recorded in full (in the same batch, after the claim `eventId`): next_seq, its amount and its due
+ * date move on, and the reminder and overdue stamps start again for it (the reminder keys hold the due date, so each instalment gets its own). The event
+ * `instalment_due_set` is the seam for the GHL "instalment due date set" event after the cutover (story: GHL events). Nothing for a plain split or the last instalment.
+ */
+function advanceStatements(database: D1Database, plan: PlanRow, seq: number, at: string, eventId: string): D1PreparedStatement[] {
+  const schedule = scheduleOf(plan), next = schedule?.[seq];
+  if (!schedule || !next || seq !== plan.next_seq) return [];
+  const claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
+  return [
+    database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'instalment_due_set',NULL,? FROM payment_plans WHERE submission_id = ? AND next_seq = ?
+      AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`)
+      .bind(crypto.randomUUID(), plan.submission_id, at, JSON.stringify({ seq: seq + 1, of: schedule.length, amount: euro(next.amountMinor), dueOn: next.dueOn }), plan.submission_id, seq, plan.submission_id, eventId),
+    database.prepare(`UPDATE payment_plans SET next_seq = ?, next_due_minor = ?, split_due_date = ?, second_reminder_7d_at = NULL, second_reminder_2d_at = NULL, second_reminder_due_at = NULL,
+        overdue_flag_at = NULL, overdue_cleared_at = NULL, updated_at = ?
+      WHERE submission_id = ? AND next_seq = ? AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`)
+      .bind(seq + 1, next.amountMinor, next.dueOn, at, plan.submission_id, seq, plan.submission_id, eventId),
+  ];
+}
 
 /** The first payment is short in Proof uploaded: part of it recorded, not all, and no proof waiting (review round 4, item 4). Another proof may then be sent. */
 const firstShort = (rows: readonly PaymentPart[], due: number) => {
@@ -662,13 +703,15 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
   const firstOpen = payments.results.find(row => row.seq === 1 && !row.rejected_at), firstPending = payments.results.find(row => row.seq === 1 && !row.rejected_at && !row.recorded_at);
   const lastRejected = payments.results.find(row => row.seq === 1 && row.rejected_at), lastFirst = payments.results.find(row => row.seq === 1);
   const status = plan.status as PlanStatus, expired = deadlinePassed(plan, deps.zone, nowMs);
+  const schedule = plan.paid_in_full_card !== 1 ? scheduleOf(plan) : null;
+  // Issue #174: a Custom plan lists its later instalments with their dates.
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at
-    ? { first: euro(plan.split_first_minor), secondText: secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }, playerDate) } : null;
+    ? { first: euro(plan.split_first_minor), secondText: schedule ? scheduleText(schedule.slice(1), playerDate) : secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }, playerDate) } : null;
   const due = dueOf(plan, 1), received = recordedMinor(payments.results, 1);
   // Review round 3, item 5: after a short recorded part the instructions ask for the remaining balance (EUR, and each other currency at the locked rate, rounded up), not the full instalment.
   const firstLeft = Math.max(due - received, 0);
   // In Proof uploaded the block is only for the rest of the first payment (round 4, item 4).
-  const amounts = split && plan.status !== "proof_uploaded" ? [firstLeft, plan.split_second_minor!] : [firstLeft];
+  const amounts = split && plan.status !== "proof_uploaded" ? [firstLeft, ...(schedule ? schedule.slice(1).map(item => item.amountMinor) : [plan.split_second_minor!])] : [firstLeft];
   const second = await secondPayment(database, plan);
   const [lastCard, link] = await Promise.all([
     database.prepare("SELECT action, decline_reason, invoice_url, invoice_cancelled_at, closed_at, reason, requested_at FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1")
@@ -689,9 +732,10 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     // Review round 4, item 4: a short first payment in Proof uploaded takes another proof (the rest) once no proof waits; the bank block shows the remaining balance.
     canUpload: (status === "awaiting_payment" && !expired && !firstPending) || (status === "proof_uploaded" && firstShort(payments.results, due)),
     // Issue #178: on a 2-payment split the first proof may be sent against the full-price quote ("I paid in full"); issue #180: quoted in every currency the player can pay in.
-    payInFull: split && status === "awaiting_payment" && !expired && !firstPending ? {
-      amount: euro(plan.bt_price_minor),
-      amounts: Object.fromEntries(payableCurrencies(settings.banks, rates).map(currency => [currency, moneyMinor(quoteMinor(plan.bt_price_minor, currency, rates)!, currency)])),
+    // Issue #174: the full price is the Price Book's (`fullPriceMinor`); a Custom schedule has no pay-in-full choice (as its letter has no pay-in-full line).
+    payInFull: split && !schedule && status === "awaiting_payment" && !expired && !firstPending ? {
+      amount: euro(fullPriceMinor(plan)),
+      amounts: Object.fromEntries(payableCurrencies(settings.banks, rates).map(currency => [currency, moneyMinor(quoteMinor(fullPriceMinor(plan), currency, rates)!, currency)])),
     } : null,
     amountStillDue: received > 0 && received < due ? euro(due - received) : null,
     sent: { amount: euro(due), onText: firstOpen?.uploaded_at ? playerDate(firstOpen.uploaded_at.slice(0, 10)) : null },
@@ -710,10 +754,12 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
       amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }, playerDate),
       banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)] }),
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
-      stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null,
+      stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null, title: instalmentTitle(second),
     } : null,
   };
 }
+/** "Second payment" for a plain split, "Instalment 3 of 4" for a Custom plan (issue #174). */
+export const instalmentTitle = (second: Pick<SecondPayment, "seq" | "of">) => second.of > 2 ? `Instalment ${second.seq} of ${second.of}` : "Second payment";
 
 /** Issue #180: the answer of the two player endpoints this issue removes. Nothing is read or written. */
 const gone = (error: string) => json({ error }, 410);
@@ -733,20 +779,23 @@ export async function acceptTerms(request: Request, deps: FlowDeps, user: Player
 }
 
 /** A split's second payment (phase 3), once the first funds are in: null when there is none (pay in full, a card switch, or not yet Funds received). */
-export type SecondPayment = { amountMinor: number; dueOn: string | null; uploadedAt: string | null; recordedAt: string | null; recordedMinor: number; rejection: string | null; canUpload: boolean };
+export type SecondPayment = { amountMinor: number; dueOn: string | null; uploadedAt: string | null; recordedAt: string | null; recordedMinor: number; rejection: string | null; canUpload: boolean;
+  /** Issue #174: the instalment now payable (2 for a plain split; 2 to 12 for a Custom plan) and how many there are. */ seq: number; of: number };
 /** Issue #178: a split paid in full ("I paid in full", `paid_in_full_at`) has no second payment either. */
 export const hasSecondPayment = (plan: Pick<PlanRow, "payment_option" | "paid_in_full_card" | "paid_in_full_at" | "split_second_minor">) => plan.payment_option === "split" && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at && (plan.split_second_minor ?? 0) > 0;
 export async function secondPayment(database: D1Database, plan: PlanRow): Promise<SecondPayment | null> {
   if (plan.status !== "funds_received" || !hasSecondPayment(plan)) return null;
-  const { results } = await database.prepare("SELECT seq, amount_minor, uploaded_at, recorded_at, rejected_at, reject_reason FROM plan_payments WHERE submission_id = ? AND seq = 2 ORDER BY created_at DESC, rowid DESC")
-    .bind(plan.submission_id).all<PaymentPart>();
+  const seq = plan.next_seq ?? 2, schedule = scheduleOf(plan);
+  const { results } = await database.prepare("SELECT seq, amount_minor, uploaded_at, recorded_at, rejected_at, reject_reason FROM plan_payments WHERE submission_id = ? AND seq = ? ORDER BY created_at DESC, rowid DESC")
+    .bind(plan.submission_id, seq).all<PaymentPart>();
   // Item 8 for the second payment: a short recording does not cover it. The amount still due stays on the screen, the reminders and flags go on, and the payer can send another proof.
-  const amount = plan.split_second_minor!, recorded = recordedMinor(results, 2), covered = recorded >= amount;
+  // Issue #174: with a Custom schedule this is the instalment now payable; the next one opens once this one is recorded in full.
+  const amount = plan.next_due_minor ?? plan.split_second_minor!, recorded = recordedMinor(results, seq), covered = recorded >= amount;
   const pending = results.find(row => !row.rejected_at && !row.recorded_at), lastRecorded = results.find(row => !row.rejected_at && row.recorded_at);
   return {
     amountMinor: amount, dueOn: secondDueOn({ splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }),
     uploadedAt: pending?.uploaded_at ?? null, recordedAt: covered ? lastRecorded?.recorded_at ?? null : null, recordedMinor: recorded,
-    rejection: !pending && results[0]?.rejected_at ? results[0].reject_reason : null, canUpload: !pending && !covered,
+    rejection: !pending && results[0]?.rejected_at ? results[0].reject_reason : null, canUpload: !pending && !covered, seq, of: schedule?.length ?? 2,
   };
 }
 
@@ -767,7 +816,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)();
     // Phase 3 (item 9): at Funds received a split takes its second proof here; the status stays and the offer expiry does not apply (the second payment stays payable).
-    const second = plan.status === "funds_received" ? await secondPayment(deps.database, plan) : null, seq = second ? 2 : 1;
+    const second = plan.status === "funds_received" ? await secondPayment(deps.database, plan) : null, seq = second ? second.seq : 1;
     // Review round 4, item 4: in Proof uploaded a short first payment takes the proof of the rest (the status stays; the offer expiry does not apply, part is paid).
     let topUp = false, firstRecorded = 0;
     if (plan.status === "proof_uploaded" || plan.status === "awaiting_payment") {
@@ -791,7 +840,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     const payInFullField = form.get("payInFull");
     if (payInFullField !== null && payInFullField !== "1") return json({ error: "Attach your proof of payment." }, 400);
     const payInFull = payInFullField === "1";
-    if (payInFull && (second || topUp || plan.payment_option !== "split" || plan.paid_in_full_card === 1 || plan.paid_in_full_at || !plan.split_first_minor || !plan.split_second_minor))
+    if (payInFull && (second || topUp || plan.payment_option !== "split" || plan.paid_in_full_card === 1 || plan.paid_in_full_at || !plan.split_first_minor || !plan.split_second_minor || scheduleOf(plan)))
       return json({ error: "Paying in full cannot be chosen now." }, 409);
     const entry = form.get("proof"), file = entry !== null && typeof entry !== "string" ? entry : undefined;
     if (!file) return json({ error: "Attach your proof of payment.", fields: { proof: "Attach your proof of payment." } }, 400);
@@ -801,8 +850,8 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     const sentCurrency = form.get("currency");
     const currency = typeof sentCurrency === "string" && sentCurrency ? sentCurrency : offerCurrencyOf(plan.settlement_currency, settings.banks, rates);
     if (typeof sentCurrency === "string" && sentCurrency && !payable.includes(sentCurrency)) return json({ error: "Choose a currency from your payment screen.", fields: { currency: "Choose a currency from your payment screen." } }, 400);
-    // Issue #178: "I paid in full" declares the full bank transfer price (first proof, nothing recorded yet).
-    const dueNow = second ? Math.max(second.amountMinor - second.recordedMinor, 0) : payInFull ? plan.bt_price_minor : Math.max(dueOf(plan, 1) - firstRecorded, 0);
+    // Issue #178: "I paid in full" declares the full price (first proof, nothing recorded yet). Issue #174: the Price Book's full price (`fullPriceMinor`), not the split total.
+    const dueNow = second ? Math.max(second.amountMinor - second.recordedMinor, 0) : payInFull ? fullPriceMinor(plan) : Math.max(dueOf(plan, 1) - firstRecorded, 0);
     const declaredMinor = quoteMinor(dueNow, currency, rates) ?? dueNow, declared = currency === "EUR" || rates[currency as BankCurrency] ? currency : "EUR";
     const checked = await checkReceiptFile(file);
     if (!checked.ok) return json({ error: checked.message, fields: { proof: checked.message } }, checked.status);
@@ -818,7 +867,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
         .bind(crypto.randomUUID(), plan.submission_id, at, "terms_accepted", user.id, JSON.stringify({ version: TERMS_VERSION, via: "proof_tick" }), paymentId, plan.submission_id),
       db.prepare(`UPDATE payment_plans SET terms_accepted_at = ?, terms_version = ?, updated_at = ? WHERE submission_id = ? AND terms_accepted_at IS NULL AND ${went}`).bind(at, TERMS_VERSION, at, plan.submission_id, paymentId),
     ];
-    const insertProof = (seqValue: 1 | 2, where: string, binds: unknown[]) => db.prepare(`INSERT INTO plan_payments(id, submission_id, seq, file_key, file_type, file_size, uploaded_at, created_at, declared_currency, declared_amount_minor)
+    const insertProof = (seqValue: number, where: string, binds: unknown[]) => db.prepare(`INSERT INTO plan_payments(id, submission_id, seq, file_key, file_type, file_size, uploaded_at, created_at, declared_currency, declared_amount_minor)
       SELECT ?,?,${seqValue},?,?,?,?,?,?,? WHERE ${where}`).bind(paymentId, plan.submission_id, key, type.mime, file.size, at, at, declared, declaredMinor, ...binds);
     let done = false;
     if (topUp) {
@@ -837,9 +886,10 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     } else if (second) {
       try {
         const results = await db.batch([
-          insertProof(2, `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'funds_received' AND flow_version = 2)
-            AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND seq = 2 AND rejected_at IS NULL AND recorded_at IS NULL)
-            AND ${recordedSql(2)} < (SELECT split_second_minor FROM payment_plans WHERE submission_id = ?)`, [plan.submission_id, plan.submission_id, plan.submission_id, plan.submission_id]),
+          insertProof(seq, `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'funds_received' AND flow_version = 2)
+            AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND next_seq = ${seq})
+            AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NULL)
+            AND ${recordedSql(seq)} < (SELECT ${nextDueSql("payment_plans")} FROM payment_plans WHERE submission_id = ?)`, [plan.submission_id, plan.submission_id, plan.submission_id, plan.submission_id, plan.submission_id]),
           db.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE ${went}`)
             .bind(crypto.randomUUID(), plan.submission_id, at, "proof_uploaded", user.id, proofDetail({}), paymentId),
           ...termsStatements,
@@ -850,7 +900,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
       const saved = payInFull ? JSON.stringify({ firstMinor: plan.split_first_minor, secondMinor: plan.split_second_minor, dueDate: plan.split_due_date }) : null;
       const results = await db.batch([
         insertProof(1, `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2)
-          ${payInFull ? "AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND payment_option = 'split' AND paid_in_full_card = 0 AND paid_in_full_at IS NULL)" : ""}`, [plan.submission_id, ...(payInFull ? [plan.submission_id] : [])]),
+          ${payInFull ? "AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND payment_option = 'split' AND schedule_json IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL)" : ""}`, [plan.submission_id, ...(payInFull ? [plan.submission_id] : [])]),
         db.prepare(`UPDATE onboarding_submissions SET status = ?, version = version + 1, updated_at = ? WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2 AND ${went}`)
           .bind(next, at, plan.submission_id, paymentId),
         // Evidence only when this upload went in (item 4 of the review).
@@ -865,7 +915,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     } catch { log("payment_proof_database_failed"); }
     if (!done) { await deps.files.delete(key).catch(() => log("payment_proof_cleanup_failed")); return json({ error: "A proof of payment cannot be sent now." }, 409); }
     await later(deps, alertReviewers(deps, (await loadPlan(deps.database, plan.submission_id))!, "proof", undefined, seq));
-    return json({ ok: true, status: next, ...(second ? { seq: 2 } : {}), playerText: second ? "Second payment sent, we're verifying" : PLAYER_STATUS_TEXT[next] });
+    return json({ ok: true, status: next, ...(second ? { seq } : {}), playerText: second ? (second.of > 2 ? `Instalment ${seq} sent, we're verifying` : "Second payment sent, we're verifying") : PLAYER_STATUS_TEXT[next] });
   } catch { log("payment_proof_unhandled"); return json({ error: "Your proof could not be sent. Try again later." }, 500); }
 }
 
@@ -884,7 +934,9 @@ export type PlanPayment = { id: string; seq: number; fileType: string | null; fi
 export type PlanReview = {
   id: string; status: string; statusLabel: string; playerName: string; playerEmail: string; reference: string;
   package: string; windows: string; paymentOption: string; price: string; standardPrice: string; saving: string; priceLine: string;
-  split: { first: string; second: string; dueText: string; custom: boolean; approvedAt: string | null; declinedAt: string | null; declineReason: string | null } | null;
+  /** Issue #174: the Price Book list the price came from (null before the Price Book) and whether the closer overrode it. */ priceList: string | null; priceOverride: boolean;
+  split: { first: string; second: string; dueText: string; custom: boolean; approvedAt: string | null; declinedAt: string | null; declineReason: string | null;
+    schedule: { seq: number; amount: string; dueOn: string }[]; nextSeq: number } | null;
   offerExpiresOn: string; country: string; settlementCurrency: string; fxCurrency: string | null; fxRate: string | null;
   /** Issue #152: a timed offer's deadline ("…, 18:00 Europe/London") and its local time and zone; null on a date-only plan. */
   offerDeadlineText: string | null; offerExpiresTime: string | null; offerZone: string | null;
@@ -906,7 +958,7 @@ export type PlanReview = {
   /** Issue #178: the player sent the first proof of a split against the full-price quote ("I paid in full"). */
   paidInFull: boolean;
   /** Phase 3: the second split payment once the first funds are in (null otherwise), with the overdue flag (item 10). */
-  second: { amount: string; dueOn: string | null; recorded: boolean; stillDue: string | null; overdueAt: string | null; overdueClearedAt: string | null } | null;
+  second: { amount: string; dueOn: string | null; recorded: boolean; stillDue: string | null; overdueAt: string | null; overdueClearedAt: string | null; /** Issue #174 */ seq: number; title: string } | null;
   /** Phase 3 (item 6): the closer or an admin can set a new expiry date while the offer is unpaid. */
   canSetExpiry: boolean;
   /** Review round 4, items 5 and 6: the retry jobs gave up (null otherwise); a funds reviewer can retry. */
@@ -970,13 +1022,15 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   const nothingPaid = !payments.some(row => !row.rejected_at), openLink = links.find(link => !link.closed_at);
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor ? {
     first: euro(plan.split_first_minor), second: euro(plan.split_second_minor), custom: plan.split_custom === 1,
-    dueText: secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }),
+    dueText: scheduleOf(plan) ? scheduleText(scheduleOf(plan)!.slice(1)) : secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }),
+    /** Issue #174: a Custom plan's instalments, and the one now payable once the first funds are in. */
+    schedule: (scheduleOf(plan) ?? []).map((item, index) => ({ seq: index + 1, amount: euro(item.amountMinor), dueOn: item.dueOn })), nextSeq: plan.next_seq,
     approvedAt: plan.split_approved_at, declinedAt: plan.split_declined_at, declineReason: plan.split_decline_reason,
   } : null;
   return {
     id, status: plan.status, statusLabel: isPlanStatus(plan.status) ? PLAN_STATUS_LABEL[plan.status] : plan.status === "rejected" ? "On hold" : plan.status, playerName: nameOf(plan), playerEmail: plan.player_email, reference: plan.reference,
     package: packageLabel(plan.package), windows: plan.windows, paymentOption: plan.payment_option, price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor),
-    priceLine: priceLine(letterPlan(plan)), split, offerExpiresOn: plan.offer_expires_on, offerDeadlineText: timedDeadlineText(plan), offerExpiresTime: plan.offer_expires_time, offerZone: plan.offer_zone, country: plan.country, settlementCurrency: plan.settlement_currency, fxCurrency: plan.fx_currency, fxRate: plan.fx_rate,
+    priceLine: priceLine(letterPlan(plan)), priceList: plan.price_list_name, priceOverride: plan.price_override === 1, split, offerExpiresOn: plan.offer_expires_on, offerDeadlineText: timedDeadlineText(plan), offerExpiresTime: plan.offer_expires_time, offerZone: plan.offer_zone, country: plan.country, settlementCurrency: plan.settlement_currency, fxCurrency: plan.fx_currency, fxRate: plan.fx_rate,
     payer: { name: plan.payer_name, email: plan.payer_email, whatsapp: plan.payer_whatsapp, separate: payerIsSeparate(plan) },
     activatedAt: plan.activated_at, termsAcceptedAt: plan.terms_accepted_at, termsVersion: plan.terms_version, fundsReceivedAt: plan.funds_received_at,
     payments: payments.map(row => ({ id: row.id, seq: row.seq, fileType: row.file_type, fileSize: row.file_size, uploadedAt: row.uploaded_at, checkedAt: row.checked_at, rejectedAt: row.rejected_at, rejectReason: row.reject_reason,
@@ -993,9 +1047,9 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     lockedRates: Object.entries(rates).map(([currency, rate]) => ({ currency, rate: rate! })), ratesLockedAt: lockedJson?.takenAt ?? plan.fx_fixed_at, quotes,
     cardLinks: links.map(link => ({ id: link.id, open: !link.closed_at, invoiceUrl: link.invoice_url, price: euro(link.price_minor), reason: link.reason, issuedBy: link.issuer, issuedAt: link.issued_at, cancelledAt: link.cancelled_at, closedAt: link.closed_at })),
     // Full payment only, while Awaiting payment with nothing paid or waiting, no open card link and no open card request (issue #180).
-    canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), cardLinkPrice: euro(cardLinkPriceMinor(plan.bt_price_minor)),
+    canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), cardLinkPrice: euro(cardLinkPriceMinor(fullPriceMinor(plan))),
     second: second ? { amount: euro(second.amountMinor), dueOn: second.dueOn, recorded: !!second.recordedAt, stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null,
-      overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null } : null,
+      overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null, seq: second.seq, title: instalmentTitle(second) } : null,
     canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status),
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at, welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
     ...assets, login, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
@@ -1182,6 +1236,8 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
         return json({ error: "Funds received is ticked, so the first payment cannot be voided here. The player is already in; contact the Head of Ops to correct it." }, 409);
       const from = payment.seq === 1 ? plan.status : "funds_received";
       if (payment.seq === 1 ? !["proof_uploaded", "card_link_sent"].includes(from) : plan.status !== "funds_received") return stale();
+      // Issue #174: a Custom plan moves on once an instalment is recorded in full; only the instalment now payable can be corrected here.
+      if (payment.seq > 1 && payment.seq !== plan.next_seq) return json({ error: "That instalment is closed: the next one is now payable. Contact the Head of Ops to correct it." }, 409);
       const eventId = crypto.randomUUID();
       const results = await database.batch([
         claimEvent(eventId, "payment_voided", { paymentId: body.paymentId, seq: payment.seq, amount: payment.amount_minor ? euro(payment.amount_minor) : null, reason: body.reason },
@@ -1197,11 +1253,11 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
           : database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),
         ...(payment.seq === 1 ? [firstFundsStatement(from === "card_link_sent", eventId)] : []),
         ...(payment.seq === 1 && from === "proof_uploaded" ? [restoreSplit(eventId)] : []),
-        ...(payment.seq === 2 ? [
+        ...(payment.seq >= 2 ? [
           database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'overdue_reopened',?,'{}' FROM payment_plans WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NOT NULL
-            AND ${recordedSql(2)} < split_second_minor AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
+            AND ${recordedSql(payment.seq)} < ${nextDueSql("payment_plans")} AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
           database.prepare(`UPDATE payment_plans SET overdue_cleared_at = NULL, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NOT NULL
-            AND ${recordedSql(2)} < split_second_minor AND ${claimed}`).bind(at, id, id, eventId),
+            AND ${recordedSql(payment.seq)} < ${nextDueSql("payment_plans")} AND ${claimed}`).bind(at, id, id, eventId),
         ] : []),
         // Issue #176 (decision Q11): an invoice already made (or maybe made: a try ran) for this payment is marked for a void in Zoho Books by hand; one not started is dropped.
         database.prepare(`UPDATE plan_invoices SET status = 'void_pending', void_requested_at = ?, updated_at = ? WHERE payment_id = ? AND status != 'void_pending'
@@ -1214,7 +1270,9 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
     }
     if (body.action === "record_payment") {
       const seq = body.seq;
-      if (seq === 2) {
+      if (seq >= 2) {
+        // Issue #174: only the later instalment now payable (2 for a plain split; a Custom plan's next one, in order).
+        if (seq !== plan.next_seq) return json({ error: `Instalment ${plan.next_seq} is the one payable now.` }, 409);
         // Phase 3 (item 9): the second split payment, at Funds received, by bank transfer. The status stays; recording it counts as checked; recording it in full clears the overdue flag (item 10).
         if (plan.status !== "funds_received" || !hasSecondPayment(plan)) return json({ error: "There is no second payment to record." }, 409);
         if (body.method !== "bank_transfer") return json({ error: "Split payments are bank transfer only." }, 409);
@@ -1229,7 +1287,7 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
       const cardOnly = seq === 1 && plan.status === "card_link_sent";
       const { results: rows } = await database.prepare(`SELECT id, seq, amount_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ? AND rejected_at IS NULL${cardOnly ? " AND (recorded_at IS NULL OR method = 'card')" : ""}`)
         .bind(id, seq).all<PaymentPart & { id: string }>();
-      const due = dueOf(plan, seq), before = recordedMinor(rows, seq), pending = rows.find(row => !row.recorded_at);
+      const due = seq >= 2 ? plan.next_due_minor ?? plan.split_second_minor ?? 0 : dueOf(plan, seq), before = recordedMinor(rows, seq), pending = rows.find(row => !row.recorded_at);
       if (!pending && before >= due) return json({ error: "This payment is already recorded in full." }, 409);
       // Issue #176 (decision Q4): the currency and the amount actually received go on the payment (`currency`, `received_minor`) for the invoice; `amount_minor` stays the euro value
       // that counts toward the price. Two ways to record it:
@@ -1261,16 +1319,17 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
           : database.prepare(`INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, currency, received_minor, paid_rate, received_on, shopify_order, recorded_at, recorded_by, checked_at, checked_by, created_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${claimed}`)
             .bind(paymentId, id, seq, body.method, eurAmount, currency, receivedMinor, paidRate, body.receivedOn, shopify, at, actor, at, actor, at, eventId),
         // The overdue flag clears only on the balance after this write (round 3, item 4): the recorded total, read in the same statement, covers the second amount.
-        ...(seq === 2 ? [
+        ...(seq >= 2 ? [
           database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'overdue_cleared',?,'{}' FROM payment_plans WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL
-            AND ${recordedSql(2)} >= split_second_minor AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
+            AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
           database.prepare(`UPDATE payment_plans SET overdue_cleared_at = ?, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL
-            AND ${recordedSql(2)} >= split_second_minor AND ${claimed}`).bind(at, at, id, id, eventId),
+            AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(at, at, id, id, eventId),
+          ...advanceStatements(database, plan, seq, at, eventId),
         ] : [firstFundsStatement(cardOnly, eventId)]),
       ]);
       if (results[0].meta.changes !== 1) return stale();
       // Issue #176: a second payment is a confirmed receipt at once (the first waits for Funds received): its invoice.
-      if (seq === 2) await later(deps, processInvoices(deps, id));
+      if (seq >= 2) await later(deps, processInvoices(deps, id));
       return json({ ok: true, review: (await planReview(database, id, { id: actor, reviewer: true })), ...(shortBy && quote !== undefined ? { shortOfQuote: moneyMinor(shortBy, currency), quote: moneyMinor(quote, currency) } : {}) });
     }
     if (body.action === "retry_invoice") {
@@ -1457,7 +1516,7 @@ async function tellPlayer(deps: FlowDeps, plan: PlanRow, mail: Mail, template: s
 async function issueCardLink(deps: FlowDeps, plan: PlanRow, body: Extract<PlanActionBody, { action: "issue_card_link" }>, ctx: LinkCtx): Promise<Response> {
   const database = deps.database, id = plan.submission_id, { actor, at, claimed } = ctx;
   if (plan.status !== "awaiting_payment") return json({ error: "A card link can be issued only while the player is Awaiting payment." }, 409);
-  const price = cardLinkPriceMinor(plan.bt_price_minor), linkId = crypto.randomUUID(), eventId = crypto.randomUUID();
+  const price = cardLinkPriceMinor(fullPriceMinor(plan)), linkId = crypto.randomUUID(), eventId = crypto.randomUUID();
   const split = plan.payment_option === "split" && plan.paid_in_full_card !== 1;
   const saved = split ? JSON.stringify({ firstMinor: plan.split_first_minor, secondMinor: plan.split_second_minor, dueDate: plan.split_due_date }) : null;
   const where = `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'awaiting_payment' AND version = ? AND flow_version = 2)

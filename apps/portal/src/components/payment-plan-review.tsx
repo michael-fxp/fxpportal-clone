@@ -28,8 +28,8 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
   // Issue #180: the currency each transfer arrived in, defaulting to what the player declared with the waiting proof, else the plan's payment currency (issue #176); the card link
   // form (invoice link and reason). The amount is typed in that currency (its euro value at the locked rate counts), so it is also the amount received for the invoice.
-  const declaredOf = (seq: 1 | 2) => initial.payments.find(payment => payment.seq === seq && payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt)?.declaredCurrency ?? initial.paymentCurrency;
-  const [currency, setCurrency] = useState(declaredOf(1)), [secondCurrency, setSecondCurrency] = useState(declaredOf(2));
+  const declaredOf = (seq: number) => initial.payments.find(payment => payment.seq === seq && payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt)?.declaredCurrency ?? initial.paymentCurrency;
+  const [currency, setCurrency] = useState(declaredOf(1)), [secondCurrency, setSecondCurrency] = useState(declaredOf(initial.second?.seq ?? 2));
   const [linkUrl, setLinkUrl] = useState(""), [linkReason, setLinkReason] = useState("");
   const { reviewer } = review;
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
@@ -77,9 +77,13 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     finally { setBusy(false); }
   }
   const setup = [
-    { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows }, { label: "Payment option", value: review.paymentOption === "split" ? (review.paidInFull ? "Split, player paid in full" : "Split") : "Pay in full" },
-    { label: "Bank transfer price", value: review.price, figure: true }, { label: "Standard price", value: review.standardPrice, figure: true }, { label: "Saving", value: review.saving, figure: true },
-    ...(review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
+    { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows },
+    { label: "Payment option", value: review.split?.schedule.length ? "Custom" : review.paymentOption === "split" ? (review.paidInFull ? "Split, player paid in full" : "Split") : "Full" },
+    // Issue #174: the agreed price is the price (no standard price or saving); the Price Book list it came from, and whether the closer overrode it.
+    { label: "Price", value: review.price, figure: true }, { label: "Full price (card)", value: review.standardPrice, figure: true },
+    ...(review.priceList ? [{ label: "Price list", value: `${review.priceList}${review.priceOverride ? " · custom amount, needs approval" : ""}` }] : []),
+    ...(review.split?.schedule.length ? review.split.schedule.map(item => ({ label: `Instalment ${item.seq}`, value: `${item.amount} by ${longDate(item.dueOn)}` }))
+      : review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
     { label: "Offer expiry", value: review.offerDeadlineText ?? longDate(review.offerExpiresOn) }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
     { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)})` : ""}` : "EUR only" },
     { label: "Reference", value: review.reference, figure: true },
@@ -134,7 +138,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             </PropertyList>
             {reviewer && review.card.open && review.status === "card_requested" && (
               <div className="fxp-stack card-review__actions">
-                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the standard price of {review.standardPrice} (&quot;FXP {review.package} Program, standard price, paid in full&quot;) and paste its invoice link.</Alert>
+                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the full price of {review.standardPrice} (&quot;FXP {review.package} Program, paid in full&quot;) and paste its invoice link.</Alert>
                 <FormField label="Shopify invoice link"><Input name="invoiceUrl" type="url" value={invoiceUrl} onChange={event => setInvoiceUrl(event.target.value)} placeholder="https://" /></FormField>
                 <FormField label="Reason (for a decline)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={cardReason} onChange={event => setCardReason(event.target.value)} /></FormField>
                 <ActionStack notice={notice("card")}>
@@ -191,10 +195,10 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         )}
         {review.split?.custom && (
           <Card>
-            <h2>Split approval</h2>
+            <h2>{review.priceOverride ? "Custom price approval" : "Split approval"}</h2>
             {review.split.approvedAt ? <p>Approved {when(review.split.approvedAt)}.</p> : review.split.declinedAt ? <p>Declined {when(review.split.declinedAt)}: {review.split.declineReason}</p> : (
               <div className="fxp-stack">
-                <p className="muted">The amounts or the due date are not the default. The letter, the account and the set-password link go out only after approval.</p>
+                <p className="muted">{review.priceOverride ? "The closer entered a custom amount or a Custom plan." : "The amounts or the due date are not the default."} The letter, the account and the set-password link go out only after approval.</p>
                 {reviewer && <>
                   <FormField label="Reason (for a decline)"><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
                   <ActionStack notice={notice("split")}>
@@ -232,7 +236,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {review.payments.length === 0 && <p className="muted">No proof of payment yet.</p>}
             {review.payments.map(payment => (
               <div key={payment.id} className="plan-review__payment">
-                <p><strong>{payment.seq === 1 ? "First payment" : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.voidedAt ? ` · voided: ${payment.voidReason}` : payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
+                <p><strong>{payment.seq === 1 ? "First payment" : review.split?.schedule.length ? `Instalment ${payment.seq}` : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.voidedAt ? ` · voided: ${payment.voidReason}` : payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
                 {payment.declared && <p className="muted">Player ticked they sent {payment.declared} ({payment.declaredCurrency})</p>}
                 {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.received ? `${payment.received} (${payment.amount}${payment.paidRate ? " at the locked rate" : ""})` : payment.amount} received {payment.receivedOn ? longDate(payment.receivedOn) : ""}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
                 {reviewer && voidable(payment) && (
@@ -277,7 +281,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         </Card>
         {review.second && (
           <Card>
-            <h2>Second payment</h2>
+            <h2>{review.second.title}</h2>
             <div className="fxp-stack">
               <p>{review.second.amount} due {review.second.dueOn ? longDate(review.second.dueOn) : "28 days after the first funds"}{review.second.recorded ? " · recorded" : ""}</p>
               {review.second.stillDue && <Alert tone="warning" title="Short transfer">{review.second.stillDue} of the second payment is still due. Reminders and flags go on until it is recorded in full.</Alert>}
@@ -285,14 +289,14 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
                 Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}
               </Alert>}
               {reviewer && !review.second.recorded ? (
-                <form className="fxp-stack" aria-label="Record second payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 2, method: "bank_transfer", amount: second.amount, currency: secondCurrency, receivedOn: second.receivedOn }, "Second payment recorded.", "second"); }}>
+                <form className="fxp-stack" aria-label={`Record ${review.second.title.toLowerCase()}`} onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: review.second!.seq, method: "bank_transfer", amount: second.amount, currency: secondCurrency, receivedOn: second.receivedOn }, `${review.second!.title} recorded.`, "second"); }}>
                   <p className="muted">Bank transfer only. Check the bank for the reference {review.reference} first. The status stays Funds received.</p>
                   <div className="wizard-grid">
                     <FormField label="Amount received"><MoneyInput name="secondAmount" currency={secondCurrency} currencies={currencies(2)} onCurrencyChange={setSecondCurrency} value={second.amount} onChange={value => setSecond({ ...second, amount: value })} /></FormField>
                     <FormField label="Date received"><DatePicker name="secondReceivedOn" value={second.receivedOn} onChange={value => setSecond({ ...second, receivedOn: value })} /></FormField>
                   </div>
                   {quoteLine(2, secondCurrency, second.amount)}
-                  <ActionStack notice={notice("second")}><Button type="submit" variant="secondary" disabled={busy}>Record second payment</Button></ActionStack>
+                  <ActionStack notice={notice("second")}><Button type="submit" variant="secondary" disabled={busy}>Record {review.second.title.toLowerCase()}</Button></ActionStack>
                 </form>
               ) : notice("second")}
             </div>

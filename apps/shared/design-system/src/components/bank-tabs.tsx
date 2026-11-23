@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { CopyValue, copyKindFor } from "./copy-button";
+import { CopyValue } from "./copy-button";
+import { copyKindFor } from "./copy-kind";
 import { Tabs } from "./navigation";
 import type { BankAccountBlock } from "./payment-blocks";
 

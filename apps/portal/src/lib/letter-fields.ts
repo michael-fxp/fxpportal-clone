@@ -1,4 +1,4 @@
-import { TERMS_PATH, TERMS_VERSION, addDays, euro, secondDueText } from "./payment-plan";
+import { TERMS_PATH, TERMS_VERSION, addDays, euro, fullPriceMinor, secondDueText } from "./payment-plan";
 import type { BankDetails } from "./payment-plan";
 import { dateOk } from "./onboarding";
 import { playerDate } from "./dates";
@@ -238,7 +238,7 @@ export function resolveCaseStudy(stories: readonly CaseStudy[], route: string, p
 export type LetterPlanLine = { amount: string; when: string };
 /**
  * Issue #178: the chosen plan only. `full`: the full price. `split`: the two amounts from the plan's snapshot, and the pay-in-full line (`save` only when the split costs more).
- * `custom`: each approved amount and date, no pay-in-full line (filled by the Price Book schedule, #195).
+ * `custom`: each approved amount and date of the Price Book schedule (issue #174, `schedule_json`), no pay-in-full line.
  */
 export type LetterPlanShape = { kind: "full" | "split" | "custom"; lines: LetterPlanLine[]; payInFull?: { amount: string; save?: string } };
 /** How to pay: the offer currency's bank details (read from the settings at render time), the amount to transfer now. */
@@ -257,6 +257,8 @@ export type SnapshotValues = Omit<LetterValues, "pay"> & { pay: { currency: stri
 /** The plan as the letter reads it. */
 export type LetterPlanRow = {
   reference: string; package: string; windows: string; payment_option: string; bt_price_minor: number; split_first_minor: number | null; split_second_minor: number | null;
+  /** Issue #174: the full price (Price Book plans; with no saving) and an approved Custom schedule (JSON of `{ amountMinor, dueOn }[]`). Optional for rows saved before. */
+  standard_price_minor?: number; saving_minor?: number; schedule_json?: string | null;
   split_due_date: string | null; first_funds_on: string | null; offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null;
   strategy_call_on: string | null; letter_goal: string | null; playing_level: string | null; playing_level_detail: string | null; target_level: string | null; first_move: string | null;
   pathway_text: string | null; case_study_choice: string | null; case_study_name: string | null; case_study_text: string | null; case_study_url: string | null; case_study_match: number | null;
@@ -280,18 +282,32 @@ export const personalised = (plan: LetterPlanRow) => !!(plan.strategy_call_on &&
 /** The headline's name (issue #178, "[First name], you've been accepted."): the first name, trimmed; Player when blank. */
 export const headlineName = (firstName: unknown) => (typeof firstName === "string" && firstName.trim() ? firstName.trim() : "Player");
 
+/** Issue #174: an approved Custom schedule from `schedule_json`, else null. */
+export function letterSchedule(json: string | null | undefined): { amountMinor: number; dueOn: string }[] | null {
+  if (!json) return null;
+  try {
+    const value = JSON.parse(json) as unknown;
+    return Array.isArray(value) && value.length && value.every(item => item && typeof item.amountMinor === "number" && typeof item.dueOn === "string" && dateOk(item.dueOn)) ? value : null;
+  } catch { return null; }
+}
+
 /**
  * Issue #178: the chosen plan only. A split reads its amounts from the plan row (the snapshot freezes them); the pay-in-full line is the full price, with the saving only when the
  * split total is above it (on the 50/50 split of the bank transfer price it is not, so no saving shows). The second date in DD/MM/YYYY.
+ * Issue #174: the full price is the Price Book's (`fullPriceMinor`: `standard_price_minor` on a plan with no saving), and a Custom schedule is the `custom` kind, one line per
+ * instalment with its due date in DD/MM/YYYY ("by 01/12/2026").
  */
-export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_price_minor" | "split_first_minor" | "split_second_minor" | "split_due_date" | "first_funds_on">): LetterPlanShape {
+export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_price_minor" | "split_first_minor" | "split_second_minor" | "split_due_date" | "first_funds_on" | "standard_price_minor" | "saving_minor" | "schedule_json">): LetterPlanShape {
+  const schedule = plan.payment_option === "split" ? letterSchedule(plan.schedule_json) : null;
+  if (schedule) return { kind: "custom", lines: schedule.map(item => ({ amount: euro(item.amountMinor), when: `by ${playerDate(item.dueOn)}` })) };
+  const fullMinor = fullPriceMinor({ bt_price_minor: plan.bt_price_minor, standard_price_minor: plan.standard_price_minor ?? 0, saving_minor: plan.saving_minor ?? 0 });
   if (plan.payment_option !== "split" || !plan.split_first_minor || !plan.split_second_minor) return { kind: "full", lines: [{ amount: euro(plan.bt_price_minor), when: "" }] };
   const second = secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }, playerDate);
-  const saving = plan.split_first_minor + plan.split_second_minor - plan.bt_price_minor;
+  const saving = plan.split_first_minor + plan.split_second_minor - fullMinor;
   return {
     kind: "split",
     lines: [{ amount: euro(plan.split_first_minor), when: "now" }, { amount: euro(plan.split_second_minor), when: second.slice(euro(plan.split_second_minor).length).trim() }],
-    payInFull: { amount: euro(plan.bt_price_minor), ...(saving > 0 ? { save: euro(saving) } : {}) },
+    payInFull: { amount: euro(fullMinor), ...(saving > 0 ? { save: euro(saving) } : {}) },
   };
 }
 

@@ -166,7 +166,7 @@ test("AC13 (a card request made before issue #180): the request switches a split
     assert.equal(await playerRedirect(database, split), "/player/payment");
     assert.equal(await ownContactId(database, split.id), null, "the CV and footage APIs refuse");
     const requested = await paymentScreen(flow, split);
-    assert.equal(requested?.canUpload, false); assert.equal(requested?.split, null, "pay in full at the standard price"); assert.equal(requested?.card.price, "€2,630.00");
+    assert.equal(requested?.canUpload, false); assert.equal(requested?.split, null, "pay in full at the standard price"); assert.equal(requested?.card.price, "€2,500.00", "issue #174: the standard price is the Price Book full price");
     assert.equal((await uploadProof(await proofRequest(), flow, split)).status, 409);
     assert.equal((await requestCard(ask(VALID), flow, split)).status, 410);
     assert.equal((await act("awaiting_payment_split", { action: "funds_received" })).status, 409);
@@ -200,7 +200,7 @@ test("AC13 (a card request made before issue #180): the request switches a split
     assert.equal((await act("awaiting_payment_split", { action: "approve_card", invoiceUrl: INVOICE })).status, 200);
     assert.equal(await status("awaiting_payment_split"), "card_link_sent");
     assert.equal((await paymentScreen(flow, split))?.card.invoiceUrl, INVOICE);
-    assert.equal(sent[0].subject, CARD_LINK_SUBJECT); assert.match(sent[0].text, /€2,630.00/); assert.ok(sent[0].text.includes(INVOICE));
+    assert.equal(sent[0].subject, CARD_LINK_SUBJECT); assert.match(sent[0].text, /€2,500.00/); assert.ok(sent[0].text.includes(INVOICE));
     assert.equal(await playerRedirect(database, split), "/player/payment", "Card link sent: still only the payment screen");
 
     // Card link sent: a return is refused until the invoice is cancelled; a bank record is refused; card needs the Shopify order number; short card blocked.
@@ -208,17 +208,17 @@ test("AC13 (a card request made before issue #180): the request switches a split
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2630", receivedOn: "2026-11-18" })).status, 409);
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "2630", receivedOn: "2026-11-18" })).status, 400);
     assert.equal((await act("awaiting_payment_split", { action: "funds_received" })).status, 409, "nothing recorded");
-    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "2500", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 200);
+    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "2400", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 200);
     const short = await act("awaiting_payment_split", { action: "funds_received" });
-    assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€130.00", "card is the standard price in full");
+    assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€100.00", "card is the full price in full (issue #174: the agreed price, no standard price)");
     // The short card payment is not overwritten (review item 6): the rest is recorded as a second part, and the parts add up.
-    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "130", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 200);
+    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "100", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 200);
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "1", receivedOn: "2026-11-18", shopifyOrder: "#1001" })).status, 409, "recorded in full: nothing more");
     assert.equal((await act("awaiting_payment_split", { action: "funds_received" }, OTHER_ADMIN)).status, 403);
     assert.equal((await act("awaiting_payment_split", { action: "funds_received" })).status, 200);
     assert.equal(await status("awaiting_payment_split"), "funds_received");
     const paid = await database.prepare("SELECT method, SUM(amount_minor) AS amount_minor, received_on, shopify_order FROM plan_payments WHERE submission_id = ? AND recorded_at IS NOT NULL").bind(sub("awaiting_payment_split")).first();
-    assert.deepEqual(paid, { method: "card", amount_minor: 263000, received_on: "2026-11-18", shopify_order: "#1001" });
+    assert.deepEqual(paid, { method: "card", amount_minor: 250000, received_on: "2026-11-18", shopify_order: "#1001" });
     assert.ok((await database.prepare("SELECT closed_at FROM card_requests WHERE submission_id = ? AND action = 'approved'").bind(sub("awaiting_payment_split")).first<{ closed_at: string }>())?.closed_at);
     // Issue #176: the card player meets the invoice details screen first, then Steps 1 to 5 open.
     assert.equal(await playerRedirect(database, split), "/player/invoice-details", "a card player gives the invoice details at Funds received");

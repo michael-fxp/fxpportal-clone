@@ -57,7 +57,7 @@ const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
 });
 const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
-test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the title inside the step card, then the expiry below it): the default payment screen shows the expiry, the price with the saving, the split with the 28-day text, the bank details, the reference, the upload and the small button, and no card mention", () => {
+test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the title inside the step card, then the expiry below it): the default payment screen shows the expiry, the agreed price with no saving line (issue #174), the split with the 28-day text, the bank details, the reference, the upload and the small button, and no card mention", () => {
   const markup = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" })), text = visibleText(markup);
   assert.ok(text.includes("Offer open until November 30, 2026"), "the expiry shows");
   assert.match(markup, /class="pay-wizard__card"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head pay-wizard__progress"[^>]*aria-label="Payment steps">[\s\S]*?<\/section><h1 class="pay-wizard__heading">Complete your payment<\/h1>/, "the expandable stepper heads the step card, then the title");
@@ -67,7 +67,8 @@ test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the ti
   assert.ok(!markup.includes("progress-step__button"), "the first step has no earlier step to go back to");
   assert.ok(markup.indexOf("Offer open until November 30, 2026") > markup.indexOf('class="pay-wizard__nav"'), "the expiry is below the step card");
   assert.equal((markup.match(/<h1\b/g) ?? []).length, 1, "one page title");
-  for (const part of ["€2,500.00", "You save €130.00 on the standard price of €2,630.00.", "€1,250.00 due 28 days after we receive your first payment", "FXP-7K2Q9M", "DE00", "Pay and upload proof"]) assert.ok(text.includes(part), part);
+  assert.ok(!text.includes("You save") && !text.includes("standard price"), "issue #174: no standard price or saving line");
+  for (const part of ["€2,500.00", "€1,250.00 due 28 days after we receive your first payment", "FXP-7K2Q9M", "DE00", "Pay and upload proof"]) assert.ok(text.includes(part), part);
   assert.deepEqual(wordingProblems(text), [], "no card option for the player anywhere on the screen");
   assert.match(markup, /class="ds-price"/); assert.match(markup, /class="ds-bank"/);
 });
@@ -98,7 +99,7 @@ test("AC3 / AC6: the Acceptance Letter PDF is a PDF with the approved copy, the 
   const bytes = acceptanceLetterPdf({ ...letter, paymentOption: "full" }), text = new TextDecoder("latin1").decode(bytes);
   assert.ok(text.startsWith("%PDF-1.4")); assert.ok(text.trimEnd().endsWith("%%EOF"));
   assert.ok(text.includes("Your price: \\2002,500.00 by bank transfer."), "€ is byte 0x80 (octal 200)");
-  assert.ok(text.includes("You save \\200130.00 on the standard price of") && text.includes("\\2002,630.00."), "the line wraps before the standard price");
+  assert.ok(!text.includes("You save") && !text.includes("standard price"), "issue #174: no saving line in the letter");
   assert.ok(!/card/i.test(text));
 });
 
@@ -141,7 +142,7 @@ test("phase 3: payer reminders never name card, extra or 5% more; staff flags ne
 });
 
 test("AC16: at Funds received the screen shows the second payment with its due date, the bank details and the upload, and no card button", () => {
-  const second = { amount: "€1,250.00", dueText: "€1,250.00 due on November 22, 2026", banks: screen().banks, canUpload: true, uploaded: false, recorded: false, rejection: null };
+  const second = { amount: "€1,250.00", dueText: "€1,250.00 due on November 22, 2026", banks: screen().banks, canUpload: true, uploaded: false, recorded: false, rejection: null, title: "Second payment" };
   const text = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "funds_received", playerText: "You're in", canUpload: false, second }), playerName: "Test" })));
   for (const part of ["You're in", "Second payment", "€1,250.00 due on November 22, 2026", "FXP-7K2Q9M", "Upload proof of payment"]) assert.ok(text.includes(part), part);
   assert.deepEqual(wordingProblems(text), []);

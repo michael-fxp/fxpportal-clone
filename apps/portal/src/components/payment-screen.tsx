@@ -6,7 +6,7 @@ import { PaymentWizard } from "./payment-wizard";
 
 /**
  * The player's payment page at /player/payment (plan 0108): "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
- * the package and price with the saving line, the split, the bank details of the offer currency with the amount to transfer and the reference (each with a copy button), the switch
+ * the package and the agreed price (no saving line, issue #174), the split, the bank details of the offer currency with the amount to transfer and the reference (each with a copy button), the switch
  * to another currency, "Having trouble paying?", the Revolut card and the proof upload with the "I sent it" tick that accepts the Terms of Service (issue #180: no separate Terms
  * page, no card option for players). Card requested (a request made before issue #180) and Card link sent show only their own panel (no upload); Card link sent shows the Shopify
  * invoice link. Funds received shows the second split payment (phase 3): due date, bank details, its own proof upload. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
@@ -70,12 +70,12 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
       )}
       {paid && screen.second && (
         <Card className="pay-card">
-          <h2 className="section-title">Second payment</h2>
-          {screen.second.recorded ? <Alert tone="success" title="Second payment received">Thank you. Your payment is complete.</Alert> : <>
+          <h2 className="section-title">{screen.second.title}</h2>
+          {screen.second.recorded ? <Alert tone="success" title={`${screen.second.title} received`}>Thank you. Your payment is complete.</Alert> : <>
             <p>{screen.second.dueText}</p>
             {screen.second.stillDue && <Alert tone="warning" title="Amount still due">We received part of your second payment. {screen.second.stillDue} is still due. Upload the proof of the rest below.</Alert>}
             {screen.second.rejection && <Alert tone="error" title="We could not confirm your second payment">{screen.second.rejection}</Alert>}
-            {screen.second.uploaded && <Alert tone="info" title="Second payment sent, we're verifying">The team is checking your payment with the bank. Your portal stays open.</Alert>}
+            {screen.second.uploaded && <Alert tone="info" title={`${screen.second.title} sent, we're verifying`}>The team is checking your payment with the bank. Your portal stays open.</Alert>}
             <BankDetailsList accounts={secondAccounts} reference={screen.reference} referenceHelp="Quote the same reference as your first payment." />
             {screen.second.canUpload && <><Divider /><ProofForm accounts={secondAccounts} reference={screen.reference} termsPath={screen.termsPath} /></>}
           </>}
@@ -96,7 +96,7 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
       )}
       {!proofUploaded && !paid && !card && (screen.expired ? <p className="muted">The offer has expired, so a proof of payment cannot be sent.</p> : (
         // UI refresh: the payment as a wizard. The rejection and the declined card reason show on the first step.
-        <PaymentWizard title={title} after={offerOpen} price={screen.price} saving={screen.saving} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
+        <PaymentWizard title={title} after={offerOpen} price={screen.price} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
           payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"}
           reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} payInFull={screen.payInFull}
           termsPath={screen.termsPath} revolutTag={screen.help.revolutTag} whatsappUrl={screen.help.whatsappUrl}

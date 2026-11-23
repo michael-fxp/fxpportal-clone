@@ -12,7 +12,7 @@ type StepKey = "plan" | "pay" | "review";
 const STEPS: readonly { key: StepKey; title: string }[] = [{ key: "plan", title: "Your plan" }, { key: "pay", title: "Pay and upload proof" }, { key: "review", title: "Review and send" }];
 
 export type PaymentWizardProps = {
-  price: string; saving: string; standardPrice: string; program: string; payment: string;
+  price: string; standardPrice: string; program: string; payment: string;
   reference: string; split: boolean;
   /** Issue #180: every currency the player can pay in, with its amounts at the locked rate (worked out on the server). `primary` is the offer currency. */
   accounts: readonly BankAccountBlock[];
@@ -107,7 +107,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
         {props.title && <h1 className="pay-wizard__heading">{props.title}</h1>}
         {panel("plan", <>
           {props.notice}
-          <PriceWithSaving label="Your price by bank transfer" price={props.price} saving={`You save ${props.saving} on the standard price of ${props.standardPrice}.`} />
+          <PriceWithSaving label="Your price by bank transfer" price={props.price} />
           <PropertyList aria-label="Your plan">
             <PropertyRow label="Program">{props.program}</PropertyRow>
             <PropertyRow label="Payment">{props.payment}</PropertyRow>

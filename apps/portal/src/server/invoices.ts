@@ -79,7 +79,7 @@ type InvoiceRow = {
 type DetailsRow = { legal_name: string; street: string; city: string; postcode: string; country: string; email: string; zoho_contact_id: string | null };
 
 /** The line's text: the program, the windows, which payment and the reference. */
-const lineText = (plan: PlanRow, seq: number) => `FUTXPERFORM ${packageLabel(plan.package)} Program (${plan.windows}), ${seq === 2 ? "second payment" : plan.payment_option === "split" && plan.paid_in_full_card !== 1 ? "first payment" : "payment"}. Reference ${plan.reference}.`;
+const lineText = (plan: PlanRow, seq: number) => `FUTXPERFORM ${packageLabel(plan.package)} Program (${plan.windows}), ${seq > 2 || (seq === 2 && plan.schedule_json) ? `instalment ${seq}` : seq === 2 ? "second payment" : plan.payment_option === "split" && plan.paid_in_full_card !== 1 ? "first payment" : "payment"}. Reference ${plan.reference}.`;
 
 /** One row, from the claim to `issued`. True when this call issued it. */
 async function issueInvoice(deps: FlowDeps, provider: InvoiceProvider, paymentId: string, nowMs: number): Promise<boolean> {

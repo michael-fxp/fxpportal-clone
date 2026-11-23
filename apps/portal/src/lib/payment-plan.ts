@@ -3,6 +3,8 @@ import { phoneCountries, validatePhone } from "@fxp/design-system/phone";
 import { amountOk, dateOk, emailOk, normalizeAmount } from "./onboarding";
 import { emptyLetterAnswers, validateLetterSetup } from "./letter-fields";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
+import { MAX_INSTALMENTS, parseInstalments } from "./price-book";
+import type { PriceRow } from "./price-book";
 import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, positionList, presetExpiryDate, vatOk } from "./registration";
 
 /**
@@ -60,16 +62,22 @@ export function playerGate(record: { flowVersion: number; status: string; invoic
 
 /* ---------- Pricing ---------- */
 
-/** Standard price: the bank transfer price ÷ 0.95, rounded to the nearest €10 (PDF). €2,500 gives €2,630. In cents. */
-export function standardPriceMinor(btMinor: number): number {
-  return Math.round(btMinor / 100 / 0.95 / 10) * 10 * 100;
-}
+/**
+ * The price block. Issue #174: the agreed price is the price; there is no worked-out "standard price" or "saving" any more. `btMinor` is the total the chosen option asks for
+ * (the full price, the two split payments, or the Custom instalments); `standardMinor` keeps the full price (what a card payment in full charges); `savingMinor` is always 0
+ * (the columns stay for the plans saved before). The server always calls this; a standard price sent by a browser is never read.
+ */
 export type Pricing = { btMinor: number; standardMinor: number; savingMinor: number };
-/** The price block from the bank transfer price the closer entered. The server always calls this; a standard price sent by a browser is never read. */
-export function pricing(btMinor: number): Pricing {
-  const standardMinor = standardPriceMinor(btMinor);
-  return { btMinor, standardMinor, savingMinor: standardMinor - btMinor };
+export function pricing(btMinor: number, fullMinor: number = btMinor): Pricing {
+  return { btMinor, standardMinor: fullMinor, savingMinor: 0 };
 }
+/**
+ * The full price of an offer (one payment), what "I paid in full" and the letter's "Or pay in full" line charge. Issue #174 (Price Book): `standard_price_minor` holds the full
+ * price and `bt_price_minor` the total of the chosen option (a split may cost more), with no saving. A plan saved before #174 has a saving: its standard price was the old
+ * worked-out card price, and its full price is the bank transfer price.
+ */
+export const fullPriceMinor = (plan: { bt_price_minor: number; standard_price_minor: number; saving_minor: number }) =>
+  plan.saving_minor > 0 || plan.standard_price_minor <= 0 ? plan.bt_price_minor : plan.standard_price_minor;
 /** Default split 50/50 (item 14). An odd cent goes to the first amount. */
 export function defaultSplit(btMinor: number): { firstMinor: number; secondMinor: number } {
   const firstMinor = Math.ceil(btMinor / 2);
@@ -247,7 +255,8 @@ export const PACKAGES = [{ value: "one_window", label: "One Window" }, { value: 
 export const packageLabel = (value: string) => PACKAGES.find(item => item.value === value)?.label ?? value;
 /** The old form's program for each package, so the answers keep their shape for GHL and the lists. */
 export const PACKAGE_PROGRAM: Record<string, string> = { one_window: "Single Window", two_window: "Double Window" };
-export const PAYMENT_OPTIONS = [{ value: "full", label: "Pay in full" }, { value: "split", label: "Split" }] as const;
+/** Issue #174: Full (one payment at the full price), Split (the Price Book's two payments) and Custom (the closer enters every amount and date; needs approval). */
+export const PAYMENT_OPTIONS = [{ value: "full", label: "Full" }, { value: "split", label: "Split" }, { value: "custom", label: "Custom" }] as const;
 
 /** What the closer types on the setup form. Strings, like the onboarding answers. Issue #152 adds the letter fields (`LetterAnswers`, lib/letter-fields.ts). */
 /**
@@ -257,13 +266,15 @@ export const PAYMENT_OPTIONS = [{ value: "full", label: "Pay in full" }, { value
  */
 export type SetupAnswers = LetterAnswers & {
   package: string; windows: string; paymentOption: string; btPrice: string;
+  /** Issue #174: the Price Book row (program and price dropdowns), the "Custom amount" override of the full price, and a Custom plan's instalments (JSON of `InstalmentAnswer[]`). */
+  priceRowId: string; customAmount: string; instalments: string;
   splitFirst: string; splitSecond: string; splitDueDate: string;
   offerExpiresOn: string; expiryPreset: string; country: string; currency: string; euHome: string; leadContactId: string;
   dateOfBirth: string; nationality: string; passports: string; positions: string;
   payerIsPlayer: string; payerKind: string; payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string;
 };
 export const emptySetup = (): SetupAnswers => ({
-  package: "", windows: "", paymentOption: "full", btPrice: "", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "", expiryPreset: "", country: "", currency: "", euHome: "",
+  package: "", windows: "", paymentOption: "full", btPrice: "", priceRowId: "", customAmount: "", instalments: "", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "", expiryPreset: "", country: "", currency: "", euHome: "",
   leadContactId: "", dateOfBirth: "", nationality: "", passports: "", positions: "",
   payerIsPlayer: "", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(),
 });
@@ -274,8 +285,14 @@ const toMinor = (text: string) => { const [whole, fraction = ""] = normalizeAmou
 
 /** The setup as the server stores it, every money value recalculated. */
 export type Setup = {
-  package: "one_window" | "two_window"; windows: string; paymentOption: "full" | "split"; price: Pricing;
+  package: "one_window" | "two_window"; windows: string; paymentOption: "full" | "split" | "custom"; price: Pricing;
   split: { firstMinor: number; secondMinor: number; dueDate: string | null } | null; custom: boolean;
+  /**
+   * Issue #174: the Price Book row the price came from (null on the legacy path without a book), whether the closer overrode it (a custom amount, edited instalments or a Custom
+   * plan: `custom` is then true and the offer waits for approval), and a Custom plan's schedule (2 to 12 instalments, in date order). For a Custom plan `split` holds the first
+   * instalment and the rest summed, so the stored split still adds up to the total.
+   */
+  priceRow: { id: string; listName: string } | null; override: boolean; schedule: { amountMinor: number; dueOn: string }[] | null;
   offerExpiresOn: string; country: string; settlementCurrency: BankCurrency; payer: { name: string; email: string; whatsapp: string };
   /** Issue #173: who pays, the GHL contact picked in the lead search (null when none was picked), the expiry preset, the VAT answer and the player's profile. */
   payerKind: "player" | "parent" | "other"; leadContactId: string | null; expiryPreset: string; euHome: "yes" | "no" | "not_sure";
@@ -287,7 +304,11 @@ export type Setup = {
 /** Keys a browser may send that the server ignores (it recalculates them). */
 export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving"];
 /** Validates the setup. `today` is the business date: the expiry cannot be in the past; `nowMs` checks the offer deadline is in the future. Errors are keyed by field. */
-export function validateSetup(input: unknown, today: string, nowMs: number, player?: SetupPlayer): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
+/**
+ * Issue #174: `book` is the Price Book rows the signed-in account may offer (server/price-book.ts). With a book the price comes only from the chosen active row (the package
+ * follows its program) and `btPrice` is ignored; without one (the legacy path, kept for older tests and the seed) the closer's typed price is used.
+ */
+export function validateSetup(input: unknown, today: string, nowMs: number, player?: SetupPlayer, book?: readonly PriceRow[]): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const sent = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   // A standard price or saving sent by a browser is dropped, never read: the server works them out from the bank transfer price.
@@ -318,12 +339,18 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   }
   if (minor && (playerPays || s.payerKind !== "parent")) errors.payerIsPlayer = "The player is under 18, so a parent pays. Enter the parent's details.";
   else if (!playerPays && s.payerIsPlayer !== "" && !PAYER_KINDS.some(kind => kind.value === s.payerKind)) errors.payerKind = "Choose who pays.";
-  if (!PACKAGES.some(item => item.value === s.package)) errors.package = "Choose One Window or Two Window.";
+  // Issue #174: the row is resolved against the book; its program sets the package. Only an active row of this account's list counts.
+  const row = book ? book.find(item => item.id === s.priceRowId && !item.archived) : undefined;
+  if (book && !book.some(item => !item.archived)) errors.priceRowId = "No price list is assigned to you. Ask an admin to assign one in the Price Book.";
+  else if (book && !row) errors.priceRowId = "Choose a price from your price list.";
+  if (row) s.package = row.program;
+  if (!PACKAGES.some(item => item.value === s.package)) errors.package ??= "Choose One Window or Two Window.";
   if (!s.windows) errors.windows = "Enter the window or windows agreed on the call.";
   else if (s.windows.length > 200) errors.windows = "Keep this under 200 characters.";
-  if (!PAYMENT_OPTIONS.some(item => item.value === s.paymentOption)) errors.paymentOption = "Choose Pay in full or Split.";
-  const btOk = amountOk(s.btPrice);
+  if (!PAYMENT_OPTIONS.some(item => item.value === s.paymentOption)) errors.paymentOption = "Choose Full, Split or Custom.";
+  const btOk = book ? true : amountOk(s.btPrice);
   if (!btOk) errors.btPrice = "Enter the bank transfer price in euros, for example 2500.";
+  if (s.customAmount && !amountOk(s.customAmount)) errors.customAmount = "Enter the custom amount in euros, for example 1500.";
   if (!dateOk(s.offerExpiresOn)) errors.offerExpiresOn = "Enter the offer expiry date.";
   else if (s.offerExpiresOn < today) errors.offerExpiresOn = "The offer expiry date cannot be in the past.";
   if (!phoneCountries.some(country => country.iso === s.country.toLowerCase())) errors.country = "Choose the player's country.";
@@ -334,28 +361,51 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   if (phoneProblem) errors.payerWhatsappNational = phoneProblem;
   const letter = validateLetterSetup({ ...s, expiresOn: errors.offerExpiresOn ? "" : s.offerExpiresOn }, today, nowMs);
   Object.assign(errors, letter.errors);
-  let split: Setup["split"] = null, custom = false;
-  const btMinor = btOk ? toMinor(s.btPrice) : 0;
-  if (s.paymentOption === "split" && btOk) {
-    const fallback = defaultSplit(btMinor);
-    const first = s.splitFirst ? (amountOk(s.splitFirst) ? toMinor(s.splitFirst) : undefined) : fallback.firstMinor;
-    const second = s.splitSecond ? (amountOk(s.splitSecond) ? toMinor(s.splitSecond) : undefined) : fallback.secondMinor;
-    if (first === undefined) errors.splitFirst = "Enter the first amount in euros.";
-    if (second === undefined) errors.splitSecond = "Enter the second amount in euros.";
-    if (first !== undefined && second !== undefined && first + second !== btMinor) errors.splitSecond = `The two amounts must add up to the bank transfer price of ${euro(btMinor)}.`;
-    if (s.splitDueDate && !dateOk(s.splitDueDate)) errors.splitDueDate = "Enter a real due date, or leave it empty for the default.";
-    else if (s.splitDueDate && s.splitDueDate <= today) errors.splitDueDate = "The second due date must be after today.";
+  let split: Setup["split"] = null, custom = false, schedule: Setup["schedule"] = null, totalMinor = 0;
+  // The full price: the custom amount when typed (an override), else the row's (or, without a book, the typed price). Full price and split total are separate amounts.
+  const typedMinor = book ? 0 : btOk ? toMinor(s.btPrice) : 0, rowFull = row ? row.fullMinor : typedMinor;
+  const customMinor = s.customAmount && amountOk(s.customAmount) ? toMinor(s.customAmount) : undefined;
+  const fullMinor = customMinor ?? rowFull, override = customMinor !== undefined && customMinor !== rowFull;
+  if (s.splitDueDate && s.paymentOption === "split" && !dateOk(s.splitDueDate)) errors.splitDueDate = "Enter a real due date, or leave it empty for the default.";
+  else if (s.splitDueDate && s.paymentOption === "split" && s.splitDueDate <= today) errors.splitDueDate = "The second due date must be after today.";
+  if (s.paymentOption === "full") totalMinor = fullMinor;
+  else if (s.paymentOption === "split" && (row || (!book && btOk))) {
+    // With a book: the row's two payments, unless the closer typed a custom amount; then both instalments are the closer's (and need approval). Without a book: the old 50/50 rule.
+    const fallback = row ? { firstMinor: row.firstMinor, secondMinor: row.secondMinor } : defaultSplit(typedMinor);
+    const editable = !book || customMinor !== undefined;
+    const amount = (text: string, preset: number) => !editable ? preset : text ? (amountOk(text) ? toMinor(text) : undefined) : book ? undefined : preset;
+    const first = amount(s.splitFirst, fallback.firstMinor), second = amount(s.splitSecond, fallback.secondMinor);
+    if (first === undefined) errors.splitFirst = "Enter the first payment in euros.";
+    if (second === undefined) errors.splitSecond = "Enter the second payment in euros.";
+    if (!book && first !== undefined && second !== undefined && first + second !== typedMinor) errors.splitSecond = `The two amounts must add up to the bank transfer price of ${euro(typedMinor)}.`;
     if (first !== undefined && second !== undefined) {
       split = { firstMinor: first, secondMinor: second, dueDate: s.splitDueDate || null };
-      custom = first !== fallback.firstMinor || !!s.splitDueDate;
+      totalMinor = first + second;
+      custom = first !== fallback.firstMinor || second !== fallback.secondMinor || !!s.splitDueDate;
+    }
+  } else if (s.paymentOption === "custom") {
+    // Custom: the closer enters every amount and date (2 to 12 instalments, dates after today and in order). Always flagged for approval.
+    const items = parseInstalments(s.instalments);
+    if (items.length < 2 || items.length > MAX_INSTALMENTS) errors.instalments = `Enter 2 to ${MAX_INSTALMENTS} instalments, each with an amount and a due date.`;
+    else {
+      const parsed = items.map(item => ({ amountMinor: amountOk(item.amount) ? toMinor(item.amount) : 0, dueOn: item.dueOn }));
+      const bad = parsed.findIndex((item, index) => item.amountMinor <= 0 || !dateOk(item.dueOn) || item.dueOn < today || (index > 0 && item.dueOn <= parsed[index - 1].dueOn));
+      if (bad >= 0) errors.instalments = `Check instalment ${bad + 1}: an amount in euros and a due date from today, each date after the one before.`;
+      else {
+        schedule = parsed; totalMinor = parsed.reduce((sum, item) => sum + item.amountMinor, 0);
+        split = { firstMinor: parsed[0].amountMinor, secondMinor: totalMinor - parsed[0].amountMinor, dueDate: parsed[1].dueOn };
+      }
     }
   }
+  if (s.paymentOption !== "custom" && s.instalments && parseInstalments(s.instalments).length) s.instalments = "";
+  custom = custom || override || s.paymentOption === "custom";
   if (Object.keys(errors).length) return { ok: false, errors };
   const country = phoneCountries.find(item => item.iso === s.payerPhoneCountry)!;
   return {
     ok: true,
     setup: {
-      package: s.package as Setup["package"], windows: s.windows, paymentOption: s.paymentOption as Setup["paymentOption"], price: pricing(btMinor), split, custom,
+      package: s.package as Setup["package"], windows: s.windows, paymentOption: s.paymentOption as Setup["paymentOption"], price: pricing(totalMinor, fullMinor), split, custom,
+      priceRow: row ? { id: row.id, listName: row.listName } : null, override: custom, schedule,
       offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: s.currency as BankCurrency,
       payerKind: playerPays ? "player" : s.payerKind === "parent" ? "parent" : "other", leadContactId: s.leadContactId || null, expiryPreset: s.expiryPreset || "custom",
       euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, nationality: s.nationality, passports: s.passports, positions },
@@ -375,13 +425,22 @@ export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: st
 /** The second due date as a date, once known. */
 export const secondDueOn = (plan: { splitDueDate: string | null; firstFundsOn: string | null }) => plan.splitDueDate ?? (plan.firstFundsOn ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null);
 
-export type LetterPlan = { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; splitDueDate: string | null; firstFundsOn: string | null };
-/** The Acceptance Letter's price line: the PDF approved copy, with this player's amounts and due date. */
+export type LetterPlan = { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; splitDueDate: string | null; firstFundsOn: string | null;
+  /** Issue #174: an approved Custom schedule, else null or absent. */ schedule?: readonly { amountMinor: number; dueOn: string }[] | null };
+/** A Custom schedule as one sentence: "€800.00 by December 1, 2026, €800.00 by January 1, 2027 and €900.00 by February 1, 2027". */
+export const scheduleText = (schedule: readonly { amountMinor: number; dueOn: string }[], dateText: (iso: string) => string = longDate) => {
+  const parts = schedule.map(item => `${euro(item.amountMinor)} by ${dateText(item.dueOn)}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join("");
+};
+/**
+ * The Acceptance Letter's price line, with this player's amounts and due date. Issue #174: the agreed price is the price, so there is no "standard price" or "saving" sentence;
+ * the letter's "Or pay in full" line belongs to the letter story.
+ */
 export function priceLine(plan: LetterPlan): string {
-  const save = `You save ${euro(plan.savingMinor)} on the standard price of ${euro(plan.standardPriceMinor)}.`;
+  if (plan.schedule?.length) return `Payment plan by bank transfer: ${scheduleText(plan.schedule)}.`;
   if (plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor)
-    return `Split payment by bank transfer: ${euro(plan.splitFirstMinor)} now, ${secondDueText({ splitSecondMinor: plan.splitSecondMinor, splitDueDate: plan.splitDueDate, firstFundsOn: plan.firstFundsOn })}. ${save}`;
-  return `Your price: ${euro(plan.btPriceMinor)} by bank transfer. ${save}`;
+    return `Split payment by bank transfer: ${euro(plan.splitFirstMinor)} now, ${secondDueText({ splitSecondMinor: plan.splitSecondMinor, splitDueDate: plan.splitDueDate, firstFundsOn: plan.firstFundsOn })}.`;
+  return `Your price: ${euro(plan.btPriceMinor)} by bank transfer.`;
 }
 
 /**
@@ -456,7 +515,7 @@ export const planActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("reject_proof"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
   z.strictObject({ action: z.literal("void_payment"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give the reason for voiding this recorded amount.").max(1000) }),
   z.strictObject({
-    action: z.literal("record_payment"), seq: z.union([z.literal(1), z.literal(2)]), method: z.enum(["bank_transfer", "card"]),
+    action: z.literal("record_payment"), seq: z.number().int().min(1).max(12), method: z.enum(["bank_transfer", "card"]),
     // Issue #180: the currency the transfer arrived in (EUR when left out); the amount is in that currency, its euro value at the rate locked on the offer.
     // Issue #176: with `receivedAmount`, `amount` is the euro value and `receivedAmount` what arrived in `currency` (for the invoice).
     amount: minorAmount, currency: z.enum(BANK_CURRENCIES).optional(), receivedOn: isoDay, shopifyOrder: z.string().trim().max(60).optional(),
@@ -482,12 +541,15 @@ export const planActionSchema = z.discriminatedUnion("action", [
 export type PlanActionBody = z.infer<typeof planActionSchema>;
 
 /**
-/**
  * The amount due for a payment: the whole price for pay in full (after a card switch the card price: a staff-issued link's price, issue #180, or the standard price of an older card
- * request), else the first or second split amount. Issue #178: a split paid in full ("I paid in full") is due as the full bank transfer price in one payment.
+ * request), else the first or second split amount. Issue #178: a split paid in full ("I paid in full") is due as the full price in one payment (`fullPriceMinor`).
+ * Issue #174: with a Custom schedule, instalment `seq` of the schedule (1 to 12).
  */
-export function amountDueMinor(plan: { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; paidInFullCard: boolean; cardPriceMinor?: number | null; paidInFull?: boolean }, seq: 1 | 2): number {
+export function amountDueMinor(plan: { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor?: number; splitFirstMinor: number | null; splitSecondMinor: number | null; paidInFullCard: boolean;
+  cardPriceMinor?: number | null; paidInFull?: boolean; schedule?: readonly { amountMinor: number }[] | null }, seq: number): number {
   if (plan.paidInFullCard) return seq === 1 ? plan.cardPriceMinor ?? plan.standardPriceMinor : 0;
-  if (plan.paymentOption !== "split" || plan.paidInFull) return seq === 1 ? plan.btPriceMinor : 0;
-  return (seq === 1 ? plan.splitFirstMinor : plan.splitSecondMinor) ?? 0;
+  if (plan.paidInFull) return seq === 1 ? fullPriceMinor({ bt_price_minor: plan.btPriceMinor, standard_price_minor: plan.standardPriceMinor, saving_minor: plan.savingMinor ?? 0 }) : 0;
+  if (plan.paymentOption !== "split") return seq === 1 ? plan.btPriceMinor : 0;
+  if (plan.schedule?.length) return plan.schedule[seq - 1]?.amountMinor ?? 0;
+  return (seq === 1 ? plan.splitFirstMinor : seq === 2 ? plan.splitSecondMinor : 0) ?? 0;
 }

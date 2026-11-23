@@ -13,6 +13,7 @@ import type { OpeningLedger } from "./payments-ledger";
 import { PACKAGE_PROGRAM, todayIn, validateSetup } from "@/lib/payment-plan";
 import { payerContactPatch } from "@/lib/registration";
 import type { Setup, SetupPlayer } from "@/lib/payment-plan";
+import { bookFor } from "./price-book";
 import { activatePlan, alertReviewers, loadPlan, planStatements } from "./payment-flow";
 import { resolveStory } from "./case-studies";
 import type { FlowDeps } from "./payment-flow";
@@ -174,7 +175,10 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
   }
   const checked = validateAll(parsed);
   if (v2) {
-    const checkedSetup = validateSetup(parsedSetup, todayIn(deps.zone ?? "Asia/Manila", now()), now(), playerOf(parsed));
+    // Issue #174: the price is resolved against the signed-in account's own Price Book list; a row from another list, or any price typed in the browser, is not read.
+    let book;
+    try { book = await bookFor(deps.database, actor); } catch { fail("price_book", 500); return generic(500, "The application could not be sent. Try again."); }
+    const checkedSetup = validateSetup(parsedSetup, todayIn(deps.zone ?? "Asia/Manila", now()), now(), playerOf(parsed), book);
     if (!checkedSetup.ok || !checked.ok) return json({ error: "Check the form and try again.", fields: { ...(checked.ok ? {} : checked.errors), ...(checkedSetup.ok ? {} : checkedSetup.errors) } }, 400);
     setup = checkedSetup.setup;
     // Issue #152, rows 17 and 18: the chosen story must be one of the allowed choices for this route and package, with an https link; it is copied onto the plan.
