@@ -9,7 +9,8 @@ export const LETTER_LIMITS = {
   issuedOn: 40, reference: 20, headlineName: 120, strategyCallOn: 60, packageLabel: 80, windows: 200, goal: 200, playingLevel: 200, playingLevelDetail: 200, targetLevel: 200,
   firstMove: 200, pathway: 400, guaranteeIntro: 600, fullPrice: 40, splitPrice: 80, splitCaption: 120, amountNow: 40, amountNowNote: 60, secondPayment: 120, heldUntil: 120,
 } as const;
-const OPTIONAL = new Set<string>(["playingLevelDetail", "guaranteeIntro", "amountNowNote", "secondPayment"]);
+/** Issue #173: firstMove is optional (the registration no longer asks it); an empty one leaves its row out. */
+const OPTIONAL = new Set<string>(["playingLevelDetail", "firstMove", "guaranteeIntro", "amountNowNote", "secondPayment"]);
 const KEYS = new Set<string>([...Object.keys(LETTER_LIMITS), "included", "selected", "splitIsQuote", "caseStudy"]);
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 const MAX_INCLUDED = 12, ITEM_MAX = 200, STORY = { name: 80, text: 300, url: 500 } as const;

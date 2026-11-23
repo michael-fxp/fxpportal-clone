@@ -243,7 +243,7 @@ export async function composeLetter(v: LetterValues) {
     { label: "Where you are now", value: [{ text: v.playingLevelDetail ? `${v.playingLevel} (${v.playingLevelDetail})` : v.playingLevel, font: "bold" }] },
     { label: "Target for your first move", value: [{ text: v.targetLevel, font: "bold" }] },
   ]);
-  boxRow(w, [{ label: "What the first move must achieve", value: [{ text: v.firstMove, font: "bold" }] }]);
+  if (v.firstMove) boxRow(w, [{ label: "What the first move must achieve", value: [{ text: v.firstMove, font: "bold" }] }]);
 
   w.heading(`Why the ${v.packageLabel}`);
   w.text([{ text: v.pathway, font: "regular" }], { size: 10.5 });

@@ -62,6 +62,7 @@ export * from "./controls";
 export * from "./tooltip";
 export * from "./accordion";
 export * from "./show-more";
+export * from "./deadline-countdown";
 export * from "./toast";
 export * from "./theme";
 export * from "./theme-preference";

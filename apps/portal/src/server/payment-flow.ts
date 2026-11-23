@@ -14,7 +14,7 @@ import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, l
 import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
-import { buildSnapshot, deadlinePassed, deadlineText, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
+import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
 import type { LetterSnapshot, LetterValues } from "@/lib/letter-fields";
 import { issueInvitation } from "./player-invite";
 import { getOrMintInvitation, sendLoginLink } from "./login-link";
@@ -148,14 +148,15 @@ export async function planStatements(database: D1Database, input: { submissionId
     database.prepare(`INSERT INTO payment_plans(submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, split_first_minor, split_second_minor,
         split_due_date, split_custom, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, created_at, updated_at,
         strategy_call_on, letter_goal, playing_level, playing_level_detail, target_level, first_move, pathway_text, route_key, case_study_choice, case_study_name, case_study_text, case_study_url,
-        case_study_match, offer_expires_time, offer_zone, offer_deadline_at)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2)`)
+        case_study_match, offer_expires_time, offer_zone, offer_deadline_at, lead_contact_id, payer_kind, eu_home, expiry_preset, goal_key, target_country, profile_json)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2)`)
       .bind(input.submissionId, code, paymentReference(code), setup.package, setup.windows, setup.paymentOption, setup.price.btMinor, setup.price.standardMinor, setup.price.savingMinor,
         split?.firstMinor ?? null, split?.secondMinor ?? null, split?.dueDate ?? null, setup.custom ? 1 : 0, setup.offerExpiresOn, setup.country, setup.settlementCurrency,
         setup.payer.name, setup.payer.email, setup.payer.whatsapp, input.at, input.at,
-        letter.strategyCallOn, letter.letterGoal, letter.playingLevel, letter.playingLevelDetail || null, letter.targetLevel, letter.firstMove, letter.pathway, letter.route,
+        letter.strategyCallOn, letter.letterGoal, letter.playingLevel, letter.playingLevelDetail || null, letter.targetLevel, null, letter.pathway, letter.route,
         story ? letter.caseStudy : "none", story?.name ?? null, story?.text ?? null, story?.url ?? null, story ? (story.match ? 1 : 0) : null,
-        letter.offerExpiresTime, letter.offerZone, iso(letter.deadlineMs), input.submissionId),
+        letter.offerExpiresTime, letter.offerZone, iso(letter.deadlineMs), setup.leadContactId, setup.payerKind, setup.euHome, setup.expiryPreset, letter.goal, letter.targetCountry,
+        JSON.stringify(setup.profile), input.submissionId),
     database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
       .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country }), input.submissionId),
   ];
@@ -314,7 +315,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
       const file = await letterAttachment(deps, snapshot, input, "player");
       if (!file) return false;
       const send = async (setPasswordUrl?: string) => {
-        const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, ...snapshotWords(snapshot, "player"), to: plan.player_email, copy: false, setPasswordUrl }), attachments: [file] }, "acceptance_letter");
+        const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.player_email, copy: false, setPasswordUrl }), attachments: [file] }, "acceptance_letter");
         if (result === "sent") await database.prepare(`UPDATE payment_plans SET letter_sent_at = ?${setPasswordUrl ? ", invite_sent_at = ?" : ""} WHERE submission_id = ?`).bind(...(setPasswordUrl ? [at, at] : [at]), submissionId).run();
         if (result !== "failed") await record(deps, submissionId, "letter_generated", { sent: result === "sent", login: !!setPasswordUrl });
         return result !== "failed";
@@ -384,7 +385,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
       }
       const snapshot = await letterSnapshot(deps, (await loadPlan(database, submissionId)) ?? plan, nowMs), file = await letterAttachment(deps, snapshot, input, "copy");
       if (!file) return false;
-      return await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, ...snapshotWords(snapshot, "copy"), to: plan.payer_email, copy: true }), attachments: [file] }, "acceptance_letter_copy") !== "failed";
+      return await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.payer_email, copy: true }), attachments: [file] }, "acceptance_letter_copy") !== "failed";
     });
     // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email).
     await once("whatsapp_letter", async () => await paidSkip("whatsapp_letter") || whatsappStep(await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference })));
@@ -437,6 +438,8 @@ async function letterAttachment(deps: FlowDeps, snapshot: LetterSnapshot, input:
 }
 /** The issue date and the deadline wording of the snapshot, for the plain letter and the email rows. */
 const snapshotWords = (snapshot: LetterSnapshot, audience: "player" | "copy") => ({ issuedOn: snapshot.issuedOn, heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil });
+/** Issue #173: the email rows and body show the offer's date only (the attached letter and the portal keep the time). */
+const mailWords = (snapshot: LetterSnapshot) => ({ issuedOn: snapshot.issuedOn, heldUntil: deadlineDateText(Date.parse(snapshot.deadlineAt), snapshot.zone) });
 
 /** The invitation settings of the payment flow (the set-password email is written to the evidence log, its link removed). */
 export const inviteDepsOf = (deps: FlowDeps): InviteDeps => ({
@@ -476,7 +479,7 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
   if (!file) return { done: false, outcome: "failed" };
   const outcome = await withInviteLock(database, parent.account.id, nowMs, async () => {
     const { href } = await getOrMintInvitation(inviteDeps, parent.account.id, submissionId, "parent");
-    const mail = { ...letterMail({ ...input, ...snapshotWords(snapshot, "copy"), to: parent.account.email, copy: false, parent: true, setPasswordUrl: href }), attachments: [file] };
+    const mail = { ...letterMail({ ...input, ...mailWords(snapshot), to: parent.account.email, copy: false, parent: true, setPasswordUrl: href }), attachments: [file] };
     const result = await sendLoggedResult(deps, submissionId, "parent", mail, "acceptance_letter_parent");
     if (result === "sent") await database.prepare("UPDATE payment_plans SET parent_invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
     return result;
@@ -552,6 +555,8 @@ export type PaymentScreen = {
   expiresOn: string; expiresText: string; expired: boolean;
   /** Issue #152: the offer ends at an exact time (expiresText names it and its zone), not at the end of a day. */
   timed?: boolean;
+  /** Issue #173: the offer deadline (UTC ms) for the portal's live countdown. */
+  deadlineMs?: number;
   packageLabel: string; windows: string;
   price: string; standardPrice: string; saving: string; priceLine: string;
   split: { first: string; secondText: string } | null;
@@ -619,6 +624,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     status, statusLabel: PLAN_STATUS_LABEL[status], playerText: PLAYER_STATUS_TEXT[status],
     // Issue #152: a timed offer shows its exact time and zone; a date-only plan keeps the date (and the end-of-day wording).
     expiresOn: plan.offer_expires_on, expiresText: timedDeadlineText(plan, playerDate) ?? playerDate(plan.offer_expires_on), timed: !!plan.offer_deadline_at, expired,
+    deadlineMs: effectiveDeadlineMs(plan, deps.zone),
     packageLabel: packageLabel(plan.package), windows: plan.windows,
     price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor), priceLine: priceLine(letterPlan(plan)),
     split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, fxRate: plan.fx_currency ? plan.fx_rate : null, amountsMinor: amounts }), reference: plan.reference,

@@ -1,5 +1,5 @@
 import { addDays, euro, longDate, secondDueOn, todayIn } from "@/lib/payment-plan";
-import { deadlinePassed, effectiveDeadlineMs, timedDeadlineText } from "@/lib/letter-fields";
+import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
 import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/payment-flow-mail";
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
@@ -138,7 +138,7 @@ async function remindWhatsapp(deps: FlowDeps, plan: PlanRow, kind: ReminderKind,
  * own key (`<key>:wa`), completed only when the request went; a failed copy leaves the key open and the `whatsapp` job retries the copy alone (the email is never resent).
  */
 async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string, key: string, at: string) {
-  const database = deps.database, separate = payerIsSeparate(plan), deadline = kind.startsWith("second_") ? undefined : timedDeadlineText(plan) ?? undefined;
+  const database = deps.database, separate = payerIsSeparate(plan), deadline = kind.startsWith("second_") ? undefined : timedDeadlineDate(plan) ?? undefined;
   await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline }), `reminder_${kind}`);
   await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(`${key}:wa`, at).run();
   if (await remindWhatsapp(deps, plan, kind, amountMinor, date)) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, `${key}:wa`).run();
@@ -234,7 +234,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       // ones; an old date key for the same deadline (a plan from before #152) counts as already sent.
       const lastDay = nowMs >= deadlineMs - DAY;
       const fired = async (prefix: string) => !row.offer_deadline_at && !!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ?").bind(`${prefix}:${row.id}:${row.offer_expires_on}`).first());
-      const expiryText = timedDeadlineText(row) ?? undefined;
+      const expiryText = timedDeadlineDate(row) ?? undefined;
       if (!row.reminder_1d_at && nowMs >= sentAt + DAY && nowMs < sentAt + 3 * DAY
         && await once(deps, `reminder:1d:${row.id}`, at, stamp("reminder_1d_at"), () => remind(deps, plan, "1d", amount, row.offer_expires_on, `reminder:1d:${row.id}`, at), guard)) counts.reminders++;
       if (!row.reminder_3d_at && nowMs >= sentAt + 3 * DAY

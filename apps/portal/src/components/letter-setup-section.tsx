@@ -2,49 +2,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, DatePicker, Dropdown, FormField, FormSection, Input, TextareaField } from "@fxp/design-system";
 import { DEFAULT_PATHWAY, LETTER_LIMITS, NO_CASE_STUDY, ROUTES, zoneOptions } from "@/lib/letter-fields";
+import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
-import { emailOk } from "@/lib/onboarding";
+import { GOALS, LEVEL_OPTIONS, pathwayText, suggestRoute } from "@/lib/registration";
 
-export const LETTER_SECTION = { title: "Acceptance Letter", description: "What the player told you on the strategy call. It goes into their Acceptance Letter as written." } as const;
+export const LETTER_SECTION = { title: "Acceptance Letter", description: "What the player told you on the strategy call. It goes into their Acceptance Letter." } as const;
 type Choice = { id: string; name: string; text: string; match: boolean };
 
 /**
- * Issue #152: the letter fields of the closer setup. Strategy call date (today by default), the player's goal, where they are now (looked up from GHL by the player's email and
- * confirmed, or typed), the target, what the first move must achieve, why this pathway (seeded from the package default), the route and the case study (the allowed choices for
- * the route and package, from the server). The offer's time and zone sit with the expiry date in the payment setup. The server checks everything again.
+ * Issue #152, revised by issue #173 (Brief 5.7): the letter fields of the closer setup. Strategy call date (today by default); the goal (a dropdown plus an optional "In their
+ * words" line); the current level (a tier dropdown plus an optional detail line); the route and the target country, suggested from the player's country and passport, and the case
+ * study (the allowed choices for the route and package, from the server), which the closer confirms; "Why this pathway", written from the program and the route and editable
+ * afterwards. The target and first-move fields are gone. The server checks everything again.
  */
-export function LetterSetupSection({ setup, errors, onChange, playerEmail, today }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; playerEmail: string; today: string }) {
+export function LetterSetupSection({ setup, errors, onChange, today }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; today: string }) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
-  const [lookup, setLookup] = useState<"idle" | "searching" | "found" | "none">("idle");
   const [choices, setChoices] = useState<Choice[] | null>(null);
-  const latest = useRef(""), change = useRef(onChange);
+  const change = useRef(onChange), written = useRef(""), suggested = useRef({ route: "", targetCountry: "" });
   useEffect(() => { change.current = onChange; });
 
-  // Row 7: the key is the current normalized player email. A new email clears the confirmed level and starts a new lookup; a late answer for an older email is ignored.
-  const email = playerEmail.trim().toLowerCase();
+  // Route and target country: suggested from the country and the passports while the closer has not changed them (they still hold the last suggestion, or nothing).
   useEffect(() => {
-    latest.current = email;
-    change.current({ playingLevel: "", playingLevelConfirmed: "" });
-    if (!emailOk(email)) { setLookup("idle"); return; }
-    setLookup("searching");
-    const timer = window.setTimeout(async () => {
-      let level = "";
-      try {
-        const response = await fetch(`/api/onboarding/playing-level?email=${encodeURIComponent(email)}`, { headers: { accept: "application/json" } });
-        if (response.ok) level = String(((await response.json()) as { level?: unknown }).level ?? "").trim();
-      } catch { level = ""; }
-      if (latest.current !== email) return;
-      setLookup(level ? "found" : "none");
-      if (level) change.current({ playingLevel: level, playingLevelConfirmed: "" });
-    }, 500);
-    return () => window.clearTimeout(timer);
-  }, [email]);
+    const next = suggestRoute(setup.country, setup.passports), last = suggested.current, patch: Partial<SetupAnswers> = {};
+    if (!setup.route || setup.route === last.route) patch.route = next.route;
+    if (!setup.targetCountry || setup.targetCountry === last.targetCountry) patch.targetCountry = next.targetCountry;
+    suggested.current = next;
+    if ((patch.route !== undefined && patch.route !== setup.route) || (patch.targetCountry !== undefined && patch.targetCountry !== setup.targetCountry)) change.current({ ...patch, routeConfirmed: "" });
+    // Only a new country or passport list suggests again.
+  }, [setup.country, setup.passports]);
 
-  // Row 10: the package default seeds the text while it is empty or still another package's default.
+  // "Why this pathway" is written from the program, the route and the target while it still holds what was written last (or nothing); an edited text is kept.
   useEffect(() => {
-    const fallback = DEFAULT_PATHWAY[setup.package] ?? "";
-    if (fallback && (!setup.pathway || Object.values(DEFAULT_PATHWAY).includes(setup.pathway)) && setup.pathway !== fallback) change.current({ pathway: fallback });
-  }, [setup.package, setup.pathway]);
+    const text = pathwayText(setup.package, setup.route, setup.targetCountry);
+    if ((!setup.pathway || setup.pathway === written.current || Object.values(DEFAULT_PATHWAY).includes(setup.pathway)) && text !== setup.pathway) change.current({ pathway: text });
+    written.current = text;
+  }, [setup.package, setup.route, setup.targetCountry, setup.pathway]);
 
   // Rows 17 and 18: the allowed choices for the route and package, with the preselection rule from the server.
   useEffect(() => {
@@ -63,47 +55,45 @@ export function LetterSetupSection({ setup, errors, onChange, playerEmail, today
   }, [setup.route, setup.package]);
 
   const storyOptions = useMemo(() => [...(choices ?? []).map(story => ({ value: story.id, label: `${story.name}: ${story.text}${story.match ? "" : " (package default)"}` })), { value: NO_CASE_STUDY, label: "No case study" }], [choices]);
-  const levelHelp = lookup === "searching" ? "Looking up the level from the application…" : lookup === "found" ? "From the player's application. Confirm it with the player, or change it."
-    : lookup === "none" ? "Not found in the application. Enter the level the player gave you." : "Enter the player's email first to look it up, or type the level.";
-  const text = (name: "letterGoal" | "targetLevel" | "firstMove", label: string, placeholder: string, help?: string) => (
-    <FormField label={label} required error={err(name)} help={help}>
-      <Input name={name} value={setup[name]} maxLength={LETTER_LIMITS[name]} placeholder={placeholder} onChange={event => onChange({ [name]: event.target.value })} />
-    </FormField>
-  );
+  const suggestion = suggested.current.route && setup.route === suggested.current.route ? "Suggested from the player's country and passport." : undefined;
   return (
     <FormSection id="letter" {...LETTER_SECTION}>
       <div className="wizard-grid">
         <FormField label="Strategy call date" required error={err("strategyCallOn")}>
           <DatePicker name="strategyCallOn" value={setup.strategyCallOn} max={today} placeholder="Date of the call" onChange={value => onChange({ strategyCallOn: value })} />
         </FormField>
-        {text("letterGoal", "Player's goal", "In the player's words", "Shown in quotes under Your goal.")}
-        <FormField label="Where the player is now" required error={err("playingLevel")} help={levelHelp}>
-          <Input name="playingLevel" value={setup.playingLevel} maxLength={LETTER_LIMITS.playingLevel} placeholder="For example Semi pro lower" onChange={event => onChange({ playingLevel: event.target.value, playingLevelConfirmed: "" })} />
+        <FormField label="Player's goal" required error={err("goal")} help="Jay to confirm the options.">
+          <Dropdown name="goal" options={GOALS} placeholder="Choose the goal" value={setup.goal} onChange={value => onChange({ goal: value })} />
+        </FormField>
+        <FormField label="In their words" error={err("letterGoal")} help="Optional. Shown in quotes under Your goal instead of the option.">
+          <Input name="letterGoal" value={setup.letterGoal} maxLength={LETTER_LIMITS.letterGoal} placeholder="Optional" onChange={event => onChange({ letterGoal: event.target.value })} />
+        </FormField>
+        <FormField label="Current level" required error={err("playingLevel")}>
+          <Dropdown name="playingLevel" options={LEVEL_OPTIONS} placeholder="Choose the level" value={setup.playingLevel} onChange={value => onChange({ playingLevel: value })} />
         </FormField>
         <FormField label="Level detail" error={err("playingLevelDetail")} help="Optional. Shown in brackets, for example US college, NCAA Division II.">
           <Input name="playingLevelDetail" value={setup.playingLevelDetail} maxLength={LETTER_LIMITS.playingLevelDetail} placeholder="Optional" onChange={event => onChange({ playingLevelDetail: event.target.value })} />
         </FormField>
       </div>
-      <div>
-        <Checkbox name="playingLevelConfirmed" label="I confirmed this level with the player" description="Required: the looked-up level, or the one you typed, is what the player told you."
-          checked={setup.playingLevelConfirmed === "yes"} aria-invalid={err("playingLevelConfirmed") ? true : undefined} onChange={event => onChange({ playingLevelConfirmed: event.target.checked ? "yes" : "" })} />
-        {err("playingLevelConfirmed") && <p className="field-error" role="alert">{err("playingLevelConfirmed")}</p>}
-      </div>
       <div className="wizard-grid">
-        {text("targetLevel", "Target for the first move", "Level and region")}
-        {text("firstMove", "What the first move must achieve", "One line")}
-      </div>
-      <FormField label="Why this pathway" required error={err("pathway")} help="Starts from the package's text. Edit it to fit the player.">
-        <TextareaField bare name="pathway" rows={3} value={setup.pathway} maxLength={LETTER_LIMITS.pathway} placeholder="Why this pathway fits the player's goal" onChange={event => onChange({ pathway: event.target.value })} />
-      </FormField>
-      <div className="wizard-grid">
-        <FormField label="Route" required error={err("route")}>
-          <Dropdown name="route" options={ROUTES} placeholder="Choose the route" value={setup.route} onChange={value => onChange({ route: value })} />
+        <FormField label="Route" required error={err("route")} help={suggestion}>
+          <Dropdown name="route" options={ROUTES} placeholder="Choose the route" value={setup.route} onChange={value => onChange({ route: value, routeConfirmed: "" })} />
+        </FormField>
+        <FormField label="Target country" required error={err("targetCountry")} help="Drives the window countdown.">
+          <Dropdown name="targetCountry" options={COUNTRIES} placeholder="Choose a country" value={setup.targetCountry} onChange={value => onChange({ targetCountry: value, routeConfirmed: "" })} />
         </FormField>
         <FormField label="Case study" required error={err("caseStudy")} help={!setup.route || !setup.package ? "Choose the package and the route first." : choices && choices.length > 1 && !setup.caseStudy ? "Several stories match. Choose one." : undefined}>
           <Dropdown name="caseStudy" options={storyOptions} placeholder="Choose a case study" value={setup.caseStudy} disabled={!choices} onChange={value => onChange({ caseStudy: value })} />
         </FormField>
       </div>
+      <div>
+        <Checkbox name="routeConfirmed" label="I confirmed the route, target country and case study with the player" checked={setup.routeConfirmed === "yes"}
+          aria-invalid={err("routeConfirmed") ? true : undefined} onChange={event => onChange({ routeConfirmed: event.target.checked ? "yes" : "" })} />
+        {err("routeConfirmed") && <p className="field-error" role="alert">{err("routeConfirmed")}</p>}
+      </div>
+      <FormField label="Why this pathway" required error={err("pathway")} help="Written from the package and the route. Edit it to fit the player.">
+        <TextareaField bare name="pathway" rows={3} value={setup.pathway} maxLength={LETTER_LIMITS.pathway} placeholder="Why this pathway fits the player's goal" onChange={event => onChange({ pathway: event.target.value })} />
+      </FormField>
     </FormSection>
   );
 }

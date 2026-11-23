@@ -178,8 +178,8 @@ export function payerReminderMail(input: { to: string; kind: ReminderKind; playe
   const lead = second
     ? `This is a reminder that ${who} second payment of ${input.amount} is due on ${longDate(input.date)}. Use the same reference as the first payment.`
     : input.kind === "expiry"
-      ? `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM offer ends ${input.deadline ? `at ${input.deadline}` : `at the end of ${expiryWhen(input.date, input.today)}`}. Complete the payment of ${input.amount} before then to keep the place.`
-      : `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM place is waiting. Complete the payment of ${input.amount} before the offer ends ${input.deadline ? `at ${input.deadline}` : `on ${longDate(input.date)}`}.`;
+      ? `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM offer ends ${input.deadline ? `on ${input.deadline}` : `at the end of ${expiryWhen(input.date, input.today)}`}. Complete the payment of ${input.amount} before then to keep the place.`
+      : `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM place is waiting. Complete the payment of ${input.amount} before the offer ends ${input.deadline ? `on ${input.deadline}` : `on ${longDate(input.date)}`}.`;
   const next = second ? "The payment screen shows the bank details and the reference. Upload the proof of payment there after the transfer." : "Sign in to the portal: the payment screen shows how to pay and the reference. Contact FXP first about any payment issue.";
   const link = new URL("/player/payment", input.baseUrl).href;
   const subject = reminderSubject(input.kind, input.date, input.today);
@@ -206,7 +206,7 @@ export const FLAG_BODY: Record<FlagKind, string> = {
 };
 /** The flag body; the closer flag names the expiry date, or "today" (review round 6, item 2); a timed offer its exact time and zone (issue #152). */
 export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string; deadline?: string }) => kind === "closer" && expiry
-  ? `The offer ends ${expiry.deadline ? `at ${expiry.deadline}` : `at the end of ${expiryWhen(expiry.date, expiry.today)}`}. Contact the player, or set a new expiry date on the registration.` : FLAG_BODY[kind];
+  ? `The offer ends ${expiry.deadline ? `on ${expiry.deadline}` : `at the end of ${expiryWhen(expiry.date, expiry.today)}`}. Contact the player, or set a new expiry date on the registration.` : FLAG_BODY[kind];
 export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string; deadline?: string } }): Mail {
   const name = bodyLine(input.playerName) || "A player";
   const subject = FLAG_TITLE[input.kind](name, input.seq), body = flagBody(input.kind, input.expiry);

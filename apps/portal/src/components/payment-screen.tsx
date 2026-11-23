@@ -1,4 +1,4 @@
-import { Alert, BankDetailsList, Card, Divider, PaymentResult, buttonClass } from "@fxp/design-system";
+import { Alert, BankDetailsList, Card, DeadlineCountdown, Divider, PaymentResult, buttonClass } from "@fxp/design-system";
 import { BANK_FIELDS, TERMS_OF_SERVICE } from "@/lib/payment-plan";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
 import { ProofForm, SignOutLink, TermsForm } from "./payment-forms";
@@ -34,7 +34,9 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
   // Owner, 19 Nov: while the wizard shows, its title sits inside the step card and the offer alert below it.
   const wizard = !proofUploaded && !paid && !card && !screen.expired;
   const title = topUpRejected ? "Complete your payment" : screen.playerText;
-  const offerOpen = <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>{screen.timed ? "Complete your payment before then." : "Complete your payment before the end of that day."}</Alert>;
+  // Issue #173: a live countdown to the offer's end (emails show the date only).
+  const offerOpen = <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>{screen.timed ? "Complete your payment before then." : "Complete your payment before the end of that day."}
+    {screen.deadlineMs !== undefined && <div><DeadlineCountdown deadlineMs={screen.deadlineMs} label="Offer ends in" expiredLabel="Offer ended" /></div>}</Alert>;
   return (
     <div className="admin-grid">
       {!wizard && !verifying && !card && !paid && <h1>{title}</h1>}

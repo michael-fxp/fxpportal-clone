@@ -3,6 +3,7 @@ import { phoneCountries, validatePhone } from "@fxp/design-system/phone";
 import { amountOk, dateOk, emailOk, normalizeAmount } from "./onboarding";
 import { emptyLetterAnswers, validateLetterSetup } from "./letter-fields";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
+import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, positionList, presetExpiryDate, vatOk } from "./registration";
 
 /**
  * The new onboarding payment flow (issue #145, plan 0108). Pure: no database, no clock (today and the time zone are passed in), no React. Shared by the setup form, the API,
@@ -183,16 +184,25 @@ export const PACKAGE_PROGRAM: Record<string, string> = { one_window: "Single Win
 export const PAYMENT_OPTIONS = [{ value: "full", label: "Pay in full" }, { value: "split", label: "Split" }] as const;
 
 /** What the closer types on the setup form. Strings, like the onboarding answers. Issue #152 adds the letter fields (`LetterAnswers`, lib/letter-fields.ts). */
+/**
+ * What the closer types on the setup form. Strings, like the onboarding answers. Issue #152 adds the letter fields (`LetterAnswers`, lib/letter-fields.ts). Issue #173 adds the
+ * lead (`leadContactId`, the GHL contact picked in the lead search), the offer currency, the expiry preset, the VAT question, the player's profile from the lead (date of birth,
+ * nationality, passports, up to 3 positions) and the payer choice ("Player is paying", ticked = "yes"; else Parent or Someone else).
+ */
 export type SetupAnswers = LetterAnswers & {
   package: string; windows: string; paymentOption: string; btPrice: string;
   splitFirst: string; splitSecond: string; splitDueDate: string;
-  offerExpiresOn: string; country: string;
-  payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string;
+  offerExpiresOn: string; expiryPreset: string; country: string; currency: string; euHome: string; leadContactId: string;
+  dateOfBirth: string; nationality: string; passports: string; positions: string;
+  payerIsPlayer: string; payerKind: string; payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string;
 };
 export const emptySetup = (): SetupAnswers => ({
-  package: "", windows: "", paymentOption: "full", btPrice: "", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "", country: "",
-  payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(),
+  package: "", windows: "", paymentOption: "full", btPrice: "", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "", expiryPreset: "", country: "", currency: "", euHome: "",
+  leadContactId: "", dateOfBirth: "", nationality: "", passports: "", positions: "",
+  payerIsPlayer: "", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(),
 });
+/** The player's contact details from the answers: the payer when "Player is paying" is ticked. */
+export type SetupPlayer = { firstName: string; lastName: string; email: string; phoneCountry: string; whatsappNational: string };
 
 const toMinor = (text: string) => { const [whole, fraction = ""] = normalizeAmount(text).split("."); return Number(whole) * 100 + Number(fraction.padEnd(2, "0")); };
 
@@ -201,6 +211,9 @@ export type Setup = {
   package: "one_window" | "two_window"; windows: string; paymentOption: "full" | "split"; price: Pricing;
   split: { firstMinor: number; secondMinor: number; dueDate: string | null } | null; custom: boolean;
   offerExpiresOn: string; country: string; settlementCurrency: BankCurrency; payer: { name: string; email: string; whatsapp: string };
+  /** Issue #173: who pays, the GHL contact picked in the lead search (null when none was picked), the expiry preset, the VAT answer and the player's profile. */
+  payerKind: "player" | "parent" | "other"; leadContactId: string | null; expiryPreset: string; euHome: "yes" | "no" | "not_sure";
+  profile: { dateOfBirth: string; nationality: string; passports: string; positions: string[] };
   /** Issue #152: the letter fields and the offer deadline (UTC instant, zone). The case study is resolved against the library by the server (onboarding.ts). */
   letter: LetterSetup;
 };
@@ -208,7 +221,7 @@ export type Setup = {
 /** Keys a browser may send that the server ignores (it recalculates them). */
 export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving"];
 /** Validates the setup. `today` is the business date: the expiry cannot be in the past; `nowMs` checks the offer deadline is in the future. Errors are keyed by field. */
-export function validateSetup(input: unknown, today: string, nowMs: number): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
+export function validateSetup(input: unknown, today: string, nowMs: number, player?: SetupPlayer): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const sent = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   // A standard price or saving sent by a browser is dropped, never read: the server works them out from the bank transfer price.
@@ -216,6 +229,29 @@ export function validateSetup(input: unknown, today: string, nowMs: number): { o
   const allowed = new Set(Object.keys(emptySetup()));
   if (Object.keys(raw).some(key => !allowed.has(key))) return { ok: false, errors: { setup: "Check the form and try again." } };
   const s = { ...emptySetup(), ...Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, typeof value === "string" ? value.trim() : ""])) } as SetupAnswers;
+  // Issue #173 (5.5, 5.6): the offer ends at 23:59 in the player's country; the zone comes from the country, never from the browser. A preset sets the date from now.
+  const countryKnown = phoneCountries.some(country => country.iso === s.country.toLowerCase());
+  if (countryKnown) { s.offerZone = countryZone(s.country); s.offerExpiresTime = OFFER_END_TIME; }
+  if (s.expiryPreset && !isExpiryPreset(s.expiryPreset)) errors.expiryPreset = "Choose 48 hours, 72 hours, 7 days or a custom date.";
+  else if (countryKnown) s.offerExpiresOn = presetExpiryDate(s.expiryPreset, nowMs, s.offerZone) ?? s.offerExpiresOn;
+  if (!s.currency) s.currency = settlementCurrency(s.country);
+  if (!currencyOk(s.currency)) errors.currency = "Choose the offer currency.";
+  if (!vatOk(s.euHome)) errors.euHome = "Answer whether the player's permanent home address is in the EU.";
+  if (s.leadContactId && !LEAD_ID.test(s.leadContactId)) errors.leadContactId = "Search the lead again.";
+  if (s.dateOfBirth && (!dateOk(s.dateOfBirth) || s.dateOfBirth >= today)) errors.dateOfBirth = "Enter a real date of birth in the past.";
+  if (s.nationality.length > 80) errors.nationality = "Keep this under 80 characters.";
+  if (s.passports.length > 200) errors.passports = "Keep this under 200 characters.";
+  const positions = positionList(s.positions);
+  if (positions.length > 3) errors.positions = "Enter up to 3 positions.";
+  else if (positions.some(item => item.length > 40)) errors.positions = "Keep each position under 40 characters.";
+  // Issue #173 (5.2): ticked "Player is paying" copies the player's name, email and WhatsApp. Under 18, a parent pays.
+  const minor = (ageOn(s.dateOfBirth, today) ?? 99) < 18;
+  const playerPays = s.payerIsPlayer === "yes";
+  if (playerPays && player) {
+    s.payerName = [player.firstName, player.lastName].map(part => part.trim()).filter(Boolean).join(" "); s.payerEmail = player.email; s.payerPhoneCountry = player.phoneCountry; s.payerWhatsappNational = player.whatsappNational;
+  }
+  if (minor && (playerPays || s.payerKind !== "parent")) errors.payerIsPlayer = "The player is under 18, so a parent pays. Enter the parent's details.";
+  else if (!playerPays && s.payerIsPlayer !== "" && !PAYER_KINDS.some(kind => kind.value === s.payerKind)) errors.payerKind = "Choose who pays.";
   if (!PACKAGES.some(item => item.value === s.package)) errors.package = "Choose One Window or Two Window.";
   if (!s.windows) errors.windows = "Enter the window or windows agreed on the call.";
   else if (s.windows.length > 200) errors.windows = "Keep this under 200 characters.";
@@ -227,7 +263,7 @@ export function validateSetup(input: unknown, today: string, nowMs: number): { o
   if (!phoneCountries.some(country => country.iso === s.country.toLowerCase())) errors.country = "Choose the player's country.";
   if (!s.payerName) errors.payerName = "Enter the payer's name.";
   else if (s.payerName.length > 240) errors.payerName = "Keep this under 240 characters.";
-  if (!emailOk(s.payerEmail)) errors.payerEmail = "Enter a valid payer's email address.";
+  if (!emailOk(s.payerEmail)) errors.payerEmail = minor ? "Enter the parent's email address." : "Enter a valid payer's email address.";
   const phoneProblem = validatePhone(s.payerPhoneCountry, s.payerWhatsappNational, true);
   if (phoneProblem) errors.payerWhatsappNational = phoneProblem;
   const letter = validateLetterSetup({ ...s, expiresOn: errors.offerExpiresOn ? "" : s.offerExpiresOn }, today, nowMs);
@@ -254,7 +290,9 @@ export function validateSetup(input: unknown, today: string, nowMs: number): { o
     ok: true,
     setup: {
       package: s.package as Setup["package"], windows: s.windows, paymentOption: s.paymentOption as Setup["paymentOption"], price: pricing(btMinor), split, custom,
-      offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: settlementCurrency(s.country),
+      offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: s.currency as BankCurrency,
+      payerKind: playerPays ? "player" : s.payerKind === "parent" ? "parent" : "other", leadContactId: s.leadContactId || null, expiryPreset: s.expiryPreset || "custom",
+      euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, nationality: s.nationality, passports: s.passports, positions },
       payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") }, letter: letter.setup!,
     },
   };

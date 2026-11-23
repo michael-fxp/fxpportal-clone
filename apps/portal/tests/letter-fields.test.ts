@@ -9,7 +9,7 @@ import { LETTER_SETUP } from "./onboarding-fixtures";
 
 /* Issue #152, "Acceptance Letter: personalised fields": the pure rules (validation, deadline, case study choice, the snapshot the Worker draws). */
 const NOW = Date.parse("2026-11-18T02:00:00Z"), TODAY = "2026-11-18";
-const answers = (patch: Record<string, string> = {}) => ({ ...LETTER_SETUP, expiresOn: "2026-11-30", ...patch });
+const answers = (patch: Record<string, string> = {}) => ({ ...LETTER_SETUP, offerExpiresTime: "23:59", offerZone: "UTC", expiresOn: "2026-11-30", ...patch });
 
 test("row 14: a local date and time in an IANA zone maps to exactly one instant; DST gaps and overlaps are refused", () => {
   assert.deepEqual(zonedInstant("2026-11-17", "18:00", "Europe/London"), { ok: true, ms: Date.parse("2026-11-17T18:00:00Z") });
@@ -30,16 +30,20 @@ test("one effective deadline: the UTC deadline, or the end of the date in the bu
   assert.equal(effectiveDeadlineMs({ offer_expires_on: "2026-11-30", offer_deadline_at: null }, "UTC"), Date.parse("2026-12-01T00:00:00Z"));
 });
 
-test("validation: rows 4, 6, 8, 9, 10 required and trimmed by the caller, max lengths, call date not in the future, level confirmed, route from the list, deadline in the future", () => {
+test("validation: call date, goal, level tier, pathway, route, target country and the confirmation required, max lengths, call date not in the future, deadline in the future", () => {
   assert.ok(validateLetterSetup(answers(), TODAY, NOW).setup);
-  const empty = validateLetterSetup(answers({ strategyCallOn: "", letterGoal: "", targetLevel: "", firstMove: "", pathway: "", route: "", caseStudy: "" }), TODAY, NOW).errors;
-  for (const key of ["strategyCallOn", "letterGoal", "targetLevel", "firstMove", "pathway", "route", "caseStudy"]) assert.ok(empty[key], key);
+  const empty = validateLetterSetup(answers({ strategyCallOn: "", goal: "", pathway: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "" }), TODAY, NOW).errors;
+  for (const key of ["strategyCallOn", "goal", "pathway", "route", "targetCountry", "routeConfirmed", "caseStudy"]) assert.ok(empty[key], key);
+  // Issue #173: "In their words" is optional (the goal option stands in); the target and first-move rows are gone; the level is a tier from the list.
+  for (const key of ["letterGoal", "targetLevel", "firstMove"]) assert.ok(!empty[key], key);
+  assert.equal(validateLetterSetup(answers({ letterGoal: "" }), TODAY, NOW).setup?.letterGoal, "Play abroad on a paid contract");
+  assert.equal(validateLetterSetup(answers(), TODAY, NOW).setup?.targetLevel, "Sweden");
+  assert.ok(validateLetterSetup(answers({ playingLevel: "Semi pro lower" }), TODAY, NOW).errors.playingLevel);
   assert.ok(validateLetterSetup(answers({ letterGoal: "x".repeat(LETTER_LIMITS.letterGoal + 1) }), TODAY, NOW).errors.letterGoal);
   assert.ok(validateLetterSetup(answers({ pathway: "x".repeat(LETTER_LIMITS.pathway + 1) }), TODAY, NOW).errors.pathway);
   assert.ok(!validateLetterSetup(answers({ pathway: "x".repeat(LETTER_LIMITS.pathway) }), TODAY, NOW).errors.pathway);
   assert.ok(validateLetterSetup(answers({ strategyCallOn: "2026-11-19" }), TODAY, NOW).errors.strategyCallOn, "not in the future");
   assert.ok(validateLetterSetup(answers({ strategyCallOn: "2026-02-30" }), TODAY, NOW).errors.strategyCallOn, "a real date");
-  assert.ok(validateLetterSetup(answers({ playingLevelConfirmed: "" }), TODAY, NOW).errors.playingLevelConfirmed);
   assert.ok(validateLetterSetup(answers({ playingLevel: "" }), TODAY, NOW).errors.playingLevel);
   assert.ok(!validateLetterSetup(answers({ playingLevelDetail: "" }), TODAY, NOW).errors.playingLevelDetail, "the bracketed detail may be blank");
   assert.ok(validateLetterSetup(answers({ route: "moon_to_mars" }), TODAY, NOW).errors.route);

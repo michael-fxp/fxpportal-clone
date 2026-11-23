@@ -22,9 +22,10 @@ import { LETTER_SETUP, validAnswers } from "./onboarding-fixtures";
 const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z");
 const CLOSER: OnboardingActor = { id: "closer-1", email: "closer@example.test", role: "closer", status: "active", mustChangePassword: false, name: "Cara Closer" };
 const setup = (patch: Record<string, string> = {}) => ({
-  package: "two_window", windows: "Summer 2027", paymentOption: "full", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
+  package: "two_window", windows: "Summer 2027", paymentOption: "full", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "GB",
   payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...LETTER_SETUP,
-  route: "north_america_to_oceania", caseStudy: "story-robert", offerExpiresTime: "18:00", offerZone: "Europe/London", ...patch,
+  // Issue #173: the offer ends at 23:59 in the player's country (GB: Europe/London), whatever time or zone a browser sends.
+  route: "north_america_to_oceania", caseStudy: "story-robert", offerExpiresTime: "18:00", offerZone: "Asia/Tokyo", ...patch,
 });
 async function onboard(deps: Parameters<typeof handleOnboarding>[1], email: string, setupPatch: Record<string, string> = {}) {
   const form = new FormData();
@@ -62,21 +63,23 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
     assert.equal(saved.status, 200, await saved.clone().text());
     const { id } = await saved.json() as { id: string };
     const row = await w.database.prepare("SELECT * FROM payment_plans WHERE submission_id = ?").bind(id).first<Record<string, unknown>>();
-    assert.equal(row?.offer_deadline_at, "2026-11-30T18:00:00.000Z"); assert.equal(row?.offer_zone, "Europe/London"); assert.equal(row?.offer_expires_time, "18:00");
+    assert.equal(row?.offer_deadline_at, "2026-11-30T23:59:00.000Z"); assert.equal(row?.offer_zone, "Europe/London"); assert.equal(row?.offer_expires_time, "23:59");
     assert.deepEqual([row?.case_study_choice, row?.case_study_name, row?.case_study_url, row?.case_study_match], ["story-robert", "Robert", "https://stories.example/robert", 1]);
-    assert.equal(row?.letter_goal, LETTER_SETUP.letterGoal); assert.equal(row?.playing_level_detail, null);
+    assert.equal(row?.letter_goal, LETTER_SETUP.letterGoal); assert.equal(row?.playing_level_detail, null); assert.equal(row?.first_move, null);
+    assert.deepEqual([row?.target_country, row?.target_level, row?.goal_key, row?.eu_home, row?.expiry_preset], ["SE", "Sweden", "move_abroad", "no", "custom"]);
     // A later library edit does not change the plan's copy.
     await w.database.prepare("UPDATE case_studies SET name = 'Changed' WHERE id = 'story-robert'").run();
     assert.equal((await w.database.prepare("SELECT case_study_name FROM payment_plans WHERE submission_id = ?").bind(id).first<{ case_study_name: string }>())?.case_study_name, "Robert");
     // The letter: the Worker's PDF from the snapshot, the issue date saved, the deadline in "your time" for the player and with the zone name for the payer's copy.
     assert.deepEqual(w.sent.map(mail => mail.subject), [LETTER_SUBJECT, `${LETTER_SUBJECT} (copy)`]);
-    assert.deepEqual(w.rendered.map(values => values.heldUntil), ["Monday, November 30, 2026, 18:00 your time", "Monday, November 30, 2026, 18:00 Europe/London"]);
+    assert.deepEqual(w.rendered.map(values => values.heldUntil), ["Monday, November 30, 2026, 23:59 your time", "Monday, November 30, 2026, 23:59 Europe/London"]);
     assert.equal(w.rendered[0].headlineName, "DANIEL"); assert.equal(w.rendered[0].caseStudy?.sameRoute, true);
     assert.equal(Buffer.from(w.sent[0].attachments![0].content, "base64").toString().startsWith("%PDF-1.7 worker"), true);
-    assert.match(w.sent[1].text, /Offer open until: Monday, November 30, 2026, 18:00 Europe\/London/);
+    // Issue #173: emails show the date only; the attached letter and the portal keep the time.
+    assert.match(w.sent[1].text, /Offer open until: Monday, November 30, 2026\n/); assert.doesNotMatch(w.sent[0].text, /23:59/);
     const stored = await w.database.prepare("SELECT letter_issued_on, letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_issued_on: string; letter_snapshot_json: string }>();
     assert.equal(stored?.letter_issued_on, "2026-11-18");
-    assert.equal((JSON.parse(stored!.letter_snapshot_json) as LetterSnapshot).deadlineAt, "2026-11-30T18:00:00.000Z");
+    assert.equal((JSON.parse(stored!.letter_snapshot_json) as LetterSnapshot).deadlineAt, "2026-11-30T23:59:00.000Z");
   } finally { await w.proxy.dispose(); }
 });
 
@@ -106,7 +109,7 @@ test("held letter: an offer that expired before the player letter went out is no
   let down = true;
   const w = await world({ failMail: () => down });
   try {
-    const saved = await quietly(() => onboard(w.deps, "cy@example.test", { offerExpiresOn: "2026-11-19", offerExpiresTime: "09:00" }));
+    const saved = await quietly(() => onboard(w.deps, "cy@example.test", { offerExpiresOn: "2026-11-19" }));
     const { id } = await saved.json() as { id: string };
     down = false;
     w.setClock(Date.parse("2026-11-20T00:00:00Z"));
@@ -119,23 +122,23 @@ test("held letter: an offer that expired before the player letter went out is no
       w.flow, { id: "closer-1", role: "closer", status: "active" }, id);
     assert.equal(extended.status, 200, await extended.clone().text());
     assert.equal(await quietly(() => activatePlan(w.flow, id)), "activated");
-    assert.equal(w.rendered.at(-2)?.heldUntil, "Wednesday, November 25, 2026, 09:00 your time", "the retry carries the new deadline");
+    assert.equal(w.rendered.at(-2)?.heldUntil, "Wednesday, November 25, 2026, 23:59 your time", "the retry carries the new deadline");
   } finally { await w.proxy.dispose(); }
 });
 
 test("a timed offer: reminders and the closer flag use the exact time and zone; a same-day time edit opens a new expiry reminder", async () => {
   const w = await world();
   try {
-    const saved = await quietly(() => onboard(w.deps, "di@example.test", { offerExpiresOn: "2026-11-25", offerExpiresTime: "18:00" }));
+    const saved = await quietly(() => onboard(w.deps, "di@example.test", { offerExpiresOn: "2026-11-25" }));
     const { id } = await saved.json() as { id: string };
     w.sent.length = 0;
-    w.setClock(Date.parse("2026-11-24T19:00:00Z"));
+    w.setClock(Date.parse("2026-11-25T01:00:00Z"));
     await quietly(() => runPaymentJobs(w.flow));
     const expiry = w.sent.find(mail => mail.subject.startsWith("Your FUTXPERFORM offer ends"));
     assert.ok(expiry, "inside the last 24 hours of the deadline");
-    assert.match(expiry!.text, /ends at Wednesday, November 25, 2026, 18:00 Europe\/London/);
+    assert.match(expiry!.text, /ends on Wednesday, November 25, 2026\./, "emails show the date only (issue #173)");
     const keys = (await w.database.prepare("SELECT key FROM scheduled_sends WHERE key LIKE 'reminder:expiry:%' OR key LIKE 'flag:closer:%'").all<{ key: string }>()).results.map(row => row.key);
-    assert.ok(keys.includes(`reminder:expiry:${id}:${Date.parse("2026-11-25T18:00:00Z") / 1000}`), keys.join());
+    assert.ok(keys.includes(`reminder:expiry:${id}:${Date.parse("2026-11-25T23:59:00Z") / 1000}`), keys.join());
     await w.database.prepare("UPDATE payment_plans SET offer_expires_time = '18:30', offer_deadline_at = '2026-11-25T18:30:00.000Z' WHERE submission_id = ?").bind(id).run();
     w.sent.length = 0;
     await quietly(() => runPaymentJobs(w.flow));

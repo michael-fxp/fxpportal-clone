@@ -11,7 +11,8 @@ import { requireSameOrigin } from "./security";
 import { openingLedger, postEntries } from "./payments-ledger";
 import type { OpeningLedger } from "./payments-ledger";
 import { PACKAGE_PROGRAM, todayIn, validateSetup } from "@/lib/payment-plan";
-import type { Setup } from "@/lib/payment-plan";
+import { payerContactPatch } from "@/lib/registration";
+import type { Setup, SetupPlayer } from "@/lib/payment-plan";
 import { activatePlan, alertReviewers, loadPlan, planStatements } from "./payment-flow";
 import { resolveStory } from "./case-studies";
 import type { FlowDeps } from "./payment-flow";
@@ -126,6 +127,11 @@ async function readForm(request: Request, contentType: string): Promise<FormData
   catch { return "invalid"; }
 }
 
+/** Issue #173: the player's contact details from the sent answers, for "Player is paying". */
+function playerOf(answers: unknown): SetupPlayer {
+  const a = (typeof answers === "object" && answers !== null ? answers : {}) as Record<string, unknown>, str = (key: string) => (typeof a[key] === "string" ? (a[key] as string).trim() : "");
+  return { firstName: str("firstName"), lastName: str("lastName"), email: str("playerEmail").toLowerCase(), phoneCountry: str("phoneCountry"), whatsappNational: str("whatsappNational") };
+}
 export async function handleOnboarding(request: Request, deps: OnboardingDeps): Promise<Response> {
   const now = deps.now ?? Date.now;
   try { requireSameOrigin(request); } catch { return generic(403, "Forbidden."); }
@@ -164,11 +170,11 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     try { if (typeof rawSetup !== "string" || rawSetup.length > MAX_ANSWERS_BYTES) return generic(400); parsedSetup = JSON.parse(rawSetup); } catch { return generic(400); }
     // The program follows the package (the setup form has no program field), so the shared answer rules still hold.
     const chosen = typeof parsedSetup === "object" && parsedSetup !== null ? PACKAGE_PROGRAM[String((parsedSetup as Record<string, unknown>).package)] : undefined;
-    if (typeof parsed === "object" && parsed !== null) parsed = { ...parsed, program: chosen ?? "" };
+    if (typeof parsed === "object" && parsed !== null) parsed = { ...parsed, program: chosen ?? "", ...payerContactPatch(parsedSetup) };
   }
   const checked = validateAll(parsed);
   if (v2) {
-    const checkedSetup = validateSetup(parsedSetup, todayIn(deps.zone ?? "Asia/Manila", now()), now());
+    const checkedSetup = validateSetup(parsedSetup, todayIn(deps.zone ?? "Asia/Manila", now()), now(), playerOf(parsed));
     if (!checkedSetup.ok || !checked.ok) return json({ error: "Check the form and try again.", fields: { ...(checked.ok ? {} : checked.errors), ...(checkedSetup.ok ? {} : checkedSetup.errors) } }, 400);
     setup = checkedSetup.setup;
     // Issue #152, rows 17 and 18: the chosen story must be one of the allowed choices for this route and package, with an https link; it is copied onto the plan.

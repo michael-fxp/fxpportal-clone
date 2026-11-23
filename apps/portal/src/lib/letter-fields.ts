@@ -1,5 +1,7 @@
 import { addDays, defaultSplit, euro, longDate, secondDueText } from "./payment-plan";
 import { dateOk } from "./onboarding";
+import { GOALS, countryCode, letterGoalText, tierOk } from "./registration";
+import { phoneCountries } from "@fxp/design-system/phone";
 
 /**
  * Issue #152, "Acceptance Letter: personalised fields". Pure: the closer's letter fields and their checks, the offer deadline (local date and time in an IANA zone, one UTC instant),
@@ -8,7 +10,8 @@ import { dateOk } from "./onboarding";
 
 /* ---------- Fields and limits (Owner question 7: 200 for rows 6 to 9, 400 for row 10) ---------- */
 
-export const LETTER_LIMITS = { letterGoal: 200, playingLevel: 200, playingLevelDetail: 200, targetLevel: 200, firstMove: 200, pathway: 400 } as const;
+/** Issue #173: `letterGoal` is the optional "In their words" line beside the goal dropdown; the target and first-move rows are gone. */
+export const LETTER_LIMITS = { letterGoal: 200, playingLevel: 200, playingLevelDetail: 200, pathway: 400 } as const;
 
 /** Routes for case studies (Owner question 6): a controlled list, the same in the picker and on the server. */
 export const ROUTES = [
@@ -53,16 +56,23 @@ export const GUARANTEE_INTRO: Record<string, string> = {
 };
 
 /** What the closer types for the letter. Strings, like the rest of the setup. */
+/**
+ * What the closer types for the letter. Strings, like the rest of the setup. Issue #173: `goal` is the dropdown and `letterGoal` the optional "In their words" line; `playingLevel` is
+ * the tier dropdown; `targetCountry` and the route are suggested from country and passport and confirmed (`routeConfirmed`). `offerExpiresTime` and `offerZone` are not typed any
+ * more: the setup sets them from the player's country (23:59 there).
+ */
 export type LetterAnswers = {
-  strategyCallOn: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; playingLevelConfirmed: string; targetLevel: string; firstMove: string; pathway: string;
-  route: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
+  strategyCallOn: string; goal: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; pathway: string;
+  route: string; targetCountry: string; routeConfirmed: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
 };
 export const emptyLetterAnswers = (): LetterAnswers => ({
-  strategyCallOn: "", letterGoal: "", playingLevel: "", playingLevelDetail: "", playingLevelConfirmed: "", targetLevel: "", firstMove: "", pathway: "", route: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
+  strategyCallOn: "", goal: "", letterGoal: "", playingLevel: "", playingLevelDetail: "", pathway: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
 });
 /** The letter part of the setup as the server stores it. `caseStudy` is resolved later against the library (it needs the database). */
 export type LetterSetup = {
-  strategyCallOn: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; targetLevel: string; firstMove: string; pathway: string; route: string;
+  strategyCallOn: string; goal: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; pathway: string; route: string;
+  /** ISO alpha-2 (upper case); it drives the window countdown. `targetLevel` is its name, the letter's "Target for your first move". */
+  targetCountry: string; targetLevel: string;
   caseStudy: string; offerExpiresTime: string; offerZone: string; deadlineMs: number;
 };
 
@@ -113,6 +123,15 @@ export function deadlineText(ms: number, zone: string, audience: "player" | "cop
 }
 
 /**
+ * Issue #173: emails show the date only ("Tuesday, November 17, 2026"); the portal shows the time and a live countdown. The day is the deadline's local day, read one minute
+ * before it, so a deadline at the start of a day (old date-only plans) names the day that ended.
+ */
+export const deadlineDateText = (ms: number, zone: string) => weekdayDate(localOf(ms - 60_000, zone).split("T")[0]);
+/** As `timedDeadlineText`, for emails and WhatsApp: the date only. Null for a date-only plan. */
+export const timedDeadlineDate = (plan: { offer_deadline_at?: string | null; offer_zone?: string | null }) =>
+  plan.offer_deadline_at && plan.offer_zone ? deadlineDateText(Date.parse(plan.offer_deadline_at), plan.offer_zone) : null;
+
+/**
  * The one effective deadline (Offer expiry): the UTC deadline when the plan has one, else (old date-only plans) the end of the expiry date in the business zone, that is the start
  * of the next day there.
  */
@@ -143,13 +162,16 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   const errors: Record<string, string> = {};
   if (!dateOk(s.strategyCallOn)) errors.strategyCallOn = "Enter the date of the strategy call.";
   else if (s.strategyCallOn > today) errors.strategyCallOn = "The strategy call date cannot be in the future.";
-  const problems: [keyof typeof LETTER_LIMITS, string][] = [["letterGoal", "the player's goal in their words"], ["targetLevel", "the target level and region"], ["firstMove", "what the first move must achieve"], ["pathway", "why this pathway"]];
-  for (const [key, label] of problems) { const problem = freeText(s[key], LETTER_LIMITS[key], label); if (problem) errors[key] = problem; }
-  const level = freeText(s.playingLevel, LETTER_LIMITS.playingLevel, "the player's current level");
-  if (level) errors.playingLevel = level;
-  else if (s.playingLevelConfirmed !== "yes") errors.playingLevelConfirmed = "Confirm the level with the player.";
+  if (!GOALS.some(goal => goal.value === s.goal)) errors.goal = "Choose the player's goal.";
+  if (s.letterGoal.length > LETTER_LIMITS.letterGoal) errors.letterGoal = `Keep this under ${LETTER_LIMITS.letterGoal} characters.`;
+  const pathway = freeText(s.pathway, LETTER_LIMITS.pathway, "why this pathway");
+  if (pathway) errors.pathway = pathway;
+  if (!tierOk(s.playingLevel)) errors.playingLevel = "Choose the player's current level.";
   if (s.playingLevelDetail.length > LETTER_LIMITS.playingLevelDetail) errors.playingLevelDetail = `Keep this under ${LETTER_LIMITS.playingLevelDetail} characters.`;
   if (!ROUTES.some(route => route.value === s.route)) errors.route = "Choose the player's route.";
+  const target = countryCode(s.targetCountry);
+  if (!target) errors.targetCountry = "Choose the target country.";
+  if (s.routeConfirmed !== "yes") errors.routeConfirmed = "Confirm the route, target country and case study with the player.";
   if (!s.caseStudy) errors.caseStudy = "Choose a case study, or No case study.";
   let deadlineMs = 0;
   if (!zoneOk(s.offerZone)) errors.offerZone = "Choose the player's time zone.";
@@ -165,8 +187,8 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   return {
     errors,
     setup: {
-      strategyCallOn: s.strategyCallOn, letterGoal: s.letterGoal, playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail, targetLevel: s.targetLevel, firstMove: s.firstMove,
-      pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
+      strategyCallOn: s.strategyCallOn, goal: s.goal, letterGoal: letterGoalText(s.goal, s.letterGoal), playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail,
+      targetCountry: target, targetLevel: phoneCountries.find(country => country.iso === target.toLowerCase())?.name ?? target, pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
     },
   };
 }
@@ -226,7 +248,7 @@ export type LetterSnapshot = {
   personalised: LetterValues | null;
 };
 /** Has every required new field: else it is a legacy plan and keeps the plain letter. */
-export const personalised = (plan: LetterPlanRow) => !!(plan.strategy_call_on && plan.letter_goal?.trim() && plan.playing_level?.trim() && plan.target_level?.trim() && plan.first_move?.trim()
+export const personalised = (plan: LetterPlanRow) => !!(plan.strategy_call_on && plan.letter_goal?.trim() && plan.playing_level?.trim() && plan.target_level?.trim()
   && plan.pathway_text?.trim() && plan.offer_deadline_at && plan.offer_zone && plan.case_study_choice);
 /** Row 3: the first name, trimmed, upper case; PLAYER when blank. */
 export const headlineName = (firstName: unknown) => (typeof firstName === "string" && firstName.trim() ? firstName.trim().toLocaleUpperCase("en") : "PLAYER");
@@ -253,7 +275,7 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
     personalised: {
       issuedOn: longDate(input.issuedOn), reference: plan.reference, headlineName: headlineName(input.firstName), strategyCallOn: weekdayDate(plan.strategy_call_on!),
       packageLabel: LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, windows: plan.windows,
-      goal: plan.letter_goal!, playingLevel: plan.playing_level!, playingLevelDetail: plan.playing_level_detail?.trim() ?? "", targetLevel: plan.target_level!, firstMove: plan.first_move!,
+      goal: plan.letter_goal!, playingLevel: plan.playing_level!, playingLevelDetail: plan.playing_level_detail?.trim() ?? "", targetLevel: plan.target_level!, firstMove: plan.first_move?.trim() ?? "",
       pathway: plan.pathway_text!, included: [...(INCLUDED[plan.package] ?? [])], guaranteeIntro: GUARANTEE_INTRO[plan.package] ?? "",
       fullPrice: euro(plan.bt_price_minor), splitPrice: `${euro(first)} + ${euro(second)}`,
       // Full selected: the split box is a quote, its caption the default 28 days.

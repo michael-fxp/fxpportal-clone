@@ -11,6 +11,8 @@ import type { SuggestField } from "@/lib/contact-suggest";
 import { useContactSuggest } from "./use-contact-suggest";
 import { PaymentSetupSection } from "./payment-setup-section";
 import { LetterSetupSection } from "./letter-setup-section";
+import { RegistrationPlayerSection } from "./registration-player-section";
+import { countryZone, defaultCurrency, isMinor, payerContactPatch, presetExpiryDate } from "@/lib/registration";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
 
@@ -31,7 +33,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   /** Plan 0108: the new payment flow is on. The payment section is the closer setup (package, price, split, expiry, payer) and is sent as `setup`. */ newFlow?: boolean;
   /** Issue #152: today in the business time zone (the strategy call date's default and latest day). */ businessToday?: string;
 } = {}) {
-  const [setup, setSetup] = useState<SetupAnswers>(() => ({ ...emptySetup(), strategyCallOn: businessToday ?? "" }));
+  // Issue #173: "Player is paying" starts ticked and the offer starts on the 48 hour preset.
+  const [setup, setSetup] = useState<SetupAnswers>(() => ({ ...emptySetup(), strategyCallOn: businessToday ?? "", payerIsPlayer: "yes", expiryPreset: "48h" }));
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial ?? emptyAnswers());
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
@@ -99,7 +102,14 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   }
 
   function changeSetup(patch: Partial<SetupAnswers>) {
-    setSetup(current => ({ ...current, ...patch }));
+    setSetup(current => {
+      const next = { ...current, ...patch };
+      // Issue #173: the currency follows the country until the closer changes it; a preset sets the expiry date in the player's zone; under 18 a parent pays.
+      if ("country" in patch && (!current.currency || current.currency === defaultCurrency(current.country))) next.currency = defaultCurrency(next.country);
+      if (next.country && next.expiryPreset !== "custom") next.offerExpiresOn = presetExpiryDate(next.expiryPreset, Date.now(), countryZone(next.country)) ?? next.offerExpiresOn;
+      if ("dateOfBirth" in patch && isMinor(next.dateOfBirth, businessToday ?? localIsoDate())) { next.payerIsPlayer = "no"; next.payerKind = "parent"; }
+      return next;
+    });
     // The answers' program follows the package, so the shared answer rules still hold (plan 0108).
     if (patch.package) update({ program: PACKAGE_PROGRAM[patch.package] ?? "" }); else setErrors(current => { const next = { ...current }; for (const key of Object.keys(patch)) delete next[key]; return next; });
   }
@@ -122,7 +132,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     event.preventDefault();
     if (busy) return;
     // Check the whole form at once; show every problem, then move to the first one on the page.
-    const checked = validateAll(answers), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now()) : undefined;
+    const sent = newFlow ? { ...answers, ...payerContactPatch(setup) } : answers;
+    const checked = validateAll(sent), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now(), { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail.trim().toLowerCase(), phoneCountry: answers.phoneCountry, whatsappNational: answers.whatsappNational }) : undefined;
     if (!checked.ok || (checkedSetup && !checkedSetup.ok)) {
       setErrors({ ...(checked.ok ? {} : checked.errors), ...(checkedSetup && !checkedSetup.ok ? checkedSetup.errors : {}) });
       setFormError("Some answers need attention. Check the highlighted fields.");
@@ -139,7 +150,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
       let response: Response;
       // multipart/form-data: the browser sets the content type and boundary itself.
       const body = new FormData();
-      body.set("answers", JSON.stringify(answers));
+      body.set("answers", JSON.stringify(newFlow ? { ...answers, ...payerContactPatch(setup) } : answers));
       if (replaces) body.set("from", replaces);
       if (newFlow) body.set("setup", JSON.stringify(setup));
       try { response = await fetch("/api/onboarding", { method: "POST", body }); }
@@ -207,7 +218,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   return (
     <div ref={root}>
       <form className="form-card" noValidate onSubmit={submit} aria-label="Player Onboarding">
-        <FormSection id="contact" {...FORM_SECTION}>
+        {newFlow && <RegistrationPlayerSection answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} today={businessToday ?? localIsoDate()} />}
+        {!newFlow && <FormSection id="contact" {...FORM_SECTION}>
           <div className="wizard-grid">
             {nameField("firstName", "First name", "Player's first name", "given-name")}
             {nameField("lastName", "Last name", "Player's last name", "family-name")}
@@ -219,9 +231,9 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
             {guardian && emailField("guardianEmail", "Parent Email Address", "parent@example.com", false)}
             {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name" })}
           </div>
-        </FormSection>
-        {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={changeSetup} />}
-        {newFlow && <LetterSetupSection setup={setup} errors={errors} onChange={changeSetup} playerEmail={answers.playerEmail} today={businessToday ?? localIsoDate()} />}
+        </FormSection>}
+        {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={changeSetup} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
+        {newFlow && <LetterSetupSection setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} />}
         <FormSection id="payment" {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}

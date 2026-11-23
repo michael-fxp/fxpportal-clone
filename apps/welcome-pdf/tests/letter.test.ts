@@ -49,6 +49,14 @@ test("validation: optional fields may be empty, the case study may be null, the 
   assert.throws(() => parseLetterValues({ ...SAMPLE, included: "x" }), ValidationError);
 });
 
+test("issue #173: an empty first move is allowed and leaves its row out of the letter", async () => {
+  assert.equal(parseLetterValues({ ...SAMPLE, firstMove: "" }).firstMove, "");
+  const { drawn, pages } = await composeLetter({ ...SAMPLE, firstMove: "" });
+  const text = letterPageTexts(drawn, pages).join("\n");
+  assert.ok(!text.includes("What the first move must achieve"));
+  assert.ok(text.includes("Target for your first move"));
+});
+
 test("the letter shows every personalised row, the Selected badge, the portal line instead of bank details, and a clickable https case study link", async () => {
   const { drawn, pages } = await composeLetter(SAMPLE);
   const text = letterPageTexts(drawn, pages).join("\n");

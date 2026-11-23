@@ -56,7 +56,7 @@ async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ i
   const none = { id: null, reason: "no_contact" } as const;
   try {
     const database = deps.database;
-    const row = await database.prepare("SELECT ghl_contact_id, answers_json, player_email FROM onboarding_submissions WHERE id = ? AND flow_version = 2").bind(submissionId).first<{ ghl_contact_id: string | null; answers_json: string; player_email: string }>();
+    const row = await database.prepare("SELECT s.ghl_contact_id, s.answers_json, s.player_email, p.lead_contact_id FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2").bind(submissionId).first<{ lead_contact_id: string | null; ghl_contact_id: string | null; answers_json: string; player_email: string }>();
     if (!row) return none;
     if (row.ghl_contact_id) return { id: row.ghl_contact_id };
     const config = await liveGhl(deps);
@@ -69,7 +69,8 @@ async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ i
       const answers = withDefaults({ ...stored, playerEmail: stored.playerEmail || row.player_email });
       try {
         const fields = await getContactFields(config);
-        const found = await findContactByEmail(config, answers.playerEmail);
+        // Issue #173: the lead the closer picked is the player's contact, even when the email was edited after the pick. Without one, the contact with the player's email.
+        const found = row.lead_contact_id ? { id: row.lead_contact_id } : await findContactByEmail(config, answers.playerEmail);
         const { contact } = buildContact(answers, fields, { matchedBy: found ? "player" : "none", withFields: false });
         if (found) { await updateContact(config, found.id, contact); contactId = found.id; }
         else contactId = (await createContact(config, contact)).id;
