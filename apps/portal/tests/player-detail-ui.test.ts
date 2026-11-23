@@ -175,8 +175,10 @@ test("the player's My profile (issue #143; plans 0073 and 0088): no back link, t
   const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FUTXPERFORM team if you have questions." } };
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
-  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header".*?<\/header><section class="[^"]*player-detail__body/);
-  assert.match(markup, /class="ds-detail-header__title">James T\.<\/h1>/); assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/); assert.match(markup, />1-Window Pathway</);
+  // Issue #171: standalone PlayerShieldCard (name as the h1, country and flag, position with the mini pitch) centred over the ambient glow, with the facts block below it.
+  assert.match(markup, /^<div class="player-detail ds-glass-backdrop"><header class="player-detail__identity"><article class="ds-shield-card ds-player-shell__shield" data-accent="gold"[^>]*>.*?<\/article><p class="player-detail__facts">.*?<\/header><section class="[^"]*player-detail__body/);
+  assert.match(markup, /<h1 class="ds-shield-card__name" title="James T\.">James T\.<\/h1>/); assert.match(markup, /fi fi-us fis" role="img" aria-label="United States"/);
+  assert.match(markup, /title="ST · Striker"><span class="ds-shield-card__pos-code" aria-hidden="true">ST<\/span><span class="sr-only">Position: Striker<\/span><svg class="ds-position-pitch ds-shield-card__pitch"[^>]*data-position="ST"/); assert.match(markup, /<p class="player-detail__facts">Age 24 · 1-Window Pathway</);
   assert.doesNotMatch(markup, /ds-detail-header__actions|ds-tooltip-wrap/, "no Send Message or Edit for the player");
   assert.equal(markup.match(/<h1/g)?.length, 1);
   assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Activity"], "owner, 18 Nov: no Intake tab");
@@ -212,7 +214,7 @@ test("the player's CV card (plan 0075, the wizard's CV step since issue #143): t
   // Issue #164: the portal form replaces the GHL frame (no iframe, no new-tab link).
   const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false }));
   assert.doesNotMatch(frame, /<iframe|Open the form in a new tab|Save and upload/);
-  assert.match(frame, /Loading your CV form/); assert.match(frame, /aria-label="How to add your CV"/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__progress">/, "two cards: the progress, then the main card (issue #143)"); assert.doesNotMatch(frame, /cv-card-title/);
+  assert.match(frame, /Loading your CV form/); assert.match(frame, /aria-label="How to add your CV"/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress">/, "one card: the progress as its flush head, then the work (issue #171)"); assert.doesNotMatch(frame, /cv-card-title/);
   const failed = html(view({ ...base, status: "own_failed", note: "Add your position." }));
   assert.match(failed, /Add your position\./); assert.match(failed, /Upload your CV again/); assert.match(failed, /Create one with us/);
   const ready = html(view({ ...base, status: "ready_for_player" }));

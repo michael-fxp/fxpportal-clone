@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ReasonModal, SegmentedControl, StatusBadge, UploadDropzone } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ProgressStepsDisclosure, ReasonModal, SegmentedControl, StatusBadge, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_MESSAGES, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, checkCvFile, cvNoFileNotice } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
@@ -76,10 +76,10 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
   const needsChoice = status === "not_started" || status === "own_failed";
   return (
-    // Issue #143 (owner, 18 Nov): two cards, full width and left aligned: the CV progress, then the work for the player.
+    // Issue #171 (owner): one card, full width and left aligned: the CV progress as its flush head, then the work for the player.
     <div className="cv-card--player">
-      <Card className="cv-card__progress"><CvSteps bare progress={cvProgress(status, cv?.source ?? "own", "player")} /></Card>
       <Card className="cv-card__main">
+      <ProgressStepsDisclosure className="cv-card__progress" flush="head" orientation="vertical" label="CV progress" {...cvProgress(status, cv?.source ?? "own", "player")} />
 
       {oldLink && status !== "approved" && (
         <div className="cv-card__actions">
@@ -100,7 +100,7 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
           </div>
           {mode === "own" && (
             <>
-              <p className="cv-card__text">{status === "own_failed" ? "Upload your CV again as one PDF." : "Partners will see the CV you upload, so it needs to be ready to send: one PDF with your details, clubs and contact information."}</p>
+              <p className="cv-card__text">{status === "own_failed" ? "Upload your CV again as one PDF." : "Partners see this CV. Upload one ready-to-send PDF with your details, clubs and contacts."}</p>
               <CvDropzone id="cv-file" label="Your CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setFiles([]); setError(message); }} disabled={busy} />
               <div className="cv-card__actions"><Button type="button" loading={busy} onClick={upload} icon="upload">Upload</Button></div>
             </>
@@ -156,7 +156,7 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
       {cv?.hasFile && (status === "own_check" || status === "own_failed" || status === "revision_requested") && (
         <div className="cv-card__pdf"><CvPdfThumbnail src={FILE_ROUTE} label={status === "own_check" ? "The CV you uploaded" : "Previous version"} onOpen={openPdf} /></div>
       )}
-      {pdfOpen && <CvPdfModal title="Your CV" src={shownFile} copyLink={publicLink || FILE_ROUTE} downloadHref={`${FILE_ROUTE}?download=1`} onClose={() => setPdfOpen(false)} />}
+      {pdfOpen && <CvPdfModal title="Your CV" src={shownFile} copyLink={publicLink || FILE_ROUTE} downloadHref={`${FILE_ROUTE}?download=1`} zoomMenuClassName="ds-player-menu" onClose={() => setPdfOpen(false)} />}
       </Card>
     </div>
   );

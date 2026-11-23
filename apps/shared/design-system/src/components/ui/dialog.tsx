@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { cn } from "./utils";
+import { usePortalTheme } from "./portal-theme";
 
 /**
  * shadcn/ui Dialog on Radix Dialog. Differences from upstream: no Tailwind classes or icon (callers style it and draw
@@ -44,11 +45,11 @@ function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrim
 }
 
 function DialogContent({ className, overlayClassName, children, onOpenAutoFocus, onCloseAutoFocus, ...props }: ComponentProps<typeof DialogPrimitive.Content> & { overlayClassName?: string; children?: ReactNode }) {
-  const opener = useRef<HTMLElement | null>(null);
+  const opener = useRef<HTMLElement | null>(null), portal = usePortalTheme();
   return (
     <DialogPortal>
       <DialogOverlay className={overlayClassName} />
-      <DialogPrimitive.Content className={cn(className)} {...props}
+      <DialogPrimitive.Content data-theme={portal["data-theme"]} className={cn(portal.className, className)} {...props}
         onOpenAutoFocus={event => { opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null; onOpenAutoFocus?.(event); }}
         onCloseAutoFocus={event => {
           onCloseAutoFocus?.(event);

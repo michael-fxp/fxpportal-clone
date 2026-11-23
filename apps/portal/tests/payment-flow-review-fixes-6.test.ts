@@ -126,7 +126,7 @@ test("round 6 item 4: the second due date counts from the valid recorded parts o
     assert.equal(await col("awaiting_payment_split", "first_funds_on"), null, "short: not yet");
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "bank_transfer", amount: String((first - 10000) / 100), receivedOn: "2026-11-12" })).status, 200);
     assert.equal(await col("awaiting_payment_split", "first_funds_on"), "2026-11-10", "earliest valid part");
-    assert.ok((await paymentScreen(flow, payer))?.split?.secondText.includes("December 8, 2026"));
+    assert.ok((await paymentScreen(flow, payer))?.split?.secondText.includes("08/12/2026"));
     // Void the earliest part: short again, the date clears.
     const early = (await database.prepare("SELECT id FROM plan_payments WHERE submission_id = ? AND received_on = '2026-11-10'").bind(id).first<{ id: string }>())!.id;
     assert.equal((await act("awaiting_payment_split", { action: "void_payment", paymentId: early, reason: "Typo" })).status, 200);

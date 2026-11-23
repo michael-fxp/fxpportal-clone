@@ -345,6 +345,7 @@ test("the footage draft is dropped on Sign out and when the sign-in form opens, 
   assert.deepEqual([...store.keys()], ["other"]);
   const source = (name: string) => readFileSync(new URL(`../src/components/${name}`, import.meta.url), "utf8");
   assert.match(source("portal-shell.tsx"), /async function signOut\(\) \{\s*clearFootageDraft\(\);/);
+  assert.match(source("sign-out-card.tsx"), /async function signOut\(\) \{\s*setBusy\(true\);\s*clearFootageDraft\(\);/);
   assert.match(source("login-form.tsx"), /useEffect\(\(\) => clearFootageDraft\(\), \[\]\)/);
 });
 
@@ -380,7 +381,7 @@ test("issue #138: no request, no Revision requests section, on the Home step and
 
 test("issue #138: two requests are two list items, oldest first, Revision N of 3 with the UTC calendar date, every note shown (no accordion), above the What should change form", () => {
   const markup = on("player_review", { revisionsLeft: 1, revisions: REVISIONS });
-  assert.deepEqual(triggers(markup), [["Revision 1 of 3", "November 17, 2026"], ["Revision 2 of 3", "November 18, 2026"]]);
+  assert.deepEqual(triggers(markup), [["Revision 1 of 3", "17/11/2026"], ["Revision 2 of 3", "18/11/2026"]]);
   assert.ok(!markup.includes("ds-accordion") && !markup.includes("aria-expanded"), "a plain list, nothing to open");
   assert.ok(markup.includes("Trim the intro") && markup.includes("Open clip"), "every note and clip is shown");
   assert.equal(markup.match(/class="ds-show-more video-revisions__more"/g)?.length, 2, "each item's body (note, clips, status) is wrapped in Show more");

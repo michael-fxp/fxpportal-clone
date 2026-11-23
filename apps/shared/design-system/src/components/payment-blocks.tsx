@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CopyValue, copyKindFor } from "./copy-button";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { cx } from "./utils";
@@ -47,7 +48,7 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
     <div className="ds-bank">
       <div className="ds-bank__reference">
         <span className="ds-bank__reference-label">{referenceLabel}</span>
-        <strong className="ds-bank__reference-value fxp-figure">{reference}</strong>
+        <CopyValue className="ds-bank__reference-value" value={reference} label={referenceLabel} />
         {referenceHelp && <span className="ds-bank__reference-help">{referenceHelp}</span>}
       </div>
       {accounts.length === 0 && <p className="ds-bank__empty">{emptyText}</p>}
@@ -58,9 +59,9 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
             <strong>{account.currency}</strong>
             {account.primary && <span className="ds-bank__mark">Your currency</span>}
           </header>
-          {account.amounts && account.amounts.length > 0 && <p className="ds-bank__amount fxp-figure">{account.amounts.join(" · ")}</p>}
+          {account.amounts && account.amounts.length > 0 && <p className="ds-bank__amount">{account.amounts.map((amount, index) => <CopyValue key={`${index}-${amount}`} value={amount} label={account.amounts!.length > 1 ? `amount ${index + 1}` : "amount"} kind="amount" />)}</p>}
           <dl className="ds-bank__rows">
-            {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd className="fxp-figure">{row.value}</dd></div>)}
+            {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd><CopyValue value={row.value} label={row.label} kind={copyKindFor(row.label)} /></dd></div>)}
           </dl>
         </section>
       ))}

@@ -107,9 +107,9 @@ export function weekdayDate(iso: string): string {
   return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 /** "Tuesday, November 17, 2026, 18:00" in the zone, then "your time" for the player or the zone name for a copy. */
-export function deadlineText(ms: number, zone: string, audience: "player" | "copy"): string {
+export function deadlineText(ms: number, zone: string, audience: "player" | "copy", dateText: (iso: string) => string = weekdayDate): string {
   const [date, time] = localOf(ms, zone).split("T");
-  return `${weekdayDate(date)}, ${time} ${audience === "player" ? "your time" : zone}`;
+  return `${dateText(date)}, ${time} ${audience === "player" ? "your time" : zone}`;
 }
 
 /**
@@ -124,8 +124,8 @@ export function effectiveDeadlineMs(plan: { offer_expires_on: string; offer_dead
 }
 export const deadlinePassed = (plan: { offer_expires_on: string; offer_deadline_at?: string | null }, businessZone: string, nowMs: number) => nowMs >= effectiveDeadlineMs(plan, businessZone);
 /** How a deadline reads on the portal and in reminders: the exact time and zone for a timed offer; null for a date-only plan (the caller keeps the end-of-day wording). */
-export const timedDeadlineText = (plan: { offer_deadline_at?: string | null; offer_zone?: string | null }) =>
-  plan.offer_deadline_at && plan.offer_zone ? deadlineText(Date.parse(plan.offer_deadline_at), plan.offer_zone, "copy") : null;
+export const timedDeadlineText = (plan: { offer_deadline_at?: string | null; offer_zone?: string | null }, dateText?: (iso: string) => string) =>
+  plan.offer_deadline_at && plan.offer_zone ? deadlineText(Date.parse(plan.offer_deadline_at), plan.offer_zone, "copy", dateText) : null;
 
 /* ---------- Validation ---------- */
 

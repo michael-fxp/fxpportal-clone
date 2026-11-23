@@ -93,7 +93,7 @@ const EMPTY: NoticeList = { unread: 0, items: [], sound: true };
  * The top bar's bell (issues #89, #139): the latest five, reloaded on every page change, on open, after a mark-read and every 30 s while the tab is visible.
  * A new unread item since the bell mounted shows one `info` toast and plays the chime once (if "Play a sound" is on). Opening an unread one marks it read.
  */
-export function NotificationsBell() {
+export function NotificationsBell({ cardClassName }: { cardClassName?: string } = {}) {
   const pathname = usePathname(), [open, setOpen] = useState(false);
   const [marking, setMarking] = useState(false), [problem, setProblem] = useState("");
   const { toast } = useToast();
@@ -120,7 +120,7 @@ export function NotificationsBell() {
     setMarking(false);
     if (!ok) setProblem(MARK_PROBLEM);
   }
-  return <NotificationBell unread={list.unread} items={list.items} open={open} loading={feed.loading} Link={Link as ShellLink} seeAllHref="/notifications"
+  return <NotificationBell unread={list.unread} items={list.items} open={open} loading={feed.loading} Link={Link as ShellLink} seeAllHref="/notifications" cardClassName={cardClassName}
     onOpenChange={next => { setOpen(next); if (next) { setProblem(""); reload(false); } }}
     onOpenItem={openItem} onMarkAll={() => void markAll()} markingAll={marking} problem={problem} />;
 }

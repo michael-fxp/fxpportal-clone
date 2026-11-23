@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { cardPosition, eligibleCountries } from "@/lib/player-detail";
 import type { PlayerDetail } from "@/lib/player-detail";
 import { session } from "./auth";
 import { db } from "./db";
@@ -17,14 +18,14 @@ const ownContact = (account: { id: string; email: string; name: string }) => res
  * The signed-in player's own record for the wizard, Home and My profile (issue #143; plan 0073 before it). Anyone who is not a player goes to their own home.
  * `detail` is missing when the account has no record yet (the pages say the profile is being set up) or when it could not be read (`failure` says why). Read only.
  */
-export async function ownPlayerPage(): Promise<{ detail?: PlayerDetail; failure: string }> {
+export async function ownPlayerPage(): Promise<{ detail?: PlayerDetail; accountId?: string; failure: string }> {
   const current = await session();
   if (current?.user.role !== "player") redirect("/");
   try {
     const resolved = await ownContact(current.user);
     if (resolved.status !== "ready") console.warn(JSON.stringify({ event: OWN_CONTACT_EVENTS[resolved.status] }));
     const own = await getOwnPlayerDetail(await ghlConfig(), await db(), current.user, resolved);
-    return own.status === "ready" ? { detail: own.detail, failure: "" } : { failure: "" };
+    return own.status === "ready" ? { detail: own.detail, accountId: current.user.id, failure: "" } : { failure: "" };
   } catch (error) {
     if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_home_page_failed" }));
     return { failure: error instanceof GhlError ? error.message : "Your profile could not be loaded. Try again." };
@@ -43,6 +44,31 @@ export const ownPlayerSteps = cache(async (): Promise<WizardStep[] | undefined> 
   } catch (error) {
     // As ownPlayerPage: a GHL failure (a player with no D1 copy while GHL is down) is not logged; Home shows it.
     if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_sidebar_steps_failed" }));
+    return undefined;
+  }
+});
+
+/** The countries the signed-in player can play for (their passport countries), for the profile card's flags (issue #171). Cached per request; empty for anyone who is not a player, with no record, or on a read failure. */
+export const ownPlayerCountries = cache(async (): Promise<{ code: string; name: string }[]> => {
+  const current = await session();
+  if (current?.user.role !== "player") return [];
+  try {
+    const own = await ownContact(current.user);
+    return own.status === "ready" ? eligibleCountries(own.player.passportCountry) : [];
+  } catch {
+    return [];
+  }
+});
+
+
+/** The signed-in player's playing position for the player identity's position and mini pitch (issue #171): the first of GHL's primary and secondary positions, from the same per-request contact read as the flags. undefined for anyone who is not a player, with no position, no record, or on a read failure. */
+export const ownPlayerPosition = cache(async (): Promise<{ code: string; name: string } | undefined> => {
+  const current = await session();
+  if (current?.user.role !== "player") return undefined;
+  try {
+    const own = await ownContact(current.user);
+    return own.status === "ready" ? cardPosition(own.player.positions) : undefined;
+  } catch {
     return undefined;
   }
 });

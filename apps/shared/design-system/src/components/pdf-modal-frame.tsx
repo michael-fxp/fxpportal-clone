@@ -6,6 +6,7 @@ import { Alert } from "./feedback";
 import { Icon } from "./icons";
 import { Button } from "./button";
 import { Dropdown } from "./dropdown";
+import { cx } from "./utils";
 
 /** A zoom of `PdfModal`: "fit" (page width fits the modal, the default) or a share of the PDF's own page size (1 is 100%). */
 export type PdfZoom = "fit" | number;
@@ -50,7 +51,7 @@ function CopyLinkButton({ link }: { link: string }) {
  * The PDF toolbar (plan 0113, split from `PdfModalFrame`): zoom out, the zoom dropdown, zoom in, then the copy-link button (`copyLink`) and the Download link (`downloadHref`), each only when given.
  * pdf.js free. `steps` sets the zoom presets (default 50% to 200%; `PDF_ZOOM_STEPS_WIDE` goes to 400%).
  */
-export function PdfToolbar({ ready, zoom, fitScale, copyLink, downloadHref, steps = PDF_ZOOM_STEPS, onZoom }: {
+export function PdfToolbar({ ready, zoom, fitScale, copyLink, downloadHref, steps = PDF_ZOOM_STEPS, zoomMenuClassName, onZoom }: {
   ready: boolean; zoom: PdfZoom;
   /** The scale "Fit to width" draws at now, so zoom in and out step from what is on screen. */
   fitScale?: number;
@@ -59,13 +60,15 @@ export function PdfToolbar({ ready, zoom, fitScale, copyLink, downloadHref, step
   /** Where Download saves the PDF from (the server answers it as an attachment). Absent: no Download button. */
   downloadHref?: string;
   steps?: readonly number[];
+  /** Added to the portaled zoom list, for a frame with its own palette (the player's CV viewer passes `ds-player-menu`). */
+  zoomMenuClassName?: string;
   onZoom: (zoom: PdfZoom) => void;
 }) {
   const zoomIn = nextPdfZoom(zoom, 1, fitScale, steps), zoomOut = nextPdfZoom(zoom, -1, fitScale, steps);
   return (
     <div className="ds-pdf-modal__zoom" role="group" aria-label="Zoom">
       <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom out" disabled={!ready || zoomOut === null} onClick={() => { if (zoomOut !== null) onZoom(zoomOut); }}><Icon name="zoom-out" size={18} /></button>
-      <Dropdown className="ds-pdf-modal__zoom-select" menuClassName="ds-pdf-modal__zoom-menu" aria-label="Zoom level" options={steps === PDF_ZOOM_STEPS ? PDF_ZOOM_OPTIONS : pdfZoomOptions(steps)} value={String(zoom)} disabled={!ready}
+      <Dropdown className="ds-pdf-modal__zoom-select" menuClassName={cx("ds-pdf-modal__zoom-menu", zoomMenuClassName)} aria-label="Zoom level" options={steps === PDF_ZOOM_STEPS ? PDF_ZOOM_OPTIONS : pdfZoomOptions(steps)} value={String(zoom)} disabled={!ready}
         onChange={value => onZoom(value === "fit" ? "fit" : Number(value))} />
       <button type="button" className="ds-pdf-modal__tool" aria-label="Zoom in" disabled={!ready || zoomIn === null} onClick={() => { if (zoomIn !== null) onZoom(zoomIn); }}><Icon name="zoom-in" size={18} /></button>
       {copyLink && <CopyLinkButton link={copyLink} />}
@@ -103,18 +106,20 @@ export function PdfViewport({ state, page, total, children }: { state: PdfModalS
  * with the page counter ("Page 2 of 3") floating at the bottom centre of the pages.
  * No footer. The error state shows a message and "Try again" (`onRetry`).
  */
-export function PdfModalFrame({ title, state, page, total, zoom, fitScale, copyLink, downloadHref, onZoom, onRetry, onClose, children }: {
+export function PdfModalFrame({ title, state, page, total, zoom, fitScale, copyLink, downloadHref, zoomMenuClassName, onZoom, onRetry, onClose, children }: {
   title: string; state: PdfModalState; page: number; total: number; zoom: PdfZoom;
   fitScale?: number;
   /** A link to the PDF to copy. Given, a copy-link button sits after zoom in. */
   copyLink?: string;
   /** Given, a Download button sits after copy link (plan 0113). */
   downloadHref?: string;
+  /** Added to the zoom list (see `PdfToolbar`). */
+  zoomMenuClassName?: string;
   onZoom: (zoom: PdfZoom) => void; onRetry?: () => void; onClose: () => void; children?: ReactNode;
 }) {
   return (
     <Modal open size="2xl" className="ds-pdf-modal" title={title} truncateTitle onClose={onClose} headerTools={
-      <PdfToolbar ready={state === "ready"} zoom={zoom} fitScale={fitScale} copyLink={copyLink} downloadHref={downloadHref} onZoom={onZoom} />
+      <PdfToolbar ready={state === "ready"} zoom={zoom} fitScale={fitScale} copyLink={copyLink} downloadHref={downloadHref} zoomMenuClassName={zoomMenuClassName} onZoom={onZoom} />
     }>
       {state === "error" && <PdfError onRetry={onRetry} />}
       <PdfViewport state={state} page={page} total={total}>{children}</PdfViewport>

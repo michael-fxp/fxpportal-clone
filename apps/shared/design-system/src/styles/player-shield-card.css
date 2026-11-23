@@ -1,0 +1,38 @@
+/* Issue #171: reusable shield-shaped player profile card.
+   Gold accent takes brand gold (#c9a050); silver accent uses neutral metallic tokens.
+   Fluid width from ~240px on a 375px phone up to 320px; internal sizing uses container query units so nothing overflows at 375px. */
+.ds-shield-card{--shield-bg:#121e23;--shield-plate:#1c2c33;--shield-rim:#2a3e46;--shield-edge:#59717a;--shield-seam:#2c4048;--shield-silhouette:#21343c;--shield-ink:#f7f4ec;--shield-country:#d9d4c7;--shield-divider:#8ca2aa;--shield-pitch-line:#7e98a1;--shield-accent:#c9a050;--shield-stripe-1:#8e6b27;--shield-stripe-2:#f0d48a;--shield-stripe-3:#c9a050;--shield-stripe-4:#74561e;--shield-meta-unit:clamp(26px,11cqi,36px);--shield-meta-gap:calc(var(--shield-meta-unit) * .3);--shield-meta-inset:5.625cqi;position:relative;display:block;width:clamp(240px,68vw,320px);max-width:100%;aspect-ratio:320/420;container-type:inline-size;color:var(--shield-ink);filter:drop-shadow(0 12px 24px rgba(0,0,0,.38))}
+.ds-shield-card[data-accent=silver]{--shield-accent:#cfd7dd;--shield-stripe-1:#7b868e;--shield-stripe-2:#f2f6f9;--shield-stripe-3:#b4bfc7;--shield-stripe-4:#646f77}
+.ds-shield-card__frame{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.ds-shield-card__rim{fill:none;stroke:var(--shield-rim);stroke-width:10;stroke-linejoin:round}
+.ds-shield-card__edge{fill:none;stroke:var(--shield-edge);stroke-width:1.5;stroke-linejoin:round}
+.ds-shield-card__upper-fill{fill:var(--shield-bg)}
+.ds-shield-card__plate-fill{fill:var(--shield-plate)}
+.ds-shield-card__seam{stroke:var(--shield-seam);stroke-width:1}
+.ds-shield-card__stop-1{stop-color:var(--shield-stripe-1)}
+.ds-shield-card__stop-2{stop-color:var(--shield-stripe-2)}
+.ds-shield-card__stop-3{stop-color:var(--shield-stripe-3)}
+.ds-shield-card__stop-4{stop-color:var(--shield-stripe-4)}
+.ds-shield-card__content{position:relative;z-index:1;display:grid;grid-template-rows:63.33% 36.67%;width:100%;height:100%}
+.ds-shield-card__upper{position:relative;min-width:0;min-height:0;overflow:hidden}
+.ds-shield-card__portrait{position:absolute;left:50%;bottom:0;transform:translateX(-50%);z-index:1;width:54%;height:78%;display:flex;align-items:flex-end;justify-content:center;pointer-events:none}
+.ds-shield-card__silhouette{display:block;width:100%;height:100%;fill:var(--shield-silhouette)}
+.ds-shield-card__avatar-img{display:block;width:84%;aspect-ratio:1;margin-bottom:8%;border-radius:50%;object-fit:cover;object-position:center top;box-shadow:0 0 0 2px var(--shield-edge)}
+.ds-shield-card__avatar-node{display:flex;align-items:flex-end;justify-content:center;width:100%;height:100%}
+.ds-shield-card__avatar-node .ds-avatar{width:100%;height:100%;border-radius:0;background:transparent;box-shadow:none;color:var(--shield-accent);font-size:clamp(28px,14cqi,44px)}
+.ds-shield-card__avatar-node .ds-avatar__image{width:100%;height:100%;border-radius:0;object-fit:contain;object-position:bottom center}
+.ds-shield-card__meta{position:absolute;top:calc(14.375cqi + var(--shield-meta-inset));right:calc(4.375cqi + var(--shield-meta-inset));z-index:2;display:flex;flex-direction:column;align-items:center;gap:var(--shield-meta-gap);width:var(--shield-meta-unit);min-width:0}
+.ds-shield-card__flag,.ds-shield-card__flag.fi.fis{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--shield-meta-unit);height:var(--shield-meta-unit);aspect-ratio:1;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1.5px var(--shield-edge),0 2px 6px rgba(0,0,0,.35)}
+.ds-shield-card__flag.fi.fis{line-height:1;background-size:cover;background-position:center}
+.ds-shield-card__flag.fi:before{content:none}
+.ds-shield-card__flag--custom>*{width:100%;height:100%;display:block;object-fit:cover}
+.ds-shield-card__position{display:flex;flex-direction:column;align-items:center;gap:var(--shield-meta-gap);width:100%;text-align:center}
+.ds-shield-card__pos-code{display:flex;align-items:center;justify-content:center;width:100%;font-family:var(--font);font-size:calc(var(--shield-meta-unit) * .625);font-weight:700;line-height:1;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap;color:var(--shield-ink)}
+.ds-shield-card__pitch{display:block;width:var(--shield-meta-unit);height:auto;color:var(--shield-pitch-line)}
+.ds-shield-card__pitch .ds-position-pitch__dot{fill:var(--shield-accent)}
+.ds-shield-card__pitch--custom>svg{display:block;width:100%;height:auto}
+.ds-shield-card__plate{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:clamp(6px,2.8cqi,10px);min-width:0;padding:clamp(10px,4.5cqi,16px) clamp(22px,9cqi,30px) clamp(24px,11cqi,36px);text-align:center}
+.ds-shield-card__name{display:block;max-width:100%;min-width:0;margin:0;font-family:var(--font);font-size:clamp(17px,6.8cqi,22px);font-weight:700;line-height:1.15;letter-spacing:.04em;text-transform:uppercase;color:var(--shield-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-shield-card__name[data-long=true]{font-size:clamp(14px,5.2cqi,17px);letter-spacing:.02em}
+.ds-shield-card__divider{display:block;width:82%;height:1px;flex:none;background:var(--shield-divider)}
+.ds-shield-card__country{display:block;max-width:76%;min-width:0;font-family:var(--font);font-size:clamp(13px,4.8cqi,15px);font-weight:600;line-height:1.2;letter-spacing:.02em;color:var(--shield-country);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

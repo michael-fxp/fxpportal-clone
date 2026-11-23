@@ -14,6 +14,8 @@ import { PaymentSettingsCard } from "@/components/payment-settings-card";
 import { NotificationSettingsCard } from "@/components/notification-settings-card";
 import { canUseNotifications, readNotificationSound } from "@/server/notifications";
 import { isFundsReviewer, readPaymentSettings } from "@/server/payment-flow";
+import { SignOutCard } from "@/components/sign-out-card";
+import { usesPlayerShell } from "@/lib/player-wizard";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await refusePasswordInUrl("/settings", searchParams);
@@ -42,6 +44,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       {sound !== null && <NotificationSettingsCard initialSound={sound} />}
       {payment && <PaymentSettingsCard initial={payment} />}
       <SignInSessions />
+      {/* Issue #171: the player frame has no account menu, so its Sign out is here. Staff sign out from their own shell. */}
+      {user && usesPlayerShell(user.role) && <SignOutCard />}
       <AboutCard version={APP_VERSION} environment={environment} />
     </div>
   );

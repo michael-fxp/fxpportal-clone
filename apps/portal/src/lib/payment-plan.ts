@@ -263,9 +263,9 @@ export function validateSetup(input: unknown, today: string, nowMs: number): { o
 /* ---------- Approved copy (PDF, verbatim with the player's amounts) ---------- */
 
 /** The second due date as the letter and the screen say it (item 14): the 28-day text for the default date until the first funds are recorded, then the date; an approved date at once. */
-export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null }): string {
-  if (plan.splitDueDate) return `${euro(plan.splitSecondMinor)} by ${longDate(plan.splitDueDate)}`;
-  if (plan.firstFundsOn) return `${euro(plan.splitSecondMinor)} by ${longDate(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
+export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null }, dateText: (iso: string) => string = longDate): string {
+  if (plan.splitDueDate) return `${euro(plan.splitSecondMinor)} by ${dateText(plan.splitDueDate)}`;
+  if (plan.firstFundsOn) return `${euro(plan.splitSecondMinor)} by ${dateText(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
   return `${euro(plan.splitSecondMinor)} due 28 days after we receive your first payment`;
 }
 /** The second due date as a date, once known. */

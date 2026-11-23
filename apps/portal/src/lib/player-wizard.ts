@@ -148,3 +148,6 @@ export function paymentGateSteps(): WizardStep[] {
 export function lockNav(groups: readonly SidebarGroupData[]): SidebarGroupData[] {
   return groups.map(group => ({ ...group, items: group.items.map(item => item.href === "/player/home" ? item : { ...item, disabled: true, hint: "Locked" }) }));
 }
+/** Issue #171: the roles that get the player's own frame in place of the staff shell. A parent has its own read-only page and never reaches this layout. */
+export const PLAYER_SHELL_ROLES: readonly string[] = ["player", "parent"];
+export const usesPlayerShell = (role: string) => PLAYER_SHELL_ROLES.includes(role);

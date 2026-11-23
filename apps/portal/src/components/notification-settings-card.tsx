@@ -29,7 +29,7 @@ export function NotificationSettingsCard({ initialSound }: { initialSound: boole
       <h2>Notifications</h2>
       <div className="approver-setting">
         <div><strong>Play a sound</strong><p className="muted">A short chime when a new notification arrives. The message still shows when this is off.</p></div>
-        <Switch checked={sound} onChange={next => void change(next)} label="Play a sound" disabled={busy} />
+        <Switch checked={sound} onChange={next => void change(next)} label="Play a sound" disabled={busy} status={busy ? "Saving…" : ""} />
       </div>
       {problem && <Alert tone="error">{problem}</Alert>}
     </Card>

@@ -55,10 +55,14 @@ const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
 });
 const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
-test("AC5 (owner, 19 Nov: stepper card, then the title inside the step card, then the expiry below it): the default payment screen shows the expiry, the price with the saving, the split with the 28-day text, the bank details, the reference, the upload and the small button, and no card mention", () => {
+test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the title inside the step card, then the expiry below it): the default payment screen shows the expiry, the price with the saving, the split with the 28-day text, the bank details, the reference, the upload and the small button, and no card mention", () => {
   const markup = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" })), text = visibleText(markup);
   assert.ok(text.includes("Offer open until November 30, 2026"), "the expiry shows");
-  assert.match(markup, /class="pay-wizard__steps-card"[\s\S]*class="pay-wizard__card"><h1 class="pay-wizard__heading">Complete your payment<\/h1>/, "the stepper card first, then the title inside the step card");
+  assert.match(markup, /class="pay-wizard__card"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head pay-wizard__progress"[^>]*aria-label="Payment steps">[\s\S]*?<\/section><h1 class="pay-wizard__heading">Complete your payment<\/h1>/, "the expandable stepper heads the step card, then the title");
+  assert.match(markup, /ds-progress-disclosure__title" data-state="current">Your plan<\/span><span class="ds-progress-disclosure__count"><span aria-hidden="true"> · <\/span>1 of 3/, "the closed row: the active step, tinted, and its count, with no number prefix");
+  assert.ok(!markup.includes("pay-wizard__steps-card") && !/Step \d of \d/.test(text), "no separate step bar or Step N of M line");
+  assert.equal((markup.match(/progress-step--locked/g) ?? []).length, 2, "later steps are locked");
+  assert.ok(!markup.includes("progress-step__button"), "the first step has no earlier step to go back to");
   assert.ok(markup.indexOf("Offer open until November 30, 2026") > markup.indexOf('class="pay-wizard__nav"'), "the expiry is below the step card");
   assert.equal((markup.match(/<h1\b/g) ?? []).length, 1, "one page title");
   for (const part of ["€2,500.00", "You save €130.00 on the standard price of €2,630.00.", "€1,250.00 due 28 days after we receive your first payment", "FXP-7K2Q9M", "DE00", "Pay and upload proof", "Can't pay by bank transfer?"]) assert.ok(text.includes(part), part);

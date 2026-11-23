@@ -90,9 +90,11 @@ export function NotificationGroups({ items, Link, onOpen, empty, now }: { items:
 }
 
 /** The bell of the top bar: an unread count badge (capped at 9+), and a card with "Mark all as read", the latest notifications and a "See all notifications" link. Open state is the caller's, so it can load on open. */
-export function NotificationBell({ unread, items, open, onOpenChange, seeAllHref, Link = "a", onOpenItem, loading = false, onMarkAll, markingAll = false, problem, now }: {
+export function NotificationBell({ unread, items, open, onOpenChange, seeAllHref, Link = "a", onOpenItem, loading = false, onMarkAll, markingAll = false, problem, now, cardClassName }: {
   unread: number; items: readonly NotificationItem[]; open?: boolean; onOpenChange?: (open: boolean) => void; seeAllHref: string; Link?: ShellLink; onOpenItem?: (item: NotificationItem) => void; loading?: boolean;
   onMarkAll?: () => void; markingAll?: boolean; problem?: string; now?: Date;
+  /** Extra class on the portaled card, e.g. `ds-player-menu` so it takes the player palette outside the shell. */
+  cardClassName?: string;
 }) {
   const label = notificationBellLabel(unread);
   return (
@@ -103,7 +105,7 @@ export function NotificationBell({ unread, items, open, onOpenChange, seeAllHref
           {unread > 0 && <span className="fxp-bell__count" aria-hidden="true">{notificationCount(unread)}</span>}
         </button>
       </PopoverTrigger>
-      <PopoverContent className="fxp-bell__card" align="end" sideOffset={6} collisionPadding={8} aria-label="Notifications">
+      <PopoverContent className={cx("fxp-bell__card", cardClassName)} align="end" sideOffset={6} collisionPadding={8} aria-label="Notifications">
         <div className="fxp-bell__head">
           <p className="fxp-bell__title">Notifications</p>
           {onMarkAll && <button type="button" className="fxp-bell__mark" disabled={!unread || markingAll} aria-busy={markingAll || undefined} onClick={onMarkAll}>Mark all as read</button>}

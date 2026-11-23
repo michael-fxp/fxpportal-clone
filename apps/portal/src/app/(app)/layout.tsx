@@ -1,18 +1,19 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { PortalShell } from "@/components/portal-shell";
+import { PlayerPortalShell } from "@/components/player-portal-shell";
 import { roleLabels } from "@/lib/hubs";
 import type { Role } from "@/lib/hubs";
 import { canDecide, canView } from "@/lib/player-approvals";
 import { buildNav } from "@/lib/nav";
-import { ownPlayerSteps } from "@/server/own-player-page";
+import { ownPlayerCountries, ownPlayerPosition, ownPlayerSteps } from "@/server/own-player-page";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { canUseNotifications } from "@/server/notifications";
 import { pendingApprovalCount } from "@/server/player-approvals";
 import { paymentScreen, playerRedirect } from "@/server/payment-flow";
 import { flowDeps } from "@/server/payment-flow-runtime";
-import { lockNav, paymentGateSteps } from "@/lib/player-wizard";
+import { lockNav, paymentGateSteps, usesPlayerShell } from "@/lib/player-wizard";
 import { PaymentScreenView } from "@/components/payment-screen";
 import { PlayerPaymentStep } from "@/components/player-payment-step";
 
@@ -35,5 +36,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // A player's wizard steps go at the top of the sidebar (issue #143): the same gate and statuses as Home (`getOwnPlayerSteps`); D1 contact copy first, GHL only without a copy. A shared layout is not re-rendered on in-app navigation,
   // so Home compares its own fresh steps with these and refreshes when they differ (PlayerWizard).
   const steps = screen ? paymentGateSteps() : user.role === "player" ? await ownPlayerSteps() : undefined;
-  return <PortalShell user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={screen ? lockNav(buildNav(user, { pendingApprovals })) : buildNav(user, { pendingApprovals })} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : children}</PortalShell>;
+  const groups = screen ? lockNav(buildNav(user, { pendingApprovals })) : buildNav(user, { pendingApprovals });
+  const body = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : children;
+  // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
+  if (usesPlayerShell(user.role)) return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={!!screen}>{body}</PlayerPortalShell>;
+  return <PortalShell user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
 }

@@ -52,14 +52,26 @@ const POSITION_NAMES: Record<string, string> = {
   GK: "Goalkeeper", RB: "Right Back", CB: "Centre Back", LB: "Left Back", CDM: "Defensive Midfielder", CM: "Central Midfielder", CAM: "Attacking Midfielder",
   RW: "Right Winger", LW: "Left Winger", ST: "Striker",
 };
+/**
+ * The player card's position chip (issue #171): the first position, as a short code with its full name. A known code ("CM") or full name ("Central Midfielder") maps to
+ * the code; anything else keeps GHL's text for both. undefined without a position.
+ */
+export function cardPosition(positions: readonly string[]): { code: string; name: string } | undefined {
+  const value = positions.map(item => item.trim()).find(Boolean);
+  if (!value) return undefined;
+  const upper = value.toUpperCase();
+  const code = POSITION_NAMES[upper] ? upper : Object.keys(POSITION_NAMES).find(key => POSITION_NAMES[key].toLowerCase() === value.toLowerCase());
+  return code ? { code, name: POSITION_NAMES[code] } : { code: value, name: value };
+}
 /** "Striker (ST)" for a known code; anything else as GHL has it. */
 export const positionLabel = (code: string) => (POSITION_NAMES[code.toUpperCase()] ? `${POSITION_NAMES[code.toUpperCase()]} (${code.toUpperCase()})` : code);
 
-const day = (iso: string, zone = "UTC") => new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric", timeZone: zone });
+/** `dmy`: the player's own screens read DD/MM/YYYY (issue #171). */
+const day = (iso: string, zone = "UTC", dmy = false) => new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString(dmy ? "en-GB" : "en-US", dmy ? { day: "2-digit", month: "2-digit", year: "numeric", timeZone: zone } : { month: "short", day: "2-digit", year: "numeric", timeZone: zone });
 /** "Feb 14, 2002 (24)", or null without a date of birth. */
-export const birthLabel = (dateOfBirth: string | null, age: number | null) => (dateOfBirth ? `${day(dateOfBirth)}${age === null ? "" : ` (${age})`}` : null);
+export const birthLabel = (dateOfBirth: string | null, age: number | null, dmy = false) => (dateOfBirth ? `${day(dateOfBirth, "UTC", dmy)}${age === null ? "" : ` (${age})`}` : null);
 /** "Sep 14, 2026" in the business time zone. */
-export const eventDate = (iso: string, zone = "Asia/Manila") => day(iso, zone);
+export const eventDate = (iso: string, zone = "Asia/Manila", dmy = false) => day(iso, zone, dmy);
 
 /** "just now", "5m ago", "2h ago", "3 days ago", "2 months ago", "1 year ago". A moment in the future reads "just now". */
 export function relativeTime(iso: string, now: number): string {
@@ -102,6 +114,17 @@ export function countryCode(country: string): string {
 export function flagEmoji(country: string): string {
   const code = countryCode(country);
   return code ? String.fromCodePoint(...[...code.toUpperCase()].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65)) : "";
+}
+
+/** The countries a player can play for (GHL "Passport Countries", issue #171), as ISO codes and names for the profile card's flags: unknown answers dropped, each country once. */
+export function eligibleCountries(passports: readonly string[]): { code: string; name: string }[] {
+  const seen = new Set<string>();
+  return passports.flatMap(answer => {
+    const code = countryCode(answer);
+    if (!code || seen.has(code)) return [];
+    seen.add(code);
+    return [{ code, name: phoneCountries.find(item => item.iso === code)?.name ?? answer.trim() }];
+  });
 }
 
 /** The Players list the player is in (the D1 status, plan 0083), as a badge. A contact with no `player_contacts` row is "Not in a list", whatever its GHL Program Status. */

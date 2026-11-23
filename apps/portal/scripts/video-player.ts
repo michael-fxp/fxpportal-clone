@@ -13,8 +13,9 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { clearLocalPlayerSql, localPlayerSql } from "../src/server/videos";
 import { hashPassword } from "../src/server/password";
+import { LOCAL_PLAYER_NAME } from "./lib/local-player-name";
 
-const { values } = parseArgs({ options: { email: { type: "string", default: "player@example.test" }, contact: { type: "string", default: "local-video-player" }, name: { type: "string", default: "Local Player" }, password: { type: "string" }, clear: { type: "boolean" } } });
+const { values } = parseArgs({ options: { email: { type: "string", default: "player@example.test" }, contact: { type: "string", default: "local-video-player" }, name: { type: "string", default: LOCAL_PLAYER_NAME }, password: { type: "string" }, clear: { type: "boolean" } } });
 const email = values.email.toLowerCase();
 if (!/^[^\s'"@]+@[^\s'"@]+\.test$/.test(email)) throw new Error("--email must be an address ending in .test.");
 const d1 = (sql: string) => execFileSync(resolve(process.cwd(), "node_modules/.bin/wrangler"), ["d1", "execute", "portal-db-local", "--local", "--json", "--command", sql], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
