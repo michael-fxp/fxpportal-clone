@@ -15,7 +15,7 @@ const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n
 const AT = "2026-11-18T00:00:00.000Z";
 
 test("Steps 1 to 5: open at Proof uploaded and Funds received, locked in Awaiting payment, Card requested and Card link sent; old flow never redirected", () => {
-  const gate = (status: string, flowVersion = 2, termsAccepted = true) => playerGate({ flowVersion, status, termsAccepted });
+  const gate = (status: string, flowVersion = 2, termsAccepted = true) => playerGate({ flowVersion, status, termsAccepted, invoiceDetails: true });
   for (const status of ["awaiting_payment", "card_requested", "card_link_sent"]) assert.equal(gate(status), "/player/payment", status);
   for (const status of ["proof_uploaded", "funds_received"]) assert.equal(gate(status), null, status);
   assert.equal(gate("proof_uploaded", 2, false), "/player/payment", "terms first");

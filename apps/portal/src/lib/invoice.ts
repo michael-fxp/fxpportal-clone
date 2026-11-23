@@ -1,0 +1,87 @@
+import { z } from "zod";
+import { COUNTRIES } from "./payment-plan";
+import { emailOk } from "./onboarding";
+
+/**
+ * Invoice details, the VAT state and the invoice statuses of the new payment flow (issue #176). Pure: no database, no clock, no React. Shared by the screen, the API, the
+ * invoice job and the tests.
+ */
+
+/* ---------- VAT state per offer ---------- */
+
+/** The 27 EU member states (ISO 3166-1 alpha-2). Outermost regions with their own ISO code are not in it; the accountant confirms the rule (JAY). */
+export const EU_COUNTRIES = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"] as const;
+export const isEuCountry = (iso: string | null | undefined) => !!iso && (EU_COUNTRIES as readonly string[]).includes(iso.trim().toUpperCase());
+/** SQL list of the EU codes, for `upper(country) IN ${EU_SQL}`. */
+export const EU_SQL = `(${EU_COUNTRIES.map(code => `'${code}'`).join(", ")})`;
+
+export type VatState = "none" | "potential";
+/** The closer's answer about the player's permanent home (issue #194, `payment_plans.eu_home`). */
+export type EuHome = "yes" | "no" | "not_sure";
+/**
+ * The VAT state of an offer. Potential VAT when the permanent home is in the EU, the answer is "Not sure", or the billing country is in the EU; else No VAT (automatic).
+ * The system never applies VAT on its own: a Potential VAT offer waits for the VAT reviewer's tick, and the price never changes.
+ *
+ * `euHome` is the closer's "Is the permanent home in the EU?" answer. With an answer, "no" ignores the offer's country and only an EU billing country moves the offer to
+ * Potential VAT. Older plans without an answer (NULL) fall back to the offer's country.
+ */
+export function vatState(input: { country: string | null | undefined; billingCountry?: string | null; euHome?: EuHome | null }): VatState {
+  if (isEuCountry(input.billingCountry)) return "potential";
+  if (input.euHome === "yes" || input.euHome === "not_sure") return "potential";
+  if (input.euHome === "no") return "none";
+  return isEuCountry(input.country) ? "potential" : "none";
+}
+export const VAT_STATE_LABEL: Record<VatState, string> = { none: "No VAT", potential: "Potential VAT" };
+export const VAT_DECISIONS = [{ value: "vat", label: "VAT" }, { value: "no_vat", label: "No VAT" }] as const;
+export type VatDecision = typeof VAT_DECISIONS[number]["value"];
+export const vatDecisionLabel = (value: string | null) => VAT_DECISIONS.find(item => item.value === value)?.label ?? "Not decided";
+export const vatDecisionSchema = z.strictObject({ decision: z.enum(["vat", "no_vat"], { message: "Choose VAT or No VAT." }) });
+
+/* ---------- Invoice details (the compulsory screen) ---------- */
+
+export const INVOICE_SCREEN_TITLE = "Generate your Confirmed Payment Invoice";
+/** The required tick, verbatim (issue #176). */
+export const INVOICE_CONFIRM_TEXT = "I confirm these details are accurate and can be used on my invoice and for legal and tax records.";
+export const INVOICE_SUBMIT_LABEL = "Generate my invoice";
+/** The gate's marker: the layout shows the screen in place of any page (there is no page at this address). */
+export const INVOICE_DETAILS_GATE = "/player/invoice-details";
+
+const required = (label: string, max: number) => z.string({ message: `Enter your ${label}.` }).trim().min(1, `Enter your ${label}.`).max(max, `Keep this under ${max} characters.`);
+export const invoiceDetailsSchema = z.strictObject({
+  legalName: required("full legal name", 200),
+  street: required("street address", 300),
+  city: required("city", 120),
+  postcode: required("postcode", 30),
+  country: z.string({ message: "Choose your country." }).trim().transform(value => value.toUpperCase()).refine(value => COUNTRIES.some(country => country.value === value), "Choose your country."),
+  email: z.string({ message: "Enter the email for your invoice." }).trim().toLowerCase().refine(emailOk, "Enter a valid email for your invoice."),
+  confirm: z.literal(true, { message: "Tick the box to confirm your details." }),
+});
+export type InvoiceDetailsInput = z.input<typeof invoiceDetailsSchema>;
+export type InvoiceDetails = z.output<typeof invoiceDetailsSchema>;
+/** What the screen shows first: the legal name and email from the registration and payer data (Q14), the offer's country. The tick is never prefilled. */
+export type InvoicePrefill = { legalName: string; email: string; country: string };
+
+/**
+ * The gate after the payment (issue #176): a new-flow registration at Proof uploaded or Funds received without invoice details sees only the invoice screen.
+ * Card players reach Funds received without Proof uploaded, so they meet the screen at their next sign-in after staff record the funds.
+ */
+export const INVOICE_GATE_STATUSES: readonly string[] = ["proof_uploaded", "funds_received"];
+export const needsInvoiceDetails = (record: { flowVersion: number; status: string; invoiceDetails: boolean }) =>
+  record.flowVersion === 2 && INVOICE_GATE_STATUSES.includes(record.status) && !record.invoiceDetails;
+/** The CV and footage steps open only when the first funds are confirmed AND the invoice details are in. Old-flow records are never locked here. */
+export const workOpen = (record: { flowVersion: number; status: string; invoiceDetails: boolean }) =>
+  record.flowVersion !== 2 || !INVOICE_GATE_STATUSES.includes(record.status) || (record.status === "funds_received" && record.invoiceDetails);
+export const WORK_LOCKED_MESSAGE = "This step opens once we confirm your payment and you have sent your invoice details.";
+
+/* ---------- Invoice statuses ---------- */
+
+export const INVOICE_STATUSES = ["waiting_details", "waiting_vat", "ready", "issuing", "issued", "failed", "void_pending"] as const;
+export type InvoiceStatus = typeof INVOICE_STATUSES[number];
+export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
+  waiting_details: "Waiting for invoice details", waiting_vat: "Waiting for the VAT decision", ready: "Ready to issue", issuing: "Issuing", issued: "Issued", failed: "Failed, retrying",
+  void_pending: "Void in Zoho Books",
+};
+export const invoiceStatusLabel = (value: string) => (INVOICE_STATUSES as readonly string[]).includes(value) ? INVOICE_STATUS_LABEL[value as InvoiceStatus] : value;
+/** The stored PDF of one invoice in PORTAL_FILES. */
+export const invoicePdfKey = (submissionId: string, paymentId: string) => `invoices/${submissionId}/${paymentId}.pdf`;
+export const invoiceFileName = (invoiceNumber: string | null) => `FUTXPERFORM-Invoice${invoiceNumber ? `-${invoiceNumber.replace(/[^A-Za-z0-9-]/g, "")}` : ""}.pdf`;

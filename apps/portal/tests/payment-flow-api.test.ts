@@ -119,7 +119,8 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const good = await uploadProof(await proofRequest(receiptFile({ name: PROOF_NAME })), flow, player);
     assert.equal(good.status, 200);
     assert.deepEqual(await good.json(), { ok: true, status: "proof_uploaded", playerText: "Payment sent, we're verifying" });
-    assert.equal(await playerRedirect(database, player), null, "Steps 1 to 5 open at Proof uploaded");
+    // Issue #176: after the proof, the compulsory invoice details screen comes before Steps 1 to 5.
+    assert.equal(await playerRedirect(database, player), "/player/invoice-details", "the invoice details first");
     assert.deepEqual(sent.map(mail => mail.to), ["lore@example.test"]);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE account_id = 'lore' AND kind = 'payment_proof'").first<{ n: number }>())?.n, 1);
     assert.equal(JSON.stringify(await database.prepare("SELECT * FROM plan_payments").all()).includes(PROOF_NAME), false, "the file name is not stored");

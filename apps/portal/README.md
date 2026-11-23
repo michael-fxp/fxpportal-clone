@@ -42,6 +42,9 @@ Settings are committed as dotenvx ciphertext in `.env.production` and `.env.stag
 | `CV_PHOTO_SIGNING_KEY` | Random 32-byte secret that signs the 5-minute photo URLs the CV Generator fetches (issue #164) |
 | `SEARCH_ENGINE_TOKEN` | Must match the search engine's token |
 | `SYNC_CRON_SECRET` | Must match the contact-sync Worker's secret |
+| `ZOHO_BOOKS_CLIENT_ID`, `ZOHO_BOOKS_CLIENT_SECRET`, `ZOHO_BOOKS_REFRESH_TOKEN`, `ZOHO_BOOKS_ORGANIZATION_ID` | Zoho Books self-client OAuth (issue #176): the Confirmed Payment Invoices. Without them the invoices wait and the payment job retries |
+| `ZOHO_BOOKS_API_BASE`, `ZOHO_ACCOUNTS_BASE` | The data centre's Books API and accounts addresses (https Zoho addresses only) |
+| `ZOHO_BOOKS_ITEM_ID`, `ZOHO_BOOKS_VAT_TAX_ID`, `ZOHO_BOOKS_READ_ONLY` | Optional program item, the inclusive VAT tax for a VAT tick, and read-only (always on in staging) |
 
 Run these from `apps/portal`:
 
@@ -115,6 +118,12 @@ The double-entry ledger stores integer minor units. **Remaining balance = total 
 Approval requires the explicit payment-check confirmation, even when ledger payments are verified. A failed player email does not undo an approval. Corrections create a replacement registration and invalidate its old payment link.
 
 See [`player-approvals.ts`](src/server/player-approvals.ts), [`payment-links.ts`](src/server/payment-links.ts) and [`payments-ledger.ts`](src/server/payments-ledger.ts).
+
+### Invoice details, VAT and Zoho Books (issue #176)
+
+After **Send proof** (or, for a card payer, at the next sign-in after staff tick Funds received) the player sees only **Generate your Confirmed Payment Invoice**: full legal name, home address, invoice email and a required tick. No skip, no close; the details are read only after the submit. The work steps open after it; **CV information** and **Footage** open only when the first funds are confirmed **and** the details are in (pages and APIs).
+
+Each confirmed receipt (`plan_payments` row: the first payment at Funds received, a second payment when recorded) gets one row in `plan_invoices`, keyed by the payment ID. It waits for the details and, on a Potential VAT offer, for the VAT reviewer's tick (Approvals, VAT tab; the `is_vat_reviewer` flag, granted by a funds reviewer). Then Zoho Books gets the contact, the invoice (found by its reference first, so a retry never duplicates), the payment and the PDF; the PDF goes to `invoices/<submission>/<payment>.pdf` in PORTAL_FILES and to the invoice email. VAT is tax inclusive, so the total is the amount received. The VAT state is Potential VAT when the offer's country or the billing country is in the EU. A payment voided after its invoice marks the invoice `void_pending` for a manual void in Zoho. See [`invoices.ts`](src/server/invoices.ts) and [`zoho-books.ts`](src/server/zoho-books.ts).
 
 ### Player CV and video
 

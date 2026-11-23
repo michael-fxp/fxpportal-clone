@@ -213,3 +213,14 @@ export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: s
   const html = emailLayout({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), blocks: [emailParagraph(subject), emailParagraph(body), emailButton(input.reviewUrl, "Open the registration")] });
   return { to: input.to, subject, html, text: [subject, body, `Open the registration: ${input.reviewUrl}`].join("\n\n") };
 }
+
+/** Issue #176: the Confirmed Payment Invoice, with the PDF from Zoho Books attached. No reference or bank details; the amount is the one received, in its currency. */
+export const INVOICE_SUBJECT = "Your FUTXPERFORM Confirmed Payment Invoice";
+export function invoiceMail(input: { to: string; name: string; invoiceNumber: string | null; amount: string; baseUrl: string; attachment: { filename: string; content: string } }): Mail {
+  const name = bodyLine(input.name) || "there";
+  const lead = `Hi ${name}, thank you for your payment of ${input.amount}. Your Confirmed Payment Invoice${input.invoiceNumber ? ` ${bodyLine(input.invoiceNumber)}` : ""} is attached.`;
+  const note = "Keep it for your records. Contact FXP first if any detail on it is wrong.";
+  const portal = new URL("/player/home", input.baseUrl).href;
+  const html = emailLayout({ preheader: "Your Confirmed Payment Invoice is attached.", logoUrl: emailLogoUrl(portal), blocks: [emailParagraph(lead), emailParagraph(note), emailButton(portal, "Open your portal")] });
+  return { to: input.to, subject: INVOICE_SUBJECT, html, text: [lead, note, `Open your portal: ${portal}`].join("\n\n"), attachments: [input.attachment] };
+}

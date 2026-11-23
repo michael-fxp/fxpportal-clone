@@ -6,6 +6,7 @@ import { ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow
 import type { WhatsappTemplate } from "./payment-flow-contact";
 import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, SEND_LEASE_MS, activatePlan, dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
+import { processInvoices } from "./invoices";
 
 /**
  * The scheduled jobs of the new payment flow (plan 0108, phase 3; acceptance criteria 14 to 17). `POST /api/payment-flow/cron` runs them, called by the ghl-contact-sync Worker.
@@ -25,12 +26,13 @@ import type { FlowDeps, PlanRow } from "./payment-flow";
  * - Activations a transient failure left unfinished (review round 2, item 1) are retried after 10 minutes; each activation send has its own key, so nothing goes twice.
  *   Round 3, item 2: oldest first and least-tried first; each attempt is counted. After ACTIVATION_MAX_ATTEMPTS failures, or at once on a permanent failure (the email belongs
  *   to a non-player account), the plan is no longer retried: an `activation_failed` event and an in-app notice to the funds reviewers. A stuck plan never blocks the others.
+ * - Issue #176: the Confirmed Payment Invoices (invoices.ts) are issued or retried; without Zoho credentials they wait.
  * - Welcome deliveries left unfinished (round 3, item 3) are retried after 10 minutes; only the steps not yet completed are sent.
  *   Round 4, item 6: as activations: fewest attempts then oldest first, each attempt counted, given up after WELCOME_MAX_ATTEMPTS (`welcome_failed_at`, a `welcome_failed` event,
  *   a notice to the funds reviewers). Round 4, item 2: activation retries run in any new-flow status (a proof upload does not strand an unfinished setup).
  *   Round 4, item 5: a funds reviewer restarts a plan the job gave up on with "Retry setup emails" or "Retry welcome" at /approvals/[id].
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number };
+export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number };
 export const ACTIVATION_MAX_ATTEMPTS = 5;
 export const WELCOME_MAX_ATTEMPTS = 5;
 /**
@@ -201,7 +203,7 @@ async function welcomeFailed(deps: FlowDeps, submissionId: string, at: string, a
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0 };
   // Round 8: loaded fresh for each row, after the row and its state were read (a plan cached by an earlier job could be older than the state its claim checks).
   const planOf = (id: string) => loadPlan(database, id);
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -431,6 +433,9 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       } catch { log("payment_job_whatsapp_failed"); }
     }
   });
+
+  // Issue #176: the Confirmed Payment Invoices: new receipts, rows whose details or VAT tick came in, failed tries and abandoned claims. Without Zoho credentials they wait.
+  await job("invoices", async () => { counts.invoices += await processInvoices(deps); });
 
   console.log(JSON.stringify({ event: "payment_jobs_done", ...counts }));
   return counts;

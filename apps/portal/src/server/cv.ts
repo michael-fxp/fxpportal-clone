@@ -13,6 +13,8 @@ import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { isHeld, notHeldSql } from "./held-players";
 import { isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
+import { workOpenFor } from "./invoice-details";
+import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnAccount } from "./own-contact";
 import { envValue } from "./runtime-env";
 import { logPlayerMail } from "./player-mail-evidence";
@@ -100,6 +102,8 @@ async function applyMove(database: D1Database, move: Move): Promise<boolean> {
 }
 
 async function ownContact(config: GhlConfig, database: D1Database, account: OwnAccount) {
+  // Issue #176: a new-flow player's CV opens only when the first funds are confirmed and the invoice details are in.
+  if (!(await workOpenFor(database, account.id))) throw new CvError(WORK_LOCKED_MESSAGE, 403);
   const own = await resolveOwnContact(config, database, account);
   if (own.status !== "ready") throw new CvError(NOT_READY, 403);
   return own;

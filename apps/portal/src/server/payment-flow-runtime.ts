@@ -6,6 +6,7 @@ import type { FlowDeps } from "./payment-flow";
 import { createWelcomePdf } from "./welcome-pdf";
 import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
+import { zohoProvider } from "./zoho-books";
 
 /**
  * The Worker's settings for the new payment flow (plan 0108). The mailer is the one every email goes through, so the mail guard applies (outside production only the Resend test inbox).
@@ -26,6 +27,8 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
     ghl: ghlConfig,
     // Plan 0109: the switch as it stands (D1 setting or env); off, no parent account is made.
     flowEnabled: () => flowEnabled(env.DB as D1Database),
+    // Issue #176: Zoho Books for the Confirmed Payment Invoices. Without credentials, or read-only (always on staging), the invoices wait and the job retries.
+    invoices: zohoProvider,
   };
 }
 

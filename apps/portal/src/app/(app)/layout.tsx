@@ -16,6 +16,9 @@ import { flowDeps } from "@/server/payment-flow-runtime";
 import { lockNav, paymentGateSteps, usesPlayerShell } from "@/lib/player-wizard";
 import { PaymentScreenView } from "@/components/payment-screen";
 import { PlayerPaymentStep } from "@/components/player-payment-step";
+import { InvoiceDetailsScreen } from "@/components/invoice-details-screen";
+import { invoicePrefill } from "@/server/invoice-details";
+import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
 
 export const dynamic = "force-dynamic";
 
@@ -29,16 +32,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Plan 0108, UI refresh: a new-flow player who has not accepted the terms, or who has not paid, sees the payment as step 1 inside the portal, in place of any page here;
   // the other steps, My profile and Settings are locked until the payment is sent.
   const gate = await playerRedirect(await db(), current.user);
-  const screen = gate ? await paymentScreen(await flowDeps(), current.user) : null;
+  const screen = gate === "/player/payment" ? await paymentScreen(await flowDeps(), current.user) : null;
+  // Issue #176: after the payment, the compulsory invoice details screen, in place of any page, until it is sent (no skip, no close).
+  const invoice = gate === INVOICE_DETAILS_GATE ? await invoicePrefill(await db(), current.user.id) : null;
+  const locked = !!screen || !!invoice;
   const { user } = current, collapsed = (await cookies()).get("fxp_sidebar")?.value === "1";
   // The approvals badge is the admins' work queue: it is not counted for closers, who can open the queue read only (plan 0053).
   const pendingApprovals = canView(user) ? await pendingApprovalCount(await db()) : undefined;
   // A player's wizard steps go at the top of the sidebar (issue #143): the same gate and statuses as Home (`getOwnPlayerSteps`); D1 contact copy first, GHL only without a copy. A shared layout is not re-rendered on in-app navigation,
   // so Home compares its own fresh steps with these and refreshes when they differ (PlayerWizard).
-  const steps = screen ? paymentGateSteps() : user.role === "player" ? await ownPlayerSteps() : undefined;
-  const groups = screen ? lockNav(buildNav(user, { pendingApprovals })) : buildNav(user, { pendingApprovals });
-  const body = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : children;
+  const steps = locked ? paymentGateSteps() : user.role === "player" ? await ownPlayerSteps() : undefined;
+  const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : buildNav(user, { pendingApprovals });
+  const body = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep>
+    : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} /></PlayerPaymentStep> : children;
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
-  if (usesPlayerShell(user.role)) return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={!!screen}>{body}</PlayerPortalShell>;
+  if (usesPlayerShell(user.role)) return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked}>{body}</PlayerPortalShell>;
   return <PortalShell user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
 }

@@ -6,8 +6,8 @@ import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } f
 import type { Mail } from "@/lib/approval-notice";
 import type { AppEnvironment } from "@/lib/version";
 import {
-  BANK_CURRENCIES, CARD_BUTTON_LABEL, PAYMENT_ONLY, PLAN_STATUSES, bankDetailsSchema, cardReasonLabel, cardRequestSchema, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro, fxCurrencyFor, isPlanStatus, longDate, methodLabel,
-  nextPlanStatus, packageLabel, paymentReference, planActionSchema, playerGate, priceLine, publicCode, rateOk, secondDueOn, todayIn, secondDueText,
+  BANK_CURRENCIES, CARD_BUTTON_LABEL, convertUp, PAYMENT_ONLY, PLAN_STATUSES, bankDetailsSchema, cardReasonLabel, cardRequestSchema, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro, fxCurrencyFor, isPlanStatus, longDate, methodLabel,
+  nextPlanStatus, packageLabel, paymentReference, planActionSchema, playerGate, priceLine, publicCode, rateOk, secondDueOn, todayIn, secondDueText, withSign,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
@@ -34,6 +34,10 @@ import { journeyAssets } from "./journey-assets";
 import { WELCOME_DOWNLOAD_NAME, welcomeKey } from "@/lib/welcome-link";
 import type { CvStoredStatus } from "@/lib/cv";
 import type { VideoStatus } from "@/lib/video";
+import type { ProviderAnswer } from "./zoho-books";
+import { invoiceVoidPending, invoiceViews, processInvoices } from "./invoices";
+import type { InvoiceDetailsView, InvoiceView, VatView } from "./invoices";
+import { vatState } from "@/lib/invoice";
 
 /**
  * The new onboarding payment flow on the server (issue #145, plan 0108, plan 1). The setup rows (saved by onboarding.ts), the activation (Acceptance Letter, account, set-password link),
@@ -66,6 +70,8 @@ export type FlowDeps = {
   ghl?: () => Promise<GhlConfig>;
   /** Plan 0109: the payment_flow_v2 switch as it stands now (D1 setting or env). Off: no parent account is made. Without it the D1 setting is read. */
   flowEnabled?: () => Promise<boolean>;
+  /** Issue #176: the Zoho Books client, or why there is none. Without it the invoices wait ("unconfigured") and the scheduled job retries them. */
+  invoices?: () => Promise<ProviderAnswer>;
 };
 
 const log = (event: string) => console.error(JSON.stringify({ event }));
@@ -148,15 +154,15 @@ export async function planStatements(database: D1Database, input: { submissionId
     database.prepare(`INSERT INTO payment_plans(submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, split_first_minor, split_second_minor,
         split_due_date, split_custom, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, created_at, updated_at,
         strategy_call_on, letter_goal, playing_level, playing_level_detail, target_level, first_move, pathway_text, route_key, case_study_choice, case_study_name, case_study_text, case_study_url,
-        case_study_match, offer_expires_time, offer_zone, offer_deadline_at, lead_contact_id, payer_kind, eu_home, expiry_preset, goal_key, target_country, profile_json)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2)`)
+        case_study_match, offer_expires_time, offer_zone, offer_deadline_at, lead_contact_id, payer_kind, eu_home, expiry_preset, goal_key, target_country, profile_json, vat_state)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2)`)
       .bind(input.submissionId, code, paymentReference(code), setup.package, setup.windows, setup.paymentOption, setup.price.btMinor, setup.price.standardMinor, setup.price.savingMinor,
         split?.firstMinor ?? null, split?.secondMinor ?? null, split?.dueDate ?? null, setup.custom ? 1 : 0, setup.offerExpiresOn, setup.country, setup.settlementCurrency,
         setup.payer.name, setup.payer.email, setup.payer.whatsapp, input.at, input.at,
         letter.strategyCallOn, letter.letterGoal, letter.playingLevel, letter.playingLevelDetail || null, letter.targetLevel, null, letter.pathway, letter.route,
         story ? letter.caseStudy : "none", story?.name ?? null, story?.text ?? null, story?.url ?? null, story ? (story.match ? 1 : 0) : null,
         letter.offerExpiresTime, letter.offerZone, iso(letter.deadlineMs), setup.leadContactId, setup.payerKind, setup.euHome, setup.expiryPreset, letter.goal, letter.targetCountry,
-        JSON.stringify(setup.profile), input.submissionId),
+        JSON.stringify(setup.profile), vatState({ country: setup.country, euHome: setup.euHome }), input.submissionId),
     database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
       .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country }), input.submissionId),
   ];
@@ -193,6 +199,12 @@ const letterPlan = (plan: PlanRow) => ({
   splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on,
 });
 export const dueOf = (plan: PlanRow, seq: 1 | 2) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1 }, seq);
+/**
+ * Issue #176, decision Q4: the currency a payment is received in, by default: the currency the payer was told to transfer, i.e. the local currency fixed with its rate when the
+ * instructions first showed, else euros (the settlement currency alone has no rate, and the screen then shows euros only). A card payment is the euro standard price through
+ * Shopify. The reviewer can choose another currency and enter the amount when the money arrived otherwise.
+ */
+export const paymentCurrencyOf = (plan: Pick<PlanRow, "fx_currency">, method: string) => method === "card" ? "EUR" : plan.fx_currency ?? "EUR";
 export const payerIsSeparate = (plan: Pick<PlanRow, "payer_email" | "player_email">) => plan.payer_email.trim().toLowerCase() !== plan.player_email.trim().toLowerCase();
 
 /* ---------- Activation: letter, account, set-password link (items 3, 4, 24) ---------- */
@@ -534,9 +546,10 @@ export async function alertReviewers(deps: FlowDeps, plan: PlanRow, kind: "proof
 export type PlayerSession = { id: string; role: string; status: string; mustChangePassword?: boolean | null };
 /** The player's newest registration, for the gate: null without one. */
 export async function playerFlowRecord(database: D1Database, accountId: string) {
-  const row = await database.prepare(`SELECT s.id, s.flow_version, s.status, p.terms_accepted_at FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id
-    WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(accountId).first<{ id: string; flow_version: number; status: string; terms_accepted_at: string | null }>();
-  return row ? { submissionId: row.id, flowVersion: row.flow_version, status: row.status, termsAccepted: row.terms_accepted_at !== null } : null;
+  const row = await database.prepare(`SELECT s.id, s.flow_version, s.status, p.terms_accepted_at, EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id) AS details
+    FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id
+    WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(accountId).first<{ id: string; flow_version: number; status: string; terms_accepted_at: string | null; details: number }>();
+  return row ? { submissionId: row.id, flowVersion: row.flow_version, status: row.status, termsAccepted: row.terms_accepted_at !== null, invoiceDetails: row.details === 1 } : null;
 }
 /** Where the (app) layout and the player APIs send this account, or null (no redirect). */
 export async function playerRedirect(database: D1Database, user: PlayerSession): Promise<string | null> {
@@ -830,7 +843,9 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
 export type PlanPayment = { id: string; seq: number; fileType: string | null; fileSize: number | null; uploadedAt: string | null; checkedAt: string | null; rejectedAt: string | null; rejectReason: string | null;
   method: string | null; methodLabel: string; amount: string | null; amountMinor: number | null; receivedOn: string | null; shopifyOrder: string | null; recordedAt: string | null;
   /** Review round 2, item 2: a recorded part voided by a funds reviewer (it no longer counts), with the reason. */
-  voidedAt: string | null; voidReason: string | null };
+  voidedAt: string | null; voidReason: string | null;
+  /** Issue #176: the amount in the currency received (for the invoice), when it is not the euro amount. */
+  received: string | null };
 export type PlanReview = {
   id: string; status: string; statusLabel: string; playerName: string; playerEmail: string; reference: string;
   package: string; windows: string; paymentOption: string; price: string; standardPrice: string; saving: string; priceLine: string;
@@ -854,6 +869,8 @@ export type PlanReview = {
   activationFailedAt: string | null; welcomeFailedAt: string | null; welcomeSentAt: string | null;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
   cvStatus: CvStoredStatus | null; videoStatus: VideoStatus | null;
+  /** Issue #176: the invoices of the confirmed receipts, the invoice details the player sent, the VAT state and decision, and the default currency for a new record. */
+  invoices: InvoiceView[]; invoiceDetails: InvoiceDetailsView | null; vat: VatView; paymentCurrency: string;
   /**
    * Plan 0109, Gap 4 (J6): the logins, never a link. `canSend` (admins, funds reviewers included) shows "Resend login link" while an account is `invited` and the registration is not on
    * hold, and "Invite parent" when the registration has a guardian email and no parent is linked. `flag`: why a parent setup was refused, for the admin.
@@ -882,15 +899,16 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   if (!ID.test(id)) return null;
   const plan = await loadPlan(database, id);
   if (!plan || (viewer.owner && plan.submitted_by_user_id !== viewer.owner)) return null;
-  const [{ results: payments }, { results: events }, card, flags, second, assets] = await Promise.all([
+  const [{ results: payments }, { results: events }, card, flags, second, assets, invoicing] = await Promise.all([
     database.prepare("SELECT * FROM plan_payments WHERE submission_id = ? ORDER BY seq, created_at").bind(id).all<{ id: string; seq: number; file_type: string | null; file_size: number | null; uploaded_at: string | null; checked_at: string | null;
       rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null;
-      voided_at: string | null; void_reason: string | null }>(),
+      voided_at: string | null; void_reason: string | null; currency: string | null; received_minor: number | null }>(),
     database.prepare("SELECT at, kind, detail_json FROM plan_events WHERE submission_id = ? ORDER BY at, rowid").bind(id).all<{ at: string; kind: string; detail_json: string }>(),
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
     database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ overdue_flag_at: string | null; overdue_cleared_at: string | null }>(),
     secondPayment(database, plan),
     database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(id).first<{ ghl_contact_id: string | null }>().then(row => journeyAssets(database, row?.ghl_contact_id ?? null)),
+    invoiceViews(database, id),
   ]);
   const login = await loginView(database, plan, viewer.admin ?? viewer.reviewer, events);
   const due = dueOf(plan, 1);
@@ -910,7 +928,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     activatedAt: plan.activated_at, termsAcceptedAt: plan.terms_accepted_at, termsVersion: plan.terms_version, fundsReceivedAt: plan.funds_received_at,
     payments: payments.map(row => ({ id: row.id, seq: row.seq, fileType: row.file_type, fileSize: row.file_size, uploadedAt: row.uploaded_at, checkedAt: row.checked_at, rejectedAt: row.rejected_at, rejectReason: row.reject_reason,
       method: row.method, methodLabel: methodLabel(row.method), amount: row.amount_minor ? euro(row.amount_minor) : null, amountMinor: row.amount_minor, receivedOn: row.received_on, shopifyOrder: row.shopify_order, recordedAt: row.recorded_at,
-      voidedAt: row.voided_at, voidReason: row.void_reason })),
+      voidedAt: row.voided_at, voidReason: row.void_reason, received: row.currency && row.currency !== "EUR" && row.received_minor ? withSign(row.received_minor / 100, row.currency) : null })),
     amountDue: euro(due), amountStillDue: recordedFirst.length && received < due ? euro(due - received) : null,
     canFundsReceived: viewer.reviewer && (plan.status === "proof_uploaded" || (plan.status === "card_link_sent" && cardPaid)) && recordedFirst.length > 0 && received >= due,
     events: events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; }),
@@ -920,7 +938,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null } : null,
     canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status),
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at, welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
-    ...assets, login,
+    ...assets, login, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer"),
   };
 }
 
@@ -957,7 +975,7 @@ export async function cardQueue(database: D1Database, owner?: string): Promise<C
 export { notHeldSql } from "./held-players";
 
 /** The checks every reviewer route runs: same origin for POST, not cross-site for GET, an active admin who has finished the first password change, and the funds reviewer flag. */
-async function reviewerGate(request: Request, deps: FlowDeps, user: { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null) {
+export async function reviewerGate(request: Request, deps: FlowDeps, user: { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null) {
   try {
     if (request.method === "POST" || request.method === "PUT") requireSameOrigin(request);
     else if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) throw new Error("cross-site");
@@ -1117,8 +1135,13 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
           database.prepare(`UPDATE payment_plans SET overdue_cleared_at = NULL, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NOT NULL
             AND ${recordedSql(2)} < split_second_minor AND ${claimed}`).bind(at, id, id, eventId),
         ] : []),
+        // Issue #176 (decision Q11): an invoice already made (or maybe made: a try ran) for this payment is marked for a void in Zoho Books by hand; one not started is dropped.
+        database.prepare(`UPDATE plan_invoices SET status = 'void_pending', void_requested_at = ?, updated_at = ? WHERE payment_id = ? AND status != 'void_pending'
+          AND (status IN ('issuing', 'issued') OR zoho_invoice_id IS NOT NULL OR attempts > 0) AND ${claimed}`).bind(at, at, body.paymentId, eventId),
+        database.prepare(`DELETE FROM plan_invoices WHERE payment_id = ? AND status IN ('waiting_details', 'waiting_vat', 'ready') AND zoho_invoice_id IS NULL AND attempts = 0 AND ${claimed}`).bind(body.paymentId, eventId),
       ]);
       if (results[0].meta.changes !== 1) return stale();
+      if (results[results.length - 2].meta.changes === 1) await later(deps, invoiceVoidPending(deps, plan, body.paymentId, at));
       return review();
     }
     if (body.action === "record_payment") {
@@ -1142,19 +1165,24 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
       if (!pending && before >= due) return json({ error: "This payment is already recorded in full." }, 409);
       const paymentId = pending?.id ?? crypto.randomUUID(), total = before + body.amount, covered = total >= due, eventId = crypto.randomUUID();
       const shopify = seq === 1 ? body.shopifyOrder || null : null;
+      // Issue #176 (decision Q4): the invoice uses the currency and the amount actually received. The euro amount still counts toward the price; another currency's amount is
+      // the one entered, else the euro amount at the plan's fixed rate (rounded up, as the screen showed it).
+      const currency = body.currency ?? paymentCurrencyOf(plan, body.method);
+      const receivedMinor = currency === "EUR" ? body.amount : body.receivedAmount ?? (currency === plan.fx_currency && plan.fx_rate ? convertUp(body.amount, plan.fx_rate) * 100 : undefined);
+      if (receivedMinor === undefined) return json({ error: `Enter the amount received in ${currency}.`, fields: { receivedAmount: `Enter the amount received in ${currency}.` } }, 400);
       // The claim: the state this page read (the waiting proof unrecorded, or no proof waiting) and the status. Review round 3, item 4: in both cases the recorded total must be
       // the one this page read, so a part voided (or recorded) in between makes this a 409 instead of a total computed on stale numbers.
       const unchanged = `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = ? AND flow_version = 2) AND ${pending
         ? "EXISTS (SELECT 1 FROM plan_payments WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL)"
         : `NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NULL)`} AND ${recordedSql(seq, cardOnly)} = ?`;
       const results = await database.batch([
-        claimEvent(eventId, "payment_recorded", { paymentId, seq, method: body.method, amount: euro(body.amount), receivedOn: body.receivedOn, ...(shopify ? { shopifyOrder: shopify } : {}),
+        claimEvent(eventId, "payment_recorded", { paymentId, seq, method: body.method, amount: euro(body.amount), currency, received: withSign(receivedMinor / 100, currency), receivedOn: body.receivedOn, ...(shopify ? { shopifyOrder: shopify } : {}),
           totalRecorded: euro(total), ...(covered ? {} : { stillDue: euro(due - total) }) }, unchanged, [id, plan.status, ...(pending ? [paymentId] : [id]), id, before]),
         pending
-          ? database.prepare(`UPDATE plan_payments SET method = ?, amount_minor = ?, received_on = ?, shopify_order = ?, recorded_at = ?, recorded_by = ?, checked_at = COALESCE(checked_at, ?), checked_by = COALESCE(checked_by, ?)
-              WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND ${claimed}`).bind(body.method, body.amount, body.receivedOn, shopify, at, actor, at, actor, paymentId, eventId)
-          : database.prepare(`INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, received_on, shopify_order, recorded_at, recorded_by, checked_at, checked_by, created_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ${claimed}`)
-            .bind(paymentId, id, seq, body.method, body.amount, body.receivedOn, shopify, at, actor, at, actor, at, eventId),
+          ? database.prepare(`UPDATE plan_payments SET method = ?, amount_minor = ?, currency = ?, received_minor = ?, received_on = ?, shopify_order = ?, recorded_at = ?, recorded_by = ?, checked_at = COALESCE(checked_at, ?), checked_by = COALESCE(checked_by, ?)
+              WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND ${claimed}`).bind(body.method, body.amount, currency, receivedMinor, body.receivedOn, shopify, at, actor, at, actor, paymentId, eventId)
+          : database.prepare(`INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, currency, received_minor, received_on, shopify_order, recorded_at, recorded_by, checked_at, checked_by, created_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${claimed}`)
+            .bind(paymentId, id, seq, body.method, body.amount, currency, receivedMinor, body.receivedOn, shopify, at, actor, at, actor, at, eventId),
         // The overdue flag clears only on the balance after this write (round 3, item 4): the recorded total, read in the same statement, covers the second amount.
         ...(seq === 2 ? [
           database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'overdue_cleared',?,'{}' FROM payment_plans WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL
@@ -1164,6 +1192,19 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
         ] : [firstFundsStatement(cardOnly, eventId)]),
       ]);
       if (results[0].meta.changes !== 1) return stale();
+      // Issue #176: a second payment is a confirmed receipt at once (the first waits for Funds received): its invoice.
+      if (seq === 2) await later(deps, processInvoices(deps, id));
+      return review();
+    }
+    if (body.action === "retry_invoice") {
+      // Issue #176: the job gave up on this invoice (INVOICE_MAX_ATTEMPTS). The evidence row is the claim; the row is ready again with its tries reset, and is issued now.
+      const eventId = crypto.randomUUID(), where = "payment_id = ? AND submission_id = ? AND status = 'failed'";
+      const results = await database.batch([
+        claimEvent(eventId, "invoice_retried", { paymentId: body.paymentId }, `EXISTS (SELECT 1 FROM plan_invoices WHERE ${where})`, [body.paymentId, id]),
+        database.prepare(`UPDATE plan_invoices SET status = 'ready', attempts = 0, failed_notified_at = NULL, updated_at = ? WHERE ${where} AND ${claimed}`).bind(at, body.paymentId, id, eventId),
+      ]);
+      if (results[0].meta.changes !== 1) return stale();
+      await later(deps, processInvoices(deps, id));
       return review();
     }
     if (body.action === "approve_card" || body.action === "decline_card" || body.action === "contact_first" || body.action === "invoice_cancelled" || body.action === "return_to_bank")
@@ -1200,7 +1241,8 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
       fundsReceivedCvNotice(database, id, at),
     ]);
     if (results[0].meta.changes !== 1) return stale();
-    await later(deps, welcome(deps, id));
+    // Issue #176: the first payment's receipts are confirmed now: their invoices (waiting for the invoice details or the VAT tick if needed).
+    await later(deps, welcome(deps, id).then(() => processInvoices(deps, id)));
     return review();
   } catch { log("payment_plan_action_failed"); return json({ error: "The change could not be saved. Try again." }, 500); }
 }

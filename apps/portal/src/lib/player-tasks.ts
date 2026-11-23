@@ -43,4 +43,6 @@ export type PlayerTasksView = {
   welcome: string | null; details: string | null; rules: string | null;
   videoUrl: string | null;
   confirm: { label: string; value: string }[];
+  /** Issue #176: CV information and Footage are open (the first funds confirmed and the invoice details in). Absent: open (old callers). */
+  workOpen?: boolean;
 };

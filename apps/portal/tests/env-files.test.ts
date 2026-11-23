@@ -31,8 +31,9 @@ const SETTINGS = {
 const OPTIONAL = {
   portal: {
     // Plan 0090: production may hold its own BETTER_AUTH_API_KEY and BETTER_AUTH_SENTINEL too (they were staging only under plans 0081 and 0082).
-    production: ["BETTER_AUTH_API_KEY", "BETTER_AUTH_SENTINEL", "CV_FORM_URL", "RESEND_MAIL_FROM", "SUPPORT_CONTACT"],
-    staging: ["BETTER_AUTH_API_KEY", "BETTER_AUTH_SECRET", "BETTER_AUTH_SENTINEL", "CV_FORM_URL", "RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT"],
+    // Issue #176: the Zoho Books settings for the Confirmed Payment Invoices. The owner adds them (encrypted); until then the invoices wait and the job retries.
+    production: ["BETTER_AUTH_API_KEY", "BETTER_AUTH_SENTINEL", "CV_FORM_URL", "RESEND_MAIL_FROM", "SUPPORT_CONTACT", "ZOHO_ACCOUNTS_BASE", "ZOHO_BOOKS_API_BASE", "ZOHO_BOOKS_CLIENT_ID", "ZOHO_BOOKS_CLIENT_SECRET", "ZOHO_BOOKS_ITEM_ID", "ZOHO_BOOKS_ORGANIZATION_ID", "ZOHO_BOOKS_READ_ONLY", "ZOHO_BOOKS_REFRESH_TOKEN", "ZOHO_BOOKS_VAT_TAX_ID"],
+    staging: ["BETTER_AUTH_API_KEY", "BETTER_AUTH_SECRET", "BETTER_AUTH_SENTINEL", "CV_FORM_URL", "RESEND_MAIL_FROM", "RESEND_API_KEY", "SUPPORT_CONTACT", "ZOHO_ACCOUNTS_BASE", "ZOHO_BOOKS_API_BASE", "ZOHO_BOOKS_CLIENT_ID", "ZOHO_BOOKS_CLIENT_SECRET", "ZOHO_BOOKS_ITEM_ID", "ZOHO_BOOKS_ORGANIZATION_ID", "ZOHO_BOOKS_READ_ONLY", "ZOHO_BOOKS_REFRESH_TOKEN", "ZOHO_BOOKS_VAT_TAX_ID"],
   },
   "portal-search-engine": { production: [], staging: [] },
   "ghl-contact-sync": { production: [], staging: [] },

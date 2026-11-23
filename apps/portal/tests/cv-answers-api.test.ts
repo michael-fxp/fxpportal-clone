@@ -67,6 +67,8 @@ async function player(database: D1Database, id: string, options: { held?: boolea
   // A new-flow player past the terms reaches their contact during the payment check (plan 0108); CV Review holds the record until Funds received.
   if (options.held) await database.prepare(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, terms_accepted_at, created_at, updated_at)
     VALUES (?, ?, ?, 'one_window', '[]', 'full', 250000, 263000, 13000, '2026-12-31', 'PH', 'EUR', 'Payer', ?, '+63900', ?, ?, ?)`).bind(`s-${id}`, id.slice(0, 6).padEnd(6, "x").toUpperCase(), `REF-${id}`, `${id}@example.test`, at, at, at).run();
+  // Issue #176: the invoice details are in, so only the Funds received condition holds the CV step.
+  if (options.held) await database.prepare("INSERT INTO invoice_details(submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at) VALUES (?, ?, 'Payer', '1 St', 'Manila', '1000', 'PH', ?, 'x', ?)").bind(`s-${id}`, id, `${id}@example.test`, at).run();
   return cookie;
 }
 const headers = (cookie: string, extra: Record<string, string> = {}) => ({ host: "portal.test", origin: ORIGIN, ...(cookie ? { cookie } : {}), ...extra });
@@ -274,7 +276,7 @@ test("a pre-release form_sent player sees the new form: their first save makes a
   });
 });
 
-test("notifications: a held player's submit notifies nobody until Funds received, then once per admin; the other order notifies at submit; retries never duplicate", async () => {
+test("notifications: a held player cannot send a CV (issue #176); after Funds received the submit notifies once per admin; retries never duplicate", async () => {
   await withPortal(async ({ database, files }) => {
     await signedIn(database, "admin-a", "admin");
     const send = async (cookie: string) => {
@@ -287,22 +289,18 @@ test("notifications: a held player's submit notifies nobody until Funds received
       await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(submission).run();
       await fundsReceivedCvNotice(database, submission, new Date().toISOString()).run();
     };
-    // Submit first, while held: no notice; Funds received writes it once; a retry adds nothing.
+    // Issue #176: a held player (before Funds received) can no longer open the CV step, so nothing is sent and Funds received has nothing to show.
     const held = await player(database, "held", { held: true });
-    assert.equal((await send(held)).status, 200);
-    assert.equal(await status(database, "c-held"), "for_review");
-    assert.deepEqual(await notices(database), [], "held: CV Review does not show the record yet");
+    assert.equal((await choice(json("POST", "/api/player/cv/choice", held))).status, 403);
     await funds("s-held");
-    assert.equal((await notices(database)).length, 1, "once Funds received makes it visible");
-    await fundsReceivedCvNotice(database, "s-held", new Date().toISOString()).run();
-    assert.equal((await notices(database)).length, 1, "a retry is ignored");
+    assert.deepEqual(await notices(database), [], "nothing was sent while held");
     // Funds received first: the submit notifies; the Funds received statement run again changes nothing.
     const paid = await player(database, "paid", { held: true });
     await funds("s-paid");
     assert.equal((await send(paid)).status, 200);
-    assert.equal((await notices(database)).length, 2);
+    assert.equal((await notices(database)).length, 1);
     await fundsReceivedCvNotice(database, "s-paid", new Date().toISOString()).run();
-    assert.equal((await notices(database)).length, 2, "both orders send it once");
+    assert.equal((await notices(database)).length, 1, "a retry is ignored");
     assert.ok(files);
   });
 });

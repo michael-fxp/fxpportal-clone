@@ -68,10 +68,12 @@ export async function portalProfile(database: D1Database, contactId: string, acc
 
 /** The account's contact ID: the newest linked submission first, else the link stored when the login was created (`player_account_contacts`). Unchecked: callers verify the email. */
 export async function ownContactId(database: D1Database, accountId: string): Promise<string | null> {
-  const link = await database.prepare(`SELECT s.ghl_contact_id, s.flow_version, s.status, p.terms_accepted_at FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id
-    WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(accountId).first<{ ghl_contact_id: string | null; flow_version: number; status: string; terms_accepted_at: string | null }>();
+  const link = await database.prepare(`SELECT s.ghl_contact_id, s.flow_version, s.status, p.terms_accepted_at, EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id) AS details
+    FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id
+    WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(accountId).first<{ ghl_contact_id: string | null; flow_version: number; status: string; terms_accepted_at: string | null; details: number }>();
   // Plan 0108: a new-flow player who may open only the payment screen reaches no contact, so every player API (CV, footage) refuses them, as the pages redirect them.
-  if (link && playerGate({ flowVersion: link.flow_version, status: link.status, termsAccepted: link.terms_accepted_at !== null })) return null;
+  // Issue #176: the same while the invoice details screen is open. The CV and footage APIs also check `workOpenFor` (funds confirmed and details in).
+  if (link && playerGate({ flowVersion: link.flow_version, status: link.status, termsAccepted: link.terms_accepted_at !== null, invoiceDetails: link.details === 1 })) return null;
   if (link?.ghl_contact_id) return link.ghl_contact_id;
   const stored = await database.prepare("SELECT contact_id FROM player_account_contacts WHERE account_id = ?").bind(accountId).first<{ contact_id: string }>();
   return stored?.contact_id ?? null;

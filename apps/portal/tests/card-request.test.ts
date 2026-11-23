@@ -128,6 +128,9 @@ test("AC12 / AC13: the form's rules, the request switches a split to pay in full
     const paid = await database.prepare("SELECT method, SUM(amount_minor) AS amount_minor, received_on, shopify_order FROM plan_payments WHERE submission_id = ? AND recorded_at IS NOT NULL").bind(sub("awaiting_payment_split")).first();
     assert.deepEqual(paid, { method: "card", amount_minor: 263000, received_on: "2026-11-18", shopify_order: "#1001" });
     assert.ok((await database.prepare("SELECT closed_at FROM card_requests WHERE submission_id = ? AND action = 'approved'").bind(sub("awaiting_payment_split")).first<{ closed_at: string }>())?.closed_at);
+    // Issue #176: the card player meets the invoice details screen first, then Steps 1 to 5 open.
+    assert.equal(await playerRedirect(database, split), "/player/invoice-details", "a card player gives the invoice details at Funds received");
+    await database.prepare("INSERT INTO invoice_details(submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at) VALUES (?, ?, 'Pay', '1 St', 'Town', '1', 'US', 'pay@example.test', 'x', '2026-11-18')").bind(sub("awaiting_payment_split"), split.id).run();
     assert.equal(await playerRedirect(database, split), null, "a card player opens Steps 1 to 5 at Funds received");
 
     // AC18: the export holds the card events with their times, the reason and both ticks.

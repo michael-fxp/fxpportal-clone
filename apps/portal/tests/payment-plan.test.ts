@@ -107,10 +107,12 @@ test("status transitions: first proof, rejected proof, Funds received; everythin
 
 test("gating: a new-flow player sees only the payment screen until the terms are accepted and in Awaiting payment, Card requested and Card link sent; old-flow players are never redirected", () => {
   assert.equal(playerGate(null), null);
-  assert.equal(playerGate({ flowVersion: 1, status: "awaiting_payment", termsAccepted: false }), null);
-  assert.equal(playerGate({ flowVersion: 2, status: "proof_uploaded", termsAccepted: false }), "/player/payment");
-  for (const status of ["awaiting_payment", "card_requested", "card_link_sent"]) assert.equal(playerGate({ flowVersion: 2, status, termsAccepted: true }), "/player/payment", status);
-  for (const status of ["proof_uploaded", "funds_received"]) assert.equal(playerGate({ flowVersion: 2, status, termsAccepted: true }), null, status);
+  assert.equal(playerGate({ flowVersion: 1, status: "awaiting_payment", termsAccepted: false, invoiceDetails: false }), null);
+  assert.equal(playerGate({ flowVersion: 2, status: "proof_uploaded", termsAccepted: false, invoiceDetails: false }), "/player/payment");
+  for (const status of ["awaiting_payment", "card_requested", "card_link_sent"]) assert.equal(playerGate({ flowVersion: 2, status, termsAccepted: true, invoiceDetails: true }), "/player/payment", status);
+  // Issue #176: after the payment, the invoice details screen until they are sent.
+  for (const status of ["proof_uploaded", "funds_received"]) assert.equal(playerGate({ flowVersion: 2, status, termsAccepted: true, invoiceDetails: false }), "/player/invoice-details", status);
+  for (const status of ["proof_uploaded", "funds_received"]) assert.equal(playerGate({ flowVersion: 2, status, termsAccepted: true, invoiceDetails: true }), null, status);
 });
 
 test("the offer expires at the end of its date in the business time zone", () => {

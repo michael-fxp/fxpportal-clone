@@ -10,6 +10,8 @@ import type { GhlConfig } from "./ghl";
 import { notHeldSql } from "./held-players";
 import { readCapped } from "./onboarding";
 import { resolveOwnContact } from "./own-contact";
+import { workOpenFor } from "./invoice-details";
+import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnAccount } from "./own-contact";
 
 /*
@@ -26,6 +28,8 @@ const OPEN_SQL = "(NOT EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?
 const isOpen = (status: CvStatus | undefined, portal: boolean) => !status || status === "not_started" || status === "own_failed" || status === "form_sent" || (status === "revision_requested" && portal);
 
 async function ownContactOf(config: GhlConfig, database: D1Database, account: OwnAccount) {
+  // Issue #176: the CV form opens only when the first funds are confirmed and the invoice details are in.
+  if (!(await workOpenFor(database, account.id))) throw new CvError(WORK_LOCKED_MESSAGE, 403);
   const own = await resolveOwnContact(config, database, account);
   if (own.status !== "ready") throw new CvError("Your CV cannot be changed here. Contact the FUTXPERFORM team.", 403);
   return own;

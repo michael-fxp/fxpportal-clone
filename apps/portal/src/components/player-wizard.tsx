@@ -205,6 +205,8 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   let body: ReactNode;
   if (failure) body = <Alert tone="error">{failure}</Alert>;
   else if (step.phase === "soon") body = <Card className="player-wizard__notice"><Icon name="clock" size={22} /><p><strong>{step.title}</strong> is coming soon.</p></Card>;
+  // Issue #176: in the new flow CV information and Footage wait for the confirmed funds (the invoice details are already in when these steps show).
+  else if (step.phase === "locked" && steps.some(item => item.id === "welcome")) body = <Card className="player-wizard__notice"><Icon name="lock" size={22} /><p>This step opens once we confirm your payment.</p></Card>;
   else if (step.phase === "locked") body = <Card className="player-wizard__notice"><Icon name="lock" size={22} /><p>This step opens when <strong>{stepTitle("onboarding")}</strong> is done.</p></Card>;
   else if (step.id === "onboarding" && payment) body = payment;
   else if (step.id === "onboarding") body = <Card className="onboarding-step__main"><OnboardingStep detail={detail} step={step} /></Card>;

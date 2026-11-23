@@ -15,11 +15,13 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const TASK_KEY: Record<PlayerTask, "welcome" | "details" | "rules"> = { welcome_video: "welcome", confirm_details: "details", rules: "rules" };
 
-type Registration = { id: string; flow_version: number; status: string; answers_json: string; payer_name: string | null; payer_email: string | null; payer_whatsapp: string | null; terms_accepted_at: string | null };
+type Registration = { id: string; flow_version: number; status: string; answers_json: string; payer_name: string | null; payer_email: string | null; payer_whatsapp: string | null; terms_accepted_at: string | null; details: number };
 /** The account's newest registration with its plan (null without one). */
-const newest = (database: D1Database, accountId: string) => database.prepare(`SELECT s.id, s.flow_version, s.status, s.answers_json, p.payer_name, p.payer_email, p.payer_whatsapp, p.terms_accepted_at
+const newest = (database: D1Database, accountId: string) => database.prepare(`SELECT s.id, s.flow_version, s.status, s.answers_json, p.payer_name, p.payer_email, p.payer_whatsapp, p.terms_accepted_at,
+  EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id) AS details
   FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(accountId).first<Registration>();
-const open = (row: Registration | null): row is Registration => !!row && row.flow_version === 2 && NEW_FLOW_OPEN.includes(row.status) && !!row.terms_accepted_at;
+// Issue #176: the steps stay locked until the invoice details are sent (the compulsory screen comes first).
+const open = (row: Registration | null): row is Registration => !!row && row.flow_version === 2 && NEW_FLOW_OPEN.includes(row.status) && !!row.terms_accepted_at && row.details === 1;
 
 /** The wizard's view of the three stored tasks, or null when the old steps apply (an old-flow registration, or a new-flow one before the payment check). Never throws. */
 export async function playerTasks(database: D1Database, accountId: string): Promise<PlayerTasksView | null> {
@@ -39,7 +41,7 @@ export async function playerTasks(database: D1Database, accountId: string): Prom
       { label: "WhatsApp", value: whatsappNumber({ phoneCountry: answers.phoneCountry ?? "", whatsappNational: answers.whatsappNational ?? "" }) || answers.whatsappNational || "" },
       ...(row.payer_name ? [{ label: "Payer", value: [row.payer_name, row.payer_email].filter(Boolean).join(", ") }] : []),
     ];
-    return { welcome: done.welcome ?? null, details: done.details ?? null, rules: done.rules ?? null, videoUrl: welcomeVideoUrl(setting?.value), confirm };
+    return { welcome: done.welcome ?? null, details: done.details ?? null, rules: done.rules ?? null, videoUrl: welcomeVideoUrl(setting?.value), confirm, workOpen: row.status === "funds_received" };
   } catch { log("player_tasks_read_failed"); return null; }
 }
 
@@ -51,7 +53,7 @@ export async function completePlayerTask(request: Request, deps: { database: D1D
     const parsed = playerTaskSchema.safeParse(await request.json().catch(() => undefined));
     if (!parsed.success) return json({ error: parsed.error.issues[0]?.message ?? "Invalid request." }, 400);
     const database = deps.database, row = await newest(database, user.id);
-    if (!open(row)) return json({ error: "This step opens after your payment is sent." }, 409);
+    if (!open(row)) return json({ error: "This step opens after your payment is sent and your invoice details are in." }, 409);
     const body = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString();
     const detail = body.task === "rules" ? { version: RULES_VERSION, ticked: PLAYER_RULES.map(rule => rule.id) } : {};
     // The evidence first, only while the task is not stored yet; then the task. A second click (or two at once) stores and logs nothing more.

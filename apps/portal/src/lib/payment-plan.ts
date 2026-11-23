@@ -47,13 +47,16 @@ export function nextPlanStatus(from: string, action: PlanAction): PlanStatus | u
 
 /**
  * Where a signed-in player must go (direct route enforcement). Old-flow players and players with no new-flow record are never redirected. A new-flow player who has not accepted the
- * terms, or whose status allows only the payment screen, goes to `/player/payment`. Steps 1 to 5 open from Proof uploaded (bank transfer) and from Funds received (card players never
- * pass Proof uploaded, so they open only there). A rejected first proof is Awaiting payment again: locked, with what the player sent kept.
+ * terms, or whose status allows only the payment screen, goes to `/player/payment`. From Proof uploaded (bank transfer) and from Funds received (card players never pass Proof
+ * uploaded) the invoice details come first (`/player/invoice-details`, issue #176); then Steps 1 to 5 open. A rejected first proof is Awaiting payment again: locked, with what the
+ * player sent kept.
  */
-export function playerGate(record: { flowVersion: number; status: string; termsAccepted: boolean } | null): "/player/payment" | null {
+export function playerGate(record: { flowVersion: number; status: string; termsAccepted: boolean; invoiceDetails: boolean } | null): "/player/payment" | "/player/invoice-details" | null {
   if (!record || record.flowVersion !== 2) return null;
   if (!record.termsAccepted) return "/player/payment";
-  return (PAYMENT_ONLY as readonly string[]).includes(record.status) ? "/player/payment" : null;
+  if ((PAYMENT_ONLY as readonly string[]).includes(record.status)) return "/player/payment";
+  // Issue #176: after the payment, the compulsory invoice details screen (no skip, no close) until they are sent. Card players meet it at Funds received.
+  return (record.status === "proof_uploaded" || record.status === "funds_received") && !record.invoiceDetails ? "/player/invoice-details" : null;
 }
 
 /* ---------- Pricing ---------- */
@@ -391,6 +394,9 @@ export const planActionSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("record_payment"), seq: z.union([z.literal(1), z.literal(2)]), method: z.enum(["bank_transfer", "card"]),
     amount: minorAmount, receivedOn: isoDay, shopifyOrder: z.string().trim().max(60).optional(),
+    // Issue #176: the currency and the amount actually received, for the invoice. Left out: the plan's payment currency, and the euro amount at the fixed rate.
+    currency: z.enum(BANK_CURRENCIES).optional(),
+    receivedAmount: z.string().trim().refine(amountOk, "Enter the amount received in that currency.").transform(toMinor).optional(),
   }).superRefine((value, ctx) => { if (value.method === "card" && !value.shopifyOrder) ctx.addIssue({ code: "custom", path: ["shopifyOrder"], message: "Enter the Shopify order number." }); }),
   z.strictObject({ action: z.literal("funds_received") }),
   z.strictObject({ action: z.literal("approve_card"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…).") }),
@@ -401,6 +407,8 @@ export const planActionSchema = z.discriminatedUnion("action", [
   // Review round 4, items 5 and 6: a funds reviewer restarts deliveries the retry jobs gave up on.
   z.strictObject({ action: z.literal("retry_activation") }),
   z.strictObject({ action: z.literal("retry_welcome") }),
+  // Issue #176: a funds reviewer retries an invoice the job gave up on.
+  z.strictObject({ action: z.literal("retry_invoice"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) }),
 ]);
 export type PlanActionBody = z.infer<typeof planActionSchema>;
 

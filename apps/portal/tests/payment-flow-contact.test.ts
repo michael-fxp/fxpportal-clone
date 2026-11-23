@@ -38,7 +38,7 @@ async function unactivated(ghl?: () => Promise<GhlConfig>) {
   return { ...opened, sent, flow, events };
 }
 
-test("phase 2 gap: setup gives a new-flow player a portal-only contact; at Proof uploaded the steps open (CV information, footage) and the boards still hold them", async () => {
+test("phase 2 gap: setup gives a new-flow player a portal-only contact; after the invoice details the contact is reachable, CV information opens at Funds received, and the boards hold footage until then", async () => {
   const { proxy, database, flow, events } = await unactivated();
   try {
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
@@ -53,16 +53,21 @@ test("phase 2 gap: setup gives a new-flow player a portal-only contact; at Proof
     // Awaiting payment: no contact reaches the player APIs.
     assert.equal((await quietly(() => resolveOwnContact(config, database, ACCOUNT))).status, "not_linked");
     await database.prepare("UPDATE onboarding_submissions SET status = 'proof_uploaded' WHERE id = ?").bind(ID).run();
+    // Issue #176: the invoice details screen comes first; then the contact is reachable, but CV information waits for Funds received.
+    assert.equal((await quietly(() => resolveOwnContact(config, database, ACCOUNT))).status, "not_linked");
+    await database.prepare("INSERT INTO invoice_details(submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at) VALUES (?, ?, 'Pay', '1 St', 'Town', '1', 'US', 'pay@example.test', 'x', '2026-11-18')").bind(ID, ACCOUNT.id).run();
     const own = await resolveOwnContact(config, database, ACCOUNT);
     assert.equal(own.status, "ready");
-    // Step: CV information, and footage.
-    assert.equal((await chooseCvForm(config, database, ACCOUNT, "https://forms.example.test/cv")).status, "form_sent");
+    await assert.rejects(chooseCvForm(config, database, ACCOUNT, "https://forms.example.test/cv"), (error: Error & { status?: number }) => error.status === 403);
+    // Footage stored during the check (by the server function, as before issue #176) stays held from the boards.
     await submitPlayerVideo(database, { contactId: contact, name: "Pay", cvUrl: "", videoUrl: "" }, { kind: "player", id: ACCOUNT.id },
       { photos: [{ url: "https://example.test/p.jpg", fileKey: null }], clips: [{ url: "https://example.test/c.mp4", title: "Goal", timestamps: "", durationSeconds: null, fileKey: null }], onScreenLabel: "Goal", clipNote: "9" }, new Date(NOW).toISOString());
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_videos WHERE ghl_contact_id = ?").bind(contact).first<{ n: number }>())?.n, 1);
     assert.deepEqual((await listAdminVideos(database)).map(row => row.contactId), [], "held until Funds received");
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(ID).run();
     assert.deepEqual((await listAdminVideos(database)).map(row => row.contactId), [contact]);
+    // Funds received and the details in: CV information opens.
+    assert.equal((await chooseCvForm(config, database, ACCOUNT, "https://forms.example.test/cv")).status, "form_sent");
   } finally { await proxy.dispose(); }
 });
 

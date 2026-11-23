@@ -6,7 +6,7 @@ import { allHubOptions, HUB_KEYS, hubOptions, MANAGED_ROLES, roleLabels, STAFF_H
 import type { HubKey, Role } from "@/lib/hubs";
 
 type AuditEvent = { id: string; action: string; created_at: string; actor_name?: string | null; actor_email?: string | null };
-type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; canSetFundsReviewer?: boolean; audit?: AuditEvent[] };
+type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; canSetFundsReviewer?: boolean; isVatReviewer?: boolean; canSetVatReviewer?: boolean; audit?: AuditEvent[] };
 const JSON_HEADERS = { "content-type": "application/json" };
 
 /** What shows until the account has loaded: "Loading user…" or the reason it could not be loaded. */
@@ -48,6 +48,13 @@ export function UserDetail({ id }: { id: string }) {
     setBusy(true);
     const r = await fetch(`/api/users/${id}/funds-reviewer`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ enabled }) });
     if (r.ok) { await load(); setMessage("Changes saved."); } else setMessage(await failureMessage(r, "Could not update the funds reviewer setting."));
+    setBusy(false);
+  }
+  async function setVatReviewer(enabled: boolean) {
+    if (!window.confirm(enabled ? "Make this admin a VAT reviewer? They tick VAT or No VAT on Potential VAT offers." : "Remove the VAT reviewer permission from this admin?")) return;
+    setBusy(true);
+    const r = await fetch(`/api/users/${id}/vat-reviewer`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ enabled }) });
+    if (r.ok) { await load(); setMessage("Changes saved."); } else setMessage(await failureMessage(r, "Could not update the VAT reviewer setting."));
     setBusy(false);
   }
   async function invite(action: "resend" | "revoke") {
@@ -97,6 +104,16 @@ export function UserDetail({ id }: { id: string }) {
                 {!u.canSetFundsReviewer && <p className="muted">Only another funds reviewer can change this. Nobody can change their own permission.</p>}
               </div>
               <Switch label="Funds reviewer" checked={u.isFundsReviewer === true} disabled={busy || u.status !== "active" || !u.canSetFundsReviewer} onChange={value => void setFundsReviewer(value)} />
+            </div>
+          )}
+          {admin && (
+            <div className="approver-setting">
+              <div>
+                <strong>VAT reviewer</strong>
+                <p className="muted">Ticks VAT or No VAT on Potential VAT offers in Approvals. The price never changes; the invoice shows the VAT split or not.</p>
+                {!u.canSetVatReviewer && <p className="muted">Only a funds reviewer can change this. Nobody can change their own permission.</p>}
+              </div>
+              <Switch label="VAT reviewer" checked={u.isVatReviewer === true} disabled={busy || u.status !== "active" || !u.canSetVatReviewer} onChange={value => void setVatReviewer(value)} />
             </div>
           )}
           <SelectionDropdown label="Workspace access" multiple maxSelections={locked ? HUB_KEYS.length : STAFF_HUBS.length} options={locked ? allHubOptions : hubOptions} disabled={locked || busy}
