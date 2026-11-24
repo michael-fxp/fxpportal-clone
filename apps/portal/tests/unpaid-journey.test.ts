@@ -77,14 +77,14 @@ test("countdown message by date: rules 1 to 5 in order, the All other leagues Su
   ];
   const at = (today: string, country: string | null = "SE") => windowMessage({ today, country, rows });
   // 1. Until the January window closes (from before it opens).
-  assert.deepEqual(at(TODAY), { rule: 1, text: "69 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false } });
+  assert.deepEqual(at(TODAY), { rule: 1, text: "69 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } });
   assert.equal(at("2027-01-31").text, "0 days until the January window closes in Sweden.");
   // 2. From 1 February until the summer opens: the spring message, with the spring close while it is open; without a spring row, the message alone.
-  assert.deepEqual(at("2027-03-30"), { rule: 2, text: `${SPRING_MESSAGE} 1 day until the spring window closes in Sweden.`, date: { label: "Closes", on: "2027-03-31", about: true } });
+  assert.deepEqual(at("2027-03-30"), { rule: 2, text: `${SPRING_MESSAGE} 1 day until the spring window closes in Sweden.`, date: { label: "Closes", on: "2027-03-31", about: true, window: "Spring" } });
   assert.deepEqual(at("2027-05-01"), { rule: 2, text: SPRING_MESSAGE, date: null });
   assert.deepEqual(at("2027-02-01", "IT"), { rule: 2, text: SPRING_MESSAGE, date: null });
   // 3. A window open now.
-  assert.deepEqual(at("2027-08-01"), { rule: 3, text: "30 days until the summer window closes in Sweden.", date: { label: "Closes", on: "2027-08-31", about: true } });
+  assert.deepEqual(at("2027-08-01"), { rule: 3, text: "30 days until the summer window closes in Sweden.", date: { label: "Closes", on: "2027-08-31", about: true, window: "Summer" } });
   // A country missing from the table (or unknown) uses the Default Summer row: open, no countdown.
   assert.deepEqual(at("2027-08-01", "FR"), { rule: 3, text: "The summer window is open in France", date: null });
   assert.equal(at("2027-08-01", null).text, "The summer window is open in your target country");
@@ -94,7 +94,7 @@ test("countdown message by date: rules 1 to 5 in order, the All other leagues Su
   // 5. The next window under 90 days away.
   const later = [...rows, { id: "se-w28", country: "SE", window: "Winter" as const, opensOn: "2027-12-01", closesOn: "2028-01-31", status: "estimate" as const }];
   assert.deepEqual(windowMessage({ today: "2026-06-15", country: "IT", rows: [{ id: "it-w", country: "IT", window: "Spring", opensOn: "2026-07-01", closesOn: "2026-07-31", status: "estimate" }] }),
-    { rule: 5, text: "16 days until the spring window opens in Italy.", date: { label: "Opens", on: "2026-07-01", about: true } });
+    { rule: 5, text: "16 days until the spring window opens in Italy.", date: { label: "Opens", on: "2026-07-01", about: true, window: "Spring" } });
   assert.equal(windowMessage({ today: "2027-09-10", country: "SE", rows: later }).rule, 1, "rule 1 wins once the next Winter row is in the table");
 });
 
@@ -112,7 +112,7 @@ test("#201 countdown by target regions (#243: the 8): soonest across regions (A5
   // One region: Estonia's January close is the soonest in Scandinavia (the Baltics stay in Scandinavia).
   assert.equal(at(["scandinavia"]).text, "84 days until the January window closes in Estonia.");
   // A5: Scandinavia + Central and Western Europe: the soonest is in another region; Germany and France tie on the date, Confirmed wins.
-  assert.deepEqual(at(["scandinavia", "central_europe", "western_europe"]), { rule: 1, text: "71 days until the January window closes in Germany.", date: { label: "Closes", on: "2027-02-02", about: false } });
+  assert.deepEqual(at(["scandinavia", "central_europe", "western_europe"]), { rule: 1, text: "71 days until the January window closes in Germany.", date: { label: "Closes", on: "2027-02-02", about: false, window: "Winter" } });
   assert.equal(at(["western_europe"]).text, "71 days until the January window closes in France.");
   // All 8 (a saved Open to anywhere): every country in a region; Brazil (in no region) is not a candidate.
   assert.equal(regionOf("BR"), null);

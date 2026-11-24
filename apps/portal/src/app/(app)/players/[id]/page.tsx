@@ -9,6 +9,8 @@ import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { GhlError, ghlConfig } from "@/server/ghl";
 import { getPlayerDetail } from "@/server/player-detail";
+import { PlayerStageCard } from "@/components/player-stage-card";
+import { adminStage } from "@/server/player-stage";
 
 export const dynamic = "force-dynamic";
 
@@ -38,5 +40,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const { detail, failure } = await loadDetail((await params).id);
   if (failure) return <div className="admin-grid"><h1 className="sr-only">Player</h1><Alert tone="error">{failure}</Alert></div>;
   if (!detail) notFound();
-  return <PlayerDetail detail={detail} now={Date.now()} />;
+  // Issue #229: the player's status stage (admins set 2 to 5). A player with no portal account has none; a failed read hides the card.
+  const contactId = (await params).id;
+  const stage = await adminStage(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_stage_read_failed" })); return null; });
+  return <><PlayerDetail detail={detail} now={Date.now()} />{stage && <div className="admin-grid"><PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} /></div>}</>;
 }

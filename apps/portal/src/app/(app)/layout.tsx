@@ -23,6 +23,8 @@ import { invoicePrefill } from "@/server/invoice-details";
 import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
 import { ownContacts } from "@/server/own-contacts";
 import { envValue } from "@/server/runtime-env";
+import { oldFlowComplete, playerNav } from "@/lib/player-stage";
+import { readLiveState } from "@/server/player-stage";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +50,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // A player's wizard steps go at the top of the sidebar (issue #143): the same gate and statuses as Home (`getOwnPlayerSteps`); D1 contact copy first, GHL only without a copy. A shared layout is not re-rendered on in-app navigation,
   // so Home compares its own fresh steps with these and refreshes when they differ (PlayerWizard).
   const steps = locked ? paymentGateSteps() : user.role === "player" ? await ownPlayerSteps() : undefined;
-  const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : buildNav(user, { pendingApprovals });
+  // Issue #229: a paid player's tabs are Home and Me until the profile is live (new flow: `profile_live_at`; old flow: every old step done), then Home, Market, Opportunities and Me.
+  const live = !locked && user.role === "player" ? await playerLive(user.id, steps) : false;
+  const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : user.role === "player" ? playerNav(live) : buildNav(user, { pendingApprovals });
   const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : null;
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} /> : payment
     : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} /></PlayerPaymentStep> : children;
@@ -56,7 +60,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Issue #181: the contacts card (closer and FXP Support) is part of the player frame, so it shows on every player screen, before payment (the gate) and after. A failure only hides it.
   if (usesPlayerShell(user.role)) {
     const contacts = await ownContacts(await db(), user, await envValue("SUPPORT_WHATSAPP").catch(() => undefined)).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
-    return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} contacts={contacts}>{body}</PlayerPortalShell>;
+    return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{body}</PlayerPortalShell>;
   }
   return <PortalShell user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
+}
+
+/** Issue #229: the player's profile is live (decision 2: an old-flow player once every old step is done). A failed read is not live. */
+async function playerLive(accountId: string, steps: Awaited<ReturnType<typeof ownPlayerSteps>>): Promise<boolean> {
+  if (!steps?.some(step => step.id === "welcome")) return oldFlowComplete(steps);
+  return !!(await readLiveState(await db(), accountId).catch(() => { console.error(JSON.stringify({ event: "player_live_nav_failed" })); return null; }))?.liveAt;
 }

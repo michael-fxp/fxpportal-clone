@@ -1,0 +1,86 @@
+import type { SidebarGroupData } from "@fxp/design-system";
+import type { WizardStep, WizardStepId } from "./player-wizard";
+
+/**
+ * Issue #229: the live player's Home and navigation, pure.
+ * - Status stages 1 to 5. Stage 1 "Profile live" is automatic; an admin sets 2 to 5 on the player record. Home shows the short names; #230's timeline uses the long ones.
+ * - Navigation by state: unpaid (the payment gate) keeps Home only (`lockNav`); paid but not live: Home and Me; live: Home, Market, Opportunities, Me. Settings is a link on Me.
+ * - "One thing today": the newest open club feedback with an action (#230), else the next thing the player must do, else nothing.
+ */
+export const STAGE_TOTAL = 5;
+export type StageNumber = 1 | 2 | 3 | 4 | 5;
+export const STAGES: readonly { stage: StageNumber; name: string; short: string }[] = [
+  { stage: 1, name: "Profile live", short: "Profile live" },
+  { stage: 2, name: "Actively being presented", short: "Being presented" },
+  { stage: 3, name: "In discussions", short: "In discussions" },
+  { stage: 4, name: "Offer stage", short: "Offer stage" },
+  { stage: 5, name: "Signed", short: "Signed" },
+];
+export const isStage = (value: unknown): value is StageNumber => typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= STAGE_TOTAL;
+export const stageName = (stage: StageNumber) => STAGES[stage - 1].name;
+export const stageShort = (stage: StageNumber) => STAGES[stage - 1].short;
+/** A split plan live but not fully paid: Home's line, and why the server refuses stages 2 to 5. */
+export const STAGE_UNPAID_LINE = "Clubs see your profile once your plan is fully paid.";
+export const stageNoticeTitle = (stage: StageNumber) => `Your status changed: ${stageName(stage)}`;
+
+/** The player's status: the admin's stage, else stage 1 from when the profile went live. `at` is an ISO time or null (an old-flow player with no stored date). */
+export type PlayerStage = { stage: StageNumber; at: string | null };
+export function currentStage(stored: { stage: number; set_at: string } | null, liveAt: string | null): PlayerStage {
+  return stored && isStage(stored.stage) ? { stage: stored.stage, at: stored.set_at } : { stage: 1, at: liveAt };
+}
+
+/** "today", else "d Mon" ("3 Nov") in the zone; "" when unknown. */
+export function updatedText(at: string | null, zone: string, nowMs: number): string {
+  const time = at ? Date.parse(at) : NaN;
+  if (Number.isNaN(time)) return "";
+  const day = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+  if (day(time) === day(nowMs)) return "today";
+  return new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short" }).format(new Date(time));
+}
+/** "Stage 2 of 5 · updated today"; without a date "Stage 2 of 5". */
+export const stageMeta = (stage: PlayerStage, zone: string, nowMs: number) => {
+  const updated = updatedText(stage.at, zone, nowMs);
+  return `Stage ${stage.stage} of ${STAGE_TOTAL}${updated ? ` · updated ${updated}` : ""}`;
+};
+
+/** "Good morning" before noon, "Good afternoon" until 6 pm, "Good evening" after, in the zone. */
+export function greeting(zone: string, nowMs: number): string {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }).format(new Date(nowMs)));
+  return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+}
+/** The first name in capitals ("JORDAN"); the whole name when it has one word. */
+export const firstNameCaps = (name: string) => (name.trim().split(/\s+/)[0] ?? "").toUpperCase();
+
+/**
+ * Decision 2: an old-flow player (no new-flow tasks) whose old wizard steps are all done (Payment & approval, CV, video; Shortlist and Opportunities are "soon") is live for the
+ * navigation and Home. A new-flow player is live once `profile_live_at` is set (issue #227).
+ */
+export function oldFlowComplete(steps: readonly WizardStep[] | undefined): boolean {
+  if (!steps?.length || steps.some(step => step.id === "welcome")) return false;
+  return steps.filter(step => step.phase !== "soon").every(step => step.phase === "done");
+}
+
+export const PLAYER_MARKET = "/player/market";
+export const PLAYER_OPPORTUNITIES = "/player/opportunities";
+export const PLAYER_PROFILE = "/player/profile";
+/** The paid player's pages for the tab island (Home is added first by `playerTabs`): Me before live; Market, Opportunities and Me once live. */
+export function playerNav(live: boolean): SidebarGroupData[] {
+  const me = { label: "Me", icon: "user" as const, href: PLAYER_PROFILE };
+  return [{ items: live ? [{ label: "Market", icon: "globe" as const, href: PLAYER_MARKET }, { label: "Opportunities", icon: "briefcase" as const, href: PLAYER_OPPORTUNITIES }, me] : [me] }];
+}
+
+/** The "one thing today" card: a title and one action. */
+export type OneThing = { title: string; action: { label: string; href: string } };
+/** #230 fills this: the newest open club feedback that asks the player for something. */
+export type ClubFeedback = { title: string; actionLabel: string; href: string; at: string };
+/**
+ * The source order: (1) the newest open club feedback with an action; (2) the next thing the player must do: the first wizard step that is the player's turn (`action`),
+ * opened at its `?step=`; (3) nothing: no card. Never invented copy: the feedback's own words, or the step's title with "Continue".
+ */
+export function oneThingToday(input: { feedback?: readonly ClubFeedback[]; steps?: readonly WizardStep[] }): OneThing | null {
+  const feedback = [...(input.feedback ?? [])].filter(item => item.title.trim() && item.href).sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (feedback) return { title: feedback.title, action: { label: feedback.actionLabel || "Open", href: feedback.href } };
+  const step = input.steps?.find(item => item.phase === "action");
+  return step ? { title: step.title, action: { label: "Continue", href: stepHref(step.id) } } : null;
+}
+const stepHref = (id: WizardStepId) => `/player/home?step=${id}`;

@@ -24,14 +24,14 @@ export type DraftCv = { name: string; position: string | null; nationality: stri
 export type UnpaidHome = { videoUrl: string | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; results: ResultCard[] };
 
 /** The plan fields the journey reads. `target_country` and `profile_json` come from the closer form (#194, migration 0044); both are NULL on older plans. */
-type JourneyPlan = { answers_json: string; playing_level: string | null; offer_zone: string | null; target_country: string | null; profile_json: string | null;
+export type JourneyPlan = { answers_json: string; playing_level: string | null; offer_zone: string | null; target_country: string | null; profile_json: string | null;
   /** Issue #201: the ticked target regions (player_goals, migration 0055), NULL on older plans. Only this column of player_goals is read: never the struggles. */
   regions_json: string | null };
 /** The closer form's lead profile (`profile_json`): nationality, passports (comma separated) and up to three positions. Every part optional; bad JSON reads as empty. */
 type PlanProfile = { nationality: string; passports: string[]; positions: string[] };
 
 /** The player's target country (ISO alpha-2) for the countdown, or null (an older plan): the countdown then uses the "All other leagues" rows. */
-const targetCountryOf = (plan: JourneyPlan | null): string | null => { const code = (plan?.target_country ?? "").trim().toUpperCase(); return /^[A-Z]{2}$/.test(code) ? code : null; };
+export const targetCountryOf = (plan: JourneyPlan | null): string | null => { const code = (plan?.target_country ?? "").trim().toUpperCase(); return /^[A-Z]{2}$/.test(code) ? code : null; };
 
 export function planProfile(json: string | null | undefined): PlanProfile {
   try {
@@ -42,7 +42,7 @@ export function planProfile(json: string | null | undefined): PlanProfile {
   } catch { return { nationality: "", passports: [], positions: [] }; }
 }
 
-const JOURNEY_PLAN_SQL = `SELECT s.answers_json, p.playing_level, p.offer_zone, p.target_country, p.profile_json, g.regions_json FROM onboarding_submissions s
+export const JOURNEY_PLAN_SQL = `SELECT s.answers_json, p.playing_level, p.offer_zone, p.target_country, p.profile_json, g.regions_json FROM onboarding_submissions s
   JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN player_goals g ON g.submission_id = s.id
   WHERE s.player_account_id = ? AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`;
 

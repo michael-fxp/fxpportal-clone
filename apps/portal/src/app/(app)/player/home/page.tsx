@@ -5,11 +5,15 @@ import { homeRedirect, playerWizardInput, playerWizardSteps } from "@/lib/player
 import { readinessScore, showsReadiness } from "@/lib/readiness";
 import { ReadinessHomeView, YouAreLiveView } from "@/components/readiness-home";
 import { claimLive, readinessPlan } from "@/server/readiness";
-import { ownPlayerPage } from "@/server/own-player-page";
+import { ownPlayerPage, ownPlayerProfile } from "@/server/own-player-page";
 import { PaymentScreenView } from "@/components/payment-screen";
 import { session } from "@/server/auth";
 import { claimYoureIn, paymentScreen } from "@/server/payment-flow";
 import { flowDeps } from "@/server/payment-flow-runtime";
+import { PaidHomeView } from "@/components/paid-home";
+import { oldFlowComplete } from "@/lib/player-stage";
+import { paidHome } from "@/server/paid-home";
+import { readLiveState } from "@/server/player-stage";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
@@ -19,6 +23,7 @@ export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
  * The steps come from the D1 statuses of the player's own registration, CV and video (the video link from the D1 contact copy first, GHL only without a copy); the record comes from the session's account, never from the URL (plan 0073).
  * Without a record, step 1 says the profile is being set up and the other steps stay locked.
  * Issue #227: a new-flow player whose steps are open sees the Window ready score on plain Home instead (`?step=` links still open the steps), and "You are live" once at 100.
+ * Issue #229: once the profile is live (`profile_live_at`, or an old-flow player with every old step done), plain Home is the live Home (status, one thing today, tiles, network).
  */
 export default async function PlayerHome({ searchParams }: { searchParams: Promise<{ step?: string; tab?: string }> }) {
   // The old Home's Overview, Intake and Activity tabs are on My profile; a valid ?step= wins over an old ?tab=.
@@ -36,7 +41,13 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const readiness = current?.user.role === "player" && !failure ? readinessScore(playerWizardInput(detail)) : null;
   const flow = readiness ? await flowDeps() : null, plan = readiness && current ? await readinessPlan(flow!.database, current.user.id) : null;
   const live = readiness && current && await claimLive(flow!, current.user.id, readiness).catch(() => { console.error(JSON.stringify({ event: "profile_live_claim_failed" })); return false; });
-  const body = showsReadiness(query, readiness)
+  // Issue #229: the live Home on plain Home once the profile is live. A failed read keeps the Home it was (the readiness score or the wizard).
+  const plain = !query.step && !query.tab && current?.user.role === "player" && !failure;
+  const liveNow = plain && current ? readiness
+    ? !!(await readLiveState(flow!.database, current.user.id).catch(() => { console.error(JSON.stringify({ event: "live_state_failed" })); return null; }))?.liveAt
+    : oldFlowComplete(steps) : false;
+  const paid = liveNow && current ? await paidHome(flow ?? await flowDeps(), current.user, await ownPlayerProfile(), steps).catch(() => { console.error(JSON.stringify({ event: "paid_home_failed" })); return null; }) : null;
+  const body = paid ? <PaidHomeView home={paid} /> : showsReadiness(query, readiness)
     ? <ReadinessHomeView readiness={readiness} plan={plan} />
     : <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={current?.user.name} embedded /> : undefined} />;
   return live ? <>{body}<YouAreLiveView plan={plan} /></> : body;

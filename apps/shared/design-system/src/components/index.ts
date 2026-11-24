@@ -83,6 +83,7 @@ export * from "./copy-kind";
 export { CopyButton, CopyValue } from "./copy-button";
 export * from "./progress-ring";
 export * from "./readiness";
+export * from "./home-cards";
 export { CompletionScreen } from "./completion-screen";
 export * from "./player-identity";
 export * from "./player-shield-card";

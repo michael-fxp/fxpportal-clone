@@ -38,7 +38,7 @@ export function windowsFor(rows: readonly WindowRow[], country: string | null): 
 }
 
 /** The countdown: the message, and the date it counts to ("about" before an estimate). `rule` is the rule that matched (1 to 5), for tests and support. */
-export type WindowMessage = { rule: 1 | 2 | 3 | 4 | 5; text: string; date: { label: "Closes" | "Opens"; on: string; about: boolean } | null };
+export type WindowMessage = { rule: 1 | 2 | 3 | 4 | 5; text: string; date: { label: "Closes" | "Opens"; on: string; about: boolean; /** Issue #229: the window it counts to, for the Home tile. */ window: WindowName } | null };
 
 /**
  * The countdown message (issue #179), first match wins:
@@ -51,8 +51,8 @@ export type WindowMessage = { rule: 1 | 2 | 3 | 4 | 5; text: string; date: { lab
 export function windowMessage(input: { today: string; country: string | null; rows: readonly WindowRow[] }): WindowMessage {
   const { today } = input, rows = windowsFor(input.rows, input.country).sort(byOpens);
   const place = input.country ? countryName(input.country) : UNKNOWN_COUNTRY;
-  const closes = (row: WindowRow) => ({ label: "Closes" as const, on: row.closesOn!, about: row.status === "estimate" });
-  const opens = (row: WindowRow) => ({ label: "Opens" as const, on: row.opensOn, about: row.status === "estimate" });
+  const closes = (row: WindowRow) => ({ label: "Closes" as const, on: row.closesOn!, about: row.status === "estimate", window: row.window });
+  const opens = (row: WindowRow) => ({ label: "Opens" as const, on: row.opensOn, about: row.status === "estimate", window: row.window });
 
   const winter = rows.filter(row => row.window === "Winter" && row.closesOn && row.closesOn >= today).sort((a, b) => a.closesOn!.localeCompare(b.closesOn!))[0];
   if (winter) return { rule: 1, text: `${dayCount(days(today, winter.closesOn!))} until the January window closes in ${place}.`, date: closes(winter) };
@@ -107,6 +107,18 @@ export function regionCountdown(input: { today: string; rows: readonly WindowRow
   if (!input.regions.length) return windowMessage({ today, country: input.targetCountry, rows });
   const candidates = candidateCountries(rows, input.regions, input.mapping);
   return soonestWindow(candidates.map(country => ({ country, message: windowMessage({ today, country, rows }) })))?.message ?? windowMessage({ today, country: null, rows });
+}
+
+/**
+ * Issue #229: the live Home's "days to the window" tile from the countdown: a whole number of days and its label. Counting to an opening: "Days to the January window";
+ * while a window is open: "Days until the January window closes". No date (the spring or preparation message, an open window with no close): null, the tile is hidden.
+ */
+export function windowTile(message: WindowMessage, today: string): { days: number; label: string } | null {
+  if (!message.date) return null;
+  const name = message.date.window === "Winter" ? "January" : message.date.window;
+  return message.date.label === "Opens"
+    ? { days: days(today, message.date.on), label: `Days to the ${name} window` }
+    : { days: days(today, message.date.on), label: `Days until the ${name} window closes` };
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

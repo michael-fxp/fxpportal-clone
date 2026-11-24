@@ -55,9 +55,11 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
  * Compact (a step screen) when the page was opened on a `?step=` or the player picked a step here. Home's wizard writes `?step=` into the address on load,
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.
  */
-export function PlayerPortalShell({ name, accountId, email, countries, position, groups, notifications, steps, payment = false, contacts, children }: { name: string; accountId: string; email: string; countries?: readonly PlayerCountry[]; position?: PlayerPosition; groups: readonly SidebarGroupData[]; notifications: boolean; steps?: readonly WizardStep[];
+export function PlayerPortalShell({ name, accountId, email, countries, position, groups, notifications, steps, payment = false, live = false, contacts, children }: { name: string; accountId: string; email: string; countries?: readonly PlayerCountry[]; position?: PlayerPosition; groups: readonly SidebarGroupData[]; notifications: boolean; steps?: readonly WizardStep[];
   /** The payment step (the gate before the payment is sent: terms, the payment wizard, proof sent): no hero, the step has its own stepper. */
   payment?: boolean;
+  /** Issue #229: the profile is live, so plain Home is the live Home (its own greeting and status): no hero there. */
+  live?: boolean;
   /** Issue #181: the closer and FXP Support for the contacts card, loaded by the layout; part of the frame, not of the page's blocks. */
   contacts?: OwnContacts | null; children: ReactNode }) {
   const pathname = usePathname(), params = useSearchParams(), router = useRouter();
@@ -85,7 +87,8 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
   // Home's Payment step (the receipt). There the journey card would only repeat "Payment, 1 of 6" above the payment's own stepper, with every other step locked.
   // Issue #227: a new-flow player's plain Home is the readiness screen (score ring, rows, Continue), which replaces the journey card.
   const readinessHome = pathname === PLAYER_HOME && !params.get("step") && !params.get("tab") && !!steps?.some(item => item.id === "welcome");
-  const hero = pathname !== PLAYER_PROFILE && !payment && selected !== "onboarding" && !readinessHome;
+  const liveHome = live && pathname === PLAYER_HOME && !params.get("step") && !params.get("tab");
+  const hero = pathname !== PLAYER_PROFILE && !payment && selected !== "onboarding" && !readinessHome && !liveHome;
   // One tab (Home, the rest locked) is no island: the logo goes Home, and the page keeps no room for it.
   const tabs = playerTabs(groups, pathname);
   const nextStep = steps?.find(item => item.state === "current");
