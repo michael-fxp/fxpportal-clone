@@ -69,8 +69,8 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
     const row = await w.database.prepare("SELECT * FROM payment_plans WHERE submission_id = ?").bind(id).first<Record<string, unknown>>();
     assert.equal(row?.offer_deadline_at, "2026-11-30T23:59:00.000Z"); assert.equal(row?.offer_zone, "Europe/London"); assert.equal(row?.offer_expires_time, "23:59");
     assert.deepEqual([row?.case_study_choice, row?.case_study_name, row?.case_study_url, row?.case_study_match], ["story-robert", "Robert", "https://stories.example/robert", 1]);
-    assert.equal(row?.letter_goal, LETTER_SETUP.letterGoal); assert.equal(row?.playing_level_detail, null); assert.equal(row?.first_move, null);
-    assert.deepEqual([row?.target_country, row?.target_level, row?.goal_key, row?.eu_home, row?.expiry_preset], ["SE", "Sweden", "move_abroad", "no", "custom"]);
+    assert.equal(row?.letter_goal, "Move abroad for the first time"); assert.equal(row?.playing_level_detail, null); assert.equal(row?.first_move, null);
+    assert.deepEqual([row?.target_country, row?.target_level, row?.goal_key, row?.eu_home, row?.expiry_preset], ["SE", "Sweden", "first_abroad", "no", "custom"]);
     assert.equal(row?.vat_state, "none", "the closer answered No and the offer's country is outside the EU");
     // A later library edit does not change the plan's copy.
     await w.database.prepare("UPDATE case_studies SET name = 'Changed' WHERE id = 'story-robert'").run();
@@ -214,8 +214,8 @@ test("case study choices for the picker: the same rule as the server", async () 
 test("migration 0040 on a populated database keeps every plan and its values; old plans read as legacy (new columns NULL); one package default per package", async () => {
   const opened = await openPortalDb("0039_login_link.sql"), { database } = opened;
   try {
-    // The seed's issue #176 rows (invoice tables from migration 0046) and issue #186 tables (migration 0054) are left out: this database stops at 0039.
-    const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(statement => statement && !/plan_invoices|invoice_details|is_vat_reviewer|payment_plan_extras|due_date_requests/.test(statement)).map(statement => database.prepare(statement)));
+    // The seed's issue #176 rows (invoice tables from migration 0046) and issue #186 tables (migration 0054) and issue #198 table (migration 0055) are left out: this database stops at 0039.
+    const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(statement => statement && !/plan_invoices|invoice_details|is_vat_reviewer|payment_plan_extras|due_date_requests|player_goals/.test(statement)).map(statement => database.prepare(statement)));
     await run(seedSettingsSql("2026-11-01T00:00:00Z"));
     for (const state of ["awaiting_payment", "funds_received_split"] as const) await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25" }));
     const before = await database.prepare("SELECT submission_id, reference, bt_price_minor, offer_expires_on, letter_sent_at FROM payment_plans ORDER BY submission_id").all();

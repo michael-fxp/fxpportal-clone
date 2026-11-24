@@ -90,6 +90,7 @@
 .choice-option:focus-visible>span{outline:2px solid var(--accent);outline-offset:3px}
 .choice-field.is-error .choice-options{outline:1px solid var(--error);outline-offset:5px;border-radius:16px}
 .choice-field .field-help{margin-top:6px}
+.fxp-checkbox-group__options{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));column-gap:16px}
 .choice-option:disabled>span{opacity:.45;cursor:not-allowed}
 .choice-item{display:flex;align-items:stretch;border:1px solid #505050;border-radius:999px;background:#1a1a1a;overflow:visible;color:var(--ink);transition:background .15s,border-color .15s}
 .choice-item:hover{border-color:#999;background:#313131}

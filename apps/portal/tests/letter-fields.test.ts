@@ -32,14 +32,14 @@ test("one effective deadline: the UTC deadline, or the end of the date in the bu
 
 test("validation: call date, goal, level tier, pathway, route, target country and the confirmation required, max lengths, call date not in the future, deadline in the future", () => {
   assert.ok(validateLetterSetup(answers(), TODAY, NOW).setup);
-  const empty = validateLetterSetup(answers({ strategyCallOn: "", goal: "", pathway: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "" }), TODAY, NOW).errors;
-  for (const key of ["strategyCallOn", "goal", "pathway", "route", "targetCountry", "routeConfirmed", "caseStudy"]) assert.ok(empty[key], key);
-  // Issue #173: "In their words" is optional (the goal option stands in); the target and first-move rows are gone; the level is a tier from the list.
-  for (const key of ["letterGoal", "targetLevel", "firstMove"]) assert.ok(!empty[key], key);
-  assert.equal(validateLetterSetup(answers({ letterGoal: "" }), TODAY, NOW).setup?.letterGoal, "Play abroad on a paid contract");
+  const empty = validateLetterSetup(answers({ strategyCallOn: "", goalMove: "", goalPurposes: "", targetRegions: "", pathway: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "" }), TODAY, NOW).errors;
+  for (const key of ["strategyCallOn", "goalMove", "goalPurposes", "targetRegions", "pathway", "route", "targetCountry", "routeConfirmed", "caseStudy"]) assert.ok(empty[key], key);
+  // Issue #173: the target and first-move rows are gone; the level is a tier from the list. Issue #198: struggles are optional; the move fills the letter's goal line until #200.
+  for (const key of ["struggles", "targetLevel", "firstMove"]) assert.ok(!empty[key], key);
+  assert.equal(validateLetterSetup(answers(), TODAY, NOW).setup?.letterGoal, "Move abroad for the first time");
+  assert.equal(validateLetterSetup(answers({ goalMove: "other", goalMoveOther: "Play in the Swedish second tier" }), TODAY, NOW).setup?.letterGoal, "Play in the Swedish second tier");
   assert.equal(validateLetterSetup(answers(), TODAY, NOW).setup?.targetLevel, "Sweden");
   assert.ok(validateLetterSetup(answers({ playingLevel: "Semi pro lower" }), TODAY, NOW).errors.playingLevel);
-  assert.ok(validateLetterSetup(answers({ letterGoal: "x".repeat(LETTER_LIMITS.letterGoal + 1) }), TODAY, NOW).errors.letterGoal);
   assert.ok(validateLetterSetup(answers({ pathway: "x".repeat(LETTER_LIMITS.pathway + 1) }), TODAY, NOW).errors.pathway);
   assert.ok(!validateLetterSetup(answers({ pathway: "x".repeat(LETTER_LIMITS.pathway) }), TODAY, NOW).errors.pathway);
   assert.ok(validateLetterSetup(answers({ strategyCallOn: "2026-11-19" }), TODAY, NOW).errors.strategyCallOn, "not in the future");

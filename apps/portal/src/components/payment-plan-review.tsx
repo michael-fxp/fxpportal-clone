@@ -120,6 +120,18 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
       {!reviewer && <Alert tone="info">Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.</Alert>}
       <OnboardingSteps progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />
       <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: "Amount due now", value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
+        {/* Issue #198: the goal, target regions and struggles confirmed on the call. Staff only: the player never sees the struggles. */}
+        {review.goals && (
+          <Card className="plan-goals">
+            <div className="plan-review__head"><h2>Goal and struggles</h2></div>
+            <PropertyList aria-label="Goal and struggles" labelWidth={160}>
+              <PropertyRow label="The move">{review.goals.move}</PropertyRow>
+              <PropertyRow label="What it's for">{review.goals.purposes.join(" · ")}</PropertyRow>
+              <PropertyRow label="Target regions">{review.goals.regions.join(" · ")}</PropertyRow>
+              <PropertyRow label="Struggles">{review.goals.struggles.length ? review.goals.struggles.join(" · ") : "None given"}</PropertyRow>
+            </PropertyList>
+          </Card>
+        )}
         {review.activationFailedAt && (
           <Card>
             <Alert tone="warning" title="Setup not sent">The account, letter or set-password email could not be sent after several tries ({when(review.activationFailedAt)}). Check the email address and the mail service, then retry.</Alert>

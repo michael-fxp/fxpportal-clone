@@ -6,6 +6,8 @@ import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
 import { RECEIVABLE_CURRENCIES } from "./fx";
+import { GOAL_GHL_FIELDS, goalPrefill } from "./player-goals";
+import type { GoalPrefill } from "./player-goals";
 
 /**
  * Issue #173: the prefilled registration (Brief 5.1, 5.2, 5.5 to 5.8). Pure: no database, no clock, no React. The lead prefill from a GHL contact, the time zone of a country,
@@ -69,17 +71,10 @@ export function ageOn(dateOfBirth: string, today: string): number | undefined {
 export const isMinor = (dateOfBirth: string, today: string) => { const age = ageOn(dateOfBirth, today); return age !== undefined && age < 18; };
 export const PAYER_KINDS = [{ value: "parent", label: "Parent" }, { value: "other", label: "Someone else" }] as const;
 
-/* ---------- Goal and level (5.7) ---------- */
+/* ---------- Level (5.7) ---------- */
 
-/** The goal options. Placeholder wording from the brief, Jay to confirm (epic #170, Brief Section 18). */
-export const GOALS = [
-  { value: "first_pro_contract", label: "Sign a first professional contract" },
-  { value: "move_abroad", label: "Play abroad on a paid contract" },
-  { value: "move_up", label: "Move up to a higher level" },
-  { value: "first_team", label: "Win regular first team minutes" },
-  { value: "return", label: "Get back into the professional game" },
-] as const;
-export const goalLabel = (value: string) => GOALS.find(item => item.value === value)?.label ?? "";
+// Issue #198: the goal dropdown and "In their words" are gone; the goal, target regions and struggles are in lib/player-goals.ts.
+
 export const LEVEL_TIERS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"] as const;
 export const LEVEL_OPTIONS = LEVEL_TIERS.map(tier => ({ value: tier, label: tier }));
 export type LevelTier = typeof LEVEL_TIERS[number];
@@ -89,9 +84,6 @@ export function levelTier(value: string | null | undefined): LevelTier | null {
   const text = (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   return LEVEL_TIERS.find(tier => tier.toLowerCase() === text) ?? null;
 }
-
-/** The letter's goal line: the player's own words when given, else the goal chosen. */
-export const letterGoalText = (goal: string, words: string) => words.trim() || goalLabel(goal);
 
 /** The tier a free-text level from GHL or the pre-call form names, when it names one ("Semi-pro" is Semi pro). Empty when it names none. */
 export function tierOf(text: string): string {
@@ -103,18 +95,6 @@ export function tierOf(text: string): string {
   ];
   return rules.find(([pattern]) => pattern.test(plain))?.[1] ?? "";
 }
-/** The goal option a free-text goal names, when one clearly matches. */
-export function goalOf(text: string): string {
-  const plain = text.toLowerCase();
-  if (!plain.trim()) return "";
-  if (/abroad|overseas|europe|another country/.test(plain)) return "move_abroad";
-  if (/first (pro|professional)|pro contract|professional contract|turn pro/.test(plain)) return "first_pro_contract";
-  if (/back|return|comeback/.test(plain)) return "return";
-  if (/minutes|first team|starting/.test(plain)) return "first_team";
-  if (/higher|move up|next level|step up/.test(plain)) return "move_up";
-  return "";
-}
-
 /* ---------- Route and target country (5.7) ---------- */
 
 const NORTH_AMERICA = ["US", "CA", "MX"], OCEANIA = ["AU", "NZ"], UK = ["GB"];
@@ -176,11 +156,13 @@ export const LEAD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** What a picked lead prefills. All of it stays editable. Never anything else about the contact. */
 export type LeadPrefill = {
   id: string; firstName: string; lastName: string; email: string; phoneCountry: string; whatsappNational: string; country: string;
-  nationality: string; passports: string; positions: string; level: string; levelDetail: string; goal: string; goalWords: string; dateOfBirth: string;
+  nationality: string; passports: string; positions: string; level: string; levelDetail: string; dateOfBirth: string;
+  /** Issue #198: the goal, target regions and struggles, each from its own GHL field (form strings; empty when the lead has none). */
+  goals: GoalPrefill;
 };
 const LEAD_LABELS = {
   nationality: ["Nationality", "Citizenship"], passports: FIELD_LABELS.passportCountry, primary: FIELD_LABELS.primaryPosition, secondary: FIELD_LABELS.secondaryPosition,
-  positions: ["Positions", "Playing Positions", "Position"], level: ["Application Playing Level", "Current Level", "Playing Level"], goal: ["Goal", "Player Goal", "Application Motivation", "Main Goal"],
+  positions: ["Positions", "Playing Positions", "Position"], level: ["Application Playing Level", "Current Level", "Playing Level"], ...GOAL_GHL_FIELDS,
 } as const;
 const text = (value: unknown) => (Array.isArray(value) ? value.map(String).join(", ") : String(value ?? "")).trim();
 const SHARED_CODE_COUNTRY: Readonly<Record<string, string>> = { "+1": "us", "+44": "gb", "+7": "ru", "+39": "it", "+358": "fi", "+61": "au", "+212": "ma", "+262": "re", "+590": "gp", "+599": "cw", "+47": "no" };
@@ -203,13 +185,15 @@ export function birthDate(value: unknown): string {
 export function leadPrefill(contact: GhlContact & { country?: string }, fields: readonly GhlField[]): LeadPrefill {
   const defs = matchLabels(fields, LEAD_LABELS);
   const positions = [...customValues(contact, defs.primary), ...customValues(contact, defs.secondary), ...customValues(contact, defs.positions)];
-  const level = text(customValue(contact, defs.level)).slice(0, 200), goalWords = text(customValue(contact, defs.goal)).slice(0, 200);
+  const level = text(customValue(contact, defs.level)).slice(0, 200);
+  const goals = goalPrefill({ goalMove: customValue(contact, defs.goalMove), goalPurpose: customValue(contact, defs.goalPurpose), targetRegions: customValue(contact, defs.targetRegions),
+    struggles: customValue(contact, defs.struggles), legacyGoal: customValue(contact, defs.legacyGoal) });
   const tier = tierOf(level), phone = splitPhone(contact.phone ?? "");
   return {
     id: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim().toLowerCase(), ...phone,
     country: countryCode(contact.country ?? ""), nationality: text(customValue(contact, defs.nationality)).slice(0, 80),
     passports: customValues(contact, defs.passports).join(", ").slice(0, 200), positions: [...new Set(positions)].slice(0, 3).join(", "),
-    level: tier, levelDetail: tier || !level ? "" : level, goal: goalOf(goalWords), goalWords, dateOfBirth: birthDate(contact.dateOfBirth),
+    level: tier, levelDetail: tier || !level ? "" : level, dateOfBirth: birthDate(contact.dateOfBirth), goals,
   };
 }
 /** Up to three positions, comma separated. */
@@ -225,11 +209,12 @@ export const leadSearchUrl = (text: string, nameUrl: (query: string) => string) 
  * written, so a field the lead leaves empty keeps what the closer typed. Everything stays editable.
  */
 export function prefillPatches(lead: Partial<LeadPrefill> & { id: string }): { answers: Record<string, string>; setup: Record<string, string> } {
+  const goals = Object.entries(lead.goals ?? {}) as [string, string | undefined][];
   const pick = (entries: [string, string | undefined][]) => Object.fromEntries(entries.filter((entry): entry is [string, string] => !!entry[1]?.trim()));
   return {
     answers: pick([["firstName", lead.firstName], ["lastName", lead.lastName], ["playerEmail", lead.email], ["phoneCountry", lead.whatsappNational ? lead.phoneCountry : undefined], ["whatsappNational", lead.whatsappNational]]),
     setup: { leadContactId: lead.id, ...pick([["country", lead.country], ["dateOfBirth", lead.dateOfBirth], ["nationality", lead.nationality], ["passports", lead.passports], ["positions", lead.positions],
-      ["playingLevel", lead.level], ["playingLevelDetail", lead.levelDetail], ["goal", lead.goal], ["letterGoal", lead.goalWords]]) },
+      ["playingLevel", lead.level], ["playingLevelDetail", lead.levelDetail], ...goals]) },
   };
 }
 

@@ -38,6 +38,8 @@ import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInv
 import { redactMailText, withMailEvidence } from "./player-mail-evidence";
 import { emailAlerts } from "@/lib/email-alerts";
 import type { EmailAlert } from "@/lib/email-alerts";
+import { goalsOfRow, goalsView } from "@/lib/player-goals";
+import type { GoalsView, PlayerGoals, PlayerGoalsRow } from "@/lib/player-goals";
 import { journeyAssets } from "./journey-assets";
 import { WELCOME_DOWNLOAD_NAME, welcomeKey } from "@/lib/welcome-link";
 import type { CvStoredStatus } from "@/lib/cv";
@@ -192,10 +194,20 @@ export async function planStatements(database: D1Database, input: { submissionId
     // Issue #186: a plain Split offer made from now on needs the player's pick of the second date (no 28-day default). Custom plans keep their schedule.
     database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_pick_required) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
       .bind(input.submissionId, setup.paymentOption === "split" && !setup.schedule ? 1 : 0, input.submissionId),
+    // Issue #198: the goal, target regions and struggles (staff only; never read by a player page, API, email or letter).
+    goalsStatement(database, input.submissionId, letter.goals, input.at),
     database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
       .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country, priceRowId: setup.priceRow?.id ?? null, priceList: setup.priceRow?.listName ?? null, instalments: setup.schedule?.length ?? null, ...(input.fxRates ? { fxRatesAt: input.fxRates.takenAt, fxSource: input.fxRates.source } : {}) }), input.submissionId),
   ];
 }
+
+/** Issue #198: the insert of the plan's goal, target regions and struggles. Conditional on the plan row, like the extras. */
+export const goalsStatement = (database: D1Database, submissionId: string, goals: PlayerGoals, at: string) => database.prepare(`INSERT INTO player_goals(submission_id, move_key, move_other,
+    purposes_json, purpose_other, regions_json, struggles_json, struggle_other, created_at, updated_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)`)
+  .bind(submissionId, goals.move, goals.moveOther, JSON.stringify(goals.purposes), goals.purposeOther, JSON.stringify(goals.regions), JSON.stringify(goals.struggles), goals.struggleOther, at, at, submissionId);
+/** Issue #198: the plan's goals for the staff view (admins and the closer who onboarded the player), or null for a plan from before the goal fields. */
+export const loadGoalsView = (database: D1Database, submissionId: string) => database.prepare("SELECT * FROM player_goals WHERE submission_id = ?").bind(submissionId).first<PlayerGoalsRow>()
+  .then(row => (row ? goalsView(goalsOfRow(row)) : null));
 
 /* ---------- Plan row ---------- */
 
@@ -1071,6 +1083,8 @@ export type PlanReview = {
    * Plan 0109, Gap 4 (J6): the logins, never a link. `canSend` (admins, funds reviewers included) shows "Resend login link" while an account is `invited` and the registration is not on
    * hold, and "Invite parent" when the registration has a guardian email and no parent is linked. `flag`: why a parent setup was refused, for the admin.
    */
+  /** Issue #198: the goal, target regions and struggles (labels; "Other: …" for the player's words). Null on a plan from before the fields. Staff only. */
+  goals: GoalsView | null;
   login: {
     canSend: boolean;
     player: { status: string | null; canResend: boolean };
@@ -1111,6 +1125,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   ]);
   const dueDateRequest = dueRequestView(await latestDueRequest(database, id)), today = offerToday(plan, clock.zone ?? "UTC", clock.nowMs ?? Date.now());
   const login = await loginView(database, plan, viewer.admin ?? viewer.reviewer, events);
+  const goals = await loadGoalsView(database, id);
   const logged = events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; });
   const due = dueOf(plan, 1);
   // Review round 2, item 9: in Card link sent only card parts count toward the first payment.
@@ -1156,7 +1171,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, today), clubOutreachStartedAt: plan.club_outreach_started_at,
     dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at, welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
-    ...assets, login, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
+    ...assets, login, goals, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
   };
 }
 

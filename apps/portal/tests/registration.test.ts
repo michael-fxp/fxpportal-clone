@@ -71,7 +71,7 @@ test("lead search: a WhatsApp number goes to GHL, anything else to the search en
   assert.equal(leadSearchUrl("Paul Pl", q => `/name?q=${q}`), "/name?q=Paul Pl");
 });
 
-test("lead prefill: names, email, WhatsApp, country, nationality, passports, up to 3 positions, the level tier, the goal and the date of birth", () => {
+test("lead prefill: names, email, WhatsApp, country, nationality, passports, up to 3 positions, the level tier, the old goal as Other and the date of birth", () => {
   const fields = [
     { id: "f-nat", fieldKey: "contact.nationality", name: "Nationality", dataType: "TEXT" }, { id: "f-pass", fieldKey: "contact.passport", name: "Passport Countries", dataType: "TEXT" },
     { id: "f-p1", fieldKey: "contact.primary", name: "Primary Position", dataType: "TEXT" }, { id: "f-p2", fieldKey: "contact.secondary", name: "Secondary Position", dataType: "TEXT" },
@@ -84,7 +84,9 @@ test("lead prefill: names, email, WhatsApp, country, nationality, passports, up 
   }, fields);
   assert.deepEqual(lead, {
     id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US", nationality: "American",
-    passports: "USA, Italy", positions: "Striker, Winger, Attacking midfielder", level: "Semi pro", levelDetail: "", goal: "move_abroad", goalWords: "Play abroad in Europe", dateOfBirth: "2004-05-06",
+    passports: "USA, Italy", positions: "Striker, Winger, Attacking midfielder", level: "Semi pro", levelDetail: "", dateOfBirth: "2004-05-06",
+    // Issue #198: the old "Goal" field only fills the move as "Other" with its words (no "Goal Move" field on this location).
+    goals: { goalMove: "other", goalMoveOther: "Play abroad in Europe", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "" },
   });
   // A location without the pre-call fields: only what GHL holds, the rest stays for the closer.
   const bare = leadPrefill({ id: "lead-2", firstName: "Ana", email: "ana@example.test" }, []);
@@ -162,7 +164,7 @@ test("editing the prefilled email keeps the stored GHL contact ID: the offer sto
     const plan = await database.prepare("SELECT lead_contact_id, payer_kind, payer_email, eu_home, expiry_preset, target_country, goal_key, profile_json, settlement_currency, offer_zone, offer_expires_time FROM payment_plans WHERE submission_id = ?")
       .bind(id).first<Record<string, string>>();
     assert.deepEqual({ ...plan, profile_json: JSON.parse(plan!.profile_json) }, {
-      lead_contact_id: "lead-77", payer_kind: "player", payer_email: "paul.new@example.test", eu_home: "no", expiry_preset: "72h", target_country: "SE", goal_key: "move_abroad",
+      lead_contact_id: "lead-77", payer_kind: "player", payer_email: "paul.new@example.test", eu_home: "no", expiry_preset: "72h", target_country: "SE", goal_key: "first_abroad",
       profile_json: { dateOfBirth: "2004-05-06", nationality: "American", passports: "", positions: ["Striker", "Winger"] }, settlement_currency: "USD", offer_zone: "America/New_York", offer_expires_time: "23:59",
     });
     await quietly(() => activatePlan(flow, id));

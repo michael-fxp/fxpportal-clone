@@ -1,17 +1,17 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Checkbox, DatePicker, Dropdown, FormField, FormSection, Input, TextareaField } from "@fxp/design-system";
+import { Checkbox, CheckboxGroup, DatePicker, Dropdown, FormField, FormSection, Input, SelectionDropdown, TextareaField } from "@fxp/design-system";
 import { DEFAULT_PATHWAY, LETTER_LIMITS, NO_CASE_STUDY, ROUTES, zoneOptions } from "@/lib/letter-fields";
 import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
-import { GOALS, LEVEL_OPTIONS, pathwayText, suggestRoute } from "@/lib/registration";
+import { LEVEL_OPTIONS, pathwayText, suggestRoute } from "@/lib/registration";
+import { GOAL_MOVES, GOAL_PURPOSES, MAX_PURPOSES, MAX_STRUGGLES, OPEN_TO_ANYWHERE, OTHER, OTHER_MAX, STRUGGLES, TARGET_REGIONS, joinKeys, keyList, toggleRegion } from "@/lib/player-goals";
 
 export const LETTER_SECTION = { title: "Acceptance Letter", description: "What the player told you on the strategy call. It goes into their Acceptance Letter." } as const;
 type Choice = { id: string; name: string; text: string; match: boolean };
 
 /**
- * Issue #152, revised by issue #173 (Brief 5.7): the letter fields of the closer setup. Strategy call date (today by default); the goal (a dropdown plus an optional "In their
- * words" line); the current level (a tier dropdown plus an optional detail line); the route and the target country, suggested from the player's country and passport, and the case
+ * Issue #152, revised by issue #173 (Brief 5.7): the letter fields of the closer setup. Strategy call date (today by default); issue #198: the goal fields (`GoalFields`); the current level (a tier dropdown plus an optional detail line); the route and the target country, suggested from the player's country and passport, and the case
  * study (the allowed choices for the route and package, from the server), which the closer confirms; "Why this pathway", written from the program and the route and editable
  * afterwards. The target and first-move fields are gone. The server checks everything again.
  */
@@ -62,12 +62,6 @@ export function LetterSetupSection({ setup, errors, onChange, today }: { setup: 
         <FormField label="Strategy call date" required error={err("strategyCallOn")}>
           <DatePicker name="strategyCallOn" value={setup.strategyCallOn} max={today} placeholder="Date of the call" onChange={value => onChange({ strategyCallOn: value })} />
         </FormField>
-        <FormField label="Player's goal" required error={err("goal")} help="Jay to confirm the options.">
-          <Dropdown name="goal" options={GOALS} placeholder="Choose the goal" value={setup.goal} onChange={value => onChange({ goal: value })} />
-        </FormField>
-        <FormField label="In their words" error={err("letterGoal")} help="Optional. Shown in quotes under Your goal instead of the option.">
-          <Input name="letterGoal" value={setup.letterGoal} maxLength={LETTER_LIMITS.letterGoal} placeholder="Optional" onChange={event => onChange({ letterGoal: event.target.value })} />
-        </FormField>
         <FormField label="Current level" required error={err("playingLevel")}>
           <Dropdown name="playingLevel" options={LEVEL_OPTIONS} placeholder="Choose the level" value={setup.playingLevel} onChange={value => onChange({ playingLevel: value })} />
         </FormField>
@@ -75,6 +69,7 @@ export function LetterSetupSection({ setup, errors, onChange, today }: { setup: 
           <Input name="playingLevelDetail" value={setup.playingLevelDetail} maxLength={LETTER_LIMITS.playingLevelDetail} placeholder="Optional" onChange={event => onChange({ playingLevelDetail: event.target.value })} />
         </FormField>
       </div>
+      <GoalFields setup={setup} errors={errors} onChange={onChange} />
       <div className="wizard-grid">
         <FormField label="Route" required error={err("route")} help={suggestion}>
           <Dropdown name="route" options={ROUTES} placeholder="Choose the route" value={setup.route} onChange={value => onChange({ route: value, routeConfirmed: "" })} />
@@ -95,6 +90,49 @@ export function LetterSetupSection({ setup, errors, onChange, today }: { setup: 
         <TextareaField bare name="pathway" rows={3} value={setup.pathway} maxLength={LETTER_LIMITS.pathway} placeholder="Why this pathway fits the player's goal" onChange={event => onChange({ pathway: event.target.value })} />
       </FormField>
     </FormSection>
+  );
+}
+
+/**
+ * Issue #198 (Addendum A1): the goal in two parts, the target regions and the struggles, prefilled from GHL when the lead has them and confirmed on the call. "Other, in their
+ * words" shows a required line under its field; ticking "Open to anywhere" clears and disables the other regions. The struggles are for FXP only: the player never sees them.
+ */
+function GoalFields({ setup, errors, onChange }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void }) {
+  const err = (name: keyof SetupAnswers) => errors[name] ?? "";
+  const purposes = keyList(setup.goalPurposes), regions = keyList(setup.targetRegions), struggles = keyList(setup.struggles);
+  const anywhere = regions.includes(OPEN_TO_ANYWHERE.value);
+  const list = (value: string | string[]) => joinKeys(Array.isArray(value) ? value : value ? [value] : []);
+  return (
+    <>
+      <div className="wizard-grid">
+        <FormField label="The move" required error={err("goalMove")} help="Goal, part 1: the move the player wants to make.">
+          <Dropdown name="goalMove" options={GOAL_MOVES} placeholder="Choose the move" value={setup.goalMove} onChange={value => onChange({ goalMove: value })} />
+        </FormField>
+        {setup.goalMove === OTHER && (
+          <FormField label="The move, in their words" required error={err("goalMoveOther")}>
+            <Input name="goalMoveOther" value={setup.goalMoveOther} maxLength={OTHER_MAX} onChange={event => onChange({ goalMoveOther: event.target.value })} />
+          </FormField>
+        )}
+        <SelectionDropdown label="What it's for" name="goalPurposes" multiple maxSelections={MAX_PURPOSES} required options={GOAL_PURPOSES} value={purposes} placeholder="Choose 1 or 2"
+          help={`Goal, part 2. Choose 1 or ${MAX_PURPOSES}.`} error={err("goalPurposes")} onChange={value => onChange({ goalPurposes: list(value) })} />
+        {purposes.includes(OTHER) && (
+          <FormField label="What it's for, in their words" required error={err("goalPurposeOther")}>
+            <Input name="goalPurposeOther" value={setup.goalPurposeOther} maxLength={OTHER_MAX} onChange={event => onChange({ goalPurposeOther: event.target.value })} />
+          </FormField>
+        )}
+      </div>
+      <CheckboxGroup label="Target regions" name="targetRegions" required options={TARGET_REGIONS} value={regions} disabledValues={anywhere ? TARGET_REGIONS.filter(item => item.value !== OPEN_TO_ANYWHERE.value).map(item => item.value) : []}
+        help="Tick at least one. Open to anywhere clears the others." error={err("targetRegions")} onChange={(value, checked) => onChange({ targetRegions: toggleRegion(setup.targetRegions, value, checked) })} />
+      <div className="wizard-grid">
+        <SelectionDropdown label="Struggles" name="struggles" multiple maxSelections={MAX_STRUGGLES} options={STRUGGLES} value={struggles} placeholder="Optional"
+          help={`Optional. Up to ${MAX_STRUGGLES}. For FXP only: the player never sees these labels.`} error={err("struggles")} onChange={value => onChange({ struggles: list(value) })} />
+        {struggles.includes(OTHER) && (
+          <FormField label="The struggle, in their words" required error={err("struggleOther")}>
+            <Input name="struggleOther" value={setup.struggleOther} maxLength={OTHER_MAX} onChange={event => onChange({ struggleOther: event.target.value })} />
+          </FormField>
+        )}
+      </div>
+    </>
   );
 }
 

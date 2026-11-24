@@ -25,3 +25,11 @@ const BY_COUNTRY = new Map<string, Region>(Object.entries(MEMBERS).flatMap(([reg
 
 /** The region a country is in, or null (a country outside the five regions, or no country). */
 export const regionOf = (country: string | null | undefined): Region | null => BY_COUNTRY.get((country ?? "").trim().toUpperCase()) ?? null;
+
+/**
+ * Issue #198 (Addendum A1): the player's target regions are the five regions or "Open to anywhere". "Open to anywhere" is a key, not a region: it maps no country, and it is
+ * only ever picked alone (ticking it clears the others).
+ */
+export const OPEN_TO_ANYWHERE = { value: "anywhere", label: "Open to anywhere" } as const;
+export type TargetRegion = Region | typeof OPEN_TO_ANYWHERE.value;
+export const TARGET_REGIONS: readonly { value: TargetRegion; label: string }[] = [...REGIONS, OPEN_TO_ANYWHERE];

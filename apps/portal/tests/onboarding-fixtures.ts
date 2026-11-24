@@ -39,9 +39,12 @@ export async function receiptUploaded(database: D1Database, id: string, files?: 
     .bind(JSON.stringify([{ key, name: "receipt.png", size: content.size, type: "image/png" }]), id).run();
 }
 
-/** Issue #152 and #173: the letter fields of a valid closer setup ("no case study"); with the VAT answer. The deadline is 23:59 in the player's country (issue #173). */
+/**
+ * Issue #152 and #173: the letter fields of a valid closer setup ("no case study"); with the VAT answer. The deadline is 23:59 in the player's country (issue #173). Issue #198:
+ * the goal fields (the move, what it is for, the target regions; no struggles).
+ */
 export const LETTER_SETUP = {
-  strategyCallOn: "2026-01-05", goal: "move_abroad", letterGoal: "Play first team football abroad on a paid contract.", playingLevel: "Semi pro", playingLevelDetail: "",
+  strategyCallOn: "2026-01-05", goalMove: "first_abroad", goalPurposes: "regular_minutes", targetRegions: "nordic_baltic", playingLevel: "Semi pro", playingLevelDetail: "",
   pathway: "Two steps, not one.", route: "north_america_to_europe", targetCountry: "SE", routeConfirmed: "yes", caseStudy: "none", euHome: "no",
 } as const;
 

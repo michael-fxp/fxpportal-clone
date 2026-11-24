@@ -136,7 +136,7 @@ export async function handleLeadPhoneSearch(request: Request, deps: ContactLooku
 
 /**
  * Issue #173 (5.1): GET /api/onboarding/contacts/lead?id= answers `{ lead }`, the registration prefill of one GHL contact (names, email, WhatsApp, country, nationality, passports,
- * up to 3 positions, level, goal, date of birth) and nothing else about it. 404 when GHL has no such contact; a GHL failure 502 (the closer types the fields).
+ * up to 3 positions, level, date of birth; issue #198: the goal, target regions and struggles) and nothing else about it. Staff only (the setup actor). 404 when GHL has no such contact; a GHL failure 502 (the closer types the fields).
  */
 export async function handleLeadPrefill(request: Request, deps: ContactLookupDeps): Promise<Response> {
   const now = deps.now ?? Date.now, failure = "The lead could not be loaded. Type the details.";

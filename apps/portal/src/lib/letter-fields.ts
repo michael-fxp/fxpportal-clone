@@ -2,7 +2,9 @@ import { TERMS_PATH, TERMS_VERSION, addDays, euro, fullPriceMinor, secondDueText
 import type { BankDetails } from "./payment-plan";
 import { dateOk } from "./onboarding";
 import { playerDate } from "./dates";
-import { GOALS, OFFER_END_TIME, countryCode, letterGoalText, tierOk } from "./registration";
+import { OFFER_END_TIME, countryCode, tierOk } from "./registration";
+import { emptyGoalAnswers, moveText, validateGoals } from "./player-goals";
+import type { GoalAnswers, PlayerGoals } from "./player-goals";
 import { phoneCountries } from "@fxp/design-system/phone";
 
 /**
@@ -12,8 +14,8 @@ import { phoneCountries } from "@fxp/design-system/phone";
 
 /* ---------- Fields and limits (Owner question 7: 200 for rows 6 to 9, 400 for row 10) ---------- */
 
-/** Issue #173: `letterGoal` is the optional "In their words" line beside the goal dropdown; the target and first-move rows are gone. */
-export const LETTER_LIMITS = { letterGoal: 200, playingLevel: 200, playingLevelDetail: 200, pathway: 400 } as const;
+/** Issue #173: the target and first-move rows are gone. Issue #198: so are the goal dropdown and "In their words" (lib/player-goals.ts has the goal fields and their limits). */
+export const LETTER_LIMITS = { playingLevel: 200, playingLevelDetail: 200, pathway: 400 } as const;
 
 /** Routes for case studies (Owner question 6): a controlled list, the same in the picker and on the server. */
 export const ROUTES = [
@@ -68,21 +70,25 @@ export const GUARANTEE_DECLINE = "If we present a suitable opportunity and you d
 /** The guarantee lines of a program: its own line and the decline line; none for an unknown program. */
 export const guaranteeLines = (pkg: string): string[] => GUARANTEE[pkg] ? [GUARANTEE[pkg], GUARANTEE_DECLINE] : [];
 
-/** What the closer types for the letter. Strings, like the rest of the setup. */
 /**
- * What the closer types for the letter. Strings, like the rest of the setup. Issue #173: `goal` is the dropdown and `letterGoal` the optional "In their words" line; `playingLevel` is
+ * What the closer types for the letter. Strings, like the rest of the setup. Issue #198: the goal is the four fields of Addendum A1 (`GoalAnswers`); `playingLevel` is
  * the tier dropdown; `targetCountry` and the route are suggested from country and passport and confirmed (`routeConfirmed`). `offerExpiresTime` and `offerZone` are not typed any
  * more: the setup sets them from the player's country (23:59 there).
  */
-export type LetterAnswers = {
-  strategyCallOn: string; goal: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; pathway: string;
+export type LetterAnswers = GoalAnswers & {
+  strategyCallOn: string; playingLevel: string; playingLevelDetail: string; pathway: string;
   route: string; targetCountry: string; routeConfirmed: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
 };
 export const emptyLetterAnswers = (): LetterAnswers => ({
-  strategyCallOn: "", goal: "", letterGoal: "", playingLevel: "", playingLevelDetail: "", pathway: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
+  ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
 });
 /** The letter part of the setup as the server stores it. `caseStudy` is resolved later against the library (it needs the database). */
+/**
+ * Issue #198: `goals` is the checked goal, regions and struggles (saved in `player_goals`). Until the letter sentence (#200), `goal` (the move key, `goal_key`) and `letterGoal`
+ * (the move as a line, `letter_goal`) keep the letter's headline working.
+ */
 export type LetterSetup = {
+  goals: PlayerGoals;
   strategyCallOn: string; goal: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; pathway: string; route: string;
   /** ISO alpha-2 (upper case); it drives the window countdown. `targetLevel` is its name, the letter's "Target for your first move". */
   targetCountry: string; targetLevel: string;
@@ -185,8 +191,8 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   const errors: Record<string, string> = {};
   if (!dateOk(s.strategyCallOn)) errors.strategyCallOn = "Enter the date of the strategy call.";
   else if (s.strategyCallOn > today) errors.strategyCallOn = "The strategy call date cannot be in the future.";
-  if (!GOALS.some(goal => goal.value === s.goal)) errors.goal = "Choose the player's goal.";
-  if (s.letterGoal.length > LETTER_LIMITS.letterGoal) errors.letterGoal = `Keep this under ${LETTER_LIMITS.letterGoal} characters.`;
+  const checked = validateGoals(s);
+  Object.assign(errors, checked.errors);
   const pathway = freeText(s.pathway, LETTER_LIMITS.pathway, "why this pathway");
   if (pathway) errors.pathway = pathway;
   if (!tierOk(s.playingLevel)) errors.playingLevel = "Choose the player's current level.";
@@ -210,7 +216,7 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   return {
     errors,
     setup: {
-      strategyCallOn: s.strategyCallOn, goal: s.goal, letterGoal: letterGoalText(s.goal, s.letterGoal), playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail,
+      goals: checked.goals!, strategyCallOn: s.strategyCallOn, goal: checked.goals!.move, letterGoal: moveText(checked.goals!), playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail,
       targetCountry: target, targetLevel: phoneCountries.find(country => country.iso === target.toLowerCase())?.name ?? target, pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
     },
   };

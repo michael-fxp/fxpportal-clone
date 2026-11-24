@@ -306,9 +306,10 @@ export type Setup = {
 
 /**
  * Keys a browser may send that the server ignores (it recalculates them). Issue #186: `splitDueDate` (the closer's old "Second due date" field) is ignored, not rejected: the
- * player picks the second payment date in the portal.
+ * player picks the second payment date in the portal. Issue #198: `goal` and `letterGoal` (the old goal dropdown and "In their words", from a form opened before the release) are
+ * ignored too; the goal fields replace them.
  */
-export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate"];
+export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal"];
 /** Validates the setup. `today` is the business date: the expiry cannot be in the past; `nowMs` checks the offer deadline is in the future. Errors are keyed by field. */
 /**
  * Issue #174: `book` is the Price Book rows the signed-in account may offer (server/price-book.ts). With a book the price comes only from the chosen active row (the package
