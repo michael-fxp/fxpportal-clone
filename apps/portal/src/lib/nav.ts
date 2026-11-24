@@ -38,11 +38,12 @@ const GROUPS: GroupSpec[] = [
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
     { label: "Messages", icon: "messages", ...soon },
   ] },
-  // Issues #179 and #184: the unpaid journey's tables, admins only.
+  // Issues #179 and #184: the unpaid journey's tables, admins only. Issue #199: the Line library (the letter's approved struggle lines) sits with them.
   { adminOnly: true, items: [
     { label: "Opportunities log", icon: "opportunities", href: "/opportunities", adminOnly: true },
     { label: "Results", icon: "trophy", href: "/results", adminOnly: true },
     { label: "Window Dates", icon: "calendar", href: "/window-dates", adminOnly: true },
+    { label: "Line library", icon: "quotes", href: "/line-library", adminOnly: true },
   ] },
   // Issue #174: the Price Book (the programs and prices each closer may offer) sits with Users, for admins.
   { adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }, { label: "Price Book", icon: "tag", href: "/price-book", adminOnly: true }] },
@@ -87,6 +88,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/opportunities") return [home, { label: "Opportunities log" }];
   if (path === "/results") return [home, { label: "Results" }];
   if (path === "/window-dates") return [home, { label: "Window Dates" }];
+  if (path === "/line-library") return [home, { label: "Line library" }];
   if (path === "/manual") return [home, { label: "User Manual" }];
   if (path.startsWith("/manual/")) return [home, { label: "User Manual", href: "/manual" }, { label: title?.trim() || "Manual" }];
   if (path === "/settings") return [home, { label: "Settings" }];

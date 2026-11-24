@@ -1,6 +1,7 @@
 /**
- * Issue #198: the struggle options of the closer form (Addendum A1: the nine A4 rows, then "Other, in their words"), with stable keys. Hard-coded for now: the Line library (#199)
- * seeds its rows from this list and later replaces it, so keep the keys. Staff only: a struggle label never reaches the player (pages, player APIs, emails, letter).
+ * Issue #198: the struggle options of the closer form (Addendum A1: the nine A4 rows, then "Other, in their words"), with stable keys. Issue #199: the source of truth for the keys
+ * and labels only (the stored records and the GHL prefill match them); the closer form offers the active rows of the Line library (`struggle_lines`, migration 0056) in its sort
+ * order, and the lines, groups and active live there. Keep the keys. Staff only: a struggle label never reaches the player (pages, player APIs, emails, letter).
  */
 export const OTHER = "other";
 export const STRUGGLES = [

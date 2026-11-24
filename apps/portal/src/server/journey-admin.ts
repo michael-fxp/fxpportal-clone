@@ -17,8 +17,8 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 type Actor = { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null;
 export type JourneyDeps = { database: D1Database; now?: () => number; newId?: () => string };
 
-/** Null when the request may go on; else the refusal. Writes also need the same origin. */
-function gate(request: Request, user: Actor): Response | null {
+/** Null when the request may go on; else the refusal. Writes also need the same origin. Also the Line library's guard (issue #199). */
+export function gate(request: Request, user: Actor): Response | null {
   if (request.method !== "GET") { try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); } }
   if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
   if (user.role !== "admin" || user.mustChangePassword) return json({ error: "Only an admin can change this table." }, 403);

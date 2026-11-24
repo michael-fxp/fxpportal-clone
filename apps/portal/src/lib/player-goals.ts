@@ -106,7 +106,10 @@ const keysOf = (json: string, options: readonly Option[]) => {
   try { const value = JSON.parse(json) as unknown; return Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === "string" && options.some(option => option.value === item)))] : []; }
   catch { return []; }
 };
-/** The stored row read back, every key checked against the options (an unknown key is dropped; an unreadable list is empty). */
+/**
+ * The stored row read back, every key checked against the options (an unknown key is dropped; an unreadable list is empty). Struggles are checked against every key of
+ * `lib/struggles.ts`, not only the active Line library rows (#199): a struggle whose row is now inactive stays on the saved record.
+ */
 export function goalsOfRow(row: PlayerGoalsRow): PlayerGoals {
   const purposes = keysOf(row.purposes_json, GOAL_PURPOSES), struggles = keysOf(row.struggles_json, STRUGGLES);
   return {
@@ -171,20 +174,23 @@ export function matchOptions(value: unknown, options: readonly Option[]): { keys
   return { keys, rest: rest.join("; ").slice(0, OTHER_MAX) };
 }
 
-/** What the four GHL fields prefill (form strings). Missing or empty fields stay empty; a value that names no option goes to "Other" (regions: dropped). */
+/**
+ * What the four GHL fields prefill (form strings). Missing or empty fields stay empty; a value that names no option goes to "Other" (regions: dropped).
+ * Issue #199: `activeStruggles` is the keys of the active Line library rows; a struggle whose row is inactive is matched (so its label does not go to "Other") but not filled.
+ */
 export type GoalPrefill = GoalAnswers;
-export function goalPrefill(values: { goalMove: unknown; goalPurpose: unknown; targetRegions: unknown; struggles: unknown; legacyGoal: unknown }): GoalPrefill {
+export function goalPrefill(values: { goalMove: unknown; goalPurpose: unknown; targetRegions: unknown; struggles: unknown; legacyGoal: unknown }, activeStruggles?: readonly string[]): GoalPrefill {
   const out = emptyGoalAnswers();
   const move = matchOptions(values.goalMove, GOAL_MOVES), legacy = normalized(Array.isArray(values.legacyGoal) ? values.legacyGoal.map(String).join(", ") : String(values.legacyGoal ?? "")).slice(0, OTHER_MAX);
   if (move.keys.length) out.goalMove = move.keys[0];
   else if (move.rest) { out.goalMove = OTHER; out.goalMoveOther = move.rest; }
   else if (legacy) { out.goalMove = OTHER; out.goalMoveOther = legacy; }
-  const many = (value: unknown, options: readonly Option[], max: number) => {
-    const { keys, rest } = matchOptions(value, options), list = keys.slice(0, max);
+  const many = (value: unknown, options: readonly Option[], max: number, allowed?: readonly string[]) => {
+    const { keys, rest } = matchOptions(value, options), list = keys.filter(key => !allowed || allowed.includes(key)).slice(0, max);
     if (rest && list.length < max) list.push(OTHER);
     return { list: joinKeys(list), other: list.includes(OTHER) ? rest : "" };
   };
-  const purposes = many(values.goalPurpose, GOAL_PURPOSES, MAX_PURPOSES), struggles = many(values.struggles, STRUGGLES, MAX_STRUGGLES);
+  const purposes = many(values.goalPurpose, GOAL_PURPOSES, MAX_PURPOSES), struggles = many(values.struggles, STRUGGLES, MAX_STRUGGLES, activeStruggles);
   out.goalPurposes = purposes.list; out.goalPurposeOther = purposes.other;
   out.struggles = struggles.list; out.struggleOther = struggles.other;
   const regions = matchOptions(values.targetRegions, [...TARGET_REGIONS]).keys;

@@ -78,8 +78,8 @@ test("the page does not show the default password value", () => {
 });
 
 /* Plan 0101: the table of manuals, screenshots and the Onboarding manual. */
-test("the registry lists User management, Onboarding then CV Review, unique ids, each with text and steps", () => {
-  assert.deepEqual(MANUALS.map(manual => [manual.id, manual.title]), [["user-management", "User management"], ["onboarding", "Onboarding"], ["cv-review", "CV Review"]]);
+test("the registry lists User management, Onboarding, CV Review then Line library, unique ids, each with text and steps", () => {
+  assert.deepEqual(MANUALS.map(manual => [manual.id, manual.title]), [["user-management", "User management"], ["onboarding", "Onboarding"], ["cv-review", "CV Review"], ["line-library", "Line library"]]);
   assert.equal(new Set(MANUALS.map(manual => manual.id)).size, MANUALS.length);
   for (const manual of MANUALS) {
     assert.ok(manual.summary.trim() && manual.lastChecked.trim() && manual.sections.length > 0, manual.id);

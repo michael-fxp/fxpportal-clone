@@ -6,6 +6,8 @@ import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { LEVEL_OPTIONS, pathwayText, suggestRoute } from "@/lib/registration";
 import { GOAL_MOVES, GOAL_PURPOSES, MAX_PURPOSES, MAX_STRUGGLES, OPEN_TO_ANYWHERE, OTHER, OTHER_MAX, STRUGGLES, TARGET_REGIONS, joinKeys, keyList, toggleRegion } from "@/lib/player-goals";
+import { struggleOptions } from "@/lib/line-library";
+import type { StruggleLine } from "@/lib/line-library";
 
 export const LETTER_SECTION = { title: "Acceptance Letter", description: "What the player told you on the strategy call. It goes into their Acceptance Letter." } as const;
 type Choice = { id: string; name: string; text: string; match: boolean };
@@ -15,7 +17,10 @@ type Choice = { id: string; name: string; text: string; match: boolean };
  * study (the allowed choices for the route and package, from the server), which the closer confirms; "Why this pathway", written from the program and the route and editable
  * afterwards. The target and first-move fields are gone. The server checks everything again.
  */
-export function LetterSetupSection({ setup, errors, onChange, today }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; today: string }) {
+export function LetterSetupSection({ setup, errors, onChange, today, lines }: {
+  setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; today: string;
+  /** Issue #199: the Line library rows (the struggle picker offers the active ones). Without them, every struggle of `lib/struggles.ts`. */ lines?: readonly StruggleLine[];
+}) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const change = useRef(onChange), written = useRef(""), suggested = useRef({ route: "", targetCountry: "" });
@@ -69,7 +74,7 @@ export function LetterSetupSection({ setup, errors, onChange, today }: { setup: 
           <Input name="playingLevelDetail" value={setup.playingLevelDetail} maxLength={LETTER_LIMITS.playingLevelDetail} placeholder="Optional" onChange={event => onChange({ playingLevelDetail: event.target.value })} />
         </FormField>
       </div>
-      <GoalFields setup={setup} errors={errors} onChange={onChange} />
+      <GoalFields setup={setup} errors={errors} onChange={onChange} lines={lines} />
       <div className="wizard-grid">
         <FormField label="Route" required error={err("route")} help={suggestion}>
           <Dropdown name="route" options={ROUTES} placeholder="Choose the route" value={setup.route} onChange={value => onChange({ route: value, routeConfirmed: "" })} />
@@ -97,10 +102,12 @@ export function LetterSetupSection({ setup, errors, onChange, today }: { setup: 
  * Issue #198 (Addendum A1): the goal in two parts, the target regions and the struggles, prefilled from GHL when the lead has them and confirmed on the call. "Other, in their
  * words" shows a required line under its field; ticking "Open to anywhere" clears and disables the other regions. The struggles are for FXP only: the player never sees them.
  */
-function GoalFields({ setup, errors, onChange }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void }) {
+function GoalFields({ setup, errors, onChange, lines }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; lines?: readonly StruggleLine[] }) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const purposes = keyList(setup.goalPurposes), regions = keyList(setup.targetRegions), struggles = keyList(setup.struggles);
   const anywhere = regions.includes(OPEN_TO_ANYWHERE.value);
+  // Issue #199: the active Line library rows in sort order, then "Other"; a struggle already picked stays listed (and selected) even when its row is now inactive.
+  const struggleChoices = lines ? struggleOptions(lines, struggles) : STRUGGLES;
   const list = (value: string | string[]) => joinKeys(Array.isArray(value) ? value : value ? [value] : []);
   return (
     <>
@@ -124,7 +131,7 @@ function GoalFields({ setup, errors, onChange }: { setup: SetupAnswers; errors: 
       <CheckboxGroup label="Target regions" name="targetRegions" required options={TARGET_REGIONS} value={regions} disabledValues={anywhere ? TARGET_REGIONS.filter(item => item.value !== OPEN_TO_ANYWHERE.value).map(item => item.value) : []}
         help="Tick at least one. Open to anywhere clears the others." error={err("targetRegions")} onChange={(value, checked) => onChange({ targetRegions: toggleRegion(setup.targetRegions, value, checked) })} />
       <div className="wizard-grid">
-        <SelectionDropdown label="Struggles" name="struggles" multiple maxSelections={MAX_STRUGGLES} options={STRUGGLES} value={struggles} placeholder="Optional"
+        <SelectionDropdown label="Struggles" name="struggles" multiple maxSelections={MAX_STRUGGLES} options={struggleChoices} value={struggles} placeholder="Optional"
           help={`Optional. Up to ${MAX_STRUGGLES}. For FXP only: the player never sees these labels.`} error={err("struggles")} onChange={value => onChange({ struggles: list(value) })} />
         {struggles.includes(OTHER) && (
           <FormField label="The struggle, in their words" required error={err("struggleOther")}>

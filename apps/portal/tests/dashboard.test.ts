@@ -32,8 +32,8 @@ test("navigation depends on role and hubs", () => {
   const admin = labels(buildNav({ role: "admin", hubs: [] }));
   assert.ok(admin.includes("Users") && admin.includes("Players") && admin.includes("Dashboard"));
   // Issue #179: the Opportunities log and Window Dates, admins only, above Users.
-  assert.deepEqual(admin.slice(0, 15), ["Dashboard", "Players", "Onboard Player", "Approvals", "CV Review", "Videos", "Editing", "Assets", "Requests", "Partners", "Messages", "Opportunities log", "Results", "Window Dates", "Users"], "admins have no Closers group: Players, Onboard Player and Approvals are one section under Dashboard (plan 0065)");
-  for (const role of ["staff", "closer", "player"]) assert.ok(!labels(buildNav({ role, hubs: [] })).some(label => label === "Opportunities log" || label === "Results" || label === "Window Dates"), `${role}: no journey tables`);
+  assert.deepEqual(admin.slice(0, 16), ["Dashboard", "Players", "Onboard Player", "Approvals", "CV Review", "Videos", "Editing", "Assets", "Requests", "Partners", "Messages", "Opportunities log", "Results", "Window Dates", "Line library", "Users"], "admins have no Closers group: Players, Onboard Player and Approvals are one section under Dashboard (plan 0065)");
+  for (const role of ["staff", "closer", "player"]) assert.ok(!labels(buildNav({ role, hubs: [] })).some(label => label === "Opportunities log" || label === "Results" || label === "Window Dates" || label === "Line library"), `${role}: no journey tables`);
   const adminGroups = buildNav({ role: "admin", hubs: [] });
   for (const role of ["admin", "staff", "closer", "player"]) assert.ok(buildNav({ role, hubs: [] }).every(group => !group.title && !group.collapsible), `${role}: the sidebar has no section headers`);
   assert.deepEqual(adminGroups[1], { pinned: undefined, items: [

@@ -181,13 +181,16 @@ export function birthDate(value: unknown): string {
   const raw = String(value ?? "").trim(), iso = raw.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
   return iso && !Number.isNaN(Date.parse(`${iso}T00:00:00Z`)) ? iso : "";
 }
-/** The prefill from a GHL contact and the location's field list. Fields the location does not have stay empty (the closer types them). */
-export function leadPrefill(contact: GhlContact & { country?: string }, fields: readonly GhlField[]): LeadPrefill {
+/**
+ * The prefill from a GHL contact and the location's field list. Fields the location does not have stay empty (the closer types them).
+ * Issue #199: `activeStruggles` (the active Line library keys) limits the struggles filled; without it every known struggle may be filled.
+ */
+export function leadPrefill(contact: GhlContact & { country?: string }, fields: readonly GhlField[], activeStruggles?: readonly string[]): LeadPrefill {
   const defs = matchLabels(fields, LEAD_LABELS);
   const positions = [...customValues(contact, defs.primary), ...customValues(contact, defs.secondary), ...customValues(contact, defs.positions)];
   const level = text(customValue(contact, defs.level)).slice(0, 200);
   const goals = goalPrefill({ goalMove: customValue(contact, defs.goalMove), goalPurpose: customValue(contact, defs.goalPurpose), targetRegions: customValue(contact, defs.targetRegions),
-    struggles: customValue(contact, defs.struggles), legacyGoal: customValue(contact, defs.legacyGoal) });
+    struggles: customValue(contact, defs.struggles), legacyGoal: customValue(contact, defs.legacyGoal) }, activeStruggles);
   const tier = tierOf(level), phone = splitPhone(contact.phone ?? "");
   return {
     id: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim().toLowerCase(), ...phone,

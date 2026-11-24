@@ -11,6 +11,7 @@ import type { SuggestField } from "@/lib/contact-suggest";
 import { useContactSuggest } from "./use-contact-suggest";
 import { PaymentSetupSection } from "./payment-setup-section";
 import { LetterSetupSection } from "./letter-setup-section";
+import type { StruggleLine } from "@/lib/line-library";
 import { RegistrationPlayerSection } from "./registration-player-section";
 import { countryZone, defaultCurrency, isMinor, payerContactPatch, presetExpiryDate } from "@/lib/registration";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
@@ -27,13 +28,14 @@ const DEFAULT_CURRENCY = "USD";
  * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. A saved registration goes straight to its detail page, where the payment link is sent (plan 0079). Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false, businessToday, book = [] }: {
+export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false, businessToday, book = [], lines }: {
   initial?: OnboardingAnswers;
   /** The id of the sent-back submission this one corrects (plan 0031). The player uploads a new receipt from a new payment link. */ replaces?: string;
   /** Where the saved registration is opened to send its payment link: `/approvals` for an admin, `/closers` for a closer (plan 0067). */ detailBase?: "/approvals" | "/closers";
   /** Plan 0108: the new payment flow is on. The payment section is the closer setup (package, price, split, expiry, payer) and is sent as `setup`. */ newFlow?: boolean;
   /** Issue #152: today in the business time zone (the strategy call date's default and latest day). */ businessToday?: string;
   /** Issue #174: the signed-in account's Price Book rows (the program and price dropdowns). The server checks the row again. */ book?: readonly PriceRow[];
+  /** Issue #199: the Line library rows; the struggle picker offers the active ones. */ lines?: readonly StruggleLine[];
 } = {}) {
   // Issue #173: "Player is paying" starts ticked and the offer starts on the 48 hour preset.
   const [setup, setSetup] = useState<SetupAnswers>(() => ({ ...emptySetup(), strategyCallOn: businessToday ?? "", payerIsPlayer: "yes", expiryPreset: "48h" }));
@@ -235,7 +237,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
           </div>
         </FormSection>}
         {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
-        {newFlow && <LetterSetupSection setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} />}
+        {newFlow && <LetterSetupSection setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} lines={lines} />}
         <FormSection id="payment" {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}
