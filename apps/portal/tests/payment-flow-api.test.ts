@@ -65,7 +65,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const saved = await onboard(deps, "Paul.Player@Example.test");
     assert.equal(saved.status, 200, await saved.clone().text());
     const { id } = await saved.json() as { id: string };
-    const row = await database.prepare("SELECT s.status, s.flow_version, s.player_account_id, p.* FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ?").bind(id)
+    const row = await database.prepare("SELECT s.status, s.flow_version, s.player_account_id, p.standard_price_minor, p.saving_minor, p.reference, p.settlement_currency, p.activated_at, p.letter_sent_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ?").bind(id)
       .first<{ status: string; flow_version: number; player_account_id: string; standard_price_minor: number; saving_minor: number; reference: string; settlement_currency: string; activated_at: string | null; letter_sent_at: string | null }>();
     assert.equal(row?.status, "awaiting_payment"); assert.equal(row?.flow_version, 2);
     assert.equal(row?.standard_price_minor, 250000); assert.equal(row?.saving_minor, 0); assert.match(row!.reference, /^FXP-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);

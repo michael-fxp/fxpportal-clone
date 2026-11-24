@@ -16,8 +16,9 @@ import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, l
 import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
-import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
+import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, reopenDeadline, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
 import type { LetterSnapshot, LetterValues } from "@/lib/letter-fields";
+import { OFFER_END_TIME, countryZone } from "@/lib/registration";
 import { issueInvitation } from "./player-invite";
 import { getOrMintInvitation, sendLoginLink } from "./login-link";
 import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
@@ -209,6 +210,8 @@ type PlanRow = {
   price_row_id: string | null; price_list_name: string | null; price_override: number; schedule_json: string | null; next_seq: number; next_due_minor: number | null;
   // Issue #180: the rates locked on the offer (NULL on an older offer) and the card price of a staff-issued card link.
   fx_rates_json: string | null; card_price_minor: number | null;
+  // Issue #185: the player's one reopen request and the reopen it led to.
+  reopen_requested_at: string | null; reopened_at: string | null;
 };
 const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.player_email, s.answers_json, s.player_account_id, s.submitted_by_user_id, s.version, p.public_code, p.reference, p.package, p.windows,
   p.payment_option, p.bt_price_minor, p.standard_price_minor, p.saving_minor, p.split_first_minor, p.split_second_minor, p.split_due_date, p.split_custom, p.offer_expires_on, p.country, p.settlement_currency,
@@ -217,7 +220,7 @@ const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.p
   p.parent_account_id, p.parent_invite_sent_at,
   p.strategy_call_on, p.letter_goal, p.playing_level, p.playing_level_detail, p.target_level, p.first_move, p.pathway_text, p.route_key, p.case_study_choice, p.case_study_name, p.case_study_text,
   p.case_study_url, p.case_study_match, p.offer_expires_time, p.offer_zone, p.offer_deadline_at, p.letter_issued_on, p.letter_snapshot_json, p.fx_rates_json, p.card_price_minor,
-  p.price_row_id, p.price_list_name, p.price_override, p.schedule_json, p.next_seq, p.next_due_minor
+  p.price_row_id, p.price_list_name, p.price_override, p.schedule_json, p.next_seq, p.next_due_minor, p.reopen_requested_at, p.reopened_at
   FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id`;
 export type { PlanRow };
 export const loadPlan = (database: D1Database, submissionId: string) => database.prepare(`${PLAN_SELECT} WHERE s.id = ? AND s.flow_version = 2`).bind(submissionId).first<PlanRow>();
@@ -612,6 +615,11 @@ const playerPlan = async (database: D1Database, accountId: string) => {
 export type PaymentScreen = {
   status: PlanStatus; statusLabel: string; playerText: string;
   expiresOn: string; expiresText: string; expired: boolean;
+  /**
+   * Issue #185: on an expired unpaid offer with no proof, what the player can do: request the one reopen ("available"), wait for it ("requested"), or speak with their closer once
+   * it is used ("used"). Null when the offer is open, paid or has a proof. `expiredOn` is the day it ended, DD/MM/YYYY in the offer's zone.
+   */
+  reopen: ReopenState | null; expiredOn: string;
   /** Issue #152: the offer ends at an exact time (expiresText names it and its zone), not at the end of a day. */
   timed?: boolean;
   /** Issue #173: the offer deadline (UTC ms) for the portal's live countdown. */
@@ -733,6 +741,8 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     // Issue #152: a timed offer shows its exact time and zone; a date-only plan keeps the date (and the end-of-day wording).
     expiresOn: plan.offer_expires_on, expiresText: timedDeadlineText(plan, playerDate) ?? playerDate(plan.offer_expires_on), timed: !!plan.offer_deadline_at, expired,
     deadlineMs: effectiveDeadlineMs(plan, deps.zone),
+    reopen: expired && (PAYMENT_ONLY as readonly string[]).includes(status) && !plan.funds_received_at && !payments.results.some(row => !row.rejected_at) ? reopenState(plan) : null,
+    expiredOn: plan.offer_deadline_at && plan.offer_zone ? playerDate(iso(Date.parse(plan.offer_deadline_at) - 60_000), plan.offer_zone) : playerDate(plan.offer_expires_on),
     packageLabel: packageLabel(plan.package), windows: plan.windows,
     price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor), priceLine: priceLine(letterPlan(plan)),
     split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: amounts }), reference: plan.reference,
@@ -982,6 +992,8 @@ export type PlanReview = {
   second: { amount: string; dueOn: string | null; recorded: boolean; stillDue: string | null; overdueAt: string | null; overdueClearedAt: string | null; /** Issue #174 */ seq: number; title: string } | null;
   /** Phase 3 (item 6): the closer or an admin can set a new expiry date while the offer is unpaid. */
   canSetExpiry: boolean;
+  /** Issue #185: the player's reopen request and the reopen the job made on it (null when none). */
+  reopenRequestedAt: string | null; reopenedAt: string | null;
   /** Review round 4, items 5 and 6: the retry jobs gave up (null otherwise); a funds reviewer can retry. */
   activationFailedAt: string | null; welcomeFailedAt: string | null; welcomeSentAt: string | null;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
@@ -1071,7 +1083,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), cardLinkPrice: euro(cardLinkPriceMinor(fullPriceMinor(plan))),
     second: second ? { amount: euro(second.amountMinor), dueOn: second.dueOn, recorded: !!second.recordedAt, stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null,
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null, seq: second.seq, title: instalmentTitle(second) } : null,
-    canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status),
+    canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at, welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
     ...assets, login, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
   };
@@ -1665,6 +1677,103 @@ export async function proofFile(request: Request, deps: FlowDeps, user: Paramete
 /* ---------- New offer expiry date (phase 3, item 6) ---------- */
 
 /**
+ * The one core of every offer expiry change (issue #185 extracted it from `setOfferExpiry`): a staff change of the date, or the reopen the scheduled job makes on the player's request.
+ * Issue #175: an offer reopened after it expired takes fresh Airwallex rates (a failure changes nothing: `{ reason: "rates" }`); one still open keeps its locked rates. The player's
+ * reopen takes them only for a non-EUR offer. Without a rate source (tests only), issue #180's rule: the admin's fx: settings as they are now (none set: the offer keeps what it had).
+ * The evidence row is the claim (review item 4): it goes in only while the effective deadline is the one this call read (date and UTC deadline); the change checks for it.
+ * A staff change clears a pending player request (the offer is open again, the player keeps their one reopen); the player's reopen stamps `reopened_at` (that one reopen is used).
+ * Then the 24-hour reminder and the closer flag start again for the new deadline, the set-password links move to it (issue #172) and the player gets the in-app notice.
+ */
+type ExpiryChange = { date: string; time: string | null; zone: string | null; deadlineAt: string | null; actorId: string | null; trigger: "staff" | "player_request" };
+async function changeExpiry(deps: FlowDeps, plan: PlanRow, nowMs: number, change: ExpiryChange): Promise<{ ok: true } | { ok: false; reason: "rates"; error: string } | { ok: false; reason: "stale" }> {
+  const at = iso(nowMs), id = plan.submission_id, player = change.trigger === "player_request";
+  let locked: string | null = null;
+  if (deps.fx) {
+    if (deadlinePassed(plan, deps.zone, nowMs) && (!player || plan.settlement_currency !== "EUR")) {
+      const taken = await takeRates(deps.fx);
+      if (!taken.ok) return { ok: false, reason: "rates", error: taken.error };
+      locked = JSON.stringify(taken.locked);
+    }
+  } else if (!player || plan.settlement_currency !== "EUR") locked = await readPaymentSettings(deps.database).then(settings => lockRates(settings.rates, at), () => null);
+  const eventId = crypto.randomUUID();
+  // The player's reopen holds only while the request it answers is still the one read and no reopen was made.
+  const requestGuard = player ? " AND reopen_requested_at = ? AND reopened_at IS NULL" : "", requestBinds = player ? [plan.reopen_requested_at] : [];
+  const detail = player ? { trigger: "player_request", deadlineAt: change.deadlineAt, zone: change.zone, from: plan.offer_expires_on, to: change.date, requestedAt: plan.reopen_requested_at, ratesLocked: !!locked }
+    : { from: plan.offer_expires_on, to: change.date, fromDeadline: plan.offer_deadline_at, toDeadline: change.deadlineAt, zone: change.deadlineAt ? change.zone : null, ratesLocked: !!locked,
+      ...(plan.reopen_requested_at && !plan.reopened_at ? { reopenRequestCleared: true } : {}) };
+  const results = await deps.database.batch([
+    deps.database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND offer_expires_on = ? AND offer_deadline_at IS ?${requestGuard})`)
+      .bind(eventId, id, at, player ? "offer_reopened" : "offer_expiry_changed", change.actorId, JSON.stringify(detail), id, plan.offer_expires_on, plan.offer_deadline_at, ...requestBinds),
+    deps.database.prepare(`UPDATE payment_plans SET offer_expires_on = ?, offer_expires_time = ?, offer_zone = ?, offer_deadline_at = ?, reminder_expiry_at = NULL, closer_flag_at = NULL, fx_rates_json = COALESCE(?, fx_rates_json),
+        ${player ? "reopened_at = ?" : "reopen_requested_at = CASE WHEN reopened_at IS NULL THEN NULL ELSE reopen_requested_at END"}, updated_at = ?
+      WHERE submission_id = ? AND offer_expires_on = ? AND offer_deadline_at IS ?${requestGuard} AND EXISTS (SELECT 1 FROM plan_events WHERE id = ?)`)
+      .bind(change.date, change.time, change.zone, change.deadlineAt, locked, ...(player ? [at] : []), at, id, plan.offer_expires_on, plan.offer_deadline_at, ...requestBinds, eventId),
+  ]);
+  if (results[0].meta.changes !== 1) return { ok: false, reason: "stale" };
+  // Issue #172: a new deadline (a reopen) moves the player's and the parent's set-password links to it when it is later.
+  const newDeadlineMs = change.deadlineAt ? Date.parse(change.deadlineAt) : Date.parse(`${change.date}T23:59:59Z`);
+  for (const account of [plan.player_account_id, plan.parent_account_id]) if (account) await extendInvitations(deps.database, account, newDeadlineMs).catch(() => log("invite_extend_failed"));
+  const until = change.deadlineAt && change.zone ? deadlineText(Date.parse(change.deadlineAt), change.zone, "copy") : longDate(change.date);
+  if (plan.player_account_id) await deps.database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(), plan.player_account_id, "payment_offer", "Your offer is open again", `Your offer is now open until ${until}.`, "/player/payment", at).run().catch(() => log("payment_notice_failed"));
+  return { ok: true };
+}
+
+/** Issue #185: the wait between the player's request and the automatic reopen. The cron runs every 15 minutes, so the real wait is 25 to 40 minutes. */
+export const REOPEN_DELAY_MS = 25 * 60_000;
+
+/**
+ * Issue #185, the scheduled reopen: a request at least REOPEN_DELAY_MS old reopens the offer through `changeExpiry` at the same EUR price, until `reopenDeadline` in the player's
+ * country (fresh Airwallex rates for a non-EUR offer). "reopened" when done; "rates" when the rates could not be taken (nothing changed; the job tries again on its next run);
+ * "skipped" when the request is too young, gone, already answered, or the offer is open, paid or has a proof.
+ */
+export async function reopenOnRequest(deps: FlowDeps, id: string): Promise<"reopened" | "rates" | "skipped"> {
+  const nowMs = (deps.now ?? Date.now)(), plan = await loadPlan(deps.database, id);
+  if (!plan || !plan.reopen_requested_at || plan.reopened_at || !reopenOpen(plan, deps.zone, nowMs)) return "skipped";
+  if (nowMs < Date.parse(plan.reopen_requested_at) + REOPEN_DELAY_MS || await proofWaitingOrPaid(deps.database, id)) return "skipped";
+  const zone = countryZone(plan.country), deadline = reopenDeadline(nowMs, zone);
+  const done = await changeExpiry(deps, plan, nowMs, { date: deadline.date, time: OFFER_END_TIME, zone, deadlineAt: iso(deadline.ms), actorId: null, trigger: "player_request" });
+  if (done.ok) return "reopened";
+  if (done.reason === "rates") { await record(deps, id, "offer_reopen_failed", { reason: "rates", requestedAt: plan.reopen_requested_at }).catch(() => log("payment_event_failed")); return "rates"; }
+  return "skipped";
+}
+/** The offer can take or answer a reopen request: unpaid (Awaiting payment, Card requested, Card link sent), no funds in, and its deadline passed. */
+const reopenOpen = (plan: PlanRow, zone: string, nowMs: number) => (PAYMENT_ONLY as readonly string[]).includes(plan.status) && !plan.funds_received_at && deadlinePassed(plan, zone, nowMs);
+const proofWaitingOrPaid = async (database: D1Database, id: string) => !!(await database.prepare("SELECT 1 FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL").bind(id).first());
+/** What the expired payment screen offers (issue #185): the request button, the pending message after a request, or "Speak with your closer" once the one reopen is used. */
+export type ReopenState = "available" | "requested" | "used";
+export const reopenState = (plan: Pick<PlanRow, "reopen_requested_at" | "reopened_at">): ReopenState => plan.reopened_at ? "used" : plan.reopen_requested_at ? "requested" : "available";
+
+/**
+ * POST /api/player/payment/reopen (issue #185): the signed-in player asks once to reopen their expired offer. Accepted only when the offer has expired, nothing is paid or waiting,
+ * and there was no earlier request or reopen. One conditional batch records `offer_reopen_requested` (the claim) and stamps `reopen_requested_at`; a repeat or second request is 409.
+ * Nothing reopens here: the scheduled job does it 25 minutes later (`reopenOnRequest`). The event is the seam for the GHL "reopened" event (#187); nothing goes to GHL here.
+ */
+export async function requestReopen(request: Request, deps: FlowDeps, user: PlayerSession | null): Promise<Response> {
+  try {
+    try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
+    if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
+    const plan = await playerPlan(deps.database, user.id);
+    if (!plan) return json({ error: "No offer is waiting for you." }, 404);
+    const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), id = plan.submission_id;
+    if (plan.reopen_requested_at || plan.reopened_at) return json({ error: "Your offer can be reopened only once. Speak with your closer." }, 409);
+    if (!reopenOpen(plan, deps.zone, nowMs) || await proofWaitingOrPaid(deps.database, id)) return json({ error: "Your offer is not expired, so it cannot be reopened." }, 409);
+    const eventId = crypto.randomUUID(), unpaid = `(SELECT status FROM onboarding_submissions WHERE id = ?) IN ('awaiting_payment', 'card_requested', 'card_link_sent')
+      AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL)`;
+    const results = await deps.database.batch([
+      deps.database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'offer_reopen_requested',?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?
+        AND reopen_requested_at IS NULL AND reopened_at IS NULL AND funds_received_at IS NULL AND offer_expires_on = ? AND offer_deadline_at IS ?) AND ${unpaid}`)
+        .bind(eventId, id, at, user.id, JSON.stringify({ expiresOn: plan.offer_expires_on, deadlineAt: plan.offer_deadline_at }), id, plan.offer_expires_on, plan.offer_deadline_at, id, id),
+      deps.database.prepare("UPDATE payment_plans SET reopen_requested_at = ?, updated_at = ? WHERE submission_id = ? AND reopen_requested_at IS NULL AND reopened_at IS NULL AND EXISTS (SELECT 1 FROM plan_events WHERE id = ?)")
+        .bind(at, at, id, eventId),
+    ]);
+    if (results[0].meta.changes !== 1) return json({ error: "Your offer can be reopened only once. Speak with your closer." }, 409);
+    return json({ ok: true, requestedAt: at });
+  } catch { log("payment_reopen_request_failed"); return json({ error: "Your request could not be sent. Try again." }, 500); }
+}
+
+
+/**
  * POST /api/approvals/[id]/expiry `{ offerExpiresOn: "YYYY-MM-DD" }`: the closer who sent the setup, or an admin, sets a new expiry date for an unpaid offer (Awaiting payment, Card
  * requested, Card link sent), today or later in the business time zone. The 24-hour expiry reminder and the closer flag start again for the new date (their keys hold the date).
  * The player gets an in-app notice; the change is in the evidence log.
@@ -1696,33 +1805,8 @@ export async function setOfferExpiry(request: Request, deps: FlowDeps, user: { i
       if (found.ms <= nowMs) return json({ error: "The offer must end in the future.", fields: { offerExpiresTime: "The offer must end in the future." } }, 400);
       deadlineAt = iso(found.ms);
     }
-    const at = iso(nowMs);
-    // Issue #175: an offer reopened after it expired takes fresh Airwallex rates (a failure changes nothing); one still open keeps its locked rates. Without a rate source (tests
-    // only), issue #180's rule: the admin's fx: settings as they are now (none set: the offer keeps what it had).
-    let locked: string | null = null;
-    if (deps.fx) {
-      if (deadlinePassed(plan, deps.zone, nowMs)) {
-        const taken = await takeRates(deps.fx);
-        if (!taken.ok) return json({ error: taken.error }, 503);
-        locked = JSON.stringify(taken.locked);
-      }
-    } else locked = await readPaymentSettings(deps.database).then(settings => lockRates(settings.rates, at), () => null);
-    // The evidence row is the claim (review item 4): it goes in only while the effective deadline is the one this page read (date and UTC deadline); the change checks for it.
-    const eventId = crypto.randomUUID();
-    const results = await deps.database.batch([
-      deps.database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND offer_expires_on = ? AND offer_deadline_at IS ?)")
-        .bind(eventId, id, at, "offer_expiry_changed", user.id, JSON.stringify({ from: plan.offer_expires_on, to: date, fromDeadline: plan.offer_deadline_at, toDeadline: deadlineAt, zone: deadlineAt ? zone : null, ratesLocked: !!locked }), id, plan.offer_expires_on, plan.offer_deadline_at),
-      deps.database.prepare(`UPDATE payment_plans SET offer_expires_on = ?, offer_expires_time = ?, offer_zone = ?, offer_deadline_at = ?, reminder_expiry_at = NULL, closer_flag_at = NULL, fx_rates_json = COALESCE(?, fx_rates_json), updated_at = ?
-        WHERE submission_id = ? AND offer_expires_on = ? AND offer_deadline_at IS ? AND EXISTS (SELECT 1 FROM plan_events WHERE id = ?)`)
-        .bind(date, deadlineAt ? time : null, deadlineAt ? zone : null, deadlineAt, locked, at, id, plan.offer_expires_on, plan.offer_deadline_at, eventId),
-    ]);
-    if (results[0].meta.changes !== 1) return json({ error: "This registration changed since you opened it. Reload and try again." }, 409);
-    // Issue #172: a new deadline (a reopen) moves the player's and the parent's set-password links to it when it is later.
-    const newDeadlineMs = deadlineAt ? Date.parse(deadlineAt) : Date.parse(`${date}T23:59:59Z`);
-    for (const account of [plan.player_account_id, plan.parent_account_id]) if (account) await extendInvitations(deps.database, account, newDeadlineMs).catch(() => log("invite_extend_failed"));
-    const until = deadlineAt ? deadlineText(Date.parse(deadlineAt), zone, "copy") : longDate(date);
-    if (plan.player_account_id) await deps.database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
-      .bind(crypto.randomUUID(), plan.player_account_id, "payment_offer", "Your offer is open again", `Your offer is now open until ${until}.`, "/player/payment", at).run().catch(() => log("payment_notice_failed"));
+    const done = await changeExpiry(deps, plan, nowMs, { date, time: deadlineAt ? time : null, zone: deadlineAt ? zone : null, deadlineAt, actorId: user.id, trigger: "staff" });
+    if (!done.ok) return done.reason === "rates" ? json({ error: done.error }, 503) : json({ error: "This registration changed since you opened it. Reload and try again." }, 409);
     return json({ ok: true, offerExpiresOn: date, offerDeadlineAt: deadlineAt });
   } catch { log("payment_expiry_failed"); return json({ error: "The new date could not be saved. Try again." }, 500); }
 }

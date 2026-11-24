@@ -4,7 +4,7 @@ import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/pa
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappTemplate } from "./payment-flow-contact";
-import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, SEND_LEASE_MS, activatePlan, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
+import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { processInvoices } from "./invoices";
 
@@ -31,8 +31,9 @@ import { processInvoices } from "./invoices";
  *   Round 4, item 6: as activations: fewest attempts then oldest first, each attempt counted, given up after WELCOME_MAX_ATTEMPTS (`welcome_failed_at`, a `welcome_failed` event,
  *   a notice to the funds reviewers). Round 4, item 2: activation retries run in any new-flow status (a proof upload does not strand an unfinished setup).
  *   Round 4, item 5: a funds reviewer restarts a plan the job gave up on with "Retry setup emails" or "Retry welcome" at /approvals/[id].
+ * - Issue #185: a player's reopen request at least 25 minutes old reopens the offer (`reopenOnRequest`); with this job every 15 minutes the real wait is 25 to 40 minutes.
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number };
+export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number };
 export const ACTIVATION_MAX_ATTEMPTS = 5;
 export const WELCOME_MAX_ATTEMPTS = 5;
 /**
@@ -203,7 +204,7 @@ async function welcomeFailed(deps: FlowDeps, submissionId: string, at: string, a
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0 };
   // Round 8: loaded fresh for each row, after the row and its state were read (a plan cached by an earlier job could be older than the state its claim checks).
   const planOf = (id: string) => loadPlan(database, id);
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -436,6 +437,22 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         }
         if (await remindWhatsapp(deps, plan, kind, amount, on)) { await close(); counts.whatsappRetries++; }
       } catch { log("payment_job_whatsapp_failed"); }
+    }
+  });
+
+  // Issue #185: reopen requests 25 minutes old or more. The key holds the request time (epoch seconds), so a request cleared by a staff change and made again gets its own key.
+  // The claim makes one run take a request; the reopen itself is conditional (`reopened_at IS NULL`), so it never happens twice. A rate failure, or a request no longer
+  // answerable now, releases the key: the next run decides again (a failure never reopens at stale rates).
+  await job("reopens", async () => {
+    const { results } = await database.prepare(`SELECT s.id, p.reopen_requested_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
+      WHERE s.flow_version = 2 AND s.status IN ${UNPAID} AND p.funds_received_at IS NULL AND p.reopen_requested_at IS NOT NULL AND p.reopened_at IS NULL AND p.reopen_requested_at <= ?`)
+      .bind(new Date(nowMs - REOPEN_DELAY_MS).toISOString()).all<{ id: string; reopen_requested_at: string }>();
+    for (const row of results) {
+      const key = `reopen:${row.id}:${deadlineKey(Date.parse(row.reopen_requested_at))}`;
+      if (!(await claim(database, key, at))) continue;
+      const result = await reopenOnRequest(deps, row.id).catch(() => "rates" as const);
+      if (result === "reopened") counts.reopens++;
+      else await database.prepare("DELETE FROM scheduled_sends WHERE key = ? AND sent_at = ?").bind(key, at).run();
     }
   });
 

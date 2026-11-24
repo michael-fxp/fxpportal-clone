@@ -26,6 +26,7 @@
 .ds-result{display:grid;justify-items:center;gap:var(--space-3);max-width:480px;margin:var(--space-8) auto;text-align:center}
 .ds-result__icon{display:grid;place-items:center;width:56px;height:56px;border-radius:16px;background:var(--gold-surface);color:var(--gold-text)}
 .ds-result--success .ds-result__icon{color:var(--success)}
+.ds-result--expired .ds-result__icon{background:var(--error-surface);color:var(--error)}
 .ds-result__title{margin:var(--space-2) 0 0;color:var(--ink);font-size:24px;letter-spacing:-.01em}
 .ds-result__details{display:grid;width:100%;margin:var(--space-4) 0 0;border-top:var(--ds-rule);text-align:left}
 .ds-result__row{display:flex;justify-content:space-between;gap:var(--space-4);padding:var(--space-3) 0;font-size:14px;border-bottom:var(--ds-rule)}

@@ -2,7 +2,7 @@ import { TERMS_PATH, TERMS_VERSION, addDays, euro, fullPriceMinor, secondDueText
 import type { BankDetails } from "./payment-plan";
 import { dateOk } from "./onboarding";
 import { playerDate } from "./dates";
-import { GOALS, countryCode, letterGoalText, tierOk } from "./registration";
+import { GOALS, OFFER_END_TIME, countryCode, letterGoalText, tierOk } from "./registration";
 import { phoneCountries } from "@fxp/design-system/phone";
 
 /**
@@ -153,6 +153,16 @@ export function effectiveDeadlineMs(plan: { offer_expires_on: string; offer_dead
   const next = addDays(plan.offer_expires_on, 1);
   for (const time of ["00:00", "01:00", "02:00", "03:00"]) { const found = zonedInstant(next, time, businessZone); if (found.ok) return found.ms; }
   return Date.parse(`${next}T00:00:00Z`);
+}
+/**
+ * Issue #185: the deadline of an offer reopened on the player's request: 23:59 tomorrow in the player's zone, counted from the reopen (`nowMs`), DST-safe through `zonedInstant`.
+ * JAY to confirm the rule (23:59 tomorrow, or now + 24 hours): it lives only here. `date` is the local day (YYYY-MM-DD), `ms` the UTC instant.
+ */
+export function reopenDeadline(nowMs: number, zone: string): { date: string; ms: number } {
+  const date = addDays(localOf(nowMs, zone).slice(0, 10), 1);
+  const found = zonedInstant(date, OFFER_END_TIME, zone);
+  // 23:59 never falls in a clock change in a real zone; should it, the end of that day in UTC is the fallback.
+  return { date, ms: found.ok ? found.ms : Date.parse(`${date}T${OFFER_END_TIME}:00Z`) };
 }
 export const deadlinePassed = (plan: { offer_expires_on: string; offer_deadline_at?: string | null }, businessZone: string, nowMs: number) => nowMs >= effectiveDeadlineMs(plan, businessZone);
 /** How a deadline reads on the portal and in reminders: the exact time and zone for a timed offer; null for a date-only plan (the caller keeps the end-of-day wording). */

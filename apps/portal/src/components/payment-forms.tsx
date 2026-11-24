@@ -90,3 +90,18 @@ export function SignOutLink() {
   }
   return <p><Button variant="clear" size="small" onClick={() => void signOut()}>Sign out</Button></p>;
 }
+
+/** Issue #185: the player's one request to reopen an expired offer. On success the page reloads and shows "Request received" (the server keeps the state). */
+export function ReopenRequestButton() {
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function ask() {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/player/payment/reopen", { method: "POST" });
+      if (response.ok) { location.reload(); return; }
+      setError(((await response.json().catch(() => ({}))) as { error?: string }).error || "Your request could not be sent. Try again.");
+    } catch { setError("We could not reach the server. Check your connection and try again."); }
+    setBusy(false);
+  }
+  return <ActionStack notice={error ? <Alert tone="error">{error}</Alert> : undefined}><Button type="button" loading={busy} onClick={ask}>Request to reopen</Button></ActionStack>;
+}

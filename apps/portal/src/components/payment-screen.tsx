@@ -1,7 +1,7 @@
 import { Alert, BankDetailsList, Card, DeadlineCountdown, Divider, PaymentResult, buttonClass } from "@fxp/design-system";
 import { BANK_FIELDS } from "@/lib/payment-plan";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
-import { ProofForm, SignOutLink } from "./payment-forms";
+import { ProofForm, ReopenRequestButton, SignOutLink } from "./payment-forms";
 import { PaymentWizard } from "./payment-wizard";
 import { YoureInView } from "./youre-in";
 
@@ -12,6 +12,21 @@ import { YoureInView } from "./youre-in";
  * page, no card option for players). Card requested (a request made before issue #180) and Card link sent show only their own panel (no upload); Card link sent shows the Shopify
  * invoice link. Funds received shows the second split payment (phase 3): due date, bank details, its own proof upload. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
  */
+/** Exactly the brief's text (16.3) while the reopen request waits for the scheduled job. */
+export const REOPEN_PENDING_TEXT = "Request received. Our team is checking whether a place can still be held for you in this window. We'll let you know shortly.";
+
+/**
+ * Issue #185: an expired unpaid offer. The price struck through, the day it ended and the one "Request to reopen"; after the request the pending message (no button, no countdown);
+ * once the one reopen is used, "Speak with your closer".
+ */
+function ExpiredOffer({ screen }: { screen: Screen }) {
+  const action = screen.reopen === "available" ? <ReopenRequestButton />
+    : screen.reopen === "requested" ? <Alert tone="info">{REOPEN_PENDING_TEXT}</Alert>
+    : <Alert tone="warning">Your offer was already reopened once. Speak with your closer for a new offer.</Alert>;
+  return <PaymentResult align="start" icon="x-circle" tone="expired" title="Offer expired" line={`Your offer expired on ${screen.expiredOn}`}
+    details={[{ label: "Price", value: <s>{screen.price}</s> }, { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` }]} action={action} />;
+}
+
 export function PaymentScreenView({ screen, playerName, embedded = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean }) {
   const toAccounts = (blocks: Screen["banks"]) => blocks.map(block => ({
     currency: block.currency, primary: block.primary, amounts: block.amounts,
@@ -29,8 +44,9 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
     {screen.deadlineMs !== undefined && <div><DeadlineCountdown deadlineMs={screen.deadlineMs} label="Offer ends in" expiredLabel="Offer ended" /></div>}</Alert>;
   return (
     <div className="admin-grid">
-      {!wizard && !verifying && !card && !paid && <h1>{title}</h1>}
-      {verifying && !screen.canUpload ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
+      {!wizard && !verifying && !card && !paid && !screen.reopen && <h1>{title}</h1>}
+      {screen.reopen && <ExpiredOffer screen={screen} />}
+      {verifying && !screen.canUpload || screen.reopen ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
         : !wizard && !paid && !card && !verifying && offerOpen}
       {verifying && (
         // UI refresh: one icon, a short title, one next step, the receipt and one action.
@@ -87,7 +103,7 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
           details={[{ label: "Card price", value: `${screen.card.price}, paid in full` }, ...(screen.card.requestedText ? [{ label: "Requested", value: screen.card.requestedText }] : [])]}
           action={screen.card.invoiceUrl ? <a className={buttonClass()} href={screen.card.invoiceUrl} target="_blank" rel="noopener noreferrer">Pay by card</a> : <p className="muted">Your card payment link is no longer open. Contact FXP.</p>} />
       )}
-      {!proofUploaded && !paid && !card && (screen.expired ? <p className="muted">The offer has expired, so a proof of payment cannot be sent.</p> : (
+      {!proofUploaded && !paid && !card && !screen.reopen && (screen.expired ? <p className="muted">The offer has expired, so a proof of payment cannot be sent.</p> : (
         // UI refresh: the payment as a wizard. The rejection and the declined card reason show on the first step.
         <PaymentWizard title={title} after={offerOpen} price={screen.price} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
           payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"}

@@ -76,7 +76,7 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
  * A payment's result (UI refresh, "Payment sent"): one icon, a short title, one next-step line, a details card and one primary action. The words come from the caller.
  */
 export function PaymentResult({ icon = "check-circle", tone = "success", title, line, details, action, align = "center", children }: {
-  icon?: IconName; tone?: "success" | "pending"; /** `start`: left-aligned, for a step inside a page (the player portal). */ align?: "center" | "start"; title: string; line: ReactNode; details: { label: string; value: ReactNode }[]; action?: ReactNode;
+  icon?: IconName; /** Issue #185: `expired` for an offer that ended (the icon in the error colour). */ tone?: "success" | "pending" | "expired"; /** `start`: left-aligned, for a step inside a page (the player portal). */ align?: "center" | "start"; title: string; line: ReactNode; details: { label: string; value: ReactNode }[]; action?: ReactNode;
   /** Issue #181: more content between the line and the receipt (the "You're in" next steps). */ children?: ReactNode;
 }) {
   return (
