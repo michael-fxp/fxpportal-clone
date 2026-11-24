@@ -11,7 +11,11 @@ import { emailButton, emailLayout, emailLogoUrl, emailNote, emailParagraph, emai
 /** What the email says about one submission. `baseUrl` is the portal's own address (APP_URL), never taken from the request body. */
 export type ApprovalNotice = { submissionId: string; answers: OnboardingAnswers; closer: string; resubmitted: boolean; baseUrl: string };
 /** `attachments`: base64 files (plan 0108: the Acceptance Letter PDF). */
-export type Mail = { to: string; subject: string; html: string; text: string; attachments?: { filename: string; content: string }[] };
+/**
+ * One email. Issue #225: `from` overrides the mailer's sender (the Acceptance Letter goes from LETTER_MAIL_FROM) and `bcc` adds one blind copy (Jaden, LETTER_MAIL_BCC). Outside
+ * production the mailer drops a BCC the recipient guard refuses (lib/mail-guard.ts).
+ */
+export type Mail = { to: string; subject: string; html: string; text: string; attachments?: { filename: string; content: string }[]; from?: string; bcc?: string };
 
 export { escapeHtml };
 /** A header value on one line: line breaks cannot add a header. */

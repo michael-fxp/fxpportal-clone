@@ -131,6 +131,8 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
       {!reviewer && <Alert tone="info">Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.</Alert>}
       <OnboardingSteps progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />
       <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: "Amount due now", value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
+      {/* Issue #225: the Acceptance Letter as first made and sent (stored PDF). */}
+      {review.letterStored && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(review.id)}/letter`} target="_blank" rel="noopener">Open the Acceptance Letter{review.letterRef ? ` ${review.letterRef}` : ""} (PDF)</a></div>}
         {/* Issue #198: the goal, target regions and struggles confirmed on the call. Staff only: the player never sees the struggles. */}
         {review.goals && (
           <Card className="plan-goals">

@@ -16,7 +16,10 @@ import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, l
 import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
-import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, reopenDeadline, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
+import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, personalised, reopenDeadline, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
+import type { LetterSources } from "@/lib/letter-fields";
+import { assignLetterRef, hasStoredLetter, readStoredLetter, storedLetter } from "./letter-store";
+import { letterRefText } from "@/lib/letter-header";
 import type { LetterSetup, LetterSnapshot, LetterValues } from "@/lib/letter-fields";
 import { OFFER_END_TIME, countryZone } from "@/lib/registration";
 import { issueInvitation } from "./player-invite";
@@ -93,7 +96,20 @@ export type FlowDeps = {
   invoices?: () => Promise<ProviderAnswer>;
   /** Issue #175: the exchange rates (Airwallex in the Worker), taken again when an expired offer is reopened. Without it (tests only) the admin's fx: settings are locked, as in issue #180. */
   fx?: FxSource;
+  /**
+   * Issue #225: the Acceptance Letter emails' sender (LETTER_MAIL_FROM, else the mailer's RESEND_MAIL_FROM) and blind copy (LETTER_MAIL_BCC, Jaden; empty: none). Not secrets.
+   */
+  letterMail?: { from?: string; bcc?: string };
 };
+
+/**
+ * Issue #225: the sender and BCC of an Acceptance Letter email. The BCC is left out when it is empty or, outside production, when the recipient guard refuses it (the letter still
+ * goes to the player). The mailer checks the BCC again (approval-notice.ts).
+ */
+export function letterSender(deps: Pick<FlowDeps, "letterMail" | "environment" | "testRecipients">): { from?: string; bcc?: string } {
+  const from = deps.letterMail?.from?.trim(), bcc = deps.letterMail?.bcc?.trim();
+  return { ...(from ? { from } : {}), ...(bcc && mailAllowed(deps.environment, deps.testRecipients, bcc) ? { bcc } : {}) };
+}
 
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -436,10 +452,10 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
       if (deadlinePassed(live, deps.zone, nowMs)) { await record(deps, submissionId, "letter_held", { reason: "offer_expired" }); return false; }
       // Issue #152: the snapshot is saved before the first delivery attempt and refreshed on a retry (an extension changes the deadline); it freezes once this step completes.
       const snapshot = await letterSnapshot(deps, live, nowMs);
-      const file = await letterAttachment(deps, snapshot, input, "player");
+      const file = await letterAttachment(deps, submissionId, snapshot, input, "player");
       if (!file) return false;
       const send = async (setPasswordUrl?: string) => {
-        const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.player_email, copy: false, setPasswordUrl, firstName: String(firstNameOf(plan) ?? ""), whatsappUrl: deps.whatsappUrl }), attachments: [file] }, "acceptance_letter");
+        const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.player_email, copy: false, setPasswordUrl, firstName: String(firstNameOf(plan) ?? ""), whatsappUrl: deps.whatsappUrl }), attachments: [file], ...letterSender(deps) }, "acceptance_letter");
         if (result === "sent") await database.prepare(`UPDATE payment_plans SET letter_sent_at = ?${setPasswordUrl ? ", invite_sent_at = ?" : ""} WHERE submission_id = ?`).bind(...(setPasswordUrl ? [at, at] : [at]), submissionId).run();
         if (result !== "failed") await record(deps, submissionId, "letter_generated", { sent: result === "sent", login: !!setPasswordUrl });
         return result !== "failed";
@@ -507,9 +523,9 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
           return true;
         }
       }
-      const snapshot = await letterSnapshot(deps, (await loadPlan(database, submissionId)) ?? plan, nowMs), file = await letterAttachment(deps, snapshot, input, "copy");
+      const snapshot = await letterSnapshot(deps, (await loadPlan(database, submissionId)) ?? plan, nowMs), file = await letterAttachment(deps, submissionId, snapshot, input, "copy");
       if (!file) return false;
-      return await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.payer_email, copy: true, whatsappUrl: deps.whatsappUrl }), attachments: [file] }, "acceptance_letter_copy") !== "failed";
+      return await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.payer_email, copy: true, whatsappUrl: deps.whatsappUrl }), attachments: [file], ...letterSender(deps) }, "acceptance_letter_copy") !== "failed";
     });
     // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email).
     await once("whatsapp_letter", async () => await paidSkip("whatsapp_letter") || whatsappStep(await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference })));
@@ -538,12 +554,31 @@ export async function letterSnapshot(deps: FlowDeps, plan: PlanRow, nowMs: numbe
   const database = deps.database, id = plan.submission_id, sent = await playerLetterDone(database, id);
   if (plan.letter_snapshot_json && sent) return JSON.parse(plan.letter_snapshot_json) as LetterSnapshot;
   const issuedOn = plan.letter_issued_on ?? todayIn(deps.zone, plan.letter_sent_at ? Date.parse(plan.letter_sent_at) : nowMs);
-  const snapshot = buildSnapshot(plan, { firstName: firstNameOf(plan), issuedOn, businessZone: deps.zone, priceLine: priceLine(letterPlan(plan)), baseUrl: deps.baseUrl, ...(await snapshotSources(database, plan)) });
+  // Issue #225: the title block, player table and sections 7 and 8 (a letter number for a personalised plan; a legacy plan keeps the plain letter).
+  const letter = personalised(plan) ? await letterSources(deps, plan, issuedOn, nowMs) : undefined;
+  const snapshot = buildSnapshot(plan, { firstName: firstNameOf(plan), issuedOn, businessZone: deps.zone, priceLine: priceLine(letterPlan(plan)), baseUrl: deps.baseUrl, ...(await snapshotSources(database, plan)), ...(letter ? { letter } : {}) });
   if (sent) return snapshot;
   await database.prepare(`UPDATE payment_plans SET letter_issued_on = COALESCE(letter_issued_on, ?), letter_snapshot_json = ? WHERE submission_id = ?
     AND NOT EXISTS (SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL)`).bind(issuedOn, JSON.stringify(snapshot), id, letterKey(id)).run();
   const stored = await database.prepare("SELECT letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_snapshot_json: string | null }>();
   return stored?.letter_snapshot_json ? JSON.parse(stored.letter_snapshot_json) as LetterSnapshot : snapshot;
+}
+/**
+ * Issue #225: the letter number (assigned once, in the issue year), the closer's name, and the offer currency with the locked rates: the payment screen's rule (`offerCurrencyOf`:
+ * the settlement currency when it has bank details and a locked rate, else EUR), read now and frozen in the snapshot.
+ */
+async function letterSources(deps: FlowDeps, plan: PlanRow, issuedOn: string, nowMs: number): Promise<LetterSources> {
+  const database = deps.database;
+  const letterRef = await assignLetterRef(database, plan.submission_id, Number(issuedOn.slice(0, 4)), iso(nowMs));
+  const closer = plan.submitted_by_user_id ? await database.prepare("SELECT name FROM account WHERE id = ?").bind(plan.submitted_by_user_id).first<{ name: string }>() : null;
+  const banks = (await readPaymentSettings(database)).banks, perEur = lockedRatesOf(plan), currency = offerCurrencyOf(plan.settlement_currency, banks, perEur);
+  let takenAt: string | null = plan.fx_fixed_at;
+  try { takenAt = (JSON.parse(plan.fx_rates_json ?? "null") as { takenAt?: unknown } | null)?.takenAt as string ?? takenAt; } catch { /* the fixed date, else the issue day */ }
+  const ms = takenAt ? Date.parse(takenAt) : NaN;
+  return {
+    letterRef, closerName: closer?.name ?? null, answersJson: plan.answers_json, profileJson: plan.profile_json, email: plan.player_email, country: plan.country,
+    currency, perEur, ratesOn: Number.isFinite(ms) ? todayIn(deps.zone, ms) : null,
+  };
 }
 /** Issue #224: the letter's section 2 rows (the Line library rows of the struggles), the target regions and the passports, read now and frozen in the snapshot. */
 async function snapshotSources(database: D1Database, plan: PlanRow) {
@@ -558,13 +593,17 @@ export const LETTER_FILE = "FUTXPERFORM-Acceptance-Letter.pdf";
  * undefined (the step fails and is retried); elsewhere (no Worker locally) the plain letter goes out. Issue #178: the bank details of the offer currency are read from the settings
  * now; without them the letter is treated as a Worker failure (production: failed and retried, once a funds reviewer adds them).
  */
-async function letterAttachment(deps: FlowDeps, snapshot: LetterSnapshot, input: LetterInput, audience: "player" | "copy") {
+/**
+ * Issue #225: the Worker's PDF is stored on its first drawing (`letter_files`) and attached again to every copy and retry drawn from the same values; while the player letter is
+ * unsent a changed snapshot replaces it.
+ */
+async function letterAttachment(deps: FlowDeps, submissionId: string, snapshot: LetterSnapshot, input: LetterInput, audience: "player" | "copy") {
   const values = snapshot.personalised && deps.letterPdf ? valuesFor(snapshot, audience, (await readPaymentSettings(deps.database)).banks) : null;
   if (values === "missing_bank") {
     log("letter_bank_details_missing");
     if (deps.environment === "production") return undefined;
   } else if (values && deps.letterPdf) {
-    const bytes = await deps.letterPdf(values);
+    const bytes = await storedLetter(deps, submissionId, values, deps.letterPdf, !(await playerLetterDone(deps.database, submissionId)));
     if (bytes) return { filename: LETTER_FILE, content: pdfBase64(bytes) };
     if (deps.environment === "production") return undefined;
     log("letter_pdf_plain_fallback");
@@ -610,11 +649,11 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
   }
   const input = { ...letterPlan(plan), playerName: nameOf(plan), package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
   // Issue #152: the parent's letter is a copy, rendered from the player's (frozen) snapshot, with the deadline in the explicit zone.
-  const snapshot = await letterSnapshot(deps, plan, nowMs), file = await letterAttachment(deps, snapshot, input, "copy");
+  const snapshot = await letterSnapshot(deps, plan, nowMs), file = await letterAttachment(deps, submissionId, snapshot, input, "copy");
   if (!file) return { done: false, outcome: "failed" };
   const outcome = await withInviteLock(database, parent.account.id, nowMs, async () => {
     const { href } = await getOrMintInvitation(inviteDeps, parent.account.id, submissionId, "parent");
-    const mail = { ...letterMail({ ...input, ...mailWords(snapshot), to: parent.account.email, copy: false, parent: true, setPasswordUrl: href, whatsappUrl: deps.whatsappUrl }), attachments: [file] };
+    const mail = { ...letterMail({ ...input, ...mailWords(snapshot), to: parent.account.email, copy: false, parent: true, setPasswordUrl: href, whatsappUrl: deps.whatsappUrl }), attachments: [file], ...letterSender(deps) };
     const result = await sendLoggedResult(deps, submissionId, "parent", mail, "acceptance_letter_parent");
     if (result === "sent") await database.prepare("UPDATE payment_plans SET parent_invite_sent_at = ? WHERE submission_id = ?").bind(at, submissionId).run();
     return result;
@@ -1120,6 +1159,8 @@ export type PlanReview = {
   secondOverdue: boolean; clubOutreachStartedAt: string | null; dueDateRequest: DueDateRequestView | null; canActDueDate: boolean;
   /** Review round 4, items 5 and 6: the retry jobs gave up (null otherwise); a funds reviewer can retry. */
   activationFailedAt: string | null; welcomeFailedAt: string | null; welcomeSentAt: string | null;
+  /** Issue #225: the letter number (null before the first letter) and whether the letter PDF is stored (staff open it at /api/approvals/[id]/letter). */
+  letterRef: string | null; letterStored: boolean;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
   cvStatus: CvStoredStatus | null; videoStatus: VideoStatus | null;
   /** Issue #176: the invoices of the confirmed receipts, the invoice details the player sent, the VAT state and decision, and the default currency for a new record. */
@@ -1194,7 +1235,9 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     schedule: (scheduleOf(plan) ?? []).map((item, index) => ({ seq: index + 1, amount: euro(item.amountMinor), dueOn: item.dueOn })), nextSeq: plan.next_seq,
     approvedAt: plan.split_approved_at, declinedAt: plan.split_declined_at, declineReason: plan.split_decline_reason,
   } : null;
+  const letterRef = await database.prepare("SELECT year, seq FROM letter_refs WHERE submission_id = ?").bind(id).first<{ year: number; seq: number }>().catch(() => null);
   return {
+    letterRef: letterRef ? letterRefText(letterRef.year, letterRef.seq) : null, letterStored: await hasStoredLetter(database, id),
     id, status: plan.status, statusLabel: isPlanStatus(plan.status) ? PLAN_STATUS_LABEL[plan.status] : plan.status === "rejected" ? "On hold" : plan.status, playerName: nameOf(plan), playerEmail: plan.player_email, reference: plan.reference,
     package: packageLabel(plan.package), windows: plan.windows, paymentOption: plan.payment_option, price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor),
     priceLine: priceLine(letterPlan(plan)), priceList: plan.price_list_name, priceOverride: plan.price_override === 1, split, offerExpiresOn: plan.offer_expires_on, offerDeadlineText: timedDeadlineText(plan), offerExpiresTime: plan.offer_expires_time, offerZone: plan.offer_zone, country: plan.country, settlementCurrency: plan.settlement_currency, fxCurrency: plan.fx_currency, fxRate: plan.fx_rate,
@@ -1910,6 +1953,39 @@ export async function proofFile(request: Request, deps: FlowDeps, user: Paramete
   const object = await deps.files.get(row.file_key);
   if (!object) return json({ error: "Not found." }, 404);
   return new Response(object.body, { headers: { "content-type": row.file_type, "content-disposition": "inline", "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" } });
+}
+
+/**
+ * Issue #225: the stored Acceptance Letter PDF. Staff: an active admin, or the closer who onboarded the player (the readers of /approvals/[id]); the player: their own plan's
+ * letter only (`submissionId` from the session's account, never from the URL). 404 when no letter is stored yet.
+ */
+export async function letterFile(request: Request, deps: FlowDeps, user: { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null, id: string | null): Promise<Response> {
+  if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) return json({ error: "Forbidden." }, 403);
+  if (!user || user.status !== "active" || user.mustChangePassword) return json({ error: "Sign in required." }, 401);
+  let submissionId: string | null = null;
+  // The player route (`id` null) is for players; the staff route (/api/approvals/[id]/letter) for staff only.
+  if (id === null) { if (user.role !== "player") return json({ error: "Forbidden." }, 403); submissionId = (await playerFlowRecord(deps.database, user.id))?.submissionId ?? null; }
+  else if (ID.test(id) && (user.role === "admin" || (user.role === "closer" && !!(await deps.database.prepare("SELECT 1 FROM onboarding_submissions WHERE id = ? AND submitted_by_user_id = ?").bind(id, user.id).first())))) submissionId = id;
+  else return json({ error: "Forbidden." }, 403);
+  const object = submissionId ? await readStoredLetter(deps.database, deps.files, submissionId).catch(() => null) : null;
+  if (!object) return json({ error: "Not found." }, 404);
+  return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${LETTER_FILE}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
+}
+
+/** Issue #225: the player's own Player Agreement page: their letter number and issue day, whether the PDF is stored, the terms version their letter points to and their acceptance. */
+export type AgreementView = { letterRef: string | null; issuedOn: string | null; letterStored: boolean; termsVersion: string; acceptedAt: string | null; acceptedVersion: string | null };
+export async function agreementView(database: D1Database, accountId: string): Promise<AgreementView | null> {
+  const found = await playerFlowRecord(database, accountId);
+  if (!found || found.flowVersion !== 2) return null;
+  const plan = await loadPlan(database, found.submissionId);
+  if (!plan) return null;
+  const ref = await database.prepare("SELECT year, seq FROM letter_refs WHERE submission_id = ?").bind(plan.submission_id).first<{ year: number; seq: number }>().catch(() => null);
+  let termsVersion = TERMS_VERSION;
+  try { termsVersion = (JSON.parse(plan.letter_snapshot_json ?? "null") as LetterSnapshot | null)?.termsVersion ?? TERMS_VERSION; } catch { /* the current version */ }
+  return {
+    letterRef: ref ? letterRefText(ref.year, ref.seq) : null, issuedOn: plan.letter_issued_on, letterStored: await hasStoredLetter(database, plan.submission_id), termsVersion,
+    acceptedAt: plan.terms_accepted_at, acceptedVersion: plan.terms_version,
+  };
 }
 
 /* ---------- New offer expiry date (phase 3, item 6) ---------- */

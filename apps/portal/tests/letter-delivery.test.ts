@@ -77,7 +77,9 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
     assert.equal((await w.database.prepare("SELECT case_study_name FROM payment_plans WHERE submission_id = ?").bind(id).first<{ case_study_name: string }>())?.case_study_name, "Robert");
     // The letter: the Worker's PDF from the snapshot, the issue date saved, the deadline in "your time" for the player and with the zone name for the payer's copy.
     assert.deepEqual(w.sent.map(mail => mail.subject), [playerLetterSubject("Daniel"), `${LETTER_SUBJECT} (copy)`]);
-    assert.deepEqual(w.rendered.map(values => values.heldUntil), ["30/11/2026, 23:59 your time", "30/11/2026, 23:59 Europe/London"]);
+    // Issue #225: the letter is the same for every reader (section 8 names the day), so it is drawn once and the payer's copy attaches the stored PDF.
+    assert.deepEqual(w.rendered.map(values => values.heldUntil), ["30/11/2026, 23:59 your time"]);
+    assert.equal(w.sent[1].attachments![0].content, w.sent[0].attachments![0].content, "the copy carries the stored letter");
     assert.equal(w.rendered[0].headlineName, "Daniel"); assert.equal(w.rendered[0].pay?.bank.bankName, "Example Bank"); assert.equal(w.rendered[0].caseStudy?.sameRoute, true);
     assert.equal(Buffer.from(w.sent[0].attachments![0].content, "base64").toString().startsWith("%PDF-1.7 worker"), true);
     // Issue #177: the email summary shows the deadline as a date only (DD/MM/YYYY); the exact time and zone stay in the attached letter.
@@ -127,7 +129,7 @@ test("held letter: an offer that expired before the player letter went out is no
       w.flow, { id: "closer-1", role: "closer", status: "active" }, id);
     assert.equal(extended.status, 200, await extended.clone().text());
     assert.equal(await quietly(() => activatePlan(w.flow, id)), "activated");
-    assert.equal(w.rendered.at(-2)?.heldUntil, "25/11/2026, 23:59 your time", "the retry carries the new deadline");
+    assert.equal(w.rendered.at(-1)?.heldUntil, "25/11/2026, 23:59 your time", "the retry carries the new deadline (drawn again: the stored PDF was of the old snapshot)");
   } finally { await w.proxy.dispose(); }
 });
 
@@ -214,8 +216,8 @@ test("case study choices for the picker: the same rule as the server", async () 
 test("migration 0040 on a populated database keeps every plan and its values; old plans read as legacy (new columns NULL); one package default per package", async () => {
   const opened = await openPortalDb("0039_login_link.sql"), { database } = opened;
   try {
-    // The seed's issue #176 rows (invoice tables from migration 0046) and issue #186 tables (migration 0054) and issue #198 table (migration 0055) and issue #223 table (migration 0060) are left out: this database stops at 0039.
-    const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(statement => statement && !/plan_invoices|invoice_details|is_vat_reviewer|payment_plan_extras|due_date_requests|player_goals|plan_pathway/.test(statement)).map(statement => database.prepare(statement)));
+    // The seed's issue #176 rows (invoice tables from migration 0046) and issue #186 tables (migration 0054) and issue #198 table (migration 0055) and issue #223 table (migration 0060) and issue #225 table (migration 0061) are left out: this database stops at 0039.
+    const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(statement => statement && !/plan_invoices|invoice_details|is_vat_reviewer|payment_plan_extras|due_date_requests|player_goals|plan_pathway|letter_files/.test(statement)).map(statement => database.prepare(statement)));
     await run(seedSettingsSql("2026-11-01T00:00:00Z"));
     for (const state of ["awaiting_payment", "funds_received_split"] as const) await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25" }));
     const before = await database.prepare("SELECT submission_id, reference, bt_price_minor, offer_expires_on, letter_sent_at FROM payment_plans ORDER BY submission_id").all();

@@ -251,3 +251,61 @@ test("issue #224: the validator checks the new keys: unknown sub-keys, wrong ver
   assert.throws(() => parseLetterValues({ ...FULL, focus: ["a", "b", "c"] }), ValidationError);
   assert.equal(parseLetterValues({ ...FULL, struggleRows: [] }).struggleRows, undefined);
 });
+
+/* Issue #225: the title block, the player table, the opening lines, sections 7 and 8, the footer line; and no heading alone at the foot of a page. */
+export const PACK: LetterValues = {
+  ...FULL, reference: "FXP-0427",
+  header: { letterRef: "FXP-ACC-2026-0007", fullName: "Daniel Example", closerName: "Cara Closer", closerFirstName: "Cara" },
+  player: { player: "Daniel Example, 20", position: "Striker, Right Winger", email: "daniel@example.test", whatsapp: "+44 7700 900000", basedIn: "United Kingdom", passports: "Portugal, EU" },
+  parentName: "Pat Parent",
+  pay: { currency: "USD", amount: "USD 1,470.00", bank: { ...FAKE_GBP, bankName: "Example Bank US" } },
+  payment: { pathway: "Two Window Pathway", investment: "€2,500.00", youPay: "USD 2,935.00", rateOn: "13/11/2026", planLine: "Split, USD 1,470.00 by 17/11/2026 then USD 1,465.00 due 28 days after we receive your first payment.",
+    planNote: "Your first payment covers your CV, profile and highlight video. Club outreach starts once fully paid." },
+  nextSteps: { window: "January 2027", heldUntil: "Friday 27 November 2026", reopen: "If your date passes, your onboarding locks. You can request to reopen it once, which holds the same price until 23:59 the next day in your time zone." },
+  agreementUrl: "https://portal.example/player/agreement",
+};
+
+test("issue #225: company block, title block, player table, Dear and parent lines, sections 7 and 8, links, footer; the quote prints once; an old payload keeps its blocks", async () => {
+  const parsed = parseLetterValues(JSON.parse(JSON.stringify(PACK)));
+  assert.deepEqual([parsed.header, parsed.player, parsed.payment, parsed.nextSteps, parsed.parentName, parsed.agreementUrl], [PACK.header, PACK.player, PACK.payment, PACK.nextSteps, PACK.parentName, PACK.agreementUrl]);
+  const { drawn, pages } = await composeLetter(parsed);
+  const flat = (value: string) => value.replace(/\s+/g, " ").replace(/ ([.,])/g, "$1");
+  const text = flat(letterPageTexts(drawn, pages).join("\n")), page1 = flat(letterPageTexts(drawn, pages)[0]);
+  for (const part of ["FUTXPERFORM LTD", "20 Dimou Irodotou, Kato Platres", "4815 Limassol, Cyprus", "Company No. HE 496549", "VAT No. CY60385486U", "futxperform.com", "LETTER OF ACCEPTANCE",
+    "Prepared for Daniel Example following your strategy call on 13/11/2026.", "Reference: FXP-ACC-2026-0007", "Date: 13/11/2026", "Your FXP contact: Cara Closer",
+    "Player Daniel Example, 20", "Position Striker, Right Winger", "WhatsApp +44 7700 900000", "Based in United Kingdom", "Passport(s) Portugal, EU", "Dear Daniel,", "After your call with Cara, you have been accepted",
+    "This letter is also for Pat Parent, who joined the call"]) assert.ok(page1.includes(part), part);
+  const order = ["6. OUR GUARANTEE", "7. YOUR INVESTMENT AND PAYMENT", "Pathway Two Window Pathway", "Investment €2,500.00", "You pay USD 2,935.00 converted from EUR at the live rate via Airwallex on 13/11/2026",
+    "Payment plan Split, USD 1,470.00 by 17/11/2026", "Club outreach starts once fully paid.", "7.1 Bank details for your payment in USD", "Example Bank US", "Payment reference FXP-0427 please use this",
+    "upload your proof of payment in your portal or send it to onboarding@futxperform.com", "Player Agreement and Terms of Service. This letter is part of your Player Agreement.",
+    "8. YOUR PLACE AND NEXT STEPS", "Your place for the January 2027 window is held until Friday 27 November 2026.", "1 Secure your place", "4 Go live", "request to reopen it once", "Welcome to FUTXPERFORM.",
+    "Jaden Gasking Founder and Director, FUTXPERFORM LTD"];
+  order.reduce((at, part) => { const next = text.indexOf(part, at); assert.ok(next >= at, part); return next; }, 0);
+  assert.deepEqual(drawn.filter(item => item.url).map(item => [item.text, item.url]), [["Player", PACK.agreementUrl], ["Agreement", PACK.agreementUrl], ["Terms", PACK.termsUrl], ["of", PACK.termsUrl], ["Service", PACK.termsUrl]]);
+  assert.equal(text.split(PACK.pathwaySection!.quote).length - 1, 1, "the quote prints once, in section 3");
+  assert.ok(!text.includes("Next steps") && !text.includes("Or pay in full") && !text.includes("you've been accepted"), "no #178 blocks on a new payload");
+  for (const page of letterPageTexts(drawn, pages)) assert.ok(page.includes("FUTXPERFORM LTD | 20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus | No. HE 496549 | VAT CY60385486U | onboarding@futxperform.com Page"), "the footer line on every page");
+  const eur = (await textOf({ ...PACK, parentName: undefined, pay: { currency: "EUR", amount: "€1,250.00", bank: FAKE_EUR }, payment: { ...PACK.payment!, youPay: "", rateOn: "", planLine: "Paid in full by 17/11/2026", planNote: "" } })).replace(/\s+/g, " ");
+  assert.ok(eur.includes("7.1 Bank details for your payment in EUR") && eur.includes("Paid in full by 17/11/2026") && !eur.includes("You pay") && !eur.includes("Airwallex") && !eur.includes("also for"), "EUR: no converted line, no parent line");
+  assert.throws(() => parseLetterValues({ ...PACK, payment: { ...PACK.payment, rateOn: "" } }), ValidationError, "a converted amount needs its rate date");
+  assert.throws(() => parseLetterValues({ ...PACK, header: { ...PACK.header, letterRef: "FXP-0427" } }), ValidationError);
+  assert.throws(() => parseLetterValues({ ...PACK, player: { ...PACK.player, extra: "x" } }), ValidationError);
+  assert.throws(() => parseLetterValues({ ...PACK, agreementUrl: "http://portal.example/player/agreement" }), ValidationError);
+  const old = (await textOf(parseLetterValues(SAMPLE))).replace(/\s+/g, " ");
+  assert.ok(old.includes("Daniel, you've been accepted.") && old.includes("HOW TO PAY") && old.includes("Ref FXP-867JRS") && old.includes("Company No. HE 496549"), "an old payload: the #178 blocks on the new letterhead");
+});
+
+test("issue #225: no section heading or subheading is left alone at the foot of a page, wherever the page breaks fall", async () => {
+  const heading = /^(\d+\. [A-Z]|\d+\.\d )/;
+  for (let words = 0; words <= 180; words += 6) {
+    const opening = `${"Word ".repeat(words)}end.`.slice(0, 1200);
+    for (const values of [{ ...PACK, opening }, { ...FULL, opening }]) {
+      const { drawn } = await composeLetter(values);
+      drawn.forEach((item, index) => {
+        if (!heading.test(item.text)) return;
+        const next = drawn.slice(index + 1).find(other => !heading.test(other.text) && !other.text.startsWith("FUTXPERFORM LTD |"));
+        assert.equal(next?.page, item.page, `"${item.text}" (opening of ${words} words) is on the page of what follows it`);
+      });
+    }
+  }
+});

@@ -55,6 +55,18 @@ export type LetterPathway = {
 /** Issue #224, letter section 6: the guarantee of each program shown ("One Window", the text) and the note on what an opportunity is. */
 export type LetterGuarantee = { rows: { label: string; text: string }[]; note: string };
 
+/** Issue #225, the title block (pack p.3): the letter number, the full name, the FXP contact (the closer's full name) and their first name for the congratulations line. */
+export type LetterHeader = { letterRef: string; fullName: string; closerName: string; closerFirstName: string };
+/** Issue #225, the player table (pack p.3): each value already worded ("—" when unknown). */
+export type LetterPlayer = { player: string; position: string; email: string; whatsapp: string; basedIn: string; passports: string };
+/**
+ * Issue #225, section 7 (pack p.5): the pathway, the investment in EUR, the converted amount and the rate date (both empty for EUR), the payment plan line and its note (split and
+ * custom plans only). The bank details and the currency come from `pay`.
+ */
+export type LetterPayment = { pathway: string; investment: string; youPay: string; rateOn: string; planLine: string; planNote: string };
+/** Issue #225, section 8: the window the place is held for, the day it is held until ("Friday 27 November 2026") and the reopen line. */
+export type LetterNextSteps = { window: string; heldUntil: string; reopen: string };
+
 /**
  * What the portal sends to POST /letter (issues #152, #178): the Acceptance Letter, every value already worded by the portal from the plan's letter snapshot (dates DD/MM/YYYY,
  * money with the currency symbol and two decimals, the deadline in the player's or the copy's wording). The Worker only lays it out; it computes nothing.
@@ -98,6 +110,16 @@ export type LetterValues = {
   termsUrl: string;
   /** "17/11/2026, 18:00 your time" or "…, 18:00 Europe/London" on a copy. */
   heldUntil: string;
+  /**
+   * Issue #225 (welcome-pdf 0.5.0), each optional so an older payload still renders: the title block, the player table, the parent line ("" or absent: no line), section 7 and
+   * section 8, and the Player Agreement link of the small print. With `payment` the letter draws sections 7 and 8; without it the #178 investment, How to pay and Next steps.
+   */
+  header?: LetterHeader;
+  player?: LetterPlayer;
+  parentName?: string;
+  payment?: LetterPayment;
+  nextSteps?: LetterNextSteps;
+  agreementUrl?: string;
   /** The case study, or null. Issue #224: accepted but no longer drawn (the pack's letter has no case study block). */
   caseStudy: { name: string; text: string; url: string; sameRoute: boolean } | null;
 };

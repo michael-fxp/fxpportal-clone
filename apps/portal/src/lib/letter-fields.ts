@@ -15,6 +15,8 @@ import { INCLUDED_EVERY, INCLUDED_TWO_WINDOW, focusParagraphs, guaranteeSection,
 import type { LetterGuarantee, LetterPathway, StruggleRow } from "./letter-sections";
 import type { PathwaySnapshot, PlanPathwayRow } from "./pathway";
 import { phoneCountries } from "@fxp/design-system/phone";
+import { fullNameOf, letterHeader, nextSteps, parentNameOf, paymentSection, playerTable } from "./letter-header";
+import type { LetterHeader, LetterNextSteps, LetterPayment, LetterPlayer, PlanMinors } from "./letter-header";
 
 /**
  * Issue #152, "Acceptance Letter: personalised fields". Pure: the closer's letter fields and their checks, the offer deadline (local date and time in an IANA zone, one UTC instant),
@@ -276,12 +278,20 @@ export type LetterValues = {
    * Window (then `included` is 5.1 Every pathway) and section 6. Each left out on a snapshot frozen before #224, which still renders.
    */
   struggleRows?: StruggleRow[]; pathwaySection?: LetterPathway; focus?: string[]; includedTwoWindow?: string[]; guaranteeSection?: LetterGuarantee;
+  /**
+   * Issue #225 (welcome-pdf 0.5.0): the title block, the player table, the parent line, section 7, section 8 and the Player Agreement link. Left out on a snapshot frozen
+   * before #225, which keeps the #178 blocks.
+   */
+  header?: LetterHeader; player?: LetterPlayer; parentName?: string; payment?: LetterPayment; nextSteps?: LetterNextSteps; agreementUrl?: string;
   plan: LetterPlanShape; pay: LetterPay | null; termsUrl: string;
   heldUntil: string;
   caseStudy: { name: string; text: string; url: string; sameRoute: boolean } | null;
 };
-/** The letter values as frozen in the snapshot: How to pay keeps the currency and the amount only; the bank details are read when the PDF is made (issue #178). */
-export type SnapshotValues = Omit<LetterValues, "pay"> & { pay: { currency: string; amount: string } };
+/**
+ * The letter values as frozen in the snapshot: How to pay keeps the currency and the amount only; the bank details are read when the PDF is made (issue #178).
+ * Issue #225: `eurFallback` is section 7 and the amount in EUR, frozen with the rest, for a currency whose bank details are gone when the PDF is made. Never sent to the Worker.
+ */
+export type SnapshotValues = Omit<LetterValues, "pay"> & { pay: { currency: string; amount: string }; eurFallback?: { amount: string; payment: LetterPayment } };
 /** The plan as the letter reads it. */
 export type LetterPlanRow = {
   reference: string; package: string; windows: string; payment_option: string; bt_price_minor: number; split_first_minor: number | null; split_second_minor: number | null;
@@ -366,7 +376,42 @@ export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_pric
  * Issue #224: `lines` are the Line library rows of the plan's struggles (`letterLines`: at most 3, library order), `regions` the target regions and `passports` the closer form's
  * passports. They are read when the snapshot is built and frozen with it, so a later library or profile edit never changes a sent letter.
  */
-export type SnapshotSources = { lines?: readonly Pick<StruggleLine, "problemLine" | "fixLine">[]; regions?: readonly string[]; passports?: readonly string[] };
+export type SnapshotSources = { lines?: readonly Pick<StruggleLine, "problemLine" | "fixLine">[]; regions?: readonly string[]; passports?: readonly string[]; letter?: LetterSources };
+/**
+ * Issue #225: what the title block, the player table and sections 7 and 8 read, all at snapshot time and then frozen: the letter number (assigned once), the closer's name, the
+ * registration answers and the closer form's profile, the offer currency (`offerCurrencyOf` with the bank details and the locked rates now) with its rates and the day they
+ * were taken (YYYY-MM-DD, business zone; null: the issue day).
+ */
+export type LetterSources = {
+  letterRef: string; closerName: string | null; answersJson: string; profileJson: string | null; email: string; country: string;
+  currency: string; perEur: Partial<Record<string, string>>; ratesOn: string | null;
+};
+/** Issue #225: the plan's payments in EUR cents with the letter's "when" words. */
+export function planMinors(plan: Parameters<typeof letterPlan>[0], shape: LetterPlanShape = letterPlan(plan)): PlanMinors {
+  const schedule = shape.kind === "custom" ? letterSchedule(plan.schedule_json) : null;
+  const minors = schedule ? schedule.map(item => item.amountMinor) : shape.kind === "split" ? [plan.split_first_minor ?? 0, plan.split_second_minor ?? 0] : [plan.bt_price_minor];
+  return { kind: shape.kind, lines: minors.map((minor, index) => ({ minor, when: shape.lines[index]?.when ?? "" })) };
+}
+/** Issue #225: the title block, the player table, the parent line and sections 7 and 8 for the snapshot, or {} when the sources are missing (a caller before #225). */
+function packSections(plan: LetterPlanRow, input: { issuedOn: string; baseUrl: string; letter?: LetterSources }, shape: LetterPlanShape, deadlineDay: string, window: string): Partial<SnapshotValues> {
+  const source = input.letter;
+  if (!source) return {};
+  const minors = planMinors(plan, shape), pathway = LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, rateOn = playerDate(source.ratesOn ?? input.issuedOn);
+  const eur = paymentSection({ pathway, plan: minors, currency: "EUR", perEur: {}, rateOn, payBy: deadlineDay })!;
+  // The offer currency, or EUR when its rate is missing (the payment screen would show EUR too).
+  const local = source.currency !== "EUR" ? paymentSection({ pathway, plan: minors, currency: source.currency, perEur: source.perEur, rateOn, payBy: deadlineDay }) : null;
+  const chosen = local ?? eur, parentName = parentNameOf(source.answersJson);
+  return {
+    header: letterHeader(source.letterRef, fullNameOf(source.answersJson), source.closerName),
+    player: playerTable({ answersJson: source.answersJson, profileJson: source.profileJson, email: source.email, country: source.country, issuedOn: input.issuedOn }),
+    ...(parentName ? { parentName } : {}),
+    payment: chosen.payment, nextSteps: nextSteps(window, deadlineDay), agreementUrl: new URL(AGREEMENT_PATH, input.baseUrl).href,
+    pay: { currency: local ? source.currency : "EUR", amount: chosen.amount },
+    ...(local ? { eurFallback: { amount: eur.amount, payment: eur.payment } } : {}),
+  };
+}
+/** Issue #225: the player's own agreement page (their letter and the terms version), the Player Agreement link of the small print. */
+export const AGREEMENT_PATH = "/player/agreement";
 export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; issuedOn: string; businessZone: string; priceLine: string; baseUrl: string } & SnapshotSources): LetterSnapshot {
   const deadlineMs = effectiveDeadlineMs(plan, input.businessZone), timed = !!(plan.offer_deadline_at && plan.offer_zone);
   const zone = timed ? plan.offer_zone! : input.businessZone;
@@ -381,6 +426,7 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
   const section = frozen ? pathwaySection(frozen, name, rows[0]?.found ?? "") : null, programs = letterPrograms(frozen?.version ?? null, plan.package);
   const focus = focusParagraphs(input.regions ?? [], input.passports ?? []), guarantee = guaranteeSection(programs);
   const shape = letterPlan(plan);
+  const pack = packSections(plan, input, shape, offerDeadlineDay({ deadlineAt: base.deadlineAt, zone, heldUntil }), frozen?.window1.label ?? plan.windows);
   const story = plan.case_study_choice !== NO_CASE_STUDY && plan.case_study_name && plan.case_study_text && plan.case_study_url
     ? { name: plan.case_study_name, text: plan.case_study_text, url: plan.case_study_url, sameRoute: plan.case_study_match === 1 } : null;
   return {
@@ -398,6 +444,8 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
       // Issue #178, How to pay: the offer currency (EUR: every offer is priced in euros) and the amount due now. The bank details are added at render time.
       plan: shape, pay: { currency: "EUR", amount: shape.lines[0].amount }, termsUrl: new URL(TERMS_PATH, input.baseUrl).href,
       heldUntil: pdfHeldUntil, caseStudy: story,
+      // Issue #225: the title block, the player table, sections 7 and 8, and How to pay in the offer currency.
+      ...pack,
     },
   };
 }
@@ -415,13 +463,20 @@ const DATE_ONLY_PREFIX = "the end of ";
  * The Worker's values for one recipient: the player reads "your time", a copy (payer, parent) the zone name. Issue #178: the bank details of the snapshot's currency come from
  * the settings now; "missing_bank" when there are none (the letter step fails and is retried). Null for a legacy plan (the plain letter). A snapshot frozen before #178 goes as it is.
  */
+/**
+ * Issue #225: a snapshot with section 7 is the same letter for every reader (section 8 names the day only, never "your time"), so the player's PDF can be stored and attached to
+ * the copies. A currency whose bank details are gone falls back to the EUR account with the EUR amounts frozen in the snapshot (`eurFallback`).
+ */
 export function valuesFor(snapshot: LetterSnapshot, audience: "player" | "copy", banks: Partial<Record<string, BankDetails>>): LetterValues | null | "missing_bank" {
   const values = snapshot.personalised;
   if (!values) return null;
-  const heldUntil = audience === "player" ? values.heldUntil : snapshot.pdfCopyHeldUntil ?? snapshot.copyHeldUntil;
+  const heldUntil = audience === "player" || values.payment ? values.heldUntil : snapshot.pdfCopyHeldUntil ?? snapshot.copyHeldUntil;
   if (!("plan" in values)) return { ...(values as unknown as LetterValues), heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil };
-  const bank = banks[values.pay.currency];
+  const { eurFallback, ...rest } = values;
+  const fallback = !banks[values.pay.currency] && eurFallback && banks.EUR;
+  const sent = fallback ? { ...rest, pay: { currency: "EUR", amount: eurFallback.amount }, payment: eurFallback.payment } : rest;
+  const bank = banks[sent.pay.currency];
   if (!bank) return "missing_bank";
   const { accountName, bankName, accountNumber, routing, address } = bank;
-  return { ...values, heldUntil, pay: { ...values.pay, bank: { accountName, bankName, accountNumber, routing: routing ?? "", address: address ?? "" } } };
+  return { ...sent, heldUntil, pay: { ...sent.pay, bank: { accountName, bankName, accountNumber, routing: routing ?? "", address: address ?? "" } } };
 }

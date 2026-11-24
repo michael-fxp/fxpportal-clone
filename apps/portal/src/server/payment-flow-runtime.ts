@@ -36,6 +36,8 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
     invoices: zohoProvider,
     // Issue #175: the Airwallex rates, taken again when an expired offer is reopened.
     fx: await fxSource(),
+    // Issue #225: the Acceptance Letter's sender and BCC (plain settings, not secrets). Without LETTER_MAIL_FROM the mailer's RESEND_MAIL_FROM sends it; without LETTER_MAIL_BCC there is no BCC.
+    letterMail: { from: await envValue("LETTER_MAIL_FROM").catch(() => undefined), bcc: await envValue("LETTER_MAIL_BCC").catch(() => undefined) },
   };
 }
 

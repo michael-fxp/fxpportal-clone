@@ -44,9 +44,11 @@ export function resendMailer(settings: { apiKey: string; from: string; environme
   const call = settings.fetchImpl ?? fetch, environment = settings.environment ?? "production";
   return async mail => {
     if (!mailAllowed(environment, settings.testRecipients ?? [], mail.to)) throw new MailRefusedError(environment);
+    // Issue #225: a BCC goes only where the guard allows it (outside production: the Resend test inbox); else it is dropped and the email still goes to `to`.
+    const bcc = mail.bcc?.trim() && mailAllowed(environment, settings.testRecipients ?? [], mail.bcc) ? { bcc: [mail.bcc.trim()] } : {};
     const response = await call(RESEND_URL, {
       method: "POST", headers: { Authorization: `Bearer ${settings.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: settings.from, to: [mail.to], subject: subjectPrefix(environment) + mail.subject, html: mail.html, text: mail.text, ...(mail.attachments?.length ? { attachments: mail.attachments } : {}) }), signal: AbortSignal.timeout(8_000),
+      body: JSON.stringify({ from: mail.from?.trim() || settings.from, to: [mail.to], ...bcc, subject: subjectPrefix(environment) + mail.subject, html: mail.html, text: mail.text, ...(mail.attachments?.length ? { attachments: mail.attachments } : {}) }), signal: AbortSignal.timeout(8_000),
     });
     if (!response.ok) throw new Error(`Resend answered ${response.status}`);
   };
