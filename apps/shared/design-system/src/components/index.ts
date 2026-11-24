@@ -85,6 +85,7 @@ export * from "./progress-ring";
 export * from "./readiness";
 export * from "./home-cards";
 export * from "./market";
+export * from "./opportunities";
 export { CompletionScreen } from "./completion-screen";
 export * from "./player-identity";
 export * from "./player-shield-card";

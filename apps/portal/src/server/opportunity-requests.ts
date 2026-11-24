@@ -1,0 +1,278 @@
+import {
+  AUTO_PAUSE_REASON, KIND_LABEL, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, REQUEST_STATUS_LABEL, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
+  liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
+} from "@/lib/opportunities";
+import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
+import { ageOn, levelTier } from "@/lib/registration";
+import { getPassportRegion } from "@/lib/passport-region";
+import { savedRegions } from "@/lib/player-goals";
+import { countryName, todayIn } from "@/lib/payment-plan";
+import { regionOf } from "@/lib/regions";
+import type { RegionMapping } from "@/lib/regions";
+import { countryRegions, openOpportunityRows } from "./journey-admin";
+import { JOURNEY_PLAN_SQL, planProfile } from "./unpaid-home";
+import type { JourneyPlan } from "./unpaid-home";
+import { accountForContact } from "./player-stage";
+import { workflowDenied } from "./player-workflow";
+import { requireSameOrigin } from "./security";
+
+/**
+ * Issue #231: live opportunity requests (migration 0065). A live player requests an open opportunity that fits them, once; an admin sets Sent to club, Not a fit or Closed on the
+ * Opportunities log, and each change sends the player a bell notification. Requests and status changes are logged to `plan_events` on the player's newest submission (none for an
+ * old-flow player without one). At 3 "Not a fit" since the last unpause the player's requests pause by themselves; an admin pauses and unpauses by hand with a reason.
+ * The server refuses a request while paused. Logs carry an event name only.
+ */
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const NO_STORE = { "cache-control": "no-store" };
+const ID = /^[A-Za-z0-9-]{1,64}$/;
+
+/** The player's side of the fit and the ranking: positions, passport and tier as #179, the age from the registration date of birth, the target regions. */
+export type FitContext = { player: FitPlayer; regions: string[]; mapping: RegionMapping };
+export async function fitContext(database: D1Database, accountId: string, profile: { positions: readonly string[]; passports: readonly string[] }, zone: string,
+  nowMs: number): Promise<FitContext> {
+  const plan = await database.prepare(JOURNEY_PLAN_SQL).bind(accountId).first<JourneyPlan>();
+  const today = todayIn(plan?.offer_zone || zone, nowMs), lead = planProfile(plan?.profile_json);
+  const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
+  const mapping = await countryRegions(database).catch(() => { log("opportunity_regions_failed"); return regionOf; });
+  return {
+    player: { positions, passport: getPassportRegion(passports), tier: levelTier(plan?.playing_level), age: ageOn(lead.dateOfBirth, today) ?? null },
+    regions: savedRegions(plan?.regions_json), mapping,
+  };
+}
+
+export type RequestPause = { paused: boolean; reason: string | null; automatic: boolean; pausedAt: string | null };
+type PauseRow = { paused_at: string | null; paused_by: string | null; reason: string | null; unpaused_at: string | null };
+export async function readPause(database: D1Database, accountId: string): Promise<RequestPause> {
+  const row = await database.prepare("SELECT paused_at, paused_by, reason, unpaused_at FROM opportunity_request_pauses WHERE account_id = ?").bind(accountId).first<PauseRow>();
+  return row?.paused_at ? { paused: true, reason: row.reason, automatic: !row.paused_by, pausedAt: row.paused_at } : { paused: false, reason: null, automatic: false, pausedAt: null };
+}
+
+type RequestRow = { id: string; opportunity_id: string; status: RequestStatus; created_at: string; status_at: string };
+const playerRequests = (database: D1Database, accountId: string) =>
+  database.prepare("SELECT id, opportunity_id, status, created_at, status_at FROM opportunity_requests WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 200")
+    .bind(accountId).all<RequestRow>().then(rows => rows.results);
+
+/** Home's tile (decision 4): open rows that fit and that the player has not requested. */
+export async function newFitCountFor(database: D1Database, accountId: string, context: FitContext): Promise<number> {
+  const [rows, requests] = await Promise.all([openOpportunityRows(database), playerRequests(database, accountId)]);
+  return newFitCount(rows, context.player, new Set(requests.map(request => request.opportunity_id)));
+}
+
+/** A row of the player's Requested tab: the card's lines and the status. */
+export type RequestedCard = { id: string; title: string; detail: string; status: RequestStatus; statusLabel: string };
+export type PlayerOpportunities = { fits: LiveOpportunityCard[]; all: LiveOpportunityCard[]; requested: RequestedCard[]; pause: RequestPause };
+const titleOf = (row: { country: string; division: string | null }) => [countryName(row.country), row.division].filter(Boolean).join(" · ");
+
+/** The live player's page (decision 7): Fits me, All (every open row), Requested (the player's requests, any opportunity status), and the pause. */
+export async function playerOpportunities(database: D1Database, accountId: string, context: FitContext): Promise<PlayerOpportunities> {
+  const [rows, requests, pause] = await Promise.all([openOpportunityRows(database), playerRequests(database, accountId), readPause(database, accountId)]);
+  const statusOf = new Map(requests.map(request => [request.opportunity_id, request.status]));
+  const all = openOpportunities(rows, context.regions, context.mapping).map(row => liveOpportunityCard(row, context.player, context.regions, context.mapping, statusOf.get(row.id) ?? null));
+  // The Requested tab reads each requested row, open or not.
+  const ids = requests.map(request => request.opportunity_id);
+  const known = new Map<string, { country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null }>();
+  if (ids.length) {
+    const found = await database.prepare(`SELECT id, country, division, positions_json, position, kind, timing FROM opportunities WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids)
+      .all<{ id: string; country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null }>();
+    for (const row of found.results) known.set(row.id, row);
+  }
+  const requested = requests.flatMap(request => {
+    const row = known.get(request.opportunity_id);
+    return row ? [{
+      id: request.id, title: titleOf(row), detail: [positionsText(storedPositions(row.positions_json, row.position)), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "),
+      status: request.status, statusLabel: REQUEST_STATUS_LABEL[request.status],
+    }] : [];
+  });
+  return { fits: all.filter(card => card.fits), all, requested, pause };
+}
+
+const newestSubmission = (database: D1Database, accountId: string) =>
+  database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>();
+const planEvent = (database: D1Database, submissionId: string, at: string, kind: string, actorId: string, detail: Record<string, unknown>) =>
+  database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(), submissionId, at, kind, actorId, JSON.stringify(detail));
+const notice = (database: D1Database, accountId: string, title: string, body: string | null, at: string) =>
+  database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(), accountId, "opportunity_request", title, body, "/player/opportunities?tab=requested", at);
+
+export const REQUEST_MESSAGES = {
+  paused: "Your requests are paused. Contact the FXP team to talk it through.",
+  confirm: "Tick \"I meet the requirements\" to send the request.",
+  missing: "This opportunity is no longer open.",
+  notFit: "This role does not fit your profile, so it cannot be requested.",
+  duplicate: "You already requested this opportunity.",
+} as const;
+export type RequestResult = { ok: true; id: string } | { ok: false; status: 400 | 404 | 409; error: string };
+
+/**
+ * The player's request (decision 5): refused while paused (409), without the tick (400), for a row that is not open (404), that does not fit (409) or already requested (409).
+ * The row and its plan event are one batch; the unique key also refuses a second request sent at the same moment.
+ */
+export async function requestOpportunity(deps: { database: D1Database; now?: () => number }, accountId: string, context: FitContext, body: unknown): Promise<RequestResult> {
+  const database = deps.database, input = (body && typeof body === "object" ? body : {}) as { opportunityId?: unknown; confirmed?: unknown };
+  if ((await readPause(database, accountId)).paused) return { ok: false, status: 409, error: REQUEST_MESSAGES.paused };
+  if (input.confirmed !== true) return { ok: false, status: 400, error: REQUEST_MESSAGES.confirm };
+  const id = typeof input.opportunityId === "string" && ID.test(input.opportunityId) ? input.opportunityId : null;
+  const row = id ? (await openOpportunityRows(database)).find(item => item.id === id) : undefined;
+  if (!row) return { ok: false, status: 404, error: REQUEST_MESSAGES.missing };
+  if (!fitsOpportunity(row, context.player)) return { ok: false, status: 409, error: REQUEST_MESSAGES.notFit };
+  if (await database.prepare("SELECT 1 FROM opportunity_requests WHERE opportunity_id = ? AND account_id = ?").bind(row.id, accountId).first()) return { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate };
+  const requestId = crypto.randomUUID(), at = new Date((deps.now ?? Date.now)()).toISOString(), submission = await newestSubmission(database, accountId);
+  try {
+    await database.batch([
+      database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) VALUES (?,?,?,'requested',?,?,?)").bind(requestId, row.id, accountId, at, at, accountId),
+      ...(submission ? [planEvent(database, submission.id, at, "opportunity_requested", accountId, { requestId, opportunityId: row.id, country: row.country })] : []),
+    ]);
+  } catch (error) {
+    if (String(error).includes("UNIQUE")) return { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate };
+    throw error;
+  }
+  return { ok: true, id: requestId };
+}
+
+/** "Not a fit" requests since the last unpause (decision 6). */
+async function mismatchesSinceUnpause(database: D1Database, accountId: string): Promise<number> {
+  const row = await database.prepare(`SELECT COUNT(*) AS n FROM opportunity_requests WHERE account_id = ?1 AND status = 'not_a_fit'
+    AND status_at > COALESCE((SELECT unpaused_at FROM opportunity_request_pauses WHERE account_id = ?1), '')`).bind(accountId).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+const pauseStatement = (database: D1Database, accountId: string, at: string, by: string | null, reason: string) =>
+  database.prepare(`INSERT INTO opportunity_request_pauses(account_id, paused_at, paused_by, reason) VALUES (?,?,?,?)
+    ON CONFLICT(account_id) DO UPDATE SET paused_at = excluded.paused_at, paused_by = excluded.paused_by, reason = excluded.reason`).bind(accountId, at, by, reason);
+
+export type ChangeResult = { ok: true; paused: boolean } | { ok: false; status: 400 | 404; error: string };
+/**
+ * An admin sets a request's status (Sent to club, Not a fit or Closed). The same status again changes nothing. The status, the plan event and the player's notification are one
+ * batch. After a "Not a fit", the third since the last unpause pauses the player's requests (logged and notified too); an already paused player stays as they are.
+ */
+export async function changeRequestStatus(deps: { database: D1Database; now?: () => number }, actor: { id: string }, requestId: string, status: unknown): Promise<ChangeResult> {
+  if (!isAdminRequestStatus(status)) return { ok: false, status: 400, error: "Choose Sent to club, Not a fit or Closed." };
+  const database = deps.database;
+  const row = ID.test(requestId) ? await database.prepare("SELECT account_id, opportunity_id, status FROM opportunity_requests WHERE id = ?").bind(requestId)
+    .first<{ account_id: string; opportunity_id: string; status: RequestStatus }>() : null;
+  if (!row) return { ok: false, status: 404, error: "This request was not found." };
+  if (row.status === status) return { ok: true, paused: (await readPause(database, row.account_id)).paused };
+  const at = new Date((deps.now ?? Date.now)()).toISOString(), submission = await newestSubmission(database, row.account_id);
+  const logged = (kind: string, detail: Record<string, unknown>) => (submission ? [planEvent(database, submission.id, at, kind, actor.id, detail)] : []);
+  try {
+    await database.batch([
+      database.prepare("UPDATE opportunity_requests SET status = ?, status_at = ?, status_by = ? WHERE id = ?").bind(status, at, actor.id, requestId),
+      ...logged("opportunity_request_status", { requestId, opportunityId: row.opportunity_id, from: row.status, to: status }),
+      notice(database, row.account_id, REQUEST_NOTICE_TITLE[status], null, at),
+    ]);
+  } catch (error) { log("opportunity_request_status_failed"); throw error; }
+  const pause = await readPause(database, row.account_id);
+  if (status !== "not_a_fit" || pause.paused || (await mismatchesSinceUnpause(database, row.account_id)) < MISMATCH_PAUSE_AT) return { ok: true, paused: pause.paused };
+  await database.batch([
+    pauseStatement(database, row.account_id, at, null, AUTO_PAUSE_REASON),
+    ...logged("opportunity_requests_paused", { automatic: true, reason: AUTO_PAUSE_REASON }),
+    notice(database, row.account_id, PAUSE_NOTICE_TITLE, AUTO_PAUSE_REASON, at),
+  ]);
+  return { ok: true, paused: true };
+}
+
+export type PauseResult = { ok: true; pause: RequestPause } | { ok: false; status: 400 | 404; error: string };
+/** An admin pauses or unpauses a player's requests by hand, with a reason (1 to 200 characters). Logged and notified; the same state again changes nothing. */
+export async function setRequestPause(deps: { database: D1Database; now?: () => number }, actor: { id: string }, contactId: string, body: unknown): Promise<PauseResult> {
+  const input = (body && typeof body === "object" ? body : {}) as { paused?: unknown; reason?: unknown };
+  if (typeof input.paused !== "boolean") return { ok: false, status: 400, error: "Choose pause or unpause." };
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  if (!reason) return { ok: false, status: 400, error: "Enter the reason." };
+  if (reason.length > 200) return { ok: false, status: 400, error: "Keep the reason to 200 characters." };
+  const database = deps.database, accountId = await accountForContact(database, contactId);
+  if (!accountId) return { ok: false, status: 404, error: "This player has no portal account." };
+  const before = await readPause(database, accountId);
+  if (before.paused === input.paused) return { ok: true, pause: before };
+  const at = new Date((deps.now ?? Date.now)()).toISOString(), submission = await newestSubmission(database, accountId);
+  await database.batch([
+    input.paused ? pauseStatement(database, accountId, at, actor.id, reason)
+      : database.prepare("UPDATE opportunity_request_pauses SET paused_at = NULL, unpaused_at = ?, unpaused_by = ?, unpause_reason = ? WHERE account_id = ?").bind(at, actor.id, reason, accountId),
+    ...(submission ? [planEvent(database, submission.id, at, input.paused ? "opportunity_requests_paused" : "opportunity_requests_unpaused", actor.id, { automatic: false, reason })] : []),
+    notice(database, accountId, input.paused ? PAUSE_NOTICE_TITLE : UNPAUSE_NOTICE_TITLE, input.paused ? reason : null, at),
+  ]);
+  return { ok: true, pause: await readPause(database, accountId) };
+}
+
+/** A request as the admin sees it: the player (name, contact for the record link), the opportunity's lines and the status. */
+export type AdminRequest = {
+  id: string; opportunityId: string; title: string; detail: string; playerName: string; contactId: string | null; status: RequestStatus; createdAt: string; statusAt: string;
+};
+type AdminRequestDb = {
+  id: string; opportunity_id: string; status: RequestStatus; created_at: string; status_at: string; name: string | null; contact_id: string | null;
+  country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null;
+};
+const ADMIN_REQUEST_SQL = `SELECT r.id, r.opportunity_id, r.status, r.created_at, r.status_at, a.name,
+  COALESCE((SELECT contact_id FROM player_account_contacts WHERE account_id = r.account_id),
+    (SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = r.account_id AND ghl_contact_id IS NOT NULL ORDER BY submitted_at DESC LIMIT 1)) AS contact_id,
+  o.country, o.division, o.positions_json, o.position, o.kind, o.timing
+  FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id LEFT JOIN account a ON a.id = r.account_id`;
+const adminRequest = (row: AdminRequestDb): AdminRequest => {
+  return {
+    id: row.id, opportunityId: row.opportunity_id, title: titleOf(row), detail: [positionsText(storedPositions(row.positions_json, row.position)), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "),
+    playerName: row.name?.trim() || "Player", contactId: row.contact_id, status: row.status, createdAt: row.created_at, statusAt: row.status_at,
+  };
+};
+
+/** The admin queue on the Opportunities log: open requests first (oldest first, so the longest wait leads), then the rest newest first; and a count per opportunity. */
+export type RequestQueue = { requests: AdminRequest[]; counts: Record<string, number> };
+export async function requestQueue(database: D1Database): Promise<RequestQueue> {
+  const [rows, counts] = await Promise.all([
+    database.prepare(`${ADMIN_REQUEST_SQL} ORDER BY r.status = 'requested' DESC, CASE WHEN r.status = 'requested' THEN r.created_at END ASC, r.status_at DESC LIMIT 200`).all<AdminRequestDb>(),
+    database.prepare("SELECT opportunity_id, COUNT(*) AS n FROM opportunity_requests GROUP BY opportunity_id").all<{ opportunity_id: string; n: number }>(),
+  ]);
+  return { requests: rows.results.map(adminRequest), counts: Object.fromEntries(counts.results.map(row => [row.opportunity_id, row.n])) };
+}
+
+/** A player's requests and pause on their record (/players/<contact id>). Null without a portal account. */
+export type AdminPlayerRequests = { requests: AdminRequest[]; pause: RequestPause; mismatches: number };
+export async function adminPlayerRequests(database: D1Database, contactId: string): Promise<AdminPlayerRequests | null> {
+  const accountId = await accountForContact(database, contactId);
+  if (!accountId) return null;
+  const [rows, pause, mismatches] = await Promise.all([
+    database.prepare(`${ADMIN_REQUEST_SQL} WHERE r.account_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(accountId).all<AdminRequestDb>(),
+    readPause(database, accountId), mismatchesSinceUnpause(database, accountId),
+  ]);
+  return { requests: rows.results.map(adminRequest), pause, mismatches };
+}
+
+/* ---------- Routes ---------- */
+
+type Viewer = Parameters<typeof workflowDenied>[0] & { id: string };
+const answer = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: NO_STORE });
+
+/** POST /api/player/opportunities/requests `{ opportunityId, confirmed: true }`: an active live player, same origin. The account is the session's, never the body's. */
+export async function playerRequestRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string } | null | undefined,
+  live: () => Promise<boolean>, context: () => Promise<FitContext>): Promise<Response> {
+  try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
+  if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
+  if (user.role !== "player" || !(await live())) return answer({ error: "Not allowed." }, 403);
+  const body = await request.json().catch(() => undefined);
+  try {
+    const result = await requestOpportunity(deps, user.id, await context(), body);
+    return result.ok ? answer({ ok: true, id: result.id }) : answer({ error: result.error }, result.status);
+  } catch { log("opportunity_request_failed"); return answer({ error: "The request could not be sent. Try again." }, 500); }
+}
+
+/** PATCH /api/opportunity-requests/<id> `{ status }`: admins only (`workflowDenied`), same origin. */
+export async function requestStatusRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: Viewer | null | undefined, requestId: string): Promise<Response> {
+  try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
+  const denied = workflowDenied(user);
+  if (denied) return denied;
+  const body = await request.json().catch(() => undefined) as { status?: unknown } | undefined;
+  try {
+    const result = await changeRequestStatus(deps, user!, requestId, body?.status);
+    return result.ok ? answer({ ok: true, paused: result.paused }) : answer({ error: result.error }, result.status);
+  } catch { return answer({ error: "The status could not be saved. Try again." }, 500); }
+}
+
+/** POST /api/players/<contact id>/opportunity-pause `{ paused, reason }`: admins only (`workflowDenied`), same origin. */
+export async function requestPauseRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: Viewer | null | undefined, contactId: string): Promise<Response> {
+  try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
+  const denied = workflowDenied(user);
+  if (denied) return denied;
+  const body = await request.json().catch(() => undefined);
+  try {
+    const result = await setRequestPause(deps, user!, contactId, body);
+    return result.ok ? answer({ ok: true, pause: result.pause }) : answer({ error: result.error }, result.status);
+  } catch { log("opportunity_pause_failed"); return answer({ error: "The pause could not be saved. Try again." }, 500); }
+}
+

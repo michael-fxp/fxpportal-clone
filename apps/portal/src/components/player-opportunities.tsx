@@ -1,0 +1,77 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Alert, Checkbox, MarketHeader, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
+import { MISMATCH_NOTICE, pausedLine } from "@/lib/opportunities";
+import type { LiveOpportunityCard } from "@/lib/opportunities";
+import { failureMessage } from "@/lib/http";
+import type { PlayerOpportunities } from "@/server/opportunity-requests";
+
+type Tab = "fits" | "all" | "requested";
+const TABS = [{ value: "fits", label: "Fits me" }, { value: "all", label: "All" }, { value: "requested", label: "Requested" }] as const;
+const EMPTY: Record<Tab, string> = {
+  fits: "No open opportunity fits your profile right now. All shows every open role.",
+  all: "No open opportunities right now. New ones show here when clubs are looking.",
+  requested: "You have not requested an opportunity yet.",
+};
+
+/** The request step (decision 5): "Request this opportunity", then the required tick "I meet the requirements" and Send request. Refusals show under the button. */
+function RequestAction({ card, paused }: { card: LiveOpportunityCard; paused: boolean }) {
+  const router = useRouter();
+  const [confirming, setConfirming] = useState(false), [ticked, setTicked] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  if (card.request) return <button type="button" className={opportunityActionClass} disabled>Requested</button>;
+  if (!card.fits) return <p className="ds-opportunities__note">View only. This role does not match your profile.</p>;
+  if (paused) return <button type="button" className={opportunityActionClass} disabled>Request this opportunity</button>;
+  async function send() {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/player/opportunities/requests", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opportunityId: card.id, confirmed: true }) });
+      if (!response.ok) { setError(await failureMessage(response, "The request could not be sent. Try again.")); return; }
+      router.refresh();
+    } catch { setError("We could not reach the server. Try again."); }
+    finally { setBusy(false); }
+  }
+  if (!confirming) return <button type="button" className={opportunityActionClass} onClick={() => setConfirming(true)}>Request this opportunity</button>;
+  return (
+    <>
+      <Checkbox label="I meet the requirements" checked={ticked} onChange={event => setTicked(event.target.checked)} />
+      <button type="button" className={opportunityActionClass} disabled={!ticked || busy} onClick={() => void send()}>{busy ? "Sending…" : "Send request"}</button>
+      {error && <Alert tone="error">{error}</Alert>}
+    </>
+  );
+}
+
+/**
+ * The live player's Opportunities tab (issue #231, Premium Directions screen 10). The first card of a tab is open; the others show View, which opens them.
+ * Fits me and All offer the request on a fitting role; All shows the others as view only. Requested lists the player's requests with their status (no withdraw).
+ */
+export function PlayerOpportunitiesView({ data, initialTab = "fits" }: { data: PlayerOpportunities; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab), [openId, setOpenId] = useState<string | null>(null);
+  const cards = tab === "fits" ? data.fits : data.all;
+  const isOpen = (id: string, index: number) => (openId === null ? index === 0 : openId === id);
+  return (
+    <div className="ds-opportunities">
+      <MarketHeader eyebrow="Live opportunities" title="Clubs looking now" />
+      <PillTabs label="Opportunities" idPrefix="opportunities" tabs={TABS} value={tab} onChange={value => { setTab(value); setOpenId(null); }} />
+      {data.pause.paused && tab !== "requested" && <Alert tone="warning">{pausedLine(data.pause.reason)}</Alert>}
+      <div id="opportunities-panel" role="tabpanel" aria-labelledby={`opportunities-tab-${tab}`}>
+        {tab === "requested"
+          ? <OpportunityList label="Requested" empty={EMPTY.requested}>
+            {data.requested.map(request => (
+              <OpportunityCard key={request.id} title={request.title} detail={request.detail} open={false}
+                badge={<OpportunityBadge tone={request.status === "sent_to_club" ? "gold" : "muted"}>{request.statusLabel}</OpportunityBadge>} />
+            ))}
+          </OpportunityList>
+          : <OpportunityList label={tab === "fits" ? "Fits me" : "All"} empty={EMPTY[tab]}>
+            {cards.map((card, index) => (
+              <OpportunityCard key={card.id} title={card.title} detail={card.detail} chips={card.chips} open={isOpen(card.id, index)} onView={() => setOpenId(card.id)}
+                badge={card.strong ? <OpportunityBadge>Strong fit</OpportunityBadge> : undefined}>
+                <RequestAction card={card} paused={data.pause.paused} />
+              </OpportunityCard>
+            ))}
+          </OpportunityList>}
+      </div>
+      <p className="ds-opportunities__note">{MISMATCH_NOTICE}</p>
+    </div>
+  );
+}

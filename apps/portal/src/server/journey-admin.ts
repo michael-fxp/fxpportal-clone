@@ -1,5 +1,5 @@
-import { opportunitySchema } from "@/lib/opportunities";
-import type { Opportunity, OpportunityKind, PassportRequirement } from "@/lib/opportunities";
+import { opportunitySchema, storedPositions } from "@/lib/opportunities";
+import type { LiveOpportunity, Opportunity, OpportunityKind, PassportRequirement } from "@/lib/opportunities";
 import { resultSchema } from "@/lib/results";
 import type { Result, ResultOutcome } from "@/lib/results";
 import type { LevelTier } from "@/lib/registration";
@@ -30,20 +30,30 @@ const firstIssue = (issues: readonly { message: string }[]) => issues[0]?.messag
 
 /* ---------- Opportunities log ---------- */
 
-type OpportunityRecord = { id: string; country: string; level_tier: string; position: string; kind: string; opportunity_on: string; passport: string; archived_at: string | null };
-const toOpportunity = (row: OpportunityRecord): Opportunity => ({
+type OpportunityRecord = {
+  id: string; country: string; level_tier: string; position: string; kind: string; opportunity_on: string; passport: string; archived_at: string | null;
+  status: string; division: string | null; positions_json: string | null; age_min: number | null; age_max: number | null; timing: string | null;
+};
+const toOpportunity = (row: OpportunityRecord): LiveOpportunity => ({
   id: row.id, country: row.country, levelTier: row.level_tier, position: row.position, kind: row.kind as OpportunityKind, opportunityOn: row.opportunity_on,
   passport: row.passport as PassportRequirement, archived: row.archived_at !== null,
+  status: row.status === "open" ? "open" : "closed", division: row.division, positions: storedPositions(row.positions_json, row.position),
+  ageMin: row.age_min, ageMax: row.age_max, timing: row.timing,
 });
-const OPPORTUNITY_COLUMNS = "id, country, level_tier, position, kind, opportunity_on, passport, archived_at";
+const OPPORTUNITY_COLUMNS = "id, country, level_tier, position, kind, opportunity_on, passport, archived_at, status, division, positions_json, age_min, age_max, timing";
 /** Every row, newest first (the admin page). */
-export async function listOpportunities(database: D1Database): Promise<Opportunity[]> {
+export async function listOpportunities(database: D1Database): Promise<LiveOpportunity[]> {
   const { results } = await database.prepare(`SELECT ${OPPORTUNITY_COLUMNS} FROM opportunities ORDER BY opportunity_on DESC, created_at DESC`).all<OpportunityRecord>();
   return results.map(toOpportunity);
 }
-/** The live rows from `from` (YYYY-MM-DD) on, for the unpaid Home's match. The match itself is `matchOpportunities` (pure). */
+/** The live rows from `from` (YYYY-MM-DD) on, for the unpaid Home's match. The match itself is `matchOpportunities` (pure). Issue #231: status is not read here. */
 export async function recentOpportunities(database: D1Database, from: string): Promise<Opportunity[]> {
   const { results } = await database.prepare(`SELECT ${OPPORTUNITY_COLUMNS} FROM opportunities WHERE archived_at IS NULL AND opportunity_on >= ? ORDER BY opportunity_on DESC LIMIT 500`).bind(from).all<OpportunityRecord>();
+  return results.map(toOpportunity);
+}
+/** Issue #231: the open rows (not archived), for the live player's page and Home tile. */
+export async function openOpportunityRows(database: D1Database): Promise<LiveOpportunity[]> {
+  const { results } = await database.prepare(`SELECT ${OPPORTUNITY_COLUMNS} FROM opportunities WHERE archived_at IS NULL AND status = 'open' ORDER BY opportunity_on DESC LIMIT 500`).all<OpportunityRecord>();
   return results.map(toOpportunity);
 }
 
@@ -56,13 +66,16 @@ export async function opportunitiesRoute(request: Request, deps: JourneyDeps, us
     const parsed = opportunitySchema.safeParse(await request.json().catch(() => undefined));
     if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
     const input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString(), id = (deps.newId ?? (() => crypto.randomUUID()))();
-    await deps.database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, archived_at, created_at, created_by, updated_at, updated_by)
-      VALUES (?,?,?,?,?,?,?,NULL,?,?,?,?)`).bind(id, input.country, input.levelTier, input.position, input.kind, input.opportunityOn, input.passport, at, user!.id, at, user!.id).run();
+    // Issue #231: a new row starts closed; the admin opens it when it is live.
+    await deps.database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, archived_at, created_at, created_by, updated_at, updated_by,
+      status, division, positions_json, age_min, age_max, timing) VALUES (?,?,?,?,?,?,?,NULL,?,?,?,?,'closed',?,?,?,?,?)`)
+      .bind(id, input.country, input.levelTier, input.positions[0], input.kind, input.opportunityOn, input.passport, at, user!.id, at, user!.id,
+        input.division, JSON.stringify(input.positions), input.ageMin, input.ageMax, input.timing).run();
     return json({ ok: true, id }, 201);
   } catch { log("opportunities_route_failed"); return json({ error: "The Opportunities log could not be saved. Try again." }, 500); }
 }
 
-/** PATCH /api/opportunities/[id]: the fields (edit), or `{ archived: boolean }` (archive or restore). There is no delete. */
+/** PATCH /api/opportunities/[id]: the fields (edit), `{ archived: boolean }` (archive or restore) or, issue #231, `{ status: "open" | "closed" }`. There is no delete. */
 export async function opportunityRoute(request: Request, deps: JourneyDeps, user: Actor, id: string): Promise<Response> {
   try {
     const denial = gate(request, user);
@@ -72,12 +85,17 @@ export async function opportunityRoute(request: Request, deps: JourneyDeps, user
     let result: D1Result;
     if (body && Object.keys(body).length === 1 && typeof body.archived === "boolean") {
       result = await deps.database.prepare("UPDATE opportunities SET archived_at = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.archived ? at : null, at, user!.id, id).run();
+    } else if (body && Object.keys(body).length === 1 && "status" in body) {
+      if (body.status !== "open" && body.status !== "closed") return json({ error: "Choose open or closed." }, 400);
+      result = await deps.database.prepare("UPDATE opportunities SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.status, at, user!.id, id).run();
     } else {
       const parsed = opportunitySchema.safeParse(body);
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
       const input = parsed.data;
-      result = await deps.database.prepare("UPDATE opportunities SET country = ?, level_tier = ?, position = ?, kind = ?, opportunity_on = ?, passport = ?, updated_at = ?, updated_by = ? WHERE id = ?")
-        .bind(input.country, input.levelTier, input.position, input.kind, input.opportunityOn, input.passport, at, user!.id, id).run();
+      result = await deps.database.prepare(`UPDATE opportunities SET country = ?, level_tier = ?, position = ?, kind = ?, opportunity_on = ?, passport = ?, division = ?, positions_json = ?,
+        age_min = ?, age_max = ?, timing = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
+        .bind(input.country, input.levelTier, input.positions[0], input.kind, input.opportunityOn, input.passport, input.division, JSON.stringify(input.positions),
+          input.ageMin, input.ageMax, input.timing, at, user!.id, id).run();
     }
     return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Opportunity not found." }, 404);
   } catch { log("opportunity_route_failed"); return json({ error: "The opportunity could not be saved. Try again." }, 500); }

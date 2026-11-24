@@ -1,17 +1,17 @@
 import { applicantName } from "@/lib/player-approvals";
-import { levelTier } from "@/lib/registration";
+import { ageOn, levelTier } from "@/lib/registration";
 import { getPassportRegion } from "@/lib/passport-region";
-import { OPPORTUNITY_DAYS, filterOpportunities } from "@/lib/opportunities";
 import { pickResults, resultCard } from "@/lib/results";
 import type { ResultCard } from "@/lib/results";
 import { isRegion, regionOf } from "@/lib/regions";
 import { savedRegions } from "@/lib/player-goals";
-import { addDays, todayIn } from "@/lib/payment-plan";
+import { todayIn } from "@/lib/payment-plan";
 import { regionCountdown, windowTile } from "@/lib/window-dates";
 import { STAGE_UNPAID_LINE, firstNameCaps, greeting, oneThingToday, stageMeta, stageShort } from "@/lib/player-stage";
 import type { OneThing, StageNumber } from "@/lib/player-stage";
 import type { WizardStep } from "@/lib/player-wizard";
-import { countryRegions, listWindows, permittedResults, recentOpportunities } from "./journey-admin";
+import { countryRegions, listWindows, permittedResults } from "./journey-admin";
+import { newFitCountFor } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readPlayerStage } from "./player-stage";
@@ -20,7 +20,7 @@ import { feedbackForOneThing } from "./market";
 /**
  * The live player's Home (issue #229, Premium Directions screen 08): greeting, status, one thing today, two stat tiles and one FXP network result.
  * Every block fails alone: a failed read hides that block (null) and logs its event name; the page never errors.
- * The opportunities tile uses #179's matching rule (`filterOpportunities`) until #231 replaces it. Issue #230: "One thing today" takes the newest open club feedback with an action first.
+ * Issue #231: the opportunities tile counts the open opportunities that fit the player (`fitsOpportunity`) and that they have not requested yet. Issue #230: "One thing today" takes the newest open club feedback with an action first.
  */
 export type PaidHome = {
   greeting: string; name: string;
@@ -52,8 +52,9 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
       return { stage, unpaid: live.newFlow && !live.fullyPaid };
     }),
     guard("paid_home_window_failed", async () => windowTile(regionCountdown({ today, rows: await listWindows(database), regions, mapping, targetCountry: country }), today)),
-    guard("paid_home_opportunities_failed", async () => tier
-      ? filterOpportunities(await recentOpportunities(database, addDays(today, -OPPORTUNITY_DAYS)), { positions, passport: getPassportRegion(passports), tier }, today).length : 0),
+    guard("paid_home_opportunities_failed", () => newFitCountFor(database, account.id, {
+      player: { positions, passport: getPassportRegion(passports), tier, age: ageOn(lead.dateOfBirth, today) ?? null }, regions, mapping,
+    })),
     guard("paid_home_result_failed", async () => {
       const targetRegion = country ? mapping(country) : null;
       const wanted = regions.length ? regions.filter(isRegion) : targetRegion ? [targetRegion] : [];

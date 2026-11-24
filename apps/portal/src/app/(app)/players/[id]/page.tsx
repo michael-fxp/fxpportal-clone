@@ -13,6 +13,8 @@ import { PlayerStageCard } from "@/components/player-stage-card";
 import { adminStage } from "@/server/player-stage";
 import { MarketAdminCard } from "@/components/market-admin-card";
 import { adminMarket } from "@/server/market";
+import { OpportunityRequestsAdminCard } from "@/components/opportunity-requests-admin-card";
+import { adminPlayerRequests } from "@/server/opportunity-requests";
 
 export const dynamic = "force-dynamic";
 
@@ -47,5 +49,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const stage = await adminStage(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_stage_read_failed" })); return null; });
   // Issue #230: the player's Market (markets, club feedback, extra clips), admins only like the page. A failed read hides the section.
   const market = stage ? await adminMarket(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_market_read_failed" })); return null; }) : null;
-  return <><PlayerDetail detail={detail} now={Date.now()} />{stage && <div className="admin-grid"><PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />{market && <MarketAdminCard contactId={contactId} market={market} />}</div>}</>;
+  // Issue #231: the player's opportunity requests and the request pause. A failed read hides the section.
+  const requests = stage ? await adminPlayerRequests(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_requests_read_failed" })); return null; }) : null;
+  return <><PlayerDetail detail={detail} now={Date.now()} />{stage && <div className="admin-grid"><PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}</div>}</>;
 }

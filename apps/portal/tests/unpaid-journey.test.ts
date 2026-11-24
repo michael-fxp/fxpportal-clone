@@ -145,10 +145,10 @@ test("no club name and no salary rendered: an opportunity card shows only countr
 });
 
 test("#194 closer profile: profile_json read null-safe (older plans, bad JSON), passports split, positions kept; level tiers shared with the closer form", () => {
-  assert.deepEqual(planProfile(null), { nationality: "", passports: [], positions: [] });
-  assert.deepEqual(planProfile("not json"), { nationality: "", passports: [], positions: [] });
+  assert.deepEqual(planProfile(null), { nationality: "", passports: [], positions: [], dateOfBirth: "" });
+  assert.deepEqual(planProfile("not json"), { nationality: "", passports: [], positions: [], dateOfBirth: "" });
   assert.deepEqual(planProfile(JSON.stringify({ dateOfBirth: "2004-01-02", nationality: " Irish ", passports: "Ireland, Canada", positions: ["CM", "", 7] })),
-    { nationality: "Irish", passports: ["Ireland", "Canada"], positions: ["CM"] });
+    { nationality: "Irish", passports: ["Ireland", "Canada"], positions: ["CM"], dateOfBirth: "2004-01-02" });
   assert.equal(levelTier("  semi   PRO "), "Semi pro");
   assert.equal(levelTier("Top flight"), null);
 });

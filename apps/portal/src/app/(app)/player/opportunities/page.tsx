@@ -1,18 +1,30 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Card } from "@fxp/design-system";
+import { Alert } from "@fxp/design-system";
+import { PlayerOpportunitiesView } from "@/components/player-opportunities";
 import { session } from "@/server/auth";
+import { flowDeps } from "@/server/payment-flow-runtime";
+import { ownPlayerProfile, ownPlayerSteps } from "@/server/own-player-page";
+import { fitContext, playerOpportunities } from "@/server/opportunity-requests";
+import { playerIsLive } from "@/server/player-stage";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Opportunities · FUTXPERFORM" };
 
-/** Issue #229: the live player's Opportunities tab, a placeholder until issue #231: the opportunities that fit you. The tab shows only once the profile is live. */
-export default async function PlayerOpportunities() {
-  if ((await session())?.user.role !== "player") redirect("/");
-  return (
-    <div className="admin-grid">
-      <h1 className="sr-only">Opportunities</h1>
-      <Card><h2 className="section-title">Opportunities</h2><p>Coming soon.</p></Card>
-    </div>
-  );
+/**
+ * Issue #231: the live player's Opportunities tab (Premium Directions screen 10): LIVE OPPORTUNITIES, CLUBS LOOKING NOW, the tabs Fits me, All and Requested.
+ * Players only; a player whose profile is not live yet goes to Home (the tab shows only once live, #229). `?tab=requested` opens the Requested tab (the bell's link).
+ * A failed read shows an error, never another player's data.
+ */
+export default async function PlayerOpportunities({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const current = await session();
+  if (current?.user.role !== "player") redirect("/");
+  const deps = await flowDeps();
+  if (!(await playerIsLive(deps.database, current.user.id, await ownPlayerSteps()))) redirect("/player/home");
+  const tab = (await searchParams).tab;
+  const data = await fitContext(deps.database, current.user.id, await ownPlayerProfile(), deps.zone, Date.now())
+    .then(context => playerOpportunities(deps.database, current.user.id, context))
+    .catch(() => { console.error(JSON.stringify({ event: "player_opportunities_failed" })); return null; });
+  if (!data) return <div className="admin-grid"><h1 className="sr-only">Opportunities</h1><Alert tone="error">Your opportunities could not be loaded. Try again.</Alert></div>;
+  return <PlayerOpportunitiesView data={data} initialTab={tab === "requested" || tab === "all" ? tab : "fits"} />;
 }

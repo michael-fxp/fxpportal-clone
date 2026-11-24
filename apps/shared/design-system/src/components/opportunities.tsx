@@ -1,0 +1,61 @@
+import type { ReactNode } from "react";
+import { cx } from "./utils";
+
+/**
+ * The live player's Opportunities tab (issue #231, Premium Directions screen 10), mobile first in the player shell. Flat solid surfaces, FXP gold on dark. Markup only:
+ * the page keeps the state and passes the handlers.
+ * - `PillTabs`: boxed tabs, the selected one gold ("Fits me", "All", "Requested"). A real tablist: `aria-selected`, and each tab controls `${idPrefix}-panel`.
+ * - `OpportunityCard`: "COUNTRY · DIVISION" over "Position · Kind · Timing", a badge on the right (STRONG FIT, or a request status), requirement chips and the action
+ *   when open; closed, it shows the lines and a "View" button that opens it.
+ * - `RequirementChips`: the outlined chips ("Age 19 to 24", "Non EU ok", "Semi pro").
+ * - `OpportunityBadge`: gold (Strong fit) or muted (a status).
+ * - `opportunityActionClass`: the full-width gold button ("Request this opportunity").
+ */
+export type PillTab<T extends string> = { value: T; label: string };
+export function PillTabs<T extends string>({ tabs, value, onChange, label, idPrefix, className }: {
+  tabs: readonly PillTab<T>[]; value: T; onChange?: (value: T) => void; label: string; idPrefix: string; className?: string;
+}) {
+  return (
+    <div role="tablist" aria-label={label} className={cx("ds-pill-tabs", className)}>
+      {tabs.map(tab => (
+        <button key={tab.value} type="button" role="tab" id={`${idPrefix}-tab-${tab.value}`} aria-selected={tab.value === value} aria-controls={`${idPrefix}-panel`}
+          tabIndex={tab.value === value ? 0 : -1} className="ds-pill-tabs__tab" onClick={onChange ? () => onChange(tab.value) : undefined}>{tab.label}</button>
+      ))}
+    </div>
+  );
+}
+
+export function OpportunityBadge({ children, tone = "gold", className }: { children: ReactNode; tone?: "gold" | "muted"; className?: string }) {
+  return <span className={cx("ds-opportunity-badge", className)} data-tone={tone}>{children}</span>;
+}
+
+export function RequirementChips({ chips, label = "Requirements", className }: { chips: readonly string[]; label?: string; className?: string }) {
+  if (!chips.length) return null;
+  return <ul className={cx("ds-requirement-chips", className)} aria-label={label}>{chips.map(chip => <li key={chip} className="ds-requirement-chips__chip">{chip}</li>)}</ul>;
+}
+
+export function OpportunityCard({ title, detail, badge, chips = [], open = true, onView, viewLabel = "View", children, className }: {
+  title: string; detail?: string; badge?: ReactNode; chips?: readonly string[]; open?: boolean; onView?: () => void; viewLabel?: string; children?: ReactNode; className?: string;
+}) {
+  return (
+    <article className={cx("ds-opportunity-card", className)} data-open={open ? "" : undefined} aria-label={title}>
+      <header className="ds-opportunity-card__head">
+        <div className="ds-opportunity-card__lines">
+          <h2 className="ds-opportunity-card__title">{title}</h2>
+          {detail ? <p className="ds-opportunity-card__detail">{detail}</p> : null}
+        </div>
+        {open ? badge ?? null : onView ? <button type="button" className="ds-opportunity-card__view" onClick={onView} aria-label={`${viewLabel} ${title}`}>{viewLabel}</button> : badge ?? null}
+      </header>
+      {open && chips.length ? <RequirementChips chips={chips} /> : null}
+      {open && children ? <div className="ds-opportunity-card__action">{children}</div> : null}
+    </article>
+  );
+}
+
+export function OpportunityList({ label, children, empty, className }: { label: string; children?: ReactNode; empty?: string; className?: string }) {
+  const has = Array.isArray(children) ? children.length > 0 : !!children;
+  return has ? <div className={cx("ds-opportunity-list", className)} aria-label={label} role="group">{children}</div> : empty ? <p className="ds-opportunity-list__empty">{empty}</p> : null;
+}
+
+/** The class for a card's main action (a button): full width, gold, black text. Disabled: muted. */
+export const opportunityActionClass = "ds-opportunity-action";

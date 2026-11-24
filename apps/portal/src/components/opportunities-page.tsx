@@ -1,23 +1,39 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, DatePicker, Dropdown, FormField, Modal, RecordDataTable, StatusBadge } from "@fxp/design-system";
+import { Alert, Button, Card, CheckboxGroup, DatePicker, Dropdown, FormField, Input, Modal, RecordDataTable, StatusBadge } from "@fxp/design-system";
 import { LEVEL_OPTIONS } from "@/lib/registration";
-import { OPPORTUNITY_KINDS, PASSPORT_REQUIREMENTS } from "@/lib/opportunities";
-import type { Opportunity } from "@/lib/opportunities";
+import { OPPORTUNITY_KINDS, OPPORTUNITY_POSITIONS_MAX, OPPORTUNITY_TEXT_MAX, PASSPORT_REQUIREMENTS, REQUEST_STATUS_LABEL, ageChip, looksLikeClub } from "@/lib/opportunities";
+import type { AdminRequestStatus, LiveOpportunity } from "@/lib/opportunities";
+import type { AdminRequest, RequestQueue } from "@/server/opportunity-requests";
 import { COUNTRIES, countryName } from "@/lib/payment-plan";
 import { POSITION_OPTIONS, positionName } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
 
-type Draft = { country: string; levelTier: string; position: string; kind: string; opportunityOn: string; passport: string };
-const blank = (): Draft => ({ country: "", levelTier: "", position: "", kind: "trial", opportunityOn: "", passport: "any" });
+type Draft = { country: string; levelTier: string; positions: string[]; kind: string; opportunityOn: string; passport: string; division: string; ageMin: string; ageMax: string; timing: string };
+const blank = (): Draft => ({ country: "", levelTier: "", positions: [], kind: "trial", opportunityOn: "", passport: "any", division: "", ageMin: "", ageMax: "", timing: "" });
+const draftOf = (row: LiveOpportunity): Draft => ({
+  country: row.country, levelTier: row.levelTier, positions: row.positions, kind: row.kind, opportunityOn: row.opportunityOn, passport: row.passport,
+  division: row.division ?? "", ageMin: row.ageMin === null ? "" : String(row.ageMin), ageMax: row.ageMax === null ? "" : String(row.ageMax), timing: row.timing ?? "",
+});
+const bodyOf = (draft: Draft) => ({ ...draft, ageMin: draft.ageMin.trim() || null, ageMax: draft.ageMax.trim() || null, division: draft.division.trim() || null, timing: draft.timing.trim() || null });
+const SET_LABEL: Record<AdminRequestStatus, string> = { sent_to_club: "Send to club", not_a_fit: "Not a fit", closed: "Close" };
 const label = (options: readonly { value: string; label: string }[], value: string) => options.find(option => option.value === value)?.label ?? value;
+
+/** Issue #231: the status actions of one request; the current status has none. Each notice sits under its buttons. */
+export function RequestActions({ request, busy, onSet }: { request: AdminRequest; busy: boolean; onSet: (request: AdminRequest, status: AdminRequestStatus) => void }) {
+  return <>{(Object.keys(SET_LABEL) as AdminRequestStatus[]).filter(status => status !== request.status)
+    .map(status => <Button key={status} variant={status === "sent_to_club" ? "secondary" : "clear"} size="small" disabled={busy} onClick={() => onSet(request, status)}>{SET_LABEL[status]}</Button>)}</>;
+}
+export const requestTone = (status: AdminRequest["status"]) => (status === "requested" ? "warning" : status === "sent_to_club" ? "success" : undefined);
 
 /**
  * The Opportunities log (issue #179), admins only: the source of the "Recent opportunities" an unpaid player sees. Create, edit and archive; no delete.
  * No club name and no salary: the form has no field for either.
+ * Issue #231: open or close a row (only open rows reach live players), the optional division, age range and timing, more than one position, a request count per row and
+ * the request queue (Send to club, Not a fit, Close; each change notifies the player).
  */
-export function OpportunitiesPage({ initial }: { initial: Opportunity[] }) {
+export function OpportunitiesPage({ initial, queue }: { initial: LiveOpportunity[]; queue: RequestQueue }) {
   const router = useRouter();
   const [editing, setEditing] = useState<{ id: string | null; draft: Draft } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [pageSize, setPageSize] = useState(50), [page, setPage] = useState(1);
@@ -33,14 +49,13 @@ export function OpportunitiesPage({ initial }: { initial: Opportunity[] }) {
   }
   async function save() {
     if (!editing) return;
-    if (await send(editing.id ? `/api/opportunities/${editing.id}` : "/api/opportunities", editing.id ? "PATCH" : "POST", editing.draft)) setEditing(null);
+    if (await send(editing.id ? `/api/opportunities/${editing.id}` : "/api/opportunities", editing.id ? "PATCH" : "POST", bodyOf(editing.draft))) setEditing(null);
   }
   const set = (patch: Partial<Draft>) => setEditing(current => current && { ...current, draft: { ...current.draft, ...patch } });
   return (
     <div className="admin-grid">
       <h1>Opportunities log</h1>
-      <p className="muted">Unpaid players see up to 3 opportunities from the last 60 days that match their position, level tier and passport. Never enter a club name or a salary.</p>
-      {error && !editing && <Alert tone="error">{error}</Alert>}
+      <p className="muted">Unpaid players see up to 3 opportunities from the last 60 days that match their position, level tier and passport. Live players see the open ones and can request those that fit them. Never enter a club name or a salary.</p>
       <RecordDataTable label="Opportunities log" rows={rows} rowKey={row => row.id} recordNoun={["opportunity", "opportunities"]}
         onAdd={() => { setError(""); setEditing({ id: null, draft: blank() }); }} addLabel="Add opportunity"
         pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1); }} page={page} pages={pages} total={initial.length} onPageChange={setPage}
@@ -49,29 +64,72 @@ export function OpportunitiesPage({ initial }: { initial: Opportunity[] }) {
           { key: "date", header: "Date", render: row => row.opportunityOn },
           { key: "country", header: "Country", render: row => countryName(row.country) },
           { key: "level", header: "Level tier", render: row => row.levelTier },
-          { key: "position", header: "Position", render: row => positionName(row.position) },
+          { key: "division", header: "Division", render: row => row.division ?? "" },
+          { key: "position", header: "Positions", render: row => row.positions.map(positionName).join(", ") },
           { key: "kind", header: "Trial or signing", render: row => label(OPPORTUNITY_KINDS, row.kind) },
           { key: "passport", header: "Passport", render: row => label(PASSPORT_REQUIREMENTS, row.passport) },
-          { key: "status", header: "Status", render: row => row.archived ? <StatusBadge>Archived</StatusBadge> : <StatusBadge tone="success">Live</StatusBadge> },
+          { key: "age", header: "Age", render: row => ageChip(row.ageMin, row.ageMax)?.replace(/^Age /, "") ?? "" },
+          { key: "timing", header: "Timing", render: row => row.timing ?? "" },
+          { key: "status", header: "Status", render: row => row.archived ? <StatusBadge>Archived</StatusBadge> : row.status === "open" ? <StatusBadge tone="success">Open</StatusBadge> : <StatusBadge>Closed</StatusBadge> },
+          { key: "requests", header: "Requests", render: row => String(queue.counts[row.id] ?? 0) },
         ]}
         rowActions={row => <>
-          <Button variant="secondary" size="small" disabled={busy} onClick={() => { setError(""); setEditing({ id: row.id, draft: { country: row.country, levelTier: row.levelTier, position: row.position, kind: row.kind, opportunityOn: row.opportunityOn, passport: row.passport } }); }}>Edit</Button>
+          <Button variant="secondary" size="small" disabled={busy} onClick={() => { setError(""); setEditing({ id: row.id, draft: draftOf(row) }); }}>Edit</Button>
+          {!row.archived && <Button variant="secondary" size="small" disabled={busy} onClick={() => void send(`/api/opportunities/${row.id}`, "PATCH", { status: row.status === "open" ? "closed" : "open" })}>{row.status === "open" ? "Close" : "Open"}</Button>}
           <Button variant="clear" size="small" disabled={busy} onClick={() => void send(`/api/opportunities/${row.id}`, "PATCH", { archived: !row.archived })}>{row.archived ? "Restore" : "Archive"}</Button>
         </>} />
+      {error && !editing && <Alert tone="error">{error}</Alert>}
+      <RequestQueueCard requests={queue.requests} busy={busy} onSet={(request, status) => void send(`/api/opportunity-requests/${request.id}`, "PATCH", { status })} />
       {editing && (
         <Modal open onClose={() => setEditing(null)} title={editing.id ? "Edit opportunity" : "Add opportunity"}
           footer={<><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button></>}>
           <div className="fxp-stack">
             <FormField label="Country" required><Dropdown name="country" options={COUNTRIES} placeholder="Choose a country" value={editing.draft.country} onChange={country => set({ country })} /></FormField>
             <FormField label="Level tier" required><Dropdown name="levelTier" options={LEVEL_OPTIONS} placeholder="Choose a tier" value={editing.draft.levelTier} onChange={levelTier => set({ levelTier })} /></FormField>
-            <FormField label="Position" required><Dropdown name="position" options={POSITION_OPTIONS} placeholder="Choose a position" value={editing.draft.position} onChange={position => set({ position })} /></FormField>
+            <CheckboxGroup label={`Positions (up to ${OPPORTUNITY_POSITIONS_MAX})`} name="positions" required options={POSITION_OPTIONS} value={editing.draft.positions}
+              disabledValues={editing.draft.positions.length >= OPPORTUNITY_POSITIONS_MAX ? POSITION_OPTIONS.map(option => option.value).filter(value => !editing.draft.positions.includes(value)) : []}
+              onChange={(value, checked) => set({ positions: checked ? [...editing.draft.positions, value] : editing.draft.positions.filter(item => item !== value) })} />
+            <FormField label="League or division" markOptional help={looksLikeClub(editing.draft.division) ? "This looks like a club name. Enter the league or division only." : `For example "Division 2" or "III Liga". Never a club name. Up to ${OPPORTUNITY_TEXT_MAX} characters.`}>
+              <Input name="division" maxLength={OPPORTUNITY_TEXT_MAX} value={editing.draft.division} onChange={event => set({ division: event.target.value })} />
+            </FormField>
             <FormField label="Trial or signing" required><Dropdown name="kind" options={OPPORTUNITY_KINDS} value={editing.draft.kind} onChange={kind => set({ kind })} /></FormField>
             <FormField label="Opportunity date" required><DatePicker name="opportunityOn" value={editing.draft.opportunityOn} onChange={opportunityOn => set({ opportunityOn })} /></FormField>
             <FormField label="Passport requirement" required><Dropdown name="passport" options={PASSPORT_REQUIREMENTS} value={editing.draft.passport} onChange={passport => set({ passport })} /></FormField>
+            <FormField label="Minimum age" markOptional><Input name="ageMin" type="number" inputMode="numeric" min={10} max={60} value={editing.draft.ageMin} onChange={event => set({ ageMin: event.target.value })} /></FormField>
+            <FormField label="Maximum age" markOptional><Input name="ageMax" type="number" inputMode="numeric" min={10} max={60} value={editing.draft.ageMax} onChange={event => set({ ageMax: event.target.value })} /></FormField>
+            <FormField label="Timing" markOptional help={`For example "Arrive early Jan". Up to ${OPPORTUNITY_TEXT_MAX} characters.`}>
+              <Input name="timing" maxLength={OPPORTUNITY_TEXT_MAX} value={editing.draft.timing} onChange={event => set({ timing: event.target.value })} />
+            </FormField>
             {error && <Alert tone="error">{error}</Alert>}
           </div>
         </Modal>
       )}
     </div>
+  );
+}
+
+/** Issue #231: the request queue: requests waiting first (oldest first), then the rest. Each row links to the player's record. */
+function RequestQueueCard({ requests, busy, onSet }: { requests: AdminRequest[]; busy: boolean; onSet: (request: AdminRequest, status: AdminRequestStatus) => void }) {
+  return (
+    <Card>
+      <h2 className="section-title">Requests</h2>
+      <p className="muted">Live players request open opportunities that fit them. Each status change notifies the player. {`At 3 "Not a fit" since the last unpause, the player's requests pause.`}</p>
+      {requests.length === 0 ? <p className="muted">No requests yet.</p> : (
+        <ul className="fxp-stack" aria-label="Requests">
+          {requests.map(request => (
+            <li key={request.id} className="fxp-row">
+              <span>
+                <strong>{request.contactId ? <a href={`/players/${encodeURIComponent(request.contactId)}`}>{request.playerName}</a> : request.playerName}</strong>
+                {" · "}{request.title}{" · "}{request.detail}{" · "}{request.createdAt.slice(0, 10)}
+              </span>
+              <span className="fxp-row">
+                <StatusBadge tone={requestTone(request.status)}>{REQUEST_STATUS_LABEL[request.status]}</StatusBadge>
+                <RequestActions request={request} busy={busy} onSet={onSet} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }

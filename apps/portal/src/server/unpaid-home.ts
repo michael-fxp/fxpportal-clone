@@ -27,19 +27,20 @@ export type UnpaidHome = { videoUrl: string | null; countdown: WindowMessage; cv
 export type JourneyPlan = { answers_json: string; playing_level: string | null; offer_zone: string | null; target_country: string | null; profile_json: string | null;
   /** Issue #201: the ticked target regions (player_goals, migration 0055), NULL on older plans. Only this column of player_goals is read: never the struggles. */
   regions_json: string | null };
-/** The closer form's lead profile (`profile_json`): nationality, passports (comma separated) and up to three positions. Every part optional; bad JSON reads as empty. */
-type PlanProfile = { nationality: string; passports: string[]; positions: string[] };
+/** The closer form's lead profile (`profile_json`): nationality, passports (comma separated), up to three positions and (issue #231) the registration date of birth. Every part optional; bad JSON reads as empty. */
+type PlanProfile = { nationality: string; passports: string[]; positions: string[]; dateOfBirth: string };
 
 /** The player's target country (ISO alpha-2) for the countdown, or null (an older plan): the countdown then uses the "All other leagues" rows. */
 export const targetCountryOf = (plan: JourneyPlan | null): string | null => { const code = (plan?.target_country ?? "").trim().toUpperCase(); return /^[A-Z]{2}$/.test(code) ? code : null; };
 
 export function planProfile(json: string | null | undefined): PlanProfile {
   try {
-    const value = JSON.parse(json ?? "null") as { nationality?: unknown; passports?: unknown; positions?: unknown } | null;
-    if (!value || typeof value !== "object") return { nationality: "", passports: [], positions: [] };
+    const value = JSON.parse(json ?? "null") as { nationality?: unknown; passports?: unknown; positions?: unknown; dateOfBirth?: unknown } | null;
+    if (!value || typeof value !== "object") return { nationality: "", passports: [], positions: [], dateOfBirth: "" };
     const positions = Array.isArray(value.positions) ? value.positions.filter((item): item is string => typeof item === "string" && !!item.trim()) : [];
-    return { nationality: typeof value.nationality === "string" ? value.nationality.trim() : "", passports: parsePassportCountries(value.passports), positions };
-  } catch { return { nationality: "", passports: [], positions: [] }; }
+    return { nationality: typeof value.nationality === "string" ? value.nationality.trim() : "", passports: parsePassportCountries(value.passports), positions,
+      dateOfBirth: typeof value.dateOfBirth === "string" ? value.dateOfBirth.trim() : "" };
+  } catch { return { nationality: "", passports: [], positions: [], dateOfBirth: "" }; }
 }
 
 export const JOURNEY_PLAN_SQL = `SELECT s.answers_json, p.playing_level, p.offer_zone, p.target_country, p.profile_json, g.regions_json FROM onboarding_submissions s
