@@ -291,3 +291,17 @@ export function invoiceMail(input: { to: string; name: string; invoiceNumber: st
   });
   return { to: input.to, subject: INVOICE_SUBJECT, html, text: [lead, note, `Open your portal: ${portal}`].join("\n\n"), attachments: [input.attachment] };
 }
+
+/** Issue #226: the confirmation after the player adds window 2 before paying. The sent letter stays as it was; this email and the payment screen carry the new amount. */
+export const PACKAGE_UPGRADED_SUBJECT = "You upgraded to Two Window";
+export function packageUpgradedMail(input: { to: string; playerName: string; program: string; price: string; payment: string; baseUrl: string; whatsappUrl?: string }): Mail {
+  const name = bodyLine(input.playerName) || "there";
+  const lead = `Hi ${name}, you added window 2 before paying. Your program is now ${input.program}.`;
+  const price = `Your new price is ${input.price} (${input.payment}). Your Acceptance Letter stays as it was; your payment screen shows the new amount in your currency.`;
+  const screen = new URL("/player/payment", input.baseUrl).href;
+  const html = brandEmailLayout({
+    preheader: "You added window 2 before paying.", logoUrl: emailLogoUrl(screen), headline: headlineFor(input.playerName, "you upgraded to Two Window"), whatsappUrl: input.whatsappUrl,
+    line: `Your program is now ${input.program}.`, blocks: [brandParagraph(price), brandButton(screen, "Open your payment screen")],
+  });
+  return { to: input.to, subject: PACKAGE_UPGRADED_SUBJECT, html, text: [lead, price, `Open your payment screen: ${screen}`].join("\n\n") };
+}

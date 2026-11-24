@@ -99,3 +99,14 @@ export async function priceBookRoute(request: Request, deps: PriceBookDeps, user
     return json({ error: "Invalid request." }, 400);
   } catch { log("price_book_failed"); return json({ error: "The Price Book could not be saved. Try again." }, 500); }
 }
+
+/**
+ * Issue #226: the active Two Window row on the same list as the plan's row whose full price is the plan's frozen Two Window price, for the upgrade's split amounts (lowest id
+ * first when two match). Null without a plan row or without such a row.
+ */
+export async function twoWindowRowFor(database: D1Database, priceRowId: string | null, twoWindowMinor: number | null): Promise<{ id: string; firstMinor: number; secondMinor: number } | null> {
+  if (!priceRowId || !twoWindowMinor) return null;
+  const row = await database.prepare(`SELECT r.id, r.first_minor, r.second_minor FROM price_book_rows r JOIN price_book_rows own ON own.list_id = r.list_id
+      WHERE own.id = ? AND r.program = 'two_window' AND r.archived = 0 AND r.full_minor = ? ORDER BY r.id LIMIT 1`).bind(priceRowId, twoWindowMinor).first<{ id: string; first_minor: number; second_minor: number }>();
+  return row ? { id: row.id, firstMinor: row.first_minor, secondMinor: row.second_minor } : null;
+}

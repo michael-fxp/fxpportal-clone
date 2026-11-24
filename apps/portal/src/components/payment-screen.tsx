@@ -4,6 +4,7 @@ import type { PaymentScreen as Screen } from "@/server/payment-flow";
 import { DueDateRequest, ProofForm, ReopenRequestButton, SignOutLink } from "./payment-forms";
 import { playerDate } from "@/lib/dates";
 import { PaymentWizard } from "./payment-wizard";
+import { PackageUpgradeCard } from "./package-upgrade";
 import { YoureInView } from "./youre-in";
 
 /**
@@ -125,6 +126,7 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
           payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"} secondPick={screen.secondPick}
           reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} payInFull={screen.payInFull}
           termsPath={screen.termsPath} revolutTag={screen.help.revolutTag} whatsappUrl={screen.help.whatsappUrl}
+          upgrade={screen.upgrade ? <PackageUpgradeCard upgrade={screen.upgrade} /> : undefined}
           notice={(screen.rejection || screen.card.declined) ? <>
             {screen.rejection && <Alert tone="error" title="We could not confirm your payment">{screen.rejection}</Alert>}
             {screen.card.declined && <Alert tone="warning" title="Pay by bank transfer">{screen.card.declined}</Alert>}

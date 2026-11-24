@@ -12,7 +12,7 @@ import {
   publicCode, quoteMinor, rateOk, revolutTagOk, scheduleText, secondDueOn, todayIn, secondDueText, toEurMinor, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
-import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
+import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, packageUpgradedMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
 import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
@@ -42,9 +42,13 @@ import { redactMailText, withMailEvidence } from "./player-mail-evidence";
 import { emailAlerts } from "@/lib/email-alerts";
 import type { EmailAlert } from "@/lib/email-alerts";
 import { goalsOfRow, goalsView, savedRegions, savedStruggles } from "@/lib/player-goals";
+import { comebackMinor, upgradeAmounts, upgradeBlock, upgradeMinor } from "@/lib/package-upgrade";
+import type { UpgradeFacts } from "@/lib/package-upgrade";
+import { twoWindowRowFor } from "./price-book";
+import { bookEuro } from "@/lib/price-book";
 import { parsePassportCountries } from "@/lib/passport-region";
 import { linesFor } from "./line-library";
-import { pathwayView } from "@/lib/pathway";
+import { laterWindow, pathwayView, windowLabel, windowsText } from "@/lib/pathway";
 import type { PathwayView, PlanPathwayRow } from "@/lib/pathway";
 import type { GoalsView, PlayerGoals, PlayerGoalsRow } from "@/lib/player-goals";
 import { journeyAssets } from "./journey-assets";
@@ -719,7 +723,7 @@ export async function playerRedirect(database: D1Database, user: PlayerSession):
   try { return playerGate(await playerFlowRecord(database, user.id)); }
   catch { log("payment_gate_failed"); return null; }
 }
-const playerPlan = async (database: D1Database, accountId: string) => {
+export const playerPlan = async (database: D1Database, accountId: string) => {
   const found = await playerFlowRecord(database, accountId);
   return found && found.flowVersion === 2 ? loadPlan(database, found.submissionId) : null;
 };
@@ -776,6 +780,15 @@ export type PaymentScreen = {
   secondPick: { min: string; max: string; highlight: string; value: string; amount: string } | null;
   /** Issue #186: when club outreach started (the plan is fully paid), else null. */
   clubOutreachStartedAt: string | null;
+  /**
+   * Issue #226: "Add window 2 before you pay" on a One Window plan with the Full letter, before any payment (`upgradeBlock`). `amount` is the upgrade (Two Window − One Window),
+   * `after` the price of window 2 once One Window is paid; `total` (and `totalLocal` in the offer currency at the locked rate) and `split` are what the plan becomes. Null: no card.
+   */
+  upgrade: UpgradeView | null;
+};
+export type UpgradeView = {
+  amount: string; after: string; total: string; totalLocal: string | null; split: { first: string; second: string } | null;
+  window1: string; window2: string; window2Months: number;
 };
 /** Issue #186: a "Need a different date?" request as the player and the reviewer see it. */
 export type DueDateRequestView = { id: string; requestedOn: string; currentOn: string | null; reason: string; status: "open" | "approved" | "declined"; requestedAt: string; actedAt: string | null; declineReason: string | null };
@@ -911,6 +924,32 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
       return { ...bounds, value: plan.split_due_date && pickOk(plan.split_due_date, today) ? plan.split_due_date : "", amount: euro(plan.split_second_minor!) };
     })() : null,
     clubOutreachStartedAt: plan.club_outreach_started_at,
+    upgrade: await upgradeView(database, plan, { expired, openPayments: payments.results.filter(row => !row.rejected_at).length, banks: settings.banks, rates }),
+  };
+}
+
+/** Issue #226: what the upgrade rule reads from a plan. The split row is looked up only for a plain split that passes every other check (`withRow`). */
+export async function upgradeFacts(database: D1Database, plan: PlanRow, input: { expired: boolean; openPayments: number }): Promise<UpgradeFacts> {
+  const facts: UpgradeFacts = {
+    status: plan.status, package: plan.package, paymentOption: plan.payment_option, splitCustom: plan.split_custom, priceOverride: plan.price_override, scheduleJson: plan.schedule_json,
+    paidInFullCard: plan.paid_in_full_card, paidInFullAt: plan.paid_in_full_at, letterVersion: plan.pw_letter_version, oneWindowMinor: plan.pw_one_window_minor, twoWindowMinor: plan.pw_two_window_minor,
+    expired: input.expired, reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at, openPayments: input.openPayments, splitRow: null,
+  };
+  // Only a plan that passes every other check looks up the Two Window row (a full-payment plan uses it for its price row, when there is one).
+  const block = upgradeBlock(facts);
+  if (block && block !== "no_split_row") return facts;
+  return { ...facts, splitRow: await twoWindowRowFor(database, plan.price_row_id, plan.pw_two_window_minor) };
+}
+async function upgradeView(database: D1Database, plan: PlanRow, input: { expired: boolean; openPayments: number; banks: PaymentSettings["banks"]; rates: ReturnType<typeof lockedRatesOf> }): Promise<UpgradeView | null> {
+  const facts = await upgradeFacts(database, plan, input);
+  if (upgradeBlock(facts)) return null;
+  const one = facts.oneWindowMinor!, two = facts.twoWindowMinor!, next = upgradeAmounts(facts, plan.price_row_id);
+  const currency = offerCurrencyOf(plan.settlement_currency, input.banks, input.rates), local = currency === "EUR" ? null : quoteMinor(next.btMinor, currency, input.rates);
+  const window2 = laterWindow(plan.pw_window1 ?? "", plan.pw_window2_months ?? 0);
+  return {
+    amount: bookEuro(upgradeMinor(one, two)), after: bookEuro(comebackMinor(one)), total: euro(next.btMinor), totalLocal: local === null || local === undefined ? null : moneyMinor(local, currency),
+    split: next.firstMinor !== null && next.secondMinor !== null ? { first: euro(next.firstMinor), second: euro(next.secondMinor) } : null,
+    window1: windowLabel(plan.pw_window1 ?? ""), window2: windowLabel(window2), window2Months: plan.pw_window2_months ?? 0,
   };
 }
 /** "Second payment" for a plain split, "Instalment 3 of 4" for a Custom plan (issue #174). */
@@ -1076,8 +1115,10 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     } else try {
       const saved = payInFull ? JSON.stringify({ firstMinor: plan.split_first_minor, secondMinor: plan.split_second_minor, dueDate: plan.split_due_date }) : null;
       const results = await db.batch([
+        // Issue #226: and only at the package and price this upload read, so a proof sent while the plan is upgraded is refused instead of declaring the old amount.
         insertProof(1, `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2)
-          ${payInFull ? "AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND payment_option = 'split' AND schedule_json IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL)" : ""}`, [plan.submission_id, ...(payInFull ? [plan.submission_id] : [])]),
+          AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND package = ? AND bt_price_minor = ?)
+          ${payInFull ? "AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND payment_option = 'split' AND schedule_json IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL)" : ""}`, [plan.submission_id, plan.submission_id, plan.package, plan.bt_price_minor, ...(payInFull ? [plan.submission_id] : [])]),
         db.prepare(`UPDATE onboarding_submissions SET status = ?, version = version + 1, updated_at = ? WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2 AND ${went}`)
           .bind(next, at, plan.submission_id, paymentId),
         // Evidence only when this upload went in (item 4 of the review).
@@ -1702,6 +1743,78 @@ export async function requestDueDate(request: Request, deps: FlowDeps, user: Pla
     await later(deps, alertReviewers(deps, plan, "due_date", reason));
     return json({ ok: true });
   } catch { log("payment_due_date_request_failed"); return json({ error: "Your request could not be sent. Try again later." }, 500); }
+}
+
+/**
+ * POST /api/player/payment/upgrade (issue #226): the player adds window 2 before paying. One Window becomes Two Window at the price frozen on the plan (the letter's), with the
+ * windows worked out again and, on a plain split, the two payments of the Two Window row of the plan's own list. The locked rates stay, so every currency follows the new price.
+ * One guarded batch: the event is the claim and goes in only while every rule of `upgradeBlock` still holds in the database (status, package, prices, no payment row, not Custom,
+ * offer open, no reopen waiting), so a double click, a stale page or a proof sent at the same moment cannot upgrade twice or after a payment (409, nothing changes).
+ * The sent letter, its number and its PDF stay as they were. The player and the payer get a short confirmation email; the closer and the funds reviewers a notification.
+ */
+export async function upgradePackage(request: Request, deps: FlowDeps, user: PlayerSession | null): Promise<Response> {
+  try {
+    try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
+    if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
+    const database = deps.database, plan = await playerPlan(database, user.id);
+    if (!plan) return json({ error: "No payment is waiting for you." }, 404);
+    const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs);
+    const open = await database.prepare("SELECT COUNT(*) AS n FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL").bind(plan.submission_id).first<{ n: number }>();
+    const facts = await upgradeFacts(database, plan, { expired: deadlinePassed(plan, deps.zone, nowMs), openPayments: open?.n ?? 0 });
+    const block = upgradeBlock(facts);
+    if (block) { log(`package_upgrade_refused_${block}`); return json({ error: UPGRADE_CLOSED }, 409); }
+    const next = upgradeAmounts(facts, plan.price_row_id), one = facts.oneWindowMinor!, two = facts.twoWindowMinor!;
+    const windows = windowsText("two_window", plan.pw_window1 ?? "", String(plan.pw_window2_months ?? ""));
+    const eventId = (deps.newId ?? (() => crypto.randomUUID()))(), claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
+    const before = { package: plan.package, windows: plan.windows, price: euro(plan.bt_price_minor), split: plan.payment_option === "split" ? { first: euro(plan.split_first_minor ?? 0), second: euro(plan.split_second_minor ?? 0) } : null, priceRowId: plan.price_row_id };
+    const after = { package: "two_window", windows, price: euro(next.btMinor), split: next.firstMinor !== null ? { first: euro(next.firstMinor), second: euro(next.secondMinor ?? 0) } : null, priceRowId: next.priceRowId };
+    const detail = { by: "player", from: before, to: after, oneWindow: euro(one), twoWindow: euro(two), upgrade: euro(upgradeMinor(one, two)) };
+    let done = false;
+    try {
+      const results = await database.batch([
+        // The claim: every rule again, against what this request read (package, price and split as read, so a change in between refuses it).
+        database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'package_upgraded',?,?
+          WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2)
+          AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND package = 'one_window' AND payment_option = ? AND bt_price_minor = ? AND COALESCE(split_first_minor, -1) = ?
+            AND COALESCE(split_second_minor, -1) = ? AND price_override = 0 AND schedule_json IS NULL AND split_custom = 0 AND paid_in_full_card = 0 AND paid_in_full_at IS NULL
+            AND (reopen_requested_at IS NULL OR reopened_at IS NOT NULL) AND (offer_deadline_at IS NULL OR offer_deadline_at > ?))
+          AND EXISTS (SELECT 1 FROM plan_pathway WHERE submission_id = ? AND letter_version = 'full' AND one_window_minor = ? AND two_window_minor = ?)
+          AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL)`)
+          .bind(eventId, plan.submission_id, at, user.id, JSON.stringify(detail), plan.submission_id, plan.submission_id, plan.payment_option, plan.bt_price_minor, plan.split_first_minor ?? -1,
+            plan.split_second_minor ?? -1, at, plan.submission_id, one, two, plan.submission_id),
+        database.prepare(`UPDATE payment_plans SET package = 'two_window', windows = ?, bt_price_minor = ?, standard_price_minor = ?, split_first_minor = ?, split_second_minor = ?, price_row_id = ?, updated_at = ?
+          WHERE submission_id = ? AND package = 'one_window' AND ${claimed}`)
+          .bind(windows, next.btMinor, next.standardMinor, next.firstMinor ?? plan.split_first_minor, next.secondMinor ?? plan.split_second_minor, next.priceRowId, at, plan.submission_id, eventId),
+        // A new version, so the scheduled reminders decide again on the new state.
+        database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, plan.submission_id, eventId),
+      ]);
+      done = results[0].meta.changes === 1 && results[1].meta.changes === 1;
+    } catch { log("package_upgrade_database_failed"); }
+    if (!done) return json({ error: UPGRADE_CLOSED }, 409);
+    const upgraded = (await loadPlan(database, plan.submission_id))!;
+    await later(deps, upgradeNotices(deps, upgraded, after.price, at));
+    return json({ ok: true, package: "two_window", price: after.price });
+  } catch { log("package_upgrade_failed"); return json({ error: "Your upgrade could not be saved. Try again later." }, 500); }
+}
+/** The answer when the upgrade is not open any more (paid, proof sent, already upgraded, expired). */
+export const UPGRADE_CLOSED = "The upgrade is only available before you pay. Refresh your payment screen.";
+/** Issue #226: after an upgrade, the email to the player and the payer, the player's in-app notice, and the bell for the closer and the funds reviewers. Never throws. */
+async function upgradeNotices(deps: FlowDeps, plan: PlanRow, price: string, at: string) {
+  try {
+    const database = deps.database, name = nameOf(plan) || "A player", program = `${packageLabel(plan.package)} · ${plan.windows}`;
+    const mail = packageUpgradedMail({ to: plan.player_email, playerName: nameOf(plan), program, price, payment: plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor ? `${euro(plan.split_first_minor)} now, then ${euro(plan.split_second_minor)}` : "In full", baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl });
+    await sendLogged(deps, plan.submission_id, "player", mail, "package_upgraded");
+    if (payerIsSeparate(plan)) await sendLogged(deps, plan.submission_id, "payer", { ...mail, to: plan.payer_email }, "package_upgraded_copy");
+    let { results: staff } = await database.prepare("SELECT id FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1").all<{ id: string }>();
+    if (!staff.length) staff = (await database.prepare("SELECT id FROM account WHERE role = 'admin' AND status = 'active' AND is_player_approver = 1").all<{ id: string }>()).results;
+    const ids = [...new Set([...(plan.submitted_by_user_id ? [plan.submitted_by_user_id] : []), ...staff.map(row => row.id)])];
+    const notice = (accountId: string, title: string, body: string, href: string) => database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), accountId, "package_upgraded", title, body, href, at);
+    await database.batch([
+      ...ids.map(id => notice(id, `${name} upgraded to Two Window`, `New price ${price}. The sent letter stays as it was.`, `/approvals/${plan.submission_id}`)),
+      ...(plan.player_account_id ? [notice(plan.player_account_id, "You upgraded to Two Window", `Your new price is ${price}. Your payment screen shows the new amount.`, "/player/payment")] : []),
+    ]);
+  } catch { log("package_upgrade_notice_failed"); }
 }
 
 type CardBody = Extract<PlanActionBody, { action: "approve_card" | "decline_card" | "contact_first" | "invoice_cancelled" | "return_to_bank" }>;
