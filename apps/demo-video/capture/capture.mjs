@@ -3,21 +3,24 @@
  *
  * Prerequisites (see ../README.md):
  *   - Portal dev server on PORTAL_URL (default http://localhost:3171, GHL_READ_ONLY=1, GHL_API_BASE=http://127.0.0.1:4976)
- *   - GHL stub (`pnpm --filter @fxp/portal video:stub` on :4976)
+ *   - GHL stub (`pnpm --filter @fxp/portal video:stub` on :4976) serving this seed's player (`SEED=<n> node capture/player.mjs` prints the arguments)
+ *   - Search engine Worker (`wrangler dev` in apps/portal-search-engine) for the closer's lead search; this script adds the player to its LOCAL copy
  *   - welcome-pdf Worker on :8787 (`wrangler dev --port 8787`)
  *   - Mail frame server on :8765 serving MAIL_DIR
  *
  * Captures staff (closer, admin) and emails in a desktop viewport (1480x832 @1x) and the player in an iPhone 11 viewport
  * (414x896 @2x -> 828x1792). Encodes each contiguous device segment to assets/seg-<n>.mp4 immediately and deletes raw
  * frames to keep disk usage low. Writes capture/marks.json.
+ *
+ * Every scroll is eased in the page (window.__smooth); `tempo` shortens holds on the closer form, the rules and the CV form (markers get `brisk: true`).
  */
 import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { faker } from "@faker-js/faker";
 import { makeSamples } from "./samples.mjs";
+import { makePlayer } from "./player.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "..");
 const B = process.env.PORTAL_URL ?? "http://localhost:3171", MAILB = process.env.MAIL_URL ?? "http://127.0.0.1:8765";
@@ -29,24 +32,13 @@ const CLOSER = process.env.CLOSER_EMAIL ?? "qa95-closer@example.test", ADMIN = p
 const DESKTOP = { w: 1480, h: 832, dpr: 1 };
 const PHONE = { w: 414, h: 896, dpr: 2 }; // 828x1792 physical iPhone 11 screen
 
-// ---------- Player data (faker, seeded per run) ----------
+// ---------- Player data (faker, seeded per run; see player.mjs) ----------
 const SEED = Number(process.env.SEED ?? Date.now() % 1_000_000);
-faker.seed(SEED);
-const ascii = s => s.normalize("NFKD").replace(/[^A-Za-z]/g, "");
-const FIRST = ascii(faker.person.firstName("male")) || "Leo", LAST = ascii(faker.person.lastName()) || "Marin";
-const EMAIL = `${FIRST}.${LAST}.${faker.number.int({ min: 100, max: 999 })}@example.test`.toLowerCase();
-const PHONE_NUM = `20255501${String(faker.number.int({ min: 0, max: 99 })).padStart(2, "0")}`; // +1 202 555 01xx test range
-const NAME = `${FIRST} ${LAST}`;
-const LETTER = {
-  goal: faker.helpers.arrayElement(["Play professional football in Europe within two seasons", "Earn a pro contract abroad and start every week", "Get to a full-time professional club in Europe"]),
-  level: faker.helpers.arrayElement(["US college", "Semi pro lower", "Amateur top division"]),
-  target: faker.helpers.arrayElement(["Semi pro club in Germany", "Fourth tier club in Germany", "Semi pro club in Central Europe"]),
-  firstMove: faker.helpers.arrayElement(["A trial that turns into a first contract", "Regular minutes at a semi pro club", "A contract offer after a two-week trial"]),
-  pathway: faker.helpers.arrayElement(["One window in Europe puts the player in front of clubs that sign players from US college.", "A European window gives the player trials at clubs that match the level and the goal."]),
-};
-const PLAYER_PASS = `Demo-${faker.string.alphanumeric(10)}-2026!`;
-const ON_SCREEN = `${NAME}, striker, 2026`, CLIP_TITLE = faker.helpers.arrayElement(["Near-post finish from a cross", "Header goal from a corner", "Run in behind and finish"]);
-const SAMPLES = makeSamples(SAMPLES_DIR, { first: FIRST, last: LAST, name: NAME, email: EMAIL, whatsapp: `+1${PHONE_NUM}`, level: LETTER.level, goal: LETTER.goal });
+const P = makePlayer(SEED);
+const { first: FIRST, last: LAST, name: NAME, email: EMAIL, phone: PHONE_NUM, password: PLAYER_PASS } = P;
+const ON_SCREEN = `${NAME}, striker, 2026`, CLIP_TITLE = P.clipTitle;
+const SAMPLES = makeSamples(SAMPLES_DIR, { first: FIRST, last: LAST });
+const ENGINE = process.env.ENGINE_DIR ?? path.resolve(ROOT, "../portal-search-engine");
 
 // ---------- Virtual clock & segmented recording ----------
 fs.rmSync(FRAMES, { recursive: true, force: true }); fs.mkdirSync(FRAMES, { recursive: true });
@@ -55,19 +47,21 @@ for (const old of fs.readdirSync(path.join(ROOT, "assets")).filter(f => /^(seg-\
 
 const steps = [], markers = [], waits = [], typing = [], masks = [], chrome = [], segments = [];
 const now = () => Date.now();
-const pause = (ms = 1200) => new Promise(r => setTimeout(r, ms));
+// Owner change 2: `tempo` below 1 shortens every hold (the closer form and the CV form move briskly); the build gives those markers a shorter 1x window too.
+let tempo = 1;
+const pause = (ms = 1200) => new Promise(r => setTimeout(r, ms * tempo));
 
 let segBaseMs = 0, segWallStart = null, segFrames = [], segSeq = 0, segDevice = null, segCount = 0;
 let cdp = null, active = null;
 const rel = () => (segWallStart == null ? segBaseMs : segBaseMs + Math.max(0, now() - segWallStart));
 
-const STEP_LABEL = { 1: "Closer setup", 2: "Letter email", 3: "Letter PDF", 4: "Set password", 5: "Payment", 6: "Proof sent", 7: "Funds received", 8: "You're in", 9: "CV upload", 10: "Video highlights", 11: "What's next" };
+const STEP_LABEL = { 1: "Closer setup", 2: "Letter email", 3: "Letter PDF", 4: "Set password", 5: "Home", 6: "Payment", 7: "Proof sent", 8: "Funds received", 9: "You're in", 10: "CV", 11: "Video highlights", 12: "What's next" };
 function step(n, role, caption) {
   const t = rel(); const last = steps.at(-1); if (last && last.tEnd == null) last.tEnd = t;
   steps.push({ n, label: STEP_LABEL[n], role, caption, tStart: t, tEnd: null });
   console.error(`step ${n} ${STEP_LABEL[n]} (${segDevice ?? "?"} @ ${(t / 1000).toFixed(1)}s)`);
 }
-const marker = (kind, label, caption) => markers.push({ t: rel(), kind, label, step: steps.at(-1)?.n ?? 0, ...(caption ? { caption } : {}) });
+const marker = (kind, label, caption) => markers.push({ t: rel(), kind, label, step: steps.at(-1)?.n ?? 0, ...(caption ? { caption } : {}), ...(tempo < 1 && kind !== "role" ? { brisk: true } : {}) });
 const setChrome = (url, title, theme = "dark") => chrome.push({ t: rel(), url, title, theme });
 async function wait(label, fn) { const a = rel(); const r = await fn(); waits.push({ label, tStart: a, tEnd: rel() }); return r; }
 
@@ -76,7 +70,20 @@ const ARROW = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" vi
 const HAND = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M9 2.5c-.9 0-1.6.7-1.6 1.6v9.2l-1.6-1.7c-.7-.7-1.8-.7-2.4 0-.6.6-.6 1.5-.1 2.2l4.3 5.7c1 1.4 2.6 2.2 4.3 2.2h3.3c2.8 0 5-2.2 5-5v-5.2c0-.9-.7-1.6-1.6-1.6s-1.6.7-1.6 1.6V9.9c0-.9-.7-1.6-1.6-1.6s-1.6.7-1.6 1.6V9c0-.9-.7-1.6-1.6-1.6s-1.6.7-1.6 1.6V4.1c0-.9-.7-1.6-1.6-1.6z" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/></svg>`;
 const BEAM = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M8.5 3h2.2c.6 0 1 .3 1.3.7.3-.4.7-.7 1.3-.7h2.2M8.5 21h2.2c.6 0 1-.3 1.3-.7.3.4.7.7 1.3.7h2.2M12 4v16M10 12h4" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M8.5 3h2.2c.6 0 1 .3 1.3.7.3-.4.7-.7 1.3-.7h2.2M8.5 21h2.2c.6 0 1-.3 1.3-.7.3.4.7.7 1.3.7h2.2M12 4v16M10 12h4" fill="none" stroke="#000" stroke-width="1.2" stroke-linecap="round"/></svg>`;
 
-const DESKTOP_CURSOR = `(() => { if (window.__cur || window !== window.top) return; window.__cur = 1; const S = { arrow: ${JSON.stringify(ARROW)}, hand: ${JSON.stringify(HAND)}, beam: ${JSON.stringify(BEAM)} }, HOT = { arrow: [2, 1.5], hand: [8.5, 2.5], beam: [12, 12] };
+// Owner change 1: every scroll is smooth. window.__smooth(el|null, y) eases a scroller (the page by default) to y with easeInOutCubic and resolves when it settles.
+// Local-only notices (the mail guard's "Not sent (test environment)" and the unset CV Generator address) are hidden: they never show outside a local run.
+const PAGE_HELPERS = `(() => { if (window.__smooth) return;
+  window.__smooth = (el, y) => new Promise(res => { const s = el || document.scrollingElement; document.documentElement.style.scrollBehavior = 'auto'; if (el) el.style.scrollBehavior = 'auto';
+    const y0 = s.scrollTop, y1 = Math.max(0, Math.min(s.scrollHeight - s.clientHeight, y)), d = y1 - y0; if (Math.abs(d) < 2) return res(0);
+    const dur = Math.min(1150, Math.max(420, Math.abs(d) * 0.95)), t0 = performance.now(), ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const tick = n => { const k = Math.min(1, (n - t0) / dur); s.scrollTop = y0 + d * ease(k); k < 1 ? requestAnimationFrame(tick) : setTimeout(() => res(d), 60); }; requestAnimationFrame(tick); });
+  window.__scroller = el => { for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) { const o = getComputedStyle(a).overflowY; if ((o === 'auto' || o === 'scroll') && a.scrollHeight > a.clientHeight + 2) return a; } return null; };
+  const hide = () => { for (const a of document.querySelectorAll('.fxp-alert')) if (/^Not sent \\(test environment\\)/.test((a.textContent || '').trim())) a.style.display = 'none';
+    for (const q of document.querySelectorAll('p')) if (/CV_GENERATOR_URL/.test(q.textContent || '')) q.style.display = 'none'; };
+  const watch = () => { hide(); new MutationObserver(hide).observe(document.body, { childList: true, subtree: true }); };
+  document.readyState === 'loading' ? addEventListener('DOMContentLoaded', watch) : watch(); })();`;
+
+const DESKTOP_CURSOR = PAGE_HELPERS + `(() => { if (window.__cur || window !== window.top) return; window.__cur = 1; const S = { arrow: ${JSON.stringify(ARROW)}, hand: ${JSON.stringify(HAND)}, beam: ${JSON.stringify(BEAM)} }, HOT = { arrow: [2, 1.5], hand: [8.5, 2.5], beam: [12, 12] };
   const add = () => { if (document.getElementById('__c')) return;
   const st = document.createElement('style'); st.textContent = 'nextjs-portal{display:none!important}#__c{position:fixed;z-index:2147483647;pointer-events:none;width:24px;height:24px;left:0;top:0;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.45)) drop-shadow(0 2px 4px rgba(0,0,0,.25));will-change:transform}.__r{position:fixed;z-index:2147483646;pointer-events:none;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:rgba(201,160,80,.32);border:2px solid rgba(255,255,255,.78);animation:__r .5s ease-out forwards}@keyframes __r{from{transform:scale(.25);opacity:1}to{transform:scale(1.5);opacity:0}}';
   document.head.appendChild(st); const c = document.createElement('div'); c.id = '__c'; document.body.appendChild(c);
@@ -87,7 +94,7 @@ const DESKTOP_CURSOR = `(() => { if (window.__cur || window !== window.top) retu
   addEventListener('mousedown', e => { const r = document.createElement('div'); r.className = '__r'; r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px'; document.body.appendChild(r); setTimeout(() => r.remove(), 600); }, true); };
   document.readyState === 'loading' ? addEventListener('DOMContentLoaded', add) : add(); })()`;
 
-const TOUCH_CURSOR = `(() => { if (window.__cur || window !== window.top) return; window.__cur = 1;
+const TOUCH_CURSOR = PAGE_HELPERS + `(() => { if (window.__cur || window !== window.top) return; window.__cur = 1;
   const add = () => { if (document.getElementById('__c')) return;
   const st = document.createElement('style'); st.textContent = 'nextjs-portal{display:none!important}.ds-player-shell__top{padding-top:52px!important}#__c{position:fixed;z-index:2147483647;pointer-events:none;width:28px;height:28px;margin:-14px 0 0 -14px;left:0;top:0;border-radius:50%;background:rgba(201,160,80,.28);border:2px solid rgba(247,244,236,.75);box-shadow:0 2px 8px rgba(0,0,0,.35);will-change:transform}.__r{position:fixed;z-index:2147483646;pointer-events:none;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(201,160,80,.42);border:2px solid rgba(255,255,255,.88);animation:__r .45s ease-out forwards}@keyframes __r{from{transform:scale(.3);opacity:1}to{transform:scale(1.55);opacity:0}}';
   document.head.appendChild(st); const c = document.createElement('div'); c.id = '__c'; document.body.appendChild(c);
@@ -203,17 +210,22 @@ async function focus(page, device = null, chromeInfo = null) {
   await pause(400);
 }
 
+// Owner change 1: no jump cuts. `reveal` eases the element's own scroll box, then the page, so the element sits in the comfortable band of the screen
+// (clear of the phone's top bar and floating tab island); it does nothing when the element is already there.
+async function reveal(p, loc) {
+  await p.evaluate(PAGE_HELPERS).catch(() => {});
+  const band = p === player ? [118, 160] : [72, 64];
+  await loc.evaluate(async (el, [top, bottom]) => {
+    const box = window.__scroller(el);
+    if (box) { const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r.top < b.top + 8 || r.bottom > b.bottom - 8) await window.__smooth(box, box.scrollTop + (r.top + r.height / 2) - (b.top + b.height / 2)); }
+    const r = el.getBoundingClientRect(), room = innerHeight - top - bottom;
+    if (r.top < top || r.bottom > innerHeight - bottom) await window.__smooth(null, scrollY + (r.height > room ? r.top - top : r.top + r.height / 2 - (top + room / 2)));
+  }, band);
+}
 async function moveTo(p, loc, label) {
-  await loc.evaluate(el => el.scrollIntoView({ block: "center", inline: "nearest" })).catch(() => loc.scrollIntoViewIfNeeded());
-  await pause(120);
-  let b = await loc.boundingBox();
+  await reveal(p, loc);
+  const b = await loc.boundingBox();
   if (!b) throw new Error(`no box: ${label}`);
-  // On mobile, keep tap targets clear of the fixed floating bottom tab island (~115px) and top notch (~52px).
-  if (p === player && b.y + b.height > PHONE.h - 115) {
-    await p.evaluate(dy => window.scrollBy(0, dy), Math.ceil(b.y + b.height - (PHONE.h - 150)));
-    await pause(150);
-    b = await loc.boundingBox();
-  }
   await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 18 });
   if (label) marker("hover", label);
   await pause(220);
@@ -228,7 +240,7 @@ async function type(p, loc, text, label) {
   await click(p, loc, label);
   await loc.fill("");
   const a = rel();
-  await p.keyboard.type(text, { delay: 38 });
+  await p.keyboard.type(text, { delay: tempo < 1 ? 22 : 38 });
   typing.push({ label, tStart: a, tEnd: rel() });
   await pause(250);
 }
@@ -257,7 +269,8 @@ async function settle(p, quiet = 1800, max = 25000) {
   await p.waitForLoadState("load").catch(() => {});
   await p.evaluate(p === player ? TOUCH_CURSOR : DESKTOP_CURSOR).catch(() => {});
 }
-const wheel = async (p, dy) => { await p.mouse.wheel(0, dy); await pause(750); };
+const wheel = async (p, dy) => { await p.evaluate(PAGE_HELPERS).catch(() => {}); await p.evaluate(dy => window.__smooth(null, scrollY + dy), dy); await pause(450); };
+const toTop = async p => { await p.evaluate(PAGE_HELPERS).catch(() => {}); await p.evaluate(() => window.__smooth(null, 0)); await pause(250); };
 async function signOut(p) { await p.evaluate(() => fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {})).catch(() => {}); }
 async function login(p, email, password, attempt = 1) {
   await signOut(p);
@@ -277,26 +290,17 @@ async function login(p, email, password, attempt = 1) {
     await login(p, email, password, 2);
   }
 }
+// Signs in through the auth API without recording (no typing on screen): staff sessions start off camera.
+async function quietLogin(p, email, password) {
+  await signOut(p);
+  await p.goto(`${B}/login`); await p.waitForLoadState("networkidle");
+  const status = await p.evaluate(async ([email, password]) => (await fetch("/api/auth/sign-in/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password }) })).status, [email, password]);
+  if (status !== 200) throw new Error(`sign in answered ${status}`);
+}
 const sql = q => {
   const out = execFileSync("node_modules/.bin/wrangler", ["d1", "execute", "portal-db-local", "--local", "--json", "--command", q], { cwd: PORTAL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   return JSON.parse(out.slice(out.indexOf("[")))[0].results;
 };
-
-// Mobile journey disclosure helper (closed by default on 414x896).
-async function openJourney(p) {
-  const toggle = p.locator(".ds-player-card .ds-progress-disclosure__toggle").first();
-  if (await toggle.count() && (await toggle.getAttribute("aria-expanded")) === "false") {
-    await click(p, toggle, "Your journey");
-    await pause(500);
-  }
-}
-async function closeJourney(p) {
-  const toggle = p.locator(".ds-player-card .ds-progress-disclosure__toggle").first();
-  if (await toggle.count() && (await toggle.getAttribute("aria-expanded")) === "true") {
-    await click(p, toggle, "Close journey");
-    await pause(350);
-  }
-}
 
 // Emails in an inbox frame (served from MAIL_DIR), opened in the desktop Email tab.
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -349,74 +353,75 @@ async function run(name, fn) {
 }
 
 sql("DELETE FROM auth_rate_limits");
+// The lead the closer searches for: one row in the search engine's LOCAL copy (the GHL stub serves the same contact, see README Phase A).
+execFileSync(path.join(ENGINE, "node_modules/.bin/wrangler"), ["d1", "execute", "portal-search-engine-db", "--local", "--command",
+  `INSERT OR REPLACE INTO search_contact (id, first_name, last_name, email, first_name_lc, last_name_lc, email_lc, run_id) VALUES ('${P.contactId}', '${FIRST}', '${LAST}', '${EMAIL}', '${FIRST.toLowerCase()}', '${LAST.toLowerCase()}', '${EMAIL}', 'demo')`],
+  { cwd: ENGINE, stdio: "ignore" });
+
+// Custom selects: the trigger button next to select[name], then the option. `typeIt` filters long lists (countries) by typing.
+async function choose(p, name, option, label, typeIt = false) {
+  const sid = await p.locator(`select[name="${name}"]`).getAttribute("id");
+  await click(p, p.locator(`[id="${sid}-trigger"]`), label); await pause(300);
+  if (typeIt) { await p.keyboard.type(option, { delay: 40 }); await pause(300); }
+  await click(p, p.getByRole("option", { name: option, exact: true }).first(), option);
+}
+const radio = (p, name, value, label) => click(p, p.locator(`input[name=${name}][value="${value}"]`).locator("xpath=.."), label);
 
 try {
   await run("setup", async () => {
     const p = admin;
-    await focus(p, "desktop", { url: "portal.futxperform.com/login", title: "Sign in · FUTXPERFORM" });
-    await login(p, CLOSER, PASS);
-    await p.goto(`${B}/onboarding`);
-    await p.waitForLoadState("networkidle");
+    await quietLogin(p, CLOSER, PASS);
+    await p.goto(`${B}/onboarding`); await p.waitForLoadState("networkidle");
+    await focus(p, "desktop", { url: "portal.futxperform.com/onboarding", title: "Onboard player · FUTXPERFORM" });
     await p.evaluate(DESKTOP_CURSOR).catch(() => {});
-    setChrome("portal.futxperform.com/onboarding", "Onboarding · FUTXPERFORM");
-    step(1, "Closer", "Register the player on the call: Pay in full");
-    await hover(p, p.locator(".ds-progress-steps, [aria-label*='steps' i]").first(), "Stepper: 1 Onboarding current", 1100).catch(() => {});
-    await type(p, p.locator("input[name=firstName]"), FIRST, "First name");
-    await type(p, p.locator("input[name=lastName]"), LAST, "Last name");
-    await type(p, p.locator("input[name=playerEmail]"), EMAIL, "Email");
+    setChrome("portal.futxperform.com/onboarding", "Onboard player · FUTXPERFORM");
+    step(1, "Closer", "Register the player on the call: Pay in full, €2,500.00");
+    await hover(p, p.locator("h1").first(), "Onboard player", 900);
+    tempo = 0.4;
+    await type(p, p.locator("input[name=leadSearch]"), FIRST, "Find the lead");
+    const lead = p.getByRole("option").filter({ hasText: EMAIL }).first();
+    await lead.waitFor(); await pause(700);
+    await click(p, lead, "Lead prefill");
+    await wait("prefill", () => p.waitForFunction(e => document.querySelector("input[name=playerEmail]")?.value === e, EMAIL));
+    await hover(p, p.locator("input[name=playerEmail]"), "Prefilled email", 700);
     await type(p, p.locator("input[name=whatsapp_national]"), PHONE_NUM, "WhatsApp");
-    await pick(p, p.locator("button[id$='-trigger']").filter({ hasText: "One Window or Two Window" }), "One Window", "Package");
-    await type(p, p.locator("input[name=windows]"), "Winter 2027", "Windows");
-    await hover(p, p.locator("button[id$='-trigger']").filter({ hasText: "Pay in full" }).first(), "Pay in full", 700);
-    await type(p, p.locator("input[name=btPrice]"), "2500", "Bank transfer price"); await pause(700);
-    await hover(p, p.getByText(/€2,630\.00/).first(), "Standard price €2,630.00", 1100);
-    await hover(p, p.getByText(/Saving €/).first(), "Saving", 1000);
-    await click(p, p.locator("button.ds-date-picker").filter({ hasText: "As agreed on the call" }), "Offer expiry date"); await pause(550);
-    await click(p, p.locator("[role=grid] button:not([disabled]):visible").last(), "Last day"); await pause(450);
-    await click(p, p.locator("input[name=offerExpiresTime]"), "Offer ends at"); await p.locator("input[name=offerExpiresTime]").fill("18:00"); await pause(350);
-    await click(p, p.locator("button[id$='-trigger']").filter({ hasText: "Choose a country" }), "Country"); await pause(300); await p.keyboard.type("Germany", { delay: 55 }); await pause(350); await p.keyboard.press("Enter"); await pause(450);
-    const zone = p.locator("button[id$='-trigger']").filter({ hasText: "Choose a time zone" });
-    if (await zone.count()) { await click(p, zone, "Time zone"); await pause(350); await click(p, p.getByRole("option").first(), "Default zone"); }
-    else await hover(p, p.getByText("Player's time zone").first(), "Time zone (default)", 600);
-    await type(p, p.locator("input[name=payerName]"), NAME, "Payer");
-    await type(p, p.locator("input[name=payerEmail]"), EMAIL, "Payer email");
-    await type(p, p.locator("input[name=payerWhatsapp_national]"), PHONE_NUM, "Payer WhatsApp");
-    await hover(p, p.locator("button.ds-date-picker").filter({ hasText: /\d{4}/ }).last(), "Strategy call date (today)", 700);
-    await type(p, p.locator("input[name=letterGoal]"), LETTER.goal, "Goal");
-    await type(p, p.locator("input[name=playingLevel]"), LETTER.level, "Playing level"); await pause(450);
-    await tick(p, p.locator("input[name=playingLevelConfirmed]"), "Confirm level");
-    await type(p, p.locator("input[name=targetLevel]"), LETTER.target, "Target");
-    await type(p, p.locator("input[name=firstMove]"), LETTER.firstMove, "First move");
-    const pathway = p.locator("textarea[name=pathway]");
-    if ((await pathway.inputValue()).trim()) await hover(p, pathway, "Why this pathway (default)", 800);
-    else await type(p, pathway, LETTER.pathway, "Why this pathway");
-    await pick(p, p.locator("button[id$='-trigger']").filter({ hasText: "Choose the route" }), "North America to Europe", "Route"); await pause(1000);
-    const story = p.locator("button[id$='-trigger']").filter({ hasText: /case study/i });
-    if (await story.count() && /Choose a case study/.test(await story.first().innerText())) await pick(p, story.first(), "No case study", "Case study");
-    else await hover(p, p.getByText("Case study").first(), "Case study", 700);
-    await tick(p, p.locator("input[name=consent]"), "Consent"); await pause(450);
+    await choose(p, "country", "United States", "Country", true);
+    await choose(p, "package", "Two Window", "Program");
+    await choose(p, "priceRowId", "€2,500 in full, or €1,600 + €1,000", "Price Book price");
+    await hover(p, p.getByText("Price list: Main").first(), "Price list", 600);
+    await type(p, p.locator("input[name=windows]"), "Summer 2027", "Windows");
+    await hover(p, p.locator(`[id="${await p.locator("select[name=paymentOption]").getAttribute("id")}-trigger"]`), "Pay in full", 600);
+    await choose(p, "currency", "EUR", "Currency");
+    await radio(p, "expiryPreset", "7d", "Offer expiry");
+    await hover(p, p.getByText(/^Ends /).first(), "Offer ends", 700);
+    await radio(p, "euHome", "no", "VAT question");
+    await hover(p, p.getByText("Player is paying").first(), "Payer", 600);
+    await hover(p, p.locator("button").filter({ hasText: /\d{4}$/ }).filter({ hasText: /[A-Z][a-z]+ \d{1,2}, \d{4}/ }).first(), "Strategy call date", 500).catch(() => {});
+    await choose(p, "goal", "Play abroad on a paid contract", "Letter fields");
+    await type(p, p.locator("input[name=letterGoal]"), P.letterGoal, "In their words");
+    await choose(p, "playingLevel", "College or academy", "Current level");
+    await type(p, p.locator("input[name=playingLevelDetail]"), P.levelDetail, "Level detail");
+    await choose(p, "route", "North America to Europe", "Route");
+    await choose(p, "targetCountry", "Germany", "Target country", true);
+    const story = p.locator(`[id="${await p.locator("select[name=caseStudy]").getAttribute("id")}-trigger"]`);
+    if (!/^No case study/.test((await story.innerText()).trim())) await choose(p, "caseStudy", "No case study", "Case study");
+    await tick(p, p.locator("input[name=routeConfirmed]"), "Route confirmed");
+    await hover(p, p.locator("textarea[name=pathway]"), "Why this pathway", 700);
+    await tick(p, p.locator("input[name=consent]"), "Consent");
     await click(p, p.getByRole("button", { name: "Save registration" }), "Save registration");
     await wait("save", async () => {
       for (let i = 0; i < 40 && !id; i++) {
         const r = sql(`SELECT s.id FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_email = '${EMAIL}' AND p.invite_link IS NOT NULL AND p.letter_snapshot_json IS NOT NULL`);
-        if (r[0]) id = r[0].id;
-        else await pause(1000);
+        if (r[0]) id = r[0].id; else await pause(1000);
       }
+      await p.waitForURL(u => /^\/closers\/.+/.test(u.pathname), { timeout: 30000 }); await p.waitForLoadState("networkidle");
     });
     if (!id) throw new Error("no submission with invite link and letter snapshot");
-    await pause(1500);
-    // Admin view after setup.
-    await login(p, ADMIN, PASS);
-    await p.goto(`${B}/approvals/${encodeURIComponent(id)}`);
-    await p.waitForLoadState("networkidle");
+    tempo = 1;
     await p.evaluate(DESKTOP_CURSOR).catch(() => {});
-    setChrome("portal.futxperform.com/approvals/…", "Approvals · FUTXPERFORM");
-    marker("role", "Admin", "Registered: Onboarding done, Payment is current");
-    marker("hover", "Admin: stepper Onboarding done, Payment current");
-    await pause(1600);
-    await hover(p, p.getByText(/Logins?/).first(), "Logins card (Resend login link)", 1300).catch(() => {});
-    await hover(p, p.getByRole("heading", { name: "Payment plan" }).first(), "Payment plan", 1300).catch(() => {});
-    await wheel(p, 280);
+    setChrome("portal.futxperform.com/closers/…", "Player · FUTXPERFORM");
+    await hover(p, p.getByText("Awaiting payment").first(), "Saved", 1600);
+    await hover(p, p.getByText("Registration summary").first(), "Registration summary", 1200);
   });
 
   await run("letter", async () => {
@@ -428,11 +433,12 @@ try {
     mails = JSON.parse(fs.readFileSync(`${MAIL_DIR}/mails.json`, "utf8"));
     step(2, "Email", "One email: the Acceptance Letter and the login");
     await showMail("letter", "FUTXPERFORM-Acceptance-Letter.pdf", { url: "mail.example.test/inbox", title: "Inbox · Acceptance Letter" });
-    step(3, "Email", `Acceptance Letter PDF · ${plan.reference}`);
+    step(3, "Email", `Acceptance Letter PDF on the letterhead · ${plan.reference}`);
     fs.writeFileSync(`${MAIL_DIR}/pdf.html`, FRAME({ subject: "FUTXPERFORM-Acceptance-Letter.pdf", to: EMAIL }, `<img alt="Acceptance Letter" src="letter.png">`, "PDF"));
-    await showPage("pdf.html", "Acceptance Letter PDF", 660, { url: "mail.example.test/FUTXPERFORM-Acceptance-Letter.pdf", title: "Acceptance Letter PDF" });
+    await showPage("pdf.html", "Acceptance Letter PDF", 640, { url: "mail.example.test/FUTXPERFORM-Acceptance-Letter.pdf", title: "Acceptance Letter PDF" });
+    await wheel(mailTab, 300);
     marker("hover", "Letter amounts");
-    await pause(5000);
+    await pause(5200);
   });
 
   await run("password", async () => {
@@ -443,7 +449,7 @@ try {
     step(4, "Player", "Set a password from the email's button");
     await wait("open link", async () => { await p.goto(link); await p.waitForLoadState("networkidle"); });
     await p.evaluate(TOUCH_CURSOR).catch(() => {});
-    await pause(1400);
+    await hover(p, p.getByRole("heading", { name: new RegExp(`^${FIRST}, welcome`) }).first(), "First-name welcome", 1500);
     await type(p, p.locator("input[name=password]"), PLAYER_PASS, "Password");
     await type(p, p.locator("input[name=confirmPassword]"), PLAYER_PASS, "Confirm password");
     await click(p, p.getByRole("button", { name: /Set password/ }), "Set password");
@@ -455,227 +461,201 @@ try {
     await wait("portal", () => settle(p, 1200));
   });
 
-  await run("terms", async () => {
+  await run("home", async () => {
     const p = player;
     if (!p.url().includes("/player/home")) await wait("home", async () => { await p.goto(`${B}/player/home`); await settle(p, 1200); });
-    step(5, "Player", "Step 1 Payment: Terms of Service, then the wizard");
-    await pause(1200);
-    // Show the new mobile shell: standalone PlayerShieldCard, glass card, and collapsed journey disclosure.
-    await openJourney(p);
-    await hover(p, p.getByText("Welcome video").first(), "Locked step", 1000).catch(() => {});
-    await closeJourney(p);
-    await wheel(p, 480); await wheel(p, 620);
-    await tick(p, p.locator("input[name=terms]"), "Accept the Terms of Service");
-    await click(p, p.getByRole("button", { name: "Accept and continue" }), "Accept and continue");
-    await wait("terms reload", async () => { await settle(p, 1000); await p.locator(".pay-wizard").first().waitFor({ timeout: 30000 }); });
+    step(5, "Player", "Home before payment: five blocks, then Complete your payment");
     await pause(900);
+    for (const [h, label] of [["Welcome to FUTXPERFORM", "Welcome block"], ["Transfer window", "Transfer window"], ["Your journey", "Your journey"], ["Your CV draft", "CV draft"], ["Your contacts", "Contacts"]]) {
+      await hover(p, p.getByRole("heading", { name: h, exact: true }).first(), label, label === "CV draft" ? 1700 : 1200);
+    }
+    await toTop(p);
+    await click(p, p.getByRole("button", { name: "Complete your payment" }).or(p.getByRole("link", { name: "Complete your payment" })).first(), "Complete your payment");
+    await wait("payment", async () => { await p.locator(".pay-wizard").first().waitFor({ timeout: 30000 }); await settle(p, 800); });
   });
 
-  const cur = p => p.locator(".pay-wizard__step:not([hidden])"), cont = p => p.locator(".pay-wizard__nav").getByRole("button", { name: "Continue" });
+  const cur = p => p.locator(".pay-wizard__step:not([hidden])"), cont = p => p.locator(".pay-wizard__step:not([hidden]), .pay-wizard__nav").getByRole("button", { name: "Continue" }).first();
   await run("wizard", async () => {
     const p = player; startMasks(p);
-    await hover(p, cur(p).locator(".ds-price__value").first(), "Price", 1000);
-    await hover(p, cur(p).locator(".ds-price__saving").first(), "Saving", 900);
-    for (const row of await cur(p).locator(".ds-property").all()) await hover(p, row, "Plan row", 500);
-    await hover(p, cur(p).getByText("Bank transfer").first(), "How you pay: Bank transfer", 900);
+    step(6, "Player", "Payment: plan, bank details with copy buttons, proof, review");
+    await hover(p, cur(p).getByText("€2,500.00").first(), "Price", 1300);
+    await hover(p, cur(p).getByText("In full").first(), "Plan rows", 900);
+    await hover(p, cur(p).getByText("Bank transfer").first(), "How you pay", 700);
     await click(p, cont(p), "Continue"); await pause(800);
-    await hover(p, cur(p).locator(".ds-bank__reference").first(), "Payment reference", 1400);
-    const own = (await cur(p).getByRole("tab", { selected: true }).textContent())?.trim();
-    const otherTab = own === "EUR" ? "USD" : "EUR";
-    const tabBtn = cur(p).getByRole("tab", { name: otherTab });
-    if (await tabBtn.count()) {
-      await click(p, tabBtn, otherTab); await pause(1400);
-      if (own) { await click(p, cur(p).getByRole("tab", { name: own }), own); await pause(1200); }
-    }
-    await wheel(p, 260); await pause(900);
-    await hover(p, cur(p).getByText("Drag your proof here").first(), "Upload proof", 700);
-    await p.locator(".pay-wizard__step:not([hidden]) input[type=file]").setInputFiles(path.join(ROOT, "capture/proof.png")); await pause(1000);
-    await hover(p, cur(p).getByText("proof.png").first(), "proof.png", 900).catch(() => {});
-    await click(p, cont(p), "Continue"); await pause(800);
+    await hover(p, cur(p).locator(".ds-bank__reference").first(), "Payment reference", 1100);
+    await click(p, cur(p).locator(".ds-bank__reference .ds-copy").first(), "Copy reference"); await pause(700);
+    await click(p, cur(p).locator(".ds-bank__send .ds-copy").first(), "Copy amount"); await pause(600);
+    for (const row of (await cur(p).locator(".ds-bank__row").all()).slice(0, 4)) await hover(p, row, "Bank row", 650);
+    await hover(p, cur(p).getByText(/Drag your proof here/).first(), "Upload proof", 700);
+    await p.locator(".pay-wizard__step:not([hidden]) input[name=proof]").setInputFiles(path.join(ROOT, "capture/proof.png")); await pause(1000);
+    await hover(p, cur(p).getByText("proof.png").first(), "proof.png", 800).catch(() => {});
+    await click(p, p.locator(".pay-wizard__nav").getByRole("button", { name: "Continue" }), "Continue"); await pause(800);
     const rv = p.locator(".pay-review");
-    for (const sec of await rv.locator(".pay-review__section").all()) await hover(p, sec, "Review row", 750);
-    await click(p, rv.getByRole("button", { name: /Change\s*transfer/i }), "Change transfer"); await pause(1100);
-    await click(p, cont(p), "Continue"); await pause(900);
-    await click(p, p.locator(".pay-review").getByRole("button", { name: /Preview/ }), "Preview proof"); await pause(1600);
-    await p.keyboard.press("Escape"); await pause(650);
-    await hover(p, p.locator(".pay-review__total"), "You send", 1000);
-    await click(p, p.locator(".pay-review").getByRole("button", { name: /Copy/ }).first(), "Copy reference"); await pause(750);
-    await tick(p, p.locator("input[name=sentTick]"), "I sent the transfer"); await pause(600);
-    await click(p, p.locator(".pay-review").getByRole("button", { name: "Send proof" }), "Send proof");
-    await wait("send proof", async () => { await settle(p, 1000); await p.getByText("Payment sent, we're verifying").first().waitFor({ timeout: 30000 }); });
+    for (const sec of await rv.locator(".pay-review__section").all()) await hover(p, sec, "Review row", 650);
+    await hover(p, rv.locator(".pay-review__total"), "You send", 900);
+    await tick(p, p.locator("input[name=sentTick]"), "I sent and agree"); await pause(900);
+    await click(p, p.getByRole("button", { name: "Send proof" }), "Send proof");
+    await wait("send proof", async () => { await p.getByText("Generate your Confirmed Payment Invoice").first().waitFor({ timeout: 30000 }); await settle(p, 800); });
     stopMasks();
-    step(6, "Player", "Proof sent: we're verifying, steps 2 to 6 open");
-    await pause(1200);
-    for (const row of await p.locator(".ds-result__row").all()) await hover(p, row, "Receipt row", 450);
-    await p.evaluate(() => window.scrollTo(0, 0)); await pause(450);
-    await openJourney(p);
-    await hover(p, p.locator('[aria-label="Setup steps"]').getByText("Welcome video").first(), "Step 2 open", 1500).catch(() => {});
+  });
+
+  await run("invoice", async () => {
+    const p = player;
+    step(7, "Player", "Proof sent: the Confirmed Payment Invoice details, then we're verifying");
+    await hover(p, p.getByText("Generate your Confirmed Payment Invoice").first(), "Invoice screen", 1800);
+    await type(p, p.locator("input[name=street]"), "100 Test Street", "Street");
+    await type(p, p.locator("input[name=city]"), "Springfield", "City");
+    await type(p, p.locator("input[name=postcode]"), "20001", "Postcode");
+    await hover(p, p.locator("input[name=email]"), "Invoice email", 700);
+    await tick(p, p.locator("input[name=confirm]"), "Confirm invoice details");
+    await click(p, p.getByRole("button", { name: "Generate my invoice" }), "Generate my invoice");
+    await wait("invoice saved", async () => { await p.getByText("Payment sent, we're verifying").first().waitFor({ timeout: 30000 }); await settle(p, 800); });
+    await toTop(p);
+    await hover(p, p.getByText("Payment sent, we're verifying").first(), "We're verifying", 1500);
+    await hover(p, p.getByText("Reference", { exact: true }).first(), "Receipt", 1200).catch(() => {});
   });
 
   await run("funds", async () => {
     const p = admin;
+    await quietLogin(p, ADMIN, PASS);
+    await p.goto(`${B}/approvals/${encodeURIComponent(id)}`); await p.waitForLoadState("networkidle");
     await focus(p, "desktop", { url: "portal.futxperform.com/approvals/…", title: "Approvals · FUTXPERFORM" });
-    await wait("approvals", async () => { await p.goto(`${B}/approvals/${encodeURIComponent(id)}`); await p.waitForLoadState("networkidle"); });
     await p.evaluate(DESKTOP_CURSOR).catch(() => {});
-    step(7, "Admin", "Check the proof, record €2,500.00, Funds received");
-    await pause(1200);
+    step(8, "Admin", "Check the proof, record €2,500.00, tick Funds received");
+    await hover(p, p.getByRole("heading", { name: "Payment plan" }).first(), "Payment plan", 1100);
     await click(p, p.getByRole("button", { name: "Proof checked" }), "Proof checked");
-    await p.getByText("Proof checked.").first().waitFor(); await pause(1100);
+    await p.getByText("Proof checked.").first().waitFor(); await pause(900);
     const f = p.locator('form[aria-label="Record payment"]');
     await type(p, f.locator("input[name=amount]"), "2500", "Amount");
     await click(p, f.getByText("Pick a date").first(), "Date");
     await click(p, p.locator('[data-today] button, .rdp-today button, button[aria-label^="Today"]').first(), "Today");
     await click(p, f.getByRole("button", { name: "Record payment" }), "Record payment");
-    await p.getByText("Payment recorded.").first().waitFor(); await pause(1100);
+    await p.getByText("Payment recorded.").first().waitFor(); await pause(900);
     await click(p, p.getByRole("button", { name: "Funds received" }), "Funds received");
-    const confirm = p.getByRole("dialog").getByRole("button", { name: /Funds received|Confirm/ });
-    if (await confirm.count()) await click(p, confirm.first(), "Confirm");
-    await p.getByText(/Funds received\. The player is in\./).first().waitFor({ timeout: 30000 }); await pause(1300);
-    await hover(p, p.getByRole("heading", { name: "Evidence log" }), "Evidence log", 800);
-    await wheel(p, 380); await pause(1100);
+    await p.getByText(/Funds received\. The player is in\./).first().waitFor({ timeout: 30000 }); await pause(1200);
+    await hover(p, p.getByRole("heading", { name: "Invoices" }), "Invoices", 1100);
+    await hover(p, p.getByRole("heading", { name: "Evidence log" }), "Evidence log", 1100);
   });
 
   await run("youre", async () => {
-    step(8, "Email", "You're in. Go do Step 1");
+    step(9, "Email", "You're in: the email, then the portal");
     await showMail("youre", undefined, { url: "mail.example.test/inbox", title: "Inbox · You're in" });
     const p = player;
     await focus(p, "phone");
-    marker("role", "Player", "Step 1: You're in · Continue to work steps");
-    await wait("step 1", async () => {
-      await p.goto(`${B}/player/home?step=onboarding`);
-      await settle(p, 1000);
-      await p.getByText("You're in").first().waitFor();
-    });
-    marker("hover", "Step 1: You're in");
-    await pause(2000);
-    await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue to step 2");
-    await pause(2000);
+    marker("role", "Player", "You're in, with the contacts card");
+    await wait("step 1", async () => { await p.goto(`${B}/player/home?step=onboarding`); await settle(p, 1000); await p.getByText(`You're in, ${FIRST}`).first().waitFor(); });
+    await hover(p, p.getByText(`You're in, ${FIRST}`).first(), "You're in screen", 1700);
+    await hover(p, p.getByRole("heading", { name: "Your next 2 business days" }), "Next 2 business days", 1500);
+    await hover(p, p.getByText("Club outreach started").first(), "Club outreach", 1200).catch(() => {});
+    await hover(p, p.getByRole("heading", { name: "Your contacts" }), "Contacts card", 1300);
+    await hover(p, p.getByText("Your closer").first(), "Your closer", 1000);
+    await hover(p, p.getByText("FXP Support").first(), "FXP Support", 1000);
+    await toTop(p);
   });
 
   const setup = p => p.locator('[aria-label="Setup steps"]');
   await run("cv", async () => {
     const p = player; await focus(p, "phone");
-    step(9, "Player", "CV upload: the player's own CV, one PDF");
-    await p.evaluate(() => window.scrollTo(0, 0)); await pause(350);
-    await openJourney(p);
-    await click(p, setup(p).getByText("CV information").first(), "CV information");
-    await wait("cv step", async () => {
-      await p.waitForURL(u => u.search.includes("step=cv"));
-      await p.locator(".cv-card__main").waitFor();
-      await settle(p, 1000);
-    });
-    const cvProgToggle = p.locator(".cv-card__progress .ds-progress-disclosure__toggle").first();
-    if (await cvProgToggle.count()) {
-      await click(p, cvProgToggle, "CV progress"); await pause(1200);
-      await click(p, cvProgToggle, "Collapse CV progress"); await pause(400);
-    } else {
-      await hover(p, p.locator(".cv-card__progress"), "CV progress", 1500);
+    step(10, "Player", "Confirm details and the rules, then the FXP CV form");
+    // Continue walks the open steps in order (Welcome video, then Confirm your details).
+    for (let k = 0; k < 4 && !p.url().includes("step=details"); k++) {
+      const from = p.url();
+      await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue");
+      await wait("next step", async () => { await p.waitForURL(u => u.href !== from, { timeout: 15000 }); await settle(p, 700); });
+      if (p.url().includes("step=welcome") || await p.getByText("Your welcome video from the").count()) await hover(p, p.getByText("Welcome video").first(), "Welcome video", 900).catch(() => {});
     }
-    await hover(p, p.getByText("Upload my own CV").first(), "Upload my own CV", 800);
-    await hover(p, p.locator(".cv-card__main").getByText("Drag your PDF here").first(), "Drop zone", 600).catch(() => {});
-    await p.locator(".cv-card__main input[type=file]").first().setInputFiles(SAMPLES.cv); await pause(900);
-    await hover(p, p.getByText(path.basename(SAMPLES.cv)).first(), "CV file", 850).catch(() => {});
-    await click(p, p.locator(".cv-card__main").getByRole("button", { name: "Upload", exact: true }), "Upload");
-    await wait("cv upload", async () => {
-      await p.getByText("We are doing a quick check").first().waitFor({ timeout: 30000 });
-      await settle(p, 1000);
-    });
-    await hover(p, p.locator(".cv-card__pdf").first(), "The CV you uploaded", 2200).catch(() => {});
-    await hover(p, p.locator(".cv-card__progress"), "Quick check", 1200);
+    await hover(p, p.getByText("WhatsApp", { exact: true }).first(), "Details", 900).catch(() => {});
+    await click(p, p.getByRole("button", { name: "My details are correct" }), "My details are correct");
+    await wait("details saved", () => p.getByRole("button", { name: "Continue" }).first().waitFor());
+    await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue");
+    await wait("rules", async () => { await p.waitForURL(u => u.search.includes("step=rules")); await settle(p, 800); });
+    tempo = 0.5;
+    for (const box of await p.locator("input[name^=rule-]").all()) await tick(p, box, "Rule");
+    await click(p, p.getByRole("button", { name: "I accept the rules" }), "Accept the rules");
+    await wait("rules saved", () => p.getByRole("button", { name: "Continue" }).first().waitFor());
+    await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue");
+    await wait("cv step", async () => { await p.waitForURL(u => u.search.includes("step=cv")); await p.locator("input[name=position]").waitFor(); await settle(p, 800); });
+    tempo = 1;
+    await hover(p, p.getByText(/Fill in your details on the FUTXPERFORM CV/).first(), "CV form", 1400).catch(() => hover(p, p.locator("input[name=name]"), "CV form", 1400));
+    tempo = 0.5;
+    await type(p, p.locator("input[name=position]"), "ST", "Position");
+    await hover(p, p.getByText(/Drag your image here/).first(), "Photo", 500);
+    await p.locator("input[name=cv-photo]").setInputFiles(SAMPLES.photos[0]);
+    await wait("photo", () => p.getByRole("button", { name: /Remove photo/ }).first().waitFor({ timeout: 30000 }));
+    await click(p, p.locator('[name="personal.dob"]'), "Date of birth"); await p.locator('[name="personal.dob"]').fill(P.dob); await pause(300);
+    await type(p, p.locator('[name="personal.pob"]'), P.birthPlace, "Place of birth");
+    await type(p, p.locator('[name="personal.passport"]'), "USA", "Passport");
+    await type(p, p.locator('[name="personal.height"]'), P.height, "Height");
+    await choose(p, "personal.foot", "Right", "Preferred foot");
+    await type(p, p.locator('[name="clubs.0.name"]'), P.club, "Club");
+    await type(p, p.locator('[name="clubs.0.country"]'), "USA, USL League Two", "Division");
+    await type(p, p.locator('[name="clubs.0.years"]'), "2022 to 2025", "Years");
+    await type(p, p.locator('[name="languages.0.name"]'), "English", "Language");
+    await choose(p, "languages.0.level", "Level 5", "Language level");
+    tempo = 1;
+    await click(p, p.getByRole("button", { name: "Send to team" }), "Send to team");
+    await wait("cv sent", async () => { await p.getByText(/has been generated/).first().waitFor({ timeout: 60000 }); await settle(p, 800); });
+    await hover(p, p.getByText(/has been generated/).first(), "CV generated", 1600);
+    await hover(p, p.getByRole("button", { name: /Preview my CV/ }).first(), "Preview my CV", 1000).catch(() => {});
 
     const a = admin;
     await focus(a, "desktop", { url: "portal.futxperform.com/cv-review", title: "CV Review · FUTXPERFORM" });
-    marker("role", "Admin", "CV Review: open the PDF, then approve");
+    marker("role", "Admin", "CV Review: open the generated CV, then approve");
     await wait("cv review", async () => { await a.goto(`${B}/cv-review`); await a.waitForLoadState("networkidle"); });
-    await a.evaluate(DESKTOP_CURSOR).catch(() => {}); await pause(900);
+    await a.evaluate(DESKTOP_CURSOR).catch(() => {}); await pause(700);
     const row = a.getByRole("link", { name: NAME, exact: true }).first();
-    await hover(a, row, "Queue: Needs an admin", 1700);
+    await hover(a, row, "Queue: Needs an admin", 1300);
     await click(a, row, "Open the player's CV");
-    await wait("cv detail", async () => {
-      await a.waitForURL(u => /\/cv-review\/.+/.test(u.pathname));
-      await a.getByRole("heading", { name: "Next step" }).waitFor();
-      await a.waitForLoadState("networkidle");
-    });
+    await wait("cv detail", async () => { await a.waitForURL(u => /\/cv-review\/.+/.test(u.pathname)); await a.getByRole("heading", { name: "Next step" }).waitFor(); await a.waitForLoadState("networkidle"); });
     setChrome("portal.futxperform.com/cv-review/…", `CV Review · ${NAME}`);
-    await a.evaluate(DESKTOP_CURSOR).catch(() => {}); await pause(900);
-    await hover(a, a.locator(".cv-review__hint").first(), "Approve unlocks after the PDF", 1200).catch(() => {});
-    await click(a, a.getByRole("link", { name: "Open PDF" }).first(), "Open PDF");
+    await a.evaluate(DESKTOP_CURSOR).catch(() => {}); await pause(700);
+    await hover(a, a.getByText(/Approve unlocks once/).first(), "Approve unlocks after the PDF", 1100).catch(() => {});
+    await click(a, a.getByRole("link", { name: "Open PDF" }).or(a.getByRole("button", { name: "Open PDF" })).first(), "Open PDF");
     await wait("pdf", async () => { await a.getByRole("dialog").getByText(/Page 1 of/).first().waitFor({ timeout: 60000 }); await pause(500); });
-    marker("hover", "CV PDF"); await pause(2400);
-    await a.keyboard.press("Escape"); await pause(800);
-    await click(a, a.getByRole("button", { name: "Approve", exact: true }).first(), "Approve"); await pause(700);
+    marker("hover", "CV PDF"); await pause(3000);
+    await a.keyboard.press("Escape"); await pause(700);
+    await click(a, a.getByRole("button", { name: "Approve", exact: true }).first(), "Approve"); await pause(600);
     await click(a, a.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }), "Confirm approve");
-    await wait("approve", async () => { await a.getByText("Approved. Nothing more to do.").first().waitFor({ timeout: 30000 }); });
-    await pause(1200);
-    await hover(a, a.getByRole("heading", { name: "History" }), "History", 1300);
-    await wheel(a, 280); await pause(1300);
+    await wait("approve", async () => { await a.getByText(/^Approved\./).first().waitFor({ timeout: 30000 }); });
+    await hover(a, a.getByText(/^Approved\./).first(), "Approved", 1300);
+    await hover(a, a.getByRole("heading", { name: "History", exact: true }).first(), "History", 1100);
 
     await focus(p, "phone");
-    marker("role", "Player", "CV approved: ready for partners");
-    await wait("cv approved", async () => {
-      await p.goto(`${B}/player/home?step=cv`);
-      await settle(p, 1000);
-      await p.locator(".cv-card__main").getByText("Open CV").first().waitFor();
-    });
-    await pause(900);
-    const cvDoneToggle = p.locator(".cv-card__progress .ds-progress-disclosure__toggle").first();
-    if (await cvDoneToggle.count()) {
-      await click(p, cvDoneToggle, "CV approved"); await pause(2200);
-    } else {
-      await hover(p, p.locator(".cv-card__progress"), "CV approved", 2200);
-    }
-    await pause(1200);
+    marker("role", "Player", "CV approved");
+    await wait("cv approved", async () => { await p.goto(`${B}/player/home?step=cv`); await settle(p, 1000); await p.getByText(/Approved/).first().waitFor(); });
+    await hover(p, p.getByText(/Approved/).first(), "CV approved", 2000);
   });
 
   await run("video", async () => {
     const p = player; await focus(p, "phone");
-    step(10, "Player", "Video highlights: photos, a clip, the on-screen label");
-    await p.evaluate(() => window.scrollTo(0, 0)); await pause(350);
-    await openJourney(p);
-    await click(p, setup(p).getByText("Footage").first(), "Footage");
+    step(11, "Player", "Video highlights: photos, How to film your clips, a clip, the details");
+    await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue");
     const part = () => p.locator(".footage-wizard__part:not([hidden])"), next = label => p.locator(".footage-form__send").getByRole("button", { name: label });
     const quiet = async label => wait(label, async () => { await p.waitForFunction(() => !document.querySelector(".footage-wizard__part:not([hidden]) .ds-file-slot__bar")); await pause(400); });
-    await wait("footage step", async () => {
-      await p.waitForURL(u => u.search.includes("step=video"));
-      await p.locator(".footage-wizard").waitFor();
-      await settle(p, 1000);
-    });
-    const vidToggle = p.locator(".video-step__progress .ds-progress-disclosure__toggle").first();
-    if (await vidToggle.count()) {
-      await click(p, vidToggle, "Video progress"); await pause(1100);
-      await click(p, vidToggle, "Collapse video progress"); await pause(350);
-    } else {
-      await hover(p, p.locator(".video-step__progress"), "Video progress", 1500);
-    }
+    await wait("footage step", async () => { await p.waitForURL(u => u.search.includes("step=video")); await p.locator(".footage-wizard").waitFor(); await settle(p, 1000); });
+    await hover(p, p.getByText("Before you start").first(), "Before you start", 1300);
     for (const [i, file] of SAMPLES.photos.entries()) {
       const slot = part().locator(".ds-file-slot:not(.ds-file-slot--filled)").first();
-      await hover(p, slot, `Photo ${i + 1}`, 800);
-      await slot.locator("input[type=file]").setInputFiles(file); await quiet(`photo ${i + 1}`); await pause(650);
+      await hover(p, slot, `Photo ${i + 1}`, 700);
+      await slot.locator("input[type=file]").setInputFiles(file); await quiet(`photo ${i + 1}`); await pause(500);
     }
-    await hover(p, part().locator(".ds-file-slot--filled").first(), "Photos added", 800);
-    await click(p, next("Next: Clips"), "Next: Clips"); await pause(850);
+    await click(p, next("Next: Clips"), "Next: Clips"); await pause(800);
+    await hover(p, part().getByText("How to film your clips").first(), "Filming guide", 1400);
+    for (const t of ["What clips work", "How to film", "Mark yourself", "Files"]) await hover(p, part().getByText(t, { exact: true }).first(), t, 1300);
     const clipSlot = part().locator(".ds-file-slot").first();
     await hover(p, clipSlot, "Clip 1", 500);
-    await clipSlot.locator("input[type=file]").setInputFiles(SAMPLES.clip); await quiet("clip"); await pause(750);
+    await clipSlot.locator("input[type=file]").setInputFiles(SAMPLES.clip); await quiet("clip"); await pause(600);
     await type(p, part().getByPlaceholder("e.g. Header goal from a corner").first(), CLIP_TITLE, "Clip title");
-    await hover(p, part().locator(".ds-file-slot--filled").first(), "Clip uploaded", 850);
-    await click(p, next("Next: Details"), "Next: Details"); await pause(850);
+    await click(p, next("Next: Details"), "Next: Details"); await pause(800);
     await type(p, part().getByPlaceholder("e.g. White shirt, number 9"), "White shirt, number 9", "Clip note");
     await type(p, part().getByPlaceholder("e.g. Alex Cruz, striker, 2026"), ON_SCREEN, "On-screen label");
-    await click(p, next("Next: Review & send"), "Next: Review & send"); await pause(1100);
-    for (const card of await part().locator(".review-card").all()) await hover(p, card, "Review card", 1100);
-    await hover(p, part().locator(".ds-readiness").first(), "Ready to send", 850).catch(() => {});
+    await click(p, next("Next: Review & send"), "Next: Review & send"); await pause(1000);
+    for (const card of (await part().locator(".review-card").all()).slice(0, 4)) await hover(p, card, "Review card", 900);
     await click(p, next("Send for review"), "Send for review");
-    await wait("send footage", async () => {
-      await p.locator(".player-video-step").getByText("In review", { exact: true }).first().waitFor({ timeout: 30000 });
-      await settle(p, 1000);
-    });
-    await pause(800);
-    await hover(p, p.locator(".player-video-step").getByText("In review", { exact: true }).first(), "In review", 2200);
+    await wait("send footage", async () => { await p.locator(".player-video-step").getByText("In review", { exact: true }).first().waitFor({ timeout: 30000 }); await settle(p, 1000); });
+    await toTop(p);
+    await hover(p, p.locator(".player-video-step").getByText("In review", { exact: true }).first(), "In review", 2000);
     await hover(p, p.locator(".player-video-step").getByText("Your footage").first(), "Your footage", 1500).catch(() => {});
-    const vidDoneToggle = p.locator(".video-step__progress .ds-progress-disclosure__toggle").first();
-    if (await vidDoneToggle.count()) { await click(p, vidDoneToggle, "Video progress"); await pause(1600); }
-    else await hover(p, p.locator(".video-step__progress"), "Video progress", 1600);
   });
 
   await run("next", async () => {
@@ -683,13 +663,14 @@ try {
     await focus(p, "desktop", { url: "portal.futxperform.com/approvals/…", title: "Approvals · FUTXPERFORM" });
     await wait("approvals", async () => { await p.goto(`${B}/approvals/${encodeURIComponent(id)}`); await p.waitForLoadState("networkidle"); });
     await p.evaluate(DESKTOP_CURSOR).catch(() => {});
-    step(11, "Admin", "Next: Shortlist and Opportunities, locked for now");
-    await pause(2200);
+    setChrome("portal.futxperform.com/approvals/…", "Approvals · FUTXPERFORM");
+    step(12, "Admin", "Next: Shortlist and Opportunities, locked for now");
+    await pause(1800);
     const stops = p.locator('[aria-label="Player progress"] .progress-step');
-    for (const [i, label] of [[2, "CV Upload: Approved"], [3, "Video Highlights: In review"], [4, "Shortlist: coming soon"], [5, "Opportunities: coming soon"]]) {
-      await hover(p, stops.nth(i), label, i > 3 ? 2300 : 1900);
+    for (const [i, label] of [[1, "Payment: Funds received"], [2, "CV Upload: Approved"], [3, "Video Highlights: In review"], [4, "Shortlist: coming soon"], [5, "Opportunities: coming soon"]]) {
+      await hover(p, stops.nth(i), label, i > 3 ? 2100 : 1700);
     }
-    await pause(2200);
+    await pause(2000);
   });
 } catch (err) {
   console.error("Capture stopped with error:", err?.message ?? err);
@@ -709,7 +690,7 @@ try {
     typing,
     markers,
     masks,
-    player: { name: NAME, email: EMAIL, whatsapp: `+1${PHONE_NUM}`, letter: LETTER },
+    player: { name: NAME, email: EMAIL, whatsapp: `+1${PHONE_NUM}` },
     fails,
   }, null, 2) + "\n");
   fs.rmSync(FRAMES, { recursive: true, force: true });

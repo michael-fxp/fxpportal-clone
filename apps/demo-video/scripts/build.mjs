@@ -8,8 +8,9 @@
  * - Brand palette: dark #091418 canvas with warm gold #C9A050 accents.
  * - Speed map: clicks and hovers at 1x, moves faster, typing and waits faster; each voiceover span slows smoothly (to 0.25x min)
  *   so no spoken sentence is ever cut.
- * - Overlays: 11-step stepper (top), burned-in captions (bottom-centre, below the frames), info card (bottom-right), and
- *   bank-number redaction boxes over full IBAN/account/routing numbers on the payment screen.
+ * - Overlays: the info card (sized to its content, centred at the very top), the step stepper directly under it, burned-in captions (bottom-centre,
+ *   below the frames), and bank-number redaction boxes over full IBAN/account/routing numbers on the payment screen.
+ * - Brisk markers (the closer form and the CV form, `brisk: true` in marks.json) get a shorter 1x window, so those forms move quickly.
  *
  * Run: node scripts/build.mjs   (then: npx hyperframes check)
  */
@@ -23,21 +24,24 @@ const lines = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/vo/lines.json")
 
 const W = 1920, H = 1080, TITLE = 3.0, OUTRO = 3.2, VO_LEAD = 0.45, VO_TAIL = 1.25;
 const RATE = { idle: 1.85, focus: 1, typing: 3.6, wait: 8 }, FOCUS_BEFORE = 0.25, FOCUS_AFTER = 0.85, MIN_RATE = 0.25;
+const BRISK_BEFORE = 0.08, BRISK_AFTER = 0.32; // owner change 2: short 1x windows on the closer form
 const r2 = n => Math.round(n * 1000) / 1000;
 const sec = ms => ms / 1000;
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const escAttr = t => esc(t).replace(/'/g, "&#39;");
 
-// ---------- Canvas geometry (1920x1080, zero overlap between stepper, frame, captions, info card) ----------
-// Top stepper: y = 0..58
-// macOS browser window: 1480 x 874 centered at (220, 64), toolbar = 42px -> viewport (220, 106, 1480, 832)
-const MAC = { x: 220, y: 64, w: 1480, h: 874, barH: 42, screenX: 220, screenY: 106, screenW: 1480, screenH: 832 };
-// iPhone 11 frame: SVG viewBox 462x924 rendered at 434x868 centered at (743, 66); scale = 868/924
+// ---------- Canvas geometry (1920x1080, zero overlap between info card, stepper, frame and captions) ----------
+// Info card (content width, centred, max 1200px): y = 8..46. Stepper directly under it: y = 50..94.
+// macOS browser window: 1480 x 874 at (220, 100), toolbar = 42px -> viewport (220, 142, 1480, 832), bottom at 974.
+// Captions: bottom-centre, 12px from the bottom; two lines reach up to about y = 986, clear of the window.
+const INFO = { top: 8, h: 38 }, STEPPER = { top: 50, h: 44 }, FRAME_TOP = 100;
+const MAC = { x: 220, y: FRAME_TOP, w: 1480, h: 874, barH: 42, screenX: 220, screenY: FRAME_TOP + 42, screenW: 1480, screenH: 832 };
+// iPhone 11 frame: SVG viewBox 462x924 rendered at 434x868 centered at (743, FRAME_TOP); scale = 868/924
 const IP_SCALE = 868 / 924;
 const IP = {
-  x: 743, y: 66, w: 434, h: 868,
+  x: 743, y: FRAME_TOP, w: 434, h: 868,
   screenX: 743 + 24 * IP_SCALE,
-  screenY: 66 + 14 * IP_SCALE,
+  screenY: FRAME_TOP + 14 * IP_SCALE,
   screenW: 414 * IP_SCALE,
   screenH: 896 * IP_SCALE,
   scale: IP_SCALE,
@@ -45,7 +49,7 @@ const IP = {
 
 // ---------- Speed map ----------
 const spans = {
-  focus: marks.markers.filter(m => m.kind !== "role").map(m => [sec(m.t) - FOCUS_BEFORE, sec(m.t) + FOCUS_AFTER]),
+  focus: marks.markers.filter(m => m.kind !== "role").map(m => m.brisk ? [sec(m.t) - BRISK_BEFORE, sec(m.t) + BRISK_AFTER] : [sec(m.t) - FOCUS_BEFORE, sec(m.t) + FOCUS_AFTER]),
   typing: marks.typing.map(s => [sec(s.tStart), sec(s.tEnd)]),
   wait: marks.waits.map(s => [sec(s.tStart), sec(s.tEnd)]),
 };
@@ -344,13 +348,13 @@ const css = `
     font: 600 12px/1 var(--font);
     letter-spacing: 0.16em;
   }
-  /* 11-step top stepper */
+  /* Step stepper, directly under the info card */
   #stepper {
     position: absolute;
     left: 28px;
     right: 28px;
-    top: 0;
-    height: 58px;
+    top: ${STEPPER.top}px;
+    height: ${STEPPER.h}px;
     z-index: 10;
     display: flex;
     align-items: center;
@@ -381,22 +385,33 @@ const css = `
     color: #091418;
   }
   .st.on { color: var(--ink); }
-  /* Info card (bottom-right, clear of captions & frames) */
+  /* Info card: sized to its content and centred directly above the stepper, above both device frames */
   .info {
     position: absolute;
-    right: 24px;
-    bottom: 22px;
+    left: 28px;
+    right: 28px;
+    top: ${INFO.top}px;
+    height: ${INFO.h}px;
     z-index: 12;
+    display: flex;
+    justify-content: center;
   }
   .info .box {
-    max-width: 356px;
-    padding: 10px 14px;
-    border-radius: 12px;
-    background: rgba(15, 30, 35, 0.88);
+    width: fit-content;
+    max-width: 1200px;
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 0 18px 0 8px;
+    border-radius: 10px;
+    background: rgba(15, 30, 35, 0.9);
     border: 1px solid var(--line);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
-    font: 500 13.5px/1.38 var(--font);
-    color: rgba(247, 244, 236, 0.92);
+    font: 500 15px/1 var(--font);
+    color: rgba(247, 244, 236, 0.94);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     opacity: 0;
   }
   .info .role {
@@ -413,21 +428,21 @@ const css = `
   /* Burned-in voiceover captions (bottom-centre, completely below both device frames) */
   .cap {
     position: absolute;
-    left: 380px;
-    right: 396px;
-    bottom: 20px;
+    left: 300px;
+    right: 300px;
+    bottom: 12px;
     z-index: 11;
     display: flex;
     justify-content: center;
     align-items: flex-end;
   }
   .cap p {
-    max-width: 1120px;
-    padding: 9px 18px;
+    max-width: 1280px;
+    padding: 7px 18px;
     border-radius: 10px;
     background: rgba(9, 20, 24, 0.86);
     border: 1px solid rgba(201, 160, 80, 0.22);
-    font: 500 24px/1.34 var(--font);
+    font: 500 23px/1.3 var(--font);
     color: var(--ink);
     text-align: center;
     opacity: 0;

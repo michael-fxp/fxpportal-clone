@@ -1,35 +1,10 @@
 /**
- * Sample media for the CV and Video Highlights steps, made at capture time in a temporary folder (never committed): the player's own CV (one-page PDF), two photos (JPG) and
+ * Sample media for the CV form photo and the Video Highlights step, made at capture time in a temporary folder (never committed): two photos (JPG) and
  * one short clip (WebM, under a minute, so it needs a title). Uses only macOS tools (qlmanage, sips) and FFmpeg. Everything shown is test data.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-
-/** A one-page A4 PDF built by hand: a dark header band with the name, then the sections as plain lines (Helvetica, ASCII only). */
-function cvPdf(file, p) {
-  const esc = s => s.replace(/[\\()]/g, c => `\\${c}`);
-  const ops = ["0.11 0.23 0.36 rg 0 722 595 120 re f", "0.89 0.71 0.35 rg 48 736 60 4 re f", "BT 1 1 1 rg /F2 30 Tf 48 780 Td (" + esc(p.name) + ") Tj ET", "BT 0.85 0.89 0.93 rg /F1 13 Tf 48 756 Td (" + esc(p.headline) + ") Tj ET"];
-  let y = 680;
-  for (const [title, rows] of p.sections) {
-    ops.push(`BT 0.11 0.23 0.36 rg /F2 14 Tf 48 ${y} Td (${esc(title.toUpperCase())}) Tj ET`, `0.85 0.87 0.9 rg 48 ${y - 8} 499 1 re f`); y -= 28;
-    for (const row of rows) { ops.push(`BT 0.1 0.1 0.12 rg /F1 11.5 Tf 48 ${y} Td (${esc(row)}) Tj ET`); y -= 19; }
-    y -= 16;
-  }
-  ops.push("BT 0.5 0.5 0.55 rg /F1 9 Tf 48 40 Td (Sample CV for a product demo. Test data only.) Tj ET");
-  const stream = ops.join("\n");
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
-    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,
-  ];
-  let out = "%PDF-1.4\n"; const offsets = [];
-  objects.forEach((body, i) => { offsets.push(Buffer.byteLength(out)); out += `${i + 1} 0 obj\n${body}\nendobj\n`; });
-  const xref = Buffer.byteLength(out);
-  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(o => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  fs.writeFileSync(file, out, "latin1");
-}
 
 /** A flat illustration of the player (square: qlmanage renders SVG thumbnails square), turned into a JPG. */
 function photo(dir, name, { shirt, number, skin, sky, pose }) {
@@ -61,19 +36,9 @@ function clip(dir, name) {
 /** Writes the samples for this player into `dir` and returns their paths. */
 export function makeSamples(dir, player) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
-  const cv = path.join(dir, `${player.first}-${player.last}-CV.pdf`);
-  cvPdf(cv, {
-    name: player.name, headline: `Striker  |  Born 2005  |  ${player.level}  |  ${player.email}`,
-    sections: [
-      ["Profile", ["Left-footed striker. Quick in behind, strong in the air, presses from the front.", `Goal: ${player.goal}.`]],
-      ["Clubs", ["2024 to now    College first team, 21 games, 14 goals, 6 assists", "2022 to 2024   Regional academy U19, 38 games, 22 goals", "2019 to 2022   Youth club U16 and U17, captain"]],
-      ["Strengths", ["Finishing with both feet  |  Movement in the box  |  Aerial duels", "Work rate: 11.4 km per game on average"]],
-      ["Contact", [`Email: ${player.email}`, `WhatsApp: ${player.whatsapp}`]],
-    ],
-  });
   const photos = [
     photo(dir, "photo-1", { shirt: "#f5f5f5", number: 9, skin: "#c68b59", sky: ["#1d3b5c", "#3f6f8f"], pose: "down" }),
     photo(dir, "photo-2", { shirt: "#f5f5f5", number: 9, skin: "#c68b59", sky: ["#2b2350", "#5b4b8a"], pose: "up" }),
   ];
-  return { cv, photos, clip: clip(dir, "clip-1") };
+  return { photos, clip: clip(dir, "clip-1") };
 }
