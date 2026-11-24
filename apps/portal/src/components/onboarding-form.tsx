@@ -11,6 +11,7 @@ import type { SuggestField } from "@/lib/contact-suggest";
 import { useContactSuggest } from "./use-contact-suggest";
 import { PaymentSetupSection } from "./payment-setup-section";
 import { LetterSetupSection } from "./letter-setup-section";
+import { PathwaySetupSection } from "./pathway-setup-section";
 import type { StruggleLine } from "@/lib/line-library";
 import { RegistrationPlayerSection } from "./registration-player-section";
 import { countryZone, defaultCurrency, isMinor, payerContactPatch, presetExpiryDate } from "@/lib/registration";
@@ -237,6 +238,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
           </div>
         </FormSection>}
         {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
+        {newFlow && <PathwaySetupSection setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
         {newFlow && <LetterSetupSection setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} lines={lines} />}
         <FormSection id="payment" {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">

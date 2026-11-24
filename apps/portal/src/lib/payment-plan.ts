@@ -4,6 +4,8 @@ import { RECEIVABLE_CURRENCIES, invertRate, quoteUnits } from "./fx";
 import type { LockedRates, ReceivableCurrency } from "./fx";
 import { amountOk, dateOk, emailOk, normalizeAmount } from "./onboarding";
 import { emptyLetterAnswers, validateLetterSetup } from "./letter-fields";
+import { MISSING_PRICE_ERROR, emptyPathwayAnswers, listPrices, validatePathway, windowsText } from "./pathway";
+import type { Pathway, PathwayAnswers } from "./pathway";
 import type { StruggleLine } from "./line-library";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
 import { MAX_INSTALMENTS, parseInstalments } from "./price-book";
@@ -268,7 +270,7 @@ export const PAYMENT_OPTIONS = [{ value: "full", label: "Full" }, { value: "spli
  * lead (`leadContactId`, the GHL contact picked in the lead search), the offer currency, the expiry preset, the VAT question, the player's profile from the lead (date of birth,
  * nationality, passports, up to 3 positions) and the payer choice ("Player is paying", ticked = "yes"; else Parent or Someone else).
  */
-export type SetupAnswers = LetterAnswers & {
+export type SetupAnswers = LetterAnswers & PathwayAnswers & {
   package: string; windows: string; paymentOption: string; btPrice: string;
   /** Issue #174: the Price Book row (program and price dropdowns), the "Custom amount" override of the full price, and a Custom plan's instalments (JSON of `InstalmentAnswer[]`). */
   priceRowId: string; customAmount: string; instalments: string;
@@ -280,7 +282,7 @@ export type SetupAnswers = LetterAnswers & {
 export const emptySetup = (): SetupAnswers => ({
   package: "", windows: "", paymentOption: "full", btPrice: "", priceRowId: "", customAmount: "", instalments: "", splitFirst: "", splitSecond: "", offerExpiresOn: "", expiryPreset: "", country: "", currency: "", euHome: "",
   leadContactId: "", dateOfBirth: "", nationality: "", passports: "", positions: "",
-  payerIsPlayer: "", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(),
+  payerIsPlayer: "", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(), ...emptyPathwayAnswers(),
 });
 /** The player's contact details from the answers: the payer when "Player is paying" is ticked. */
 export type SetupPlayer = { firstName: string; lastName: string; email: string; phoneCountry: string; whatsappNational: string };
@@ -303,6 +305,11 @@ export type Setup = {
   profile: { dateOfBirth: string; nationality: string; passports: string; positions: string[] };
   /** Issue #152: the letter fields and the offer deadline (UTC instant, zone). The case study is resolved against the library by the server (onboarding.ts). */
   letter: LetterSetup;
+  /**
+   * Issue #223: the Pathway section (saved in `plan_pathway`), with the letter version worked out by the server and the One Window and Two Window full prices of the closer's list
+   * (null only without a Price Book, the legacy path).
+   */
+  planPathway: Pathway & { oneWindowMinor: number | null; twoWindowMinor: number | null };
 };
 
 /**
@@ -353,8 +360,13 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   else if (book && !row) errors.priceRowId = "Choose a price from your price list.";
   if (row) s.package = row.program;
   if (!PACKAGES.some(item => item.value === s.package)) errors.package ??= "Choose One Window or Two Window.";
-  if (!s.windows) errors.windows = "Enter the window or windows agreed on the call.";
-  else if (s.windows.length > 200) errors.windows = "Keep this under 200 characters.";
+  // Issue #223: the Pathway section. The letter's "Window(s)" line is derived from window 1 (and window 2 on Two Window); a typed one is ignored. Two Window only needs the Two
+  // Window program, and a Full letter needs both prices on the closer's list: the server copies them from the list, never from the browser.
+  const path = validatePathway(s, today, s.package);
+  for (const [key, message] of Object.entries(path.errors)) errors[key] ??= message;
+  const prices = row && book ? listPrices(book, row) : { oneMinor: null, twoMinor: null };
+  if (row && path.pathway?.version === "full" && (prices.oneMinor === null || prices.twoMinor === null)) errors.priceRowId ??= MISSING_PRICE_ERROR;
+  if (path.pathway) s.windows = windowsText(s.package, s.window1, s.window2Months);
   if (!PAYMENT_OPTIONS.some(item => item.value === s.paymentOption)) errors.paymentOption = "Choose Full, Split or Custom.";
   const btOk = book ? true : amountOk(s.btPrice);
   if (!btOk) errors.btPrice = "Enter the bank transfer price in euros, for example 2500.";
@@ -417,6 +429,7 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
       payerKind: playerPays ? "player" : s.payerKind === "parent" ? "parent" : "other", leadContactId: s.leadContactId || null, expiryPreset: s.expiryPreset || "custom",
       euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, nationality: s.nationality, passports: s.passports, positions },
       payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") }, letter: letter.setup!,
+      planPathway: { ...path.pathway!, oneWindowMinor: prices.oneMinor, twoWindowMinor: prices.twoMinor },
     },
   };
 }

@@ -10,6 +10,8 @@ import type { OtherLines } from "./letter-opening";
 import { LINE_MAX } from "./line-library";
 import type { StruggleLine } from "./line-library";
 import { OTHER } from "./struggles";
+import { pathwaySnapshot } from "./pathway";
+import type { PathwaySnapshot, PlanPathwayRow } from "./pathway";
 import { phoneCountries } from "@fxp/design-system/phone";
 
 /**
@@ -314,7 +316,20 @@ export type LetterPlanRow = {
   pathway_text: string | null; case_study_choice: string | null; case_study_name: string | null; case_study_text: string | null; case_study_url: string | null; case_study_match: number | null;
   /** Issue #200: the saved letter opening (`player_goals.letter_opening`); NULL or missing on a plan saved before it. */
   letter_opening?: string | null;
+  /** Issue #223: the plan's pathway (`plan_pathway`, joined as `pw_*`); NULL or missing on a plan saved before it. */
+  pw_commitment?: string | null; pw_proven_spender?: number | null; pw_window1?: string | null; pw_window1_level?: string | null; pw_window1_why?: string | null;
+  pw_window2_months?: number | null; pw_window2_level?: string | null; pw_window2_why?: string | null; pw_letter_version?: string | null;
+  pw_one_window_minor?: number | null; pw_two_window_minor?: number | null;
 };
+/** Issue #223: the pathway columns of a plan as a `plan_pathway` row, or null when the plan has none. */
+export function pathwayRowOf(plan: LetterPlanRow): PlanPathwayRow | null {
+  if (!plan.pw_commitment || !plan.pw_window1 || !plan.pw_window2_months || !plan.pw_letter_version) return null;
+  return {
+    commitment: plan.pw_commitment, proven_spender: plan.pw_proven_spender ?? 0, window1: plan.pw_window1, window1_level: plan.pw_window1_level ?? "", window1_why: plan.pw_window1_why ?? "",
+    window2_months: plan.pw_window2_months, window2_level: plan.pw_window2_level ?? "", window2_why: plan.pw_window2_why ?? "", letter_version: plan.pw_letter_version,
+    one_window_minor: plan.pw_one_window_minor ?? null, two_window_minor: plan.pw_two_window_minor ?? null,
+  };
+}
 /**
  * The letter snapshot (Letter snapshot): saved on the plan before the first delivery attempt. `personalised` holds the Worker's values with the player's deadline wording; a copy
  * swaps in `pdfCopyHeldUntil`. `plain` is the legacy letter (Fallbacks). Both carry the issue date and the deadline (UTC and zone) used.
@@ -327,6 +342,8 @@ export type LetterSnapshot = {
   priceLine: string;
   pdfCopyHeldUntil?: string; termsVersion?: string;
   personalised: SnapshotValues | null;
+  /** Issue #223: the Pathway section as saved on the plan (version, staircase, prices, onboard-by date), for #224 to draw. Missing on a plan from before it. */
+  pathway?: PathwaySnapshot;
 };
 /** Has every required new field: else it is a legacy plan and keeps the plain letter. */
 export const personalised = (plan: LetterPlanRow) => !!(plan.strategy_call_on && plan.letter_goal?.trim() && plan.playing_level?.trim() && plan.target_level?.trim()
@@ -375,12 +392,13 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
   const pdfHeldUntil = timed ? deadlineText(deadlineMs, zone, "player", playerDate) : `${DATE_ONLY_PREFIX}${playerDate(plan.offer_expires_on)} (${zone})`;
   const pdfCopyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy", playerDate) : pdfHeldUntil;
   const base = { issuedOn: input.issuedOn, deadlineAt: new Date(deadlineMs).toISOString(), zone, heldUntil, copyHeldUntil, priceLine: input.priceLine, pdfCopyHeldUntil, termsVersion: TERMS_VERSION };
-  if (!personalised(plan)) return { ...base, personalised: null };
+  const row = pathwayRowOf(plan), path = row ? { pathway: pathwaySnapshot(row, plan.playing_level ?? "", plan.offer_expires_on) } : {};
+  if (!personalised(plan)) return { ...base, ...path, personalised: null };
   const shape = letterPlan(plan);
   const story = plan.case_study_choice !== NO_CASE_STUDY && plan.case_study_name && plan.case_study_text && plan.case_study_url
     ? { name: plan.case_study_name, text: plan.case_study_text, url: plan.case_study_url, sameRoute: plan.case_study_match === 1 } : null;
   return {
-    ...base,
+    ...base, ...path,
     personalised: {
       issuedOn: playerDate(input.issuedOn), reference: plan.reference, headlineName: headlineName(input.firstName), strategyCallOn: playerDate(plan.strategy_call_on!),
       packageLabel: LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, windows: plan.windows,

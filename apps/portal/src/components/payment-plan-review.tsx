@@ -151,6 +151,19 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             )}
           </Card>
         )}
+        {/* Issue #223: the Pathway section the closer saved, with the letter version and the list prices the server froze. */}
+        {review.pathway && (
+          <Card className="plan-goals">
+            <div className="plan-review__head"><h2>Pathway</h2><StatusBadge tone={review.pathway.version === "Full" ? "neutral" : "success"}>{review.pathway.version}</StatusBadge></div>
+            <PropertyList aria-label="Pathway" labelWidth={160}>
+              <PropertyRow label="Verbal commitment">{review.pathway.commitment}</PropertyRow>
+              <PropertyRow label="Proven spender">{review.pathway.provenSpender ? "Yes" : "No"}</PropertyRow>
+              <PropertyRow label="Window 1">{review.pathway.window1}</PropertyRow>
+              <PropertyRow label="Window 2">{review.pathway.window2}</PropertyRow>
+              <PropertyRow label="List prices">{[review.pathway.oneWindowMinor !== null ? `One Window ${moneyMinor(review.pathway.oneWindowMinor, "EUR")}` : "", review.pathway.twoWindowMinor !== null ? `Two Window ${moneyMinor(review.pathway.twoWindowMinor, "EUR")}` : ""].filter(Boolean).join(" · ") || "Not saved"}</PropertyRow>
+            </PropertyList>
+          </Card>
+        )}
         {review.activationFailedAt && (
           <Card>
             <Alert tone="warning" title="Setup not sent">The account, letter or set-password email could not be sent after several tries ({when(review.activationFailedAt)}). Check the email address and the mail service, then retry.</Alert>

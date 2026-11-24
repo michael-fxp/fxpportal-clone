@@ -39,6 +39,8 @@ import { redactMailText, withMailEvidence } from "./player-mail-evidence";
 import { emailAlerts } from "@/lib/email-alerts";
 import type { EmailAlert } from "@/lib/email-alerts";
 import { goalsOfRow, goalsView } from "@/lib/player-goals";
+import { pathwayView } from "@/lib/pathway";
+import type { PathwayView, PlanPathwayRow } from "@/lib/pathway";
 import type { GoalsView, PlayerGoals, PlayerGoalsRow } from "@/lib/player-goals";
 import { journeyAssets } from "./journey-assets";
 import { WELCOME_DOWNLOAD_NAME, welcomeKey } from "@/lib/welcome-link";
@@ -196,6 +198,8 @@ export async function planStatements(database: D1Database, input: { submissionId
       .bind(input.submissionId, setup.paymentOption === "split" && !setup.schedule ? 1 : 0, input.submissionId),
     // Issue #198: the goal, target regions and struggles (staff only; never read by a player page, API, email or letter).
     goalsStatement(database, input.submissionId, letter.goals, input.at, letter),
+    // Issue #223: the Pathway section, with the version and the list prices the server worked out.
+    pathwayStatement(database, input.submissionId, setup.planPathway, input.at),
     database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
       .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country, priceRowId: setup.priceRow?.id ?? null, priceList: setup.priceRow?.listName ?? null, instalments: setup.schedule?.length ?? null, ...(input.fxRates ? { fxRatesAt: input.fxRates.takenAt, fxSource: input.fxRates.source } : {}) }), input.submissionId),
   ];
@@ -210,6 +214,15 @@ export const goalsStatement = (database: D1Database, submissionId: string, goals
     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)`)
   .bind(submissionId, goals.move, goals.moveOther, JSON.stringify(goals.purposes), goals.purposeOther, JSON.stringify(goals.regions), JSON.stringify(goals.struggles), goals.struggleOther, at, at,
     letter?.opening || null, letter?.otherLines?.problemLine ?? null, letter?.otherLines?.fixLine ?? null, letter?.otherLines?.fixGroup ?? 2, letter?.needsReview ? 1 : 0, submissionId);
+/** Issue #223: the insert of the plan's pathway (one row per plan). Conditional on the plan row, like the goals. */
+export const pathwayStatement = (database: D1Database, submissionId: string, pathway: Setup["planPathway"], at: string) => database.prepare(`INSERT INTO plan_pathway(submission_id, commitment,
+    proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, one_window_minor, two_window_minor, created_at, updated_at)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)`)
+  .bind(submissionId, pathway.commitment, pathway.provenSpender ? 1 : 0, pathway.window1, pathway.window1Level, pathway.window1Why, pathway.window2Months, pathway.window2Level, pathway.window2Why,
+    pathway.version, pathway.oneWindowMinor, pathway.twoWindowMinor, at, at, submissionId);
+/** Issue #223: the plan's pathway for the staff view, or null for a plan from before the Pathway section. */
+export const loadPathwayView = (database: D1Database, submissionId: string) => database.prepare("SELECT * FROM plan_pathway WHERE submission_id = ?").bind(submissionId).first<PlanPathwayRow>()
+  .then(row => (row ? pathwayView(row) : null));
 /** Issue #200: the staff view adds the saved letter opening, the "Other" struggle's lines and whether it waits for Jaden's review. */
 export type GoalsReview = GoalsView & { opening: string | null; otherLines: { problemLine: string; fixLine: string; fixGroup: number } | null; needsReview: boolean };
 type GoalsRecord = PlayerGoalsRow & { letter_opening: string | null; other_problem_line: string | null; other_fix_line: string | null; other_fix_group: number | null; needs_review: number | null };
@@ -244,6 +257,9 @@ type PlanRow = {
   second_due_pick_required: number; second_due_picked_at: string | null; club_outreach_started_at: string | null;
   // Issue #200: the saved letter opening (player_goals; NULL before #200 or with no goal row).
   letter_opening: string | null;
+  // Issue #223: the pathway (plan_pathway; NULL before #223).
+  pw_commitment: string | null; pw_proven_spender: number | null; pw_window1: string | null; pw_window1_level: string | null; pw_window1_why: string | null; pw_window2_months: number | null;
+  pw_window2_level: string | null; pw_window2_why: string | null; pw_letter_version: string | null; pw_one_window_minor: number | null; pw_two_window_minor: number | null;
 };
 const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.player_email, s.answers_json, s.player_account_id, s.submitted_by_user_id, s.version, p.public_code, p.reference, p.package, p.windows,
   p.payment_option, p.bt_price_minor, p.standard_price_minor, p.saving_minor, p.split_first_minor, p.split_second_minor, p.split_due_date, p.split_custom, p.offer_expires_on, p.country, p.settlement_currency,
@@ -253,8 +269,12 @@ const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.p
   p.strategy_call_on, p.letter_goal, p.playing_level, p.playing_level_detail, p.target_level, p.first_move, p.pathway_text, p.route_key, p.case_study_choice, p.case_study_name, p.case_study_text,
   p.case_study_url, p.case_study_match, p.offer_expires_time, p.offer_zone, p.offer_deadline_at, p.letter_issued_on, p.letter_snapshot_json, p.fx_rates_json, p.card_price_minor,
   p.price_row_id, p.price_list_name, p.price_override, p.schedule_json, p.next_seq, p.next_due_minor, p.reopen_requested_at, p.reopened_at,
-  COALESCE(x.second_due_pick_required, 0) AS second_due_pick_required, x.second_due_picked_at, x.club_outreach_started_at, g.letter_opening
-  FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN payment_plan_extras x ON x.submission_id = s.id LEFT JOIN player_goals g ON g.submission_id = s.id`;
+  COALESCE(x.second_due_pick_required, 0) AS second_due_pick_required, x.second_due_picked_at, x.club_outreach_started_at, g.letter_opening,
+  w.commitment AS pw_commitment, w.proven_spender AS pw_proven_spender, w.window1 AS pw_window1, w.window1_level AS pw_window1_level, w.window1_why AS pw_window1_why,
+  w.window2_months AS pw_window2_months, w.window2_level AS pw_window2_level, w.window2_why AS pw_window2_why, w.letter_version AS pw_letter_version,
+  w.one_window_minor AS pw_one_window_minor, w.two_window_minor AS pw_two_window_minor
+  FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN payment_plan_extras x ON x.submission_id = s.id LEFT JOIN player_goals g ON g.submission_id = s.id
+  LEFT JOIN plan_pathway w ON w.submission_id = s.id`;
 export type { PlanRow };
 export const loadPlan = (database: D1Database, submissionId: string) => database.prepare(`${PLAN_SELECT} WHERE s.id = ? AND s.flow_version = 2`).bind(submissionId).first<PlanRow>();
 export const nameOf = (plan: Pick<PlanRow, "answers_json">) => { try { return applicantName(JSON.parse(plan.answers_json) as { firstName: string; lastName: string }); } catch { return ""; } };
@@ -1101,6 +1121,8 @@ export type PlanReview = {
    * opening and the review flag; `canClearReview` (admins) shows "Mark as reviewed".
    */
   goals: GoalsReview | null; canClearReview: boolean;
+  /** Issue #223: the Pathway section the closer saved (null on a plan from before it). */
+  pathway: PathwayView | null;
   login: {
     canSend: boolean;
     player: { status: string | null; canResend: boolean };
@@ -1141,7 +1163,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   ]);
   const dueDateRequest = dueRequestView(await latestDueRequest(database, id)), today = offerToday(plan, clock.zone ?? "UTC", clock.nowMs ?? Date.now());
   const login = await loginView(database, plan, viewer.admin ?? viewer.reviewer, events);
-  const goals = await loadGoalsView(database, id);
+  const goals = await loadGoalsView(database, id), pathway = await loadPathwayView(database, id);
   const logged = events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; });
   const due = dueOf(plan, 1);
   // Review round 2, item 9: in Card link sent only card parts count toward the first payment.
@@ -1187,7 +1209,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, today), clubOutreachStartedAt: plan.club_outreach_started_at,
     dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at, welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
-    ...assets, login, goals, canClearReview: (!!viewer.admin || viewer.reviewer) && !!goals?.needsReview, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
+    ...assets, login, goals, pathway, canClearReview: (!!viewer.admin || viewer.reviewer) && !!goals?.needsReview, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
   };
 }
 

@@ -41,11 +41,13 @@ export async function receiptUploaded(database: D1Database, id: string, files?: 
 
 /**
  * Issue #152 and #173: the letter fields of a valid closer setup ("no case study"); with the VAT answer. The deadline is 23:59 in the player's country (issue #173). Issue #198:
- * the goal fields (the move, what it is for, the target regions; no struggles).
+ * the goal fields (the move, what it is for, the target regions; no struggles). Issue #223: the pathway (window 1 January 2027).
  */
 export const LETTER_SETUP = {
   strategyCallOn: "2026-01-05", goalMove: "first_abroad", goalPurposes: "regular_minutes", targetRegions: "scandinavia", playingLevel: "Semi pro", playingLevelDetail: "",
   pathway: "Two steps, not one.", route: "north_america_to_europe", targetCountry: "SE", routeConfirmed: "yes", caseStudy: "none", euHome: "no",
+  // Issue #223: the Pathway section (Full letter: undecided, no proven spender).
+  commitment: "undecided", window1: "2027-01", window1Level: "Semi pro", window1Why: "mens_minutes", window2Months: "12", window2Level: "Low pro", window2Why: "full_season",
 } as const;
 
 /**

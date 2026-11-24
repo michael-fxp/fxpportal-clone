@@ -15,7 +15,8 @@ const minor = (text: string) => amountOk(text) ? Math.round(Number(normalizeAmou
  * The closer setup on the onboarding form (plan 0108, PDF fields). Issue #174: program and price are dropdowns showing only the closer's Price Book rows; the payment option is
  * Full (the full price), Split (the row's two payments) or Custom (the closer enters every amount and date). A separate "Custom amount" overrides the full price; with Split the
  * closer then edits both instalments. Any override, and every Custom plan, waits for approval before the letter goes. There is no standard price or saving line.
- * Split: the player picks the second due date in the portal (issue #186). Issue #173: the offer currency, the expiry presets, the VAT question and the payer.
+ * Split: the player picks the second due date in the portal (issue #186). Issue #173: the offer currency, the expiry presets, the VAT question and the payer. Issue #223: the expiry
+ * is the "Onboard by" date agreed on the call (the presets stay as quick picks), and the windows come from the Pathway section.
  * The server resolves the row against the signed-in closer's list and recalculates every amount and the deadline.
  */
 export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false, book = [] }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; minor?: boolean; book?: readonly PriceRow[] }) {
@@ -44,7 +45,6 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
           <Dropdown name="priceRowId" options={rowsFor(book, setup.package).map(item => ({ value: item.id, label: rowPriceLabel(item) }))} placeholder="Choose a price" value={setup.priceRowId}
             disabled={!setup.package} onChange={value => onChange({ priceRowId: value })} />
         </FormField>
-        <FormField label="Window(s)" required error={err("windows")}><Input name="windows" value={setup.windows} maxLength={200} placeholder="As agreed on the call" onChange={event => onChange({ windows: event.target.value })} /></FormField>
         <FormField label="Payment option" required error={err("paymentOption")}>
           <Dropdown name="paymentOption" options={PAYMENT_OPTIONS} value={setup.paymentOption}
             onChange={value => onChange(value === "custom" && !instalments.length ? { paymentOption: value, instalments: JSON.stringify([{ amount: "", dueOn: "" }, { amount: "", dueOn: "" }]) } : { paymentOption: value })} />
@@ -88,12 +88,12 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
           <Dropdown name="currency" options={OFFER_CURRENCIES} placeholder="Choose a currency" value={setup.currency} onChange={value => onChange({ currency: value })} />
         </FormField>
       </div>
-      <ChoiceGroup label="Offer expires" name="expiryPreset" required options={EXPIRY_PRESETS} value={setup.expiryPreset} error={err("expiryPreset") || (setup.expiryPreset !== "custom" ? err("offerExpiresOn") : "")}
+      <ChoiceGroup label="Onboard by" name="expiryPreset" required options={EXPIRY_PRESETS} value={setup.expiryPreset} error={err("expiryPreset") || (setup.expiryPreset !== "custom" ? err("offerExpiresOn") : "")}
         helper={ends} onChange={value => onChange({ expiryPreset: value })} />
       {setup.expiryPreset === "custom" && (
         <div className="wizard-grid">
-          <FormField label="Offer expiry date" required error={err("offerExpiresOn") || err("offerExpiresTime")}>
-            <DatePicker name="offerExpiresOn" value={setup.offerExpiresOn} min={localIsoDate()} placeholder="As agreed on the call" onChange={value => onChange({ offerExpiresOn: value })} />
+          <FormField label="Onboard-by date" required error={err("offerExpiresOn") || err("offerExpiresTime")}>
+            <DatePicker name="offerExpiresOn" value={setup.offerExpiresOn} min={localIsoDate()} placeholder="Date agreed on the call" onChange={value => onChange({ offerExpiresOn: value })} />
           </FormField>
         </div>
       )}
