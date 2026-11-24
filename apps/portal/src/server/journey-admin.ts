@@ -5,6 +5,8 @@ import type { Result, ResultOutcome } from "@/lib/results";
 import type { LevelTier } from "@/lib/registration";
 import { windowSchema } from "@/lib/window-dates";
 import type { WindowName, WindowRow, WindowStatus } from "@/lib/window-dates";
+import { isRegion, regionMapping } from "@/lib/regions";
+import type { Region, RegionMapping } from "@/lib/regions";
 import { requireSameOrigin } from "./security";
 
 /**
@@ -155,12 +157,6 @@ export async function listWindows(database: D1Database): Promise<WindowRow[]> {
   const { results } = await database.prepare("SELECT id, country, window_name, opens_on, closes_on, status FROM window_dates ORDER BY country, opens_on").all<WindowRecord>();
   return results.map(toWindow);
 }
-/** The rows that can apply to a player: the country's own and the "All other leagues" rows. Without a country, the latter only. */
-export async function windowsForCountry(database: D1Database, country: string | null): Promise<WindowRow[]> {
-  const { results } = await database.prepare("SELECT id, country, window_name, opens_on, closes_on, status FROM window_dates WHERE country = 'ALL' OR country = ?").bind(country ?? "ALL").all<WindowRecord>();
-  return results.map(toWindow);
-}
-
 /** GET /api/window-dates (the list) and POST (a new row). */
 export async function windowsRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
   try {
@@ -193,4 +189,32 @@ export async function windowRoute(request: Request, deps: JourneyDeps, user: Act
     }
     return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Window not found." }, 404);
   } catch { log("window_route_failed"); return json({ error: "The window could not be saved. Try again." }, 500); }
+}
+
+/* ---------- Country regions (issue #201, migration 0058) ---------- */
+
+/** The admin overrides, by country (region null: set to no region). */
+export async function countryRegionOverrides(database: D1Database): Promise<Map<string, Region | null>> {
+  const { results } = await database.prepare("SELECT country, region FROM country_regions").all<{ country: string; region: string | null }>();
+  return new Map(results.map(row => [row.country, isRegion(row.region) ? row.region : null]));
+}
+/** The one country to region mapping (override, else the code map) for the countdown, the results pick and the opportunities (#202). No table yet: the code map. */
+export async function countryRegions(database: D1Database): Promise<RegionMapping> {
+  return regionMapping(await countryRegionOverrides(database).catch(() => new Map<string, Region | null>()));
+}
+
+/** PUT /api/country-regions `{ country, region }`: set a Window Dates country's region ("none" for no region). Admins only. */
+export async function countryRegionRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    const body = await request.json().catch(() => undefined) as { country?: unknown; region?: unknown } | undefined;
+    const country = typeof body?.country === "string" ? body.country.trim().toUpperCase() : "";
+    if (!/^[A-Z]{2}$/.test(country)) return json({ error: "Choose the country." }, 400);
+    if (body?.region !== "none" && !isRegion(body?.region)) return json({ error: "Choose the region." }, 400);
+    const region = isRegion(body.region) ? body.region : null, at = new Date((deps.now ?? Date.now)()).toISOString();
+    await deps.database.prepare("INSERT INTO country_regions(country, region, updated_at, updated_by) VALUES (?,?,?,?) ON CONFLICT(country) DO UPDATE SET region = excluded.region, updated_at = excluded.updated_at, updated_by = excluded.updated_by")
+      .bind(country, region, at, user!.id).run();
+    return json({ ok: true });
+  } catch { log("country_region_route_failed"); return json({ error: "The region could not be saved. Try again." }, 500); }
 }

@@ -3,7 +3,9 @@ import { MAX_STRUGGLES, OTHER, STRUGGLES } from "./struggles";
 
 /**
  * Issue #198 (Addendum A1): the player's goal in two parts (the move, then what it is for), the target regions and the struggles. Pure: the options, the checks the closer form
- * and the server share, the GHL prefill and the staff view. The values are saved in `player_goals` (migration 0055), never in the answers or the profile, and only staff read them.
+ * and the server share, the GHL prefill and the staff view. The values are saved in `player_goals` (migration 0055), never in the answers or the profile, and only staff read them,
+ * except the target regions: the player's own unpaid Home reads `regions_json` alone (issue #201, `savedRegions`) to pick the countdown and results. It shows a country name and a
+ * date, never a region label; struggles never reach player output.
  */
 
 export { OTHER };
@@ -173,6 +175,9 @@ export function matchOptions(value: unknown, options: readonly Option[]): { keys
   const keys = [...new Set(found.sort((a, b) => a.at - b.at).map(item => item.key))];
   return { keys, rest: rest.join("; ").slice(0, OTHER_MAX) };
 }
+
+/** Issue #201: the saved target regions only (unknown keys dropped, like `goalsOfRow`). The unpaid Home reads this column alone, never the struggles. */
+export const savedRegions = (json: string | null | undefined): string[] => json ? keysOf(json, TARGET_REGIONS) : [];
 
 /**
  * What the four GHL fields prefill (form strings). Missing or empty fields stay empty; a value that names no option goes to "Other" (regions: dropped).

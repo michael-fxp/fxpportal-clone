@@ -124,9 +124,13 @@ test("the goals are saved in player_goals and shown to staff; no struggle label,
     const player = { id: account, role: "player", status: "active" };
     const stored = await database.prepare("SELECT s.answers_json, p.profile_json, p.letter_snapshot_json FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ?").bind(id).first();
     const events = await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind != 'setup_saved'").bind(id).all();
+    // Issue #201: the unpaid Home reads the ticked regions ("Open to anywhere"): the soonest window of every country in Window Dates, not the target country (GB).
+    await database.prepare("INSERT INTO window_dates(id, country, window_name, opens_on, closes_on, status, created_at, updated_at, updated_by) VALUES ('gb', 'GB', 'Winter', '2027-01-01', '2027-02-01', 'confirmed', 'x', 'x', 'test'), ('jp', 'JP', 'Winter', '2027-01-01', '2027-01-15', 'confirmed', 'x', 'x', 'test')").run();
+    const home = await unpaidHome({ database, zone: "Asia/Manila", now: () => NOW }, { id: account, name: "Gia" }, { positions: [], passports: [], passportRegion: "" });
+    assert.equal(home.countdown.text, "58 days until the January window closes in Japan.");
     const seen = JSON.stringify({
       screen: await paymentScreen(flow, player), tasks: await playerTasks(database, account), stored, events: events.results, rendered,
-      home: await unpaidHome({ database, zone: "Asia/Manila", now: () => NOW }, { id: account, name: "Gia" }, { positions: [], passports: [], passportRegion: "" }),
+      home,
       mail: sent.map(mail => [mail.subject, mail.text, mail.html]),
     });
     assert.ok(sent.length > 0 && rendered.length > 0, "the letter and its email went out");

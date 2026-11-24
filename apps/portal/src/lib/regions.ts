@@ -23,8 +23,19 @@ const MEMBERS: Record<Region, readonly string[]> = {
 };
 const BY_COUNTRY = new Map<string, Region>(Object.entries(MEMBERS).flatMap(([region, codes]) => codes.map(code => [code, region as Region] as const)));
 
-/** The region a country is in, or null (a country outside the five regions, or no country). */
+/** The region a country is in by the code map, or null (a country outside the five regions, or no country). The admin mapping (#201) starts from this map. */
 export const regionOf = (country: string | null | undefined): Region | null => BY_COUNTRY.get((country ?? "").trim().toUpperCase()) ?? null;
+
+/** A country to region mapping: one region or none per country. */
+export type RegionMapping = (country: string) => Region | null;
+export const isRegion = (value: unknown): value is Region => REGIONS.some(region => region.value === value);
+/**
+ * Issue #201: the one mapping the countdown, the results pick and the opportunities (#202) use. An admin override (table `country_regions`, edited on Window Dates) wins,
+ * including an override to no region (null); else the code map (`regionOf`).
+ */
+export function regionMapping(overrides: ReadonlyMap<string, Region | null>): RegionMapping {
+  return country => { const code = country.trim().toUpperCase(); return overrides.has(code) ? overrides.get(code)! : regionOf(code); };
+}
 
 /**
  * Issue #198 (Addendum A1): the player's target regions are the five regions or "Open to anywhere". "Open to anywhere" is a key, not a region: it maps no country, and it is

@@ -5,7 +5,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { matchOpportunities, opportunityCard } from "../src/lib/opportunities";
 import type { Opportunity } from "../src/lib/opportunities";
-import { PREPARATION_MESSAGE, SPRING_MESSAGE, windowMessage } from "../src/lib/window-dates";
+import { PREPARATION_MESSAGE, SPRING_MESSAGE, regionCountdown, windowMessage } from "../src/lib/window-dates";
+import { regionMapping, regionOf } from "../src/lib/regions";
 import type { WindowRow } from "../src/lib/window-dates";
 import { UnpaidHomeView } from "../src/components/unpaid-home";
 import { planProfile } from "../src/server/unpaid-home";
@@ -65,6 +66,35 @@ test("countdown message by date: rules 1 to 5 in order, the All other leagues Su
   assert.deepEqual(windowMessage({ today: "2026-06-15", country: "IT", rows: [{ id: "it-w", country: "IT", window: "Spring", opensOn: "2026-07-01", closesOn: "2026-07-31", status: "estimate" }] }),
     { rule: 5, text: "16 days until the spring window opens in Italy.", date: { label: "Opens", on: "2026-07-01", about: true } });
   assert.equal(windowMessage({ today: "2027-09-10", country: "SE", rows: later }).rule, 1, "rule 1 wins once the next Winter row is in the table");
+});
+
+test("#201 countdown by target regions: soonest across 2 regions (A5), Open to anywhere, regions with no country, no regions saved, an admin override", () => {
+  const rows: WindowRow[] = [
+    { id: "se-su", country: "SE", window: "Summer", opensOn: "2027-04-01", closesOn: "2027-06-30", status: "confirmed" },
+    { id: "ee-w", country: "EE", window: "Winter", opensOn: "2027-01-05", closesOn: "2027-02-15", status: "estimate" },
+    { id: "de-w", country: "DE", window: "Winter", opensOn: "2027-01-01", closesOn: "2027-02-02", status: "confirmed" },
+    { id: "fr-w", country: "FR", window: "Winter", opensOn: "2027-01-01", closesOn: "2027-02-02", status: "estimate" },
+    { id: "br-w", country: "BR", window: "Winter", opensOn: "2027-01-01", closesOn: "2027-01-10", status: "confirmed" },
+    { id: "all", country: "ALL", window: "Summer", opensOn: "2027-07-01", closesOn: null, status: "default" },
+  ];
+  const code = regionMapping(new Map());
+  const at = (regions: string[], mapping = code, targetCountry: string | null = "SE") => regionCountdown({ today: TODAY, rows, regions, mapping, targetCountry });
+  // One region: Estonia's January close is the soonest in Scandinavia and the Baltics.
+  assert.equal(at(["nordic_baltic"]).text, "84 days until the January window closes in Estonia.");
+  // A5: Scandinavia and the Baltics + Europe: the soonest is in the second region; Germany and France tie on the date, Confirmed wins.
+  assert.deepEqual(at(["nordic_baltic", "europe"]), { rule: 1, text: "71 days until the January window closes in Germany.", date: { label: "Closes", on: "2027-02-02", about: false } });
+  // Open to anywhere: every country in the table, also Brazil (outside the five regions).
+  assert.equal(regionOf("BR"), null);
+  assert.equal(at(["anywhere"]).text, "48 days until the January window closes in Brazil.");
+  // Ticked regions with no Window Dates country: the All other leagues rows, as with no country.
+  assert.deepEqual(at(["asia"]), windowMessage({ today: TODAY, country: null, rows }));
+  // No regions saved (older plans): the target country, as before #201.
+  assert.deepEqual(at([]), windowMessage({ today: TODAY, country: "SE", rows }));
+  assert.equal(at([], code, null).text, PREPARATION_MESSAGE);
+  // An admin override wins over the code map: Germany moved to no region, Brazil to North America.
+  const edited = regionMapping(new Map([["DE", null], ["BR", "north_america"]]));
+  assert.equal(at(["nordic_baltic", "europe"], edited).text, "71 days until the January window closes in France.");
+  assert.equal(at(["north_america"], edited).text, "48 days until the January window closes in Brazil.");
 });
 
 test("no club name and no salary rendered: an opportunity card shows only country, level, position, trial or signing, and month", () => {

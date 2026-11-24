@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { countryName } from "./payment-plan";
+import { OPEN_TO_ANYWHERE } from "./regions";
+import type { RegionMapping } from "./regions";
 
 /**
  * Window Dates (issue #179): the transfer windows per country, kept by LORE on an admin page, and the countdown message on the unpaid Home. Pure: no database, no clock
@@ -72,6 +74,40 @@ export function windowMessage(input: { today: string; country: string | null; ro
   const next = rows.find(row => row.opensOn > today);
   if (!next || days(today, next.opensOn) >= PREPARATION_DAYS) return { rule: 4, text: PREPARATION_MESSAGE, date: null };
   return { rule: 5, text: `${dayCount(days(today, next.opensOn))} until the ${WINDOW_WORD[next.window]} window opens in ${place}.`, date: opens(next) };
+}
+
+/**
+ * Issue #201: the countries the countdown looks at for the player's ticked target regions. "Open to anywhere": every Window Dates country, also one outside the five regions.
+ * Else every Window Dates country whose region (the admin mapping) is ticked. Never `ALL`. Sorted by code.
+ */
+export function candidateCountries(rows: readonly WindowRow[], regions: readonly string[], mapping: RegionMapping): string[] {
+  const anywhere = regions.includes(OPEN_TO_ANYWHERE.value), wanted = new Set(regions);
+  return [...new Set(rows.map(row => row.country).filter(country => country !== ALL_LEAGUES))]
+    .filter(country => { if (anywhere) return true; const region = mapping(country); return region !== null && wanted.has(region); }).sort();
+}
+
+/**
+ * Issue #201 (Senior Developer, decision 2): the message to show of one per candidate country. First: the earliest close date (rules 1 to 3 with a date); then a window open
+ * with no close date (rule 3); then the spring message with no date (rule 2); then the earliest opening date (rule 5); then the preparation message (rule 4).
+ * Ties: Confirmed before Estimate, then the country name. Null when there is no candidate.
+ */
+export function soonestWindow(messages: readonly { country: string; message: WindowMessage }[]): { country: string; message: WindowMessage } | null {
+  const rank = ({ message }: { message: WindowMessage }) =>
+    message.date?.label === "Closes" ? 0 : message.rule === 3 ? 1 : message.rule === 2 ? 2 : message.rule === 5 ? 3 : 4;
+  const sorted = [...messages].sort((a, b) => rank(a) - rank(b) || (a.message.date?.on ?? "").localeCompare(b.message.date?.on ?? "")
+    || Number(a.message.date?.about ?? false) - Number(b.message.date?.about ?? false) || countryName(a.country).localeCompare(countryName(b.country)));
+  return sorted[0] ?? null;
+}
+
+/**
+ * Issue #201: the unpaid Home's countdown. No saved regions (an older plan): the target country, as in #179. Regions saved: `windowMessage` once per candidate country and
+ * the soonest (`soonestWindow`); the message names that country. Regions with no Window Dates country: the "All other leagues" rows.
+ */
+export function regionCountdown(input: { today: string; rows: readonly WindowRow[]; regions: readonly string[]; mapping: RegionMapping; targetCountry: string | null }): WindowMessage {
+  const { today, rows } = input;
+  if (!input.regions.length) return windowMessage({ today, country: input.targetCountry, rows });
+  const candidates = candidateCountries(rows, input.regions, input.mapping);
+  return soonestWindow(candidates.map(country => ({ country, message: windowMessage({ today, country, rows }) })))?.message ?? windowMessage({ today, country: null, rows });
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
