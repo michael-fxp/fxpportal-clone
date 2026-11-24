@@ -1,0 +1,119 @@
+import { priceMaths } from "./pathway";
+import type { PathwaySnapshot } from "./pathway";
+import { REGIONS } from "./regions";
+import { getPassportRegion } from "./passport-region";
+import type { StruggleLine } from "./line-library";
+
+/**
+ * Issue #224 (Portal Pack pages 3 to 5, ch.2, ch.5 §4 and §5): the letter's sections 2 to 6 as the welcome-pdf Worker draws them. Pure: every string is worded here, from the
+ * plan's frozen pathway, the Line library rows, the target regions and the passports. The Worker computes nothing. A copy change is a PR (Jaden checks the copy).
+ * Always "window", never "move".
+ */
+
+/** Section 2: one row per struggle, "What we found" and "What we do about it". */
+export type StruggleRow = { found: string; fix: string };
+export type LetterStep = { label: string; level: string; why: string };
+export type LetterCoverage = { label: string; text: string };
+export type LetterPriceCard = { label: string; price: string; anchor: string; keep: string; note: string };
+/** Section 3: the same shape as `LetterPathway` in apps/welcome-pdf/src/types.ts. */
+export type LetterPathway = {
+  version: "full" | "two_only"; headline: string; intro: string; steps: LetterStep[]; coverage: LetterCoverage[]; cards: LetterPriceCard[]; extras: string[]; quote: string; quoteBy: string;
+};
+export type LetterGuarantee = { rows: { label: string; text: string }[]; note: string };
+
+/* ---------- Fixed copy, word for word from the pack ---------- */
+
+/** Pack p.4, 5.1 Every pathway. */
+export const INCLUDED_EVERY = [
+  "Your FUTXPERFORM CV and an edited highlight video",
+  "Your private player portal with live opportunities, your status and club feedback",
+  "Introductions through our scouting network, with curated shortlists for your level",
+  "Bi weekly check ins and a mid program strategy call with the founder",
+  "The FXP app for gym and nutrition, and logistics support for trials",
+] as const;
+/** Pack p.4, 5.2 Added with Two Window. */
+export const INCLUDED_TWO_WINDOW = [
+  "A window 1 debrief, then a CV and highlight refresh before window 2",
+  "Re targeted scouting for window 2 and a strategy call at each window",
+  "A direct WhatsApp line to your team manager",
+] as const;
+/** Pack p.5, section 6. */
+export const GUARANTEE_ONE_WINDOW = "you receive an opportunity within 3 months. If you do not, we keep working for you for up to 3 more months, free.";
+export const GUARANTEE_TWO_WINDOW = "you receive an opportunity in each window. If a window passes without one, we work the next window for you, free.";
+export const OPPORTUNITY_NOTE = "An opportunity means a trial or a contract opportunity. We do not guarantee a contract, because the final decision is always the club's.";
+/** Pack ch.2: the intro under the headline, the coverage lines, the card notes, the Two Window only extras and the lines from Jay. */
+export const PATHWAY_INTRO = "Window 1 gets you in. Window 2 builds on it.";
+export const ONE_WINDOW_NOTE = "Everything you need for window 1, with a guaranteed opportunity.";
+export const TWO_ONLY_EXTRAS = ["Window 1 debrief and a strategy call at each window", "CV and highlights refreshed between windows", "Direct WhatsApp line to your team manager"] as const;
+export const QUOTE_FULL = "“Window 1 gets you in the door. Window 2 is where you build on it. Whichever you choose, we are with you all the way.”";
+export const QUOTE_TWO_ONLY = "“You have chosen the full pathway. We will be with you for both windows, from day one.”";
+export const QUOTE_BY = "Jay · Founder, FUTXPERFORM";
+/** Pack p.4, section 4. */
+export const FOCUS_REST = "These are the markets where we believe your profile fits best right now. We adjust the targets with you as feedback comes back from clubs, so where you end up is driven by real interest, not a fixed list.";
+export const PASSPORT_LINE = "As a non EU passport holder, some leagues limit foreign players. We focus on leagues and clubs where that works for you, not against you.";
+
+/* ---------- Builders ---------- */
+
+/** Euros for a price card: whole euros without cents ("€1,600"), else two decimals ("€1,249.50"). */
+export function cardEuro(minor: number): string {
+  const whole = minor % 100 === 0;
+  return `€${(minor / 100).toLocaleString("en", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 })}`;
+}
+/** Section 2 rows from the Line library rows the letter prints (`letterLines`: at most 3, library order). Only the pack's row text, never the struggle label. */
+export const struggleRows = (lines: readonly Pick<StruggleLine, "problemLine" | "fixLine">[]): StruggleRow[] => lines.slice(0, 3).map(line => ({ found: line.problemLine, fix: line.fixLine }));
+
+/** "A", "A and B", "A, B and C". */
+export const naturalList = (items: readonly string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
+/**
+ * Section 4: "Based on your level, position and passport, we will start with [regions]. …" with the regions in pack order, then the passport line when no passport is EU. No
+ * regions: no section. No passport on record: no passport line.
+ */
+export function focusParagraphs(regions: readonly string[], passports: readonly string[]): string[] {
+  const names = REGIONS.filter(region => regions.includes(region.value)).map(region => region.label);
+  if (!names.length) return [];
+  const first = `Based on your level, position and passport, we will start with ${naturalList(names)}. ${FOCUS_REST}`;
+  return getPassportRegion(passports) === "Non-EU" ? [first, PASSPORT_LINE] : [first];
+}
+
+/** Section 6: the guarantee of each program shown (Full: both; Two Window only: Two Window; a plan saved before #223: its own program), then what an opportunity is. */
+export function guaranteeSection(programs: readonly string[]): LetterGuarantee {
+  const rows = [...(programs.includes("one_window") ? [{ label: "One Window", text: GUARANTEE_ONE_WINDOW }] : []), ...(programs.includes("two_window") ? [{ label: "Two Window", text: GUARANTEE_TWO_WINDOW }] : [])];
+  return { rows, note: OPPORTUNITY_NOTE };
+}
+/** The programs a letter speaks for: both on the Full letter, Two Window on Two Window only, else (no pathway) the plan's own program. */
+export const letterPrograms = (version: "full" | "two_only" | null, pkg: string): string[] => (version === "full" ? ["one_window", "two_window"] : version === "two_only" ? ["two_window"] : [pkg]);
+
+/**
+ * Section 3 from the frozen pathway, or null without a Two Window price (nothing to show). The Now step's why line is the top struggle's "What we found" line (Senior Developer,
+ * #224), empty without struggles. The money comes from `priceMaths`: the anchor and the "YOU KEEP" tag only when the saving is at least 15% of the anchor; with no One Window price
+ * there is no One Window card, no anchor, no saving and no upgrade sentence.
+ */
+export function pathwaySection(path: PathwaySnapshot, firstName: string, nowWhy: string): LetterPathway | null {
+  if (path.twoWindowMinor === null || path.twoWindowMinor <= 0) return null;
+  const two = path.version === "two_only", name = firstName.toUpperCase();
+  const maths = path.oneWindowMinor ? priceMaths(path.oneWindowMinor, path.twoWindowMinor) : null;
+  const saving = maths?.showSaving ? { anchor: cardEuro(maths.anchorMinor), keep: `You keep ${cardEuro(maths.savingMinor)}` } : { anchor: "", keep: "" };
+  const perWindow = cardEuro(Math.floor(path.twoWindowMinor / 2)), price = cardEuro(path.twoWindowMinor);
+  const steps: LetterStep[] = [
+    { label: "Now", level: path.nowLevel.toUpperCase(), why: nowWhy },
+    { label: `Window 1 · ${path.window1.label}`, level: path.window1.level.toUpperCase(), why: path.window1.why },
+    { label: `Window 2 · ${path.window2.months} months later`, level: path.window2.level.toUpperCase(), why: path.window2.why },
+  ];
+  if (two) {
+    return {
+      version: "two_only", headline: `${name}, BOTH WINDOWS ARE LOCKED IN.`, intro: PATHWAY_INTRO, steps,
+      coverage: [{ label: "Your Two Window pathway", text: "a guaranteed opportunity in each window" }],
+      cards: [{ label: "Your investment", price, ...saving, note: `${perWindow} a window` }], extras: [...TWO_ONLY_EXTRAS], quote: QUOTE_TWO_ONLY, quoteBy: QUOTE_BY,
+    };
+  }
+  const upgrade = maths ? ` Only ${cardEuro(maths.upgradeMinor)} more than One Window, when chosen before you pay.` : "";
+  return {
+    version: "full", headline: `${name}, THIS IS YOUR PATHWAY.`, intro: PATHWAY_INTRO, steps,
+    coverage: [{ label: "One Window", text: "window 1" }, { label: "Two Window", text: "windows 1 and 2, a guaranteed opportunity in each" }],
+    cards: [
+      ...(path.oneWindowMinor ? [{ label: "One Window", price: cardEuro(path.oneWindowMinor), anchor: "", keep: "", note: ONE_WINDOW_NOTE }] : []),
+      { label: "Two Window", price, ...saving, note: `Both windows for ${perWindow} each.${upgrade}` },
+    ],
+    extras: [], quote: QUOTE_FULL, quoteBy: QUOTE_BY,
+  };
+}

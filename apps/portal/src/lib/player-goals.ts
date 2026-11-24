@@ -181,6 +181,8 @@ const LEGACY_REGION_LABELS: readonly Option[] = [
 ];
 /** Issue #201: the saved target regions only (unknown keys dropped, like `goalsOfRow`). The unpaid Home reads this column alone, never the struggles. */
 export const savedRegions = (json: string | null | undefined): string[] => json ? mapLegacyRegions(stringsOf(json)) : [];
+/** Issue #224: the saved struggles only (pack keys, like `goalsOfRow`), for the letter snapshot's section 2. */
+export const savedStruggles = (json: string | null | undefined): string[] => json ? mapLegacyStruggles(stringsOf(json)) : [];
 
 /**
  * What the four GHL fields prefill (form strings). Missing or empty fields stay empty; a value that names no option goes to "Other" (regions and struggles: dropped).

@@ -1,4 +1,4 @@
-import type { LetterBank, LetterPay, LetterPlan, LetterValues } from "./types";
+import type { LetterBank, LetterGuarantee, LetterPathway, LetterPay, LetterPlan, LetterStruggleRow, LetterValues } from "./types";
 import { ValidationError } from "./validate";
 
 /**
@@ -6,6 +6,7 @@ import { ValidationError } from "./validate";
  * checks the closer's text at setup (lower limits); these limits only bound what the Worker draws. Characters the PDF font cannot draw are handled in render-letter.ts.
  * Rollout (issue #178): the #152 payload is still accepted. Its keys (`LEGACY_LIMITS`) are optional; without `plan` they give the plan (full, or split with the full price as
  * the pay-in-full line), with no bank details (the portal line), no guarantee lines and no terms link.
+ * Issue #224: the optional section keys (`struggleRows`, `pathwaySection`, `focus`, `includedTwoWindow`, `guaranteeSection`) follow the same rules: known sub-keys only, one line each.
  */
 export const LETTER_LIMITS = {
   issuedOn: 40, reference: 20, headlineName: 120, strategyCallOn: 60, packageLabel: 80, windows: 200, goal: 200, playingLevel: 200, playingLevelDetail: 200, pathway: 400,
@@ -18,7 +19,8 @@ export const LEGACY_LIMITS = {
 const OPTIONAL = new Set<string>(["playingLevelDetail", "guaranteeIntro"]);
 /** Issue #200: the optional letter opening (one paragraph). */
 export const OPENING_MAX = 1200;
-const KEYS = new Set<string>([...Object.keys(LETTER_LIMITS), ...Object.keys(LEGACY_LIMITS), "opening", "included", "selected", "splitIsQuote", "caseStudy", "guarantee", "plan", "pay", "termsUrl"]);
+const KEYS = new Set<string>([...Object.keys(LETTER_LIMITS), ...Object.keys(LEGACY_LIMITS), "opening", "included", "selected", "splitIsQuote", "caseStudy", "guarantee", "plan", "pay", "termsUrl",
+  "struggleRows", "pathwaySection", "focus", "includedTwoWindow", "guaranteeSection"]);
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 const MAX_INCLUDED = 12, ITEM_MAX = 200, STORY = { name: 80, text: 300, url: 500 } as const;
 const MAX_GUARANTEE = 4, GUARANTEE_MAX = 300, MAX_LINES = 12, AMOUNT_MAX = 40, WHEN_MAX = 120, TERMS_URL_MAX = 500;
@@ -80,6 +82,65 @@ function parsePay(value: unknown): LetterPay | null {
     bank: Object.fromEntries(Object.entries(BANK_LIMITS).map(([key, limit]) => [key, line(bank[key] ?? "", `pay.bank.${key}`, limit.max, limit.optional)])) as LetterBank,
   };
 }
+/** Issue #224: the limits of the new sections (each key optional). */
+export const SECTION_LIMITS = {
+  rows: 3, rowLine: 200, headline: 160, intro: 200, stepLabel: 60, level: 200, why: 200, coverageLabel: 40, coverageText: 120, cardLabel: 40, cardNote: 300, keep: 60,
+  extras: 4, quote: 300, quoteBy: 80, focus: 2, focusLine: 800, guaranteeRows: 2, guaranteeLabel: 40, guaranteeText: 300, note: 300,
+} as const;
+const L = SECTION_LIMITS;
+const list = (value: unknown, name: string, min: number, max: number) => {
+  if (!Array.isArray(value) || value.length < min || value.length > max) throw new ValidationError(`${name} must be a list of ${min} to ${max}`);
+  return value as unknown[];
+};
+function parseRows(value: unknown): LetterStruggleRow[] {
+  return list(value, "struggleRows", 0, L.rows).map((item, index) => {
+    const row = record(item, `struggleRows.${index}`, ["found", "fix"]);
+    return { found: line(row.found, `struggleRows.${index}.found`, L.rowLine), fix: line(row.fix, `struggleRows.${index}.fix`, L.rowLine) };
+  });
+}
+function parsePathway(value: unknown): LetterPathway {
+  const body = record(value, "pathwaySection", ["version", "headline", "intro", "steps", "coverage", "cards", "extras", "quote", "quoteBy"]);
+  if (body.version !== "full" && body.version !== "two_only") throw new ValidationError("pathwaySection.version must be full or two_only");
+  const full = body.version === "full";
+  const steps = list(body.steps, "pathwaySection.steps", 3, 3).map((item, index) => {
+    const step = record(item, `pathwaySection.steps.${index}`, ["label", "level", "why"]);
+    return { label: line(step.label, `pathwaySection.steps.${index}.label`, L.stepLabel), level: line(step.level, `pathwaySection.steps.${index}.level`, L.level), why: line(step.why ?? "", `pathwaySection.steps.${index}.why`, L.why, true) };
+  });
+  const coverage = list(body.coverage, "pathwaySection.coverage", full ? 2 : 1, full ? 2 : 1).map((item, index) => {
+    const entry = record(item, `pathwaySection.coverage.${index}`, ["label", "text"]);
+    return { label: line(entry.label, `pathwaySection.coverage.${index}.label`, L.coverageLabel), text: line(entry.text, `pathwaySection.coverage.${index}.text`, L.coverageText) };
+  });
+  const cards = list(body.cards, "pathwaySection.cards", 1, full ? 2 : 1).map((item, index) => {
+    const card = record(item, `pathwaySection.cards.${index}`, ["label", "price", "anchor", "keep", "note"]);
+    const name = `pathwaySection.cards.${index}`;
+    return { label: line(card.label, `${name}.label`, L.cardLabel), price: line(card.price, `${name}.price`, AMOUNT_MAX), anchor: line(card.anchor ?? "", `${name}.anchor`, AMOUNT_MAX, true),
+      keep: line(card.keep ?? "", `${name}.keep`, L.keep, true), note: line(card.note ?? "", `${name}.note`, L.cardNote, true) };
+  });
+  const extras = list(body.extras ?? [], "pathwaySection.extras", 0, L.extras).map((item, index) => line(item, `pathwaySection.extras.${index}`, ITEM_MAX));
+  return {
+    version: body.version, headline: line(body.headline, "pathwaySection.headline", L.headline), intro: line(body.intro ?? "", "pathwaySection.intro", L.intro, true), steps, coverage, cards, extras,
+    quote: line(body.quote ?? "", "pathwaySection.quote", L.quote, true), quoteBy: line(body.quoteBy ?? "", "pathwaySection.quoteBy", L.quoteBy, true),
+  };
+}
+function parseGuarantee(value: unknown): LetterGuarantee {
+  const body = record(value, "guaranteeSection", ["rows", "note"]);
+  const rows = list(body.rows, "guaranteeSection.rows", 1, L.guaranteeRows).map((item, index) => {
+    const row = record(item, `guaranteeSection.rows.${index}`, ["label", "text"]);
+    return { label: line(row.label, `guaranteeSection.rows.${index}.label`, L.guaranteeLabel), text: line(row.text, `guaranteeSection.rows.${index}.text`, L.guaranteeText) };
+  });
+  return { rows, note: line(body.note ?? "", "guaranteeSection.note", L.note, true) };
+}
+/** The issue #224 keys that were sent, checked; a key left out stays out. */
+function sections(body: Record<string, unknown>): Partial<LetterValues> {
+  const out: Partial<LetterValues> = {};
+  if (body.struggleRows !== undefined) { const rows = parseRows(body.struggleRows); if (rows.length) out.struggleRows = rows; }
+  if (body.pathwaySection !== undefined) out.pathwaySection = parsePathway(body.pathwaySection);
+  if (body.focus !== undefined) { const focus = list(body.focus, "focus", 0, L.focus).map((item, index) => line(item, `focus.${index}`, L.focusLine)); if (focus.length) out.focus = focus; }
+  if (body.includedTwoWindow !== undefined) out.includedTwoWindow = list(body.includedTwoWindow, "includedTwoWindow", 0, MAX_INCLUDED).map((item, index) => line(item, `includedTwoWindow.${index}`, ITEM_MAX));
+  if (body.guaranteeSection !== undefined) out.guaranteeSection = parseGuarantee(body.guaranteeSection);
+  return out;
+}
+
 /** The plan from a #152 payload: full (the full price), or split (the amount now, the second payment, the full price as the pay-in-full line). */
 function legacyPlan(body: Record<string, unknown>): LetterPlan {
   if (body.selected !== "full" && body.selected !== "split") throw new ValidationError("plan is required");
@@ -116,5 +177,5 @@ export function parseLetterValues(input: unknown): LetterValues {
     caseStudy = { name: line(story.name, "caseStudy.name", STORY.name), text: line(story.text, "caseStudy.text", STORY.text), url: httpsUrl(line(story.url, "caseStudy.url", STORY.url)), sameRoute: story.sameRoute };
   }
   const opening = body.opening === undefined ? "" : line(body.opening, "opening", OPENING_MAX, true);
-  return { ...text, ...(opening ? { opening } : {}), included, guarantee, plan, pay, termsUrl: terms, caseStudy };
+  return { ...text, ...(opening ? { opening } : {}), included, guarantee, plan, pay, termsUrl: terms, caseStudy, ...sections(body) };
 }

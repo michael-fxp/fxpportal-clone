@@ -77,18 +77,18 @@ test("issue #173 payload (#152 shape, empty first move) is still accepted and dr
   assert.ok(!/first move/i.test(text));
 });
 
-test("the letter: letterhead, headline, every personalised row, no target or first move, the bank details for the offer currency, terms small print and a clickable case study link", async () => {
+test("the letter: letterhead, headline, every personalised row, no target or first move, the bank details for the offer currency, terms small print; no case study block (#224)", async () => {
   const { drawn, pages } = await composeLetter(SAMPLE);
   const text = letterPageTexts(drawn, pages).join("\n");
-  for (const part of ["FUTXPERFORM", "FUTXPERFORM LTD", "Acceptance Letter", "13/11/2026", "FXP-867JRS", "Daniel, you've been accepted.", "1. YOUR GOAL", "Two Window Pathway", "(US college, NCAA Division II)",
-    "Example Bank EU", "XX00 TEST 0000 0000 0000 00", "TESTXX00", "€850.00 (first of two payments)", "Paying confirms you accept the FUTXPERFORM Terms of Service", "17/11/2026, 18:00 your time", "Robert:", "Same route, same plan.", "Watch the story", "Jaden Gasking"])
+  for (const part of ["FUTXPERFORM", "FUTXPERFORM LTD", "Acceptance Letter", "13/11/2026", "FXP-867JRS", "Daniel, you've been accepted.", "1. WHERE YOU ARE NOW", "Two Window Pathway", "(US college, NCAA Division II)",
+    "Example Bank EU", "XX00 TEST 0000 0000 0000 00", "TESTXX00", "€850.00 (first of two payments)", "Paying confirms you accept the FUTXPERFORM Terms of Service", "17/11/2026, 18:00 your time", "Jaden Gasking"])
     assert.ok(text.includes(part), part);
-  assert.ok(!/first move|target for|SELECTED|price book|player report|Amounts are in euros/i.test(text));
-  assert.ok(drawn.some(item => item.url === "https://futxperform.com/stories/robert"));
+  assert.ok(!/first move|target for|SELECTED|price book|player report|Amounts are in euros|Robert:|Watch the story/i.test(text));
+  assert.ok(!drawn.some(item => item.url === "https://futxperform.com/stories/robert"));
   assert.ok(drawn.some(item => item.url === "https://portal.example/terms"));
   const bytes = new TextDecoder("latin1").decode(await renderLetterPdf(SAMPLE));
   assert.match(bytes, /\/Subtype \/Link/);
-  assert.match(bytes, /\/URI \(https:\/\/futxperform\.com\/stories\/robert\)/);
+  assert.match(bytes, /\/URI \(https:\/\/portal\.example\/terms\)/);
   assert.match(bytes, /\/Subtype \/Image/, "the letterhead logo");
 });
 
@@ -127,7 +127,7 @@ test("fallbacks: no detail means no brackets, no story means no block, no 'Same 
 });
 
 test("Unicode: accents and the euro sign draw as they are; other letters lose their accent, never fail", async () => {
-  const { drawn, pages } = await composeLetter({ ...SAMPLE, headlineName: "José", goal: "Jugar en Łódź y Bucureşti, ganar €", caseStudy: { ...SAMPLE.caseStudy!, name: "Zoë" } });
+  const { drawn, pages } = await composeLetter({ ...SAMPLE, headlineName: "José", goal: "Jugar en Łódź y Bucureşti, ganar €", playingLevelDetail: "Zoë" });
   const text = letterPageTexts(drawn, pages).join(" ");
   assert.ok(text.includes("José") && text.includes("Zoë") && text.includes("€"));
   assert.ok(text.includes("Lódz") && text.includes("Bucuresti"));
@@ -152,7 +152,7 @@ test("money amounts are drawn in Courier of the same weight; other text stays He
 
 /** Issue #200: the Addendum A5 opening, word for word. */
 export const A5_OPENING = "You want to play senior men's football for the first time, so you can get regular men's minutes and build the stats and CV for your next move. You've been training more than playing, and you don't have a video yet that shows what you can do. Both are fixable, and they're where we start: we build your highlight video and FXP CV first, then we target clubs where you'd realistically get minutes.";
-test("issue #200: the optional opening replaces the quoted goal under Your goal; an old payload without it keeps the quote; no struggle label prints", async () => {
+test("issue #200: the optional opening replaces the quoted goal under Where you are now; an old payload without it keeps the quote; no struggle label prints", async () => {
   const response = await quietly(() => call({ ...SAMPLE, opening: A5_OPENING }));
   assert.equal(response.status, 200);
   assert.equal((await quietly(() => call({ ...SAMPLE, opening: "x".repeat(1201) }))).status, 400);
@@ -161,8 +161,93 @@ test("issue #200: the optional opening replaces the quoted goal under Your goal;
   const text = (await textOf({ ...SAMPLE, opening: A5_OPENING })).replace(/\s+/g, " ");
   assert.ok(text.includes(A5_OPENING), "the A5 paragraph");
   assert.ok(!text.includes(SAMPLE.goal), "the quoted goal is replaced");
-  assert.ok(text.includes("1. YOUR GOAL") && /where you are now/i.test(text), "the heading and the level box stay");
+  assert.ok(text.includes("1. WHERE YOU ARE NOW") && text.includes("Your current level"), "the heading and the level box stay");
   for (const label of ["No game time", "No CV or video"]) assert.ok(!text.includes(label), label);
   const old = (await textOf(SAMPLE)).replace(/\s+/g, " ");
   assert.ok(old.includes(`“${SAMPLE.goal}”`));
+});
+
+/* Issue #224: sections 1 to 6 of the pack. The values as the portal words them (apps/portal/src/lib/letter-sections.ts). */
+const STEPS = [
+  { label: "Now", level: "COLLEGE OR ACADEMY", why: "No men's minutes on your CV yet" },
+  { label: "Window 1 · January 2027", level: "SEMI PRO", why: "Clubs higher up sign players with men's minutes and stats. This window gets you them." },
+  { label: "Window 2 · 12 months later", level: "LOW PRO", why: "A full season of minutes, stats and footage makes you a proven player, not a prospect." },
+];
+const SECTIONS = {
+  opening: "You want to play senior men's football for the first time, so you can get regular men's minutes.",
+  struggleRows: [
+    { found: "No men's minutes on your CV yet", fix: "We target clubs that give young players first team minutes, so your next season builds real numbers." },
+    { found: "Your current clips do not show your full level", fix: "We rebuild your highlight video around your best actions, edited and labelled the way scouts watch them." },
+    { found: "No direct contacts with clubs abroad", fix: "Your profile goes to clubs and scouts across our network, with curated shortlists for your level." },
+  ],
+  focus: ["Based on your level, position and passport, we will start with Scandinavia and Central Europe.", "As a non EU passport holder, some leagues limit foreign players."],
+  included: ["Your FUTXPERFORM CV and an edited highlight video"], includedTwoWindow: ["A direct WhatsApp line to your team manager"], guaranteeIntro: "", guarantee: [],
+  guaranteeSection: { rows: [{ label: "One Window", text: "you receive an opportunity within 3 months." }, { label: "Two Window", text: "you receive an opportunity in each window." }], note: "An opportunity means a trial or a contract opportunity." },
+};
+export const FULL: LetterValues = {
+  ...SAMPLE, ...SECTIONS,
+  pathwaySection: {
+    version: "full", headline: "DANIEL, THIS IS YOUR PATHWAY.", intro: "Window 1 gets you in. Window 2 builds on it.", steps: STEPS,
+    coverage: [{ label: "One Window", text: "window 1" }, { label: "Two Window", text: "windows 1 and 2, a guaranteed opportunity in each" }],
+    cards: [{ label: "One Window", price: "€1,600", anchor: "", keep: "", note: "Everything you need for window 1, with a guaranteed opportunity." },
+      { label: "Two Window", price: "€2,500", anchor: "€3,200", keep: "You keep €700", note: "Both windows for €1,250 each. Only €900 more than One Window, when chosen before you pay." }],
+    extras: [], quote: "“Window 1 gets you in the door.”", quoteBy: "Jay · Founder, FUTXPERFORM",
+  },
+};
+export const TWO_ONLY: LetterValues = {
+  ...FULL, guaranteeSection: { rows: [SECTIONS.guaranteeSection.rows[1]], note: SECTIONS.guaranteeSection.note },
+  pathwaySection: {
+    version: "two_only", headline: "DANIEL, BOTH WINDOWS ARE LOCKED IN.", intro: "Window 1 gets you in. Window 2 builds on it.", steps: STEPS,
+    coverage: [{ label: "Your Two Window pathway", text: "a guaranteed opportunity in each window" }],
+    cards: [{ label: "Your investment", price: "€2,500", anchor: "€3,200", keep: "You keep €700", note: "€1,250 a window" }],
+    extras: ["CV and highlights refreshed between windows"], quote: "“You have chosen the full pathway.”", quoteBy: "Jay · Founder, FUTXPERFORM",
+  },
+};
+const pageOf = (drawn: readonly { page: number; text: string }[], text: string) => drawn.find(item => item.text.includes(text))?.page;
+
+test("issue #224: Full and Two Window only render sections 1 to 6 in order; the staircase, cards and quote stay on one page; no 'move' in the pathway copy", async () => {
+  for (const values of [FULL, TWO_ONLY]) {
+    const parsed = parseLetterValues(JSON.parse(JSON.stringify(values)));
+    assert.deepEqual(parsed.pathwaySection, values.pathwaySection);
+    const { drawn, pages } = await composeLetter(parsed);
+    const text = letterPageTexts(drawn, pages).join("\n").replace(/\s+/g, " ");
+    const order = ["1. WHERE YOU ARE NOW", "2. WHAT IS HOLDING YOU BACK, AND HOW WE FIX IT", "3. YOUR PATHWAY", "4. WHERE WE WILL FOCUS", "5. WHAT IS INCLUDED", "6. OUR GUARANTEE", "7. YOUR INVESTMENT"];
+    order.reduce((at, part) => { const next = text.indexOf(part); assert.ok(next > at, part); return next; }, -1);
+    assert.ok(!text.includes("Your current level") && !text.includes(`WHY THE`), "the Now step replaces the level box; no Why the package section");
+    const page = pageOf(drawn, "COLLEGE OR ACADEMY");
+    const p = values.pathwaySection!;
+    for (const part of ["SEMI", "LOW", p.coverage[p.coverage.length - 1].label.toUpperCase().split(" ")[0], "€2,500", "Jay"]) assert.equal(pageOf(drawn.filter(item => item.page >= page!), part), page, part);
+    assert.ok(!/\bmoves?\b/i.test(letterPageTexts(drawn, pages).join(" ").replace(SAMPLE.goal, "")), "window, never move");
+    assert.ok(pages <= 4, `pages ${pages}`);
+  }
+  const full = (await textOf(FULL)).replace(/\s+/g, " "), two = (await textOf(TWO_ONLY)).replace(/\s+/g, " ");
+  for (const part of ["DANIEL, THIS IS YOUR PATHWAY.", "ONE WINDOW", "window 1", "€1,600", "YOU KEEP €700", "€3,200", "Both windows for €1,250 each. Only €900 more than One Window", "5.1 Every pathway", "5.2 Added with Two Window", "One Window: you receive", "Two Window: you receive"])
+    assert.ok(full.includes(part), part);
+  for (const part of ["DANIEL, BOTH WINDOWS ARE LOCKED IN.", "YOUR TWO WINDOW PATHWAY", "YOUR INVESTMENT", "€1,250 a window", "CV and highlights refreshed between windows", "Two Window: you receive"]) assert.ok(two.includes(part), part);
+  assert.ok(!two.includes("ONE WINDOW") && !two.includes("One Window: you receive") && !two.includes("Only €900"), "no One Window card or guarantee on Two Window only");
+});
+
+test("issue #224: section 2 draws at most 3 rows in the order sent; section 2 and 4 are left out without data; an old payload keeps the #200 layout", async () => {
+  assert.throws(() => parseLetterValues({ ...FULL, struggleRows: [...SECTIONS.struggleRows, SECTIONS.struggleRows[0]] }), ValidationError);
+  const text = (await textOf(FULL)).replace(/\s+/g, " ");
+  const at = SECTIONS.struggleRows.map(row => text.indexOf(row.found));
+  assert.ok(at.every((index, i) => index > 0 && (i === 0 || index > at[i - 1])), "rows in order");
+  assert.ok(text.includes("WHAT WE FOUND") && text.includes("WHAT WE DO ABOUT IT"));
+  const bare = (await textOf({ ...FULL, struggleRows: [], focus: [] })).replace(/\s+/g, " ");
+  assert.ok(!bare.includes("HOLDING YOU BACK") && !bare.includes("WHERE WE WILL FOCUS") && bare.includes("2. YOUR PATHWAY"));
+  const old = (await textOf(parseLetterValues(SAMPLE))).replace(/\s+/g, " ");
+  assert.ok(old.includes("Your current level") && old.includes("2. YOUR PATHWAY") && old.includes(SAMPLE.pathway) && old.includes(`Your guarantee: ${TWO_WINDOW}`), "an old payload still renders");
+});
+
+test("issue #224: the validator checks the new keys: unknown sub-keys, wrong version, a Two Window only letter with two cards, too long", () => {
+  const bad = (pathwaySection: unknown) => assert.throws(() => parseLetterValues({ ...FULL, pathwaySection }), ValidationError);
+  bad({ ...FULL.pathwaySection, extra: 1 });
+  bad({ ...FULL.pathwaySection, version: "both" });
+  bad({ ...TWO_ONLY.pathwaySection, cards: FULL.pathwaySection!.cards });
+  bad({ ...FULL.pathwaySection, steps: STEPS.slice(0, 2) });
+  bad({ ...FULL.pathwaySection, headline: "x".repeat(161) });
+  bad({ ...FULL.pathwaySection, cards: [{ ...FULL.pathwaySection!.cards[0], note: "a\nb" }] });
+  assert.throws(() => parseLetterValues({ ...FULL, guaranteeSection: { rows: [], note: "" } }), ValidationError);
+  assert.throws(() => parseLetterValues({ ...FULL, focus: ["a", "b", "c"] }), ValidationError);
+  assert.equal(parseLetterValues({ ...FULL, struggleRows: [] }).struggleRows, undefined);
 });

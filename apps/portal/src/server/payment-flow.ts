@@ -38,7 +38,9 @@ import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInv
 import { redactMailText, withMailEvidence } from "./player-mail-evidence";
 import { emailAlerts } from "@/lib/email-alerts";
 import type { EmailAlert } from "@/lib/email-alerts";
-import { goalsOfRow, goalsView } from "@/lib/player-goals";
+import { goalsOfRow, goalsView, savedRegions, savedStruggles } from "@/lib/player-goals";
+import { parsePassportCountries } from "@/lib/passport-region";
+import { linesFor } from "./line-library";
 import { pathwayView } from "@/lib/pathway";
 import type { PathwayView, PlanPathwayRow } from "@/lib/pathway";
 import type { GoalsView, PlayerGoals, PlayerGoalsRow } from "@/lib/player-goals";
@@ -257,6 +259,8 @@ type PlanRow = {
   second_due_pick_required: number; second_due_picked_at: string | null; club_outreach_started_at: string | null;
   // Issue #200: the saved letter opening (player_goals; NULL before #200 or with no goal row).
   letter_opening: string | null;
+  // Issue #224: the ticked regions and struggles (player_goals) and the closer form's lead profile (passports), read for the letter snapshot. NULL on older plans.
+  goal_regions_json: string | null; goal_struggles_json: string | null; profile_json: string | null;
   // Issue #223: the pathway (plan_pathway; NULL before #223).
   pw_commitment: string | null; pw_proven_spender: number | null; pw_window1: string | null; pw_window1_level: string | null; pw_window1_why: string | null; pw_window2_months: number | null;
   pw_window2_level: string | null; pw_window2_why: string | null; pw_letter_version: string | null; pw_one_window_minor: number | null; pw_two_window_minor: number | null;
@@ -270,6 +274,7 @@ const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.p
   p.case_study_url, p.case_study_match, p.offer_expires_time, p.offer_zone, p.offer_deadline_at, p.letter_issued_on, p.letter_snapshot_json, p.fx_rates_json, p.card_price_minor,
   p.price_row_id, p.price_list_name, p.price_override, p.schedule_json, p.next_seq, p.next_due_minor, p.reopen_requested_at, p.reopened_at,
   COALESCE(x.second_due_pick_required, 0) AS second_due_pick_required, x.second_due_picked_at, x.club_outreach_started_at, g.letter_opening,
+  g.regions_json AS goal_regions_json, g.struggles_json AS goal_struggles_json, p.profile_json,
   w.commitment AS pw_commitment, w.proven_spender AS pw_proven_spender, w.window1 AS pw_window1, w.window1_level AS pw_window1_level, w.window1_why AS pw_window1_why,
   w.window2_months AS pw_window2_months, w.window2_level AS pw_window2_level, w.window2_why AS pw_window2_why, w.letter_version AS pw_letter_version,
   w.one_window_minor AS pw_one_window_minor, w.two_window_minor AS pw_two_window_minor
@@ -533,12 +538,19 @@ export async function letterSnapshot(deps: FlowDeps, plan: PlanRow, nowMs: numbe
   const database = deps.database, id = plan.submission_id, sent = await playerLetterDone(database, id);
   if (plan.letter_snapshot_json && sent) return JSON.parse(plan.letter_snapshot_json) as LetterSnapshot;
   const issuedOn = plan.letter_issued_on ?? todayIn(deps.zone, plan.letter_sent_at ? Date.parse(plan.letter_sent_at) : nowMs);
-  const snapshot = buildSnapshot(plan, { firstName: firstNameOf(plan), issuedOn, businessZone: deps.zone, priceLine: priceLine(letterPlan(plan)), baseUrl: deps.baseUrl });
+  const snapshot = buildSnapshot(plan, { firstName: firstNameOf(plan), issuedOn, businessZone: deps.zone, priceLine: priceLine(letterPlan(plan)), baseUrl: deps.baseUrl, ...(await snapshotSources(database, plan)) });
   if (sent) return snapshot;
   await database.prepare(`UPDATE payment_plans SET letter_issued_on = COALESCE(letter_issued_on, ?), letter_snapshot_json = ? WHERE submission_id = ?
     AND NOT EXISTS (SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL)`).bind(issuedOn, JSON.stringify(snapshot), id, letterKey(id)).run();
   const stored = await database.prepare("SELECT letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_snapshot_json: string | null }>();
   return stored?.letter_snapshot_json ? JSON.parse(stored.letter_snapshot_json) as LetterSnapshot : snapshot;
+}
+/** Issue #224: the letter's section 2 rows (the Line library rows of the struggles), the target regions and the passports, read now and frozen in the snapshot. */
+async function snapshotSources(database: D1Database, plan: PlanRow) {
+  const struggles = savedStruggles(plan.goal_struggles_json);
+  let passports: string[] = [];
+  try { passports = parsePassportCountries((JSON.parse(plan.profile_json ?? "null") as { passports?: unknown } | null)?.passports ?? ""); } catch { passports = []; }
+  return { lines: struggles.length ? await linesFor(database, struggles) : [], regions: savedRegions(plan.goal_regions_json), passports };
 }
 export const LETTER_FILE = "FUTXPERFORM-Acceptance-Letter.pdf";
 /**

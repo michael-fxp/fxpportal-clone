@@ -11,6 +11,8 @@ import { LINE_MAX } from "./line-library";
 import type { StruggleLine } from "./line-library";
 import { OTHER } from "./struggles";
 import { pathwaySnapshot } from "./pathway";
+import { INCLUDED_EVERY, INCLUDED_TWO_WINDOW, focusParagraphs, guaranteeSection, letterPrograms, pathwaySection, struggleRows } from "./letter-sections";
+import type { LetterGuarantee, LetterPathway, StruggleRow } from "./letter-sections";
 import type { PathwaySnapshot, PlanPathwayRow } from "./pathway";
 import { phoneCountries } from "@fxp/design-system/phone";
 
@@ -44,39 +46,10 @@ export const DEFAULT_PATHWAY: Record<string, string> = {
   one_window: "",
 };
 
-/** Per-package fixed copy (Owner question 5): the mock's Two Window text. One Window is held until supplied (empty: the block is left out). */
-export const INCLUDED: Record<string, readonly string[]> = {
-  two_window: [
-    "Club ready CV, professional highlight video and player profile",
-    "Active outreach to decision makers in your target markets, two full pushes",
-    "Private opportunity network",
-    "Founder strategy call, plus a window one debrief and a re targeted strategy for window two",
-    "Profile rebuild using club feedback from window one",
-    "Bi weekly progress reviews, app access, trial and travel logistics",
-    "Your own player portal, where your strategy, opportunities and updates live",
-  ],
-  one_window: [],
-};
 /**
- * The guarantee intro. Row 15 (the wording about a push that produces no opportunity) is awaiting approval and must not go live, so it is not here; the approved intro sentence of
- * the mock is, for Two Window only.
+ * Issue #224: "What is included" and the guarantee are the pack's copy, word for word (lib/letter-sections.ts): 5.1 Every pathway and 5.2 Added with Two Window, the guarantee of
+ * each program the letter speaks for and what an opportunity is. They replace the #152 lists, the guarantee intro and the Brief 9.2 guarantee lines. Frozen in the snapshot.
  */
-export const GUARANTEE_INTRO: Record<string, string> = {
-  two_window: "Two 3 month pushes across two transfer windows within 18 months, six months of planned work in total, each working toward a genuine trial or contract opportunity.",
-  one_window: "",
-};
-
-/**
- * Issue #178: the guarantee by program, word for word from Brief 9.2, then the line for both. Frozen in the letter snapshot, so a later edit never changes a sent letter.
- */
-export const GUARANTEE: Record<string, string> = {
-  one_window: "a trial or signing at the level agreed within 3 months, or FXP keeps working up to 3 more months at no cost.",
-  two_window: "an opportunity (trial or signing) in each window. A window without one does not count and FXP pushes again next window at no cost.",
-};
-export const GUARANTEE_DECLINE = "If we present a suitable opportunity and you decline it, it counts as delivered.";
-/** The guarantee lines of a program: its own line and the decline line; none for an unknown program. */
-export const guaranteeLines = (pkg: string): string[] => GUARANTEE[pkg] ? [GUARANTEE[pkg], GUARANTEE_DECLINE] : [];
-
 /**
  * What the closer types for the letter. Strings, like the rest of the setup. Issue #198: the goal is the four fields of Addendum A1 (`GoalAnswers`); `playingLevel` is
  * the tier dropdown; `targetCountry` and the route are suggested from country and passport and confirmed (`routeConfirmed`). `offerExpiresTime` and `offerZone` are not typed any
@@ -298,6 +271,11 @@ export type LetterValues = {
   /** Issue #200: the letter opening (welcome-pdf 0.3.0 and later); left out on a plan saved before it, so the letter keeps the quoted goal. */
   opening?: string;
   included: string[]; guaranteeIntro: string; guarantee: string[];
+  /**
+   * Issue #224 (welcome-pdf 0.4.0): section 2 rows, section 3 (`pathwaySection`; `pathway` stays the closer's "Why this pathway" text), section 4 paragraphs, 5.2 Added with Two
+   * Window (then `included` is 5.1 Every pathway) and section 6. Each left out on a snapshot frozen before #224, which still renders.
+   */
+  struggleRows?: StruggleRow[]; pathwaySection?: LetterPathway; focus?: string[]; includedTwoWindow?: string[]; guaranteeSection?: LetterGuarantee;
   plan: LetterPlanShape; pay: LetterPay | null; termsUrl: string;
   heldUntil: string;
   caseStudy: { name: string; text: string; url: string; sameRoute: boolean } | null;
@@ -384,7 +362,12 @@ export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_pric
  * Builds the snapshot from the live plan. `issuedOn` (YYYY-MM-DD, business zone) is kept from an earlier snapshot. Row 14 for a date-only plan: the end of the day in the business
  * zone, labelled with that zone, never "your time". `baseUrl` (APP_URL) gives the absolute Terms of Service link.
  */
-export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; issuedOn: string; businessZone: string; priceLine: string; baseUrl: string }): LetterSnapshot {
+/**
+ * Issue #224: `lines` are the Line library rows of the plan's struggles (`letterLines`: at most 3, library order), `regions` the target regions and `passports` the closer form's
+ * passports. They are read when the snapshot is built and frozen with it, so a later library or profile edit never changes a sent letter.
+ */
+export type SnapshotSources = { lines?: readonly Pick<StruggleLine, "problemLine" | "fixLine">[]; regions?: readonly string[]; passports?: readonly string[] };
+export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; issuedOn: string; businessZone: string; priceLine: string; baseUrl: string } & SnapshotSources): LetterSnapshot {
   const deadlineMs = effectiveDeadlineMs(plan, input.businessZone), timed = !!(plan.offer_deadline_at && plan.offer_zone);
   const zone = timed ? plan.offer_zone! : input.businessZone;
   const heldUntil = timed ? deadlineText(deadlineMs, zone, "player") : `${DATE_ONLY_PREFIX}${weekdayDate(plan.offer_expires_on)} (${zone})`;
@@ -392,20 +375,26 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
   const pdfHeldUntil = timed ? deadlineText(deadlineMs, zone, "player", playerDate) : `${DATE_ONLY_PREFIX}${playerDate(plan.offer_expires_on)} (${zone})`;
   const pdfCopyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy", playerDate) : pdfHeldUntil;
   const base = { issuedOn: input.issuedOn, deadlineAt: new Date(deadlineMs).toISOString(), zone, heldUntil, copyHeldUntil, priceLine: input.priceLine, pdfCopyHeldUntil, termsVersion: TERMS_VERSION };
-  const row = pathwayRowOf(plan), path = row ? { pathway: pathwaySnapshot(row, plan.playing_level ?? "", plan.offer_expires_on) } : {};
+  const row = pathwayRowOf(plan), frozen = row ? pathwaySnapshot(row, plan.playing_level ?? "", plan.offer_expires_on) : null, path = frozen ? { pathway: frozen } : {};
   if (!personalised(plan)) return { ...base, ...path, personalised: null };
+  const rows = struggleRows(input.lines ?? []), name = headlineName(input.firstName);
+  const section = frozen ? pathwaySection(frozen, name, rows[0]?.found ?? "") : null, programs = letterPrograms(frozen?.version ?? null, plan.package);
+  const focus = focusParagraphs(input.regions ?? [], input.passports ?? []), guarantee = guaranteeSection(programs);
   const shape = letterPlan(plan);
   const story = plan.case_study_choice !== NO_CASE_STUDY && plan.case_study_name && plan.case_study_text && plan.case_study_url
     ? { name: plan.case_study_name, text: plan.case_study_text, url: plan.case_study_url, sameRoute: plan.case_study_match === 1 } : null;
   return {
     ...base, ...path,
     personalised: {
-      issuedOn: playerDate(input.issuedOn), reference: plan.reference, headlineName: headlineName(input.firstName), strategyCallOn: playerDate(plan.strategy_call_on!),
+      issuedOn: playerDate(input.issuedOn), reference: plan.reference, headlineName: name, strategyCallOn: playerDate(plan.strategy_call_on!),
       packageLabel: LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, windows: plan.windows,
       goal: plan.letter_goal!, playingLevel: plan.playing_level!, playingLevelDetail: plan.playing_level_detail?.trim() ?? "", pathway: plan.pathway_text!,
       // Issue #200: the saved opening, never rebuilt from the Line library here, so a library edit after the save does not change this plan's letter.
       ...(plan.letter_opening?.trim() ? { opening: plan.letter_opening.trim() } : {}),
-      included: [...(INCLUDED[plan.package] ?? [])], guaranteeIntro: GUARANTEE_INTRO[plan.package] ?? "", guarantee: guaranteeLines(plan.package),
+      // Issue #224: sections 2 to 6. `guarantee` and `guaranteeIntro` stay empty: `guaranteeSection` replaces them.
+      included: [...INCLUDED_EVERY], includedTwoWindow: programs.includes("two_window") ? [...INCLUDED_TWO_WINDOW] : [], guaranteeIntro: "", guarantee: [],
+      ...(guarantee.rows.length ? { guaranteeSection: guarantee } : {}),
+      ...(rows.length ? { struggleRows: rows } : {}), ...(section ? { pathwaySection: section } : {}), ...(focus.length ? { focus } : {}),
       // Issue #178, How to pay: the offer currency (EUR: every offer is priced in euros) and the amount due now. The bank details are added at render time.
       plan: shape, pay: { currency: "EUR", amount: shape.lines[0].amount }, termsUrl: new URL(TERMS_PATH, input.baseUrl).href,
       heldUntil: pdfHeldUntil, caseStudy: story,

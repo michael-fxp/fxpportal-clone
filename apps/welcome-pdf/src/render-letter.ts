@@ -1,14 +1,14 @@
 import { PDFDocument, PDFName, PDFString, StandardFonts, rgb } from "pdf-lib";
 import type { PDFFont, PDFImage, PDFPage, RGB } from "pdf-lib";
 import { LOGO_PNG_BASE64 } from "./logo-png";
-import type { LetterPlan, LetterValues } from "./types";
+import type { LetterPathway, LetterPlan, LetterPriceCard, LetterValues } from "./types";
 
 /**
  * The Acceptance Letter PDF (issues #152, #178), drawn with pdf-lib like the Welcome PDF: A4, the standard Helvetica fonts, no browser. Issue #178 puts it on the FXP letterhead:
- * page 1 has the logo, the wordmark and the company block; later pages a slim header; every page a grey footer band; the section headings are numbered and gold. Then the headline,
- * goal, current level, why this pathway, what's included, the chosen plan only, the guarantee by program, how to pay (the offer currency's bank details, the amount and the
- * reference), the terms small print, the deadline, next steps, the case study with a clickable link and the signature. Long text wraps and the letter continues on a new page when a
- * block does not fit.
+ * page 1 has the logo, the wordmark and the company block; later pages a slim header; every page a grey footer band; the section headings are numbered and gold. Then the headline
+ * and, issue #224, the Portal Pack's sections 1 to 6: where you are now, what is holding you back (a two-column table), your pathway (the staircase and price cards), where we will
+ * focus, what is included (5.1 and 5.2) and our guarantee. Then the chosen plan only, how to pay (the offer currency's bank details, the amount and the reference), the terms small
+ * print, the deadline, next steps and the signature (#225 rebuilds these). Long text wraps and the letter continues on a new page when a block does not fit.
  * The standard fonts draw WinAnsi only (Latin-1 accents, the euro sign, curly quotes): any other character is drawn without its accent when it has a plain form (ł, ș), else "?".
  * Fixed copy (next steps, opportunity, signature, letterhead) lives here; everything per player comes in `LetterValues`.
  * The logo is the design system's badge (src/logo-png.ts); the company block holds the company name only until the owner supplies the letterhead artwork and details.
@@ -16,7 +16,8 @@ import type { LetterPlan, LetterValues } from "./types";
 const PAGE = { width: 595.28, height: 841.89 }, M = { x: 48, top: 52, bottom: 66 };
 const W = PAGE.width - M.x * 2;
 const hex = (value: number) => rgb(((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255);
-const C = { ink: hex(0x17191c), muted: hex(0x667085), line: hex(0xd8dfeb), gold: hex(0xcda249), goldText: hex(0x916b1a), paper: hex(0xfbfaf6), white: hex(0xffffff), link: hex(0x916b1a), band: hex(0xebebe8), bandText: hex(0x4d5562) };
+const C = { ink: hex(0x17191c), muted: hex(0x667085), line: hex(0xd8dfeb), gold: hex(0xcda249), goldText: hex(0x916b1a), paper: hex(0xfbfaf6), white: hex(0xffffff), link: hex(0x916b1a), band: hex(0xebebe8), bandText: hex(0x4d5562),
+  stepNow: hex(0xe4e5e6), goldLight: hex(0xdcb873), goldPaper: hex(0xf8f1e1), onInk: hex(0xc3c8d0) };
 
 export const OPPORTUNITY_TEXT = "One at the level we set together, tested against real club feedback in both directions. If clubs are interested, we push higher. If they need to see more, the target moves to where clubs are saying yes.";
 export const NEXT_STEPS = [
@@ -136,6 +137,8 @@ class Writer {
     }
     return lines.length * leading;
   }
+  /** The width of one unwrapped line of segments. */
+  width(segs: readonly Seg[], size: number) { return this.wrap(segs, size, 1e6)[0].reduce((sum, seg) => sum + measure(this.fonts[seg.font], seg.text, size), 0); }
   /** Measures wrapped text without drawing it. */
   height(segs: readonly Seg[], size: number, width: number, leading = size * 1.42) { return this.wrap(segs, size, width).length * leading; }
   link(x: number, y: number, width: number, height: number, url: string) {
@@ -214,6 +217,171 @@ function table(w: Writer, rows: readonly { label: string; value: Seg[] }[]) {
   }
 }
 
+/** Issue #224: a gold subheading inside a section ("5.1 Every pathway"). */
+function subheading(w: Writer, label: string) {
+  w.ensure(30);
+  w.text([{ text: label, font: "bold" }], { size: 9.5, color: C.goldText });
+  w.y -= 2;
+}
+/** A bulleted list with gold bullets. */
+function bullets(w: Writer, items: readonly string[]) {
+  for (const item of items) {
+    w.ensure(15);
+    const top = w.y;
+    w.text([{ text: "•", font: "regular", color: C.goldText }], { size: 10.5, x: M.x + 2, width: 10, keep: false });
+    w.y = top;
+    w.text([{ text: item, font: "regular" }], { size: 10.5, x: M.x + 16, width: W - 16 });
+  }
+}
+/** Issue #224, section 2: a two-column table with a grey header row. Each row is as tall as its longer side. */
+function twoColumns(w: Writer, head: readonly [string, string], rows: readonly (readonly [string, string])[]) {
+  const left = W * 0.42, gap = 14, right = W - left - gap, leading = 13.5;
+  const all = [{ cells: head, isHead: true }, ...rows.map(cells => ({ cells, isHead: false }))];
+  for (const { cells, isHead } of all) {
+    const size = isHead ? 7.5 : 9.5, font = isHead ? "bold" as const : "regular" as const;
+    const a: Seg[] = [{ text: isHead ? cells[0].toUpperCase() : cells[0], font }], b: Seg[] = [{ text: isHead ? cells[1].toUpperCase() : cells[1], font }];
+    const height = Math.max(w.height(a, size, left - 8, leading), w.height(b, size, right - 8, leading)) + 12;
+    w.ensure(height + (isHead ? 40 : 0));
+    const top = w.y, color = isHead ? C.bandText : C.ink;
+    if (isHead) w.page.drawRectangle({ x: M.x, y: top - height, width: W, height, color: C.band });
+    w.y = top - 6;
+    w.text(a, { size, leading, x: M.x + 8, width: left - 8, color, keep: false });
+    w.y = top - 6;
+    w.text(b, { size, leading, x: M.x + left + gap, width: right - 8, color, keep: false });
+    w.y = top - height;
+    if (!isHead) w.rule();
+  }
+}
+
+/** Issue #224, section 3: the staircase heights (Now, window 1) and the price sizes. Window 2 is as tall as the whole staircase. */
+const STEP = { now: 46, one: 96, two: 150 } as const;
+const PRICE = 20, ANCHOR = 10, TAG = 7.5;
+const priceSegs = (text: string, font: "bold" | "regular" = "bold"): Seg[] => [{ text, font }];
+/** The crossed-out anchor next to a price whose line has just been drawn (y is under it). */
+function anchorAfter(w: Writer, card: LetterPriceCard, x: number, lineTop: number, size: number) {
+  const leading = size * 1.2, small = ANCHOR * 1.2;
+  w.y = lineTop - (leading - small) + 1;
+  w.text(priceSegs(card.anchor, "regular"), { size: ANCHOR, leading: small, x, width: 140, color: C.muted, keep: false });
+  const baseline = w.y + (small - ANCHOR) / 2, width = w.width(priceSegs(card.anchor, "regular"), ANCHOR);
+  w.page.drawLine({ start: { x, y: baseline + ANCHOR * 0.32 }, end: { x: x + width, y: baseline + ANCHOR * 0.32 }, thickness: 0.9, color: C.muted });
+}
+/** The "YOU KEEP €700" tag: an ink box with gold capitals, its top left corner at (x, top). Returns its width. */
+function keepTag(w: Writer, text: string, x: number, top: number) {
+  const segs: Seg[] = [{ text: text.toUpperCase(), font: "bold", color: C.gold }], width = w.width(segs, TAG) + 12, height = 15;
+  w.page.drawRectangle({ x, y: top - height, width, height, color: C.ink });
+  w.y = top - 2;
+  w.text(segs, { size: TAG, leading: 11, x: x + 6, width: width, keep: false });
+  return width;
+}
+const cardHeight = (w: Writer, card: LetterPriceCard, width: number) => PAD + 10 + 4 + PRICE * 1.2 + (card.note ? 4 + w.height([{ text: card.note, font: "regular" }], 8.5, width - PAD * 2, 12) : 0) + PAD + 2;
+function priceCard(w: Writer, card: LetterPriceCard, x: number, top: number, width: number, height: number, gold: boolean) {
+  w.page.drawRectangle({ x, y: top - height, width, height, color: gold ? C.goldPaper : C.white, borderColor: gold ? C.gold : C.line, borderWidth: gold ? 1.2 : 0.75 });
+  if (card.keep) { const tag = w.width([{ text: card.keep.toUpperCase(), font: "bold" }], TAG) + 12; keepTag(w, card.keep, x + width - tag - PAD, top + 7); }
+  w.y = top - PAD;
+  w.text([{ text: card.label.toUpperCase(), font: "regular" }], { size: 7, leading: 10, x: x + PAD, width: width - PAD * 2, color: gold ? C.goldText : C.muted, keep: false });
+  w.y -= 4;
+  const lineTop = w.y;
+  w.text(priceSegs(card.price), { size: PRICE, leading: PRICE * 1.2, x: x + PAD, width: width - PAD * 2, keep: false });
+  const below = w.y;
+  if (card.anchor) anchorAfter(w, card, x + PAD + w.width(priceSegs(card.price), PRICE) + 8, lineTop, PRICE);
+  w.y = below;
+  if (card.note) { w.y -= 4; w.text([{ text: card.note, font: "regular" }], { size: 8.5, leading: 12, x: x + PAD, width: width - PAD * 2, keep: false }); }
+}
+/** Two Window only: the investment (price, anchor, tag and price per window) on the left, the Two Window extras on the right, between two rules. */
+function investmentCard(w: Writer, card: LetterPriceCard, extras: readonly string[], measureOnly = false) {
+  const leftWidth = W * 0.56, rightX = M.x + W * 0.6, rightWidth = W * 0.4, size = 24;
+  const left = 10 + 10 + 4 + size * 1.2 + (card.keep || card.note ? 6 + 15 : 0) + 10;
+  const right = 10 + extras.reduce((sum, item) => sum + w.height([{ text: item, font: "regular" }], 8.5, rightWidth, 12) + 6, 0) + 6;
+  const height = Math.max(left, right);
+  if (measureOnly) return height;
+  const top = w.y;
+  w.rule();
+  w.y = top - 10;
+  w.text([{ text: card.label.toUpperCase(), font: "regular" }], { size: 7, leading: 10, width: leftWidth, color: C.goldText, keep: false });
+  w.y -= 4;
+  const lineTop = w.y;
+  w.text(priceSegs(card.price), { size, leading: size * 1.2, width: leftWidth, keep: false });
+  const below = w.y;
+  if (card.anchor) anchorAfter(w, card, M.x + w.width(priceSegs(card.price), size) + 8, lineTop, size);
+  w.y = below - 6;
+  const tagTop = w.y;
+  const tagWidth = card.keep ? keepTag(w, card.keep, M.x, tagTop) + 8 : 0;
+  if (card.note) { w.y = tagTop - 2; w.text([{ text: card.note, font: "regular" }], { size: 8.5, leading: 11, x: M.x + tagWidth, width: leftWidth - tagWidth, color: C.muted, keep: false }); }
+  w.y = top - 10;
+  extras.forEach((item, index) => {
+    if (index) { w.page.drawLine({ start: { x: rightX, y: w.y + 3 }, end: { x: rightX + rightWidth, y: w.y + 3 }, thickness: 0.5, color: C.line }); }
+    w.text([{ text: item, font: "regular" }], { size: 8.5, leading: 12, x: rightX, width: rightWidth, keep: false });
+    w.y -= 6;
+  });
+  w.page.drawLine({ start: { x: rightX - 10, y: top - 8 }, end: { x: rightX - 10, y: top - height + 8 }, thickness: 0.5, color: C.line });
+  w.y = top - height;
+  w.rule();
+  return height;
+}
+/**
+ * Issue #224, section 3 (pack ch.2): the headline, the staircase (Now grey; window 1 ink, or light gold on Two Window only; window 2 gold) with labels, levels and why lines, the
+ * coverage lines, the price cards and the line from Jay. The staircase, its why lines and coverage lines, the cards and the quote are kept on one page.
+ */
+function pathwaySection(w: Writer, p: LetterPathway) {
+  const two = p.version === "two_only", colW = W / 3;
+  const headSize = 18, headLead = 21, headWidth = colW * 2 - 14;
+  const head: Seg[] = [{ text: p.headline, font: "bold" }], intro: Seg[] = [{ text: p.intro, font: "regular" }];
+  const headHeight = w.height(head, headSize, headWidth, headLead) + (p.intro ? 2 + w.height(intro, 9, headWidth) : 0);
+  const stair = Math.max(STEP.two, headHeight + 10 + STEP.one);
+  const whySize = 8.5, whyLead = 12, whyWidth = colW - 14;
+  const whyHeight = Math.max(0, ...p.steps.map(step => (step.why ? w.height([{ text: step.why, font: "regular" }], whySize, whyWidth, whyLead) : 0)));
+  const cardsHeight = two ? investmentCard(w, p.cards[0], p.extras, true)
+    : Math.max(...p.cards.map(card => cardHeight(w, card, p.cards.length === 2 ? (card === p.cards[0] ? W * 0.4 : W * 0.6 - 12) : W)));
+  const quoteHeight = p.quote ? 14 + w.height([{ text: p.quote, font: "italic" }], 11, W, 15) + 12 : 0;
+  w.ensure(60 + stair + 8 + whyHeight + 10 + p.coverage.length * 22 + 14 + cardsHeight + quoteHeight);
+  w.heading("Your pathway");
+  const top = w.y, base = top - stair;
+  w.text(head, { size: headSize, leading: headLead, width: headWidth, keep: false });
+  if (p.intro) { w.y -= 2; w.text(intro, { size: 9, width: headWidth, color: C.muted, keep: false }); }
+  const fills = [C.stepNow, two ? C.goldLight : C.ink, C.gold], heights = [STEP.now, STEP.one, stair];
+  p.steps.forEach((step, index) => {
+    const x = M.x + colW * index, dark = fills[index] === C.ink;
+    w.page.drawRectangle({ x, y: base, width: colW, height: heights[index], color: fills[index] });
+    w.y = base + heights[index] - 7;
+    w.text([{ text: step.label.toUpperCase(), font: "regular" }], { size: 6.5, leading: 9, x: x + 8, width: colW - 16, color: dark ? C.onInk : C.bandText, keep: false });
+    w.y -= 2;
+    w.text([{ text: step.level.toUpperCase(), font: "bold" }], { size: 10.5, leading: 13, x: x + 8, width: colW - 16, color: dark ? C.white : C.ink, keep: false });
+  });
+  p.steps.forEach((step, index) => {
+    if (!step.why) return;
+    w.y = base - 6;
+    w.text([{ text: step.why, font: "regular" }], { size: whySize, leading: whyLead, x: M.x + colW * index + (index ? 6 : 0), width: whyWidth, keep: false });
+  });
+  w.y = base - 6 - whyHeight - 12;
+  p.coverage.forEach((entry, index) => {
+    const short = !two && index === 0 && p.coverage.length === 2;
+    const x1 = M.x + colW + 6, x2 = short ? M.x + colW * 2 - 6 : M.x + W, color = short ? C.ink : C.goldText, lineTop = w.y;
+    w.page.drawLine({ start: { x: x1, y: lineTop }, end: { x: x2, y: lineTop }, thickness: short ? 0.9 : 2, color: short ? C.ink : C.gold });
+    w.y = lineTop - 3;
+    const label: Seg[] = [{ text: entry.label.toUpperCase(), font: "bold" }], labelWidth = Math.min(w.width(label, 7.5) + 2, (x2 - x1) / 2);
+    w.text(label, { size: 7.5, leading: 12, x: x1, width: labelWidth, color, keep: false });
+    w.y = lineTop - 3;
+    w.text([{ text: entry.text, font: short ? "regular" : "bold" }], { size: 7.5, leading: 12, x: x1 + labelWidth + 8, width: x2 - x1 - labelWidth - 8, align: "right", color, keep: false });
+    w.y = lineTop - 22;
+  });
+  w.y -= 14;
+  if (two) investmentCard(w, p.cards[0], p.extras);
+  else {
+    const cardTop = w.y;
+    if (p.cards.length === 2) {
+      const oneW = W * 0.4, twoW = W * 0.6 - 12;
+      priceCard(w, p.cards[0], M.x, cardTop, oneW, cardsHeight, false);
+      priceCard(w, p.cards[1], M.x + oneW + 12, cardTop, twoW, cardsHeight, true);
+    } else priceCard(w, p.cards[0], M.x, cardTop, W, cardsHeight, true);
+    w.y = cardTop - cardsHeight;
+  }
+  if (p.quote) {
+    w.y -= 14;
+    w.text([{ text: p.quote, font: "italic" }], { size: 11, leading: 15, keep: false });
+    if (p.quoteBy) { w.y -= 2; w.text([{ text: p.quoteBy, font: "regular" }], { size: 7.5, color: C.muted, keep: false }); }
+  }
+}
+
 /** Page 1 (issue #178): the logo, the wordmark and "Acceptance Letter" on the left; the company block, the date and the reference on the right; a gold rule. */
 function letterhead(w: Writer, v: LetterValues, logo: PDFImage) {
   const top = PAGE.height - 40, size = 62;
@@ -273,36 +441,52 @@ export async function composeLetter(v: LetterValues) {
     { text: v.packageLabel, font: "bold" }, { text: `, ${v.windows}. This letter sets out what we agreed, what happens next and how to confirm your place.`, font: "regular" },
   ], { size: 10.5 });
 
-  w.heading("Your goal");
+  // Issue #224: the body follows the pack's numbered sections 1 to 6 (section 2 and 4 only with their data); the investment (the chosen plan) and How to pay follow until #225.
+  w.heading("Where you are now");
   // Issue #200: the letter opening (goal sentence and struggle paragraph) replaces the quoted goal; an older payload without it keeps the quote.
   w.text(v.opening ? [{ text: v.opening, font: "regular" }] : [{ text: `“${v.goal}”`, font: "italic" }], { size: 10.5 });
   w.y -= 8;
-  labelBox(w, "Where you are now", [{ text: v.playingLevelDetail ? `${v.playingLevel} (${v.playingLevelDetail})` : v.playingLevel, font: "bold" }]);
+  // The staircase's Now step carries the level; an older payload keeps the level box.
+  if (!v.pathwaySection) labelBox(w, "Your current level", [{ text: v.playingLevelDetail ? `${v.playingLevel} (${v.playingLevelDetail})` : v.playingLevel, font: "bold" }]);
 
-  w.heading(`Why the ${v.packageLabel}`);
-  w.text([{ text: v.pathway, font: "regular" }], { size: 10.5 });
+  if (v.struggleRows?.length) {
+    w.heading("What is holding you back, and how we fix it");
+    twoColumns(w, ["What we found", "What we do about it"], v.struggleRows.map(row => [row.found, row.fix]));
+  }
 
-  if (v.included.length) {
-    w.heading("What's included");
-    for (const item of v.included) {
-      w.ensure(15);
-      const top = w.y;
-      w.text([{ text: "•", font: "regular", color: C.goldText }], { size: 10.5, x: M.x + 2, width: 10, keep: false });
-      w.y = top;
-      w.text([{ text: item, font: "regular" }], { size: 10.5, x: M.x + 16, width: W - 16 });
-    }
+  if (v.pathwaySection) pathwaySection(w, v.pathwaySection);
+  else { w.heading("Your pathway"); w.text([{ text: v.pathway, font: "regular" }], { size: 10.5 }); }
+
+  if (v.focus?.length) {
+    w.heading("Where we will focus");
+    v.focus.forEach((paragraph, index) => { if (index) w.y -= 4; w.text([{ text: paragraph, font: "regular" }], { size: 10.5 }); });
+  }
+
+  if (v.included.length || v.includedTwoWindow?.length) {
+    w.heading("What is included");
+    if (v.includedTwoWindow) {
+      const section = w.sections;
+      subheading(w, `${section}.1 Every pathway`);
+      bullets(w, v.included);
+      if (v.includedTwoWindow.length) { w.y -= 4; subheading(w, `${section}.2 Added with Two Window`); bullets(w, v.includedTwoWindow); }
+    } else bullets(w, v.included);
+  }
+
+  w.heading("Our guarantee");
+  if (v.guaranteeSection) {
+    for (const row of v.guaranteeSection.rows) { w.text([{ text: `${row.label}: `, font: "bold" }, { text: row.text, font: "regular" }], { size: 10.5 }); w.y -= 4; }
+    if (v.guaranteeSection.note) w.text([{ text: v.guaranteeSection.note, font: "regular" }], { size: 9.5 });
+  } else {
+    if (v.guaranteeIntro) { w.text([{ text: v.guaranteeIntro, font: "regular" }], { size: 10.5 }); w.y -= 4; }
+    v.guarantee.forEach((item, index) => {
+      w.text(index === 0 ? [{ text: "Your guarantee: ", font: "bold" }, { text: item, font: "regular" }] : [{ text: item, font: "regular" }], { size: 10.5 });
+      w.y -= 4;
+    });
+    w.text([{ text: "What counts as an opportunity: ", font: "bold" }, { text: OPPORTUNITY_TEXT, font: "regular" }], { size: 9.5 });
   }
 
   w.heading("Your investment");
   investment(w, v.plan);
-
-  w.heading("Our guarantee");
-  if (v.guaranteeIntro) { w.text([{ text: v.guaranteeIntro, font: "regular" }], { size: 10.5 }); w.y -= 4; }
-  v.guarantee.forEach((item, index) => {
-    w.text(index === 0 ? [{ text: "Your guarantee: ", font: "bold" }, { text: item, font: "regular" }] : [{ text: item, font: "regular" }], { size: 10.5 });
-    w.y -= 4;
-  });
-  w.text([{ text: "What counts as an opportunity: ", font: "bold" }, { text: OPPORTUNITY_TEXT, font: "regular" }], { size: 9.5 });
 
   w.heading("How to pay");
   const amount = v.pay?.amount ?? v.plan.lines[0].amount;
@@ -328,19 +512,6 @@ export async function composeLetter(v: LetterValues) {
     w.y = top;
     w.text([{ text: step, font: "regular" }], { size: 10.5, x: M.x + 16, width: W - 16 });
   });
-
-  if (v.caseStudy) {
-    const story = v.caseStudy;
-    w.heading("A player in your position");
-    const segs: Seg[] = [{ text: `${story.name}: `, font: "bold" }, { text: `${story.text}${story.sameRoute ? " Same route, same plan." : ""} `, font: "regular" }, { text: "Watch the story", font: "bold", color: C.link, url: story.url }];
-    const height = w.height(segs, 10, W - PAD * 2) + PAD * 2;
-    w.ensure(height + 4);
-    const top = w.y;
-    w.box(M.x, top, W, height);
-    w.y = top - PAD;
-    w.text(segs, { size: 10, x: M.x + PAD, width: W - PAD * 2, keep: false });
-    w.y = top - height;
-  }
 
   w.y -= 14;
   w.text([{ text: CLOSING, font: "regular" }], { size: 10.5 });

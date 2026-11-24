@@ -31,6 +31,30 @@ export type LetterBank = { accountName: string; bankName: string; accountNumber:
 /** How to pay (issue #178): the offer currency's bank details, the amount to transfer now. The reference is `reference`. */
 export type LetterPay = { currency: string; amount: string; bank: LetterBank };
 
+/** Issue #224, letter section 2: one struggle row, "What we found" and "What we do about it", word for word from the Line library. */
+export type LetterStruggleRow = { found: string; fix: string };
+/** One staircase step: the small label ("NOW", "WINDOW 1 · JANUARY 2027"), the level in capitals and the why line (may be empty). */
+export type LetterStep = { label: string; level: string; why: string };
+/** A coverage line under the staircase: the program ("ONE WINDOW") and what it covers ("window 1"). */
+export type LetterCoverage = { label: string; text: string };
+/** A price card. `anchor` (crossed out) and `keep` (the saving tag) are empty when the saving is under 15% of the anchor; `note` may be empty. */
+export type LetterPriceCard = { label: string; price: string; anchor: string; keep: string; note: string };
+/**
+ * Issue #224, letter section 3 (pack ch.2): the staircase and the price cards, every string worded by the portal. `full`: two coverage lines (One Window under window 1, Two Window
+ * under both) and the One Window card then the Two Window card (the Two Window card alone when the list has no One Window price). `two_only`: one gold coverage line, one investment
+ * card and the Two Window extras beside it.
+ */
+export type LetterPathway = {
+  version: "full" | "two_only"; headline: string; intro: string;
+  /** Now, window 1, window 2. */
+  steps: LetterStep[];
+  coverage: LetterCoverage[]; cards: LetterPriceCard[]; extras: string[];
+  /** The line from Jay that closes the section, and who says it. */
+  quote: string; quoteBy: string;
+};
+/** Issue #224, letter section 6: the guarantee of each program shown ("One Window", the text) and the note on what an opportunity is. */
+export type LetterGuarantee = { rows: { label: string; text: string }[]; note: string };
+
 /**
  * What the portal sends to POST /letter (issues #152, #178): the Acceptance Letter, every value already worded by the portal from the plan's letter snapshot (dates DD/MM/YYYY,
  * money with the currency symbol and two decimals, the deadline in the player's or the copy's wording). The Worker only lays it out; it computes nothing.
@@ -56,8 +80,14 @@ export type LetterValues = {
    * quoted goal line; without it the letter is the same as before (older payloads).
    */
   opening?: string;
-  /** Per-package fixed copy: "What's included" and the guarantee intro (empty: left out). */
+  /** Per-package fixed copy: "What's included" and the guarantee intro (empty: left out). Issue #224: with `includedTwoWindow`, `included` is "Every pathway". */
   included: string[]; guaranteeIntro: string;
+  /** Issue #224 (welcome-pdf 0.4.0), each optional so an older payload still renders: section 2 rows (at most 3), section 3, section 4 paragraphs, "Added with Two Window", section 6. */
+  struggleRows?: LetterStruggleRow[];
+  pathwaySection?: LetterPathway;
+  focus?: string[];
+  includedTwoWindow?: string[];
+  guaranteeSection?: LetterGuarantee;
   /** The program's guarantee, word for word, then the decline line (issue #178). Empty on a #152 payload. */
   guarantee: string[];
   /** The chosen plan only. */
@@ -68,6 +98,6 @@ export type LetterValues = {
   termsUrl: string;
   /** "17/11/2026, 18:00 your time" or "…, 18:00 Europe/London" on a copy. */
   heldUntil: string;
-  /** The case study, or null: the block is left out. `sameRoute` adds "Same route, same plan." */
+  /** The case study, or null. Issue #224: accepted but no longer drawn (the pack's letter has no case study block). */
   caseStudy: { name: string; text: string; url: string; sameRoute: boolean } | null;
 };
