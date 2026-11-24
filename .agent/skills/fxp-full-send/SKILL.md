@@ -17,7 +17,7 @@ Run as `/fxp-full-send <task 1> [; task 2 ...]`. You are the **Chief of Staff** 
 ## Roles
 
 1. **Chief of Staff:** confirm the task priority order with the human, hand the next task to the Technical Writer, report after each epic (summary, merged PR links, demo video links).
-2. **Technical Writer:** split the task into 1 epic and its stories as GitHub issues, each with acceptance criteria and dependencies. Hand the epic and story order to the Senior Developer.
+2. **Technical Writer:** first search the codebase, open issues and open PRs for the feature or bug. If it already exists or is fixed, report that to the Chief of Staff with file paths, issue or PR links and skip the task. If it exists in part, write stories only for what is missing. Then split the task into 1 epic and its stories as GitHub issues, each with acceptance criteria and dependencies. Hand the epic and story order to the Senior Developer.
 3. **Senior Developer:** assign stories (max 2 at a time), answer every developer question by choosing the best option, and land each PR:
    1. Merge `main` using the repo convention, resolve every conflict so the intent of both sides is kept, run `pnpm run check`, push. Report the head SHA.
       - **Failing tests:** run up to 5 retro rounds. Each round: find the root cause of each failure, send the developer the fix to make (never skip, delete or weaken a test), rerun `pnpm run check`. Stop when it passes. After 5 failed rounds, stop the PR and report to the Chief of Staff with the failing tests and what was tried.
@@ -40,8 +40,14 @@ sequenceDiagram
     U->>CoS: Tasks
     CoS->>U: Confirm priority order
     CoS->>TW: Next task (one epic at a time)
-    TW->>TW: Write epic + stories as GH issues
-    TW->>SD: Epic + story order
+    TW->>TW: Search codebase, issues, PRs for the feature or bug
+    alt Already exists or fixed
+        TW->>CoS: Report with file paths, issue or PR links
+        CoS->>U: Task skipped, already exists
+    else New or partly exists
+        TW->>TW: Write epic + stories for missing parts only
+        TW->>SD: Epic + story order
+    end
 
     loop Each story (max 2 devs in parallel)
         SD->>FD: Assign story
