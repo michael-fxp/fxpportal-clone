@@ -28,6 +28,11 @@ export type DatePickerProps = {
   onChange: (value: string) => void;
   /** Earliest and latest dates that can be picked, YYYY-MM-DD. */
   min?: string; max?: string;
+  /**
+   * One suggested day, YYYY-MM-DD, marked on the calendar (a ring) and opened first when no date is picked. `highlightLabel` names it in a legend under the calendar and in the
+   * day's accessible name, for example "4 weeks".
+   */
+  highlight?: string; highlightLabel?: string;
   placeholder?: string;
   required?: boolean; disabled?: boolean;
   "aria-describedby"?: string; "aria-invalid"?: boolean; "aria-label"?: string;
@@ -35,10 +40,10 @@ export type DatePickerProps = {
 };
 
 /** The shadcn date picker: a field-styled button that opens a react-day-picker calendar in a Radix Popover. The value is a YYYY-MM-DD string, posted under `name`. */
-export function DatePicker({ id: idProp, name, value, onChange, min, max, placeholder = "Pick a date", required, disabled, className, ...aria }: DatePickerProps) {
+export function DatePicker({ id: idProp, name, value, onChange, min, max, highlight, highlightLabel, placeholder = "Pick a date", required, disabled, className, ...aria }: DatePickerProps) {
   const id = idProp || "date-" + useId().replaceAll(":", "");
   const [open, setOpen] = useState(false);
-  const selected = parseIsoDate(value), from = parseIsoDate(min), to = parseIsoDate(max);
+  const selected = parseIsoDate(value), from = parseIsoDate(min), to = parseIsoDate(max), marked = parseIsoDate(highlight);
   const label = formatIsoDate(value);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -52,7 +57,10 @@ export function DatePicker({ id: idProp, name, value, onChange, min, max, placeh
       </PopoverTrigger>
       {name && <input type="hidden" name={name} value={value} />}
       <PopoverContent className="ds-date-picker__popover" align="start" sideOffset={6} collisionPadding={12}>
-        <DayPicker mode="single" weekStartsOn={1} showOutsideDays selected={selected} defaultMonth={selected ?? to}
+        <DayPicker mode="single" weekStartsOn={1} showOutsideDays selected={selected} defaultMonth={selected ?? marked ?? to}
+          modifiers={marked ? { highlight: marked } : undefined} modifiersClassNames={{ highlight: "ds-calendar__highlight" }}
+          labels={marked && highlightLabel ? { labelDayButton: (date, modifiers) => `${date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}${modifiers.highlight ? `, ${highlightLabel}` : ""}${modifiers.selected ? ", selected" : ""}` } : undefined}
+          footer={marked && highlightLabel ? <p className="ds-calendar__legend"><span className="ds-calendar__legend-mark" aria-hidden="true" />{highlightLabel}: {formatIsoDate(highlight!)}</p> : undefined}
           startMonth={from} endMonth={to} disabled={[...(from ? [{ before: from }] : []), ...(to ? [{ after: to }] : [])]}
           onSelect={date => { if (date) { onChange(localIsoDate(date)); setOpen(false); } }}
           className="ds-calendar"

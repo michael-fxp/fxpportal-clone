@@ -271,13 +271,13 @@ export type SetupAnswers = LetterAnswers & {
   package: string; windows: string; paymentOption: string; btPrice: string;
   /** Issue #174: the Price Book row (program and price dropdowns), the "Custom amount" override of the full price, and a Custom plan's instalments (JSON of `InstalmentAnswer[]`). */
   priceRowId: string; customAmount: string; instalments: string;
-  splitFirst: string; splitSecond: string; splitDueDate: string;
+  splitFirst: string; splitSecond: string;
   offerExpiresOn: string; expiryPreset: string; country: string; currency: string; euHome: string; leadContactId: string;
   dateOfBirth: string; nationality: string; passports: string; positions: string;
   payerIsPlayer: string; payerKind: string; payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string;
 };
 export const emptySetup = (): SetupAnswers => ({
-  package: "", windows: "", paymentOption: "full", btPrice: "", priceRowId: "", customAmount: "", instalments: "", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "", expiryPreset: "", country: "", currency: "", euHome: "",
+  package: "", windows: "", paymentOption: "full", btPrice: "", priceRowId: "", customAmount: "", instalments: "", splitFirst: "", splitSecond: "", offerExpiresOn: "", expiryPreset: "", country: "", currency: "", euHome: "",
   leadContactId: "", dateOfBirth: "", nationality: "", passports: "", positions: "",
   payerIsPlayer: "", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(),
 });
@@ -304,8 +304,11 @@ export type Setup = {
   letter: LetterSetup;
 };
 
-/** Keys a browser may send that the server ignores (it recalculates them). */
-export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving"];
+/**
+ * Keys a browser may send that the server ignores (it recalculates them). Issue #186: `splitDueDate` (the closer's old "Second due date" field) is ignored, not rejected: the
+ * player picks the second payment date in the portal.
+ */
+export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate"];
 /** Validates the setup. `today` is the business date: the expiry cannot be in the past; `nowMs` checks the offer deadline is in the future. Errors are keyed by field. */
 /**
  * Issue #174: `book` is the Price Book rows the signed-in account may offer (server/price-book.ts). With a book the price comes only from the chosen active row (the package
@@ -369,8 +372,6 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   const typedMinor = book ? 0 : btOk ? toMinor(s.btPrice) : 0, rowFull = row ? row.fullMinor : typedMinor;
   const customMinor = s.customAmount && amountOk(s.customAmount) ? toMinor(s.customAmount) : undefined;
   const fullMinor = customMinor ?? rowFull, override = customMinor !== undefined && customMinor !== rowFull;
-  if (s.splitDueDate && s.paymentOption === "split" && !dateOk(s.splitDueDate)) errors.splitDueDate = "Enter a real due date, or leave it empty for the default.";
-  else if (s.splitDueDate && s.paymentOption === "split" && s.splitDueDate <= today) errors.splitDueDate = "The second due date must be after today.";
   if (s.paymentOption === "full") totalMinor = fullMinor;
   else if (s.paymentOption === "split" && (row || (!book && btOk))) {
     // With a book: the row's two payments, unless the closer typed a custom amount; then both instalments are the closer's (and need approval). Without a book: the old 50/50 rule.
@@ -382,9 +383,10 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
     if (second === undefined) errors.splitSecond = "Enter the second payment in euros.";
     if (!book && first !== undefined && second !== undefined && first + second !== typedMinor) errors.splitSecond = `The two amounts must add up to the bank transfer price of ${euro(typedMinor)}.`;
     if (first !== undefined && second !== undefined) {
-      split = { firstMinor: first, secondMinor: second, dueDate: s.splitDueDate || null };
+      // Issue #186: no closer date; the player picks it in the portal, so a date never makes the split custom.
+      split = { firstMinor: first, secondMinor: second, dueDate: null };
       totalMinor = first + second;
-      custom = first !== fallback.firstMinor || second !== fallback.secondMinor || !!s.splitDueDate;
+      custom = first !== fallback.firstMinor || second !== fallback.secondMinor;
     }
   } else if (s.paymentOption === "custom") {
     // Custom: the closer enters every amount and date (2 to 12 instalments, dates after today and in order). Always flagged for approval.
@@ -419,17 +421,46 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
 
 /* ---------- Approved copy (PDF, verbatim with the player's amounts) ---------- */
 
-/** The second due date as the letter and the screen say it (item 14): the 28-day text for the default date until the first funds are recorded, then the date; an approved date at once. */
-export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null }, dateText: (iso: string) => string = longDate): string {
+/**
+ * The second due date as the letter and the screen say it (item 14): the 28-day text for the default date until the first funds are recorded, then the date; an approved date at once.
+ * Issue #186: a plan that needs the player's pick (`pickRequired`) has no 28-day default: before the pick it says the player chooses the date in the portal.
+ */
+export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }, dateText: (iso: string) => string = longDate): string {
   if (plan.splitDueDate) return `${euro(plan.splitSecondMinor)} by ${dateText(plan.splitDueDate)}`;
+  if (plan.pickRequired) return `${euro(plan.splitSecondMinor)} ${PICK_WHEN}`;
   if (plan.firstFundsOn) return `${euro(plan.splitSecondMinor)} by ${dateText(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
   return `${euro(plan.splitSecondMinor)} due 28 days after we receive your first payment`;
 }
-/** The second due date as a date, once known. */
-export const secondDueOn = (plan: { splitDueDate: string | null; firstFundsOn: string | null }) => plan.splitDueDate ?? (plan.firstFundsOn ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null);
+/** Issue #186: the second payment line of a plan whose date the player picks (letter and screens, before the pick). */
+export const PICK_WHEN = "due on a date you choose in your portal, within 6 weeks";
+/** The second due date as a date, once known. Issue #186: a plan that needs the player's pick has no fallback (null until a date is stored). */
+export const secondDueOn = (plan: { splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }) =>
+  plan.splitDueDate ?? (plan.firstFundsOn && !plan.pickRequired ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null);
+
+/* ---------- Issue #186: the player's second payment date ---------- */
+
+/** The picker's range in days from the pick day (the offer zone's today): tomorrow to 6 weeks, with 4 weeks highlighted. */
+export const PICK_MIN_DAYS = 1, PICK_MAX_DAYS = 42, PICK_HIGHLIGHT_DAYS = 28;
+/** The picker's bounds and highlighted day for a pick made on `today` (YYYY-MM-DD in the offer's zone). */
+export const pickBounds = (today: string) => ({ min: addDays(today, PICK_MIN_DAYS), max: addDays(today, PICK_MAX_DAYS), highlight: addDays(today, PICK_HIGHLIGHT_DAYS) });
+/** A picked date the server accepts: a real date from tomorrow to 6 weeks after `today`. */
+export const pickOk = (value: string, today: string) => { const bounds = pickBounds(today); return dateOk(value) && value >= bounds.min && value <= bounds.max; };
+/** "Need a different date?": a requested date is after `today` and within a year; the reason is required, 1,000 characters or fewer. */
+export const dueDateRequestSchema = z.strictObject({
+  date: z.string().trim().refine(dateOk, "Choose the date you need."),
+  reason: z.string().trim().min(1, "Tell us why you need a different date.").max(1000, "Keep this under 1,000 characters."),
+});
+/**
+ * Issue #186: the second payment is overdue from the day after its due date until it is recorded in full. Pure: `second` is the payment now payable (null when there is none: paid
+ * in full, not yet Funds received), `today` the day to judge on (YYYY-MM-DD). The due day itself is not overdue. The 4-day admin flag (`overdue_flag_at`) is separate.
+ * Opportunities Apply, when it is built, must use this in the UI and in the API.
+ */
+export const secondPaymentOverdue = (plan: { second: { dueOn: string | null; recorded: boolean } | null }, today: string) =>
+  !!plan.second && !!plan.second.dueOn && !plan.second.recorded && plan.second.dueOn < today;
 
 export type LetterPlan = { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; splitDueDate: string | null; firstFundsOn: string | null;
-  /** Issue #174: an approved Custom schedule, else null or absent. */ schedule?: readonly { amountMinor: number; dueOn: string }[] | null };
+  /** Issue #174: an approved Custom schedule, else null or absent. */ schedule?: readonly { amountMinor: number; dueOn: string }[] | null;
+  /** Issue #186: the player picks the second date in the portal (no 28-day default). */ pickRequired?: boolean };
 /** A Custom schedule as one sentence: "€800.00 by December 1, 2026, €800.00 by January 1, 2027 and €900.00 by February 1, 2027". */
 export const scheduleText = (schedule: readonly { amountMinor: number; dueOn: string }[], dateText: (iso: string) => string = longDate) => {
   const parts = schedule.map(item => `${euro(item.amountMinor)} by ${dateText(item.dueOn)}`);
@@ -442,7 +473,7 @@ export const scheduleText = (schedule: readonly { amountMinor: number; dueOn: st
 export function priceLine(plan: LetterPlan): string {
   if (plan.schedule?.length) return `Payment plan by bank transfer: ${scheduleText(plan.schedule)}.`;
   if (plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor)
-    return `Split payment by bank transfer: ${euro(plan.splitFirstMinor)} now, ${secondDueText({ splitSecondMinor: plan.splitSecondMinor, splitDueDate: plan.splitDueDate, firstFundsOn: plan.firstFundsOn })}.`;
+    return `Split payment by bank transfer: ${euro(plan.splitFirstMinor)} now, ${secondDueText({ splitSecondMinor: plan.splitSecondMinor, splitDueDate: plan.splitDueDate, firstFundsOn: plan.firstFundsOn, pickRequired: plan.pickRequired })}.`;
   return `Your price: ${euro(plan.btPriceMinor)} by bank transfer.`;
 }
 
@@ -538,6 +569,9 @@ export const planActionSchema = z.discriminatedUnion("action", [
   // Review round 4, items 5 and 6: a funds reviewer restarts deliveries the retry jobs gave up on.
   z.strictObject({ action: z.literal("retry_activation") }),
   z.strictObject({ action: z.literal("retry_welcome") }),
+  // Issue #186: a funds reviewer answers the player's "Need a different date?" request.
+  z.strictObject({ action: z.literal("approve_due_date"), requestId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) }),
+  z.strictObject({ action: z.literal("decline_due_date"), requestId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
   // Issue #176: a funds reviewer retries an invoice the job gave up on.
   z.strictObject({ action: z.literal("retry_invoice"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) }),
 ]);

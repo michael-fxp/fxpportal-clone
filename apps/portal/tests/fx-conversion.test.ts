@@ -107,6 +107,9 @@ async function world() {
   };
   const proof = async (user: { id: string; role: string; status: string }) => {
     const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name); form.set("terms", TERMS_VERSION);
+    // Issue #186: a new Split offer's first proof carries the second payment date (the highlighted 4 weeks).
+    const pick = (await paymentScreen(flow, user))?.secondPick;
+    if (pick) form.set("secondDueOn", pick.highlight);
     const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
     return quiet(() => uploadProof(new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } }), flow, user));
   };

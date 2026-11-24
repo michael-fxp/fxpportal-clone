@@ -15,7 +15,7 @@ const minor = (text: string) => amountOk(text) ? Math.round(Number(normalizeAmou
  * The closer setup on the onboarding form (plan 0108, PDF fields). Issue #174: program and price are dropdowns showing only the closer's Price Book rows; the payment option is
  * Full (the full price), Split (the row's two payments) or Custom (the closer enters every amount and date). A separate "Custom amount" overrides the full price; with Split the
  * closer then edits both instalments. Any override, and every Custom plan, waits for approval before the letter goes. There is no standard price or saving line.
- * Split keeps the second due date (empty = 28 days after the first funds). Issue #173: the offer currency, the expiry presets, the VAT question and the payer.
+ * Split: the player picks the second due date in the portal (issue #186). Issue #173: the offer currency, the expiry presets, the VAT question and the payer.
  * The server resolves the row against the signed-in closer's list and recalculates every amount and the deadline.
  */
 export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false, book = [] }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; minor?: boolean; book?: readonly PriceRow[] }) {
@@ -61,13 +61,8 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
           {euroInput("splitFirst", "First payment", normalizeAmount(String(row.firstMinor / 100)), "Custom amount: enter both instalments.")}
           {euroInput("splitSecond", "Second payment", normalizeAmount(String(row.secondMinor / 100)))}
         </div>)}
-      {setup.paymentOption === "split" && (
-        <div className="wizard-grid">
-          <FormField label="Second due date" error={err("splitDueDate")} help="Empty: 28 days after the first funds arrive. Another date needs admin approval.">
-            <DatePicker name="splitDueDate" value={setup.splitDueDate} min={localIsoDate()} placeholder="Default (28 days)" onChange={value => onChange({ splitDueDate: value })} />
-          </FormField>
-        </div>
-      )}
+      {/* Issue #186: no closer date. The player picks the second payment date in the portal, within 6 weeks of the first payment. */}
+      {setup.paymentOption === "split" && <p className="muted">The player picks the second payment date in their portal when they send the first proof, up to 6 weeks out.</p>}
       {setup.paymentOption === "custom" && (
         <fieldset className="fxp-stack" aria-describedby="instalments-help">
           <legend><strong>Instalments</strong></legend>

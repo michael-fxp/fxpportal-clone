@@ -4,7 +4,7 @@ import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/pa
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappTemplate } from "./payment-flow-contact";
-import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
+import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { processInvoices } from "./invoices";
 
@@ -299,7 +299,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     for (const row of results) {
       const plan = await planOf(row.id);
       if (!plan || !hasSecondPayment(plan)) continue;
-      const due = secondDueOn({ splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on });
+      const due = secondDueOn(dueInput(plan));
       if (!due) continue;
       // A proof waiting to be recorded stops the reminders; a short recording does not (review item 2): the reminders ask for the amount still due.
       // Issue #174: the later instalment now payable (2 for a plain split); a Custom plan's next one opens when this one is recorded in full.
@@ -418,7 +418,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
             .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
           amount = (plan.next_due_minor ?? plan.split_second_minor ?? 0) - recordedMinor(parts, seq); on = date ?? "";
           // Round 9: a void can move the second due date; a copy for the old date is closed, never sent.
-          if (date && date !== secondDueOn({ splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on })) { await close(); continue; }
+          if (date && date !== secondDueOn(dueInput(plan))) { await close(); continue; }
         } else {
           // Round 9: an unpaid offer that has expired gets no more reminder copies (the expiry rule, criterion 15).
           if (deadlinePassed(plan, deps.zone, nowMs)) { await close(); continue; }

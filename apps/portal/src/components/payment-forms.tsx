@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { ActionStack, Alert, Button, Checkbox, ChoiceGroup, FormActions, UploadDropzone } from "@fxp/design-system";
+import { ActionStack, Alert, Button, Checkbox, ChoiceGroup, DatePicker, FormActions, FormField, TextareaField, UploadDropzone } from "@fxp/design-system";
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile } from "@/lib/receipt";
 import { TERMS_VERSION, sentTickLabel } from "@/lib/payment-plan";
@@ -29,7 +29,7 @@ export function CurrencyChoice({ accounts, value, onChange, label = "Pay in anot
 }
 
 /** Sends a proof with the tick's Terms version and the chosen currency. Answers the error to show, or "" when it went in. */
-export async function sendProof(file: File, currency: string, payInFull = false): Promise<string> {
+export async function sendProof(file: File, currency: string, payInFull = false, secondDueOn?: string): Promise<string> {
   try {
     const body = new FormData();
     body.set("proof", file, file.name);
@@ -37,6 +37,8 @@ export async function sendProof(file: File, currency: string, payInFull = false)
     if (currency) body.set("currency", currency);
     // Issue #178: "I paid in full" on a 2-payment split (first proof only).
     if (payInFull) body.set("payInFull", "1");
+    // Issue #186: the picked second payment date (first proof of a Split that needs it).
+    if (secondDueOn) body.set("secondDueOn", secondDueOn);
     const response = await fetch("/api/player/payment/proof", { method: "POST", body });
     if (response.ok) return "";
     return ((await response.json().catch(() => ({}))) as { error?: string }).error || "Your proof could not be sent. Try again.";
@@ -104,4 +106,46 @@ export function ReopenRequestButton() {
     setBusy(false);
   }
   return <ActionStack notice={error ? <Alert tone="error">{error}</Alert> : undefined}><Button type="button" loading={busy} onClick={ask}>Request to reopen</Button></ActionStack>;
+}
+
+/**
+ * Issue #186: "Need a different date?" on the second payment: a link that opens the date and the reason (required, 1,000 characters or fewer). A funds reviewer approves or
+ * declines it; one request is open at a time. `min` is tomorrow in the offer's zone.
+ */
+export function DueDateRequest({ min }: { min: string }) {
+  const [open, setOpen] = useState(false), [date, setDate] = useState(""), [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [fields, setFields] = useState<Record<string, string>>({});
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const missing: Record<string, string> = {};
+    if (!date) missing.date = "Choose the date you need.";
+    if (!reason.trim()) missing.reason = "Tell us why you need a different date.";
+    setFields(missing); setError("");
+    if (Object.keys(missing).length) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/player/payment/due-date", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date, reason }) });
+      if (response.ok) { location.reload(); return; }
+      const answer = (await response.json().catch(() => ({}))) as { error?: string; fields?: Record<string, string> };
+      setFields(answer.fields ?? {}); setError(answer.error || "Your request could not be sent. Try again.");
+    } catch { setError("We could not reach the server. Check your connection and try again."); }
+    setBusy(false);
+  }
+  if (!open) return <button type="button" className="link" onClick={() => setOpen(true)}>Need a different date?</button>;
+  return (
+    <form className="fxp-stack" onSubmit={event => void submit(event)} noValidate>
+      <FormField label="Date you need" required error={fields.date}>
+        <DatePicker name="date" value={date} min={min} placeholder="Choose a date" required aria-invalid={!!fields.date || undefined} onChange={setDate} />
+      </FormField>
+      <FormField label="Why do you need a different date?" required error={fields.reason} help="We read this before we answer.">
+        <TextareaField bare rows={3} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} aria-invalid={!!fields.reason || undefined} />
+      </FormField>
+      <ActionStack notice={error ? <Alert tone="error" title="Not sent">{error}</Alert> : undefined}>
+        <div className="fxp-row">
+          <Button variant="clear" type="button" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+          <Button type="submit" loading={busy}>Send request</Button>
+        </div>
+      </ActionStack>
+    </form>
+  );
 }

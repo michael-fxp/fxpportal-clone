@@ -1,7 +1,8 @@
 import { Alert, BankDetailsList, Card, DeadlineCountdown, Divider, PaymentResult, buttonClass } from "@fxp/design-system";
 import { BANK_FIELDS } from "@/lib/payment-plan";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
-import { ProofForm, ReopenRequestButton, SignOutLink } from "./payment-forms";
+import { DueDateRequest, ProofForm, ReopenRequestButton, SignOutLink } from "./payment-forms";
+import { playerDate } from "@/lib/dates";
 import { PaymentWizard } from "./payment-wizard";
 import { YoureInView } from "./youre-in";
 
@@ -25,6 +26,17 @@ function ExpiredOffer({ screen }: { screen: Screen }) {
     : <Alert tone="warning">Your offer was already reopened once. Speak with your closer for a new offer.</Alert>;
   return <PaymentResult align="start" icon="x-circle" tone="expired" title="Offer expired" line={`Your offer expired on ${screen.expiredOn}`}
     details={[{ label: "Price", value: <s>{screen.price}</s> }, { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` }]} action={action} />;
+}
+
+/** Issue #186: the latest "Need a different date?" request and its answer, and the link to ask (one request open at a time). */
+function SecondDateRequest({ second }: { second: NonNullable<Screen["second"]> }) {
+  const request = second.dateRequest;
+  return <>
+    {request?.status === "open" && <Alert tone="info" title="Date change requested">You asked to pay on {playerDate(request.requestedOn)}. We'll answer soon; until then your due date stays the same.</Alert>}
+    {request?.status === "declined" && <Alert tone="warning" title="We could not change your date">{request.declineReason}</Alert>}
+    {request?.status === "approved" && <Alert tone="success" title="Date changed">Your second payment is now due on {playerDate(request.requestedOn)}.</Alert>}
+    {second.canRequestDate && <DueDateRequest min={second.dateMin} />}
+  </>;
 }
 
 export function PaymentScreenView({ screen, playerName, embedded = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean }) {
@@ -77,11 +89,15 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
       )}
       {/* Issue #181: "You're in" with the player's name, the next 2 business days and the receipt. */}
       {paid && <YoureInView screen={screen} playerName={playerName} embedded={embedded} />}
+      {/* Issue #186: the plan is fully paid, so the team starts presenting the player to clubs. */}
+      {paid && screen.clubOutreachStartedAt && <Alert tone="success" title="Club outreach started">Your payment is complete. Our team has started presenting you to clubs.</Alert>}
       {paid && screen.second && (
         <Card className="pay-card">
           <h2 className="section-title">{screen.second.title}</h2>
           {screen.second.recorded ? <Alert tone="success" title={`${screen.second.title} received`}>Thank you. Your payment is complete.</Alert> : <>
             <p>{screen.second.dueText}</p>
+            {screen.second.overdue && <Alert tone="error" title="Second payment overdue">Your second payment is past its due date. Pay it now with the same reference, or message us.</Alert>}
+            <SecondDateRequest second={screen.second} />
             {screen.second.stillDue && <Alert tone="warning" title="Amount still due">We received part of your second payment. {screen.second.stillDue} is still due. Upload the proof of the rest below.</Alert>}
             {screen.second.rejection && <Alert tone="error" title="We could not confirm your second payment">{screen.second.rejection}</Alert>}
             {screen.second.uploaded && <Alert tone="info" title={`${screen.second.title} sent, we're verifying`}>The team is checking your payment with the bank. Your portal stays open.</Alert>}
@@ -106,7 +122,7 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
       {!proofUploaded && !paid && !card && !screen.reopen && (screen.expired ? <p className="muted">The offer has expired, so a proof of payment cannot be sent.</p> : (
         // UI refresh: the payment as a wizard. The rejection and the declined card reason show on the first step.
         <PaymentWizard title={title} after={offerOpen} price={screen.price} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
-          payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"}
+          payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"} secondPick={screen.secondPick}
           reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} payInFull={screen.payInFull}
           termsPath={screen.termsPath} revolutTag={screen.help.revolutTag} whatsappUrl={screen.help.whatsappUrl}
           notice={(screen.rejection || screen.card.declined) ? <>

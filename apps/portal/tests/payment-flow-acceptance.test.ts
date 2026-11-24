@@ -102,7 +102,7 @@ test("AC16: the payer gets the second-payment reminders 2 days before and on the
   } finally { await proxy.dispose(); }
 });
 
-test("AC2: a default split (default amounts and due date) sends the letter and the set-password link at once, with no approval wait", async () => {
+test("AC2: a default split (default amounts) sends the letter and the set-password link at once, with no approval wait", async () => {
   const { proxy, database, sent, onboard } = await viaApi();
   try {
     const id = await onboard("dana.default@example.test");
@@ -114,24 +114,33 @@ test("AC2: a default split (default amounts and due date) sends the letter and t
       ["dana.default@example.test", playerLetterSubject("Test")], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
     ], "no reviewer alert, nothing waits; one setup email carries the letter and the login (plan 0109)");
     assert.match(sent[0].text, /Open your portal: /);
-    assert.match(sent[0].text, /€1,250.00 now, €1,250.00 due 28 days after we receive your first payment/);
+    // Issue #186: the player picks the second date in the portal.
+    assert.match(sent[0].text, /€1,250.00 now, €1,250.00 due on a date you choose in your portal, within 6 weeks/);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE kind = 'payment_split'").first<{ n: number }>())?.n, 0);
   } finally { await proxy.dispose(); }
 });
 
-test("AC5: an approved non-default second due date shows on the payment screen at once as the date, not the 28-day text", async () => {
+test("AC5 (issue #186): the closer's old due date is ignored (no approval wait); the date the player picks with the first proof shows on the payment screen as the date", async () => {
   const { proxy, database, flow, onboard } = await viaApi();
   try {
     const id = await onboard("dora.date@example.test", { splitDueDate: "2027-01-15" });
-    assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "approve_split" }), flow, REVIEWER, id)).status, 200);
+    const plan = await database.prepare("SELECT p.split_custom, p.split_due_date, p.activated_at, x.second_due_pick_required FROM payment_plans p JOIN payment_plan_extras x ON x.submission_id = p.submission_id WHERE p.submission_id = ?").bind(id)
+      .first<{ split_custom: number; split_due_date: string | null; activated_at: string | null; second_due_pick_required: number }>();
+    assert.deepEqual({ ...plan, activated_at: !!plan?.activated_at }, { split_custom: 0, split_due_date: null, activated_at: true, second_due_pick_required: 1 });
     const account = (await database.prepare("SELECT id FROM account WHERE email = 'dora.date@example.test'").first<{ id: string }>())!;
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(account.id).run();
     const user = { id: account.id, role: "player", status: "active" };
-    // Issue #180: no separate Terms step; the payment screen opens at once.
+    const before = await paymentScreen(flow, user);
+    assert.equal(before?.split?.secondText, "€1,250.00 due on a date you choose in your portal, within 6 weeks");
+    assert.equal(before?.secondPick?.max, "2026-12-29", "6 weeks from 17 November, the offer zone's day (US)");
+    const request = await proofRequest(), form = await request.formData();
+    form.set("secondDueOn", "2026-12-15");
+    const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
+    const sent = new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
+    assert.equal((await quietly(() => uploadProof(sent, flow, user))).status, 200);
     const screen = await paymentScreen(flow, user);
-    assert.ok(screen);
-    assert.equal(screen?.split?.secondText, "€1,250.00 by 15/01/2027");
-    assert.doesNotMatch(JSON.stringify(screen), /28 days after/);
+    assert.equal(screen?.split?.secondText, "€1,250.00 by 15/12/2026");
+    assert.doesNotMatch(JSON.stringify(screen), /28 days after|choose in your portal/);
   } finally { await proxy.dispose(); }
 });
 

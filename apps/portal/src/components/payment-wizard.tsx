@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ActionStack, Alert, BankAccountTabs, Button, ChoiceGroup, Divider, FileViewerModal, Icon, PriceWithSaving, ProgressStepsDisclosure, PropertyList, PropertyRow, UploadDropzone } from "@fxp/design-system";
+import { ActionStack, Alert, BankAccountTabs, Button, ChoiceGroup, DatePicker, Divider, FileViewerModal, FormField, Icon, formatIsoDate, PriceWithSaving, ProgressStepsDisclosure, PropertyList, PropertyRow, UploadDropzone } from "@fxp/design-system";
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CurrencyChoice, SENT_TICK_MISSING, SentTick, sendProof } from "./payment-forms";
 import { RevolutCard, TroublePanel } from "./payment-help";
 
 type StepKey = "plan" | "pay" | "review";
+/** Issue #186: the picker's required message (the server's PICK_REQUIRED). */
+const PICK_MISSING = "Choose the date of your second payment.";
 // UI refresh round 3: three steps. The plan; then the transfer and the proof; then Review and send. Issue #180: bank transfer only (no card option for players).
 const STEPS: readonly { key: StepKey; title: string }[] = [{ key: "plan", title: "Your plan" }, { key: "pay", title: "Pay and upload proof" }, { key: "review", title: "Review and send" }];
 
@@ -24,6 +26,11 @@ export type PaymentWizardProps = {
    * locked rate (issue #180), so the tick names the full amount in the chosen currency.
    */
   payInFull?: { amount: string; amounts?: Partial<Record<string, string>> } | null;
+  /**
+   * Issue #186: the second payment date picker (a plain Split that needs the player's pick), shown under "What did you pay?" while the first payment is chosen: tomorrow to 6 weeks,
+   * 4 weeks highlighted, `value` a date kept from a rejected proof. Null or absent: no picker.
+   */
+  secondPick?: { min: string; max: string; highlight: string; value: string; amount: string } | null;
   /** The page title, shown inside the step card (owner, 19 Nov). */ title?: string;
   /** Shown below the step card, e.g. the offer expiry alert (owner, 19 Nov). */ after?: ReactNode;
 };
@@ -41,6 +48,9 @@ export function PaymentWizard(props: PaymentWizardProps) {
   const [currency, setCurrency] = useState(offer), [switching, setSwitching] = useState(false);
   const [file, setFile] = useState<File | undefined>(), [fileError, setFileError] = useState(""), [ticked, setTicked] = useState(false);
   const [full, setFull] = useState(false);
+  const [dueOn, setDueOn] = useState(props.secondPick?.value ?? ""), [dueHelp, setDueHelp] = useState(false);
+  // Issue #186: the date is picked only while the first payment (not the full price) is chosen.
+  const picking = !!props.secondPick && !(full && props.payInFull);
   const [stepError, setStepError] = useState(""), [sendError, setSendError] = useState(""), [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null), moved = useRef(false), switcher = useRef<HTMLDivElement>(null);
   const step = STEPS[Math.min(index, STEPS.length - 1)];
@@ -63,6 +73,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
   function goTo(key: StepKey) { go(STEPS.findIndex(item => item.key === key)); }
   function check(): string {
     if (step.key === "plan" && !canUpload) return "A proof of payment cannot be sent right now.";
+    if (step.key === "pay" && picking && !dueOn) return PICK_MISSING;
     if (step.key === "pay" && !file) return RECEIPT_MESSAGES.missing.replace("payment receipt", "proof of payment");
     return "";
   }
@@ -80,8 +91,9 @@ export function PaymentWizard(props: PaymentWizardProps) {
     if (busy) return;
     if (!file) { setSendError(RECEIPT_MESSAGES.missing.replace("payment receipt", "proof of payment")); return; }
     if (!ticked) { setSendError(SENT_TICK_MISSING); return; }
+    if (picking && !dueOn) { setSendError(PICK_MISSING); return; }
     setBusy(true); setSendError("");
-    const problem = await sendProof(file, currency, full && !!props.payInFull);
+    const problem = await sendProof(file, currency, full && !!props.payInFull, picking ? dueOn : undefined);
     if (!problem) { window.location.replace("/player/home?step=onboarding"); return; }
     setSendError(problem); setBusy(false);
   }
@@ -122,12 +134,21 @@ export function PaymentWizard(props: PaymentWizardProps) {
             : <button type="button" className="link pay-switch__open" onClick={otherCurrency}><Icon name="currency" size={16} /> Pay in another currency</button>)}
           {props.payInFull && <ChoiceGroup label="What did you pay?" name="payAmount" value={full ? "full" : "first"} onChange={value => { setFull(value === "full"); setTicked(false); }}
             options={[{ value: "first", label: "I'm paying the first payment" }, { value: "full", label: `I paid in full: ${fullAmount}` }]} />}
+          {picking && props.secondPick && <div className="fxp-stack">
+            <FormField label="Second payment date *" error={stepError === PICK_MISSING ? PICK_MISSING : undefined}
+              help={`Pay ${props.secondPick.amount} by this date. Choose from tomorrow to 6 weeks from today; 4 weeks is marked.`}>
+              <DatePicker name="secondDueOn" value={dueOn} min={props.secondPick.min} max={props.secondPick.max} highlight={props.secondPick.highlight} highlightLabel="4 weeks"
+                placeholder="Choose a date" required aria-invalid={stepError === PICK_MISSING || undefined} onChange={value => { setDueOn(value); setStepError(""); }} />
+            </FormField>
+            <button type="button" className="link" aria-expanded={dueHelp} onClick={() => setDueHelp(!dueHelp)}>Need a different date?</button>
+            {dueHelp && <p className="muted">Choose the closest date you can for now. Once we confirm your first payment, you can ask us for a different date from your payment screen.</p>}
+          </div>}
           <TroublePanel onOtherCurrency={otherCurrency} canSwitch={accounts.length > 1} whatsappUrl={props.whatsappUrl} />
           <RevolutCard tag={props.revolutTag} amount={amount} reference={props.reference} />
           <UploadDropzone id="proof" label="Proof of payment *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
             prompt="Drag your proof here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={file ? [file] : []} onChange={files => void choose(files)} error={fileError} />
         </>)}
-        {panel("review", <ReviewCheckout props={props} currency={account?.currency ?? currency} amount={amount} full={paidInFull} file={file} onChange={goTo}
+        {panel("review", <ReviewCheckout props={props} currency={account?.currency ?? currency} amount={amount} full={paidInFull} file={file} onChange={goTo} dueOn={picking ? dueOn : ""}
           tick={<SentTick amount={amount} reference={props.reference} termsPath={props.termsPath} checked={ticked} onChange={value => { setTicked(value); setSendError(""); }} invalid={sendError === SENT_TICK_MISSING} />}
           footer={<ActionStack notice={sendError ? <Alert tone="error" title="Not sent">{sendError}</Alert> : undefined}>
             <div className="fxp-row pay-review__actions">
@@ -153,8 +174,9 @@ export function PaymentWizard(props: PaymentWizardProps) {
  * Review and send as one checkout-style card (UI refresh): the details in sections (Plan, Transfer, Proof) with a Change link each, full width; below them the summary: the amount
  * once, large, the payment option, the reference with a copy button, the required tick (issue #180) and the footer (Back, Send proof). Stacks on narrow screens.
  */
-function ReviewCheckout({ props, currency, amount, full, file, onChange, tick, footer }: {
+function ReviewCheckout({ props, currency, amount, full, file, onChange, tick, footer, dueOn }: {
   props: PaymentWizardProps; currency: string; amount: string; full: boolean; file?: File; onChange: (key: StepKey) => void; tick: ReactNode; footer: ReactNode;
+  /** Issue #186: the picked second payment date ("" when none is picked here). */ dueOn: string;
 }) {
   const [copied, setCopied] = useState(false), [preview, setPreview] = useState(false);
   const url = useMemo(() => file ? URL.createObjectURL(file) : "", [file]);
@@ -169,6 +191,10 @@ function ReviewCheckout({ props, currency, amount, full, file, onChange, tick, f
     <div className="pay-review">
       <div className="pay-review__details">
         {section("Plan", "plan", [["Program", props.program], ["Payment", full ? `In full: ${amount}` : props.payment]])}
+        {dueOn && props.secondPick && <>
+          <Divider />
+          {section("Second payment", "pay", [["Second payment", `${props.secondPick.amount} on ${formatIsoDate(dueOn)}`]])}
+        </>}
         <Divider />
         {section("Transfer", "pay", [["Method", "Bank transfer"], ["Currency", currency]])}
         <Divider />

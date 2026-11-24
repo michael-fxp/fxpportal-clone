@@ -27,7 +27,7 @@ test("AC1: the server ignores a sent standard price and saving and recalculates 
   assert.equal(validateSetup({ ...setup(), surprise: "x" }, TODAY, NOW_MS).ok, false, "other unknown keys are refused");
 });
 
-test("AC2: a split defaults to 50/50 with the default due date and needs no approval; other amounts or a date need approval; the amounts add up to the price", () => {
+test("AC2: a split defaults to 50/50 and needs no approval; other amounts need approval; the closer's old due date is ignored (issue #186); the amounts add up to the price", () => {
   assert.deepEqual(defaultSplit(250000), { firstMinor: 125000, secondMinor: 125000 });
   assert.deepEqual(defaultSplit(250001), { firstMinor: 125001, secondMinor: 125000 });
   const plain = validateSetup(setup({ paymentOption: "split" }), TODAY, NOW_MS);
@@ -35,7 +35,7 @@ test("AC2: a split defaults to 50/50 with the default due date and needs no appr
   const amounts = validateSetup(setup({ paymentOption: "split", splitFirst: "1500", splitSecond: "1000" }), TODAY, NOW_MS);
   assert.ok(amounts.ok); assert.equal(amounts.setup.custom, true);
   const dated = validateSetup(setup({ paymentOption: "split", splitDueDate: "2027-01-10" }), TODAY, NOW_MS);
-  assert.ok(dated.ok); assert.equal(dated.setup.custom, true);
+  assert.ok(dated.ok); assert.equal(dated.setup.custom, false); assert.equal(dated.setup.split?.dueDate, null);
   const wrong = validateSetup(setup({ paymentOption: "split", splitFirst: "1600", splitSecond: "1000" }), TODAY, NOW_MS);
   assert.equal(wrong.ok, false);
   if (!wrong.ok) assert.match(wrong.errors.splitSecond, /add up to the bank transfer price of €2,500.00/);

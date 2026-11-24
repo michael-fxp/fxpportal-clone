@@ -269,6 +269,8 @@ export type LetterPlanRow = {
   reference: string; package: string; windows: string; payment_option: string; bt_price_minor: number; split_first_minor: number | null; split_second_minor: number | null;
   /** Issue #174: the full price (Price Book plans; with no saving) and an approved Custom schedule (JSON of `{ amountMinor, dueOn }[]`). Optional for rows saved before. */
   standard_price_minor?: number; saving_minor?: number; schedule_json?: string | null;
+  /** Issue #186: 1 when the player picks the second date in the portal (the letter then says so instead of the 28-day default). */
+  second_due_pick_required?: number;
   split_due_date: string | null; first_funds_on: string | null; offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null;
   strategy_call_on: string | null; letter_goal: string | null; playing_level: string | null; playing_level_detail: string | null; target_level: string | null; first_move: string | null;
   pathway_text: string | null; case_study_choice: string | null; case_study_name: string | null; case_study_text: string | null; case_study_url: string | null; case_study_match: number | null;
@@ -307,12 +309,12 @@ export function letterSchedule(json: string | null | undefined): { amountMinor: 
  * Issue #174: the full price is the Price Book's (`fullPriceMinor`: `standard_price_minor` on a plan with no saving), and a Custom schedule is the `custom` kind, one line per
  * instalment with its due date in DD/MM/YYYY ("by 01/12/2026").
  */
-export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_price_minor" | "split_first_minor" | "split_second_minor" | "split_due_date" | "first_funds_on" | "standard_price_minor" | "saving_minor" | "schedule_json">): LetterPlanShape {
+export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_price_minor" | "split_first_minor" | "split_second_minor" | "split_due_date" | "first_funds_on" | "standard_price_minor" | "saving_minor" | "schedule_json" | "second_due_pick_required">): LetterPlanShape {
   const schedule = plan.payment_option === "split" ? letterSchedule(plan.schedule_json) : null;
   if (schedule) return { kind: "custom", lines: schedule.map(item => ({ amount: euro(item.amountMinor), when: `by ${playerDate(item.dueOn)}` })) };
   const fullMinor = fullPriceMinor({ bt_price_minor: plan.bt_price_minor, standard_price_minor: plan.standard_price_minor ?? 0, saving_minor: plan.saving_minor ?? 0 });
   if (plan.payment_option !== "split" || !plan.split_first_minor || !plan.split_second_minor) return { kind: "full", lines: [{ amount: euro(plan.bt_price_minor), when: "" }] };
-  const second = secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on }, playerDate);
+  const second = secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on, pickRequired: plan.second_due_pick_required === 1 }, playerDate);
   const saving = plan.split_first_minor + plan.split_second_minor - fullMinor;
   return {
     kind: "split",

@@ -15,7 +15,7 @@ import { recipientLabel } from "@/lib/email-alerts";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice";
+type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 
 /**
@@ -31,7 +31,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   // form (invoice link and reason). The amount is typed in that currency (its euro value at the locked rate counts), so it is also the amount received for the invoice.
   const declaredOf = (seq: number) => initial.payments.find(payment => payment.seq === seq && payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt)?.declaredCurrency ?? initial.paymentCurrency;
   const [currency, setCurrency] = useState(declaredOf(1)), [secondCurrency, setSecondCurrency] = useState(declaredOf(initial.second?.seq ?? 2));
-  const [linkUrl, setLinkUrl] = useState(""), [linkReason, setLinkReason] = useState("");
+  const [linkUrl, setLinkUrl] = useState(""), [linkReason, setLinkReason] = useState(""), [dueReason, setDueReason] = useState("");
   const { reviewer } = review;
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
   const notice = (at: Spot) => message?.at === at ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
@@ -45,6 +45,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         setReview(data.review); setMessage({ tone: "success", text: short ? `${done} It is ${short} short of the locked quote of ${(data as { quote?: string }).quote}; the rest stays due.` : done, at }); setReason(""); setCardReason("");
         if (data.review.status === "card_link_sent") { setMethod("card"); setCurrency("EUR"); }
         if (at === "cardLink") { setLinkUrl(""); setLinkReason(""); }
+        if (at === "dueDate") setDueReason("");
       }
       else setMessage({ tone: "error", text: data.error || "The change could not be saved. Try again.", at });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at }); }
@@ -92,6 +93,8 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)}${review.ratesSource === "airwallex" ? ", Airwallex" : ""})` : ""}` : "EUR only" },
     { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
+    // Issue #186: fully paid, so the team presents the player to clubs.
+    ...(review.clubOutreachStartedAt ? [{ label: "Club outreach", value: `Club outreach started ${when(review.clubOutreachStartedAt)}` }] : []),
     { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})` : "Not yet" },
   ];
   const recordable = reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status);
@@ -289,6 +292,31 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             <h2>{review.second.title}</h2>
             <div className="fxp-stack">
               <p>{review.second.amount} due {review.second.dueOn ? longDate(review.second.dueOn) : "28 days after the first funds"}{review.second.recorded ? " · recorded" : ""}</p>
+              {/* Issue #186: overdue from the day after the due date until recorded in full (the 4-day flag below is separate). Opportunities Apply must block while this is true. */}
+              {review.secondOverdue && <Alert tone="error" title="Second payment overdue">The due date has passed and the second payment is not recorded in full.</Alert>}
+              {review.dueDateRequest && (
+                <div className="fxp-stack" aria-label="Date change request">
+                  <h3>Date change request</h3>
+                  <PropertyList aria-label="Date change request">
+                    <PropertyRow label="Requested date">{longDate(review.dueDateRequest.requestedOn)}</PropertyRow>
+                    {review.dueDateRequest.currentOn && <PropertyRow label="Due date then">{longDate(review.dueDateRequest.currentOn)}</PropertyRow>}
+                    <PropertyRow label="Reason">{review.dueDateRequest.reason}</PropertyRow>
+                    <PropertyRow label="Requested">{when(review.dueDateRequest.requestedAt)}</PropertyRow>
+                    <PropertyRow label="Status">{review.dueDateRequest.status === "open" ? "Waiting for a decision" : `${review.dueDateRequest.status === "approved" ? "Approved" : "Declined"} ${when(review.dueDateRequest.actedAt)}`}</PropertyRow>
+                    {review.dueDateRequest.declineReason && <PropertyRow label="Declined">{review.dueDateRequest.declineReason}</PropertyRow>}
+                  </PropertyList>
+                  {review.canActDueDate && <>
+                    <FormField label="Reason (for a decline)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={dueReason} onChange={event => setDueReason(event.target.value)} /></FormField>
+                    <ActionStack notice={notice("dueDate")}>
+                      <ButtonGroup label="Date change decision">
+                        <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "approve_due_date", requestId: review.dueDateRequest!.id }, "Approved. The new due date is set and the reminders start again for it.", "dueDate")}>Approve</ButtonGroupItem>
+                        <ButtonGroupItem disabled={busy || !dueReason.trim()} onClick={() => void act({ action: "decline_due_date", requestId: review.dueDateRequest!.id, reason: dueReason }, "Declined. The player sees your reason; the due date stays.", "dueDate")}>Decline</ButtonGroupItem>
+                      </ButtonGroup>
+                    </ActionStack>
+                  </>}
+                  {!review.canActDueDate && notice("dueDate")}
+                </div>
+              )}
               {review.second.stillDue && <Alert tone="warning" title="Short transfer">{review.second.stillDue} of the second payment is still due. Reminders and flags go on until it is recorded in full.</Alert>}
               {review.second.overdueAt && <Alert tone={review.second.overdueClearedAt ? "info" : "warning"} title={review.second.overdueClearedAt ? "Overdue flag cleared" : "Payment overdue"}>
                 Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}
