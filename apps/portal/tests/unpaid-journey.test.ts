@@ -37,6 +37,35 @@ test("opportunity matching: not archived, last 60 days, the player's position, t
   assert.deepEqual(ids({ positions: ["ST", "CM"], passport: "Non-EU", tier: "Mid pro" }), ["other-tier"]);
 });
 
+test("opportunities, issue #202: the ticked regions rank first (before the cut to 3), newest first in each group; a country with no region goes second", () => {
+  const player = { positions: ["CM"], passport: "EU" as const, tier: "Semi pro" as const };
+  const rows = [
+    row("us-1", { country: "US", opportunityOn: "2026-11-20" }), row("us-2", { country: "US", opportunityOn: "2026-11-19" }), row("us-3", { country: "US", opportunityOn: "2026-11-18" }),
+    row("no-region", { country: "BR", opportunityOn: "2026-11-21" }), row("se-old", { country: "SE", opportunityOn: "2026-10-01" }), row("de-old", { country: "DE", opportunityOn: "2026-09-30" }),
+  ];
+  const ids = (regions: string[], mapping?: Parameters<typeof matchOpportunities>[4]) => matchOpportunities(rows, player, TODAY, regions, mapping).map(item => item.id);
+  assert.deepEqual(ids(["nordic_baltic"]), ["se-old", "no-region", "us-1"]);
+  assert.deepEqual(ids(["nordic_baltic", "europe"]), ["se-old", "de-old", "no-region"]);
+  // An admin override (#201) moves a country into a ticked region.
+  assert.deepEqual(ids(["asia"], regionMapping(new Map([["BR", "asia"]]))), ["no-region", "us-1", "us-2"]);
+});
+
+test("opportunities, issue #202: the filter still applies before ranking", () => {
+  const player = { positions: ["CM"], passport: "Non-EU" as const, tier: "Semi pro" as const };
+  const rows = [
+    row("us", { country: "US", opportunityOn: "2026-11-20" }), row("se-tier", { levelTier: "Mid pro" }), row("se-eu", { passport: "eu" }), row("se-st", { position: "ST" }),
+    row("se-archived", { archived: true }), row("se-61", { opportunityOn: "2026-09-23" }), row("se", { opportunityOn: "2026-10-01" }),
+  ];
+  assert.deepEqual(matchOpportunities(rows, player, TODAY, ["nordic_baltic"]).map(item => item.id), ["se", "us"]);
+});
+
+test("opportunities, issue #202: Open to anywhere or no regions keep newest first", () => {
+  const player = { positions: ["CM"], passport: "EU" as const, tier: "Semi pro" as const };
+  const rows = [row("se", { opportunityOn: "2026-10-01" }), row("us-1", { country: "US", opportunityOn: "2026-11-20" }), row("us-2", { country: "US", opportunityOn: "2026-11-19" }),
+    row("us-3", { country: "US", opportunityOn: "2026-11-18" })];
+  for (const regions of [["anywhere"], [], ["nordic_baltic", "anywhere"]]) assert.deepEqual(matchOpportunities(rows, player, TODAY, regions).map(item => item.id), ["us-1", "us-2", "us-3"]);
+});
+
 test("countdown message by date: rules 1 to 5 in order, the All other leagues Summer row, about on estimates", () => {
   const rows: WindowRow[] = [
     { id: "se-w", country: "SE", window: "Winter", opensOn: "2027-01-01", closesOn: "2027-01-31", status: "confirmed" },

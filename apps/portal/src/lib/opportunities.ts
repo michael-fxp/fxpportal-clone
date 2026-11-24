@@ -3,6 +3,8 @@ import { LEVEL_TIERS } from "./registration";
 import type { LevelTier } from "./registration";
 import { addDays, countryName } from "./payment-plan";
 import { positionCode, positionName } from "./player-detail";
+import { OPEN_TO_ANYWHERE, isRegion, regionOf } from "./regions";
+import type { RegionMapping } from "./regions";
 
 /**
  * The Opportunities log (issue #179): what FXP players were offered recently, entered by an admin. Pure: shared by the admin page, the API, the unpaid Home and the tests.
@@ -28,17 +30,34 @@ export type OpportunityPlayer = { positions: readonly string[]; passport: "EU" |
 
 /**
  * The matching rule (issue #179): not archived, dated in the last 60 days (today included, nothing in the future), the position is one of the player's,
- * the level tier is the player's, and the passport requirement is "any" or the player's passport type. Newest first, at most 3.
+ * the level tier is the player's, and the passport requirement is "any" or the player's passport type. Newest first (id tiebreak), every match.
  */
-export function matchOpportunities(rows: readonly Opportunity[], player: OpportunityPlayer, today: string): Opportunity[] {
+export function filterOpportunities(rows: readonly Opportunity[], player: OpportunityPlayer, today: string): Opportunity[] {
   if (!player.tier) return [];
   const positions = new Set(player.positions.map(positionCode).filter((code): code is string => !!code));
   const passport = player.passport === "EU" ? "eu" : player.passport === "Non-EU" ? "non_eu" : null, from = addDays(today, -OPPORTUNITY_DAYS);
   return rows
     .filter(row => !row.archived && row.opportunityOn >= from && row.opportunityOn <= today && positions.has(row.position) && row.levelTier === player.tier
       && (row.passport === "any" || row.passport === passport))
-    .sort((a, b) => b.opportunityOn.localeCompare(a.opportunityOn) || a.id.localeCompare(b.id))
-    .slice(0, OPPORTUNITY_LIMIT);
+    .sort((a, b) => b.opportunityOn.localeCompare(a.opportunityOn) || a.id.localeCompare(b.id));
+}
+
+/**
+ * Issue #202: rows (newest first) whose country's region is one of the player's ticked regions first, the rest after, each group keeping its order.
+ * A country with no region goes in the second group. "Open to anywhere", or no regions: the order is unchanged.
+ */
+export function rankByRegions(rows: readonly Opportunity[], regions: readonly string[], mapping: RegionMapping = regionOf): Opportunity[] {
+  if (regions.includes(OPEN_TO_ANYWHERE.value)) return [...rows];
+  const wanted = new Set(regions.filter(isRegion));
+  if (!wanted.size) return [...rows];
+  const inRegion = (row: Opportunity) => { const region = mapping(row.country); return region !== null && wanted.has(region); };
+  return [...rows.filter(inRegion), ...rows.filter(row => !inRegion(row))];
+}
+
+/** What the unpaid Home shows: filter, then region first (#202), then at most 3. The groups are ranked before the cut, so an older region row still shows. */
+export function matchOpportunities(rows: readonly Opportunity[], player: OpportunityPlayer, today: string, regions: readonly string[] = [],
+  mapping: RegionMapping = regionOf): Opportunity[] {
+  return rankByRegions(filterOpportunities(rows, player, today), regions, mapping).slice(0, OPPORTUNITY_LIMIT);
 }
 
 /** What a player's card shows: country, level, position, trial or signing, and month. Nothing else leaves the server. */

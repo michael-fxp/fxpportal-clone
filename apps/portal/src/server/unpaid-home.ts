@@ -18,6 +18,7 @@ import { readWelcomeVideoUrl } from "./player-tasks";
  * The unpaid Home (issue #179): what a new-flow player who has not paid sees in place of the gated pages. Five blocks: the welcome video, the window countdown, the locked
  * journey, the draft CV preview and the recent opportunities, with FXP players' results in the same block (issue #184). Read only; every part may be empty (no tier: no opportunity; no target country: the "All other leagues" rows).
  * Issue #201: the countdown and results follow the player's ticked target regions when saved (player_goals.regions_json only); older plans keep the target country.
+ * Issue #202: the opportunities rank the ticked regions first (same mapping, same read); no regions or "Open to anywhere": newest first.
  */
 export type DraftCv = { name: string; position: string | null; nationality: string | null; level: string | null };
 export type UnpaidHome = { videoUrl: string | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; results: ResultCard[] };
@@ -74,7 +75,7 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
     videoUrl,
     countdown: regionCountdown({ today, rows: windows, regions, mapping, targetCountry: country }),
     cv: { name, position: cardPosition(positions)?.name ?? null, nationality, level: tier ?? (plan?.playing_level?.trim() || null) },
-    opportunities: matchOpportunities(recent, { positions, passport: passportRegion, tier }, today).map(opportunityCard),
+    opportunities: matchOpportunities(recent, { positions, passport: passportRegion, tier }, today, regions, mapping).map(opportunityCard),
     results: pickResults(results, resultRegions, mapping).map(resultCard),
   };
 }
