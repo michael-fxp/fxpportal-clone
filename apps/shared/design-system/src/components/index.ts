@@ -84,5 +84,6 @@ export * from "./progress-ring";
 export * from "./player-identity";
 export * from "./player-shield-card";
 export * from "./player-shell";
+export * from "./player-contacts-card";
 export { PlayerStepStrip } from "./player-stepper";
 export * from "./locked-preview";

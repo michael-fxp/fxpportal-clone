@@ -771,6 +771,18 @@ export const instalmentTitle = (second: Pick<SecondPayment, "seq" | "of">) => se
 /** Issue #180: the answer of the two player endpoints this issue removes. Nothing is read or written. */
 const gone = (error: string) => json({ error }, 410);
 /**
+ * Issue #181: claims the player's first sight of "You're in" after the funds are received. True once only (a conditional write on `youre_in_seen_at`), so Home opens step 1 by itself
+ * on that first load and never again.
+ */
+export async function claimYoureIn(deps: FlowDeps, accountId: string): Promise<boolean> {
+  const found = await playerFlowRecord(deps.database, accountId);
+  if (!found || found.flowVersion !== 2) return false;
+  const at = iso((deps.now ?? Date.now)());
+  const result = await deps.database.prepare("UPDATE payment_plans SET youre_in_seen_at = ? WHERE submission_id = ? AND youre_in_seen_at IS NULL AND funds_received_at IS NOT NULL").bind(at, found.submissionId).run();
+  return result.meta.changes === 1;
+}
+
+/**
  * POST /api/player/payment/card: closed by issue #180 (no card on request). It answers 410 and writes nothing. A funds reviewer can issue a card link directly
  * (`issue_card_link`). Requests made before stay readable and actionable by staff.
  */

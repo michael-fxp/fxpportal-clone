@@ -21,6 +21,8 @@ import { unpaidHome } from "@/server/unpaid-home";
 import { InvoiceDetailsScreen } from "@/components/invoice-details-screen";
 import { invoicePrefill } from "@/server/invoice-details";
 import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
+import { ownContacts } from "@/server/own-contacts";
+import { envValue } from "@/server/runtime-env";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +53,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} /> : payment
     : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} /></PlayerPaymentStep> : children;
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
-  if (usesPlayerShell(user.role)) return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked}>{body}</PlayerPortalShell>;
+  // Issue #181: the contacts card (closer and FXP Support) is part of the player frame, so it shows on every player screen, before payment (the gate) and after. A failure only hides it.
+  if (usesPlayerShell(user.role)) {
+    const contacts = await ownContacts(await db(), user, await envValue("SUPPORT_WHATSAPP").catch(() => undefined)).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
+    return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} contacts={contacts}>{body}</PlayerPortalShell>;
+  }
   return <PortalShell user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
 }

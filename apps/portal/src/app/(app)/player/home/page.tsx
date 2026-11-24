@@ -5,7 +5,7 @@ import { homeRedirect, playerWizardSteps } from "@/lib/player-wizard";
 import { ownPlayerPage } from "@/server/own-player-page";
 import { PaymentScreenView } from "@/components/payment-screen";
 import { session } from "@/server/auth";
-import { paymentScreen } from "@/server/payment-flow";
+import { claimYoureIn, paymentScreen } from "@/server/payment-flow";
 import { flowDeps } from "@/server/payment-flow-runtime";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +18,14 @@ export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
  */
 export default async function PlayerHome({ searchParams }: { searchParams: Promise<{ step?: string; tab?: string }> }) {
   // The old Home's Overview, Intake and Activity tabs are on My profile; a valid ?step= wins over an old ?tab=.
-  const target = homeRedirect(await searchParams);
+  const query = await searchParams, target = homeRedirect(query);
   if (target) redirect(target);
   const { detail, failure } = await ownPlayerPage();
   // The same steps as the sidebar's step list (getOwnPlayerSteps uses the same gate and statuses).
   const steps = playerWizardSteps(detail);
   // UI refresh: in the new flow, step 1 is the payment (its receipt, "You're in" or the second payment upload).
   const current = await session(), screen = current?.user.role === "player" && steps[0]?.id === "onboarding" && detail?.journey?.tasks ? await paymentScreen(await flowDeps(), current.user).catch(() => null) : null;
-  return <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} embedded /> : undefined} />;
+  // Issue #181: the first Home load after the funds are received opens step 1 by itself, on "You're in" (once: the claim is a conditional write). It stays in step 1 after that.
+  if (screen?.status === "funds_received" && current && await claimYoureIn(await flowDeps(), current.user.id).catch(() => false) && query.step !== "onboarding") redirect("/player/home?step=onboarding");
+  return <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={current?.user.name} embedded /> : undefined} />;
 }

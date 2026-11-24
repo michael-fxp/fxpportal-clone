@@ -16,7 +16,7 @@ test("players (and parents where it applies) get the player frame; staff keep th
   for (const role of ["admin", "staff", "closer"]) assert.equal(usesPlayerShell(role), false, role);
   assert.equal(usesPlayerShell("player"), true);
   const layout = source("../src/app/(app)/layout.tsx");
-  assert.match(layout, /if \(usesPlayerShell\(user\.role\)\) return <PlayerPortalShell /);
+  assert.match(layout, /if \(usesPlayerShell\(user\.role\)\) \{[\s\S]*?return <PlayerPortalShell /);
   assert.match(layout, /return <PortalShell /);
 });
 
@@ -33,7 +33,7 @@ test("no hero (shield and journey card) on the payment step: the gate (terms, pa
   const shell = source("../src/components/player-portal-shell.tsx").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
   assert.match(shell, /const hero = pathname !== PLAYER_PROFILE && !payment && selected !== "onboarding";/);
   assert.match(shell, /card=\{hero\}/);
-  assert.match(source("../src/app/(app)/layout.tsx"), /steps=\{steps\} payment=\{locked\}>/);
+  assert.match(source("../src/app/(app)/layout.tsx"), /steps=\{steps\} payment=\{locked\}[ >]/);
 });
 
 test("owner review: no account menu at the top right (the bell stays); Sign out moved to Settings for the player frame; the position reaches the card", () => {

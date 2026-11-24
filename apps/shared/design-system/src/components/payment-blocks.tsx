@@ -75,14 +75,16 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
 /**
  * A payment's result (UI refresh, "Payment sent"): one icon, a short title, one next-step line, a details card and one primary action. The words come from the caller.
  */
-export function PaymentResult({ icon = "check-circle", tone = "success", title, line, details, action, align = "center" }: {
+export function PaymentResult({ icon = "check-circle", tone = "success", title, line, details, action, align = "center", children }: {
   icon?: IconName; tone?: "success" | "pending"; /** `start`: left-aligned, for a step inside a page (the player portal). */ align?: "center" | "start"; title: string; line: ReactNode; details: { label: string; value: ReactNode }[]; action?: ReactNode;
+  /** Issue #181: more content between the line and the receipt (the "You're in" next steps). */ children?: ReactNode;
 }) {
   return (
     <section className={cx("ds-result", `ds-result--${tone}`, align === "start" && "ds-result--start")} aria-label={title}>
       <span className="ds-result__icon" aria-hidden="true"><Icon name={icon} size={28} /></span>
       <h1 className="ds-result__title">{title}</h1>
       <p className="ds-result__line">{line}</p>
+      {children && <div className="ds-result__extra">{children}</div>}
       <dl className="ds-result__details">
         {details.map(row => <div key={row.label} className="ds-result__row"><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
       </dl>

@@ -23,7 +23,7 @@ export type PlayerTab = { label: string; href: string; icon: IconName; current?:
  * A `PrimaryAction` inside is pinned to the bottom of the screen on a phone, above the tab island. Flat solid surfaces, no gradients.
  * `compact` (a step screen): on a phone the identity is one row (a small avatar, the name, the flags and the position code) and the next-step row is hidden; the steps stay as the closed row.
  */
-export function PlayerShell({ name, greeting, avatar, initials, countries, position, accent = "gold", next, onNext, brand, actions, steps, tabs, compact, card = true, children, className }: {
+export function PlayerShell({ name, greeting, avatar, initials, countries, position, accent = "gold", next, onNext, brand, actions, steps, tabs, contacts, compact, card = true, children, className }: {
   name: string; greeting?: string;
   /** The avatar in the shield card or compact identity row. */
   avatar?: ReactNode;
@@ -45,6 +45,8 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
   steps?: ReactNode;
   /** The bottom tab bar (`PlayerTabBar`); only with two tabs or more. With it the shell sets `--island-space` so the page and the pinned actions clear the island. */
   tabs?: ReactNode;
+  /** The contacts card (`PlayerContactsCard`, issue #181): after the page, before the tab island, on every screen. */
+  contacts?: ReactNode;
   /** A step screen: keeps the compact one-row identity and hides the next-step row on a phone. */
   compact?: boolean;
   /** Show the player hero (shield and journey card); false on a page that has its own player header (My profile) and on the payment step, which has its own stepper. */
@@ -55,7 +57,7 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
   const primaryCountry = countries?.[0];
   return (
     <PortalThemeProvider value={PLAYER_PORTAL}>
-    <div className={cx("ds-player-shell", tabs ? "ds-player-shell--tabs" : undefined, compact ? "ds-player-shell--compact" : undefined, className)} data-theme="dark">
+    <div className={cx("ds-player-shell", tabs ? "ds-player-shell--tabs" : undefined, contacts ? "ds-player-shell--contacts" : undefined, compact ? "ds-player-shell--compact" : undefined, className)} data-theme="dark">
       <a className="ds-player-shell__skip" href="#main">Skip to content</a>
       <header className="ds-player-shell__top">
         <span className="ds-player-shell__balance" aria-hidden="true" />
@@ -84,6 +86,7 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
         )}
       </section>}
       <main id="main" className="ds-player-shell__main" tabIndex={-1}>{children}</main>
+      {contacts && <div className="ds-player-shell__contacts">{contacts}</div>}
       {tabs}
     </div>
     </PortalThemeProvider>

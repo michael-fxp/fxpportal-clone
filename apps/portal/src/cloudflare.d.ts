@@ -10,7 +10,7 @@ interface CloudflareEnv {
   /** Outside production the portal emails only these addresses (comma separated, exact, case-insensitive), plan 0067. Unset or empty: nothing is sent. Read through envValue. */
   /** Plain-text support contact (an email and a phone number) shown in the Welcome PDF and the approval email, plan 0067. Read through envValue. */
   SUPPORT_CONTACT?: string;
-  /** Issue #177: the WhatsApp support number of the player emails (E.164, such as +447700900123), linked as https://wa.me/<digits> in the footer. Unset: no WhatsApp link. Read through envValue. */
+  /** Issue #177: the WhatsApp support number (E.164, such as +447700900123), linked as https://wa.me/<digits> in the player email footer, the payment screen's "Message us" (#180) and the player's contacts card (#181). Unset: no WhatsApp link. Read through envValue. */
   SUPPORT_WHATSAPP?: string;
   /** Service binding to the welcome-pdf Worker (apps/welcome-pdf, plan 0067): the portal's only way to make the Welcome PDF. Absent when the Worker is not running locally. */
   WELCOME_PDF?: Fetcher;

@@ -3,6 +3,7 @@ import { BANK_FIELDS } from "@/lib/payment-plan";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
 import { ProofForm, SignOutLink } from "./payment-forms";
 import { PaymentWizard } from "./payment-wizard";
+import { YoureInView } from "./youre-in";
 
 /**
  * The player's payment page at /player/payment (plan 0108): "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
@@ -11,7 +12,7 @@ import { PaymentWizard } from "./payment-wizard";
  * page, no card option for players). Card requested (a request made before issue #180) and Card link sent show only their own panel (no upload); Card link sent shows the Shopify
  * invoice link. Funds received shows the second split payment (phase 3): due date, bank details, its own proof upload. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
  */
-export function PaymentScreenView({ screen, embedded = false }: { screen: Screen; /** Kept for callers; the checkout no longer greets by name (UI refresh). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean }) {
+export function PaymentScreenView({ screen, playerName, embedded = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean }) {
   const toAccounts = (blocks: Screen["banks"]) => blocks.map(block => ({
     currency: block.currency, primary: block.primary, amounts: block.amounts,
     rows: BANK_FIELDS.map(field => ({ label: field.label, value: block.details[field.key] ?? "" })),
@@ -58,16 +59,8 @@ export function PaymentScreenView({ screen, embedded = false }: { screen: Screen
           <ProofForm accounts={accounts} reference={screen.reference} termsPath={screen.termsPath} />
         </Card>
       )}
-      {paid && (
-        // UI refresh: one icon, the title, one line, the receipt, one action.
-        <PaymentResult icon="check-circle" title="You're in" line="The team starts work now."
-          details={[
-            { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` },
-            { label: screen.second ? "First payment" : "Paid", value: screen.sent.amount },
-            { label: "Reference", value: screen.reference },
-          ]}
-          align="start" action={embedded ? undefined : <a className={buttonClass()} href="/player/home?step=welcome">Continue</a>} />
-      )}
+      {/* Issue #181: "You're in" with the player's name, the next 2 business days and the receipt. */}
+      {paid && <YoureInView screen={screen} playerName={playerName} embedded={embedded} />}
       {paid && screen.second && (
         <Card className="pay-card">
           <h2 className="section-title">{screen.second.title}</h2>

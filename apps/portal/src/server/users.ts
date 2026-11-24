@@ -56,10 +56,10 @@ export async function listUsers(q: string, role: string, status: string, page: n
 }
 
 export async function userById(id: string, database?: D1Database) {
-  const user = await first<StoredUser & { is_funds_reviewer: number; is_vat_reviewer: number }>("SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt,u.is_player_approver,u.is_funds_reviewer,u.is_vat_reviewer FROM account u WHERE u.id=?", [id], database);
+  const user = await first<StoredUser & { is_funds_reviewer: number; is_vat_reviewer: number; whatsapp: string | null }>("SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt,u.is_player_approver,u.is_funds_reviewer,u.is_vat_reviewer,u.whatsapp FROM account u WHERE u.id=?", [id], database);
   if (!user) return undefined;
-  const { is_funds_reviewer, is_vat_reviewer, ...rest } = user;
-  return { ...(await withHubs([rest], database))[0], isFundsReviewer: is_funds_reviewer === 1, isVatReviewer: is_vat_reviewer === 1 };
+  const { is_funds_reviewer, is_vat_reviewer, whatsapp, ...rest } = user;
+  return { ...(await withHubs([rest], database))[0], isFundsReviewer: is_funds_reviewer === 1, isVatReviewer: is_vat_reviewer === 1, whatsapp: whatsapp ?? "" };
 }
 
 /** Active admins who hold the Player Approver flag, other than the given account. Zero means that account is the last approver. */
