@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart } from "../src/components/player-video-board";
+import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart } from "../src/components/player-video-board";
 import type { Row } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { VideoDetail } from "../src/components/video-card-modal";
@@ -234,7 +234,22 @@ test("Before you start uses the fields' own rules and hints, not new words", () 
   assert.ok(panel.includes(fileHint("photo")) && panel.includes(fileHint("clip")));
   assert.ok(panel.includes(`Title: ${CLIP_TITLE_HINT}`) && panel.includes(`Timestamps: ${CLIP_TIMESTAMPS_HINT}`));
   assert.ok(panel.includes("2 or 3 photos") && panel.includes("1 to 10 clips"));
-  assert.equal(FOOTAGE_PREP.length, 4);
+  assert.equal(FOOTAGE_PREP.length, 3);
+  assert.ok(!panel.includes("Easy to spot"), "marking yourself moved to the filming guide on Clips");
+});
+
+test("How to film your clips: its own hideable guide at the top of Clips, above Clip 1", () => {
+  const text = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "" }, onChanged: () => undefined }));
+  const start = text.indexOf("How to film your clips");
+  assert.ok(start > text.indexOf("Photo 1"), "not on Photos");
+  assert.ok(start < text.indexOf("Clip 1"), "above the first clip box");
+  assert.equal(text.match(/<section class="ds-prep" aria-labelledby="[^"]+">/g)?.length, 2, "a region of its own, next to Before you start");
+  assert.match(text, /aria-expanded="true"[^>]*>Hide<span class="sr-only"> how to film your clips<\/span>/);
+  assert.deepEqual(FILMING_GUIDE.map(item => item.title), ["What clips work", "How to film", "Mark yourself", "Files"]);
+  const guide = text.slice(start, text.indexOf("</section>", start));
+  assert.ok(guide.includes(fileHint("clip")), "the file line comes from the clip field's own hint");
+  assert.ok(guide.includes("shirt colour and number") && guide.includes("Clip note"));
+  assert.ok(text.includes("Your shirt colour and number."), "Clip note help uses the same words and spelling");
 });
 
 test("footagePartsReady and reachablePart: a later part opens only when every part before it is ready", () => {

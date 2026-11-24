@@ -250,7 +250,7 @@ const focusProblemSoon = (form: HTMLElement | null) => requestAnimationFrame(() 
 export const FOOTAGE_PARTS = ["photos", "clips", "details", "review"] as const;
 export type FootagePart = (typeof FOOTAGE_PARTS)[number];
 const PART_STEPS: readonly ProgressStep[] = [{ title: "Photos" }, { title: "Clips" }, { title: "Details" }, { title: "Review & send" }];
-const PREP_KEY = "fxp.footage.prep";
+const PREP_KEY = "fxp.footage.prep", FILMING_KEY = "fxp.footage.filming";
 
 /** A list is ready to leave: no row with a problem, no failed upload, and enough files in or on their way (an upload still going may finish on a later part). */
 function listReady(rows: readonly Row[], kind: FootageKind, min: number) {
@@ -279,7 +279,15 @@ export const FOOTAGE_PREP: readonly PrepItem[] = [
   { id: "photos", icon: "camera", title: `${PHOTOS_MIN} or ${PHOTOS_MAX} photos`, text: `${fileHint("photo")} each. Clear, well-lit photos of you.` },
   { id: "clips", icon: "film", title: `1 to ${CLIPS_MAX} clips`, text: `${fileHint("clip")} each, or a link that starts with https:// (YouTube, Google Drive and others).` },
   { id: "rule", icon: "clock", title: "A title or timestamps for each clip", text: <>Title: {CLIP_TITLE_HINT}<br />Timestamps: {CLIP_TIMESTAMPS_HINT}</> },
-  { id: "spot", icon: "t-shirt", title: "Easy to spot", text: "Pick clips where you are clearly in shot, and know your jersey colour and number." },
+];
+
+/** How to film the clips, at the top of Clips: its own heading and hide choice, so hiding Before you start does not hide it. Copy from the Technical Writer (issue #183), to be confirmed by Jaden. */
+export const FILMING_GUIDE_TITLE = "How to film your clips";
+export const FILMING_GUIDE: readonly PrepItem[] = [
+  { id: "what", icon: "star", title: "What clips work", text: "Real match footage of you, on the ball and off it (runs, defending). Start a few seconds before your action and stop after it. Send your best moments, not full halves without timestamps." },
+  { id: "how", icon: "video-camera", title: "How to film", text: "Landscape and held steady (a tripod, or a high spot near halfway). Wide enough to show the play around you, close enough to see you. Good light; no zooming in and out, no filters, music or slow motion." },
+  { id: "mark", icon: "t-shirt", title: "Mark yourself", text: "Add your shirt colour and number in Clip note on the Details part. If they change between clips, say so in the clip title." },
+  { id: "files", icon: "upload", title: "Files", text: `${fileHint("clip")} each, or a link that starts with https:// (YouTube, Google Drive and others).` },
 ];
 
 /**
@@ -424,12 +432,13 @@ function SubmissionForm({ video, onDone, partInUrl = false }: { video?: PlayerVi
         <FootageList kind="photo" title="Photos" rows={photos} setRows={setPhotos} min={PHOTOS_MIN} max={PHOTOS_MAX} showErrors={tried.photos} disabled={action.busy} />
       </section>
       <section ref={sections.clips} className="footage-wizard__part" hidden={part !== "clips"}>
+        <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />
         <FootageList kind="clip" title="Clips" rows={clips} setRows={setClips} min={1} max={CLIPS_MAX} showErrors={tried.clips} disabled={action.busy} />
       </section>
       <section ref={sections.details} className="footage-wizard__part" hidden={part !== "details"}>
         <FootageSection title="For the editor" count="Optional">
           <div className="footage-form__extras-grid">
-            <FormField label="Clip note" help="Your jersey color and number."><TextareaField disabled={action.busy} value={clipNote} maxLength={NOTE_MAX} counter={false} rows={2} placeholder="e.g. White shirt, number 9" onChange={event => setClipNote(event.target.value)} /></FormField>
+            <FormField label="Clip note" help="Your shirt colour and number."><TextareaField disabled={action.busy} value={clipNote} maxLength={NOTE_MAX} counter={false} rows={2} placeholder="e.g. White shirt, number 9" onChange={event => setClipNote(event.target.value)} /></FormField>
             <FormField label="On-screen label" help="Text shown in the video."><Input disabled={action.busy} value={onScreenLabel} maxLength={LABEL_MAX} placeholder="e.g. Alex Cruz, striker, 2026" onChange={event => setLabel(event.target.value)} /></FormField>
           </div>
         </FootageSection>
