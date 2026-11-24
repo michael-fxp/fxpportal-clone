@@ -36,6 +36,8 @@ import type { FxSource } from "./fx-rates";
 import { linkFlowContact, requestWhatsapp, whatsappReadiness } from "./payment-flow-contact";
 import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
 import { redactMailText, withMailEvidence } from "./player-mail-evidence";
+import { emailAlerts } from "@/lib/email-alerts";
+import type { EmailAlert } from "@/lib/email-alerts";
 import { journeyAssets } from "./journey-assets";
 import { WELCOME_DOWNLOAD_NAME, welcomeKey } from "@/lib/welcome-link";
 import type { CvStoredStatus } from "@/lib/cv";
@@ -973,6 +975,8 @@ export type PlanReview = {
   activatedAt: string | null; termsAcceptedAt: string | null; termsVersion: string | null; fundsReceivedAt: string | null;
   payments: PlanPayment[]; amountDue: string; amountStillDue: string | null; canFundsReceived: boolean;
   events: { at: string; kind: string; detail: Record<string, unknown> }[];
+  /** Issue #188: the player-facing emails that were skipped or failed and not sent since (derived from `events`), oldest first. */
+  emailAlerts: EmailAlert[];
   reviewer: boolean;
   /** Plan 2: the newest card request (open or closed), null when none. */
   card: CardRequestView | null;
@@ -1043,6 +1047,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     readPaymentSettings(database),
   ]);
   const login = await loginView(database, plan, viewer.admin ?? viewer.reviewer, events);
+  const logged = events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; });
   const due = dueOf(plan, 1);
   // Review round 2, item 9: in Card link sent only card parts count toward the first payment.
   const recordedFirst = payments.filter(row => row.seq === 1 && !row.rejected_at && row.recorded_at && (plan.status !== "card_link_sent" || row.method === "card")), cardPaid = recordedFirst.some(row => row.method === "card" && !!row.shopify_order);
@@ -1074,7 +1079,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
       received: row.currency && row.currency !== "EUR" && row.received_minor ? moneyMinor(row.received_minor, row.currency) : null, paidRate: row.paid_rate })),
     amountDue: euro(due), amountStillDue: recordedFirst.length && received < due ? euro(due - received) : null,
     canFundsReceived: viewer.reviewer && (plan.status === "proof_uploaded" || (plan.status === "card_link_sent" && cardPaid)) && recordedFirst.length > 0 && received >= due,
-    events: events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; }),
+    events: logged, emailAlerts: emailAlerts(logged, { player: plan.player_email, payer: plan.payer_email, parent: guardianOf(plan.answers_json)?.email }),
     reviewer: viewer.reviewer,
     card: card ? cardView(card) : null, paidInFullCard: plan.paid_in_full_card === 1, paidInFull: !!plan.paid_in_full_at,
     lockedRates: Object.entries(rates).map(([currency, rate]) => ({ currency, rate: rate! })), ratesLockedAt: lockedJson?.takenAt ?? plan.fx_fixed_at, ratesSource: typeof lockedJson?.source === "string" ? lockedJson.source : null, quotes,

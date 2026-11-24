@@ -27,6 +27,23 @@ export async function logPlayerMail(database: D1Database, mail: Pick<Mail, "to" 
   } catch { log("player_mail_evidence_failed"); return 0; }
 }
 
+/**
+ * Issue #188: an email to a new-flow player or payer that was not sent (`email_skipped`: no mailer outside production, or the mail guard; `email_failed`: no mailer in production,
+ * or the send threw), written like `logPlayerMail` (matched by address) so the admin's email alert on /approvals/[id] shows it. Resolves to the rows written; never rejects.
+ */
+export async function logPlayerMailProblem(database: D1Database, to: string, template: string, kind: "email_skipped" | "email_failed", reason?: "not_configured" | "mail_guard", at = new Date().toISOString()): Promise<number> {
+  try {
+    const address = to.trim().toLowerCase(), detail = reason ? { template, reason } : { template };
+    const result = await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json)
+      SELECT lower(hex(randomblob(16))), p.submission_id, ?, ?, NULL, json_set(?, '$.recipient', CASE WHEN lower(s.player_email) = ? THEN 'player' ELSE 'payer' END)
+      FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.flow_version = 2 AND (lower(s.player_email) = ? OR lower(p.payer_email) = ?)`)
+      .bind(at, kind, JSON.stringify(detail), address, address, address).run();
+    return result.meta.changes;
+  } catch { log("player_mail_evidence_failed"); return 0; }
+}
+/** As `sendLoggedResult` (payment-flow.ts): a missing mailer is a failure in production and a skip elsewhere. */
+export const unconfiguredKind = (environment: string): "email_skipped" | "email_failed" => environment === "production" ? "email_failed" : "email_skipped";
+
 /** The same mailer, which also writes each sent email to the evidence log (above). A failed send is not logged as sent. */
 export const withMailEvidence = (database: D1Database, mailer: Mailer | undefined, template: string): Mailer | undefined => mailer && (async mail => {
   await mailer(mail);

@@ -11,6 +11,7 @@ import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
 import { OfferTimeFields } from "./letter-setup-section";
 import { emptySetup } from "@/lib/payment-plan";
+import { recipientLabel } from "@/lib/email-alerts";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
@@ -112,6 +113,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   return (
     <div className="admin-grid plan-review">
       <DetailHeader title={review.playerName || review.playerEmail} meta={[review.playerEmail]} badges={<StatusBadge tone={TONE[review.status] ?? "neutral"}>{review.statusLabel}</StatusBadge>} />
+      <EmailAlerts alerts={review.emailAlerts} />
       {!reviewer && <Alert tone="info">Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.</Alert>}
       <OnboardingSteps progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />
       <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: "Amount due now", value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
@@ -348,6 +350,24 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
 }
 
 type PlanEvent = PlanReview["events"][number];
+type EmailAlertItem = PlanReview["emailAlerts"][number];
+
+/** Issue #188: the player-facing emails not sent and not sent since, at the top of the review. Real failures in the error style; test-environment skips (mail guard, no mailer) muted. */
+function EmailAlerts({ alerts }: { alerts: readonly EmailAlertItem[] }) {
+  const failed = alerts.filter(alert => !alert.test), skipped = alerts.filter(alert => alert.test);
+  const list = (items: readonly EmailAlertItem[]) => (
+    <ul className="email-alerts__list">
+      {items.map(alert => <li key={`${alert.template}-${alert.recipient}`}><strong>{alert.templateLabel}</strong> to {recipientLabel(alert.recipient)}{alert.address ? ` (${alert.address})` : ""}: {alert.reason}, {when(alert.at)}</li>)}
+    </ul>
+  );
+  if (!alerts.length) return null;
+  return (
+    <div className="email-alerts" aria-label="Email alerts">
+      {failed.length > 0 && <Alert tone="error" title={failed.length === 1 ? "Email not sent" : `${failed.length} emails not sent`}>{list(failed)}<p className="email-alerts__note">This clears when the same email is sent to the same person.</p></Alert>}
+      {skipped.length > 0 && <Alert tone="neutral" title="Not sent (test environment)">{list(skipped)}<p className="email-alerts__note">Outside production only test addresses get email. This clears when the same email is sent.</p></Alert>}
+    </div>
+  );
+}
 const eventLabel = (kind: string) => { const text = kind.replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
 
 /** The evidence log (UI refresh): newest last as recorded, with search, an event filter and paging like the Players table. The export buttons stay for funds reviewers. */

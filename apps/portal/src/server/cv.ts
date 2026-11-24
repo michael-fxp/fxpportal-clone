@@ -17,7 +17,7 @@ import { workOpenFor } from "./invoice-details";
 import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnAccount } from "./own-contact";
 import { envValue } from "./runtime-env";
-import { logPlayerMail } from "./player-mail-evidence";
+import { logPlayerMail, logPlayerMailProblem, unconfiguredKind } from "./player-mail-evidence";
 
 /*
  * The CV workflow's reads and moves (plan 0075). Every move is one D1 batch: the event and the change, both conditional on the status the move started from, so a double click or a stale page changes nothing and gets a 409.
@@ -218,18 +218,27 @@ export type CvMailDeps = { config: () => Promise<GhlConfig>; mailer: Mailer | un
 /** Emails the player at the contact's GHL address after an admin's move. Never throws and never undoes the move: the admin is told what happened. Logs event names only. */
 async function emailPlayer(database: D1Database, deps: CvMailDeps, contactId: string, make: typeof cvReadyMail): Promise<CvMailResult> {
   const fail = (event: string, result: CvMailResult) => { console.error(JSON.stringify({ event })); return result; };
-  if (!deps.mailer) return fail("cv_mail_unconfigured", "not_configured");
+  const template = make === cvReadyMail ? "cv_ready" : "cv_failed";
+  // Issue #188: a CV email that is not sent is written to a new-flow player's evidence log (matched by address), so the admin's email alert shows it.
+  const problem = (to: string | undefined, kind: "email_skipped" | "email_failed", reason?: "not_configured" | "mail_guard") => to ? logPlayerMailProblem(database, to, template, kind, reason) : Promise.resolve(0);
+  let to: string | undefined;
   try {
     // A contact approved while GHL was read-only is not in GHL: its address is the approved registration's.
     const player = isPortalOnly(contactId) ? (await portalProfile(database, contactId))?.player : await getPlayer(await deps.config(), contactId);
-    if (!player?.email) return fail("cv_mail_no_address", "failed");
-    if (!mailAllowed(deps.environment, deps.testRecipients, player.email)) return fail("cv_mail_refused", "refused");
+    if (!player?.email) return !deps.mailer ? fail("cv_mail_unconfigured", "not_configured") : fail("cv_mail_no_address", "failed");
+    to = player.email;
+    if (!deps.mailer) { await problem(to, unconfiguredKind(deps.environment), "not_configured"); return fail("cv_mail_unconfigured", "not_configured"); }
+    if (!mailAllowed(deps.environment, deps.testRecipients, player.email)) { await problem(to, "email_skipped", "mail_guard"); return fail("cv_mail_refused", "refused"); }
     const mail = make({ to: player.email, firstName: player.name.split(/\s+/)[0] ?? "", baseUrl: deps.baseUrl });
     await deps.mailer(mail);
     // A new-flow player's CV email goes to their evidence log (plan 0108, review item 11).
-    await logPlayerMail(database, mail, make === cvReadyMail ? "cv_ready" : "cv_failed");
+    await logPlayerMail(database, mail, template);
     return "sent";
-  } catch (error) { return error instanceof MailRefusedError ? fail("cv_mail_refused", "refused") : fail("cv_mail_failed", "failed"); }
+  } catch (error) {
+    if (error instanceof MailRefusedError) { await problem(to, "email_skipped", "mail_guard"); return fail("cv_mail_refused", "refused"); }
+    await problem(to, "email_failed");
+    return fail(!deps.mailer ? "cv_mail_unconfigured" : "cv_mail_failed", !deps.mailer ? "not_configured" : "failed");
+  }
 }
 
 async function adminRow(database: D1Database, contactId: string) {
