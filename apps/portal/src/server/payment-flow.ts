@@ -29,6 +29,9 @@ import { requireSameOrigin } from "./security";
 import { audit } from "./users";
 import { canUseCloserDashboard } from "@/lib/hubs";
 import type { GhlConfig } from "./ghl";
+import type { LockedRates } from "@/lib/fx";
+import { takeRates } from "./fx-rates";
+import type { FxSource } from "./fx-rates";
 import { linkFlowContact, requestWhatsapp, whatsappReadiness } from "./payment-flow-contact";
 import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
 import { redactMailText, withMailEvidence } from "./player-mail-evidence";
@@ -79,6 +82,8 @@ export type FlowDeps = {
   flowEnabled?: () => Promise<boolean>;
   /** Issue #176: the Zoho Books client, or why there is none. Without it the invoices wait ("unconfigured") and the scheduled job retries them. */
   invoices?: () => Promise<ProviderAnswer>;
+  /** Issue #175: the exchange rates (Airwallex in the Worker), taken again when an expired offer is reopened. Without it (tests only) the admin's fx: settings are locked, as in issue #180. */
+  fx?: FxSource;
 };
 
 const log = (event: string) => console.error(JSON.stringify({ event }));
@@ -153,15 +158,17 @@ export async function sendLoggedResult(deps: FlowDeps, submissionId: string, rec
 /* ---------- Setup (saved with the submission, onboarding.ts) ---------- */
 
 /** The insert of the plan row and its first event. Conditional on the submission row, so it goes in only when the submission did. */
-export async function planStatements(database: D1Database, input: { submissionId: string; setup: Setup; story?: { name: string; text: string; url: string; match: boolean } | null; at: string; actorId: string; code?: string }): Promise<D1PreparedStatement[]> {
+export async function planStatements(database: D1Database, input: { submissionId: string; setup: Setup; story?: { name: string; text: string; url: string; match: boolean } | null; at: string; actorId: string; code?: string; fxRates?: LockedRates | null }): Promise<D1PreparedStatement[]> {
   let code = input.code ?? publicCode();
   for (let attempt = 0; attempt < 5 && !input.code; attempt++) {
     if (!(await database.prepare("SELECT 1 FROM payment_plans WHERE public_code = ?").bind(code).first())) break;
     code = publicCode();
   }
   const { setup } = input, split = setup.split, letter = setup.letter, story = input.story ?? null;
-  // Issue #180: the rates are locked on the offer when it is made, so every currency on the payment screen shows a price that cannot change. No rates set: fixed on first view, as before.
-  const locked = await readPaymentSettings(database).then(settings => lockRates(settings.rates, input.at), () => { log("payment_rates_lock_failed"); return null; });
+  // Issue #180: the rates are locked on the offer when it is made, so every currency on the payment screen shows a price that cannot change. Issue #175: they are the Airwallex rates
+  // the caller took (onboarding.ts); a caller without a rate source (tests only) locks the admin's fx: settings, and with none set the rate is fixed on first view, as before.
+  const locked = input.fxRates ? JSON.stringify(input.fxRates)
+    : await readPaymentSettings(database).then(settings => lockRates(settings.rates, input.at), () => { log("payment_rates_lock_failed"); return null; });
   return [
     database.prepare(`INSERT INTO payment_plans(submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, split_first_minor, split_second_minor,
         split_due_date, split_custom, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, created_at, updated_at,
@@ -180,7 +187,7 @@ export async function planStatements(database: D1Database, input: { submissionId
         setup.priceRow?.id ?? null, setup.priceRow?.listName ?? null, setup.override ? 1 : 0, setup.schedule ? JSON.stringify(setup.schedule) : null, setup.schedule?.[1]?.amountMinor ?? null,
         input.submissionId),
     database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
-      .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country, priceRowId: setup.priceRow?.id ?? null, priceList: setup.priceRow?.listName ?? null, instalments: setup.schedule?.length ?? null }), input.submissionId),
+      .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country, priceRowId: setup.priceRow?.id ?? null, priceList: setup.priceRow?.listName ?? null, instalments: setup.schedule?.length ?? null, ...(input.fxRates ? { fxRatesAt: input.fxRates.takenAt, fxSource: input.fxRates.source } : {}) }), input.submissionId),
   ];
 }
 
@@ -953,6 +960,8 @@ export type PlanReview = {
    * amount typed with it); the card links staff issued (newest first) and whether one can be issued now, at `cardLinkPrice` (the full price + 5%).
    */
   lockedRates: { currency: string; rate: string }[]; ratesLockedAt: string | null;
+  /** Issue #175: where the locked rates came from ("airwallex", "test" or "settings"); null on an offer without a lock. */
+  ratesSource: string | null;
   quotes: { seq: 1 | 2; currency: string; amountMinor: number; text: string }[];
   cardLinks: CardLinkView[]; canIssueCardLink: boolean; cardLinkPrice: string;
   /** Issue #178: the player sent the first proof of a split against the full-price quote ("I paid in full"). */
@@ -1015,7 +1024,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   const recordedFirst = payments.filter(row => row.seq === 1 && !row.rejected_at && row.recorded_at && (plan.status !== "card_link_sent" || row.method === "card")), cardPaid = recordedFirst.some(row => row.method === "card" && !!row.shopify_order);
   const received = recordedFirst.reduce((sum, row) => sum + (row.amount_minor ?? 0), 0);
   // Issue #180: the quote of what is still due now, in each currency the player can pay in, at the locked rate (the staff form flags a transfer below it).
-  const rates = lockedRatesOf(plan), payable = payableCurrencies(settings.banks, rates), lockedJson = (() => { try { return plan.fx_rates_json ? JSON.parse(plan.fx_rates_json) as { takenAt?: string } : null; } catch { return null; } })();
+  const rates = lockedRatesOf(plan), payable = payableCurrencies(settings.banks, rates), lockedJson = (() => { try { return plan.fx_rates_json ? JSON.parse(plan.fx_rates_json) as { takenAt?: string; source?: string } : null; } catch { return null; } })();
   const quotesFor = (seq: 1 | 2, eurMinor: number) => (payable.length ? payable : ["EUR" as const]).map(currency => { const amountMinor = quoteMinor(eurMinor, currency, rates) ?? eurMinor; return { seq, currency, amountMinor, text: moneyMinor(amountMinor, currency) }; });
   const secondLeft = second ? Math.max(second.amountMinor - second.recordedMinor, 0) : 0;
   const quotes = [...quotesFor(1, Math.max(due - received, 0)), ...(second ? quotesFor(2, secondLeft) : [])];
@@ -1044,7 +1053,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     events: events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; }),
     reviewer: viewer.reviewer,
     card: card ? cardView(card) : null, paidInFullCard: plan.paid_in_full_card === 1, paidInFull: !!plan.paid_in_full_at,
-    lockedRates: Object.entries(rates).map(([currency, rate]) => ({ currency, rate: rate! })), ratesLockedAt: lockedJson?.takenAt ?? plan.fx_fixed_at, quotes,
+    lockedRates: Object.entries(rates).map(([currency, rate]) => ({ currency, rate: rate! })), ratesLockedAt: lockedJson?.takenAt ?? plan.fx_fixed_at, ratesSource: typeof lockedJson?.source === "string" ? lockedJson.source : null, quotes,
     cardLinks: links.map(link => ({ id: link.id, open: !link.closed_at, invoiceUrl: link.invoice_url, price: euro(link.price_minor), reason: link.reason, issuedBy: link.issuer, issuedAt: link.issued_at, cancelledAt: link.cancelled_at, closedAt: link.closed_at })),
     // Full payment only, while Awaiting payment with nothing paid or waiting, no open card link and no open card request (issue #180).
     canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), cardLinkPrice: euro(cardLinkPriceMinor(fullPriceMinor(plan))),
@@ -1676,8 +1685,16 @@ export async function setOfferExpiry(request: Request, deps: FlowDeps, user: { i
       deadlineAt = iso(found.ms);
     }
     const at = iso(nowMs);
-    // Issue #180: a reopened offer locks the rates as they are now (an offer with no rates set keeps what it had).
-    const locked = await readPaymentSettings(deps.database).then(settings => lockRates(settings.rates, at), () => null);
+    // Issue #175: an offer reopened after it expired takes fresh Airwallex rates (a failure changes nothing); one still open keeps its locked rates. Without a rate source (tests
+    // only), issue #180's rule: the admin's fx: settings as they are now (none set: the offer keeps what it had).
+    let locked: string | null = null;
+    if (deps.fx) {
+      if (deadlinePassed(plan, deps.zone, nowMs)) {
+        const taken = await takeRates(deps.fx);
+        if (!taken.ok) return json({ error: taken.error }, 503);
+        locked = JSON.stringify(taken.locked);
+      }
+    } else locked = await readPaymentSettings(deps.database).then(settings => lockRates(settings.rates, at), () => null);
     // The evidence row is the claim (review item 4): it goes in only while the effective deadline is the one this page read (date and UTC deadline); the change checks for it.
     const eventId = crypto.randomUUID();
     const results = await deps.database.batch([

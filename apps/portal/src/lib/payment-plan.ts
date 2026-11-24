@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { phoneCountries, validatePhone } from "@fxp/design-system/phone";
+import { RECEIVABLE_CURRENCIES, invertRate, quoteUnits } from "./fx";
+import type { LockedRates, ReceivableCurrency } from "./fx";
 import { amountOk, dateOk, emailOk, normalizeAmount } from "./onboarding";
 import { emptyLetterAnswers, validateLetterSetup } from "./letter-fields";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
@@ -141,17 +143,18 @@ export const paymentReference = (code: string) => `FXP-${code}`;
 
 /* ---------- Country and currency (item 17) ---------- */
 
-/** Local account currencies in the order the payment screen lists them (PDF). */
-export const BANK_CURRENCIES = ["EUR", "USD", "GBP", "AUD", "CAD"] as const;
-export type BankCurrency = typeof BANK_CURRENCIES[number];
+/** Issue #175: the currencies FXP can receive, in the order the payment screen lists them. Bank details can be stored for each. */
+export const BANK_CURRENCIES = RECEIVABLE_CURRENCIES;
+export type BankCurrency = ReceivableCurrency;
 const EURO_COUNTRIES = ["ad", "at", "be", "hr", "cy", "ee", "fi", "fr", "de", "gr", "ie", "it", "xk", "lv", "lt", "lu", "mt", "mc", "me", "nl", "pt", "sm", "sk", "si", "es", "va", "ax", "gp", "gf", "mq", "yt", "re", "bl", "mf", "pm"];
 const COUNTRY_CURRENCY: Record<string, BankCurrency> = {
   ...Object.fromEntries(EURO_COUNTRIES.map(iso => [iso, "EUR" as const])),
   us: "USD", pr: "USD", gu: "USD", vi: "USD", as: "USD", mp: "USD", ec: "USD", sv: "USD", pa: "USD",
   gb: "GBP", gg: "GBP", je: "GBP", im: "GBP", au: "AUD", cx: "AUD", cc: "AUD", nf: "AUD", ca: "CAD",
+  nz: "NZD", ck: "NZD", nu: "NZD", pn: "NZD", tk: "NZD", sg: "SGD", ae: "AED", il: "ILS", mx: "MXN",
 };
 export const COUNTRIES = phoneCountries.map(country => ({ value: country.iso.toUpperCase(), label: country.name }));
-/** The settlement currency set from the country: its local account currency when FXP has one of the five, else EUR. */
+/** The settlement currency set from the country: its local currency when FXP can receive it, else EUR. */
 export const settlementCurrency = (country: string): BankCurrency => COUNTRY_CURRENCY[country.toLowerCase()] ?? "EUR";
 export const countryName = (iso: string) => phoneCountries.find(country => country.iso === iso.toLowerCase())?.name ?? iso;
 
@@ -183,20 +186,20 @@ export function convertUp(eurMinor: number, rate: string): number {
 export function toEurMinor(localMinor: number, perEur: string): number {
   return Number((BigInt(localMinor) * 1_000_000n) / microRate(perEur));
 }
-/** 1 ÷ rate (units per 1 EUR to EUR per unit, PR #196's meaning), rounded down to 10 decimals. */
-export function invertRate(perEur: string): string {
-  const scale = 10n ** 10n, value = (scale * 1_000_000n) / microRate(perEur), fraction = (value % scale).toString().padStart(10, "0").replace(/0+$/, "");
-  return fraction ? `${value / scale}.${fraction}` : `${value / scale}`;
-}
+/** 1 ÷ rate (units per 1 EUR to EUR per unit), rounded down to 10 decimals (lib/fx). */
+export { invertRate };
 
 /* ---------- Rates locked on the offer (issue #180) ---------- */
 
 /**
- * The rates locked on an offer (`payment_plans.fx_rates_json`), taken from the admin's fx: settings when the offer is made or reopened. `rates` is 1 unit of the currency in EUR, the
- * meaning PR #196 gives the column; `perEur` is the admin's own figure (units per 1 EUR), which the quotes use so they stay exact.
+ * The rates locked on an offer (`payment_plans.fx_rates_json`, lib/fx): issue #175 takes them from Airwallex when the offer is made or reopened. `rates` is 1 unit of the currency
+ * in EUR; `perEur` is units per 1 EUR, which the quotes use.
  */
-export type LockedRates = { rates: Partial<Record<string, string>>; perEur: Partial<Record<string, string>>; takenAt: string; source: string };
-/** The JSON to lock on an offer from the admin's rates, or null when there is none (the offer then fixes its rate on first view, as before). */
+export type { LockedRates };
+/**
+ * Issue #180: the JSON to lock from the admin's fx: settings, or null when there is none. Since issue #175 only a caller without an exchange-rate source (tests) uses it; the Worker
+ * always takes the Airwallex rates.
+ */
 export function lockRates(settingsRates: Partial<Record<string, string>>, takenAt: string): string | null {
   const perEur = Object.fromEntries(BANK_CURRENCIES.filter(currency => currency !== "EUR" && settingsRates[currency] && rateOk(settingsRates[currency]!)).map(currency => [currency, settingsRates[currency]!]));
   if (!Object.keys(perEur).length) return null;
@@ -216,11 +219,11 @@ export function lockedRatesOf(plan: { fx_rates_json?: string | null; fx_currency
   }
   return plan.fx_currency && plan.fx_rate && rateOk(plan.fx_rate) && (BANK_CURRENCIES as readonly string[]).includes(plan.fx_currency) ? { [plan.fx_currency]: plan.fx_rate } as Partial<Record<BankCurrency, string>> : {};
 }
-/** A euro amount in a currency at the locked rate, in that currency's minor units: EUR as is, any other rounded up to the next whole unit. Undefined without a locked rate. */
+/** A euro amount in a currency at the locked rate, in that currency's minor units: EUR as is, any other rounded up to the nearest 5 whole units (issue #175). Undefined without a locked rate. */
 export function quoteMinor(eurMinor: number, currency: string, perEur: Partial<Record<string, string>>): number | undefined {
   if (currency === "EUR") return eurMinor;
   const rate = perEur[currency];
-  return rate ? convertUp(eurMinor, rate) * 100 : undefined;
+  return rate ? quoteUnits(eurMinor, rate) * 100 : undefined;
 }
 /** An amount in minor units with its currency's sign and two decimals. */
 export const moneyMinor = (minor: number, currency: string) => currency === "EUR" ? euro(minor) : withSign(minor / 100, currency);

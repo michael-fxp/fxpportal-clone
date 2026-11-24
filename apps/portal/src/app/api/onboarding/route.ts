@@ -4,7 +4,7 @@ import { getAuth } from "@/server/auth";
 import { appEnvironment } from "@/server/environment";
 import { notifyApprovers } from "@/server/approval-notice";
 import { appBaseUrl, approvalMailer } from "@/server/approval-notice-runtime";
-import { flowDeps, flowEnabled } from "@/server/payment-flow-runtime";
+import { flowDeps, flowEnabled, fxSource } from "@/server/payment-flow-runtime";
 import { envValue } from "@/server/runtime-env";
 
 /**
@@ -28,6 +28,8 @@ export async function POST(request: Request) {
       // Plan 0108: with the switch on, a new registration is a new-flow setup.
       newFlow: await flowEnabled(database),
       flowDeps: () => flowDeps(request.url),
+      // Issue #175: the offer's exchange rates (Airwallex).
+      fx: await fxSource(),
       zone: (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila",
     });
   } catch {

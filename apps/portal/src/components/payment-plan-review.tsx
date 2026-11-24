@@ -85,7 +85,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     ...(review.split?.schedule.length ? review.split.schedule.map(item => ({ label: `Instalment ${item.seq}`, value: `${item.amount} by ${longDate(item.dueOn)}` }))
       : review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
     { label: "Offer expiry", value: review.offerDeadlineText ?? longDate(review.offerExpiresOn) }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
-    { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)})` : ""}` : "EUR only" },
+    { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)}${review.ratesSource === "airwallex" ? ", Airwallex" : ""})` : ""}` : "EUR only" },
     { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
     { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})` : "Not yet" },

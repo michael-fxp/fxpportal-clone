@@ -110,10 +110,10 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal(first?.reference, row!.reference); assert.equal(first?.canUpload, true); assert.equal(first?.termsPath, "/terms");
     const locked = await database.prepare("SELECT fx_rates_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ fx_rates_json: string }>();
     assert.deepEqual(JSON.parse(locked!.fx_rates_json).perEur, { USD: "1.0843", GBP: "0.85" }); assert.equal(JSON.parse(locked!.fx_rates_json).rates.GBP, "1.1764705882", "1 GBP in EUR (PR #196's meaning)");
-    assert.deepEqual(first?.banks.map(block => [block.currency, block.primary, block.amounts]), [["EUR", false, ["€2,500.00"]], ["USD", true, ["$2,711.00"]], ["GBP", false, ["£2,125.00"]]]);
+    assert.deepEqual(first?.banks.map(block => [block.currency, block.primary, block.amounts]), [["EUR", false, ["€2,500.00"]], ["GBP", false, ["£2,125.00"]], ["USD", true, ["$2,715.00"]]]);
     await settingStatement(database, "fx:USD", "1.5", "2026-11-18", "lore").run();
     await settingStatement(database, "fx:GBP", "0.9", "2026-11-18", "lore").run();
-    assert.deepEqual((await paymentScreen(flow, player))?.banks.map(block => block.amounts[0]), ["€2,500.00", "$2,711.00", "£2,125.00"], "the switch uses the locked rates");
+    assert.deepEqual((await paymentScreen(flow, player))?.banks.map(block => block.amounts[0]), ["€2,500.00", "£2,125.00", "$2,715.00"], "the switch uses the locked rates");
 
     // AC8 / item 22: an invalid file is refused and nothing changes; without the tick (the current Terms version) or with a currency the player cannot pay in, nothing changes either.
     sent.length = 0;
@@ -149,7 +149,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     // toward the balance; an amount below the quote is flagged and can still be recorded.
     const quoted = await planReview(database, id, { id: "lore", reviewer: true });
     assert.equal(quoted?.payments[0].declared, "£2,125.00"); assert.equal(quoted?.payments[0].declaredCurrency, "GBP");
-    assert.deepEqual(quoted?.quotes.filter(quote => quote.seq === 1).map(quote => [quote.currency, quote.text]), [["EUR", "€2,500.00"], ["USD", "$2,711.00"], ["GBP", "£2,125.00"]]);
+    assert.deepEqual(quoted?.quotes.filter(quote => quote.seq === 1).map(quote => [quote.currency, quote.text]), [["EUR", "€2,500.00"], ["GBP", "£2,125.00"], ["USD", "$2,715.00"]]);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2000", currency: "AUD", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 409, "no locked AUD rate");
     const shortGbp = await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2000", currency: "GBP", receivedOn: "2026-11-19" }), flow, REVIEWER, id);
     assert.equal(shortGbp.status, 200);
@@ -183,8 +183,8 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(sara.id).run();
     const saraUser = { id: sara.id, role: "player", status: "active" };
     const saraScreen = await paymentScreen(flow, saraUser);
-    assert.deepEqual(saraScreen?.banks.map(block => [block.currency, block.primary, block.amounts]), [["EUR", true, ["€1,600.00", "€900.00"]], ["USD", false, ["$1,735.00", "$976.00"]], ["GBP", false, ["£1,360.00", "£765.00"]]],
-      "NZ has no local account: EUR is the offer currency; the others at the locked rates");
+    assert.deepEqual(saraScreen?.banks.map(block => [block.currency, block.primary, block.amounts]), [["EUR", true, ["€1,600.00", "€900.00"]], ["GBP", false, ["£1,360.00", "£765.00"]], ["USD", false, ["$1,735.00", "$980.00"]]],
+      "NZ has no NZD account: EUR is the offer currency; the others at the locked rates");
     assert.equal(saraScreen?.split?.secondText, "€900.00 due 28 days after we receive your first payment");
     assert.equal((await uploadProof(await proofRequest(receiptFile()), flow, saraUser)).status, 200);
     const saraPayment = (await database.prepare("SELECT id FROM plan_payments WHERE submission_id = ?").bind(customId).first<{ id: string }>())!;
@@ -194,7 +194,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const again = await paymentScreen(flow, saraUser);
     assert.equal(again?.rejection, "No transfer with this reference"); assert.equal(again?.canUpload, true);
     // Issue #178 with issue #180: "I paid in full" is quoted in every currency at the locked rate; the tick and the declared amount use the full price in the chosen currency.
-    assert.deepEqual(again?.payInFull, { amount: "€2,500.00", amounts: { EUR: "€2,500.00", USD: "$2,711.00", GBP: "£2,125.00" } });
+    assert.deepEqual(again?.payInFull, { amount: "€2,500.00", amounts: { EUR: "€2,500.00", GBP: "£2,125.00", USD: "$2,715.00" } });
     assert.equal((await uploadProof(await proofRequest(receiptFile(), { terms: TERMS_VERSION, currency: "GBP", payInFull: "1" }), flow, saraUser)).status, 200);
     assert.deepEqual(await database.prepare("SELECT declared_currency, declared_amount_minor FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL").bind(customId).first(), { declared_currency: "GBP", declared_amount_minor: 212500 });
     assert.ok((await database.prepare("SELECT paid_in_full_at FROM payment_plans WHERE submission_id = ?").bind(customId).first<{ paid_in_full_at: string | null }>())?.paid_in_full_at);

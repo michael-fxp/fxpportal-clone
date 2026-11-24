@@ -5,6 +5,7 @@ import { customValue, customValues, matchLabels, FIELD_LABELS } from "./players"
 import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
+import { RECEIVABLE_CURRENCIES } from "./fx";
 
 /**
  * Issue #173: the prefilled registration (Brief 5.1, 5.2, 5.5 to 5.8). Pure: no database, no clock, no React. The lead prefill from a GHL contact, the time zone of a country,
@@ -42,10 +43,10 @@ export function presetExpiryDate(preset: string, nowMs: number, zone: string): s
   return found && found.hours ? dateIn(zone, nowMs + found.hours * 3_600_000) : undefined;
 }
 
-/* ---------- Currency (5.6; conversion is the Airwallex story) ---------- */
+/* ---------- Currency (5.6; converted at the Airwallex rate, issue #175) ---------- */
 
-/** The local account currencies (payment-plan BANK_CURRENCIES), listed here so this module reads nothing from payment-plan while it loads. */
-const CURRENCY_CODES = ["EUR", "USD", "GBP", "AUD", "CAD"] as const;
+/** Issue #175: the currencies FXP can receive (lib/fx). */
+const CURRENCY_CODES = RECEIVABLE_CURRENCIES;
 export const OFFER_CURRENCIES = CURRENCY_CODES.map(code => ({ value: code, label: code }));
 /** The currency the dropdown starts on: the player's country's local account currency, else EUR. */
 export const defaultCurrency = (country: string) => (country ? settlementCurrency(country) : "EUR");

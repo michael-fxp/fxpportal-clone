@@ -8,14 +8,13 @@ import type { PaymentSettings } from "@/server/payment-flow";
 const blank = (): BankDetails => ({ accountName: "", bankName: "", accountNumber: "", routing: "", address: "" });
 
 /**
- * Payment settings for funds reviewers (plan 0108, items 12, 13 and 17): the new-flow switch, the welcome video link (issue #179), the bank details per currency (EUR, USD, GBP, AUD,
- * CAD; an empty currency is not shown to players) and the FX rate per currency (units per 1 EUR), which each new offer locks when it is made (issue #180), and the Revolut tag on the
- * payment screen. Values are never logged. Saved with PUT /api/settings/payment.
+ * Payment settings for funds reviewers (plan 0108, items 12, 13 and 17): the new-flow switch, the welcome video link (issue #179), the bank details per currency (the currencies FXP
+ * can receive; an empty currency is not shown to players) and the Revolut tag on the payment screen. Issue #175: there are no manual rates here; each offer locks the Airwallex rates
+ * when it is made or reopened. Values are never logged. Saved with PUT /api/settings/payment.
  */
 export function PaymentSettingsCard({ initial }: { initial: PaymentSettings }) {
   const [flow, setFlow] = useState(initial.flow);
   const [banks, setBanks] = useState<Record<string, BankDetails>>(() => Object.fromEntries(BANK_CURRENCIES.map(currency => [currency, { ...blank(), ...initial.banks[currency] }])));
-  const [rates, setRates] = useState<Record<string, string>>(() => Object.fromEntries(BANK_CURRENCIES.filter(currency => currency !== "EUR").map(currency => [currency, initial.rates[currency] ?? ""])));
   const [revolutTag, setRevolutTag] = useState(initial.revolutTag);
   const [video, setVideo] = useState(initial.welcomeVideoUrl);
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null), [busy, setBusy] = useState(false);
@@ -25,7 +24,6 @@ export function PaymentSettingsCard({ initial }: { initial: PaymentSettings }) {
     const body = {
       flow,
       banks: Object.fromEntries(BANK_CURRENCIES.map(currency => [currency, filled(banks[currency]) ? banks[currency] : null])),
-      rates: Object.fromEntries(Object.entries(rates).map(([currency, value]) => [currency, value.trim() || null])),
       revolutTag: revolutTag.trim() || null,
       welcomeVideoUrl: video.trim() || null,
     };
@@ -39,7 +37,7 @@ export function PaymentSettingsCard({ initial }: { initial: PaymentSettings }) {
   return (
     <Card>
       <h2>Payment settings</h2>
-      <p className="muted">The new payment flow, the FXP bank details per currency and the exchange rates used for the amount to transfer. Each new or reopened offer locks the rates set here.</p>
+      <p className="muted">The new payment flow and the FXP bank details per currency. The amount to transfer in each currency uses the Airwallex rates locked on the offer when it was made or reopened.</p>
       <div className="approver-setting">
         <div><strong>New payment flow</strong><p className="muted">New registrations use the closer setup, the payment screen and Funds received. Registrations saved before stay on the old path.</p></div>
         <Switch label="New payment flow for new registrations" checked={flow} disabled={busy} onChange={setFlow} />
@@ -54,11 +52,6 @@ export function PaymentSettingsCard({ initial }: { initial: PaymentSettings }) {
                   onChange={event => setBanks(current => ({ ...current, [currency]: { ...current[currency], [field.key]: event.target.value } }))} />
               </FormField>
             ))}
-            {currency !== "EUR" && (
-              <FormField label={`Rate (${currency} per 1 EUR)`}>
-                <Input name={`${currency}-rate`} inputMode="decimal" value={rates[currency]} placeholder="1.08" onChange={event => setRates(current => ({ ...current, [currency]: event.target.value }))} />
-              </FormField>
-            )}
           </div>
         </fieldset>
       ))}

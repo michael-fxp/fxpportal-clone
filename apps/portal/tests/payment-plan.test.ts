@@ -49,7 +49,7 @@ test("setup checks: required PDF fields, expiry not in the past, the country set
   const ok = validateSetup(setup({ country: "au" }), TODAY, NOW_MS);
   assert.ok(ok.ok);
   assert.equal(ok.setup.country, "AU"); assert.equal(ok.setup.settlementCurrency, "AUD"); assert.equal(ok.setup.payer.email, "payer@example.test"); assert.equal(ok.setup.payer.whatsapp, "+12025550147");
-  assert.equal(settlementCurrency("DE"), "EUR"); assert.equal(settlementCurrency("us"), "USD"); assert.equal(settlementCurrency("GB"), "GBP"); assert.equal(settlementCurrency("CA"), "CAD"); assert.equal(settlementCurrency("NZ"), "EUR");
+  assert.equal(settlementCurrency("DE"), "EUR"); assert.equal(settlementCurrency("us"), "USD"); assert.equal(settlementCurrency("GB"), "GBP"); assert.equal(settlementCurrency("CA"), "CAD"); assert.equal(settlementCurrency("NZ"), "NZD"); assert.equal(settlementCurrency("BR"), "EUR");
 });
 
 test("AC6: the letter's price line is the PDF approved copy with the player's amounts; the default due date reads the 28-day text, an approved date reads the date", () => {
@@ -78,12 +78,12 @@ test("AC7: two players get different references, FXP- and a 6-character code wit
   assert.notEqual(publicCode(fixed), publicCode(fixed));
 });
 
-test("AC5 / item 17, issue #180: bank details in the order EUR, USD, GBP, AUD, CAD for every currency with a locked rate, each amount rounded up; the offer currency is primary; no local account shows EUR", () => {
+test("AC5 / item 17, issue #180, issue #175: bank details in the order EUR, GBP, USD, CAD, AUD, NZD, SGD, AED, ILS, MXN for every currency with a locked rate, each amount rounded up to the nearest 5; the offer currency is primary; no local account shows EUR", () => {
   const details = (name: string): BankDetails => ({ accountName: "FXP", bankName: name, accountNumber: "1", routing: "", address: "" });
   const stored = { CAD: details("c"), EUR: details("e"), GBP: details("g"), USD: details("u") };
   const blocks = bankBlocks(stored, { settlement: "USD", rates: { USD: "1.0843", GBP: "0.85" }, amountsMinor: [250000] });
-  assert.deepEqual(blocks.map(block => block.currency), ["EUR", "USD", "GBP"], "CAD has no locked rate, so it cannot be paid in");
-  assert.deepEqual(blocks.find(block => block.currency === "USD")?.amounts, ["$2,711.00"], "2500 × 1.0843 = 2710.75, rounded up");
+  assert.deepEqual(blocks.map(block => block.currency), ["EUR", "GBP", "USD"], "CAD has no locked rate, so it cannot be paid in");
+  assert.deepEqual(blocks.find(block => block.currency === "USD")?.amounts, ["$2,715.00"], "2500 × 1.0843 = 2710.75, rounded up to the nearest 5");
   assert.deepEqual(blocks.find(block => block.currency === "GBP")?.amounts, ["£2,125.00"]);
   assert.equal(blocks.find(block => block.primary)?.currency, "USD");
   assert.deepEqual(blocks.find(block => block.currency === "EUR")?.amounts, ["€2,500.00"]);
@@ -96,11 +96,11 @@ test("AC5 / item 17, issue #180: bank details in the order EUR, USD, GBP, AUD, C
   assert.deepEqual(lockedRatesOf({ fx_rates_json: json, fx_currency: "USD", fx_rate: "1.5" }), { USD: "1.0843", GBP: "0.85" }, "the lock wins");
   assert.deepEqual(lockedRatesOf({ fx_rates_json: null, fx_currency: "USD", fx_rate: "1.0843" }), { USD: "1.0843" }, "an older offer: the rate fixed on first view");
   assert.deepEqual(lockedRatesOf({ fx_rates_json: null, fx_currency: null, fx_rate: null }), {});
-  assert.equal(quoteMinor(250000, "GBP", { GBP: "0.85" }), 212500); assert.equal(quoteMinor(250000, "AUD", {}), undefined); assert.equal(quoteMinor(250000, "EUR", {}), 250000);
+  assert.equal(quoteMinor(250000, "GBP", { GBP: "0.85" }), 212500); assert.equal(quoteMinor(250100, "GBP", { GBP: "0.85" }), 213000, "2125.85, up to the nearest 5"); assert.equal(quoteMinor(250000, "AUD", {}), undefined); assert.equal(quoteMinor(250000, "EUR", {}), 250000);
   assert.equal(toEurMinor(212500, "0.85"), 250000, "the exact quote covers the price"); assert.equal(toEurMinor(271100, "1.0843"), 250023);
   assert.equal(convertUp(250000, "1"), 2500); assert.equal(convertUp(100, "1.000001"), 2);
   assert.equal(fxCurrencyFor("USD", stored, { USD: "1.08" }), "USD"); assert.equal(fxCurrencyFor("AUD", stored, { AUD: "1.6" }), null); assert.equal(fxCurrencyFor("EUR", stored, {}), null);
-  assert.deepEqual([...BANK_CURRENCIES], ["EUR", "USD", "GBP", "AUD", "CAD"]);
+  assert.deepEqual([...BANK_CURRENCIES], ["EUR", "GBP", "USD", "CAD", "AUD", "NZD", "SGD", "AED", "ILS", "MXN"]);
 });
 
 test("status transitions: first proof, rejected proof, Funds received; everything else is refused", () => {

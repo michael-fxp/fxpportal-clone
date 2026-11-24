@@ -14,6 +14,9 @@ import { PACKAGE_PROGRAM, todayIn, validateSetup } from "@/lib/payment-plan";
 import { payerContactPatch } from "@/lib/registration";
 import type { Setup, SetupPlayer } from "@/lib/payment-plan";
 import { bookFor } from "./price-book";
+import { takeRates } from "./fx-rates";
+import type { FxSource } from "./fx-rates";
+import type { LockedRates } from "@/lib/fx";
 import { activatePlan, alertReviewers, loadPlan, planStatements } from "./payment-flow";
 import { resolveStory } from "./case-studies";
 import type { FlowDeps } from "./payment-flow";
@@ -52,6 +55,8 @@ export type OnboardingDeps = {
   newFlow?: boolean;
   /** What the new flow's activation needs (mail, base URL, time zone). Read only for a new-flow save. */
   flowDeps?: () => Promise<FlowDeps>;
+  /** Issue #175: the exchange rates locked on a new-flow offer (Airwallex in the Worker). Left out (tests only), the admin's fx: settings are locked instead (issue #180). */
+  fx?: FxSource;
   /** BUSINESS_TIME_ZONE, for the setup's "not in the past" checks. */
   zone?: string;
 };
@@ -208,6 +213,13 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     const duplicate = await findDuplicate(deps.database, answers.playerEmail);
     if (duplicate) return duplicateResponse(duplicate, actor);
   } catch { fail("duplicate_lookup", 500); return generic(500, "The application could not be sent. Try again."); }
+  // Issue #175: the Airwallex rates for every currency FXP can receive are taken now and locked on the offer. A failure stops the offer; there is no stored or guessed fallback.
+  let fxRates: LockedRates | null = null;
+  if (setup && deps.fx) {
+    const taken = await takeRates(deps.fx);
+    if (!taken.ok) return json({ error: taken.error }, 503);
+    fxRates = taken.locked;
+  }
 
   const id = (deps.newId ?? (() => crypto.randomUUID()))(), reference = submissionReference(id);
   // The opening ledger entries are planned before anything is written, so a correction that cannot move its payments stores nothing.
@@ -227,7 +239,7 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
       SELECT ?,?,?,?,?,?,?,'[]',?,1,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE ${BLOCKING})`)
       .bind(id, at, at, at, answers.playerEmail, answers.guardianEmail || null, JSON.stringify(answers), status, actor.id, actor.email, replaces, setup ? 2 : 1, answers.playerEmail.toLowerCase());
     // The new flow's plan row and its first event go in the same batch, only when the submission did (plan 0108).
-    const plan = setup ? await planStatements(deps.database, { submissionId: id, setup, story: story ?? null, at, actorId: actor.id }) : [];
+    const plan = setup ? await planStatements(deps.database, { submissionId: id, setup, story: story ?? null, at, actorId: actor.id, fxRates }) : [];
     // A correction replaces the submission it names, so a payment link that one still had open stops working (only once the new row exists).
     const revoke = replaces ? [deps.database.prepare("UPDATE payment_links SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ?)").bind(at, replaces, id)] : [];
     const posted = await postEntries(deps.database, ledger.entries, { before: [insert, ...plan], after: [...ledger.after, ...revoke] });

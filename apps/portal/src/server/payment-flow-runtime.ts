@@ -8,6 +8,9 @@ import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
 import { supportWhatsappUrl } from "@/lib/email-layout";
 import { zohoProvider } from "./zoho-books";
+import { airwallexSource, fakeSource } from "./fx-rates";
+import type { FxSource } from "./fx-rates";
+import { appEnvironment } from "./environment";
 
 /**
  * The Worker's settings for the new payment flow (plan 0108). The mailer is the one every email goes through, so the mail guard applies (outside production only the Resend test inbox).
@@ -31,7 +34,20 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
     flowEnabled: () => flowEnabled(env.DB as D1Database),
     // Issue #176: Zoho Books for the Confirmed Payment Invoices. Without credentials, or read-only (always on staging), the invoices wait and the job retries.
     invoices: zohoProvider,
+    // Issue #175: the Airwallex rates, taken again when an expired offer is reopened.
+    fx: await fxSource(),
   };
+}
+
+/**
+ * Issue #175: the Airwallex rates. AIRWALLEX_CLIENT_ID and AIRWALLEX_API_KEY are dotenvx secrets the owner provides (AIRWALLEX_BASE_URL is optional, for the demo API).
+ * Without them every offer stops with a clear error. FX_FAKE_RATES=on gives fixed test rates, outside production only.
+ */
+export async function fxSource(): Promise<FxSource> {
+  const read = (key: string) => envValue(key).catch(() => undefined);
+  const [environment, fake, clientId, apiKey, baseUrl] = await Promise.all([appEnvironment(), read("FX_FAKE_RATES"), read("AIRWALLEX_CLIENT_ID"), read("AIRWALLEX_API_KEY"), read("AIRWALLEX_BASE_URL")]);
+  if (fake === "on" && environment !== "production") return fakeSource();
+  return airwallexSource({ clientId, apiKey, baseUrl });
 }
 
 /** The switch (item 13): the D1 setting or PAYMENT_FLOW_V2=on. */

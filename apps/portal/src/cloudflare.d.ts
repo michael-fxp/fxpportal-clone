@@ -25,4 +25,10 @@ interface CloudflareEnv {
   SEARCH_ENGINE_TOKEN?: string;
   /** Shared secret of the nightly contact sync (plan 0083, PR C): the ghl-contact-sync Worker sends it in `x-fxp-cron`. dotenvx-encrypted in .env.staging/.env.production, read through envValue. Unset: the cron route refuses everything. */
   SYNC_CRON_SECRET?: string;
+  /** Issue #175: Airwallex API credentials for the offer exchange rates (dotenvx-encrypted, provided by the owner). Without them no offer can be created. Read through envValue. */
+  AIRWALLEX_CLIENT_ID?: string;
+  AIRWALLEX_API_KEY?: string;
+  AIRWALLEX_BASE_URL?: string;
+  /** "on": fixed test rates instead of Airwallex (local and staging only; ignored in production). */
+  FX_FAKE_RATES?: string;
 }
