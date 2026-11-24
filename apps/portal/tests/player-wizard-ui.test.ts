@@ -109,7 +109,7 @@ test("the payment message says one thing per link state: none yet, open, or no l
 test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, read only, with Continue", () => {
   const html = view({ onboarding: "approved", cv: null, video: null });
   assert.deepEqual(stepStates(html), ["done", "current", "pending", "locked", "locked"]);
-  assert.match(html, /<div class="cv-card--player"><section class="form-card cv-card__progress"><ol class="progress-steps"[^]*<section class="form-card cv-card__main">/, "the CV step: the progress card, then the main card");
+  assert.match(html, /<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress"><button type="button" class="ds-progress-disclosure__toggle" aria-expanded="true"[^]*<ol class="progress-steps progress-steps--vertical"/, "the CV step: one card, the progress as its flush head");
   assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">CV upload<\/h1><p class="ds-wizard-panel__description sr-only">/, "no visible heading or description; full width");
   assert.doesNotMatch(html, /Your CV<\/h3>|ds-wizard-panel__eyebrow/);
   const first = view({ onboarding: "approved", cv: null, video: null }, "onboarding");
@@ -121,7 +121,7 @@ test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, r
 test("Video highlights uses the CV Upload layout: no visible heading, full width, the video progress card then the main card", () => {
   const html = view({ onboarding: "approved", cv: null, video: "editing" }, "video");
   assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">Video highlights<\/h1>/i);
-  assert.match(html, /<div class="video-step"><section class="form-card video-step__progress"><ol class="progress-steps" role="list" aria-label="Video progress">[^]*<section class="form-card video-step__main">/);
+  assert.match(html, /<div class="video-step"><section class="form-card video-step__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head video-step__progress" data-state="auto" aria-label="Video progress">[^]*Editing<\/span><span class="ds-progress-disclosure__count">[^]*3 of 5[^]*<ol class="progress-steps progress-steps--vertical" role="list" aria-label="Video progress">/);
   assert.match(html, /aria-current="step"[^]*?Editing<span class="sr-only">, Current step/);
   assert.doesNotMatch(html, /ds-wizard-panel__eyebrow/);
 });
@@ -167,9 +167,9 @@ test("the video step shows its forms in the content area, not in a modal", () =>
   assert.doesNotMatch(review, /role="dialog"/);
 });
 
-test("issue #164: the CV step offers Create one with us, and in form_sent it is the portal form, never the GHL frame", () => {
+test("issue #164 & #182: the CV step opens directly on the FXP portal form, never Upload my own CV or the GHL frame", () => {
   const none = view({ onboarding: "approved", cv: null, video: null }, "cv");
-  assert.match(none, /aria-label="How to add your CV"/); assert.match(none, /Create one with us/);
+  assert.doesNotMatch(none, /Upload my own CV|aria-label="How to add your CV"/); assert.match(none, /Loading your CV form/);
   const steps = wizardSteps({ onboarding: "approved", cv: "form_sent", video: null });
   const sent = renderToStaticMarkup(createElement(PlayerWizardView, { detail: { ...detail, cv: { status: "form_sent", source: "generated", note: null, hasFile: false } }, steps, selected: "cv", onSelect: () => undefined }));
   assert.doesNotMatch(sent, /<iframe|ds-embedded-frame/);

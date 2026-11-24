@@ -2,16 +2,25 @@ import { CONTACT_ID } from "@/server/own-contact";
 import { readStaffCv, uploadCvAsAdmin } from "@/server/cv";
 import { cvNotFound, serveCvFile } from "@/server/cv-files";
 import { cvAnswer, cvFailure, cvFiles, cvMailDeps, cvUser, readCvUpload } from "@/server/cv-routes";
+import { readCvVersion } from "@/server/cv-versions";
 import { db } from "@/server/db";
 import { requireSameOrigin } from "@/server/security";
 
-/** Opens the player's CV PDF for an admin (plan 0075); `?download=1` saves it instead (plan 0113). A player gets 403 here, whoever's ID is asked for. */
+/**
+ * Opens the player's CV PDF for an admin (plan 0075); `?download=1` saves it instead (plan 0113).
+ * Issue #182: `?version=<id>` serves an earlier stored version from `player_cv_versions`.
+ * A player gets 403 here, whoever's ID is asked for.
+ */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     await cvUser(request, "admin");
     const { id } = await params;
     if (!CONTACT_ID.test(id)) return cvNotFound();
-    return await serveCvFile(await cvFiles(), await readStaffCv(await db(), id), { disposition: new URL(request.url).searchParams.get("download") === "1" ? "attachment" : "inline" });
+    const database = await db(), staffCv = await readStaffCv(database, id);
+    if (!staffCv) return cvNotFound();
+    const url = new URL(request.url), versionId = url.searchParams.get("version");
+    const row = versionId ? await readCvVersion(database, id, versionId) : staffCv;
+    return await serveCvFile(await cvFiles(), row, { disposition: url.searchParams.get("download") === "1" ? "attachment" : "inline" });
   } catch (error) { return cvFailure(error, "cv_review_file_failed", "The CV could not be opened. Try again."); }
 }
 

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { CopyValue } from "./copy-button";
+import { copyKindFor } from "./copy-kind";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { cx } from "./utils";
@@ -10,7 +12,9 @@ import { cx } from "./utils";
 
 /** The price a player pays, large, with the saving line under it ("You save €130 on the standard price of €2,630.") and optional rows such as a split. */
 export function PriceWithSaving({ label, price, saving, rows = [], className }: {
-  label: string; price: string; saving: ReactNode;
+  label: string; price: string;
+  /** The saving line under the price. Optional: without it only the label and the price show (the portal's agreed price has no saving, issue #174). */
+  saving?: ReactNode;
   /** Label and value lines under the saving, for example the split amounts. */
   rows?: readonly { label: string; value: ReactNode }[];
   className?: string;
@@ -19,7 +23,7 @@ export function PriceWithSaving({ label, price, saving, rows = [], className }: 
     <div className={cx("ds-price", className)}>
       <span className="ds-price__label">{label}</span>
       <strong className="ds-price__value fxp-figure">{price}</strong>
-      <span className="ds-price__saving"><Icon name="tag" size={14} /> {saving}</span>
+      {saving ? <span className="ds-price__saving"><Icon name="tag" size={14} /> {saving}</span> : null}
       {rows.length > 0 && (
         <dl className="ds-price__rows">
           {rows.map(row => <div key={row.label} className="ds-price__row"><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
@@ -47,7 +51,7 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
     <div className="ds-bank">
       <div className="ds-bank__reference">
         <span className="ds-bank__reference-label">{referenceLabel}</span>
-        <strong className="ds-bank__reference-value fxp-figure">{reference}</strong>
+        <CopyValue className="ds-bank__reference-value" value={reference} label={referenceLabel} />
         {referenceHelp && <span className="ds-bank__reference-help">{referenceHelp}</span>}
       </div>
       {accounts.length === 0 && <p className="ds-bank__empty">{emptyText}</p>}
@@ -58,9 +62,9 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
             <strong>{account.currency}</strong>
             {account.primary && <span className="ds-bank__mark">Your currency</span>}
           </header>
-          {account.amounts && account.amounts.length > 0 && <p className="ds-bank__amount fxp-figure">{account.amounts.join(" · ")}</p>}
+          {account.amounts && account.amounts.length > 0 && <p className="ds-bank__amount">{account.amounts.map((amount, index) => <CopyValue key={`${index}-${amount}`} value={amount} label={account.amounts!.length > 1 ? `amount ${index + 1}` : "amount"} kind="amount" />)}</p>}
           <dl className="ds-bank__rows">
-            {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd className="fxp-figure">{row.value}</dd></div>)}
+            {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd><CopyValue value={row.value} label={row.label} kind={copyKindFor(row.label)} /></dd></div>)}
           </dl>
         </section>
       ))}
@@ -71,14 +75,16 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
 /**
  * A payment's result (UI refresh, "Payment sent"): one icon, a short title, one next-step line, a details card and one primary action. The words come from the caller.
  */
-export function PaymentResult({ icon = "check-circle", tone = "success", title, line, details, action, align = "center" }: {
-  icon?: IconName; tone?: "success" | "pending"; /** `start`: left-aligned, for a step inside a page (the player portal). */ align?: "center" | "start"; title: string; line: ReactNode; details: { label: string; value: ReactNode }[]; action?: ReactNode;
+export function PaymentResult({ icon = "check-circle", tone = "success", title, line, details, action, align = "center", children }: {
+  icon?: IconName; /** Issue #185: `expired` for an offer that ended (the icon in the error colour). */ tone?: "success" | "pending" | "expired"; /** `start`: left-aligned, for a step inside a page (the player portal). */ align?: "center" | "start"; title: string; line: ReactNode; details: { label: string; value: ReactNode }[]; action?: ReactNode;
+  /** Issue #181: more content between the line and the receipt (the "You're in" next steps). */ children?: ReactNode;
 }) {
   return (
     <section className={cx("ds-result", `ds-result--${tone}`, align === "start" && "ds-result--start")} aria-label={title}>
       <span className="ds-result__icon" aria-hidden="true"><Icon name={icon} size={28} /></span>
       <h1 className="ds-result__title">{title}</h1>
       <p className="ds-result__line">{line}</p>
+      {children && <div className="ds-result__extra">{children}</div>}
       <dl className="ds-result__details">
         {details.map(row => <div key={row.label} className="ds-result__row"><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
       </dl>

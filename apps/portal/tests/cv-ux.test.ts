@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NotFoundPanel, RecordDataTable, SuggestionChips, applySuggestion } from "@fxp/design-system";
+import { NotFoundPanel, RecordDataTable, SuggestionChips, UploadDropzone, applySuggestion } from "@fxp/design-system";
 import { CvAdminSummary, CvCard } from "../src/components/cv-card";
 import { CV_FAIL_HELP, CV_FAIL_REASONS, cvApproveBlock, cvHistoryItems } from "../src/components/cv-review-detail";
 import { cvQueueColumns } from "../src/components/cv-review-page";
@@ -29,7 +29,7 @@ test("1: Approve is blocked with no PDF and until the PDF is opened; the reason 
   assert.equal(cvApproveBlock(true, true), "");
   const source = await readFile("src/components/cv-review-detail.tsx", "utf8");
   assert.match(source, /disabled=\{busy\} aria-disabled=\{approveBlock \? true : undefined\} aria-describedby=\{approveBlock \? "cv-approve-block" : undefined\} onClick=\{\(\) => \{ if \(!approveBlock\) setDialog\("approve"\); \}\}/, "Approve stays focusable, is aria-disabled and guarded, and points at the reason");
-  assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 2, "both PDF links open the PDF modal (plan 0104)");
+  assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 3, "PDF links open the PDF modal (plan 0104, issue #182)");
   assert.match(source, /pdfModalLinkProps\(\(\) => setPdfOpen\(true\), setOpened\)/, "the click opens the modal; only a new tab unlocks on the click");
   assert.match(source, /<CvPdfModal [^\n]*src=\{fileHref\}[^\n]*onLoad=\{setOpened\} \/>/, "Approve unlocks on document load only (plan 0104, change 1: the modal has no Open in new tab)");
   assert.doesNotMatch(source, /onOpenInNewTab|downloadName/, "no new tab or download props on the modal");
@@ -133,7 +133,7 @@ test("9: one primary button when ready; Previous version in the PDF row; the for
   assert.match(revising, /<div class="cv-card__pdf">/, "the PDF shows as a first-page thumbnail (drawn in the browser)");
   assert.match(cardSource, /<CvPdfThumbnail src=\{FILE_ROUTE\} label=\{status === "own_check" \? "The CV you uploaded" : "Previous version"\} onOpen=\{openPdf\} \/>/);
   assert.doesNotMatch(card(own("revision_requested", { hasFile: false })), /cv-card__pdf/);
-  assert.match(revising, /^<div class="cv-card--player"><section class="form-card cv-card__progress">[^]*<section class="form-card cv-card__main">/, "the player's CV: a progress card, then a main card, left aligned (issue #143)");
+  assert.match(revising, /^<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress">/, "the player's CV: one card, the progress as its flush head (issue #171)");
   assert.doesNotMatch(revising, /Open the PDF you last had/);
   // Issue #164: Create CV with us is the portal form, so no GHL form link and no frame.
   const form = card(own("form_sent", { hasFile: false, source: "generated" }));
@@ -203,4 +203,17 @@ test("the CV PDF modal copies an approved CV's partner page (version = times app
   assert.equal(cvCopyLink({ contactId: "c 1", status: "approved", history: approved(2) }), "/cv/0002/c%201", "plan 0113: the partner page");
   assert.equal(cvCopyLink({ contactId: "c1", status: "approved", history: [] }), "/cv/0001/c1");
   assert.equal(cvCopyLink({ contactId: "c1", status: "own_check", history: [] }), "/api/cv-review/c1/file");
+});
+
+test("CV form (issue #182): the photo upload has one label, and the form's rows use the player shell tokens", async () => {
+  const source = await readFile(new URL("../src/components/cv-answers-form.tsx", import.meta.url), "utf8");
+  assert.ok(!/<FormField label="Photo"/.test(source), "no FormField wrapper around the photo drop zone");
+  assert.match(source, /<UploadDropzone id="cv-photo" label="Photo \*"/);
+  const html = renderToStaticMarkup(createElement(UploadDropzone, { id: "cv-photo", label: "Photo *", value: [], help: "A clear photo of you." }));
+  assert.equal((html.match(/<label/g) ?? []).length, 1, "exactly one visible label");
+  assert.match(html, /<label[^>]*for="cv-photo"[^>]*>Photo \*<\/label>/);
+  assert.match(html, /aria-label="Choose file for Photo"/);
+  const css = await readFile(new URL("../src/app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.ds-player-shell \.cv-form__row\{gap:var\(--space-2\);border-bottom-color:var\(--line\)\}/);
+  assert.match(css, /\.ds-player-shell \.cv-form__photo \.ds-media__tile\{border-radius:var\(--inner-radius\)\}/);
 });

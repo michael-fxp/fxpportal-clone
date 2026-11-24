@@ -463,7 +463,7 @@ export function localPlayerSql(input: { email: string; name: string; contactId: 
   const id = localPlayerId(input.email), [first, ...last] = input.name.split(" ");
   const answers = JSON.stringify({ firstName: first, lastName: last.join(" ") });
   return [
-    `INSERT INTO account (id, name, email, emailVerified, role, status, password_reset_required, must_change_password) VALUES (${quoted(id)}, ${quoted(input.name)}, ${quoted(input.email)}, 1, 'player', 'active', 0, 0) ON CONFLICT(id) DO NOTHING`,
+    `INSERT INTO account (id, name, email, emailVerified, role, status, password_reset_required, must_change_password) VALUES (${quoted(id)}, ${quoted(input.name)}, ${quoted(input.email)}, 1, 'player', 'active', 0, 0) ON CONFLICT(id) DO UPDATE SET name = excluded.name`,
     setPasswordSql(id, input.passwordHash, `local-video:${id}`, input.now).replace(/;$/, ""),
     `INSERT OR REPLACE INTO onboarding_submissions (id, created_at, submitted_at, updated_at, player_email, ghl_contact_id, answers_json, files_json, status, player_account_id) VALUES (${quoted(`s-${id}`)}, ${quoted(input.now)}, ${quoted(input.now)}, ${quoted(input.now)}, ${quoted(input.email)}, ${quoted(input.contactId)}, ${quoted(answers)}, '[]', 'approved', ${quoted(id)})`,
   ].join(";\n");

@@ -35,14 +35,14 @@ export const PLACEHOLDER_BANKS = {
 };
 export const PLACEHOLDER_RATES = { USD: "1.08", GBP: "0.85" };
 
-/** Settings: the switch on, placeholder bank details, rates; and the funds reviewer flag on `reviewerEmail` when given (an admin). */
+/** Settings: the switch on, placeholder bank details, rates; and the funds reviewer and VAT reviewer (issue #176) flags on `reviewerEmail` when given (an admin). */
 export function seedSettingsSql(now: string, reviewerEmail?: string): string {
   const setting = (key: string, value: string) => `INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES (${quoted(key)}, ${quoted(value)}, ${quoted(now)}, 'seed') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
   return [
     setting(FLOW_SETTING, "on"),
     ...Object.entries(PLACEHOLDER_BANKS).map(([currency, details]) => setting(`bank:${currency}`, JSON.stringify(details))),
     ...Object.entries(PLACEHOLDER_RATES).map(([currency, rate]) => setting(`fx:${currency}`, rate)),
-    ...(reviewerEmail ? [`UPDATE account SET is_funds_reviewer = 1 WHERE email = ${quoted(reviewerEmail)} COLLATE NOCASE AND role = 'admin'`] : []),
+    ...(reviewerEmail ? [`UPDATE account SET is_funds_reviewer = 1, is_vat_reviewer = 1 WHERE email = ${quoted(reviewerEmail)} COLLATE NOCASE AND role = 'admin'`] : []),
   ].join(";\n");
 }
 
@@ -109,6 +109,8 @@ export function seedPlayerSql(state: SeedState, input: { passwordHash: string; n
     ...(card ? [`INSERT INTO card_requests (id, submission_id, reason, tick_terms, tick_cardholder, requested_at${card === "link" ? ", action, acted_at, acted_by, first_action_at, invoice_url, invoice_sent_at" : ""}) VALUES (${quoted(`seed-cr-${state}`)}, ${quoted(submission)}, 'fees', 1, 1, ${quoted(cardAt!)}${card === "link" ? `, 'approved', ${quoted(at)}, 'seed', ${quoted(at)}, ${quoted(PLACEHOLDER_INVOICE_URL)}, ${quoted(at)}` : ""})`] : []),
     ...(shape.proofDaysAgo !== undefined ? [payment(1, shape.proofDaysAgo, funds, split ? parts.firstMinor : price.btMinor)] : []),
     ...(shape.secondProofDaysAgo !== undefined ? [payment(2, shape.secondProofDaysAgo, false, parts.secondMinor)] : []),
+    // Issue #176: a player past the payment has sent the invoice details, so the seeded player lands on the work steps (placeholder address, never real).
+    ...(["proof_uploaded", "funds_received"].includes(shape.status) ? [`INSERT INTO invoice_details (submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at) VALUES (${quoted(submission)}, ${quoted(id)}, ${quoted(name)}, '1 Placeholder Street', 'Testville', '00000', ${quoted(split ? "GB" : "US")}, ${quoted(email)}, 'seed', ${quoted(invite)})`] : []),
     `INSERT INTO plan_events (id, submission_id, at, kind, detail_json) VALUES (${quoted(`seed-ev-${state}`)}, ${quoted(submission)}, ${quoted(invite)}, 'setup_saved', '{"seed":true}')`,
   ].join(";\n");
 }
@@ -118,9 +120,9 @@ export function clearSeedPlayerSql(state: SeedState): string {
   const id = `seed-pay-${state}`, submission = seedSubmissionId(state), legacy = `seed-sub-${state}`;
   return [
     // Rows from the first seed version used underscores in the submission ID.
-    ...(legacy !== submission ? [`DELETE FROM plan_events WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM onboarding_submissions WHERE id = ${quoted(legacy)}`] : []),
+    ...(legacy !== submission ? [`DELETE FROM plan_events WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM due_date_requests WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM player_goals WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM payment_plan_extras WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM onboarding_submissions WHERE id = ${quoted(legacy)}`] : []),
     `DELETE FROM scheduled_sends WHERE key LIKE ${quoted(`%:${submission}%`)} OR key IN (SELECT 'flag:check:' || id FROM plan_payments WHERE submission_id = ${quoted(submission)}) OR key IN (SELECT 'flag:funds:' || id FROM plan_payments WHERE submission_id = ${quoted(submission)}) OR key IN (SELECT 'flag:card:' || id FROM card_requests WHERE submission_id = ${quoted(submission)})`,
-    `DELETE FROM player_tasks WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_events WHERE submission_id = ${quoted(submission)}`, `DELETE FROM card_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(submission)}`,
+    `DELETE FROM player_tasks WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_invoices WHERE submission_id = ${quoted(submission)}`, `DELETE FROM invoice_details WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_events WHERE submission_id = ${quoted(submission)}`, `DELETE FROM card_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(submission)}`, `DELETE FROM due_date_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM player_goals WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_plan_extras WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(submission)}`,
     `DELETE FROM player_contacts WHERE contact_id = ${quoted(seedContactId(state))}`,
     `DELETE FROM notifications WHERE account_id = ${quoted(id)}`, `DELETE FROM onboarding_submissions WHERE id = ${quoted(submission)}`, `DELETE FROM credential WHERE userId = ${quoted(id)}`, `DELETE FROM session WHERE userId = ${quoted(id)}`, `DELETE FROM account WHERE id = ${quoted(id)}`,
   ].join(";\n");

@@ -2,6 +2,7 @@
 import type { ComponentProps } from "react";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import { cn } from "./utils";
+import { usePortalTheme } from "./portal-theme";
 
 /** shadcn/ui Tooltip on Radix Tooltip. The arrow is left out: the design system's tooltip is a plain pill. */
 function TooltipProvider({ delayDuration = 0, ...props }: ComponentProps<typeof TooltipPrimitive.Provider>) {
@@ -17,9 +18,10 @@ function TooltipTrigger(props: ComponentProps<typeof TooltipPrimitive.Trigger>) 
 }
 
 function TooltipContent({ className, sideOffset = 0, children, ...props }: ComponentProps<typeof TooltipPrimitive.Content>) {
+  const portal = usePortalTheme();
   return (
     <TooltipPrimitive.Portal>
-      <TooltipPrimitive.Content sideOffset={sideOffset} className={cn(className)} {...props}>{children}</TooltipPrimitive.Content>
+      <TooltipPrimitive.Content sideOffset={sideOffset} data-theme={portal["data-theme"]} className={cn(portal.className, className)} {...props}>{children}</TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
   );
 }

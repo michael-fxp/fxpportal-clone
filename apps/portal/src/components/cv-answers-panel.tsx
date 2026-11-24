@@ -24,6 +24,13 @@ export function CvAnswersPanel({ answers, latestNote, generated }: { answers: Cv
         { label: "Current club", value: answers.personal.currentClub || "Free Agent" }, { label: "Height", value: shown(answers.personal.height) }, { label: "Weight", value: shown(answers.personal.weight) },
         { label: "Preferred foot", value: shown(answers.personal.foot) }, { label: "Phone", value: shown(answers.contact.phone) }, { label: "Email", value: shown(answers.contact.email) },
       ]} />
+      {answers.stats && (answers.stats.season || answers.stats.appearances || answers.stats.goals || answers.stats.assists) && <>
+        <h3 className="cv-answers__title">Stats</h3>
+        <Rows label="Stats" items={[
+          { label: "Season", value: shown(answers.stats.season) }, { label: "Appearances", value: shown(answers.stats.appearances) },
+          { label: "Goals", value: shown(answers.stats.goals) }, { label: "Assists", value: shown(answers.stats.assists) },
+        ]} />
+      </>}
       <h3 className="cv-answers__title">Club history</h3>
       {answers.clubs.length ? <ol className="cv-answers__list">{answers.clubs.map((club, index) => <li key={index}>{club.name}, {club.country}, {club.years}</li>)}</ol> : <p className="muted">Not given</p>}
       <h3 className="cv-answers__title">Languages</h3>

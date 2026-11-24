@@ -85,21 +85,21 @@ async function withPortal(run: (portal: { database: D1Database; files: R2Bucket;
   try { await run({ database, files, env: bindings }); } finally { global[CONTEXT] = previous; await proxy.dispose(); }
 }
 
-test("own upload: refused files change nothing; a real PDF goes to own_check; the admin opens and approves it; the player sees Approved and opens it", async () => {
-  await withPortal(async ({ database }) => {
+async function seedOwnCheck(database: D1Database, files: R2Bucket, contactId: string, accountId: string, playerName: string) {
+  const at = "2026-09-01T10:00:00.000Z", key = `cv/${contactId}/0123456789abcdef0123456789abcdef.pdf`;
+  await files.put(key, PDF, { httpMetadata: { contentType: "application/pdf" } });
+  await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES (?,?,?,'own','own_check',?,'cv.pdf',?,?)").bind(contactId, accountId, playerName, key, at, at).run();
+  await database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) VALUES (?,?,'not_started','own_check',NULL,?)").bind(contactId, accountId, at).run();
+  return key;
+}
+
+test("issue #182: own CV upload route is rejected (410) and writes nothing; legacy own_check rows can still be opened and approved by admin", async () => {
+  await withPortal(async ({ database, files }) => {
     const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
-    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    for (const [file, code] of [[new File([png], "x.pdf", { type: "application/pdf" }), 415], [new File([png], "x.png", { type: "image/png" }), 415], [new File([], "x.pdf", { type: "application/pdf" }), 400]] as const) {
-      assert.equal((await upload(await multipart("/api/player/cv/upload", ann, file))).status, code, file.name);
-      assert.equal(await status(database, "c-ann"), undefined, "no record");
-    }
-    assert.equal((await upload(new Request(`${ORIGIN}/api/player/cv/upload`, { method: "POST", headers: headers(ann, { "content-type": "multipart/form-data; boundary=x", "content-length": String(11 * 1024 * 1024) }), body: "--x--" }))).status, 413, "over 10 MB");
+    assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 410, "player CV upload is rejected");
+    assert.equal(await status(database, "c-ann"), undefined, "no record");
     assert.equal((await ownFile(get("/api/player/cv/file", ann))).status, 404, "nothing to show yet");
-    assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 200);
-    assert.equal(await status(database, "c-ann"), "own_check");
-    const row = await database.prepare("SELECT file_key, source, player_name FROM player_cvs WHERE contact_id = 'c-ann'").first<{ file_key: string; source: string; player_name: string }>();
-    assert.match(row!.file_key, /^cv\/c-ann\/[0-9a-f]{32}\.pdf$/, "the player's file name is not in the key");
-    assert.deepEqual([row!.source, row!.player_name], ["own", "Player ann"]);
+    await seedOwnCheck(database, files, "c-ann", "ann", "Player ann");
     const opened = await reviewFile(get("/api/cv-review/c-ann/file", admin), params("c-ann"));
     assert.equal(opened.status, 200);
     assert.equal(opened.headers.get("content-type"), "application/pdf"); assert.equal(opened.headers.get("cache-control"), "private, no-store"); assert.equal(opened.headers.get("x-content-type-options"), "nosniff");
@@ -117,10 +117,10 @@ test("own upload: refused files change nothing; a real PDF goes to own_check; th
   });
 });
 
-test("a failed check needs a note, emails the player once without the note, and the player sees it; uploading again or choosing the generator both work", async () => {
-  await withPortal(async ({ database }) => {
+test("a failed legacy check needs a note, emails the player once without the note, and the player can move to the FXP CV form", async () => {
+  await withPortal(async ({ database, files }) => {
     const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
-    await upload(await multipart("/api/player/cv/upload", ann, pdf()));
+    await seedOwnCheck(database, files, "c-ann", "ann", "Player ann");
     assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "own_failed" }), params("c-ann"))).status, 400);
     assert.equal(await status(database, "c-ann"), "own_check");
     const failed = await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "own_failed", note: "Please add your position." }), params("c-ann"));
@@ -129,9 +129,7 @@ test("a failed check needs a note, emails the player once without the note, and 
     assert.ok(mails[0].html.includes(`${LOCAL}/player/home?step=cv`)); assert.ok(!mails[0].html.includes("add your position"), "the note stays in the portal");
     const own = await getOwnPlayerDetail(await ghlConfig(), database, { id: "ann", email: "ann@example.test", name: "ann" });
     assert.ok(own.status === "ready"); assert.equal(own.detail.cv?.note, "Please add your position."); assert.equal(own.detail.nextAction.title, "Your CV needs a change");
-    assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 200);
-    assert.equal(await status(database, "c-ann"), "own_check");
-    await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "own_failed", note: "Still no position." }), params("c-ann"));
+    assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 410, "re-upload is rejected");
     assert.equal((await choice(post("/api/player/cv/choice", ann))).status, 200);
     assert.equal(await status(database, "c-ann"), "form_sent");
     assert.equal((await ownFile(get("/api/player/cv/file", ann))).status, 404, "the failed upload is no longer served");
@@ -175,15 +173,15 @@ test("a legacy GHL form CV (issue #164): choosing works with CV_FORM_URL unset a
 });
 
 test("moves out of order answer 409 and change nothing; a player cannot pass their own check and an admin cannot approve for a player", async () => {
-  await withPortal(async ({ database }) => {
+  await withPortal(async ({ database, files }) => {
     const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
-    await upload(await multipart("/api/player/cv/upload", ann, pdf()));
+    await seedOwnCheck(database, files, "c-ann", "ann", "Player ann");
     assert.equal((await decide(database, ann, "c-ann", { action: "approve" })).status, 409, "own check");
-    assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 409, "a second upload while waiting");
+    assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 410, "player upload removed");
     assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file", admin, pdf()), params("c-ann"))).status, 409, "the admin's upload is not for an own check");
     assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "approved" }), params("c-ann"))).status, 200);
     assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "approved" }), params("c-ann"))).status, 409, "approving twice");
-    assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 409, "uploading after approval");
+    assert.equal((await upload(await multipart("/api/player/cv/upload", ann, pdf()))).status, 410, "uploading after approval");
     assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file", admin, pdf()), params("c-ann"))).status, 409);
     assert.deepEqual(await events(database, "c-ann"), ["not_started>own_check", "own_check>approved"]);
     assert.equal((await reviewStatus(post("/api/cv-review/none/status", admin, { to: "approved" }), params("none"))).status, 404);
@@ -204,8 +202,7 @@ test("access: player A cannot reach B's CV; other roles and signed-out callers a
   await withPortal(async ({ database, files }) => {
     const ann = await player(database, "ann"), bea = await player(database, "bea"), staff = await signedIn(database, "staff-a", "staff"), closer = await signedIn(database, "closer-a", "closer");
     const cy = await player(database, "cy", {}, "guardian@example.test");
-    await upload(await multipart("/api/player/cv/upload", ann, pdf()));
-    const key = (await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-ann'").first<{ file_key: string }>())!.file_key;
+    const key = await seedOwnCheck(database, files, "c-ann", "ann", "Player ann");
     assert.ok(await files.head(key), "the file is stored");
     assert.equal((await ownFile(get("/api/player/cv/file", bea))).status, 404, "B has no CV and never gets A's");
     for (const [who, cookie, code] of [["player", ann, 403], ["player B", bea, 403], ["staff", staff, 403], ["closer", closer, 403], ["signed out", "", 401]] as const) {
@@ -219,7 +216,8 @@ test("access: player A cannot reach B's CV; other roles and signed-out callers a
       assert.equal((await decision(post("/api/player/cv/decision", cookie, { action: "approve", pdfRef: "0123456789abcdef" }))).status, code, who);
       assert.equal((await ownFile(get("/api/player/cv/file", cookie))).status, code, who);
     }
-    for (const call of [choice(post("/api/player/cv/choice", cy)), upload(await multipart("/api/player/cv/upload", cy, pdf())), decision(post("/api/player/cv/decision", cy, { action: "approve", pdfRef: "0123456789abcdef" })), ownFile(get("/api/player/cv/file", cy))]) assert.equal((await call).status, 403, "a guardian's contact");
+    for (const call of [choice(post("/api/player/cv/choice", cy)), decision(post("/api/player/cv/decision", cy, { action: "approve", pdfRef: "0123456789abcdef" })), ownFile(get("/api/player/cv/file", cy))]) assert.equal((await call).status, 403, "a guardian's contact");
+    assert.equal((await upload(await multipart("/api/player/cv/upload", cy, pdf()))).status, 410, "upload rejected");
     assert.equal(await status(database, "c-cy"), undefined);
     const foreign = new Request(`${ORIGIN}/api/player/cv/choice`, { method: "POST", headers: { host: "portal.test", origin: "https://evil.test", cookie: ann } });
     assert.equal((await choice(foreign)).status, 403, "another origin");
@@ -257,9 +255,9 @@ test("an old GHL link with no record: not told the CV is missing; a replacement 
     const before = await getOwnPlayerDetail(await ghlConfig(), database, account);
     assert.ok(before.status === "ready"); assert.equal(before.detail.cv, null); assert.equal(before.detail.player.cvUrl, "https://example.test/old.pdf");
     assert.notEqual(before.detail.nextAction.title, "Add your CV");
-    await upload(await multipart("/api/player/cv/upload", ann, pdf()));
+    await choice(post("/api/player/cv/choice", ann));
     const during = await getOwnPlayerDetail(await ghlConfig(), database, account);
-    assert.ok(during.status === "ready"); assert.equal(during.detail.cv?.status, "own_check"); assert.equal(during.detail.player.cvUrl, "https://example.test/old.pdf");
+    assert.ok(during.status === "ready"); assert.equal(during.detail.cv?.status, "form_sent"); assert.equal(during.detail.player.cvUrl, "https://example.test/old.pdf");
   });
 });
 
@@ -271,27 +269,24 @@ async function portalOnlyPlayer(database: D1Database, id: string, status = "appr
   return cookie;
 }
 
-test("a portal-only (skipped-) player uploads a CV: the record is keyed by the stored contact ID, the admin queue and review show it, GHL is never asked about that contact; others and wrong origins are refused", async () => {
+test("a portal-only (skipped-) player uses the CV form: the record is keyed by the stored contact ID, GHL is never asked about that contact; own upload and wrong origins are refused", async () => {
   await withPortal(async ({ database }) => {
-    const pia = await portalOnlyPlayer(database, "pia"), bea = await player(database, "bea"), admin = await signedIn(database, "admin-a", "admin");
-    assert.equal((await upload(await multipart("/api/player/cv/upload", pia, new File([new Uint8Array([1, 2, 3])], "x.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })))).status, 415, "only PDF");
+    const pia = await portalOnlyPlayer(database, "pia"), bea = await player(database, "bea");
+    assert.equal((await upload(await multipart("/api/player/cv/upload", pia, pdf()))).status, 410, "own CV upload rejected");
     const foreign = await multipart("/api/player/cv/upload", pia, pdf());
     const evil = new Request(foreign.url, { method: "POST", headers: { ...Object.fromEntries(foreign.headers), origin: "https://evil.test" }, body: await foreign.arrayBuffer() });
     assert.equal((await upload(evil)).status, 403, "another origin");
-    assert.equal((await upload(await multipart("/api/player/cv/upload", pia, pdf()))).status, 200);
-    assert.equal(await status(database, "skipped-pia"), "own_check");
+    assert.equal((await choice(post("/api/player/cv/choice", pia))).status, 200);
+    assert.equal(await status(database, "skipped-pia"), "form_sent");
     const row = await database.prepare("SELECT player_name, player_account_id FROM player_cvs WHERE contact_id = 'skipped-pia'").first<{ player_name: string; player_account_id: string }>();
     assert.deepEqual([row!.player_name, row!.player_account_id], ["Portal Pia", "pia"]);
     const { listCvQueue, readCvReview } = await import("../src/server/cv");
-    assert.ok((await listCvQueue(database)).some(entry => entry.contactId === "skipped-pia" && entry.hasFile), "in the admin queue");
+    assert.ok((await listCvQueue(database)).some(entry => entry.contactId === "skipped-pia"), "in the admin queue");
     assert.equal((await readCvReview(database, "skipped-pia"))?.playerName, "Portal Pia");
-    const opened = await reviewFile(get("/api/cv-review/skipped-pia/file", admin), params("skipped-pia"));
-    assert.equal(opened.status, 200); await opened.body?.cancel();
     assert.equal((await ownFile(get("/api/player/cv/file", bea))).status, 404, "another player never gets it");
     assert.equal(await status(database, "c-bea"), undefined);
     const admins = await getPlayerDetail(await ghlConfig(), database, "skipped-pia");
     assert.ok(admins?.portalOnly && !admins.edit, "the admin page shows the portal profile, not editable");
-    assert.ok(admins!.activity.some(event => event.title === "CV uploaded"), "the upload is an activity entry");
     assert.ok(!requests.some(request => request.url.includes("skipped-")), "GHL is never asked about a skipped contact");
   });
 });

@@ -66,7 +66,7 @@ const OLD_TOTAL = `COALESCE(${LEDGER_TOTAL}, json_extract(s.answers_json, '$.tot
  * price once a card payment is recorded, and paid is the recorded total (the rule of `newFlowSummary`, which the rows and the detail use).
  */
 const NF_PRICE = `(SELECT CASE WHEN EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = p.submission_id AND pp.recorded_at IS NOT NULL AND pp.rejected_at IS NULL AND pp.method = 'card')
-  THEN p.standard_price_minor ELSE p.bt_price_minor END FROM payment_plans p WHERE p.submission_id = s.id)`;
+  THEN p.standard_price_minor WHEN p.paid_in_full_at IS NOT NULL AND p.saving_minor = 0 AND p.standard_price_minor > 0 THEN p.standard_price_minor ELSE p.bt_price_minor END FROM payment_plans p WHERE p.submission_id = s.id)`;
 const NF_PAID = "(SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.recorded_at IS NOT NULL AND pp.rejected_at IS NULL)";
 const TOTAL = `CASE WHEN s.flow_version = 2 THEN ${NF_PRICE} / 100.0 ELSE ${OLD_TOTAL} END`, PAID = `CASE WHEN s.flow_version = 2 THEN ${NF_PAID} / 100.0 ELSE ${OLD_PAID} END`;
 const CURRENCY = `CASE WHEN s.flow_version = 2 THEN 'EUR' WHEN ${LEDGER_TOTAL} IS NOT NULL THEN ${LEDGER_CURRENCY} ELSE json_extract(s.answers_json, '$.currency') END`;

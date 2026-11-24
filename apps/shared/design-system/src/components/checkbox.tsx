@@ -1,9 +1,9 @@
-import type { InputHTMLAttributes } from "react";
+import type { InputHTMLAttributes, ReactNode } from "react";
 import { useId } from "react";
 import { cx } from "./utils";
 import { Label } from "./ui/label";
 
-type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: string; description?: string; compact?: boolean; wrapperClassName?: string };
+type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { /** Text, or text with an inline link (issue #180: the Terms of Service link in the payment tick). */ label: ReactNode; description?: string; compact?: boolean; wrapperClassName?: string };
 
 /** Rounded checkbox with an optional supporting description. */
 export function Checkbox({ label, description, compact = false, wrapperClassName, className, id, ...props }: CheckboxProps) {
@@ -17,5 +17,34 @@ export function Checkbox({ label, description, compact = false, wrapperClassName
         {description && <span id={descriptionId} className="fxp-checkbox__description">{description}</span>}
       </span>
     </Label>
+  );
+}
+
+export type CheckboxGroupProps = {
+  label: string; options: readonly { value: string; label: string }[]; value: readonly string[]; onChange: (value: string, checked: boolean) => void;
+  name?: string; required?: boolean; help?: string; error?: string;
+  /** Options that cannot be ticked right now (for example the other choices while an exclusive one is ticked). */
+  disabledValues?: readonly string[];
+  className?: string;
+};
+
+/**
+ * Tick boxes for several choices, in a fieldset with a legend, the help and the error (issue #198: the target regions). `onChange` gets the option ticked or unticked; the caller
+ * owns the rule between options (such as one option that clears the others).
+ */
+export function CheckboxGroup({ label, options, value, onChange, name, required = false, help = "", error = "", disabledValues = [], className }: CheckboxGroupProps) {
+  const generated = useId(), id = "checkboxes-" + generated.replaceAll(":", "");
+  return (
+    <fieldset id={id} className={cx("choice-field fxp-checkbox-group", !!error && "is-error", className)} aria-describedby={`${id}-help ${id}-error`}>
+      <legend>{label}{required ? " (required)" : ""}</legend>
+      <div className="fxp-checkbox-group__options">
+        {options.map(option => (
+          <Checkbox key={option.value} compact name={name} value={option.value} label={option.label} checked={value.includes(option.value)} disabled={disabledValues.includes(option.value)}
+            aria-invalid={error ? true : undefined} onChange={event => onChange(option.value, event.target.checked)} />
+        ))}
+      </div>
+      {help && <p id={`${id}-help`} className="field-help">{help}</p>}
+      <p id={`${id}-error`} className="field-error" aria-live="polite" hidden={!error}>{error}</p>
+    </fieldset>
   );
 }

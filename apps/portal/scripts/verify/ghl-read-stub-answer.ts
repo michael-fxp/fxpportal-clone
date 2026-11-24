@@ -35,13 +35,14 @@ export const STUB_FIELDS = [
   { id: "stub-ps", name: "Program Status", fieldKey: "contact.program_status", dataType: "MULTIPLE_OPTIONS" },
   { id: "stub-pos", name: "Primary Position", fieldKey: "contact.primary_position", dataType: "MULTIPLE_OPTIONS" },
   { id: "stub-notes", name: "Closer Meeting Notes", fieldKey: "contact.closer_meeting_notes", dataType: "LARGE_TEXT" },
+  { id: "stub-passport", name: "Passport Countries", fieldKey: "contact.passport_countries", dataType: "MULTIPLE_OPTIONS" },
 ];
 
 function served(options: GhlStubOptions): Served[] {
   const [firstName, ...rest] = options.name.split(" ");
   const main: Served = {
     id: options.contactId, type: "customer", contactName: options.name, firstName, lastName: rest.join(" "), email: options.email, dateOfBirth: null, tags: [],
-    customFields: [{ id: "stub-cv", value: options.cvUrl }, { id: "stub-video", value: options.videoUrl }],
+    customFields: [{ id: "stub-cv", value: options.cvUrl }, { id: "stub-video", value: options.videoUrl }, { id: "stub-passport", value: ["England", "Philippines"] }, { id: "stub-pos", value: ["CM (8)"] }],
   };
   const other = [parentOf(options), ...(options.contacts ?? [])].map((contact): Served => ({
     id: contact.id, type: contact.type, contactName: `${contact.firstName} ${contact.lastName}`, firstName: contact.firstName, lastName: contact.lastName, email: contact.email,

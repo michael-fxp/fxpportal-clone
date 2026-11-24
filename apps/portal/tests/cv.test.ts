@@ -14,12 +14,12 @@ import { CV_FAILED_SUBJECT, CV_READY_SUBJECT, cvTabLink, cvFailedMail, cvReadyMa
 /* Issue #164: the player sends the form (form_sent to for_review). A portal CV is resent by the player from For Revision; a legacy CV keeps the admin's For Review move and PDF resend. */
 const ALLOWED: Record<"legacy" | "portal", Record<CvActor, [CvStatus, CvStoredStatus][]>> = {
   legacy: {
-    player: [["not_started", "own_check"], ["not_started", "form_sent"], ["own_failed", "own_check"], ["own_failed", "form_sent"], ["form_sent", "own_check"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"]],
-    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["form_sent", "for_review"], ["for_review", "ready_for_player"], ["revision_requested", "ready_for_player"]],
+    player: [["not_started", "form_sent"], ["own_failed", "form_sent"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"]],
+    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["form_sent", "for_review"], ["for_review", "approved"], ["for_review", "revision_requested"], ["for_review", "ready_for_player"], ["revision_requested", "ready_for_player"]],
   },
   portal: {
-    player: [["not_started", "own_check"], ["not_started", "form_sent"], ["own_failed", "own_check"], ["own_failed", "form_sent"], ["form_sent", "own_check"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"], ["revision_requested", "for_review"]],
-    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["for_review", "ready_for_player"]],
+    player: [["not_started", "form_sent"], ["own_failed", "form_sent"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"], ["revision_requested", "for_review"]],
+    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["for_review", "approved"], ["for_review", "revision_requested"], ["for_review", "ready_for_player"]],
   },
 };
 const pdfBytes = new TextEncoder().encode("%PDF-1.7 sample");
@@ -76,7 +76,6 @@ test("the PDF upload box asks for a PDF, not an image, and both CV screens use i
     assert.ok(at >= 0 && at < buttonAt && buttonAt < alertAt, `${path}: the box, then the button, then the notice`);
     assert.doesNotMatch(source, /<UploadDropzone(?![^>]*onReject)/, `${path}: no box keeps a refusal to itself`);
   };
-  under("src/components/cv-card.tsx", '<CvDropzone id="cv-file"', ">Upload</Button>");
   under("src/components/cv-review-detail.tsx", '<CvDropzone id="cv-review-file"', "Upload PDF</Button>");
 });
 

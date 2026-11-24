@@ -4,20 +4,20 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
-import { acceptTerms, evidenceRows, paymentScreen, planAction, planReview, requestCard, settingStatement, uploadProof } from "../src/server/payment-flow";
+import { evidenceRows, paymentScreen, planAction, planReview, settingStatement, uploadProof } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { CLOSER_CARD_LINE, TERMS_VERSION, emptySetup, wordingProblems } from "../src/lib/payment-plan";
-import { LETTER_SUBJECT, REMINDER_SUBJECT } from "../src/lib/payment-flow-mail";
+import { LETTER_SUBJECT, REMINDER_SUBJECT, playerLetterSubject } from "../src/lib/payment-flow-mail";
 import { PaymentSetupSection, SETUP_SECTION } from "../src/components/payment-setup-section";
 import { listCvQueue } from "../src/server/cv";
 import { listAdminVideos } from "../src/server/videos";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
-import { LETTER_SETUP, receiptFile, validAnswers } from "./onboarding-fixtures";
+import { LETTER_SETUP, receiptFile, seedOldCardRequest, validAnswers, TEST_PRICE_ROW, seedTestPriceList } from "./onboarding-fixtures";
 
 /*
  * Plan 0108, acceptance coverage (audit of PR #150): one test per criterion sub-point that the other files covered only in part. Local D1 and R2, a recording mailer, a fixed clock,
@@ -32,7 +32,7 @@ const sub = seedSubmissionId;
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const jsonRequest = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 async function proofRequest() {
-  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name);
+  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name); form.set("terms", TERMS_VERSION);
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   return new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
 }
@@ -41,6 +41,7 @@ const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, 
 /** Seeded players (the payment-flow-cron shape): one per state, a funds reviewer, the closer. */
 async function seeded(states: readonly SeedState[]) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
+  await seedTestPriceList(database);
   await database.batch([
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)"),
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('cl','Cleo','cleo@example.test','closer','active',1)"),
@@ -56,11 +57,12 @@ async function seeded(states: readonly SeedState[]) {
 
 /** The closer's onboarding form through the API (the payment-flow-api shape). */
 const setupFields = (patch: Record<string, string> = {}) => ({
-  package: "one_window", windows: "Winter 2027", paymentOption: "split", btPrice: "2500", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
+  package: "one_window", windows: "Winter 2027", paymentOption: "split", priceRowId: TEST_PRICE_ROW, splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "2026-11-30", country: "US",
   payerName: "Pat Parent", payerEmail: "parent@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148", ...LETTER_SETUP, ...patch,
 });
 async function viaApi() {
   const { proxy, database, files } = await openPortalDb(), sent: Mail[] = [];
+  await seedTestPriceList(database);
   await database.batch([
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)"),
     settingStatement(database, "bank:EUR", JSON.stringify({ accountName: "FXP Ltd", bankName: "EU Bank", accountNumber: "DE00", routing: "X", address: "" }), "2026-11-01", "lore"),
@@ -100,7 +102,7 @@ test("AC16: the payer gets the second-payment reminders 2 days before and on the
   } finally { await proxy.dispose(); }
 });
 
-test("AC2: a default split (default amounts and due date) sends the letter and the set-password link at once, with no approval wait", async () => {
+test("AC2: a default split (default amounts) sends the letter and the set-password link at once, with no approval wait", async () => {
   const { proxy, database, sent, onboard } = await viaApi();
   try {
     const id = await onboard("dana.default@example.test");
@@ -109,27 +111,36 @@ test("AC2: a default split (default amounts and due date) sends the letter and t
     assert.equal(plan?.payment_option, "split"); assert.equal(plan?.split_custom, 0); assert.equal(plan?.split_first_minor, 125000); assert.equal(plan?.split_second_minor, 125000); assert.equal(plan?.split_due_date, null);
     assert.ok(plan?.activated_at); assert.ok(plan?.letter_sent_at);
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [
-      ["dana.default@example.test", LETTER_SUBJECT], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
+      ["dana.default@example.test", playerLetterSubject("Test")], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
     ], "no reviewer alert, nothing waits; one setup email carries the letter and the login (plan 0109)");
-    assert.match(sent[0].text, /Set your password: /);
-    assert.match(sent[0].text, /€1,250.00 now, €1,250.00 due 28 days after we receive your first payment/);
+    assert.match(sent[0].text, /Open your portal: /);
+    // Issue #186: the player picks the second date in the portal.
+    assert.match(sent[0].text, /€1,250.00 now, €1,250.00 due on a date you choose in your portal, within 6 weeks/);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE kind = 'payment_split'").first<{ n: number }>())?.n, 0);
   } finally { await proxy.dispose(); }
 });
 
-test("AC5: an approved non-default second due date shows on the payment screen at once as the date, not the 28-day text", async () => {
+test("AC5 (issue #186): the closer's old due date is ignored (no approval wait); the date the player picks with the first proof shows on the payment screen as the date", async () => {
   const { proxy, database, flow, onboard } = await viaApi();
   try {
     const id = await onboard("dora.date@example.test", { splitDueDate: "2027-01-15" });
-    assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "approve_split" }), flow, REVIEWER, id)).status, 200);
+    const plan = await database.prepare("SELECT p.split_custom, p.split_due_date, p.activated_at, x.second_due_pick_required FROM payment_plans p JOIN payment_plan_extras x ON x.submission_id = p.submission_id WHERE p.submission_id = ?").bind(id)
+      .first<{ split_custom: number; split_due_date: string | null; activated_at: string | null; second_due_pick_required: number }>();
+    assert.deepEqual({ ...plan, activated_at: !!plan?.activated_at }, { split_custom: 0, split_due_date: null, activated_at: true, second_due_pick_required: 1 });
     const account = (await database.prepare("SELECT id FROM account WHERE email = 'dora.date@example.test'").first<{ id: string }>())!;
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(account.id).run();
     const user = { id: account.id, role: "player", status: "active" };
-    assert.equal((await acceptTerms(jsonRequest("/api/player/payment/terms", { accept: true, version: TERMS_VERSION }), flow, user)).status, 200);
+    const before = await paymentScreen(flow, user);
+    assert.equal(before?.split?.secondText, "€1,250.00 due on a date you choose in your portal, within 6 weeks");
+    assert.equal(before?.secondPick?.max, "2026-12-29", "6 weeks from 17 November, the offer zone's day (US)");
+    const request = await proofRequest(), form = await request.formData();
+    form.set("secondDueOn", "2026-12-15");
+    const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
+    const sent = new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
+    assert.equal((await quietly(() => uploadProof(sent, flow, user))).status, 200);
     const screen = await paymentScreen(flow, user);
-    assert.equal(screen?.state, "payment");
-    assert.equal(screen?.split?.secondText, "€1,250.00 by January 15, 2027");
-    assert.doesNotMatch(JSON.stringify(screen), /28 days after/);
+    assert.equal(screen?.split?.secondText, "€1,250.00 by 15/12/2026");
+    assert.doesNotMatch(JSON.stringify(screen), /28 days after|choose in your portal/);
   } finally { await proxy.dispose(); }
 });
 
@@ -195,9 +206,10 @@ test("AC11: Funds received requests the \"You're in\" WhatsApp (youre_in); a CV 
 });
 
 test("AC13: a card request by a split player stops the split reminders (no split amount, no second-payment reminder) in Card requested and Card link sent", async () => {
-  const { proxy, database, flow, sent, jobs, events, setClock } = await seeded(["awaiting_payment_split"]);
+  const { proxy, database, sent, jobs, events, setClock } = await seeded(["awaiting_payment_split"]);
   try {
-    assert.equal((await requestCard(jsonRequest("/api/player/payment/card", { reason: "fees", tickTerms: true, tickCardholder: true }), flow, player("awaiting_payment_split"))).status, 200);
+    // A card request made before issue #180 (the player API now answers 410).
+    await seedOldCardRequest(database, sub("awaiting_payment_split"));
     assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(sub("awaiting_payment_split")).first<{ status: string }>())?.status, "card_requested");
     const payerMails = () => sent.filter(mail => mail.to === "payer@example.test" && Object.values(REMINDER_SUBJECT).includes(mail.subject));
     const secondSubjects = [REMINDER_SUBJECT.second_7d, REMINDER_SUBJECT.second_2d, REMINDER_SUBJECT.second_due];
@@ -205,7 +217,7 @@ test("AC13: a card request by a split player stops the split reminders (no split
       assert.equal(mails.length, 1, `${label}: one reminder`);
       for (const mail of mails) {
         assert.ok(!secondSubjects.includes(mail.subject), `${label}: not a second-payment reminder`);
-        assert.match(mail.text, /€2,630.00/, `${label}: the card standard price`); assert.doesNotMatch(mail.text, /1,250/, `${label}: no split amount`);
+        assert.match(mail.text, /€2,500.00/, `${label}: the card standard price`); assert.doesNotMatch(mail.text, /1,250/, `${label}: no split amount`);
       }
     };
     // The set-password link went out at NOW with no reminder sent yet, so each phase below has its own reminder due.

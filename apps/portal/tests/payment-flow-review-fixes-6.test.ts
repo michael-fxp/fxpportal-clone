@@ -4,7 +4,7 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
-import { activatePlan, paymentScreen, planAction, uploadProof, welcome } from "../src/server/payment-flow";
+import { activatePlan, paymentScreen, planAction, planReview, uploadProof, welcome } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
@@ -15,6 +15,7 @@ import { payerReminderMail, staffFlagMail } from "../src/lib/payment-flow-mail";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
 import { receiptFile } from "./onboarding-fixtures";
+import { TERMS_VERSION } from "../src/lib/payment-plan";
 
 /*
  * Plan 0108, review fixes round 6 of PR #150 (items 1 to 7), against a local D1 with a recording mailer and no network.
@@ -28,7 +29,7 @@ const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n
 const jsonRequest = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error, warn = console.warn; console.log = console.error = console.warn = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; console.warn = warn; } };
 async function proofRequest() {
-  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name);
+  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name); form.set("terms", TERMS_VERSION);
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   return new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
 }
@@ -126,7 +127,7 @@ test("round 6 item 4: the second due date counts from the valid recorded parts o
     assert.equal(await col("awaiting_payment_split", "first_funds_on"), null, "short: not yet");
     assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "bank_transfer", amount: String((first - 10000) / 100), receivedOn: "2026-11-12" })).status, 200);
     assert.equal(await col("awaiting_payment_split", "first_funds_on"), "2026-11-10", "earliest valid part");
-    assert.ok((await paymentScreen(flow, payer))?.split?.secondText.includes("December 8, 2026"));
+    assert.ok((await paymentScreen(flow, payer))?.split?.secondText.includes("08/12/2026"));
     // Void the earliest part: short again, the date clears.
     const early = (await database.prepare("SELECT id FROM plan_payments WHERE submission_id = ? AND received_on = '2026-11-10'").bind(id).first<{ id: string }>())!.id;
     assert.equal((await act("awaiting_payment_split", { action: "void_payment", paymentId: early, reason: "Typo" })).status, 200);
@@ -185,7 +186,7 @@ test("round 6 item 7: voiding the only recorded part with no proof waiting goes 
     assert.equal(await status("proof_uploaded"), "awaiting_payment");
     const screen = await paymentScreen(flow, payer);
     assert.equal(screen?.canUpload, true);
-    assert.equal(screen?.canRequestCard, true);
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.canIssueCardLink, true, "nothing paid or waiting: staff may issue a card link again");
   } finally { await proxy.dispose(); }
 });
 

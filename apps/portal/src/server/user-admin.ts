@@ -6,6 +6,7 @@ import { audit, auditEvents, hubStatements, otherActiveApprovers, userById } fro
 import { requireSameOrigin } from "./security";
 import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
+import { whatsappDigits } from "@/lib/whatsapp";
 
 /**
  * Account changes by an admin: the user PATCH and the Player Approver switch. Each handler takes its database and auth so tests can run it
@@ -22,6 +23,8 @@ const patch = z.object({
   role: z.enum(MANAGED_ROLES).optional(),
   status: z.enum(["invited", "active", "disabled"]).optional(),
   hubs: z.array(z.string()).optional(),
+  // Issue #181: the closer's WhatsApp number on their players' contacts card. Empty clears it; anything else must be an E.164 number.
+  whatsapp: z.string().max(32).optional(),
 });
 const approverBody = z.strictObject({ enabled: z.boolean() });
 const STALE = "This account changed since you opened it. Reload and try again.";
@@ -56,7 +59,13 @@ export async function patchUser(deps: UserPatchDeps, request: Request, id: strin
     const hubs = role === "staff" ? validateHubs("staff", input.hubs ?? (target.role === "staff" && target.hubs.length ? target.hubs : undefined)) : target.hubs;
     const hubsChanged = role === "staff" && (target.role !== "staff" || hubs.join() !== target.hubs.join());
     const roleChanged = !!input.role && input.role !== target.role;
-    const fields = Object.entries({ name: input.name, email: input.email?.toLowerCase(), role: input.role, status: input.status }).filter(([, v]) => v !== undefined);
+    let whatsapp: string | null | undefined;
+    if (input.whatsapp !== undefined) {
+      const digits = whatsappDigits(input.whatsapp);
+      if (input.whatsapp.trim() && !digits) return Response.json({ error: "Enter the WhatsApp number in international format, such as +44 7700 900123." }, { status: 400 });
+      whatsapp = digits ? `+${digits}` : null;
+    }
+    const fields = Object.entries({ name: input.name, email: input.email?.toLowerCase(), role: input.role, status: input.status, whatsapp }).filter(([, v]) => v !== undefined);
     const database = deps.database;
     await database.batch([
       ...(fields.length ? [database.prepare(`UPDATE account SET ${fields.map(([k]) => `${k}=?`).join(",")},updatedAt=CURRENT_TIMESTAMP WHERE id=?`).bind(...fields.map(([, v]) => v), id)] : []),
@@ -64,7 +73,7 @@ export async function patchUser(deps: UserPatchDeps, request: Request, id: strin
       ...(losesApprover ? [database.prepare("UPDATE account SET is_player_approver=0,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(id)] : []),
       ...(roleChanged || hubsChanged || input.status === "disabled" ? [database.prepare("DELETE FROM session WHERE userId=?").bind(id)] : []),
     ]);
-    if (fields.length) await audit(actor.id, "user.updated", id, Object.fromEntries(fields.map(([k, v]) => [k, String(v)])), database);
+    if (fields.length) await audit(actor.id, "user.updated", id, Object.fromEntries(fields.map(([k, v]) => [k, String(v ?? "")])), database);
     if (hubsChanged) await audit(actor.id, "user.hubs_changed", id, { before: target.role === "staff" ? target.hubs.join(",") : "all", after: hubs.join(",") }, database);
     if (losesApprover) await audit(actor.id, "user.player_approver_changed", id, { before: "true", after: "false", reason: role !== "admin" ? "role_changed" : "status_changed" }, database);
     const user = await userById(id, database);

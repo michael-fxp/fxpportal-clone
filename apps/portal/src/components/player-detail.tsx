@@ -3,13 +3,13 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Avatar, Button, ButtonGroup, ButtonGroupItem, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Alert, Avatar, Button, PlayerShieldCard, ButtonGroup, ButtonGroupItem, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
-import { cvReviewFile, publicCvPage } from "@/lib/cv";
+import { cvReviewFile, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
 import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
-import { NOT_RECORDED, birthLabel, detailTab, detailTabs, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
+import { NOT_RECORDED, birthLabel, cardPosition, detailTab, detailTabs, eligibleCountries, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
 import { manilaTime } from "@/lib/player-sync";
@@ -26,7 +26,7 @@ const tabsFor = (audience: DetailAudience) => detailTabs(audience).map(tab => ({
 
 const missing = <span className="player-info__empty">{NOT_RECORDED}</span>;
 const orMissing = (value: ReactNode) => (value === "" || value === null || value === undefined ? missing : value);
-const timeline = (events: readonly ActivityEvent[], now: number): TimelineItem[] => events.map(event => ({ id: event.id, title: event.title, tone: event.tone, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now) }));
+const timeline = (events: readonly ActivityEvent[], now: number, dmy = false): TimelineItem[] => events.map(event => ({ id: event.id, title: event.title, tone: event.tone, date: eventDate(event.at, undefined, dmy), dateTime: event.at, time: relativeTime(event.at, now) }));
 
 /** A disabled header button with a "Coming soon" tooltip (plans 0068 and 0088: Send Message is not built yet). */
 function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
@@ -39,9 +39,11 @@ function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
  * `audience="player"` is the player's My profile (plan 0073; the wizard took CV and video in issue #143): no back link, no Send Message or Edit, the player's profile tabs, a badge only when the player is in a list. The data was already made safe by `toPlayerView`.
  * Plan 0084: admins also get "Copied from GHL <time>" and Refresh from GHL; `onRefreshed` is how it asks for fresh data.
  * Plan 0088: the header band is back on top (it was removed on 9 Nov 2026): initials, the name as the h1, one "position • age" line, the flag with the passport region and the pathway, the badge.
+ * My profile (`audience="player"`, issue #171 owner review) shows the same `PlayerIdentity` as the player shell: the avatar on the left, the name (the h1), every eligible-country flag
+ * and the position with its mini pitch, from the same passport countries and positions; the age, pathway and list badge follow on one muted line, all in one player card.
  * For an admin the band's right edge holds Message (coming soon), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, editing: editingAtStart = false }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; editing?: boolean }) {
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
   const [editing, setEditing] = useState(editingAtStart), [notice, setNotice] = useState<Notice>(null), [syncing, setSyncing] = useState(false);
   async function sync() {
@@ -56,12 +58,23 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
   }
   const badge = admin || player.list ? programBadge(player) : null;
   const country = player.passportCountry[0] ?? "", flag = country ? flagEmoji(country) : "";
+  const primaryCountry = eligibleCountries(player.passportCountry)[0];
   // One part, joined with a bullet (plan 0088, acceptance 1); a missing position or age leaves the other alone, with no bullet.
   const headline = [player.positions.join(" / "), player.age === null ? "" : `Age ${player.age}`].filter(Boolean).join(" • ");
   return (
-    <div className="player-detail">
-      <DetailHeader
+    <div className={admin ? "player-detail" : "player-detail ds-glass-backdrop"}>
+      {!admin ? (
+        <header className="player-detail__identity">
+          <PlayerShieldCard className="ds-player-shell__shield" as="h1" name={player.name} country={primaryCountry?.name} flag={primaryCountry?.code} position={cardPosition(player.positions)}
+            avatar={avatarSeed ? <Avatar name={player.name} seed={avatarSeed} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} />
+          <p className="player-detail__facts">
+            {[player.age === null ? "" : `Age ${player.age}`, `${pathwayLabel(player.window)} Pathway`].filter(Boolean).join(" · ")}
+            {badge && <span className="player-detail__badge"><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>}
+          </p>
+        </header>
+      ) : <DetailHeader
         title={player.name}
+        avatar={avatarSeed ? { name: player.name, seed: avatarSeed, art: "player" } : undefined}
         meta={[
           // The status badge sits at the end of the position and age line, so the header keeps the reference's height.
           <>
@@ -80,7 +93,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           <ButtonGroupItem icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</ButtonGroupItem>
         </ButtonGroup> : undefined}
         actionsNote={admin ? (detail.portalOnly ? <>From the portal registration: not in GHL</> : <GhlCopied copiedAt={detail.copiedAt ?? null} />) : undefined}
-      />
+      />}
       {/* Alerts go below the button that caused them: the sync and save results sit right under the header band. */}
       {admin && notice && <div className="player-detail__notice"><Alert tone={notice.tone}>{notice.text}</Alert></div>}
       {admin && editing && detail.edit && (
@@ -95,10 +108,10 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           {tab === "intake" && <Intake collections={detail.intake ?? []} />}
           {tab === "assets" && <Assets detail={detail} />}
           {/* Plan 0091: the player's own Home has CV Upload and Video Highlights where its Assets tab was. */}
-          {tab === "cv" && <section aria-labelledby="player-cv-title" className="player-assets"><h2 id="player-cv-title" className="sr-only">CV Upload</h2><CvCard cv={detail.cv} oldLink={player.cvUrl} publicLink={detail.cv?.status === "approved" ? publicCvPage(detail.cv.version ?? 1, player.id) : ""} onChanged={onCvChanged} /></section>}
+          {tab === "cv" && <section aria-labelledby="player-cv-title" className="player-assets"><h2 id="player-cv-title" className="sr-only">CV Upload</h2><CvCard cv={detail.cv} oldLink={player.cvUrl} publicLink={detail.cv?.status === "approved" ? (detail.cv.portalFlow ? hostedCvPage(player.id) : publicCvPage(detail.cv.version ?? 1, player.id)) : ""} onChanged={onCvChanged} /></section>}
           {tab === "video" && <PlayerVideoBoard />}
           {tab === "opportunities" && <Opportunities detail={detail} />}
-          {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now)} label="All activity" /></section>}
+          {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now, !admin)} label="All activity" /></section>}
           {tab === "social" && <ComingSoon title="Social Media" />}
           {tab === "payments" && <Payments detail={detail} audience={audience} />}
         </div>
@@ -118,7 +131,7 @@ function GhlCopied({ copiedAt }: { copiedAt: string | null }) {
 function PlayerInformation({ detail, audience }: { detail: Detail; audience: DetailAudience }) {
   const { player, closer, payment, guardian } = detail;
   const rows: [string, ReactNode][] = [
-    ["Date of Birth", orMissing(birthLabel(player.dateOfBirth, player.age))],
+    ["Date of Birth", orMissing(birthLabel(player.dateOfBirth, player.age, audience === "player"))],
     ["Position", orMissing(player.positions.map(positionLabel).join(", "))],
     ["Passport", orMissing(player.passportRegion)],
     // No source holds the current location yet (plan 0068).
@@ -159,7 +172,7 @@ function Overview({ detail, now, onTabChange, audience }: { detail: Detail; now:
           <h2 id="player-recent-title" className="section-title">Recent Activity</h2>
           {detail.activity.length > RECENT_ACTIVITY && <Button type="button" variant="clear" size="small" onClick={() => onTabChange("activity")}>View all</Button>}
         </div>
-        <Timeline items={timeline(detail.activity.slice(0, RECENT_ACTIVITY), now)} label="Recent activity" />
+        <Timeline items={timeline(detail.activity.slice(0, RECENT_ACTIVITY), now, audience === "player")} label="Recent activity" />
       </section>
     </div>
   );
@@ -243,7 +256,7 @@ function ComingSoon({ title }: { title: string }) {
 }
 
 /** The page's client part: keeps the tab in `?tab=` (the browser's back button returns to the previous tab) and names the breadcrumb after the player. A player's own Home sets no title: the crumb stays Home. */
-export function PlayerDetail({ detail, now, audience = "admin" }: { detail: Detail; now: number; audience?: DetailAudience }) {
+export function PlayerDetail({ detail, now, audience = "admin", avatarSeed }: { detail: Detail; now: number; audience?: DetailAudience; avatarSeed?: string }) {
   const params = useSearchParams(), tab = detailTab(params.get("tab"), audience), router = useRouter();
   useCrumbTitle(audience === "admin" ? detail.player.name : "");
   function select(next: DetailTab) {
@@ -252,5 +265,5 @@ export function PlayerDetail({ detail, now, audience = "admin" }: { detail: Deta
     query.set("tab", next);
     window.history.pushState(null, "", `?${query}`);
   }
-  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
+  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} avatarSeed={avatarSeed} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
 }

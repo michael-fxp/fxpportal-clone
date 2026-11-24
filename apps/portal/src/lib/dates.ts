@@ -13,3 +13,14 @@ export function longDate(iso: string): string {
 export const longDay = (iso: string, timeZone?: string) => new Date(iso).toLocaleDateString("en-US", { ...DAY, ...(timeZone ? { timeZone } : {}) });
 /** A timestamp to "November 26, 2026 at 3:04 PM", in the viewer's time zone unless one is given. */
 export const longDateTime = (iso: string, timeZone?: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "long", timeStyle: "short", ...(timeZone ? { timeZone } : {}) });
+
+/**
+ * Issue #171: every date on a player screen reads DD/MM/YYYY ("26/11/2026"), in place of `longDate` there. Staff screens keep the long form.
+ * A calendar day ("2026-11-26") is read as is; a timestamp is read in the given time zone, else the viewer's.
+ */
+export function playerDate(iso: string, timeZone?: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) { const [year, month, day] = iso.slice(0, 10).split("-"); return `${day}/${month}/${year}`; }
+  return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", ...(timeZone ? { timeZone } : {}) });
+}
+/** A timestamp to "26/11/2026, 15:04" (24-hour), in the given time zone, else the viewer's. */
+export const playerDateTime = (iso: string, timeZone?: string) => new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...(timeZone ? { timeZone } : {}) });

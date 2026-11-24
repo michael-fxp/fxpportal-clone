@@ -1,0 +1,220 @@
+import { opportunitySchema } from "@/lib/opportunities";
+import type { Opportunity, OpportunityKind, PassportRequirement } from "@/lib/opportunities";
+import { resultSchema } from "@/lib/results";
+import type { Result, ResultOutcome } from "@/lib/results";
+import type { LevelTier } from "@/lib/registration";
+import { windowSchema } from "@/lib/window-dates";
+import type { WindowName, WindowRow, WindowStatus } from "@/lib/window-dates";
+import { isRegion, regionMapping } from "@/lib/regions";
+import type { Region, RegionMapping } from "@/lib/regions";
+import { requireSameOrigin } from "./security";
+
+/**
+ * The admin tables of the unpaid player's journey (issue #179, migration 0048): the Opportunities log (create, edit, archive; never deleted) and Window Dates
+ * (create, edit, delete); and the Results list (issue #184, migration 0053: create, edit, archive; never deleted). Admins only, read from the session on every request (LORE's role to confirm). Logs carry an event name only.
+ */
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const ID = /^[A-Za-z0-9-]{1,64}$/;
+type Actor = { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null;
+export type JourneyDeps = { database: D1Database; now?: () => number; newId?: () => string };
+
+/** Null when the request may go on; else the refusal. Writes also need the same origin. Also the Line library's guard (issue #199). */
+export function gate(request: Request, user: Actor): Response | null {
+  if (request.method !== "GET") { try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); } }
+  if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
+  if (user.role !== "admin" || user.mustChangePassword) return json({ error: "Only an admin can change this table." }, 403);
+  return null;
+}
+const firstIssue = (issues: readonly { message: string }[]) => issues[0]?.message ?? "Invalid request.";
+
+/* ---------- Opportunities log ---------- */
+
+type OpportunityRecord = { id: string; country: string; level_tier: string; position: string; kind: string; opportunity_on: string; passport: string; archived_at: string | null };
+const toOpportunity = (row: OpportunityRecord): Opportunity => ({
+  id: row.id, country: row.country, levelTier: row.level_tier, position: row.position, kind: row.kind as OpportunityKind, opportunityOn: row.opportunity_on,
+  passport: row.passport as PassportRequirement, archived: row.archived_at !== null,
+});
+const OPPORTUNITY_COLUMNS = "id, country, level_tier, position, kind, opportunity_on, passport, archived_at";
+/** Every row, newest first (the admin page). */
+export async function listOpportunities(database: D1Database): Promise<Opportunity[]> {
+  const { results } = await database.prepare(`SELECT ${OPPORTUNITY_COLUMNS} FROM opportunities ORDER BY opportunity_on DESC, created_at DESC`).all<OpportunityRecord>();
+  return results.map(toOpportunity);
+}
+/** The live rows from `from` (YYYY-MM-DD) on, for the unpaid Home's match. The match itself is `matchOpportunities` (pure). */
+export async function recentOpportunities(database: D1Database, from: string): Promise<Opportunity[]> {
+  const { results } = await database.prepare(`SELECT ${OPPORTUNITY_COLUMNS} FROM opportunities WHERE archived_at IS NULL AND opportunity_on >= ? ORDER BY opportunity_on DESC LIMIT 500`).bind(from).all<OpportunityRecord>();
+  return results.map(toOpportunity);
+}
+
+/** GET /api/opportunities (the list) and POST (a new row). */
+export async function opportunitiesRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    if (request.method === "GET") return json({ rows: await listOpportunities(deps.database) });
+    const parsed = opportunitySchema.safeParse(await request.json().catch(() => undefined));
+    if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
+    const input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString(), id = (deps.newId ?? (() => crypto.randomUUID()))();
+    await deps.database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, archived_at, created_at, created_by, updated_at, updated_by)
+      VALUES (?,?,?,?,?,?,?,NULL,?,?,?,?)`).bind(id, input.country, input.levelTier, input.position, input.kind, input.opportunityOn, input.passport, at, user!.id, at, user!.id).run();
+    return json({ ok: true, id }, 201);
+  } catch { log("opportunities_route_failed"); return json({ error: "The Opportunities log could not be saved. Try again." }, 500); }
+}
+
+/** PATCH /api/opportunities/[id]: the fields (edit), or `{ archived: boolean }` (archive or restore). There is no delete. */
+export async function opportunityRoute(request: Request, deps: JourneyDeps, user: Actor, id: string): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    if (!ID.test(id)) return json({ error: "Opportunity not found." }, 404);
+    const body = await request.json().catch(() => undefined) as Record<string, unknown> | undefined, at = new Date((deps.now ?? Date.now)()).toISOString();
+    let result: D1Result;
+    if (body && Object.keys(body).length === 1 && typeof body.archived === "boolean") {
+      result = await deps.database.prepare("UPDATE opportunities SET archived_at = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.archived ? at : null, at, user!.id, id).run();
+    } else {
+      const parsed = opportunitySchema.safeParse(body);
+      if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
+      const input = parsed.data;
+      result = await deps.database.prepare("UPDATE opportunities SET country = ?, level_tier = ?, position = ?, kind = ?, opportunity_on = ?, passport = ?, updated_at = ?, updated_by = ? WHERE id = ?")
+        .bind(input.country, input.levelTier, input.position, input.kind, input.opportunityOn, input.passport, at, user!.id, id).run();
+    }
+    return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Opportunity not found." }, 404);
+  } catch { log("opportunity_route_failed"); return json({ error: "The opportunity could not be saved. Try again." }, 500); }
+}
+
+/* ---------- Results (issue #184) ---------- */
+
+type ResultRecord = {
+  id: string; label: string; country: string; level_tier: string; outcome: string; result_month: string;
+  permission_confirmed: number; permission_confirmed_at: string | null; permission_confirmed_by: string | null; archived_at: string | null;
+};
+const toResult = (row: ResultRecord): Result => ({
+  id: row.id, label: row.label, country: row.country, levelTier: row.level_tier as LevelTier, outcome: row.outcome as ResultOutcome, month: row.result_month,
+  permissionConfirmed: row.permission_confirmed === 1, permissionConfirmedAt: row.permission_confirmed_at, permissionConfirmedBy: row.permission_confirmed_by, archived: row.archived_at !== null,
+});
+const RESULT_COLUMNS = "id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at";
+/** Every row, newest month first (the admin page). */
+export async function listResults(database: D1Database): Promise<Result[]> {
+  const { results } = await database.prepare(`SELECT ${RESULT_COLUMNS} FROM results ORDER BY result_month DESC, created_at DESC`).all<ResultRecord>();
+  return results.map(toResult);
+}
+/** The rows an unpaid player may see (permission confirmed, not archived), for the unpaid Home. The pick itself is `pickResults` (pure), which filters again. */
+export async function permittedResults(database: D1Database): Promise<Result[]> {
+  const { results } = await database.prepare(`SELECT ${RESULT_COLUMNS} FROM results WHERE archived_at IS NULL AND permission_confirmed = 1 ORDER BY result_month DESC LIMIT 500`).all<ResultRecord>();
+  return results.map(toResult);
+}
+
+/** GET /api/results (the list) and POST (a new row). A ticked permission records who ticked it and when. */
+export async function resultsRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    if (request.method === "GET") return json({ rows: await listResults(deps.database) });
+    const parsed = resultSchema.safeParse(await request.json().catch(() => undefined));
+    if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
+    const input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString(), id = (deps.newId ?? (() => crypto.randomUUID()))();
+    await deps.database.prepare(`INSERT INTO results(id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, created_at, created_by, updated_at, updated_by)
+      VALUES (?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)`).bind(id, input.label, input.country, input.levelTier, input.outcome, input.month, input.permissionConfirmed ? 1 : 0,
+      input.permissionConfirmed ? at : null, input.permissionConfirmed ? user!.id : null, at, user!.id, at, user!.id).run();
+    return json({ ok: true, id }, 201);
+  } catch { log("results_route_failed"); return json({ error: "The Results list could not be saved. Try again." }, 500); }
+}
+
+/**
+ * PATCH /api/results/[id]: the fields (edit), or `{ archived: boolean }` (archive or restore). There is no delete.
+ * Permission: ticking it records who and when (kept if it was already ticked); unticking clears both.
+ */
+export async function resultRoute(request: Request, deps: JourneyDeps, user: Actor, id: string): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    if (!ID.test(id)) return json({ error: "Result not found." }, 404);
+    const body = await request.json().catch(() => undefined) as Record<string, unknown> | undefined, at = new Date((deps.now ?? Date.now)()).toISOString();
+    let result: D1Result;
+    if (body && Object.keys(body).length === 1 && typeof body.archived === "boolean") {
+      result = await deps.database.prepare("UPDATE results SET archived_at = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.archived ? at : null, at, user!.id, id).run();
+    } else {
+      const parsed = resultSchema.safeParse(body);
+      if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
+      const input = parsed.data, ticked = input.permissionConfirmed ? 1 : 0;
+      result = await deps.database.prepare(`UPDATE results SET label = ?, country = ?, level_tier = ?, outcome = ?, result_month = ?,
+        permission_confirmed_at = CASE WHEN ? = 0 THEN NULL WHEN permission_confirmed = 1 THEN permission_confirmed_at ELSE ? END,
+        permission_confirmed_by = CASE WHEN ? = 0 THEN NULL WHEN permission_confirmed = 1 THEN permission_confirmed_by ELSE ? END,
+        permission_confirmed = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
+        .bind(input.label, input.country, input.levelTier, input.outcome, input.month, ticked, at, ticked, user!.id, ticked, at, user!.id, id).run();
+    }
+    return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Result not found." }, 404);
+  } catch { log("result_route_failed"); return json({ error: "The result could not be saved. Try again." }, 500); }
+}
+
+/* ---------- Window Dates ---------- */
+
+type WindowRecord = { id: string; country: string; window_name: string; opens_on: string; closes_on: string | null; status: string };
+const toWindow = (row: WindowRecord): WindowRow => ({ id: row.id, country: row.country, window: row.window_name as WindowName, opensOn: row.opens_on, closesOn: row.closes_on, status: row.status as WindowStatus });
+/** Every row by country, then opening date. */
+export async function listWindows(database: D1Database): Promise<WindowRow[]> {
+  const { results } = await database.prepare("SELECT id, country, window_name, opens_on, closes_on, status FROM window_dates ORDER BY country, opens_on").all<WindowRecord>();
+  return results.map(toWindow);
+}
+/** GET /api/window-dates (the list) and POST (a new row). */
+export async function windowsRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    if (request.method === "GET") return json({ rows: await listWindows(deps.database) });
+    const parsed = windowSchema.safeParse(await request.json().catch(() => undefined));
+    if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
+    const input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString(), id = (deps.newId ?? (() => crypto.randomUUID()))();
+    await deps.database.prepare("INSERT INTO window_dates(id, country, window_name, opens_on, closes_on, status, created_at, updated_at, updated_by) VALUES (?,?,?,?,?,?,?,?,?)")
+      .bind(id, input.country, input.window, input.opensOn, input.closesOn, input.status, at, at, user!.id).run();
+    return json({ ok: true, id }, 201);
+  } catch { log("window_dates_route_failed"); return json({ error: "Window Dates could not be saved. Try again." }, 500); }
+}
+
+/** PATCH /api/window-dates/[id] (edit) and DELETE (a row entered by mistake or out of date). */
+export async function windowRoute(request: Request, deps: JourneyDeps, user: Actor, id: string): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    if (!ID.test(id)) return json({ error: "Window not found." }, 404);
+    let result: D1Result;
+    if (request.method === "DELETE") result = await deps.database.prepare("DELETE FROM window_dates WHERE id = ?").bind(id).run();
+    else {
+      const parsed = windowSchema.safeParse(await request.json().catch(() => undefined));
+      if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
+      const input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString();
+      result = await deps.database.prepare("UPDATE window_dates SET country = ?, window_name = ?, opens_on = ?, closes_on = ?, status = ?, updated_at = ?, updated_by = ? WHERE id = ?")
+        .bind(input.country, input.window, input.opensOn, input.closesOn, input.status, at, user!.id, id).run();
+    }
+    return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Window not found." }, 404);
+  } catch { log("window_route_failed"); return json({ error: "The window could not be saved. Try again." }, 500); }
+}
+
+/* ---------- Country regions (issue #201, migration 0058) ---------- */
+
+/** The admin overrides, by country (region null: set to no region). */
+export async function countryRegionOverrides(database: D1Database): Promise<Map<string, Region | null>> {
+  const { results } = await database.prepare("SELECT country, region FROM country_regions").all<{ country: string; region: string | null }>();
+  return new Map(results.map(row => [row.country, isRegion(row.region) ? row.region : null]));
+}
+/** The one country to region mapping (override, else the code map) for the countdown, the results pick and the opportunities (#202). No table yet: the code map. */
+export async function countryRegions(database: D1Database): Promise<RegionMapping> {
+  return regionMapping(await countryRegionOverrides(database).catch(() => new Map<string, Region | null>()));
+}
+
+/** PUT /api/country-regions `{ country, region }`: set a Window Dates country's region ("none" for no region). Admins only. */
+export async function countryRegionRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    const body = await request.json().catch(() => undefined) as { country?: unknown; region?: unknown } | undefined;
+    const country = typeof body?.country === "string" ? body.country.trim().toUpperCase() : "";
+    if (!/^[A-Z]{2}$/.test(country)) return json({ error: "Choose the country." }, 400);
+    if (body?.region !== "none" && !isRegion(body?.region)) return json({ error: "Choose the region." }, 400);
+    const region = isRegion(body.region) ? body.region : null, at = new Date((deps.now ?? Date.now)()).toISOString();
+    await deps.database.prepare("INSERT INTO country_regions(country, region, updated_at, updated_by) VALUES (?,?,?,?) ON CONFLICT(country) DO UPDATE SET region = excluded.region, updated_at = excluded.updated_at, updated_by = excluded.updated_by")
+      .bind(country, region, at, user!.id).run();
+    return json({ ok: true });
+  } catch { log("country_region_route_failed"); return json({ error: "The region could not be saved. Try again." }, 500); }
+}

@@ -1,4 +1,4 @@
-import { CV_REVIEW_URL_MESSAGE, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvReviewUrl } from "@/lib/cv";
+import { CV_OWN_UPLOAD_REMOVED, CV_REVIEW_URL_MESSAGE, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvReviewUrl } from "@/lib/cv";
 import type { CvMailResult, CvQueueRow, CvReview, CvSource, CvStatus, CvStoredStatus, PlayerCv } from "@/lib/cv";
 import { cvFailedMail, cvReadyMail } from "@/lib/cv-mail";
 import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
@@ -7,14 +7,17 @@ import type { AppEnvironment } from "@/lib/version";
 import { prefillCvAnswers, readCvAnswers } from "@/lib/cv-answers";
 import type { Mailer } from "./approval-notice";
 import { newCvKey, storeCvFile } from "./cv-files";
+import { listCvVersions, recordAdminUploadVersion } from "./cv-versions";
 import { appEnvironment } from "./environment";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { isHeld, notHeldSql } from "./held-players";
 import { isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
+import { workOpenFor } from "./invoice-details";
+import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnAccount } from "./own-contact";
 import { envValue } from "./runtime-env";
-import { logPlayerMail } from "./player-mail-evidence";
+import { logPlayerMail, logPlayerMailProblem, unconfiguredKind } from "./player-mail-evidence";
 
 /*
  * The CV workflow's reads and moves (plan 0075). Every move is one D1 batch: the event and the change, both conditional on the status the move started from, so a double click or a stale page changes nothing and gets a 409.
@@ -39,6 +42,12 @@ export const cvVersionSql = (contact: string) => `max(1, (SELECT COUNT(*) FROM p
 export async function publicCv(database: D1Database, contactId: string, version: number) {
   const row = await database.prepare(`SELECT c.*, ${cvVersionSql("c.contact_id")} AS version FROM player_cvs c WHERE c.contact_id = ? AND c.status = 'approved'`).bind(contactId).first<CvRow & { version: number }>();
   return row && row.version === version ? row : null;
+}
+
+/** Issue #182: the latest approved CV for the stable hosted link `/cv/<id>`, regardless of version number. */
+export async function approvedCv(database: D1Database, contactId: string) {
+  return database.prepare(`SELECT c.*, ${cvVersionSql("c.contact_id")} AS version, coalesce((SELECT portal_flow FROM player_cv_answers x WHERE x.contact_id = c.contact_id), 0) AS portal_flow
+    FROM player_cvs c WHERE c.contact_id = ? AND c.status = 'approved'`).bind(contactId).first<CvRow & { version: number; portal_flow: number }>();
 }
 
 /** Issue #164: true for a portal CV (answers sent from the portal form, `portal_flow = 1`). No answers row is a legacy CV. */
@@ -93,6 +102,8 @@ async function applyMove(database: D1Database, move: Move): Promise<boolean> {
 }
 
 async function ownContact(config: GhlConfig, database: D1Database, account: OwnAccount) {
+  // Issue #176: a new-flow player's CV opens only when the first funds are confirmed and the invoice details are in.
+  if (!(await workOpenFor(database, account.id))) throw new CvError(WORK_LOCKED_MESSAGE, 403);
   const own = await resolveOwnContact(config, database, account);
   if (own.status !== "ready") throw new CvError(NOT_READY, 403);
   return own;
@@ -140,14 +151,9 @@ async function storeThenMove(database: D1Database, files: R2Bucket | undefined, 
   if (!moved) throw new CvError(STALE, 409);
 }
 
-export async function uploadOwnCv(config: GhlConfig, database: D1Database, files: R2Bucket | undefined, account: OwnAccount, file: File): Promise<{ status: CvStoredStatus }> {
-  const { own, from, create } = await playerStart(config, database, account, "own_check");
-  await storeThenMove(database, files, own.contactId, file, fields => applyMove(database, {
-    contactId: own.contactId, actorId: account.id, from, to: "own_check", fields: { ...fields, source: "own", review_url: null }, create: { ...create, source: "own" },
-    // Issue #164: choosing to upload an own PDF ends the portal form; its answers are deleted with the move.
-    after: at => [database.prepare("DELETE FROM player_cv_answers WHERE contact_id = ? AND EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = 'own_check' AND updated_at = ?)").bind(own.contactId, own.contactId, at)],
-  }));
-  return { status: "own_check" };
+/** Issue #182: "Upload my own CV" is removed. No player CV files are accepted. */
+export async function uploadOwnCv(): Promise<{ status: CvStoredStatus }> {
+  throw new CvError(CV_OWN_UPLOAD_REMOVED, 410);
 }
 
 /** Plan 0113: called once after a move to `approved` succeeded, with the contact and the new approval version, to start the partner copy (`getRedactedCv` in `ctx.waitUntil`). */
@@ -198,10 +204,11 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
   if (cvNeedsUploadEntry(row, history.length)) history.push({ id: "first-upload", from: "not_started", to: "own_check", note: null, actorName: null, at: row.created_at, firstUpload: true });
   // Issue #164: the submitted copy only, never the live draft; the newest note is the player's latest change request.
   const answers = await database.prepare("SELECT submitted_answers, submission_id, portal_flow FROM player_cv_answers WHERE contact_id = ?").bind(contactId).first<{ submitted_answers: string | null; submission_id: string | null; portal_flow: number }>();
+  const versions = await listCvVersions(database, contactId);
   const latestNote = results.find(event => event.note && event.to_status === "revision_requested")?.note ?? null;
   return {
     contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
-    history, answers: answers?.submitted_answers ? readCvAnswers(answers.submitted_answers) : null, submissionId: answers?.submission_id ?? null, latestNote, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
+    history, answers: answers?.submitted_answers ? readCvAnswers(answers.submitted_answers) : null, submissionId: answers?.submission_id ?? null, latestNote, versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
   };
 }
 
@@ -211,18 +218,27 @@ export type CvMailDeps = { config: () => Promise<GhlConfig>; mailer: Mailer | un
 /** Emails the player at the contact's GHL address after an admin's move. Never throws and never undoes the move: the admin is told what happened. Logs event names only. */
 async function emailPlayer(database: D1Database, deps: CvMailDeps, contactId: string, make: typeof cvReadyMail): Promise<CvMailResult> {
   const fail = (event: string, result: CvMailResult) => { console.error(JSON.stringify({ event })); return result; };
-  if (!deps.mailer) return fail("cv_mail_unconfigured", "not_configured");
+  const template = make === cvReadyMail ? "cv_ready" : "cv_failed";
+  // Issue #188: a CV email that is not sent is written to a new-flow player's evidence log (matched by address), so the admin's email alert shows it.
+  const problem = (to: string | undefined, kind: "email_skipped" | "email_failed", reason?: "not_configured" | "mail_guard") => to ? logPlayerMailProblem(database, to, template, kind, reason) : Promise.resolve(0);
+  let to: string | undefined;
   try {
     // A contact approved while GHL was read-only is not in GHL: its address is the approved registration's.
     const player = isPortalOnly(contactId) ? (await portalProfile(database, contactId))?.player : await getPlayer(await deps.config(), contactId);
-    if (!player?.email) return fail("cv_mail_no_address", "failed");
-    if (!mailAllowed(deps.environment, deps.testRecipients, player.email)) return fail("cv_mail_refused", "refused");
+    if (!player?.email) return !deps.mailer ? fail("cv_mail_unconfigured", "not_configured") : fail("cv_mail_no_address", "failed");
+    to = player.email;
+    if (!deps.mailer) { await problem(to, unconfiguredKind(deps.environment), "not_configured"); return fail("cv_mail_unconfigured", "not_configured"); }
+    if (!mailAllowed(deps.environment, deps.testRecipients, player.email)) { await problem(to, "email_skipped", "mail_guard"); return fail("cv_mail_refused", "refused"); }
     const mail = make({ to: player.email, firstName: player.name.split(/\s+/)[0] ?? "", baseUrl: deps.baseUrl });
     await deps.mailer(mail);
     // A new-flow player's CV email goes to their evidence log (plan 0108, review item 11).
-    await logPlayerMail(database, mail, make === cvReadyMail ? "cv_ready" : "cv_failed");
+    await logPlayerMail(database, mail, template);
     return "sent";
-  } catch (error) { return error instanceof MailRefusedError ? fail("cv_mail_refused", "refused") : fail("cv_mail_failed", "failed"); }
+  } catch (error) {
+    if (error instanceof MailRefusedError) { await problem(to, "email_skipped", "mail_guard"); return fail("cv_mail_refused", "refused"); }
+    await problem(to, "email_failed");
+    return fail(!deps.mailer ? "cv_mail_unconfigured" : "cv_mail_failed", !deps.mailer ? "not_configured" : "failed");
+  }
 }
 
 async function adminRow(database: D1Database, contactId: string) {
@@ -231,7 +247,7 @@ async function adminRow(database: D1Database, contactId: string) {
   return row;
 }
 
-/** An admin's move that needs no file: pass the check, fail it with a note, or move a filled form to For Review. Only a failed check emails the player. */
+/** An admin's move that needs no file: approve the CV for accuracy, request changes, fail a legacy check with a note, or move a legacy GHL form to For Review. */
 export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<CvMailDeps>, contactId: string, actorId: string, body: unknown, afterApprove?: AfterApprove): Promise<{ status: CvStoredStatus; mail?: CvMailResult }> {
   const input = cvAdminMoveSchema.safeParse(body);
   if (!input.success) throw new CvError(input.error.issues[0]?.path[0] === "note" ? "Add a note for the player, up to 2,000 characters." : "Choose a move this page offers.", 400);
@@ -242,10 +258,13 @@ export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<Cv
     if (reviewUrl) fields.review_url = reviewUrl;
   }
   if (input.data.to === "approved") fields.approved_at = at;
-  const row = await adminRow(database, contactId);
-  // Issue #164: the manual For Review move is for a GHL form submission only; a portal CV is sent by the player. The batch also checks it is still not a portal CV.
-  if (!canMoveCv("admin", row.status, input.data.to, await portalFlow(database, contactId))) throw new CvError(STALE, 409);
-  const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note: input.data.to === "own_failed" ? input.data.note : null, fields, guard: LEGACY_GUARD(contactId) });
+  const row = await adminRow(database, contactId), portal = await portalFlow(database, contactId);
+  if (!canMoveCv("admin", row.status, input.data.to, portal)) throw new CvError(STALE, 409);
+  if (input.data.to === "approved" && row.status === "for_review" && !row.file_key) throw new CvError("There is no CV PDF to approve yet.", 409);
+  const note = input.data.to === "own_failed" || input.data.to === "revision_requested" ? input.data.note : null;
+  // Issue #164: the manual For Review move is for a GHL form submission only. Issue #182: admin approves or requests changes on portal CVs directly.
+  const guard = input.data.to === "for_review" ? LEGACY_GUARD(contactId) : undefined;
+  const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note, fields, guard });
   if (!moved) throw new CvError(STALE, 409);
   if (input.data.to === "approved") await approved(database, contactId, afterApprove);
   if (input.data.to !== "own_failed") return { status: input.data.to };
@@ -266,6 +285,11 @@ export async function uploadCvAsAdmin(database: D1Database, files: R2Bucket | un
     if (!submissionId || submissionId !== current) throw new CvError(NEW_ANSWERS, 409);
     guard = { sql: "EXISTS (SELECT 1 FROM player_cv_answers WHERE contact_id = ? AND submission_id = ? AND portal_flow = 1)", values: [contactId, submissionId] };
   }
-  await storeThenMove(database, files, contactId, file, fields => applyMove(database, { contactId, actorId, from: row.status, to: "ready_for_player", fields, guard }));
+  let storedFields: { file_key: string; file_name: string } | null = null;
+  await storeThenMove(database, files, contactId, file, fields => {
+    storedFields = fields;
+    return applyMove(database, { contactId, actorId, from: row.status, to: "ready_for_player", fields, guard });
+  });
+  if (storedFields) await recordAdminUploadVersion(database, contactId, (storedFields as { file_key: string; file_name: string }).file_key, (storedFields as { file_key: string; file_name: string }).file_name, actorId).catch(() => undefined);
   return { status: "ready_for_player", mail: await emailPlayer(database, await mail(), contactId, cvReadyMail) };
 }

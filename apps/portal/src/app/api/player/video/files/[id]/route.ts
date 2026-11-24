@@ -4,6 +4,7 @@ import { cvFiles } from "@/server/cv-routes";
 import { db } from "@/server/db";
 import { ghlConfig } from "@/server/ghl";
 import { resolveOwnContact } from "@/server/own-contact";
+import { workOpenFor } from "@/server/invoice-details";
 import { footageKeyFor, footageNotFound, serveFootage } from "@/server/video-files";
 import type { FootageViewer } from "@/server/video-files";
 
@@ -18,6 +19,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const database = await db();
     let viewer: FootageViewer | undefined;
     if (user.role === "player") {
+      // Issue #176: footage opens only when the first funds are confirmed and the invoice details are in.
+      if (!(await workOpenFor(database, user.id))) return footageNotFound();
       const own = await resolveOwnContact(await ghlConfig(), database, user);
       if (own.status === "ready") viewer = { kind: "player", contactId: own.contactId };
     } else if (canManageVideos(user)) viewer = { kind: "admin" };

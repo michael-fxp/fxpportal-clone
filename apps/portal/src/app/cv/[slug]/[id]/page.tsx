@@ -32,8 +32,8 @@ async function partnerState(version: string, id: string): Promise<"available" | 
  * The partner page of an approved CV (plan 0113): anyone with the link, no sign-in. It shows only the copy an admin confirmed (contact details removed, image only), with no Download,
  * print or copy-link button. The page's HTML holds no contact value and no file name. Without a confirmed copy it says "CV not available".
  */
-export default async function PartnerCv({ params }: { params: Promise<{ version: string; id: string }> }) {
-  const { version, id } = await params, state = await partnerState(version, id);
+export default async function PartnerCv({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const { slug: version, id } = await params, state = await partnerState(version, id);
   if (state === "missing") notFound();
   return (
     <PublicLayout brandLabel="Player CV" brandHref="/" wide>

@@ -24,3 +24,11 @@ test("a disabled control keeps its choice and disables every option", () => {
   assert.match(html, /aria-checked="true"[^>]*>Option 1</);
   assert.equal(html.match(/<button[^>]* disabled=""/g)?.length, options.length);
 });
+
+test("the switch's status region stays in the DOM and only its text changes", async () => {
+  const { Switch } = await import("../src/components/controls");
+  const render = (status?: string) => renderToStaticMarkup(createElement(Switch, { checked: true, label: "Play a sound", onChange: () => undefined, status }));
+  assert.doesNotMatch(render(), /role="status"/);
+  assert.match(render(""), /<span class="ds-switch-field"><span role="status" class="ds-switch-field__status"><\/span><button/);
+  assert.match(render("Saving…"), /<span role="status" class="ds-switch-field__status">Saving…<\/span><button/);
+});

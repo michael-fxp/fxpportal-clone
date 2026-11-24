@@ -44,7 +44,7 @@ test("plan 0113: every viewer file asks for the self-hosted worker only, and the
   const wrapper = await readFile("src/components/cv-pdf-modal.tsx", "utf8");
   assert.match(wrapper, /CvPdfViewer = dynamic\(\(\) => import\("@fxp\/design-system\/pdf"\)\.then\(module => module\.PdfViewer\), \{ ssr: false \}\)/);
   assert.match(await readFile("src/components/cv-partner-viewer.tsx", "utf8"), /CvPdfViewer/);
-  assert.doesNotMatch(await readFile("src/app/cv/[version]/[id]/page.tsx", "utf8"), /design-system\/pdf|react-pdf/, "the partner page renders on the server without pdf.js");
+  assert.doesNotMatch(await readFile("src/app/cv/[slug]/[id]/page.tsx", "utf8"), /design-system\/pdf|react-pdf/, "the partner page renders on the server without pdf.js");
   const copy = await readFile("src/components/cv-partner-copy.tsx", "utf8");
   assert.match(copy, /dynamic\(\(\) => import\("\.\/cv-partner-review"\)[^)]*\)[^,]*, \{ ssr: false \}\)/, "the review modal loads in the browser only");
   assert.match(copy, /await import\("@fxp\/design-system\/pdf"\)/, "Prepare loads pdf.js on the click");

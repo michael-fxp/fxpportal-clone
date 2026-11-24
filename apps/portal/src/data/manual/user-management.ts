@@ -136,7 +136,7 @@ export const userManagement: ManualSection = {
         "The portal sends an activation link to the player by email.",
         "The activation link works one time only. It is valid for 24 hours.",
         "With the new payment flow, the closer setup makes the account.",
-        "The Acceptance Letter email then carries a Set your password button. That link is valid for 72 hours.",
+        "The Acceptance Letter email then carries an Open your portal button, which opens the set-password page. That link is valid for 30 days.",
         "The player opens the link and sets a password. Then the status becomes Active.",
       ],
       resendInvite: [
@@ -145,7 +145,7 @@ export const userManagement: ManualSection = {
         "Open the row menu of the player. Click Resend invite.",
         "In the window, click Resend invite.",
         "The portal sends a new activation link. The new link is valid for 24 hours.",
-        "With the new payment flow, the new link is valid for 72 hours.",
+        "With the new payment flow, the new link is valid for 30 days.",
         "The new link stops all older links of this player.",
         "You can also click Resend login link on the registration in Approvals.",
         "The player can also click Send me a new link on the sign-in page.",
@@ -171,7 +171,7 @@ export const userManagement: ManualSection = {
       create: [
         "You cannot make a parent account with Invite user.",
         "The portal makes a parent account when a guardian filled in the registration with the new payment flow.",
-        "The parent gets an own Acceptance Letter email with a Set your password button. That link is valid for 72 hours.",
+        "The parent gets an own Acceptance Letter email with a Set your password button. That link is valid for 30 days.",
         "The portal does not use a parent email that a staff, closer, admin or player account uses.",
         "The portal does not use a parent email that is the email of the player.",
         "In these cases, the registration in Approvals shows the reason. Nothing is linked.",
@@ -181,7 +181,7 @@ export const userManagement: ManualSection = {
         "Use this procedure only when the account status is Invited.",
         "Go to Users. Open the row menu of the parent. Click Resend invite.",
         "You can also click Resend parent login link on the registration in Approvals.",
-        "The portal sends a new link. The new link is valid for 72 hours and stops all older links.",
+        "The portal sends a new link. The new link is valid for 30 days and stops all older links.",
         "The parent can also click Send me a new link on the sign-in page.",
       ],
       edit: [

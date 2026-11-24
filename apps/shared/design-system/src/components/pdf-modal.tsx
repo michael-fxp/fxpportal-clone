@@ -84,12 +84,14 @@ export function PdfPages({ viewer, src, headers, onLoad }: { viewer: PdfViewerSt
  * `onLoad` runs once the document has loaded (not on the click that opened the modal). A load error shows a message and "Try again", which loads the document again.
  * Browser only: import it with `next/dynamic` and `ssr: false`, from `@fxp/design-system/pdf`, so the viewer loads only when a modal opens.
  */
-export function PdfModal({ open = true, title, src, copyLink, downloadHref, workerSrc, onClose, onLoad }: {
+export function PdfModal({ open = true, title, src, copyLink, downloadHref, zoomMenuClassName, workerSrc, onClose, onLoad }: {
   open?: boolean; title: string; src: string;
   /** A link to copy from the toolbar (see `PdfModalFrame`). */
   copyLink?: string;
   /** Where Download saves the PDF from; absent = no Download button (plan 0113). */
   downloadHref?: string;
+  /** Added to the portaled zoom list (see `PdfModalFrame`). */
+  zoomMenuClassName?: string;
   /** The worker URL. Defaults to the self-hosted, versioned worker under `/pdfjs`. */
   workerSrc?: string;
   onClose: () => void; onLoad?: () => void;
@@ -97,7 +99,7 @@ export function PdfModal({ open = true, title, src, copyLink, downloadHref, work
   const viewer = usePdfViewer(workerSrc);
   if (!open) return null;
   return (
-    <PdfModalFrame title={title} copyLink={copyLink} downloadHref={downloadHref} state={viewer.state} page={viewer.page} total={viewer.total} zoom={viewer.zoom} fitScale={viewer.fitScale} onZoom={viewer.setZoom} onRetry={viewer.retry} onClose={onClose}>
+    <PdfModalFrame title={title} copyLink={copyLink} downloadHref={downloadHref} zoomMenuClassName={zoomMenuClassName} state={viewer.state} page={viewer.page} total={viewer.total} zoom={viewer.zoom} fitScale={viewer.fitScale} onZoom={viewer.setZoom} onRetry={viewer.retry} onClose={onClose}>
       <PdfPages viewer={viewer} src={src} onLoad={onLoad} />
     </PdfModalFrame>
   );

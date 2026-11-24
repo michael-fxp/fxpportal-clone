@@ -6,7 +6,7 @@ import { allHubOptions, HUB_KEYS, hubOptions, MANAGED_ROLES, roleLabels, STAFF_H
 import type { HubKey, Role } from "@/lib/hubs";
 
 type AuditEvent = { id: string; action: string; created_at: string; actor_name?: string | null; actor_email?: string | null };
-type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; canSetFundsReviewer?: boolean; audit?: AuditEvent[] };
+type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; canSetFundsReviewer?: boolean; isVatReviewer?: boolean; canSetVatReviewer?: boolean; whatsapp?: string; audit?: AuditEvent[] };
 const JSON_HEADERS = { "content-type": "application/json" };
 
 /** What shows until the account has loaded: "Loading user…" or the reason it could not be loaded. */
@@ -50,6 +50,13 @@ export function UserDetail({ id }: { id: string }) {
     if (r.ok) { await load(); setMessage("Changes saved."); } else setMessage(await failureMessage(r, "Could not update the funds reviewer setting."));
     setBusy(false);
   }
+  async function setVatReviewer(enabled: boolean) {
+    if (!window.confirm(enabled ? "Make this admin a VAT reviewer? They tick VAT or No VAT on Potential VAT offers." : "Remove the VAT reviewer permission from this admin?")) return;
+    setBusy(true);
+    const r = await fetch(`/api/users/${id}/vat-reviewer`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ enabled }) });
+    if (r.ok) { await load(); setMessage("Changes saved."); } else setMessage(await failureMessage(r, "Could not update the VAT reviewer setting."));
+    setBusy(false);
+  }
   async function invite(action: "resend" | "revoke") {
     if (action === "revoke" && !window.confirm("Revoke this pending invitation and disable the account?")) return;
     setBusy(true);
@@ -76,6 +83,12 @@ export function UserDetail({ id }: { id: string }) {
           <h1 className="sr-only">{u.name}</h1>
           <FormField label="Display name"><Input defaultValue={u.name} onBlur={e => e.target.value !== u.name && void update({ name: e.target.value })} /></FormField>
           <FormField label="Login email" help="Changing this address does not send an email automatically."><Input type="email" defaultValue={u.email} onBlur={e => e.target.value !== u.email && void update({ email: e.target.value })} /></FormField>
+          {(u.role === "closer" || admin) && (
+            // Issue #181: the closer's WhatsApp button on their players' contacts card.
+            <FormField label="WhatsApp number" markOptional help="International format, such as +44 7700 900123. Shown to this person's players on their contacts card. Empty: their button goes to FXP Support.">
+              <Input type="tel" inputMode="tel" autoComplete="off" defaultValue={u.whatsapp ?? ""} onBlur={e => e.target.value.trim() !== (u.whatsapp ?? "") && void update({ whatsapp: e.target.value })} />
+            </FormField>
+          )}
           <FormField label="Role">
             <Select value={u.role} disabled={busy || u.role === "player"} onChange={e => void update({ role: e.target.value }, `Change this user’s role? Their sessions will be revoked.${approverNote}`)}>{(u.role === "player" ? (["player"] as const) : MANAGED_ROLES).map(x => <option key={x} value={x}>{roleLabels[x]}</option>)}</Select>
           </FormField>
@@ -97,6 +110,16 @@ export function UserDetail({ id }: { id: string }) {
                 {!u.canSetFundsReviewer && <p className="muted">Only another funds reviewer can change this. Nobody can change their own permission.</p>}
               </div>
               <Switch label="Funds reviewer" checked={u.isFundsReviewer === true} disabled={busy || u.status !== "active" || !u.canSetFundsReviewer} onChange={value => void setFundsReviewer(value)} />
+            </div>
+          )}
+          {admin && (
+            <div className="approver-setting">
+              <div>
+                <strong>VAT reviewer</strong>
+                <p className="muted">Ticks VAT or No VAT on Potential VAT offers in Approvals. The price never changes; the invoice shows the VAT split or not.</p>
+                {!u.canSetVatReviewer && <p className="muted">Only a funds reviewer can change this. Nobody can change their own permission.</p>}
+              </div>
+              <Switch label="VAT reviewer" checked={u.isVatReviewer === true} disabled={busy || u.status !== "active" || !u.canSetVatReviewer} onChange={value => void setVatReviewer(value)} />
             </div>
           )}
           <SelectionDropdown label="Workspace access" multiple maxSelections={locked ? HUB_KEYS.length : STAFF_HUBS.length} options={locked ? allHubOptions : hubOptions} disabled={locked || busy}

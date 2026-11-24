@@ -1,8 +1,14 @@
 import { z } from "zod";
 import { phoneCountries, validatePhone } from "@fxp/design-system/phone";
+import { RECEIVABLE_CURRENCIES, invertRate, quoteUnits } from "./fx";
+import type { LockedRates, ReceivableCurrency } from "./fx";
 import { amountOk, dateOk, emailOk, normalizeAmount } from "./onboarding";
 import { emptyLetterAnswers, validateLetterSetup } from "./letter-fields";
+import type { StruggleLine } from "./line-library";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
+import { MAX_INSTALMENTS, parseInstalments } from "./price-book";
+import type { PriceRow } from "./price-book";
+import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, positionList, presetExpiryDate, vatOk } from "./registration";
 
 /**
  * The new onboarding payment flow (issue #145, plan 0108). Pure: no database, no clock (today and the time zone are passed in), no React. Shared by the setup form, the API,
@@ -45,33 +51,46 @@ export function nextPlanStatus(from: string, action: PlanAction): PlanStatus | u
 }
 
 /**
- * Where a signed-in player must go (direct route enforcement). Old-flow players and players with no new-flow record are never redirected. A new-flow player who has not accepted the
- * terms, or whose status allows only the payment screen, goes to `/player/payment`. Steps 1 to 5 open from Proof uploaded (bank transfer) and from Funds received (card players never
- * pass Proof uploaded, so they open only there). A rejected first proof is Awaiting payment again: locked, with what the player sent kept.
+ * Where a signed-in player must go (direct route enforcement). Old-flow players and players with no new-flow record are never redirected. A new-flow player whose status allows only
+ * the payment screen goes to `/player/payment`. From Proof uploaded (bank transfer) and from Funds received (card players never pass Proof uploaded) the invoice details come first
+ * (`/player/invoice-details`, issue #176); then Steps 1 to 5 open. A rejected first proof is Awaiting payment again: locked, with what the player sent kept. Issue #180: the Terms of
+ * Service are accepted in the "I sent it" tick of the proof upload (or not at all for a card link a funds reviewer issued), so they no longer gate the payment screen.
  */
-export function playerGate(record: { flowVersion: number; status: string; termsAccepted: boolean } | null): "/player/payment" | null {
+export function playerGate(record: { flowVersion: number; status: string; invoiceDetails: boolean } | null): "/player/payment" | "/player/invoice-details" | null {
   if (!record || record.flowVersion !== 2) return null;
-  if (!record.termsAccepted) return "/player/payment";
-  return (PAYMENT_ONLY as readonly string[]).includes(record.status) ? "/player/payment" : null;
+  if ((PAYMENT_ONLY as readonly string[]).includes(record.status)) return "/player/payment";
+  // Issue #176: after the payment, the compulsory invoice details screen (no skip, no close) until they are sent. Card players meet it at Funds received.
+  return (record.status === "proof_uploaded" || record.status === "funds_received") && !record.invoiceDetails ? "/player/invoice-details" : null;
 }
 
 /* ---------- Pricing ---------- */
 
-/** Standard price: the bank transfer price ÷ 0.95, rounded to the nearest €10 (PDF). €2,500 gives €2,630. In cents. */
-export function standardPriceMinor(btMinor: number): number {
-  return Math.round(btMinor / 100 / 0.95 / 10) * 10 * 100;
-}
+/**
+ * The price block. Issue #174: the agreed price is the price; there is no worked-out "standard price" or "saving" any more. `btMinor` is the total the chosen option asks for
+ * (the full price, the two split payments, or the Custom instalments); `standardMinor` keeps the full price (what a card payment in full charges); `savingMinor` is always 0
+ * (the columns stay for the plans saved before). The server always calls this; a standard price sent by a browser is never read.
+ */
 export type Pricing = { btMinor: number; standardMinor: number; savingMinor: number };
-/** The price block from the bank transfer price the closer entered. The server always calls this; a standard price sent by a browser is never read. */
-export function pricing(btMinor: number): Pricing {
-  const standardMinor = standardPriceMinor(btMinor);
-  return { btMinor, standardMinor, savingMinor: standardMinor - btMinor };
+export function pricing(btMinor: number, fullMinor: number = btMinor): Pricing {
+  return { btMinor, standardMinor: fullMinor, savingMinor: 0 };
 }
+/**
+ * The full price of an offer (one payment), what "I paid in full" and the letter's "Or pay in full" line charge. Issue #174 (Price Book): `standard_price_minor` holds the full
+ * price and `bt_price_minor` the total of the chosen option (a split may cost more), with no saving. A plan saved before #174 has a saving: its standard price was the old
+ * worked-out card price, and its full price is the bank transfer price.
+ */
+export const fullPriceMinor = (plan: { bt_price_minor: number; standard_price_minor: number; saving_minor: number }) =>
+  plan.saving_minor > 0 || plan.standard_price_minor <= 0 ? plan.bt_price_minor : plan.standard_price_minor;
 /** Default split 50/50 (item 14). An odd cent goes to the first amount. */
 export function defaultSplit(btMinor: number): { firstMinor: number; secondMinor: number } {
   const firstMinor = Math.ceil(btMinor / 2);
   return { firstMinor, secondMinor: btMinor - firstMinor };
 }
+/**
+ * Issue #180: the price of a card payment link a funds reviewer issues without a player request: the full price + 5%, in exact cents (half a cent rounds up). Full payment only.
+ * Staff copy only; the player reads the amount, never how it was worked out.
+ */
+export const cardLinkPriceMinor = (fullMinor: number) => Math.floor((fullMinor * 105 + 50) / 100);
 /** Days from the first funds to the default second due date (PDF). */
 export const SPLIT_DAYS = 28;
 
@@ -125,17 +144,18 @@ export const paymentReference = (code: string) => `FXP-${code}`;
 
 /* ---------- Country and currency (item 17) ---------- */
 
-/** Local account currencies in the order the payment screen lists them (PDF). */
-export const BANK_CURRENCIES = ["EUR", "USD", "GBP", "AUD", "CAD"] as const;
-export type BankCurrency = typeof BANK_CURRENCIES[number];
+/** Issue #175: the currencies FXP can receive, in the order the payment screen lists them. Bank details can be stored for each. */
+export const BANK_CURRENCIES = RECEIVABLE_CURRENCIES;
+export type BankCurrency = ReceivableCurrency;
 const EURO_COUNTRIES = ["ad", "at", "be", "hr", "cy", "ee", "fi", "fr", "de", "gr", "ie", "it", "xk", "lv", "lt", "lu", "mt", "mc", "me", "nl", "pt", "sm", "sk", "si", "es", "va", "ax", "gp", "gf", "mq", "yt", "re", "bl", "mf", "pm"];
 const COUNTRY_CURRENCY: Record<string, BankCurrency> = {
   ...Object.fromEntries(EURO_COUNTRIES.map(iso => [iso, "EUR" as const])),
   us: "USD", pr: "USD", gu: "USD", vi: "USD", as: "USD", mp: "USD", ec: "USD", sv: "USD", pa: "USD",
   gb: "GBP", gg: "GBP", je: "GBP", im: "GBP", au: "AUD", cx: "AUD", cc: "AUD", nf: "AUD", ca: "CAD",
+  nz: "NZD", ck: "NZD", nu: "NZD", pn: "NZD", tk: "NZD", sg: "SGD", ae: "AED", il: "ILS", mx: "MXN",
 };
 export const COUNTRIES = phoneCountries.map(country => ({ value: country.iso.toUpperCase(), label: country.name }));
-/** The settlement currency set from the country: its local account currency when FXP has one of the five, else EUR. */
+/** The settlement currency set from the country: its local currency when FXP can receive it, else EUR. */
 export const settlementCurrency = (country: string): BankCurrency => COUNTRY_CURRENCY[country.toLowerCase()] ?? "EUR";
 export const countryName = (iso: string) => phoneCountries.find(country => country.iso === iso.toLowerCase())?.name ?? iso;
 
@@ -152,6 +172,8 @@ export const bankDetailsSchema = z.strictObject({
 });
 /** Units of a currency per 1 EUR, as the admin sets it: a positive decimal. */
 export const rateOk = (value: string) => /^\d{1,6}(\.\d{1,6})?$/.test(value) && Number(value) > 0;
+/** The rate in millionths (a rate with up to 6 decimals, `rateOk`), exact. */
+const microRate = (rate: string) => { const [whole, fraction = ""] = rate.split("."); return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0").slice(0, 6) || "0"); };
 /** The euro amount in another currency at the fixed rate, rounded up to the next whole unit (item 17). */
 export function convertUp(eurMinor: number, rate: string): number {
   // Work in millionths of the rate so 1.0843 is exact.
@@ -161,13 +183,70 @@ export function convertUp(eurMinor: number, rate: string): number {
   return Number((product + unit - 1n) / unit);
 }
 
-/** The bank details the screen shows, in the PDF order, with the amount to transfer for the player's currency only (at the fixed rate) and EUR always in euros. */
+/** A transfer received in a currency (minor units) in EUR cents at the locked rate (units per 1 EUR), rounded down. An exact quote always covers its euro amount (the quote rounds up). */
+export function toEurMinor(localMinor: number, perEur: string): number {
+  return Number((BigInt(localMinor) * 1_000_000n) / microRate(perEur));
+}
+/** 1 ÷ rate (units per 1 EUR to EUR per unit), rounded down to 10 decimals (lib/fx). */
+export { invertRate };
+
+/* ---------- Rates locked on the offer (issue #180) ---------- */
+
+/**
+ * The rates locked on an offer (`payment_plans.fx_rates_json`, lib/fx): issue #175 takes them from Airwallex when the offer is made or reopened. `rates` is 1 unit of the currency
+ * in EUR; `perEur` is units per 1 EUR, which the quotes use.
+ */
+export type { LockedRates };
+/**
+ * Issue #180: the JSON to lock from the admin's fx: settings, or null when there is none. Since issue #175 only a caller without an exchange-rate source (tests) uses it; the Worker
+ * always takes the Airwallex rates.
+ */
+export function lockRates(settingsRates: Partial<Record<string, string>>, takenAt: string): string | null {
+  const perEur = Object.fromEntries(BANK_CURRENCIES.filter(currency => currency !== "EUR" && settingsRates[currency] && rateOk(settingsRates[currency]!)).map(currency => [currency, settingsRates[currency]!]));
+  if (!Object.keys(perEur).length) return null;
+  const locked: LockedRates = { rates: Object.fromEntries(Object.entries(perEur).map(([currency, rate]) => [currency, invertRate(rate)])), perEur, takenAt, source: "settings" };
+  return JSON.stringify(locked);
+}
+/**
+ * The rates an offer pays at, as units per 1 EUR by currency (EUR itself is never listed). A locked offer reads `fx_rates_json`; an older offer has at most the one rate fixed on
+ * its first view (`fx_currency`, `fx_rate`); none: EUR only.
+ */
+export function lockedRatesOf(plan: { fx_rates_json?: string | null; fx_currency?: string | null; fx_rate?: string | null }): Partial<Record<BankCurrency, string>> {
+  if (plan.fx_rates_json) {
+    try {
+      const locked = JSON.parse(plan.fx_rates_json) as Partial<LockedRates>;
+      return Object.fromEntries(Object.entries(locked.perEur ?? {}).filter(([currency, rate]) => currency !== "EUR" && (BANK_CURRENCIES as readonly string[]).includes(currency) && typeof rate === "string" && rateOk(rate))) as Partial<Record<BankCurrency, string>>;
+    } catch { return {}; }
+  }
+  return plan.fx_currency && plan.fx_rate && rateOk(plan.fx_rate) && (BANK_CURRENCIES as readonly string[]).includes(plan.fx_currency) ? { [plan.fx_currency]: plan.fx_rate } as Partial<Record<BankCurrency, string>> : {};
+}
+/** A euro amount in a currency at the locked rate, in that currency's minor units: EUR as is, any other rounded up to the nearest 5 whole units (issue #175). Undefined without a locked rate. */
+export function quoteMinor(eurMinor: number, currency: string, perEur: Partial<Record<string, string>>): number | undefined {
+  if (currency === "EUR") return eurMinor;
+  const rate = perEur[currency];
+  return rate ? quoteUnits(eurMinor, rate) * 100 : undefined;
+}
+/** An amount in minor units with its currency's sign and two decimals. */
+export const moneyMinor = (minor: number, currency: string) => currency === "EUR" ? euro(minor) : withSign(minor / 100, currency);
+
+/**
+ * The bank details the screen shows (issue #180): every currency with FXP bank details and a locked rate (EUR always), in the PDF order, each with the amount or amounts to transfer
+ * at the locked rate. `primary` is the offer currency: the player's settlement currency when it can be paid, else EUR. All amounts are worked out here, on the server, so a currency
+ * switch on the screen needs no request and cannot change the price.
+ */
 export type BankBlock = { currency: BankCurrency; details: BankDetails; amounts: string[]; primary: boolean };
-export function bankBlocks(stored: Partial<Record<BankCurrency, BankDetails>>, input: { settlement: string; fxRate: string | null; amountsMinor: number[] }): BankBlock[] {
-  const local = input.settlement !== "EUR" && stored[input.settlement as BankCurrency] && input.fxRate ? input.settlement as BankCurrency : "EUR";
-  return BANK_CURRENCIES.filter(currency => stored[currency]).map(currency => ({
-    currency, details: stored[currency]!, primary: currency === local,
-    amounts: currency === "EUR" ? input.amountsMinor.map(euro) : currency === local ? input.amountsMinor.map(minor => money(convertUp(minor, input.fxRate!), currency)) : [],
+export function payableCurrencies(stored: Partial<Record<BankCurrency, unknown>>, perEur: Partial<Record<string, string>>): BankCurrency[] {
+  return BANK_CURRENCIES.filter(currency => stored[currency] && (currency === "EUR" || !!perEur[currency]));
+}
+export const offerCurrencyOf = (settlement: string, stored: Partial<Record<BankCurrency, unknown>>, perEur: Partial<Record<string, string>>): BankCurrency => {
+  const payable = payableCurrencies(stored, perEur);
+  return (payable as string[]).includes(settlement) ? settlement as BankCurrency : "EUR";
+};
+export function bankBlocks(stored: Partial<Record<BankCurrency, BankDetails>>, input: { settlement: string; rates: Partial<Record<string, string>>; amountsMinor: number[] }): BankBlock[] {
+  const primary = offerCurrencyOf(input.settlement, stored, input.rates);
+  return payableCurrencies(stored, input.rates).map(currency => ({
+    currency, details: stored[currency]!, primary: currency === primary,
+    amounts: input.amountsMinor.map(minor => moneyMinor(quoteMinor(minor, currency, input.rates)!, currency)),
   }));
 }
 /** The currency whose rate is fixed when the instructions first show: the player's local currency when FXP has details and a rate for it, else none (EUR). */
@@ -180,35 +259,64 @@ export const PACKAGES = [{ value: "one_window", label: "One Window" }, { value: 
 export const packageLabel = (value: string) => PACKAGES.find(item => item.value === value)?.label ?? value;
 /** The old form's program for each package, so the answers keep their shape for GHL and the lists. */
 export const PACKAGE_PROGRAM: Record<string, string> = { one_window: "Single Window", two_window: "Double Window" };
-export const PAYMENT_OPTIONS = [{ value: "full", label: "Pay in full" }, { value: "split", label: "Split" }] as const;
+/** Issue #174: Full (one payment at the full price), Split (the Price Book's two payments) and Custom (the closer enters every amount and date; needs approval). */
+export const PAYMENT_OPTIONS = [{ value: "full", label: "Full" }, { value: "split", label: "Split" }, { value: "custom", label: "Custom" }] as const;
 
 /** What the closer types on the setup form. Strings, like the onboarding answers. Issue #152 adds the letter fields (`LetterAnswers`, lib/letter-fields.ts). */
+/**
+ * What the closer types on the setup form. Strings, like the onboarding answers. Issue #152 adds the letter fields (`LetterAnswers`, lib/letter-fields.ts). Issue #173 adds the
+ * lead (`leadContactId`, the GHL contact picked in the lead search), the offer currency, the expiry preset, the VAT question, the player's profile from the lead (date of birth,
+ * nationality, passports, up to 3 positions) and the payer choice ("Player is paying", ticked = "yes"; else Parent or Someone else).
+ */
 export type SetupAnswers = LetterAnswers & {
   package: string; windows: string; paymentOption: string; btPrice: string;
-  splitFirst: string; splitSecond: string; splitDueDate: string;
-  offerExpiresOn: string; country: string;
-  payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string;
+  /** Issue #174: the Price Book row (program and price dropdowns), the "Custom amount" override of the full price, and a Custom plan's instalments (JSON of `InstalmentAnswer[]`). */
+  priceRowId: string; customAmount: string; instalments: string;
+  splitFirst: string; splitSecond: string;
+  offerExpiresOn: string; expiryPreset: string; country: string; currency: string; euHome: string; leadContactId: string;
+  dateOfBirth: string; nationality: string; passports: string; positions: string;
+  payerIsPlayer: string; payerKind: string; payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string;
 };
 export const emptySetup = (): SetupAnswers => ({
-  package: "", windows: "", paymentOption: "full", btPrice: "", splitFirst: "", splitSecond: "", splitDueDate: "", offerExpiresOn: "", country: "",
-  payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(),
+  package: "", windows: "", paymentOption: "full", btPrice: "", priceRowId: "", customAmount: "", instalments: "", splitFirst: "", splitSecond: "", offerExpiresOn: "", expiryPreset: "", country: "", currency: "", euHome: "",
+  leadContactId: "", dateOfBirth: "", nationality: "", passports: "", positions: "",
+  payerIsPlayer: "", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(),
 });
+/** The player's contact details from the answers: the payer when "Player is paying" is ticked. */
+export type SetupPlayer = { firstName: string; lastName: string; email: string; phoneCountry: string; whatsappNational: string };
 
 const toMinor = (text: string) => { const [whole, fraction = ""] = normalizeAmount(text).split("."); return Number(whole) * 100 + Number(fraction.padEnd(2, "0")); };
 
 /** The setup as the server stores it, every money value recalculated. */
 export type Setup = {
-  package: "one_window" | "two_window"; windows: string; paymentOption: "full" | "split"; price: Pricing;
+  package: "one_window" | "two_window"; windows: string; paymentOption: "full" | "split" | "custom"; price: Pricing;
   split: { firstMinor: number; secondMinor: number; dueDate: string | null } | null; custom: boolean;
+  /**
+   * Issue #174: the Price Book row the price came from (null on the legacy path without a book), whether the closer overrode it (a custom amount, edited instalments or a Custom
+   * plan: `custom` is then true and the offer waits for approval), and a Custom plan's schedule (2 to 12 instalments, in date order). For a Custom plan `split` holds the first
+   * instalment and the rest summed, so the stored split still adds up to the total.
+   */
+  priceRow: { id: string; listName: string } | null; override: boolean; schedule: { amountMinor: number; dueOn: string }[] | null;
   offerExpiresOn: string; country: string; settlementCurrency: BankCurrency; payer: { name: string; email: string; whatsapp: string };
+  /** Issue #173: who pays, the GHL contact picked in the lead search (null when none was picked), the expiry preset, the VAT answer and the player's profile. */
+  payerKind: "player" | "parent" | "other"; leadContactId: string | null; expiryPreset: string; euHome: "yes" | "no" | "not_sure";
+  profile: { dateOfBirth: string; nationality: string; passports: string; positions: string[] };
   /** Issue #152: the letter fields and the offer deadline (UTC instant, zone). The case study is resolved against the library by the server (onboarding.ts). */
   letter: LetterSetup;
 };
 
-/** Keys a browser may send that the server ignores (it recalculates them). */
-export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving"];
+/**
+ * Keys a browser may send that the server ignores (it recalculates them). Issue #186: `splitDueDate` (the closer's old "Second due date" field) is ignored, not rejected: the
+ * player picks the second payment date in the portal. Issue #198: `goal` and `letterGoal` (the old goal dropdown and "In their words", from a form opened before the release) are
+ * ignored too; the goal fields replace them.
+ */
+export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal"];
 /** Validates the setup. `today` is the business date: the expiry cannot be in the past; `nowMs` checks the offer deadline is in the future. Errors are keyed by field. */
-export function validateSetup(input: unknown, today: string, nowMs: number): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
+/**
+ * Issue #174: `book` is the Price Book rows the signed-in account may offer (server/price-book.ts). With a book the price comes only from the chosen active row (the package
+ * follows its program) and `btPrice` is ignored; without one (the legacy path, kept for older tests and the seed) the closer's typed price is used.
+ */
+export function validateSetup(input: unknown, today: string, nowMs: number, player?: SetupPlayer, book?: readonly PriceRow[], lines?: readonly StruggleLine[]): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const sent = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   // A standard price or saving sent by a browser is dropped, never read: the server works them out from the bank transfer price.
@@ -216,45 +324,98 @@ export function validateSetup(input: unknown, today: string, nowMs: number): { o
   const allowed = new Set(Object.keys(emptySetup()));
   if (Object.keys(raw).some(key => !allowed.has(key))) return { ok: false, errors: { setup: "Check the form and try again." } };
   const s = { ...emptySetup(), ...Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, typeof value === "string" ? value.trim() : ""])) } as SetupAnswers;
-  if (!PACKAGES.some(item => item.value === s.package)) errors.package = "Choose One Window or Two Window.";
+  // Issue #173 (5.5, 5.6): the offer ends at 23:59 in the player's country; the zone comes from the country, never from the browser. A preset sets the date from now.
+  const countryKnown = phoneCountries.some(country => country.iso === s.country.toLowerCase());
+  if (countryKnown) { s.offerZone = countryZone(s.country); s.offerExpiresTime = OFFER_END_TIME; }
+  if (s.expiryPreset && !isExpiryPreset(s.expiryPreset)) errors.expiryPreset = "Choose 48 hours, 72 hours, 7 days or a custom date.";
+  else if (countryKnown) s.offerExpiresOn = presetExpiryDate(s.expiryPreset, nowMs, s.offerZone) ?? s.offerExpiresOn;
+  if (!s.currency) s.currency = settlementCurrency(s.country);
+  if (!currencyOk(s.currency)) errors.currency = "Choose the offer currency.";
+  if (!vatOk(s.euHome)) errors.euHome = "Answer whether the player's permanent home address is in the EU.";
+  if (s.leadContactId && !LEAD_ID.test(s.leadContactId)) errors.leadContactId = "Search the lead again.";
+  if (s.dateOfBirth && (!dateOk(s.dateOfBirth) || s.dateOfBirth >= today)) errors.dateOfBirth = "Enter a real date of birth in the past.";
+  if (s.nationality.length > 80) errors.nationality = "Keep this under 80 characters.";
+  if (s.passports.length > 200) errors.passports = "Keep this under 200 characters.";
+  const positions = positionList(s.positions);
+  if (positions.length > 3) errors.positions = "Enter up to 3 positions.";
+  else if (positions.some(item => item.length > 40)) errors.positions = "Keep each position under 40 characters.";
+  // Issue #173 (5.2): ticked "Player is paying" copies the player's name, email and WhatsApp. Under 18, a parent pays.
+  const minor = (ageOn(s.dateOfBirth, today) ?? 99) < 18;
+  const playerPays = s.payerIsPlayer === "yes";
+  if (playerPays && player) {
+    s.payerName = [player.firstName, player.lastName].map(part => part.trim()).filter(Boolean).join(" "); s.payerEmail = player.email; s.payerPhoneCountry = player.phoneCountry; s.payerWhatsappNational = player.whatsappNational;
+  }
+  if (minor && (playerPays || s.payerKind !== "parent")) errors.payerIsPlayer = "The player is under 18, so a parent pays. Enter the parent's details.";
+  else if (!playerPays && s.payerIsPlayer !== "" && !PAYER_KINDS.some(kind => kind.value === s.payerKind)) errors.payerKind = "Choose who pays.";
+  // Issue #174: the row is resolved against the book; its program sets the package. Only an active row of this account's list counts.
+  const row = book ? book.find(item => item.id === s.priceRowId && !item.archived) : undefined;
+  if (book && !book.some(item => !item.archived)) errors.priceRowId = "No price list is assigned to you. Ask an admin to assign one in the Price Book.";
+  else if (book && !row) errors.priceRowId = "Choose a price from your price list.";
+  if (row) s.package = row.program;
+  if (!PACKAGES.some(item => item.value === s.package)) errors.package ??= "Choose One Window or Two Window.";
   if (!s.windows) errors.windows = "Enter the window or windows agreed on the call.";
   else if (s.windows.length > 200) errors.windows = "Keep this under 200 characters.";
-  if (!PAYMENT_OPTIONS.some(item => item.value === s.paymentOption)) errors.paymentOption = "Choose Pay in full or Split.";
-  const btOk = amountOk(s.btPrice);
+  if (!PAYMENT_OPTIONS.some(item => item.value === s.paymentOption)) errors.paymentOption = "Choose Full, Split or Custom.";
+  const btOk = book ? true : amountOk(s.btPrice);
   if (!btOk) errors.btPrice = "Enter the bank transfer price in euros, for example 2500.";
+  if (s.customAmount && !amountOk(s.customAmount)) errors.customAmount = "Enter the custom amount in euros, for example 1500.";
   if (!dateOk(s.offerExpiresOn)) errors.offerExpiresOn = "Enter the offer expiry date.";
   else if (s.offerExpiresOn < today) errors.offerExpiresOn = "The offer expiry date cannot be in the past.";
   if (!phoneCountries.some(country => country.iso === s.country.toLowerCase())) errors.country = "Choose the player's country.";
   if (!s.payerName) errors.payerName = "Enter the payer's name.";
   else if (s.payerName.length > 240) errors.payerName = "Keep this under 240 characters.";
-  if (!emailOk(s.payerEmail)) errors.payerEmail = "Enter a valid payer's email address.";
+  if (!emailOk(s.payerEmail)) errors.payerEmail = minor ? "Enter the parent's email address." : "Enter a valid payer's email address.";
   const phoneProblem = validatePhone(s.payerPhoneCountry, s.payerWhatsappNational, true);
   if (phoneProblem) errors.payerWhatsappNational = phoneProblem;
-  const letter = validateLetterSetup({ ...s, expiresOn: errors.offerExpiresOn ? "" : s.offerExpiresOn }, today, nowMs);
+  const letter = validateLetterSetup({ ...s, expiresOn: errors.offerExpiresOn ? "" : s.offerExpiresOn }, today, nowMs, lines);
   Object.assign(errors, letter.errors);
-  let split: Setup["split"] = null, custom = false;
-  const btMinor = btOk ? toMinor(s.btPrice) : 0;
-  if (s.paymentOption === "split" && btOk) {
-    const fallback = defaultSplit(btMinor);
-    const first = s.splitFirst ? (amountOk(s.splitFirst) ? toMinor(s.splitFirst) : undefined) : fallback.firstMinor;
-    const second = s.splitSecond ? (amountOk(s.splitSecond) ? toMinor(s.splitSecond) : undefined) : fallback.secondMinor;
-    if (first === undefined) errors.splitFirst = "Enter the first amount in euros.";
-    if (second === undefined) errors.splitSecond = "Enter the second amount in euros.";
-    if (first !== undefined && second !== undefined && first + second !== btMinor) errors.splitSecond = `The two amounts must add up to the bank transfer price of ${euro(btMinor)}.`;
-    if (s.splitDueDate && !dateOk(s.splitDueDate)) errors.splitDueDate = "Enter a real due date, or leave it empty for the default.";
-    else if (s.splitDueDate && s.splitDueDate <= today) errors.splitDueDate = "The second due date must be after today.";
+  let split: Setup["split"] = null, custom = false, schedule: Setup["schedule"] = null, totalMinor = 0;
+  // The full price: the custom amount when typed (an override), else the row's (or, without a book, the typed price). Full price and split total are separate amounts.
+  const typedMinor = book ? 0 : btOk ? toMinor(s.btPrice) : 0, rowFull = row ? row.fullMinor : typedMinor;
+  const customMinor = s.customAmount && amountOk(s.customAmount) ? toMinor(s.customAmount) : undefined;
+  const fullMinor = customMinor ?? rowFull, override = customMinor !== undefined && customMinor !== rowFull;
+  if (s.paymentOption === "full") totalMinor = fullMinor;
+  else if (s.paymentOption === "split" && (row || (!book && btOk))) {
+    // With a book: the row's two payments, unless the closer typed a custom amount; then both instalments are the closer's (and need approval). Without a book: the old 50/50 rule.
+    const fallback = row ? { firstMinor: row.firstMinor, secondMinor: row.secondMinor } : defaultSplit(typedMinor);
+    const editable = !book || customMinor !== undefined;
+    const amount = (text: string, preset: number) => !editable ? preset : text ? (amountOk(text) ? toMinor(text) : undefined) : book ? undefined : preset;
+    const first = amount(s.splitFirst, fallback.firstMinor), second = amount(s.splitSecond, fallback.secondMinor);
+    if (first === undefined) errors.splitFirst = "Enter the first payment in euros.";
+    if (second === undefined) errors.splitSecond = "Enter the second payment in euros.";
+    if (!book && first !== undefined && second !== undefined && first + second !== typedMinor) errors.splitSecond = `The two amounts must add up to the bank transfer price of ${euro(typedMinor)}.`;
     if (first !== undefined && second !== undefined) {
-      split = { firstMinor: first, secondMinor: second, dueDate: s.splitDueDate || null };
-      custom = first !== fallback.firstMinor || !!s.splitDueDate;
+      // Issue #186: no closer date; the player picks it in the portal, so a date never makes the split custom.
+      split = { firstMinor: first, secondMinor: second, dueDate: null };
+      totalMinor = first + second;
+      custom = first !== fallback.firstMinor || second !== fallback.secondMinor;
+    }
+  } else if (s.paymentOption === "custom") {
+    // Custom: the closer enters every amount and date (2 to 12 instalments, dates after today and in order). Always flagged for approval.
+    const items = parseInstalments(s.instalments);
+    if (items.length < 2 || items.length > MAX_INSTALMENTS) errors.instalments = `Enter 2 to ${MAX_INSTALMENTS} instalments, each with an amount and a due date.`;
+    else {
+      const parsed = items.map(item => ({ amountMinor: amountOk(item.amount) ? toMinor(item.amount) : 0, dueOn: item.dueOn }));
+      const bad = parsed.findIndex((item, index) => item.amountMinor <= 0 || !dateOk(item.dueOn) || item.dueOn < today || (index > 0 && item.dueOn <= parsed[index - 1].dueOn));
+      if (bad >= 0) errors.instalments = `Check instalment ${bad + 1}: an amount in euros and a due date from today, each date after the one before.`;
+      else {
+        schedule = parsed; totalMinor = parsed.reduce((sum, item) => sum + item.amountMinor, 0);
+        split = { firstMinor: parsed[0].amountMinor, secondMinor: totalMinor - parsed[0].amountMinor, dueDate: parsed[1].dueOn };
+      }
     }
   }
+  if (s.paymentOption !== "custom" && s.instalments && parseInstalments(s.instalments).length) s.instalments = "";
+  custom = custom || override || s.paymentOption === "custom";
   if (Object.keys(errors).length) return { ok: false, errors };
   const country = phoneCountries.find(item => item.iso === s.payerPhoneCountry)!;
   return {
     ok: true,
     setup: {
-      package: s.package as Setup["package"], windows: s.windows, paymentOption: s.paymentOption as Setup["paymentOption"], price: pricing(btMinor), split, custom,
-      offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: settlementCurrency(s.country),
+      package: s.package as Setup["package"], windows: s.windows, paymentOption: s.paymentOption as Setup["paymentOption"], price: pricing(totalMinor, fullMinor), split, custom,
+      priceRow: row ? { id: row.id, listName: row.listName } : null, override: custom, schedule,
+      offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: s.currency as BankCurrency,
+      payerKind: playerPays ? "player" : s.payerKind === "parent" ? "parent" : "other", leadContactId: s.leadContactId || null, expiryPreset: s.expiryPreset || "custom",
+      euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, nationality: s.nationality, passports: s.passports, positions },
       payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") }, letter: letter.setup!,
     },
   };
@@ -262,42 +423,94 @@ export function validateSetup(input: unknown, today: string, nowMs: number): { o
 
 /* ---------- Approved copy (PDF, verbatim with the player's amounts) ---------- */
 
-/** The second due date as the letter and the screen say it (item 14): the 28-day text for the default date until the first funds are recorded, then the date; an approved date at once. */
-export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null }): string {
-  if (plan.splitDueDate) return `${euro(plan.splitSecondMinor)} by ${longDate(plan.splitDueDate)}`;
-  if (plan.firstFundsOn) return `${euro(plan.splitSecondMinor)} by ${longDate(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
+/**
+ * The second due date as the letter and the screen say it (item 14): the 28-day text for the default date until the first funds are recorded, then the date; an approved date at once.
+ * Issue #186: a plan that needs the player's pick (`pickRequired`) has no 28-day default: before the pick it says the player chooses the date in the portal.
+ */
+export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }, dateText: (iso: string) => string = longDate): string {
+  if (plan.splitDueDate) return `${euro(plan.splitSecondMinor)} by ${dateText(plan.splitDueDate)}`;
+  if (plan.pickRequired) return `${euro(plan.splitSecondMinor)} ${PICK_WHEN}`;
+  if (plan.firstFundsOn) return `${euro(plan.splitSecondMinor)} by ${dateText(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
   return `${euro(plan.splitSecondMinor)} due 28 days after we receive your first payment`;
 }
-/** The second due date as a date, once known. */
-export const secondDueOn = (plan: { splitDueDate: string | null; firstFundsOn: string | null }) => plan.splitDueDate ?? (plan.firstFundsOn ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null);
+/** Issue #186: the second payment line of a plan whose date the player picks (letter and screens, before the pick). */
+export const PICK_WHEN = "due on a date you choose in your portal, within 6 weeks";
+/** The second due date as a date, once known. Issue #186: a plan that needs the player's pick has no fallback (null until a date is stored). */
+export const secondDueOn = (plan: { splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }) =>
+  plan.splitDueDate ?? (plan.firstFundsOn && !plan.pickRequired ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null);
 
-export type LetterPlan = { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; splitDueDate: string | null; firstFundsOn: string | null };
-/** The Acceptance Letter's price line: the PDF approved copy, with this player's amounts and due date. */
+/* ---------- Issue #186: the player's second payment date ---------- */
+
+/** The picker's range in days from the pick day (the offer zone's today): tomorrow to 6 weeks, with 4 weeks highlighted. */
+export const PICK_MIN_DAYS = 1, PICK_MAX_DAYS = 42, PICK_HIGHLIGHT_DAYS = 28;
+/** The picker's bounds and highlighted day for a pick made on `today` (YYYY-MM-DD in the offer's zone). */
+export const pickBounds = (today: string) => ({ min: addDays(today, PICK_MIN_DAYS), max: addDays(today, PICK_MAX_DAYS), highlight: addDays(today, PICK_HIGHLIGHT_DAYS) });
+/** A picked date the server accepts: a real date from tomorrow to 6 weeks after `today`. */
+export const pickOk = (value: string, today: string) => { const bounds = pickBounds(today); return dateOk(value) && value >= bounds.min && value <= bounds.max; };
+/** "Need a different date?": a requested date is after `today` and within a year; the reason is required, 1,000 characters or fewer. */
+export const dueDateRequestSchema = z.strictObject({
+  date: z.string().trim().refine(dateOk, "Choose the date you need."),
+  reason: z.string().trim().min(1, "Tell us why you need a different date.").max(1000, "Keep this under 1,000 characters."),
+});
+/**
+ * Issue #186: the second payment is overdue from the day after its due date until it is recorded in full. Pure: `second` is the payment now payable (null when there is none: paid
+ * in full, not yet Funds received), `today` the day to judge on (YYYY-MM-DD). The due day itself is not overdue. The 4-day admin flag (`overdue_flag_at`) is separate.
+ * Opportunities Apply, when it is built, must use this in the UI and in the API.
+ */
+export const secondPaymentOverdue = (plan: { second: { dueOn: string | null; recorded: boolean } | null }, today: string) =>
+  !!plan.second && !!plan.second.dueOn && !plan.second.recorded && plan.second.dueOn < today;
+
+export type LetterPlan = { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; splitDueDate: string | null; firstFundsOn: string | null;
+  /** Issue #174: an approved Custom schedule, else null or absent. */ schedule?: readonly { amountMinor: number; dueOn: string }[] | null;
+  /** Issue #186: the player picks the second date in the portal (no 28-day default). */ pickRequired?: boolean };
+/** A Custom schedule as one sentence: "€800.00 by December 1, 2026, €800.00 by January 1, 2027 and €900.00 by February 1, 2027". */
+export const scheduleText = (schedule: readonly { amountMinor: number; dueOn: string }[], dateText: (iso: string) => string = longDate) => {
+  const parts = schedule.map(item => `${euro(item.amountMinor)} by ${dateText(item.dueOn)}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join("");
+};
+/**
+ * The Acceptance Letter's price line, with this player's amounts and due date. Issue #174: the agreed price is the price, so there is no "standard price" or "saving" sentence;
+ * the letter's "Or pay in full" line belongs to the letter story.
+ */
 export function priceLine(plan: LetterPlan): string {
-  const save = `You save ${euro(plan.savingMinor)} on the standard price of ${euro(plan.standardPriceMinor)}.`;
+  if (plan.schedule?.length) return `Payment plan by bank transfer: ${scheduleText(plan.schedule)}.`;
   if (plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor)
-    return `Split payment by bank transfer: ${euro(plan.splitFirstMinor)} now, ${secondDueText({ splitSecondMinor: plan.splitSecondMinor, splitDueDate: plan.splitDueDate, firstFundsOn: plan.firstFundsOn })}. ${save}`;
-  return `Your price: ${euro(plan.btPriceMinor)} by bank transfer. ${save}`;
+    return `Split payment by bank transfer: ${euro(plan.splitFirstMinor)} now, ${secondDueText({ splitSecondMinor: plan.splitSecondMinor, splitDueDate: plan.splitDueDate, firstFundsOn: plan.firstFundsOn, pickRequired: plan.pickRequired })}.`;
+  return `Your price: ${euro(plan.btPriceMinor)} by bank transfer.`;
 }
 
-/** The terms version stored with each acceptance. Change it whenever the text below changes. 1.1: renamed from "Program Terms and refund policy" to "Terms of Service" (owner, 19 Nov). */
-export const TERMS_VERSION = "terms-of-service-1.1-2026-11-19";
-/** The Terms of Service payment clause, verbatim (PDF). */
-export const PAYMENT_CLAUSE = "Prices are shown as bank transfer prices, which include a saving on the standard price. Card payments are available on request, charged at the standard price and paid in full. Split payments are available by bank transfer only.";
-/** The Terms of Service the player accepts before the payment screen. The payment clause is the PDF text; the other sections await the owner's final text. */
+/**
+ * The terms version stored with each acceptance. Change it whenever the text below changes. 1.1: renamed from "Program Terms and refund policy" to "Terms of Service" (owner, 19 Nov).
+ * 2.0 (issue #180, DRAFT until JAY approves it): bank transfer only, no standard-price saving, no card on request; accepted in the "I sent it" tick of the payment screen.
+ */
+export const TERMS_VERSION = "terms-of-service-2.0-2026-11-23";
+/** Issue #178: the public page that shows the Terms of Service (the letter's small print and, issue #180, the payment screen's "I sent it" tick link to it). */
+export const TERMS_PATH = "/terms";
+/** The Terms of Service payment clause (issue #180 draft, for JAY's approval). */
+export const PAYMENT_CLAUSE = "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only.";
+/** The Terms of Service the player accepts with the "I sent it" tick (issue #180). The payment clause is the issue #180 draft; the other sections await the owner's final text. */
 export const TERMS_OF_SERVICE: readonly { title: string; body: string }[] = [
   { title: "The program", body: "FUTXPERFORM builds your player profile, CV and highlight video and presents you to clubs during the window or windows in your Acceptance Letter. Work starts once we receive your payment." },
   { title: "Payment", body: PAYMENT_CLAUSE },
-  { title: "Your payment reference", body: "Quote your payment reference on every transfer so we can match it to you. Contact FXP first about any payment issue." },
+  { title: "Your payment reference", body: "Quote your payment reference on every transfer and send the exact amount on your payment screen, so we can match it to you. Message FXP first about any payment issue." },
   { title: "Refund policy", body: "Refunds follow the FXP refund policy for your program. Ask the team before you pay if anything about the program or the refund policy is unclear." },
+  { title: "Accepting these terms", body: "You accept these Terms of Service when you confirm on your payment screen that you sent your payment." },
 ];
-export const TERMS_ACCEPT_LABEL = "I have read and I accept the FXP Terms of Service.";
+/** The final tick of the payment screen (issue #180, verbatim): the amount in the currency the player chose and the reference. The screen links "Terms of Service" to TERMS_PATH. */
+export const sentTickLabel = (amount: string, reference: string) => `I sent ${amount} with reference ${reference} and agree to the Terms of Service`;
 
-/** The closer line, only when the player asks about card (PDF, verbatim). Shown to closers on the setup form, never to the player. */
-export const CLOSER_CARD_LINE = "Card is possible, but it's the standard price and has to be paid in full. Tap 'Can't pay by bank transfer?' on your payment screen and we'll sort it.";
-/** The one place on the default payment screen that may mention card (PDF exception). */
-export const CARD_BUTTON_LABEL = "Can't pay by bank transfer?";
-
+/** The closer line when the player asks for another way to pay (issue #180: bank transfer only, no card on request). Shown to closers on the setup form, never to the player. */
+export const CLOSER_CARD_LINE = "We take bank transfer only. Your payment screen shows your currency and others you can switch to. If a transfer is hard for you, tap 'Having trouble paying?' there and we'll help.";
+/** The help link under the bank details (issue #180). */
+export const TROUBLE_LABEL = "Having trouble paying?";
+/** The Revolut card (issue #180): the tag (portal_settings `revolut:tag`, this default), the safety line verbatim, and the app link with its web fallback. No payment link, no checkout. */
+export const REVOLUT_TAG_SETTING = "revolut:tag";
+export const DEFAULT_REVOLUT_TAG = "@futxperform";
+export const revolutTagOk = (value: string) => /^@[A-Za-z0-9_.-]{2,40}$/.test(value);
+export const REVOLUT_TITLE = "Have Revolut? Pay instantly.";
+export const REVOLUT_SAFETY_LINE = "You'll see FUTXPERFORM LTD with our logo. If you don't, stop and message us.";
+export const REVOLUT_APP_URL = "revolut://";
+export const REVOLUT_WEB_URL = "https://www.revolut.com/";
 /* ---------- Card request (plan 2, PDF "Card request flow") ---------- */
 
 /** The four reasons, in the PDF order and wording. */
@@ -307,28 +520,15 @@ export const CARD_REASONS = [
 ] as const;
 export type CardReason = typeof CARD_REASONS[number]["value"];
 export const cardReasonLabel = (value: string | null) => CARD_REASONS.find(item => item.value === value)?.label ?? "";
-/** The card terms shown on the form (PDF, verbatim with the player's standard price). */
-export const cardTermsText = (standardPrice: string) => `Card payment is available at the standard price of ${standardPrice}, paid in full. Split payments are bank transfer only.`;
-/** Added for a split (PDF): the switch to pay in full happens at the request. */
-export const CARD_SPLIT_NOTICE = "Requesting card switches you to pay in full.";
-/** The two checkboxes, PDF labels verbatim. Both are required. */
-export const cardTermsTickLabel = (standardPrice: string) => `I agree to the FXP Terms of Service, including that card payment is at the standard price of ${standardPrice}, paid in full, and I'll contact FXP first about any payment issue.`;
-export const CARD_CARDHOLDER_TICK = "I am the cardholder, or I have the cardholder's permission to make this payment.";
-export const CARD_SUBMIT_LABEL = "Request card payment";
-export const cardRequestSchema = z.strictObject({
-  reason: z.enum(["no_international", "fees", "prefer_card", "other"], { message: "Choose a reason." }),
-  otherText: z.string().trim().max(1000, "Keep this under 1,000 characters.").optional(),
-  tickTerms: z.literal(true, { message: "Tick both boxes to request card payment." }),
-  tickCardholder: z.literal(true, { message: "Tick both boxes to request card payment." }),
-}).superRefine((value, ctx) => { if (value.reason === "other" && !value.otherText) ctx.addIssue({ code: "custom", path: ["otherText"], message: "Tell us why you can't pay by bank transfer." }); });
+/** Issue #180: players can no longer request card payment (the API answers 410); requests made before stay readable with their reason. */
 /** A Shopify invoice link as the admin pastes it: https only (the database checks it too). */
 export const invoiceUrlOk = (value: string) => { try { const url = new URL(value); return url.protocol === "https:" && value.length <= 2000; } catch { return false; } };
 
 /* ---------- Wording rule (PDF) ---------- */
 
 /**
- * Problems in a text under the wording rule: never "extra" or "5% more" about card, and no card mention outside the allowed places. `cardAllowed` is true only for the card button,
- * the card request screens, the Terms of Service payment clause and the closer line.
+ * Problems in a text under the wording rule: never "extra" or "5% more" about card, and no card mention outside the allowed places. `cardAllowed` is true only for the card screens
+ * of requests made before issue #180 and of a staff-issued card link, the Terms of Service payment clause and the closer line.
  */
 export function wordingProblems(text: string, cardAllowed = false): string[] {
   const problems: string[] = [];
@@ -342,7 +542,7 @@ export function wordingProblems(text: string, cardAllowed = false): string[] {
 
 export const PAYMENT_METHODS = [{ value: "bank_transfer", label: "Bank transfer" }, { value: "card", label: "Card (Shopify)" }] as const;
 export const methodLabel = (value: string | null) => PAYMENT_METHODS.find(item => item.value === value)?.label ?? "Not recorded";
-const minorAmount = z.string().trim().refine(amountOk, "Enter the amount received in euros.").transform(toMinor);
+const minorAmount = z.string().trim().refine(amountOk, "Enter the amount received.").transform(toMinor);
 const isoDay = z.string().trim().refine(dateOk, "Enter the date the funds arrived.");
 export const planActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("approve_split") }),
@@ -351,9 +551,17 @@ export const planActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("reject_proof"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
   z.strictObject({ action: z.literal("void_payment"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give the reason for voiding this recorded amount.").max(1000) }),
   z.strictObject({
-    action: z.literal("record_payment"), seq: z.union([z.literal(1), z.literal(2)]), method: z.enum(["bank_transfer", "card"]),
-    amount: minorAmount, receivedOn: isoDay, shopifyOrder: z.string().trim().max(60).optional(),
-  }).superRefine((value, ctx) => { if (value.method === "card" && !value.shopifyOrder) ctx.addIssue({ code: "custom", path: ["shopifyOrder"], message: "Enter the Shopify order number." }); }),
+    action: z.literal("record_payment"), seq: z.number().int().min(1).max(12), method: z.enum(["bank_transfer", "card"]),
+    // Issue #180: the currency the transfer arrived in (EUR when left out); the amount is in that currency, its euro value at the rate locked on the offer.
+    // Issue #176: with `receivedAmount`, `amount` is the euro value and `receivedAmount` what arrived in `currency` (for the invoice).
+    amount: minorAmount, currency: z.enum(BANK_CURRENCIES).optional(), receivedOn: isoDay, shopifyOrder: z.string().trim().max(60).optional(),
+    receivedAmount: z.string().trim().refine(amountOk, "Enter the amount received in that currency.").transform(toMinor).optional(),
+  }).superRefine((value, ctx) => {
+    if (value.method === "card" && !value.shopifyOrder) ctx.addIssue({ code: "custom", path: ["shopifyOrder"], message: "Enter the Shopify order number." });
+    if (value.method === "card" && value.currency && value.currency !== "EUR") ctx.addIssue({ code: "custom", path: ["currency"], message: "Card payments are recorded in EUR." });
+  }),
+  // Issue #180: a funds reviewer issues one card payment link without a player request, at the full price + 5%, paid in full, with the reason.
+  z.strictObject({ action: z.literal("issue_card_link"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…)."), reason: z.string().trim().min(1, "Give the reason for the card link.").max(1000, "Keep this under 1,000 characters.") }),
   z.strictObject({ action: z.literal("funds_received") }),
   z.strictObject({ action: z.literal("approve_card"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…).") }),
   z.strictObject({ action: z.literal("decline_card"), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
@@ -363,12 +571,24 @@ export const planActionSchema = z.discriminatedUnion("action", [
   // Review round 4, items 5 and 6: a funds reviewer restarts deliveries the retry jobs gave up on.
   z.strictObject({ action: z.literal("retry_activation") }),
   z.strictObject({ action: z.literal("retry_welcome") }),
+  // Issue #186: a funds reviewer answers the player's "Need a different date?" request.
+  z.strictObject({ action: z.literal("approve_due_date"), requestId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) }),
+  z.strictObject({ action: z.literal("decline_due_date"), requestId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
+  // Issue #176: a funds reviewer retries an invoice the job gave up on.
+  z.strictObject({ action: z.literal("retry_invoice"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) }),
 ]);
 export type PlanActionBody = z.infer<typeof planActionSchema>;
 
-/** The amount due for a payment: the whole price for pay in full (the standard price after a card switch), else the first or second split amount. */
-export function amountDueMinor(plan: { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; paidInFullCard: boolean }, seq: 1 | 2): number {
-  if (plan.paidInFullCard) return seq === 1 ? plan.standardPriceMinor : 0;
+/**
+ * The amount due for a payment: the whole price for pay in full (after a card switch the card price: a staff-issued link's price, issue #180, or the standard price of an older card
+ * request), else the first or second split amount. Issue #178: a split paid in full ("I paid in full") is due as the full price in one payment (`fullPriceMinor`).
+ * Issue #174: with a Custom schedule, instalment `seq` of the schedule (1 to 12).
+ */
+export function amountDueMinor(plan: { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor?: number; splitFirstMinor: number | null; splitSecondMinor: number | null; paidInFullCard: boolean;
+  cardPriceMinor?: number | null; paidInFull?: boolean; schedule?: readonly { amountMinor: number }[] | null }, seq: number): number {
+  if (plan.paidInFullCard) return seq === 1 ? plan.cardPriceMinor ?? plan.standardPriceMinor : 0;
+  if (plan.paidInFull) return seq === 1 ? fullPriceMinor({ bt_price_minor: plan.btPriceMinor, standard_price_minor: plan.standardPriceMinor, saving_minor: plan.savingMinor ?? 0 }) : 0;
   if (plan.paymentOption !== "split") return seq === 1 ? plan.btPriceMinor : 0;
-  return (seq === 1 ? plan.splitFirstMinor : plan.splitSecondMinor) ?? 0;
+  if (plan.schedule?.length) return plan.schedule[seq - 1]?.amountMinor ?? 0;
+  return (seq === 1 ? plan.splitFirstMinor : seq === 2 ? plan.splitSecondMinor : 0) ?? 0;
 }

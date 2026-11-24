@@ -10,6 +10,8 @@ import { db } from "@/server/db";
 import { flowEnabled } from "@/server/payment-flow-runtime";
 import { envValue } from "@/server/runtime-env";
 import { todayIn } from "@/lib/payment-plan";
+import { bookFor } from "@/server/price-book";
+import { listLines } from "@/server/line-library";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +34,10 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   // Plan 0108 (item 13): with the switch on, a new registration is the closer setup of the new payment flow. A correction of an old registration keeps the old form.
   const newFlow = !correcting && await flowEnabled(await db());
   // Issue #152: the strategy call date defaults to today in the business time zone.
+  // Issue #174: the program and price dropdowns show only this account's Price Book list.
+  const book = newFlow ? await bookFor(await db(), current.user) : [];
+  // Issue #199: the struggle picker offers the Line library's active rows.
+  const lines = newFlow ? await listLines(await db()) : undefined;
   const businessToday = todayIn((await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila", Date.now());
   return (
     <div className="admin-grid">
@@ -39,7 +45,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
       <OnboardingSteps progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
-        <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} businessToday={businessToday} />
+        <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} businessToday={businessToday} book={book} lines={lines} />
       </div>
     </div>
   );

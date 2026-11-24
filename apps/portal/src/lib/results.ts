@@ -1,0 +1,65 @@
+import { z } from "zod";
+import { LEVEL_TIERS } from "./registration";
+import type { LevelTier } from "./registration";
+import { countryName } from "./payment-plan";
+import { regionOf } from "./regions";
+import type { Region } from "./regions";
+
+/**
+ * The Results list (issue #184): real FXP results, entered by an admin, that an unpaid player sees before paying. Pure: shared by the admin page, the API, the unpaid Home and the tests.
+ * A row has no surname, club name, salary or contact data, so none of it can reach a player's screen. Only rows with the player's permission confirmed are ever shown.
+ */
+/** Strongest first (JAY to confirm the list). */
+export const RESULT_OUTCOMES = [{ value: "signed_paid", label: "Signed paid contract" }, { value: "signed", label: "Signed" }, { value: "trial", label: "Trial" }] as const;
+export type ResultOutcome = typeof RESULT_OUTCOMES[number]["value"];
+/** The most results the unpaid Home shows, and the count a region needs before its own results are used. */
+export const RESULT_LIMIT = 3;
+/** The label above the results: FXP players' results, never "your results". */
+export const RESULTS_LABEL = "Results from FXP players.";
+
+export type Result = {
+  id: string; label: string; country: string; levelTier: LevelTier; outcome: ResultOutcome; month: string;
+  permissionConfirmed: boolean; permissionConfirmedAt: string | null; permissionConfirmedBy: string | null; archived: boolean;
+};
+
+const OUTCOME_RANK: Record<ResultOutcome, number> = { signed_paid: 0, signed: 1, trial: 2 };
+/** Level tiers, highest first. College or academy sits above Amateur only. */
+const TIER_RANK: Record<LevelTier, number> = { "Mid pro": 0, "Low pro": 1, "Semi pro": 2, "Low semi pro": 3, "College or academy": 4, Amateur: 5 };
+
+/** The strongest order: outcome, then level tier (highest first), then newest month, then id. Deterministic. */
+export const compareStrongest = (a: Result, b: Result) =>
+  OUTCOME_RANK[a.outcome] - OUTCOME_RANK[b.outcome] || TIER_RANK[a.levelTier] - TIER_RANK[b.levelTier] || b.month.localeCompare(a.month) || a.id.localeCompare(b.id);
+
+/** A row an unpaid player may see: permission confirmed and not archived. Every count and every pick uses this filter first. */
+export const isShowable = (row: Result) => row.permissionConfirmed && !row.archived;
+
+/**
+ * The rule (issue #184): if 3 or more permitted results are in the player's regions, the 3 strongest of them; otherwise FXP's 3 strongest permitted results overall
+ * (also when the player has no region, or is open to anywhere: pass an empty list). Fewer than 3 in total: those that exist. `mapping` is the country to region map.
+ */
+export function pickResults(rows: readonly Result[], regions: readonly Region[], mapping: (country: string) => Region | null = regionOf): Result[] {
+  const shown = rows.filter(isShowable).sort(compareStrongest), wanted = new Set(regions);
+  const inRegion = wanted.size ? shown.filter(row => { const region = mapping(row.country); return region !== null && wanted.has(region); }) : [];
+  return (inRegion.length >= RESULT_LIMIT ? inRegion : shown).slice(0, RESULT_LIMIT);
+}
+
+/** What a player sees: label, country, level, outcome and month. Nothing else leaves the server. */
+export type ResultCard = { id: string; label: string; country: string; level: string; outcome: string; month: string };
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const resultMonth = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+export const outcomeLabel = (outcome: string) => RESULT_OUTCOMES.find(item => item.value === outcome)?.label ?? outcome;
+export const resultCard = (row: Result): ResultCard => ({
+  id: row.id, label: row.label, country: countryName(row.country), level: row.levelTier, outcome: outcomeLabel(row.outcome), month: resultMonth(row.month),
+});
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** The admin form's body (create and edit). Archive is its own PATCH `{ archived }`. */
+export const resultSchema = z.strictObject({
+  label: z.string().trim().min(1, "Enter the player's first name or initials.").max(20, "Use the first name or initials only (20 characters or fewer)."),
+  country: z.string().trim().regex(/^[A-Za-z]{2}$/, "Choose the country.").transform(value => value.toUpperCase()),
+  levelTier: z.enum(LEVEL_TIERS, { message: "Choose the level tier." }),
+  outcome: z.enum(["signed_paid", "signed", "trial"], { message: "Choose the outcome." }),
+  month: z.string().regex(MONTH, "Enter the month."),
+  permissionConfirmed: z.boolean(),
+});
+export type ResultInput = z.infer<typeof resultSchema>;

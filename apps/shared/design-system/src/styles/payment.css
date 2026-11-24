@@ -26,10 +26,15 @@
 .ds-result{display:grid;justify-items:center;gap:var(--space-3);max-width:480px;margin:var(--space-8) auto;text-align:center}
 .ds-result__icon{display:grid;place-items:center;width:56px;height:56px;border-radius:16px;background:var(--gold-surface);color:var(--gold-text)}
 .ds-result--success .ds-result__icon{color:var(--success)}
+.ds-result--expired .ds-result__icon{background:var(--error-surface);color:var(--error)}
 .ds-result__title{margin:var(--space-2) 0 0;color:var(--ink);font-size:24px;letter-spacing:-.01em}
 .ds-result__details{display:grid;width:100%;margin:var(--space-4) 0 0;border-top:var(--ds-rule);text-align:left}
 .ds-result__row{display:flex;justify-content:space-between;gap:var(--space-4);padding:var(--space-3) 0;font-size:14px;border-bottom:var(--ds-rule)}
 .ds-result__row>dt{color:var(--muted)}.ds-result__row>dd{margin:0;color:var(--ink);font-weight:600;text-align:right}
+/* Issue #181: content between the line and the receipt (the "You're in" next steps). */
+.ds-result__extra{display:grid;gap:var(--space-2);width:100%;margin-top:var(--space-2);text-align:left}
+.ds-result__extra>:is(h2,h3){margin:0}
+.ds-result__extra>:is(ol,ul){display:grid;gap:var(--space-2);margin:0;padding-left:1.25em;color:var(--text-secondary,var(--ink))}
 .ds-result__action{display:grid;width:100%;margin-top:var(--space-4)}.ds-result__action>.btn{width:100%;justify-content:center}
 /* BankAccountTabs (UI refresh). */
 .ds-bank__account--tab[hidden]{display:none}
@@ -41,8 +46,12 @@
 .ds-result--start{grid-template-columns:auto minmax(0,1fr);justify-items:start;align-items:center;column-gap:var(--space-3);row-gap:var(--space-2);max-width:none;margin:0;padding:clamp(20px,3vw,32px);border:1px solid var(--line);border-radius:20px;background:var(--surface);text-align:left}
 .ds-result--start .ds-result__icon{grid-row:1;width:32px;height:32px;border-radius:10px}.ds-result--start .ds-result__icon svg{width:20px;height:20px}
 .ds-result--start .ds-result__title{grid-column:2;margin:0;font-size:22px}
-.ds-result--start .ds-result__line,.ds-result--start .ds-result__details,.ds-result--start .ds-result__action{grid-column:1/-1}
+.ds-result--start .ds-result__line,.ds-result--start .ds-result__extra,.ds-result--start .ds-result__details,.ds-result--start .ds-result__action{grid-column:1/-1}
 .ds-result--start .ds-result__details{width:100%;max-width:620px;margin-top:var(--space-3)}
 .ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}
 .ds-result--start .ds-result__details{margin-top:var(--space-4)}
 .ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}
+/* Issue #171: each detail has its own copy button. */
+.ds-bank__row{align-items:center}
+.ds-bank__amount{display:flex;flex-wrap:wrap;gap:8px 16px}
+.ds-bank__reference-value.ds-copy-value{justify-content:flex-start}

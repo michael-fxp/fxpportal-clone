@@ -1,37 +1,60 @@
 "use client";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { ActionStack, Alert, Button, Checkbox, FormActions, UploadDropzone } from "@fxp/design-system";
+import { ActionStack, Alert, Button, Checkbox, ChoiceGroup, DatePicker, FormActions, FormField, TextareaField, UploadDropzone } from "@fxp/design-system";
+import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile } from "@/lib/receipt";
-import { TERMS_ACCEPT_LABEL, TERMS_VERSION } from "@/lib/payment-plan";
+import { TERMS_VERSION, sentTickLabel } from "@/lib/payment-plan";
 
-/** The terms acceptance on /player/payment (plan 0108, item 4). Sends the version the player read; the page reloads into the payment screen. */
-export function TermsForm() {
-  const [accepted, setAccepted] = useState(false), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!accepted) { setError("Tick the box to accept the Terms of Service."); return; }
-    setBusy(true); setError("");
-    try {
-      const response = await fetch("/api/player/payment/terms", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accept: true, version: TERMS_VERSION }) });
-      if (response.ok) { location.reload(); return; }
-      setError(((await response.json().catch(() => ({}))) as { error?: string }).error || "Your acceptance could not be saved. Try again.");
-    } catch { setError("We could not reach the server. Check your connection and try again."); }
-    finally { setBusy(false); }
-  }
+/** The message when the final tick is missing (the server answers the same). */
+export const SENT_TICK_MISSING = "Tick the box to confirm you sent the payment and agree to the Terms of Service.";
+
+/**
+ * The final tick of every proof upload (issue #180): "I sent [amount] with reference [reference] and agree to the Terms of Service", the Terms as a link to the public page. Ticking it
+ * accepts the Terms of Service; the upload sends the version with the proof.
+ */
+export function SentTick({ amount, reference, termsPath, checked, onChange, invalid }: { amount: string; reference: string; termsPath: string; checked: boolean; onChange: (checked: boolean) => void; invalid?: boolean }) {
+  const text = sentTickLabel(amount, reference), at = text.lastIndexOf("Terms of Service");
   return (
-    <form noValidate onSubmit={submit} aria-label="Accept the Terms of Service">
-      <Checkbox name="terms" label={TERMS_ACCEPT_LABEL} checked={accepted} aria-invalid={error ? true : undefined} onChange={event => { setAccepted(event.target.checked); setError(""); }} />
-      <ActionStack notice={error ? <Alert tone="error" title="Not accepted yet">{error}</Alert> : undefined}>
-        <FormActions align="start" submitLabel={busy ? "Saving…" : "Accept and continue"} busy={busy} />
-      </ActionStack>
-    </form>
+    <Checkbox name="sentTick" checked={checked} aria-invalid={invalid ? true : undefined} onChange={event => onChange(event.target.checked)}
+      label={<>{text.slice(0, at)}<a href={termsPath} target="_blank" rel="noopener noreferrer">Terms of Service</a>{text.slice(at + "Terms of Service".length)}</>} />
   );
 }
 
-/** The proof upload (plan 0108). The file is checked here with the server's own rules; an invalid file is refused with a message and nothing changes (item 22). */
-export function ProofForm({ submitLabel = "Upload proof of payment", title = "Upload proof of payment" }: { submitLabel?: string; title?: string | null } = {}) {
+/** The currencies the player can pay in, each with its amount at the locked rate (issue #180). Shown only when there is more than one. */
+export function CurrencyChoice({ accounts, value, onChange, label = "Pay in another currency", name = "payCurrency" }: { accounts: readonly BankAccountBlock[]; value: string; onChange: (currency: string) => void; label?: string; name?: string }) {
+  if (accounts.length < 2) return null;
+  return <ChoiceGroup label={label} name={name} value={value} onChange={onChange}
+    options={accounts.map(account => ({ value: account.currency, label: account.amounts?.[0] ? `${account.currency} · ${account.amounts[0]}` : account.currency }))} />;
+}
+
+/** Sends a proof with the tick's Terms version and the chosen currency. Answers the error to show, or "" when it went in. */
+export async function sendProof(file: File, currency: string, payInFull = false, secondDueOn?: string): Promise<string> {
+  try {
+    const body = new FormData();
+    body.set("proof", file, file.name);
+    body.set("terms", TERMS_VERSION);
+    if (currency) body.set("currency", currency);
+    // Issue #178: "I paid in full" on a 2-payment split (first proof only).
+    if (payInFull) body.set("payInFull", "1");
+    // Issue #186: the picked second payment date (first proof of a Split that needs it).
+    if (secondDueOn) body.set("secondDueOn", secondDueOn);
+    const response = await fetch("/api/player/payment/proof", { method: "POST", body });
+    if (response.ok) return "";
+    return ((await response.json().catch(() => ({}))) as { error?: string }).error || "Your proof could not be sent. Try again.";
+  } catch { return "We could not reach the server. Check your connection and try again."; }
+}
+
+/**
+ * The proof upload for the rest of a short first payment and for the second split payment (plan 0108). The file is checked here with the server's own rules; an invalid file is
+ * refused with a message and nothing changes (item 22). Issue #180: the currency sent (when there is a choice) and the required "I sent it" tick.
+ */
+export function ProofForm({ submitLabel = "Upload proof of payment", title = "Upload proof of payment", accounts, reference, termsPath }: {
+  submitLabel?: string; title?: string | null; accounts: readonly BankAccountBlock[]; reference: string; termsPath: string;
+}) {
   const [file, setFile] = useState<File | undefined>(), [error, setError] = useState(""), [sendError, setSendError] = useState(""), [busy, setBusy] = useState(false);
+  const [currency, setCurrency] = useState((accounts.find(account => account.primary) ?? accounts[0])?.currency ?? ""), [ticked, setTicked] = useState(false);
+  const amount = accounts.find(account => account.currency === currency)?.amounts?.[0] ?? "";
   async function choose(files: File[]) {
     const next = files[0], checked = next ? await checkReceiptFile(next) : undefined;
     setError(checked && !checked.ok ? checked.message : ""); setSendError("");
@@ -41,21 +64,19 @@ export function ProofForm({ submitLabel = "Upload proof of payment", title = "Up
     event.preventDefault();
     if (busy) return;
     if (!file) { setSendError(RECEIPT_MESSAGES.missing.replace("payment receipt", "proof of payment")); return; }
+    if (!ticked) { setSendError(SENT_TICK_MISSING); return; }
     setBusy(true); setSendError("");
-    try {
-      const body = new FormData();
-      body.set("proof", file, file.name);
-      const response = await fetch("/api/player/payment/proof", { method: "POST", body });
-      if (response.ok) { location.reload(); return; }
-      setSendError(((await response.json().catch(() => ({}))) as { error?: string }).error || "Your proof could not be sent. Try again.");
-    } catch { setSendError("We could not reach the server. Check your connection and try again."); }
-    finally { setBusy(false); }
+    const problem = await sendProof(file, currency);
+    if (!problem) { location.reload(); return; }
+    setSendError(problem); setBusy(false);
   }
   return (
     <form className="pay-form" noValidate onSubmit={submit} aria-label="Proof of payment">
       {title && <h2 className="section-title">{title}</h2>}
+      <CurrencyChoice accounts={accounts} value={currency} onChange={setCurrency} label="Currency you sent" name="proofCurrency" />
       <UploadDropzone id="proof" label="Proof of payment *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
         prompt="Drag your proof of payment here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={file ? [file] : []} onChange={files => void choose(files)} error={error} />
+      <SentTick amount={amount || "the amount due"} reference={reference} termsPath={termsPath} checked={ticked} onChange={value => { setTicked(value); setSendError(""); }} invalid={sendError === SENT_TICK_MISSING} />
       <ActionStack notice={sendError ? <Alert tone="error" title="Proof not sent">{sendError}</Alert> : undefined}>
         <FormActions align="start" submitLabel={busy ? "Sending…" : submitLabel} busy={busy} />
       </ActionStack>
@@ -70,4 +91,61 @@ export function SignOutLink() {
     location.assign("/login");
   }
   return <p><Button variant="clear" size="small" onClick={() => void signOut()}>Sign out</Button></p>;
+}
+
+/** Issue #185: the player's one request to reopen an expired offer. On success the page reloads and shows "Request received" (the server keeps the state). */
+export function ReopenRequestButton() {
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function ask() {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/player/payment/reopen", { method: "POST" });
+      if (response.ok) { location.reload(); return; }
+      setError(((await response.json().catch(() => ({}))) as { error?: string }).error || "Your request could not be sent. Try again.");
+    } catch { setError("We could not reach the server. Check your connection and try again."); }
+    setBusy(false);
+  }
+  return <ActionStack notice={error ? <Alert tone="error">{error}</Alert> : undefined}><Button type="button" loading={busy} onClick={ask}>Request to reopen</Button></ActionStack>;
+}
+
+/**
+ * Issue #186: "Need a different date?" on the second payment: a link that opens the date and the reason (required, 1,000 characters or fewer). A funds reviewer approves or
+ * declines it; one request is open at a time. `min` is tomorrow in the offer's zone.
+ */
+export function DueDateRequest({ min }: { min: string }) {
+  const [open, setOpen] = useState(false), [date, setDate] = useState(""), [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [fields, setFields] = useState<Record<string, string>>({});
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const missing: Record<string, string> = {};
+    if (!date) missing.date = "Choose the date you need.";
+    if (!reason.trim()) missing.reason = "Tell us why you need a different date.";
+    setFields(missing); setError("");
+    if (Object.keys(missing).length) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/player/payment/due-date", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date, reason }) });
+      if (response.ok) { location.reload(); return; }
+      const answer = (await response.json().catch(() => ({}))) as { error?: string; fields?: Record<string, string> };
+      setFields(answer.fields ?? {}); setError(answer.error || "Your request could not be sent. Try again.");
+    } catch { setError("We could not reach the server. Check your connection and try again."); }
+    setBusy(false);
+  }
+  if (!open) return <button type="button" className="link" onClick={() => setOpen(true)}>Need a different date?</button>;
+  return (
+    <form className="fxp-stack" onSubmit={event => void submit(event)} noValidate>
+      <FormField label="Date you need" required error={fields.date}>
+        <DatePicker name="date" value={date} min={min} placeholder="Choose a date" required aria-invalid={!!fields.date || undefined} onChange={setDate} />
+      </FormField>
+      <FormField label="Why do you need a different date?" required error={fields.reason} help="We read this before we answer.">
+        <TextareaField bare rows={3} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} aria-invalid={!!fields.reason || undefined} />
+      </FormField>
+      <ActionStack notice={error ? <Alert tone="error" title="Not sent">{error}</Alert> : undefined}>
+        <div className="fxp-row">
+          <Button variant="clear" type="button" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+          <Button type="submit" loading={busy}>Send request</Button>
+        </div>
+      </ActionStack>
+    </form>
+  );
 }

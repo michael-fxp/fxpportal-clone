@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, DatePicker, DetailHeader, Dropdown, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, StatusBadge, TextareaField, buttonClass } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import type { StatusTone } from "@fxp/design-system";
-import { PAYMENT_METHODS, countryName } from "@/lib/payment-plan";
+import { PAYMENT_METHODS, countryName, moneyMinor } from "@/lib/payment-plan";
 import { longDate, longDateTime } from "@/lib/dates";
 import type { PlanReview } from "@/server/payment-flow";
 import type { RegistrationStatus } from "@/lib/player-approvals";
@@ -11,10 +11,11 @@ import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
 import { OfferTimeFields } from "./letter-setup-section";
 import { emptySetup } from "@/lib/payment-plan";
+import { recipientLabel } from "@/lib/email-alerts";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "proof" | "record" | "funds" | "login";
+type Spot = "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 
 /**
@@ -26,6 +27,11 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
   const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
+  // Issue #180: the currency each transfer arrived in, defaulting to what the player declared with the waiting proof, else the plan's payment currency (issue #176); the card link
+  // form (invoice link and reason). The amount is typed in that currency (its euro value at the locked rate counts), so it is also the amount received for the invoice.
+  const declaredOf = (seq: number) => initial.payments.find(payment => payment.seq === seq && payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt)?.declaredCurrency ?? initial.paymentCurrency;
+  const [currency, setCurrency] = useState(declaredOf(1)), [secondCurrency, setSecondCurrency] = useState(declaredOf(initial.second?.seq ?? 2));
+  const [linkUrl, setLinkUrl] = useState(""), [linkReason, setLinkReason] = useState(""), [dueReason, setDueReason] = useState("");
   const { reviewer } = review;
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
   const notice = (at: Spot) => message?.at === at ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
@@ -34,9 +40,26 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/plan`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string };
-      if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "success", text: done, at }); setReason(""); setCardReason(""); if (data.review.status === "card_link_sent") setMethod("card"); }
+      const short = (data as { shortOfQuote?: string; quote?: string }).shortOfQuote;
+      if (response.ok && data.review) {
+        setReview(data.review); setMessage({ tone: "success", text: short ? `${done} It is ${short} short of the locked quote of ${(data as { quote?: string }).quote}; the rest stays due.` : done, at }); setReason(""); setCardReason("");
+        if (data.review.status === "card_link_sent") { setMethod("card"); setCurrency("EUR"); }
+        if (at === "cardLink") { setLinkUrl(""); setLinkReason(""); }
+        if (at === "dueDate") setDueReason("");
+      }
       else setMessage({ tone: "error", text: data.error || "The change could not be saved. Try again.", at });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at }); }
+    finally { setBusy(false); }
+  }
+  // Issue #200: an admin clears "Needs Jaden's review" once the opening written for an "Other" struggle is checked.
+  async function clearGoalsReview() {
+    setBusy(true); setMessage(null);
+    try {
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/goals-review`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string };
+      if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "success", text: "Marked as reviewed.", at: "goalsReview" }); }
+      else setMessage({ tone: "error", text: data.error || "The review could not be saved. Try again.", at: "goalsReview" });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "goalsReview" }); }
     finally { setBusy(false); }
   }
   // Plan 0109, Gap 4: Resend login link (player or parent) and Invite parent. The answer is the updated review; the link itself never reaches the page.
@@ -67,21 +90,67 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     finally { setBusy(false); }
   }
   const setup = [
-    { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows }, { label: "Payment option", value: review.paymentOption === "split" ? "Split" : "Pay in full" },
-    { label: "Bank transfer price", value: review.price, figure: true }, { label: "Standard price", value: review.standardPrice, figure: true }, { label: "Saving", value: review.saving, figure: true },
-    ...(review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
-    { label: "Offer expiry", value: review.offerDeadlineText ?? longDate(review.offerExpiresOn) }, { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
-    { label: "Rate fixed", value: review.fxCurrency ? `${review.fxRate} ${review.fxCurrency} per EUR` : "EUR" }, { label: "Reference", value: review.reference, figure: true },
+    { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows },
+    { label: "Payment option", value: review.split?.schedule.length ? "Custom" : review.paymentOption === "split" ? (review.paidInFull ? "Split, player paid in full" : "Split") : "Full" },
+    // Issue #174: the agreed price is the price (no standard price or saving); the Price Book list it came from, and whether the closer overrode it.
+    { label: "Price", value: review.price, figure: true }, { label: "Full price (card)", value: review.standardPrice, figure: true },
+    ...(review.priceList ? [{ label: "Price list", value: `${review.priceList}${review.priceOverride ? " · custom amount, needs approval" : ""}` }] : []),
+    ...(review.split?.schedule.length ? review.split.schedule.map(item => ({ label: `Instalment ${item.seq}`, value: `${item.amount} by ${longDate(item.dueOn)}` }))
+      : review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
+    { label: "Offer expiry", value: review.offerDeadlineText ?? longDate(review.offerExpiresOn) },
+    // Issue #185: the player's one reopen request and the reopen it led to.
+    ...(review.reopenRequestedAt ? [{ label: "Reopen", value: `Reopen requested at ${when(review.reopenRequestedAt)}${review.reopenedAt ? `. Reopened at ${when(review.reopenedAt)} (player request)` : ""}` }] : []),
+    { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
+    { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)}${review.ratesSource === "airwallex" ? ", Airwallex" : ""})` : ""}` : "EUR only" },
+    { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
+    // Issue #186: fully paid, so the team presents the player to clubs.
+    ...(review.clubOutreachStartedAt ? [{ label: "Club outreach", value: `Club outreach started ${when(review.clubOutreachStartedAt)}` }] : []),
     { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})` : "Not yet" },
   ];
   const recordable = reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status);
+  // Issue #180: the locked quote of what is due now in the chosen currency, and whether the amount typed is below it (staff can still record it).
+  const quoteOf = (seq: 1 | 2, code: string) => review.quotes.find(quote => quote.seq === seq && quote.currency === code);
+  const currencies = (seq: 1 | 2) => review.quotes.filter(quote => quote.seq === seq).map(quote => quote.currency);
+  const shortfall = (seq: 1 | 2, code: string, typed: string) => {
+    const quote = quoteOf(seq, code), minor = Math.round(Number(typed) * 100);
+    return quote && typed && Number.isFinite(minor) && minor > 0 && minor < quote.amountMinor ? moneyMinor(quote.amountMinor - minor, code) : null;
+  };
+  const quoteLine = (seq: 1 | 2, code: string, typed: string) => {
+    const quote = quoteOf(seq, code), short = shortfall(seq, code, typed);
+    return <>
+      {quote && <p className="muted">Locked quote for what is due now: <strong className="fxp-figure">{quote.text}</strong>{code !== "EUR" ? " (at the rate locked on the offer)" : ""}.</p>}
+      {short && <Alert tone="warning" title="Below the locked quote">This is {short} short of the quote in {code}. You can still record it; the rest stays due.</Alert>}
+    </>;
+  };
+  const firstCurrency = method === "card" ? "EUR" : currency;
   return (
     <div className="admin-grid plan-review">
       <DetailHeader title={review.playerName || review.playerEmail} meta={[review.playerEmail]} badges={<StatusBadge tone={TONE[review.status] ?? "neutral"}>{review.statusLabel}</StatusBadge>} />
+      <EmailAlerts alerts={review.emailAlerts} />
       {!reviewer && <Alert tone="info">Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.</Alert>}
       <OnboardingSteps progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />
       <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: "Amount due now", value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
+        {/* Issue #198: the goal, target regions and struggles confirmed on the call. Staff only: the player never sees the struggles. */}
+        {review.goals && (
+          <Card className="plan-goals">
+            <div className="plan-review__head"><h2>Goal and struggles</h2>{review.goals.needsReview && <StatusBadge tone="warning">Needs Jaden&apos;s review</StatusBadge>}</div>
+            <PropertyList aria-label="Goal and struggles" labelWidth={160}>
+              <PropertyRow label="The move">{review.goals.move}</PropertyRow>
+              <PropertyRow label="What it's for">{review.goals.purposes.join(" · ")}</PropertyRow>
+              <PropertyRow label="Target regions">{review.goals.regions.join(" · ")}</PropertyRow>
+              <PropertyRow label="Struggles">{review.goals.struggles.length ? review.goals.struggles.join(" · ") : "None given"}</PropertyRow>
+              {/* Issue #200: the closer's lines for an "Other" struggle and the letter opening as saved (what the letter prints). */}
+              {review.goals.otherLines && <PropertyRow label="Their struggle, in the letter">{`Problem: ${review.goals.otherLines.problemLine}. Fix (group ${review.goals.otherLines.fixGroup}): ${review.goals.otherLines.fixLine}.`}</PropertyRow>}
+              {review.goals.opening && <PropertyRow label="Letter opening">{review.goals.opening}</PropertyRow>}
+            </PropertyList>
+            {review.canClearReview && (
+              <ActionStack notice={notice("goalsReview")}>
+                <Button variant="secondary" type="button" disabled={busy} onClick={() => void clearGoalsReview()}>Mark as reviewed</Button>
+              </ActionStack>
+            )}
+          </Card>
+        )}
         {review.activationFailedAt && (
           <Card>
             <Alert tone="warning" title="Setup not sent">The account, letter or set-password email could not be sent after several tries ({when(review.activationFailedAt)}). Check the email address and the mail service, then retry.</Alert>
@@ -108,7 +177,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             </PropertyList>
             {reviewer && review.card.open && review.status === "card_requested" && (
               <div className="fxp-stack card-review__actions">
-                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the standard price of {review.standardPrice} (&quot;FXP {review.package} Program, standard price, paid in full&quot;) and paste its invoice link.</Alert>
+                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the full price of {review.standardPrice} (&quot;FXP {review.package} Program, paid in full&quot;) and paste its invoice link.</Alert>
                 <FormField label="Shopify invoice link"><Input name="invoiceUrl" type="url" value={invoiceUrl} onChange={event => setInvoiceUrl(event.target.value)} placeholder="https://" /></FormField>
                 <FormField label="Reason (for a decline)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={cardReason} onChange={event => setCardReason(event.target.value)} /></FormField>
                 <ActionStack notice={notice("card")}>
@@ -132,12 +201,43 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {!(reviewer && review.card.open) && notice("card")}
           </Card>
         )}
+        {(review.cardLinks.length > 0 || review.canIssueCardLink) && (
+          <Card className="card-review">
+            <div className="plan-review__head"><h2>Card link</h2>{review.cardLinks[0] && <StatusBadge tone={review.cardLinks[0].open ? "info" : "neutral"}>{review.cardLinks[0].open ? (review.cardLinks[0].cancelledAt ? "Invoice cancelled" : "Open") : "Closed"}</StatusBadge>}</div>
+            {review.cardLinks.map(link => (
+              <PropertyList key={link.id} aria-label="Card link" labelWidth={160}>
+                <PropertyRow label="Issued">{when(link.issuedAt)} by {link.issuedBy}</PropertyRow>
+                <PropertyRow label="Reason">{link.reason}</PropertyRow>
+                <PropertyRow label="Card price">{link.price}, paid in full</PropertyRow>
+                <PropertyRow label="Shopify invoice"><a href={link.invoiceUrl} target="_blank" rel="noopener noreferrer">open the invoice</a>{link.cancelledAt ? ` · cancelled ${when(link.cancelledAt)}` : ""}</PropertyRow>
+                {link.closedAt && <PropertyRow label="Closed">{when(link.closedAt)}</PropertyRow>}
+              </PropertyList>
+            ))}
+            {reviewer && review.status === "card_link_sent" && review.cardLinks[0]?.open && !review.card?.open && (
+              <ActionStack notice={notice("cardLink")}>
+                <ButtonGroup label="Card link actions">
+                  {!review.cardLinks[0].cancelledAt && <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm("Record that you cancelled the unpaid Shopify invoice?")) void act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "cardLink"); }}>Invoice cancelled</ButtonGroupItem>}
+                  <ButtonGroupItem disabled={busy || !review.cardLinks[0].cancelledAt} onClick={() => void act({ action: "return_to_bank" }, "Returned to bank transfer. The link was removed.", "cardLink")}>Return to bank transfer</ButtonGroupItem>
+                </ButtonGroup>
+              </ActionStack>
+            )}
+            {review.canIssueCardLink && (
+              <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={event => { event.preventDefault(); if (window.confirm(`Issue a card link at ${review.cardLinkPrice}, paid in full? The player is told by email.`)) void act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink"); }}>
+                <Alert tone="info" title="Card payment is not offered on request">Only when the team agrees. Create the Shopify draft order by hand at {review.cardLinkPrice} (the full price + 5%, paid in full; a split becomes one payment) and paste its invoice link. The player sees the price, never how it was worked out.</Alert>
+                <FormField label="Shopify invoice link" required><Input name="cardLinkUrl" type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} placeholder="https://" /></FormField>
+                <FormField label="Why card" required help="Kept on the player record and in the evidence log. The player does not see it."><TextareaField bare rows={2} maxLength={1000} value={linkReason} onChange={event => setLinkReason(event.target.value)} /></FormField>
+                <ActionStack notice={notice("cardLink")}><Button type="submit" variant="secondary" disabled={busy || !linkUrl.trim() || !linkReason.trim()}>Issue card link</Button></ActionStack>
+              </form>
+            )}
+            {!reviewer && notice("cardLink")}
+          </Card>
+        )}
         {review.split?.custom && (
           <Card>
-            <h2>Split approval</h2>
+            <h2>{review.priceOverride ? "Custom price approval" : "Split approval"}</h2>
             {review.split.approvedAt ? <p>Approved {when(review.split.approvedAt)}.</p> : review.split.declinedAt ? <p>Declined {when(review.split.declinedAt)}: {review.split.declineReason}</p> : (
               <div className="fxp-stack">
-                <p className="muted">The amounts or the due date are not the default. The letter, the account and the set-password link go out only after approval.</p>
+                <p className="muted">{review.priceOverride ? "The closer entered a custom amount or a Custom plan." : "The amounts or the due date are not the default."} The letter, the account and the set-password link go out only after approval.</p>
                 {reviewer && <>
                   <FormField label="Reason (for a decline)"><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
                   <ActionStack notice={notice("split")}>
@@ -175,8 +275,9 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {review.payments.length === 0 && <p className="muted">No proof of payment yet.</p>}
             {review.payments.map(payment => (
               <div key={payment.id} className="plan-review__payment">
-                <p><strong>{payment.seq === 1 ? "First payment" : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.voidedAt ? ` · voided: ${payment.voidReason}` : payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
-                {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.amount} received {payment.receivedOn ? longDate(payment.receivedOn) : ""}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
+                <p><strong>{payment.seq === 1 ? "First payment" : review.split?.schedule.length ? `Instalment ${payment.seq}` : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.voidedAt ? ` · voided: ${payment.voidReason}` : payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
+                {payment.declared && <p className="muted">Player ticked they sent {payment.declared} ({payment.declaredCurrency})</p>}
+                {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.received ? `${payment.received} (${payment.amount}${payment.paidRate ? " at the locked rate" : ""})` : payment.amount} received {payment.receivedOn ? longDate(payment.receivedOn) : ""}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
                 {reviewer && voidable(payment) && (
                   <ButtonGroup label="Recorded part actions">
                     <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => { if (window.confirm(`Void the recorded ${payment.amount ?? "amount"}? It stops counting; record the right amount after.`)) void act({ action: "void_payment", paymentId: payment.id, reason }, "Recorded part voided. Record the right amount.", "proof"); }}>Void recorded part</ButtonGroupItem>
@@ -195,15 +296,16 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {notice("proof")}
           </div>
           {recordable && (
-            <form className="fxp-stack plan-review__section" aria-label="Record payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 1, method, amount, receivedOn, ...(method === "card" ? { shopifyOrder: order } : {}) }, "Payment recorded.", "record"); }}>
+            <form className="fxp-stack plan-review__section" aria-label="Record payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 1, method, amount, currency: firstCurrency, receivedOn, ...(method === "card" ? { shopifyOrder: order } : {}) }, "Payment recorded.", "record"); }}>
               <h3>Record payment</h3>
-              <p className="muted">Check the bank (or Shopify) for the reference {review.reference} first. Enter the amount that arrived.</p>
+              <p className="muted">Check the bank (or Shopify) for the reference {review.reference} first. Enter the amount that arrived, in the currency it arrived in.</p>
               <div className="wizard-grid">
                 <FormField label="Method"><Dropdown name="method" options={PAYMENT_METHODS} value={method} onChange={setMethod} /></FormField>
-                <FormField label="Amount received"><MoneyInput name="amount" currency="EUR" value={amount} onChange={setAmount} /></FormField>
+                <FormField label="Amount received"><MoneyInput name="amount" currency={firstCurrency} currencies={method === "card" ? undefined : currencies(1)} onCurrencyChange={setCurrency} value={amount} onChange={setAmount} /></FormField>
                 <FormField label="Date received"><DatePicker name="receivedOn" value={receivedOn} onChange={setReceivedOn} /></FormField>
                 {method === "card" && <FormField label="Shopify order number"><Input name="shopifyOrder" value={order} onChange={event => setOrder(event.target.value)} /></FormField>}
               </div>
+              {quoteLine(1, firstCurrency, amount)}
               <ActionStack notice={notice("record")}><Button type="submit" variant="secondary" disabled={busy}>Record payment</Button></ActionStack>
             </form>
           )}
@@ -218,26 +320,78 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         </Card>
         {review.second && (
           <Card>
-            <h2>Second payment</h2>
+            <h2>{review.second.title}</h2>
             <div className="fxp-stack">
               <p>{review.second.amount} due {review.second.dueOn ? longDate(review.second.dueOn) : "28 days after the first funds"}{review.second.recorded ? " · recorded" : ""}</p>
+              {/* Issue #186: overdue from the day after the due date until recorded in full (the 4-day flag below is separate). Opportunities Apply must block while this is true. */}
+              {review.secondOverdue && <Alert tone="error" title="Second payment overdue">The due date has passed and the second payment is not recorded in full.</Alert>}
+              {review.dueDateRequest && (
+                <div className="fxp-stack" aria-label="Date change request">
+                  <h3>Date change request</h3>
+                  <PropertyList aria-label="Date change request">
+                    <PropertyRow label="Requested date">{longDate(review.dueDateRequest.requestedOn)}</PropertyRow>
+                    {review.dueDateRequest.currentOn && <PropertyRow label="Due date then">{longDate(review.dueDateRequest.currentOn)}</PropertyRow>}
+                    <PropertyRow label="Reason">{review.dueDateRequest.reason}</PropertyRow>
+                    <PropertyRow label="Requested">{when(review.dueDateRequest.requestedAt)}</PropertyRow>
+                    <PropertyRow label="Status">{review.dueDateRequest.status === "open" ? "Waiting for a decision" : `${review.dueDateRequest.status === "approved" ? "Approved" : "Declined"} ${when(review.dueDateRequest.actedAt)}`}</PropertyRow>
+                    {review.dueDateRequest.declineReason && <PropertyRow label="Declined">{review.dueDateRequest.declineReason}</PropertyRow>}
+                  </PropertyList>
+                  {review.canActDueDate && <>
+                    <FormField label="Reason (for a decline)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={dueReason} onChange={event => setDueReason(event.target.value)} /></FormField>
+                    <ActionStack notice={notice("dueDate")}>
+                      <ButtonGroup label="Date change decision">
+                        <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "approve_due_date", requestId: review.dueDateRequest!.id }, "Approved. The new due date is set and the reminders start again for it.", "dueDate")}>Approve</ButtonGroupItem>
+                        <ButtonGroupItem disabled={busy || !dueReason.trim()} onClick={() => void act({ action: "decline_due_date", requestId: review.dueDateRequest!.id, reason: dueReason }, "Declined. The player sees your reason; the due date stays.", "dueDate")}>Decline</ButtonGroupItem>
+                      </ButtonGroup>
+                    </ActionStack>
+                  </>}
+                  {!review.canActDueDate && notice("dueDate")}
+                </div>
+              )}
               {review.second.stillDue && <Alert tone="warning" title="Short transfer">{review.second.stillDue} of the second payment is still due. Reminders and flags go on until it is recorded in full.</Alert>}
               {review.second.overdueAt && <Alert tone={review.second.overdueClearedAt ? "info" : "warning"} title={review.second.overdueClearedAt ? "Overdue flag cleared" : "Payment overdue"}>
                 Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}
               </Alert>}
               {reviewer && !review.second.recorded ? (
-                <form className="fxp-stack" aria-label="Record second payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 2, method: "bank_transfer", amount: second.amount, receivedOn: second.receivedOn }, "Second payment recorded.", "second"); }}>
+                <form className="fxp-stack" aria-label={`Record ${review.second.title.toLowerCase()}`} onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: review.second!.seq, method: "bank_transfer", amount: second.amount, currency: secondCurrency, receivedOn: second.receivedOn }, `${review.second!.title} recorded.`, "second"); }}>
                   <p className="muted">Bank transfer only. Check the bank for the reference {review.reference} first. The status stays Funds received.</p>
                   <div className="wizard-grid">
-                    <FormField label="Amount received"><MoneyInput name="secondAmount" currency="EUR" value={second.amount} onChange={value => setSecond({ ...second, amount: value })} /></FormField>
+                    <FormField label="Amount received"><MoneyInput name="secondAmount" currency={secondCurrency} currencies={currencies(2)} onCurrencyChange={setSecondCurrency} value={second.amount} onChange={value => setSecond({ ...second, amount: value })} /></FormField>
                     <FormField label="Date received"><DatePicker name="secondReceivedOn" value={second.receivedOn} onChange={value => setSecond({ ...second, receivedOn: value })} /></FormField>
                   </div>
-                  <ActionStack notice={notice("second")}><Button type="submit" variant="secondary" disabled={busy}>Record second payment</Button></ActionStack>
+                  {quoteLine(2, secondCurrency, second.amount)}
+                  <ActionStack notice={notice("second")}><Button type="submit" variant="secondary" disabled={busy}>Record {review.second.title.toLowerCase()}</Button></ActionStack>
                 </form>
               ) : notice("second")}
             </div>
           </Card>
         )}
+        <Card>
+          <h2>Invoices</h2>
+          <div className="fxp-stack">
+            <PropertyList>
+              <PropertyRow label="VAT">{review.vat.stateLabel}{review.vat.state === "potential" ? ` · ${review.vat.decisionLabel}${review.vat.decidedAt ? ` (${when(review.vat.decidedAt)})` : ""}` : ""}</PropertyRow>
+              <PropertyRow label="Invoice details">{review.invoiceDetails
+                ? `${review.invoiceDetails.legalName}, ${review.invoiceDetails.street}, ${review.invoiceDetails.postcode} ${review.invoiceDetails.city}, ${review.invoiceDetails.countryName} · ${review.invoiceDetails.email}`
+                : "Not sent yet. The player sees the invoice details screen after the payment."}</PropertyRow>
+            </PropertyList>
+            {review.vat.state === "potential" && !review.vat.decision && <p className="muted">A Potential VAT offer. Its invoices wait for the VAT reviewer&apos;s tick in Approvals, VAT tab.</p>}
+            {review.invoices.length === 0 && <p className="muted">No invoice yet. One is made for each confirmed receipt: the first payment at Funds received, a second payment when it is recorded.</p>}
+            {review.invoices.map(invoice => (
+              <div key={invoice.paymentId} className="plan-review__payment">
+                <p><strong>{invoice.seq === 1 ? "First payment" : "Second payment"}</strong> · {invoice.amount} · <StatusBadge tone={invoice.status === "issued" ? "success" : invoice.status === "failed" || invoice.status === "void_pending" ? "warning" : "info"}>{invoice.statusLabel}</StatusBadge></p>
+                <p className="muted">{invoice.invoiceNumber ? `Invoice ${invoice.invoiceNumber}` : "No invoice number yet"}{invoice.vat === null ? "" : invoice.vat ? " · with VAT" : " · no VAT"}{invoice.issuedAt ? ` · issued ${when(invoice.issuedAt)}` : ""}{invoice.emailedAt ? ` · emailed ${when(invoice.emailedAt)}` : ""}{invoice.error ? ` · last error: ${invoice.error}` : ""}</p>
+                {reviewer && (invoice.pdf || invoice.canRetry) && (
+                  <ButtonGroup label="Invoice actions">
+                    {invoice.pdf && <ButtonGroupItem onClick={() => window.open(`/api/approvals/${encodeURIComponent(review.id)}/invoices/${encodeURIComponent(invoice.paymentId)}`, "_blank", "noopener")}>Open invoice PDF</ButtonGroupItem>}
+                    {invoice.canRetry && <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "retry_invoice", paymentId: invoice.paymentId }, "Invoice retried.", "invoice")}>Retry invoice</ButtonGroupItem>}
+                  </ButtonGroup>
+                )}
+              </div>
+            ))}
+            {notice("invoice")}
+          </div>
+        </Card>
         {review.canSetExpiry && (
           <Card>
             <h2>Offer expiry</h2>
@@ -255,6 +409,24 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
 }
 
 type PlanEvent = PlanReview["events"][number];
+type EmailAlertItem = PlanReview["emailAlerts"][number];
+
+/** Issue #188: the player-facing emails not sent and not sent since, at the top of the review. Real failures in the error style; test-environment skips (mail guard, no mailer) muted. */
+function EmailAlerts({ alerts }: { alerts: readonly EmailAlertItem[] }) {
+  const failed = alerts.filter(alert => !alert.test), skipped = alerts.filter(alert => alert.test);
+  const list = (items: readonly EmailAlertItem[]) => (
+    <ul className="email-alerts__list">
+      {items.map(alert => <li key={`${alert.template}-${alert.recipient}`}><strong>{alert.templateLabel}</strong> to {recipientLabel(alert.recipient)}{alert.address ? ` (${alert.address})` : ""}: {alert.reason}, {when(alert.at)}</li>)}
+    </ul>
+  );
+  if (!alerts.length) return null;
+  return (
+    <div className="email-alerts" aria-label="Email alerts">
+      {failed.length > 0 && <Alert tone="error" title={failed.length === 1 ? "Email not sent" : `${failed.length} emails not sent`}>{list(failed)}<p className="email-alerts__note">This clears when the same email is sent to the same person.</p></Alert>}
+      {skipped.length > 0 && <Alert tone="neutral" title="Not sent (test environment)">{list(skipped)}<p className="email-alerts__note">Outside production only test addresses get email. This clears when the same email is sent.</p></Alert>}
+    </div>
+  );
+}
 const eventLabel = (kind: string) => { const text = kind.replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
 
 /** The evidence log (UI refresh): newest last as recorded, with search, an event filter and paging like the Players table. The export buttons stay for funds reviewers. */

@@ -1,6 +1,6 @@
 # Plan: Partner CV without contact information, and no partner Download
 
-Status: Built, not deployed (21 Nov 2026, branch `feat/113-cv-contact-redaction`, portal 0.5.0, Worker `@fxp/cv-info-redact` 0.1.0). Staging criteria (step 5, acceptance 33) wait for the staging pre-release.
+Status: Built, not deployed (21 Nov 2026, branch `feat/113-cv-contact-redaction`, portal 0.5.0, Worker `@fxp/cv-info-redact` 0.1.0). Staging (acceptance 33) checked on v0.5.1-staging, 21 Nov 2026 (see As built).
 
 The contract is GitHub issue #142 (reviewed Sol Medium 9/10, owner and Senior Developer decisions). This plan follows it and does not redesign it; where the two differ, the issue wins, except for the line references corrected below (base moved from `60ffc3fa` to `8cdab795`).
 Source: meeting notes 17 Nov 2026: "The Contact Information of Player will be blurred out, and no download button for Partners. The player could still see their contact information. The download button is available for admin and player."
@@ -270,6 +270,17 @@ None; all decided. One finding for the owner from the spike (see As built): the 
 | Real CVs (local only, never committed) | 1 on hand: `no_text_layer` (one image, no text at all) |
 
 Local wall time stands in for CPU time (no I/O in the Worker). The real-CV sample is one file, which looks like an image export of the CV Generator. **If generated CVs are image-only PDFs, every generated CV is refused and partners see "CV not available" for them (decision 3, no OCR)**. That is the plan's fail-closed rule, so the build went on, but the owner should check a few current CVs (own and generated) before the staging release. Browser rendering of the 10-page CV in the review modal and the staging numbers (acceptance 33) are not measured yet.
+
+### Staging (acceptance 33), 21 Nov 2026, v0.5.1-staging (merge `ea33d2f4`)
+
+Synthetic contacts `qa169-*` (fake player email only, `own_check`) seeded in staging D1 and R2, approved through the portal (`POST /api/cv-review/<id>/status`), timed with `wrangler tail` (read-only).
+
+| Measure | Result |
+|---|---|
+| `cv-form` fixture: approve to `cv_redact_stored` | Log about 2 s after the approve answer (`ms` 1623); Prepare, review, Confirm, then `/cv/0001/<id>` shows the boxed copy (image only, no contact text); an approved but unconfirmed CV shows "CV not available" |
+| 10-page CV, 9,729,939 bytes (`ten-pages` fixture plus one noise JPEG per page) | `cv-info-redact-staging` `/redact` over 10 runs: wall 275–655 ms (p95 655 ms), CPU 173–460 ms (p95 460 ms), outcome `ok` every run, no CPU or memory error |
+| Same, whole portal path (`cv_redact_stored` `ms`: R2 read, `/redact`, R2 write) | Run 1 (10): 2.4–5.8 s, p95 5.77 s; run 2 (10): 2.6–4.0 s, p95 4.02 s. The time is in the portal's R2 read and write of the 9.7 MB file, not the Worker |
+| Bug 2 (dev proxy multipart) | Absent on staging: 21 of 21 calls through the service binding parsed and stored |
 
 ### Deviations
 

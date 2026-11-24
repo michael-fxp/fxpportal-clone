@@ -5,10 +5,13 @@ import type { CvStatus } from "@/lib/cv";
 import { footageType, headMatches } from "@/lib/video-files";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { CvError, readCv } from "./cv";
+import { generateAndStoreFxpCv } from "./cv-versions";
 import type { GhlConfig } from "./ghl";
 import { notHeldSql } from "./held-players";
 import { readCapped } from "./onboarding";
 import { resolveOwnContact } from "./own-contact";
+import { workOpenFor } from "./invoice-details";
+import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnAccount } from "./own-contact";
 
 /*
@@ -20,11 +23,13 @@ export const readAnswersRow = (database: D1Database, contactId: string) => datab
 
 const STALE = "Your answers changed in another tab or device. Reload to see the latest.";
 const CLOSED = "Your CV form is not open right now.";
-/** Where the player may save, upload a photo and send: `form_sent`, or `revision_requested` for a portal CV only. */
-const OPEN_SQL = "EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1 AND (c.status = 'form_sent' OR (c.status = 'revision_requested' AND EXISTS (SELECT 1 FROM player_cv_answers o WHERE o.contact_id = ?1 AND o.portal_flow = 1))))";
-const isOpen = (status: CvStatus | undefined, portal: boolean) => status === "form_sent" || (status === "revision_requested" && portal);
+/** Where the player may save, upload a photo and send: not started, own_failed, form_sent, or revision_requested for a portal CV (issue #182). */
+const OPEN_SQL = "(NOT EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1) OR EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1 AND (c.status IN ('form_sent', 'own_failed') OR (c.status = 'revision_requested' AND EXISTS (SELECT 1 FROM player_cv_answers o WHERE o.contact_id = ?1 AND o.portal_flow = 1)))))";
+const isOpen = (status: CvStatus | undefined, portal: boolean) => !status || status === "not_started" || status === "own_failed" || status === "form_sent" || (status === "revision_requested" && portal);
 
 async function ownContactOf(config: GhlConfig, database: D1Database, account: OwnAccount) {
+  // Issue #176: the CV form opens only when the first funds are confirmed and the invoice details are in.
+  if (!(await workOpenFor(database, account.id))) throw new CvError(WORK_LOCKED_MESSAGE, 403);
   const own = await resolveOwnContact(config, database, account);
   if (own.status !== "ready") throw new CvError("Your CV cannot be changed here. Contact the FUTXPERFORM team.", 403);
   return own;
@@ -57,6 +62,24 @@ export async function saveOwnAnswers(config: GhlConfig, database: D1Database, fi
   const own = await ownContactOf(config, database, account), { answers, revision } = input.data;
   if (!(await ownPhoto(files, own.contactId, answers.photoFileId))) throw new CvError("That photo is not one of your uploads. Upload it again.", 400);
   const at = new Date().toISOString(), json = JSON.stringify(answers);
+  // Issue #182: a not_started or own_failed player starts directly on the FXP CV form; first save opens the CV row as form_sent/generated.
+  const existingCv = await readCv(database, own.contactId);
+  if (!existingCv && revision === 0) {
+    const batch = await database.batch([
+      database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,'not_started','form_sent',NULL,? WHERE NOT EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?)").bind(own.contactId, account.id, at, own.contactId),
+      database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES (?,?,?,'generated','form_sent',NULL,NULL,?,?) ON CONFLICT(contact_id) DO NOTHING").bind(own.contactId, account.id, own.player.name, at, at),
+      database.prepare("INSERT OR IGNORE INTO player_cv_answers(contact_id,answers,revision,portal_flow,updated_at) SELECT ?1,?2,1,1,?3 WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?1 AND status = 'form_sent') AND NOT EXISTS (SELECT 1 FROM player_cv_answers WHERE contact_id = ?1)").bind(own.contactId, json, at),
+    ]);
+    if (batch[2].meta.changes === 1) return { revision: 1 };
+  }
+  if (existingCv?.status === "own_failed" && revision === 0) {
+    const batch = await database.batch([
+      database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,'own_failed','form_sent',NULL,? WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = 'own_failed')").bind(own.contactId, account.id, at, own.contactId),
+      database.prepare("UPDATE player_cvs SET status = 'form_sent', source = 'generated', file_key = NULL, file_name = NULL, updated_at = ? WHERE contact_id = ? AND status = 'own_failed'").bind(at, own.contactId),
+      database.prepare("INSERT OR REPLACE INTO player_cv_answers(contact_id,answers,revision,portal_flow,updated_at) SELECT ?1,?2,1,1,?3 WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?1 AND status = 'form_sent')").bind(own.contactId, json, at),
+    ]);
+    if (batch[1].meta.changes === 1) return { revision: 1 };
+  }
   const result = revision === 0
     ? await database.prepare(`INSERT OR IGNORE INTO player_cv_answers(contact_id,answers,revision,portal_flow,updated_at) SELECT ?1,?2,1,0,?3 WHERE ${OPEN_SQL} AND NOT EXISTS (SELECT 1 FROM player_cv_answers WHERE contact_id = ?1)`).bind(own.contactId, json, at).run()
     : { meta: { changes: 0 } };
@@ -88,7 +111,7 @@ export const fundsReceivedCvNotice = (database: D1Database, submissionId: string
  * to `for_review` in one batch. The first statement is the claim: it writes a new `submission_id` only while the status and the revision are still the ones read; every later statement
  * checks that id, so a stale revision, an admin's legacy move first, or a double click changes nothing and answers 409.
  */
-export async function submitOwnAnswers(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "head"> | undefined, account: OwnAccount, body: unknown): Promise<{ status: "for_review"; submissionId: string }> {
+export async function submitOwnAnswers(config: GhlConfig, database: D1Database, files: (Pick<R2Bucket, "head"> & Partial<Pick<R2Bucket, "put" | "get" | "delete">>) | undefined, account: OwnAccount, body: unknown): Promise<{ status: "for_review"; submissionId: string }> {
   const input = z.object({ revision: z.number().int().min(1) }).strict().safeParse(body);
   if (!input.success) throw new CvError("Save your answers first.", 400);
   const own = await ownContactOf(config, database, account), [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
@@ -98,16 +121,23 @@ export async function submitOwnAnswers(config: GhlConfig, database: D1Database, 
   const answers = readCvAnswers(row.answers), errors = cvSubmitErrors(answers);
   if (!errors.photoFileId && !(await ownPhoto(files, own.contactId, answers.photoFileId))) errors.photoFileId = "Your photo could not be found. Upload it again.";
   if (Object.keys(errors).length) throw Response.json({ error: "Some required answers are missing. Check the highlighted fields.", errors }, { status: 400, headers: { "cache-control": "no-store" } });
+  const compacted = compactCvAnswers(answers);
   const at = new Date().toISOString(), submissionId = crypto.randomUUID(), claimed = "EXISTS (SELECT 1 FROM player_cv_answers WHERE contact_id = ? AND submission_id = ?)";
   const results = await database.batch([
     database.prepare("UPDATE player_cv_answers SET submitted_answers = ?, submitted_revision = revision, submission_id = ?, portal_flow = 1, submitted_at = ?, updated_at = ? WHERE contact_id = ? AND revision = ? AND EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = ?)")
-      .bind(JSON.stringify(compactCvAnswers(answers)), submissionId, at, at, own.contactId, input.data.revision, own.contactId, from),
+      .bind(JSON.stringify(compacted), submissionId, at, at, own.contactId, input.data.revision, own.contactId, from),
     database.prepare(`INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,?,'for_review',NULL,? WHERE ${claimed} AND EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = ?)`)
       .bind(own.contactId, account.id, from, at, own.contactId, submissionId, own.contactId, from),
     database.prepare(`UPDATE player_cvs SET status = 'for_review', source = 'generated', updated_at = ? WHERE contact_id = ? AND status = ? AND ${claimed}`).bind(at, own.contactId, from, own.contactId, submissionId),
     database.prepare(cvSubmittedNoticeSql("x.contact_id = ?2 AND x.submission_id = ?3")).bind(at, own.contactId, submissionId),
   ]);
   if (results[0].meta.changes !== 1) throw new CvError(STALE, 409);
+  // Issue #182: generate the FXP-branded CV PDF immediately on submit so admin can review and approve once for accuracy.
+  if (files && typeof files.put === "function") {
+    try {
+      await generateAndStoreFxpCv(database, files as Pick<R2Bucket, "put" | "get" | "delete">, { contactId: own.contactId, answers: compacted, actorId: account.id, trigger: "form_submit", at });
+    } catch { console.error(JSON.stringify({ event: "cv_submit_generate_failed" })); }
+  }
   return { status: "for_review", submissionId };
 }
 

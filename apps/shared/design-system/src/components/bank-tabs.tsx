@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { CopyValue } from "./copy-button";
+import { copyKindFor } from "./copy-kind";
 import { Tabs } from "./navigation";
 import type { BankAccountBlock } from "./payment-blocks";
 
@@ -19,7 +21,7 @@ export function BankAccountTabs({ accounts, reference, referenceLabel = "Payment
     <div className="ds-bank">
       <div className="ds-bank__reference">
         <span className="ds-bank__reference-label">{referenceLabel}</span>
-        <strong className="ds-bank__reference-value fxp-figure">{reference}</strong>
+        <CopyValue className="ds-bank__reference-value" value={reference} label={referenceLabel} />
         {referenceHelp && <span className="ds-bank__reference-help">{referenceHelp}</span>}
       </div>
       {accounts.length === 0 ? <p className="ds-bank__empty">{emptyText}</p> : <>
@@ -27,9 +29,9 @@ export function BankAccountTabs({ accounts, reference, referenceLabel = "Payment
         {accounts.map(account => (
           <section key={account.currency} id={account.currency === active ? `${id}-panel` : undefined} role={accounts.length > 1 ? "tabpanel" : undefined} aria-label={`${account.currency} bank details`}
             hidden={account.currency !== active} className="ds-bank__account ds-bank__account--tab">
-            {account.amounts?.[0] && <p className="ds-bank__send"><span>Send</span><strong className="fxp-figure">{account.amounts[0]}</strong></p>}
+            {account.amounts?.[0] && <p className="ds-bank__send"><span>Send</span><CopyValue value={account.amounts[0]} label="amount" kind="amount"><strong>{account.amounts[0]}</strong></CopyValue></p>}
             <dl className="ds-bank__rows">
-              {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd className="fxp-figure">{row.value}</dd></div>)}
+              {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd><CopyValue value={row.value} label={row.label} kind={copyKindFor(row.label)} /></dd></div>)}
             </dl>
           </section>
         ))}

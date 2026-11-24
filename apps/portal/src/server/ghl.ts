@@ -241,3 +241,23 @@ export async function searchContactsByEmail(config: GhlConfig, email: string, li
   const result = await searchPage(config, [{ field: "type", operator: "eq", value: config.contactType }], 1, limit, email);
   return result.contacts.map(contact => ({ id: contact.id, email: contact.email ?? "", firstName: contact.firstName ?? "", lastName: contact.lastName ?? "" }));
 }
+
+/**
+ * Issue #173 (5.1): contacts whose phone matches a WhatsApp number typed in the lead search, at most `limit`, reduced to id, email and names. Any contact type: a lead is not a
+ * player yet. Only contacts whose phone digits end with the typed digits are kept (GHL's query is fuzzy). Read-only.
+ */
+export async function searchContactsByPhone(config: GhlConfig, phone: string, limit = 5): Promise<ContactMatchSummary[]> {
+  const digits = phone.replace(/\D/g, "");
+  const result = await searchPage(config, [], 1, Math.max(limit * 4, 20), digits);
+  return result.contacts.filter(contact => (contact.phone ?? "").replace(/\D/g, "").endsWith(digits)).slice(0, limit)
+    .map(contact => ({ id: contact.id, email: contact.email ?? "", firstName: contact.firstName ?? "", lastName: contact.lastName ?? "" }));
+}
+
+/** Issue #173 (5.1): one contact of any type (a lead), with the location's field list, for the registration prefill; undefined when GHL has no such contact. Read only. */
+export async function getLeadContact(config: GhlConfig, contactId: string): Promise<{ contact: GhlContact & { country?: string }; fields: GhlField[] } | undefined> {
+  const fields = await getContactFields(config);
+  let data: { contact?: GhlContact & { country?: string } };
+  try { data = await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The lead could not be loaded.") as typeof data; }
+  catch (error) { if (error instanceof GhlError && (error.status === 404 || error.upstream === 400)) return undefined; throw error; }
+  return data.contact?.id ? { contact: data.contact, fields } : undefined;
+}

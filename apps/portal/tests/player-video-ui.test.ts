@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart } from "../src/components/player-video-board";
+import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart } from "../src/components/player-video-board";
 import type { Row } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { VideoDetail } from "../src/components/video-card-modal";
@@ -234,7 +234,22 @@ test("Before you start uses the fields' own rules and hints, not new words", () 
   assert.ok(panel.includes(fileHint("photo")) && panel.includes(fileHint("clip")));
   assert.ok(panel.includes(`Title: ${CLIP_TITLE_HINT}`) && panel.includes(`Timestamps: ${CLIP_TIMESTAMPS_HINT}`));
   assert.ok(panel.includes("2 or 3 photos") && panel.includes("1 to 10 clips"));
-  assert.equal(FOOTAGE_PREP.length, 4);
+  assert.equal(FOOTAGE_PREP.length, 3);
+  assert.ok(!panel.includes("Easy to spot"), "marking yourself moved to the filming guide on Clips");
+});
+
+test("How to film your clips: its own hideable guide at the top of Clips, above Clip 1", () => {
+  const text = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "" }, onChanged: () => undefined }));
+  const start = text.indexOf("How to film your clips");
+  assert.ok(start > text.indexOf("Photo 1"), "not on Photos");
+  assert.ok(start < text.indexOf("Clip 1"), "above the first clip box");
+  assert.equal(text.match(/<section class="ds-prep" aria-labelledby="[^"]+">/g)?.length, 2, "a region of its own, next to Before you start");
+  assert.match(text, /aria-expanded="true"[^>]*>Hide<span class="sr-only"> how to film your clips<\/span>/);
+  assert.deepEqual(FILMING_GUIDE.map(item => item.title), ["What clips work", "How to film", "Mark yourself", "Files"]);
+  const guide = text.slice(start, text.indexOf("</section>", start));
+  assert.ok(guide.includes(fileHint("clip")), "the file line comes from the clip field's own hint");
+  assert.ok(guide.includes("shirt colour and number") && guide.includes("Clip note"));
+  assert.ok(text.includes("Your shirt colour and number."), "Clip note help uses the same words and spelling");
 });
 
 test("footagePartsReady and reachablePart: a later part opens only when every part before it is ready", () => {
@@ -345,6 +360,7 @@ test("the footage draft is dropped on Sign out and when the sign-in form opens, 
   assert.deepEqual([...store.keys()], ["other"]);
   const source = (name: string) => readFileSync(new URL(`../src/components/${name}`, import.meta.url), "utf8");
   assert.match(source("portal-shell.tsx"), /async function signOut\(\) \{\s*clearFootageDraft\(\);/);
+  assert.match(source("sign-out-card.tsx"), /async function signOut\(\) \{\s*setBusy\(true\);\s*clearFootageDraft\(\);/);
   assert.match(source("login-form.tsx"), /useEffect\(\(\) => clearFootageDraft\(\), \[\]\)/);
 });
 
@@ -380,7 +396,7 @@ test("issue #138: no request, no Revision requests section, on the Home step and
 
 test("issue #138: two requests are two list items, oldest first, Revision N of 3 with the UTC calendar date, every note shown (no accordion), above the What should change form", () => {
   const markup = on("player_review", { revisionsLeft: 1, revisions: REVISIONS });
-  assert.deepEqual(triggers(markup), [["Revision 1 of 3", "November 17, 2026"], ["Revision 2 of 3", "November 18, 2026"]]);
+  assert.deepEqual(triggers(markup), [["Revision 1 of 3", "17/11/2026"], ["Revision 2 of 3", "18/11/2026"]]);
   assert.ok(!markup.includes("ds-accordion") && !markup.includes("aria-expanded"), "a plain list, nothing to open");
   assert.ok(markup.includes("Trim the intro") && markup.includes("Open clip"), "every note and clip is shown");
   assert.equal(markup.match(/class="ds-show-more video-revisions__more"/g)?.length, 2, "each item's body (note, clips, status) is wrapped in Show more");

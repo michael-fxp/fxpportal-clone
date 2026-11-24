@@ -67,6 +67,8 @@ async function player(database: D1Database, id: string, options: { held?: boolea
   // A new-flow player past the terms reaches their contact during the payment check (plan 0108); CV Review holds the record until Funds received.
   if (options.held) await database.prepare(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, terms_accepted_at, created_at, updated_at)
     VALUES (?, ?, ?, 'one_window', '[]', 'full', 250000, 263000, 13000, '2026-12-31', 'PH', 'EUR', 'Payer', ?, '+63900', ?, ?, ?)`).bind(`s-${id}`, id.slice(0, 6).padEnd(6, "x").toUpperCase(), `REF-${id}`, `${id}@example.test`, at, at, at).run();
+  // Issue #176: the invoice details are in, so only the Funds received condition holds the CV step.
+  if (options.held) await database.prepare("INSERT INTO invoice_details(submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at) VALUES (?, ?, 'Payer', '1 St', 'Manila', '1000', 'PH', ?, 'x', ?)").bind(`s-${id}`, id, `${id}@example.test`, at).run();
   return cookie;
 }
 const headers = (cookie: string, extra: Record<string, string> = {}) => ({ host: "portal.test", origin: ORIGIN, ...(cookie ? { cookie } : {}), ...extra });
@@ -110,11 +112,11 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
     await signedIn(database, "admin-b", "admin");
 
-    // Acceptance 9 (before): no CV yet, so no new video, and the upload writes nothing.
-    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "cv_required" });
+    // Issue #182: CV form and footage upload open at the same time after payment (no cv_required gate).
+    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "" });
     const footage = await videoUpload(new Request(`${ORIGIN}/api/player/video/upload`, { method: "POST", headers: headers(ann, { "content-type": "image/jpeg", "content-length": String(JPEG.byteLength) }), body: JPEG }));
-    assert.equal(footage.status, 409, "the upload is gated before any R2 write");
-    assert.equal((await files.list({ prefix: "videos/" })).objects.length, 0);
+    assert.equal(footage.status, 200, "footage upload is open alongside the CV form");
+    assert.equal((await files.list({ prefix: "videos/" })).objects.length, 1);
 
     // Acceptance 1: the choice opens the portal form, prefilled from GHL, with no form address.
     const chosen = await choice(json("POST", "/api/player/cv/choice", ann));
@@ -263,18 +265,18 @@ test("a pre-release form_sent player sees the new form: their first save makes a
     assert.equal((await reviewStatus(json("POST", "/api/cv-review/c-cy/status", admin, { to: "for_review" }), params("c-cy"))).status, 200, "the GHL submission, by hand");
     assert.equal((await submit(cy)).status, 409, "the admin went first");
     assert.equal((await reviewUpload(await multipart("/api/cv-review/c-cy/file", admin), params("c-cy"))).status, 200, "a legacy CV needs no submission id");
-    // Choosing to upload an own PDF instead deletes the answers row.
+    // Issue #182: uploading an own PDF is rejected (410) and leaves the portal answers row intact.
     const dee = await player(database, "dee");
     await choice(json("POST", "/api/player/cv/choice", dee));
     const form = new FormData(); form.append("file", new File([PDF], "cv.pdf", { type: "application/pdf" }));
     const probe = new Response(form), body = await probe.arrayBuffer();
     const { POST: upload } = await import("../src/app/api/player/cv/upload/route");
-    assert.equal((await upload(new Request(`${ORIGIN}/api/player/cv/upload`, { method: "POST", headers: headers(dee, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }))).status, 200);
-    assert.equal(await database.prepare("SELECT 1 FROM player_cv_answers WHERE contact_id = 'c-dee'").first(), null);
+    assert.equal((await upload(new Request(`${ORIGIN}/api/player/cv/upload`, { method: "POST", headers: headers(dee, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }))).status, 410);
+    assert.ok(await database.prepare("SELECT 1 FROM player_cv_answers WHERE contact_id = 'c-dee'").first());
   });
 });
 
-test("notifications: a held player's submit notifies nobody until Funds received, then once per admin; the other order notifies at submit; retries never duplicate", async () => {
+test("notifications: a held player cannot send a CV (issue #176); after Funds received the submit notifies once per admin; retries never duplicate", async () => {
   await withPortal(async ({ database, files }) => {
     await signedIn(database, "admin-a", "admin");
     const send = async (cookie: string) => {
@@ -287,22 +289,18 @@ test("notifications: a held player's submit notifies nobody until Funds received
       await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(submission).run();
       await fundsReceivedCvNotice(database, submission, new Date().toISOString()).run();
     };
-    // Submit first, while held: no notice; Funds received writes it once; a retry adds nothing.
+    // Issue #176: a held player (before Funds received) can no longer open the CV step, so nothing is sent and Funds received has nothing to show.
     const held = await player(database, "held", { held: true });
-    assert.equal((await send(held)).status, 200);
-    assert.equal(await status(database, "c-held"), "for_review");
-    assert.deepEqual(await notices(database), [], "held: CV Review does not show the record yet");
+    assert.equal((await choice(json("POST", "/api/player/cv/choice", held))).status, 403);
     await funds("s-held");
-    assert.equal((await notices(database)).length, 1, "once Funds received makes it visible");
-    await fundsReceivedCvNotice(database, "s-held", new Date().toISOString()).run();
-    assert.equal((await notices(database)).length, 1, "a retry is ignored");
+    assert.deepEqual(await notices(database), [], "nothing was sent while held");
     // Funds received first: the submit notifies; the Funds received statement run again changes nothing.
     const paid = await player(database, "paid", { held: true });
     await funds("s-paid");
     assert.equal((await send(paid)).status, 200);
-    assert.equal((await notices(database)).length, 2);
+    assert.equal((await notices(database)).length, 1);
     await fundsReceivedCvNotice(database, "s-paid", new Date().toISOString()).run();
-    assert.equal((await notices(database)).length, 2, "both orders send it once");
+    assert.equal((await notices(database)).length, 1, "a retry is ignored");
     assert.ok(files);
   });
 });

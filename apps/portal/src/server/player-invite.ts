@@ -1,12 +1,14 @@
 import { applicantName } from "@/lib/player-approvals";
 import { INVITE_HOURS, playerInviteMail } from "@/lib/player-invite-mail";
-import { mailAllowed, mailRefusalMessage, stagingEmailAllowed } from "@/lib/mail-guard";
+import { MailRefusedError, mailAllowed, mailRefusalMessage, stagingEmailAllowed } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
 import { clearPasswordStatements } from "./credentials";
 import { randomToken, tokenHash } from "./password";
 import type { GhlConfig } from "./ghl";
 import { sendLoginLink } from "./login-link";
+import { offerDeadlineMs } from "./invite-landing";
+import { logPlayerMailProblem, unconfiguredKind } from "./player-mail-evidence";
 
 /**
  * The player's approval email (plan 0067, from the design of plan 0059). After an admin approves a registration, `inviteApprovedPlayer` creates the player account (or reuses and
@@ -33,6 +35,8 @@ export type InviteDeps = {
   welcomePdf?: (playerEmail: string, recipientName: string) => Promise<string | undefined>;
   /** SUPPORT_CONTACT: the support text shown in the email. */
   contact?: string;
+  /** Issue #177: the WhatsApp support link of the email's footer (SUPPORT_WHATSAPP as https://wa.me/<digits>). */
+  whatsappUrl?: string;
   /** GHL settings (plan 0108, round 13): Resend invite for a new-flow player also asks GHL to send the new link by WhatsApp. Without it that request is stubbed. */
   ghl?: () => Promise<GhlConfig>;
 };
@@ -47,9 +51,10 @@ export type MintedInvitation = { href: string; id: string; hash: string };
  * Plan 0109, Gap 1: the token half of an invitation, with no email. Revokes every older open invitation of the account, then stores a new one (only the token's SHA-256) that lasts
  * `hours`. Callers that store the link on a plan or send it hold the account's invitation lock (`withInviteLock`). Throws only when the database fails.
  */
-export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId">, accountId: string, hours: number): Promise<MintedInvitation> {
+/** `untilMs` (issue #172): the link lasts at least to this moment (a later offer deadline). */
+export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId">, accountId: string, hours: number, untilMs?: number | null): Promise<MintedInvitation> {
   const { database } = deps;
-  const now = Math.floor((deps.now ?? Date.now)() / 1000), expires = now + (hours * 3600);
+  const now = Math.floor((deps.now ?? Date.now)() / 1000), expires = Math.max(now + (hours * 3600), untilMs ? Math.floor(untilMs / 1000) : 0);
   const token = randomToken(), hash = await tokenHash(token), id = (deps.newId ?? crypto.randomUUID.bind(crypto))();
   await database.batch([
     database.prepare("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(accountId),
@@ -69,30 +74,36 @@ export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUr
  */
 export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void> }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
+  // Issue #188: a set-password email that is not sent is written to a new-flow player's evidence log, so the admin's email alert shows it.
+  const problem = (kind: "email_skipped" | "email_failed", reason?: "not_configured" | "mail_guard") => logPlayerMailProblem(database, account.email, "set_password", kind, reason, new Date((deps.now ?? Date.now)()).toISOString());
+  const notSent = () => !deps.mailer ? problem(unconfiguredKind(environment), "not_configured") : problem("email_skipped", "mail_guard");
   if (!local) {
-    if (!deps.mailer) { log("player_invite_mail_unconfigured"); return "not_configured"; }
-    if (!allowed) { log("player_invite_refused"); return "refused"; }
+    if (!deps.mailer) { log("player_invite_mail_unconfigured"); await notSent(); return "not_configured"; }
+    if (!allowed) { log("player_invite_refused"); await notSent(); return "refused"; }
   }
   const hours = options.hours ?? INVITE_HOURS;
-  const { href, id, hash } = await mintInvitation(deps, account.id, hours);
+  // Issue #172: a new-flow link lasts 30 days or to the latest offer deadline, whichever is later.
+  const { href, id, hash } = await mintInvitation(deps, account.id, hours, options.newFlow ? await offerDeadlineMs(database, account.id) : null);
   const note = (sql: string, ...values: unknown[]) => database.prepare(sql).bind(...values, id).run();
   if (!deps.mailer || !allowed) {
     // Only a local run gets here: nothing is emailed, so the link is printed for the developer.
     console.log(JSON.stringify({ event: "player_invite_local_link", link: href }));
     await note("UPDATE invitations SET send_error='not_sent_environment' WHERE id=?").catch(() => undefined);
+    await notSent();
     await Promise.resolve(options.onLink?.(href, id)).catch(() => log("player_invite_link_store_failed"));
     return "not_sent";
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
-    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject }));
+    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, whatsappUrl: deps.whatsappUrl }));
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
     // Plan 0108 (owner decision 19 Nov 2026): the payment flow sends this same link by WhatsApp too. Only a link that is live (emailed, or printed locally) is handed out.
     // A failure to store the link must not revoke a link that was emailed: it is logged and the WhatsApp step finds no stored link.
     await Promise.resolve(options.onLink?.(href, id)).catch(() => log("player_invite_link_store_failed"));
     return "sent";
-  } catch {
+  } catch (error) {
     log("player_invite_send_failed");
+    await (error instanceof MailRefusedError ? problem("email_skipped", "mail_guard") : problem("email_failed"));
     if (local) { console.log(JSON.stringify({ event: "player_invite_local_link", link: href })); await note("UPDATE invitations SET send_error='send_failed' WHERE id=?").catch(() => undefined); return "not_sent"; }
     // The email did not go: nobody has this link, so it is revoked rather than left open. A deliberate resend sends a new one.
     await database.batch([
@@ -152,7 +163,7 @@ export const inviteRefusal = (environment: AppEnvironment) => mailRefusalMessage
 
 /**
  * Admin "Resend invite" (Users) for a player or parent who has not activated yet: a new link-only email (no new PDF), older links revoked. Returns the result for the response.
- * Plan 0109: a new-flow player or a parent goes through the one invitation policy (`sendLoginLink`, a staff resend: no cooldown check, 72-hour link, the same lock, the stored link
+ * Plan 0109: a new-flow player or a parent goes through the one invitation policy (`sendLoginLink`, a staff resend: no cooldown check, 30-day link, the same lock, the stored link
  * and the set-password WhatsApp for a player); a legacy player keeps the 24-hour approval email.
  */
 export async function resendPlayerInvitation(deps: InviteDeps, accountId: string, actorId: string | null = null): Promise<InviteResult | "not_found" | "not_pending" | "in_progress"> {

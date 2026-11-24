@@ -15,6 +15,7 @@ type Errors = Record<string, string>;
 export function sectionOf(path: string): typeof CV_SECTIONS[number] {
   if (path === "name" || path === "position" || path === "photoFileId") return "Player identity";
   if (path.startsWith("personal.") || path.startsWith("contact.")) return "Personal details";
+  if (path.startsWith("stats.")) return "Stats";
   if (path.startsWith("clubs")) return "Club history";
   if (path.startsWith("languages")) return "Languages";
   if (path.startsWith("achievement")) return "Achievements";
@@ -83,6 +84,7 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
   const set = <K extends keyof CvAnswers>(key: K, value: CvAnswers[K]) => change(current => ({ ...current, [key]: value }), key);
   const setPersonal = (key: keyof CvAnswers["personal"], value: string) => change(current => ({ ...current, personal: { ...current.personal, [key]: value } }), `personal.${key}`);
   const setContact = (key: keyof CvAnswers["contact"], value: string) => change(current => ({ ...current, contact: { ...current.contact, [key]: value } }), `contact.${key}`);
+  const setStats = (key: keyof NonNullable<CvAnswers["stats"]>, value: string) => change(current => ({ ...current, stats: { season: "", appearances: "", goals: "", assists: "", ...current.stats, [key]: value } }), `stats.${key}`);
   function setRow<L extends "clubs" | "languages" | "references">(list: L, index: number, key: string, value: unknown) {
     change(current => ({ ...current, [list]: (current[list] as object[]).map((row, at) => (at === index ? { ...row, [key]: value } : row)) }), `${list}.${index}.${key}`);
     setErrors(current => { if (!(list in current)) return current; const rest = { ...current }; delete rest[list]; return rest; });
@@ -143,9 +145,8 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
             {text("Full name", "name", value.name, next => set("name", next), { required: true, max: 120, autoComplete: "name" })}
             {text("Position", "position", value.position, next => set("position", next), { required: true, max: 120, placeholder: "For example CB, LB" })}
           </div>
-          <FormField label="Photo" required error={err("photoFileId") || photoError} help="A clear photo of you, face visible. JPG, PNG or WebP, up to 10 MB. The team crops it for the CV.">
-            <UploadDropzone label="Photo" accept={PHOTO_ACCEPT} typeLabel={PHOTO_TYPE_LABEL} maxFiles={1} maxBytes={MAX_IMAGE_BYTES} value={[]} onChange={next => void uploadPhoto(next)} onReject={setPhotoError} disabled={locked || photoBusy} />
-          </FormField>
+          {/* One label: the drop zone labels its own file input, so no FormField wrapper (it added a second "Photo" label). */}
+          <UploadDropzone id="cv-photo" label="Photo *" accept={PHOTO_ACCEPT} typeLabel={PHOTO_TYPE_LABEL} maxFiles={1} maxBytes={MAX_IMAGE_BYTES} value={[]} onChange={next => { setPhotoError(""); void uploadPhoto(next); }} onReject={setPhotoError} error={err("photoFileId") || photoError} help="A clear photo of you, face visible. JPG, PNG or WebP, up to 10 MB. The team crops it for the CV." disabled={locked || photoBusy} />
           {photoBusy && <p className="muted" role="status">Uploading your photo…</p>}
           {value.photoFileId && (
             <div className="cv-form__photo">
@@ -164,11 +165,17 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
           {text("Height", "personal.height", value.personal.height, next => setPersonal("height", next), { required: true, max: 20, placeholder: "For example 182 cm" })}
           {text("Weight", "personal.weight", value.personal.weight, next => setPersonal("weight", next), { max: 20, placeholder: "For example 76 kg" })}
           <FormField label="Preferred foot" required error={err("personal.foot")}>
-            <Dropdown name="personal.foot" options={CV_FEET.map(foot => ({ value: foot, label: foot }))} value={value.personal.foot} disabled={locked} placeholder="Choose a foot" onChange={next => setPersonal("foot", next)} />
+            <Dropdown name="personal.foot" options={CV_FEET.map(foot => ({ value: foot, label: foot }))} value={value.personal.foot} disabled={locked} placeholder="Choose a foot" menuClassName="ds-player-menu" onChange={next => setPersonal("foot", next)} />
           </FormField>
-          {text("Phone", "contact.phone", value.contact.phone, next => setContact("phone", next), { required: true, max: 40, type: "tel", autoComplete: "tel" })}
-          {text("Email", "contact.email", value.contact.email, next => setContact("email", next), { required: true, max: 254, type: "email", autoComplete: "email" })}
+          {text("Phone", "contact.phone", value.contact.phone, next => setContact("phone", next), { required: true, max: 40, type: "tel", autoComplete: "tel", help: "Internal FUTXPERFORM record only — never shown on your CV." })}
+          {text("Email", "contact.email", value.contact.email, next => setContact("email", next), { required: true, max: 254, type: "email", autoComplete: "email", help: "Internal FUTXPERFORM record only — clubs contact players@futxperform.com." })}
         </div>)}
+        {section("Stats", <div className="wizard-grid">
+          {text("Season", "stats.season", value.stats?.season ?? "", next => setStats("season", next), { max: 40, placeholder: "For example 2025/26" })}
+          {text("Appearances", "stats.appearances", value.stats?.appearances ?? "", next => setStats("appearances", next), { max: 20, placeholder: "For example 24" })}
+          {text("Goals", "stats.goals", value.stats?.goals ?? "", next => setStats("goals", next), { max: 20, placeholder: "For example 11" })}
+          {text("Assists", "stats.assists", value.stats?.assists ?? "", next => setStats("assists", next), { max: 20, placeholder: "For example 7" })}
+        </div>, "Optional")}
         {section("Club history", <>
           <p className="muted">Newest club first. Add up to {CV_LIMITS.clubs}.</p>
           {listError("clubs")}
@@ -194,7 +201,7 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
               <div className="wizard-grid">
                 {text("Language", `languages.${index}.name`, language.name, next => setRow("languages", index, "name", next), { required: true, max: 24 })}
                 <FormField label="Level" required error={err(`languages.${index}.level`)}>
-                  <Dropdown name={`languages.${index}.level`} options={CV_LANGUAGE_LEVELS.map(level => ({ value: String(level), label: `Level ${level}` }))} value={language.level === null ? "" : String(language.level)} disabled={locked} placeholder="Choose a level" onChange={next => setRow("languages", index, "level", next ? Number(next) : null)} />
+                  <Dropdown name={`languages.${index}.level`} options={CV_LANGUAGE_LEVELS.map(level => ({ value: String(level), label: `Level ${level}` }))} value={language.level === null ? "" : String(language.level)} disabled={locked} placeholder="Choose a level" menuClassName="ds-player-menu" onChange={next => setRow("languages", index, "level", next ? Number(next) : null)} />
                 </FormField>
               </div>
               {value.languages.length > 1 && remove("languages", index, "Remove language")}

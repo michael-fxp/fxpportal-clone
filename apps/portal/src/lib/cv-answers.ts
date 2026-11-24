@@ -13,10 +13,12 @@ export type CvLanguageLevel = typeof CV_LANGUAGE_LEVELS[number];
 export type CvClub = { name: string; country: string; years: string };
 export type CvLanguage = { name: string; level: CvLanguageLevel | null };
 export type CvReference = { name: string; role: string; phone: string; email: string };
+export type CvStats = { season: string; appearances: string; goals: string; assists: string };
 export type CvAnswers = {
   name: string; position: string; aboutMe: string;
   personal: { dob: string; pob: string; passport: string; currentClub: string; height: string; weight: string; foot: string };
   contact: { phone: string; email: string };
+  stats?: CvStats;
   clubs: CvClub[];
   languages: CvLanguage[];
   achievementTitle: string; achievements: string[];
@@ -36,12 +38,14 @@ const isRealDate = (value: string) => { if (!DATE.test(value)) return false; con
 const club = z.object({ name: text(120), country: text(100), years: text(30) }).strict();
 const language = z.object({ name: text(24), level: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.null()]) }).strict();
 const reference = z.object({ name: text(120), role: text(120), phone: text(40), email: text(254) }).strict();
+const stats = z.object({ season: text(40), appearances: text(20), goals: text(20), assists: text(20) }).strict();
 
 /** The body of PUT /api/player/cv/answers: every field may be blank and lists may be empty, but nothing unknown and nothing over its limit. */
 export const cvDraftSchema = z.object({
   name: text(120), position: text(120), aboutMe: text(3000),
   personal: z.object({ dob: z.string().max(10).transform(value => value.trim()).refine(value => !value || isRealDate(value), "Enter the date as a full date."), pob: text(120), passport: text(120), currentClub: text(120), height: text(20), weight: text(20), foot: z.union([z.literal(""), z.enum(CV_FEET)]) }).strict(),
   contact: z.object({ phone: text(40), email: text(254) }).strict(),
+  stats: stats.optional(),
   clubs: z.array(club).max(CV_LIMITS.clubs, `Add up to ${CV_LIMITS.clubs} clubs.`),
   languages: z.array(language).max(CV_LIMITS.languages, `Add up to ${CV_LIMITS.languages} languages.`),
   achievementTitle: text(120),
@@ -55,6 +59,7 @@ export const emptyCvAnswers = (): CvAnswers => ({
   name: "", position: "", aboutMe: "",
   personal: { dob: "", pob: "", passport: "", currentClub: "", height: "", weight: "", foot: "" },
   contact: { phone: "", email: "" },
+  stats: { season: "", appearances: "", goals: "", assists: "" },
   clubs: [{ name: "", country: "", years: "" }], languages: [{ name: "", level: null }],
   achievementTitle: "", achievements: [], references: [], photoFileId: null,
 });
@@ -157,4 +162,4 @@ export function toGeneratorData(answers: CvAnswers): { data: GeneratorData; abou
 }
 
 /** The form's section titles, in the generator's order. The admin's read-only panel uses them too. */
-export const CV_SECTIONS = ["Player identity", "Personal details", "Club history", "Languages", "Achievements", "References", "About me"] as const;
+export const CV_SECTIONS = ["Player identity", "Personal details", "Stats", "Club history", "Languages", "Achievements", "References", "About me"] as const;

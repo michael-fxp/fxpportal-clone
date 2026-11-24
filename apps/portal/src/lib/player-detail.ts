@@ -52,14 +52,35 @@ const POSITION_NAMES: Record<string, string> = {
   GK: "Goalkeeper", RB: "Right Back", CB: "Centre Back", LB: "Left Back", CDM: "Defensive Midfielder", CM: "Central Midfielder", CAM: "Attacking Midfielder",
   RW: "Right Winger", LW: "Left Winger", ST: "Striker",
 };
+/** Issue #179: the positions an opportunity can name, code and full name, for the Opportunities log. */
+export const POSITION_OPTIONS = Object.entries(POSITION_NAMES).map(([value, name]) => ({ value, label: `${name} (${value})` }));
+/** "Central Midfielder" for "CM"; anything else as it is. */
+export const positionName = (code: string) => POSITION_NAMES[code.toUpperCase()] ?? code;
+/** The position code of a GHL answer ("CM" or "Central Midfielder"), or null when it is not one of the known positions. */
+export function positionCode(value: string): string | null {
+  const text = value.trim(), upper = text.toUpperCase();
+  return POSITION_NAMES[upper] ? upper : Object.keys(POSITION_NAMES).find(key => POSITION_NAMES[key].toLowerCase() === text.toLowerCase()) ?? null;
+}
+/**
+ * The player card's position chip (issue #171): the first position, as a short code with its full name. A known code ("CM") or full name ("Central Midfielder") maps to
+ * the code; anything else keeps GHL's text for both. undefined without a position.
+ */
+export function cardPosition(positions: readonly string[]): { code: string; name: string } | undefined {
+  const value = positions.map(item => item.trim()).find(Boolean);
+  if (!value) return undefined;
+  const upper = value.toUpperCase();
+  const code = POSITION_NAMES[upper] ? upper : Object.keys(POSITION_NAMES).find(key => POSITION_NAMES[key].toLowerCase() === value.toLowerCase());
+  return code ? { code, name: POSITION_NAMES[code] } : { code: value, name: value };
+}
 /** "Striker (ST)" for a known code; anything else as GHL has it. */
 export const positionLabel = (code: string) => (POSITION_NAMES[code.toUpperCase()] ? `${POSITION_NAMES[code.toUpperCase()]} (${code.toUpperCase()})` : code);
 
-const day = (iso: string, zone = "UTC") => new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric", timeZone: zone });
+/** `dmy`: the player's own screens read DD/MM/YYYY (issue #171). */
+const day = (iso: string, zone = "UTC", dmy = false) => new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString(dmy ? "en-GB" : "en-US", dmy ? { day: "2-digit", month: "2-digit", year: "numeric", timeZone: zone } : { month: "short", day: "2-digit", year: "numeric", timeZone: zone });
 /** "Feb 14, 2002 (24)", or null without a date of birth. */
-export const birthLabel = (dateOfBirth: string | null, age: number | null) => (dateOfBirth ? `${day(dateOfBirth)}${age === null ? "" : ` (${age})`}` : null);
+export const birthLabel = (dateOfBirth: string | null, age: number | null, dmy = false) => (dateOfBirth ? `${day(dateOfBirth, "UTC", dmy)}${age === null ? "" : ` (${age})`}` : null);
 /** "Sep 14, 2026" in the business time zone. */
-export const eventDate = (iso: string, zone = "Asia/Manila") => day(iso, zone);
+export const eventDate = (iso: string, zone = "Asia/Manila", dmy = false) => day(iso, zone, dmy);
 
 /** "just now", "5m ago", "2h ago", "3 days ago", "2 months ago", "1 year ago". A moment in the future reads "just now". */
 export function relativeTime(iso: string, now: number): string {
@@ -102,6 +123,17 @@ export function countryCode(country: string): string {
 export function flagEmoji(country: string): string {
   const code = countryCode(country);
   return code ? String.fromCodePoint(...[...code.toUpperCase()].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65)) : "";
+}
+
+/** The countries a player can play for (GHL "Passport Countries", issue #171), as ISO codes and names for the profile card's flags: unknown answers dropped, each country once. */
+export function eligibleCountries(passports: readonly string[]): { code: string; name: string }[] {
+  const seen = new Set<string>();
+  return passports.flatMap(answer => {
+    const code = countryCode(answer);
+    if (!code || seen.has(code)) return [];
+    seen.add(code);
+    return [{ code, name: phoneCountries.find(item => item.iso === code)?.name ?? answer.trim() }];
+  });
 }
 
 /** The Players list the player is in (the D1 status, plan 0083), as a badge. A contact with no `player_contacts` row is "Not in a list", whatever its GHL Program Status. */
@@ -225,9 +257,9 @@ export type PlayerDetail = {
 export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status"> | null; videoStarted?: boolean }): NextAction {
   const { status, payment, player, cv, videoStarted = false } = state, toAssets = { label: "Open CV upload", href: "/player/home?step=cv" };
   if (status === "awaiting_payment" || payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: "Payment outstanding", description: "Contact the FUTXPERFORM team if you have questions." };
-  if (cvMissing(cv, player)) return { kind: "assets", title: "Add your CV", description: "Upload your own CV, or create one with us.", action: toAssets };
+  if (cvMissing(cv, player)) return { kind: "assets", title: "Add your CV", description: "Fill in the FUTXPERFORM CV form.", action: toAssets };
   if (cv?.status === "ready_for_player") return { kind: "assets", title: "Review your CV", description: "Approve it, or ask for a change.", action: toAssets };
-  if (cv?.status === "own_failed") return { kind: "assets", title: "Your CV needs a change", description: "The team left you a note. Upload it again, or create one with us.", action: toAssets };
+  if (cv?.status === "own_failed") return { kind: "assets", title: "Your CV needs a change", description: "The team left you a note. Fill in the FUTXPERFORM CV form.", action: toAssets };
   // The portal cannot tell whether the form was sent, so this stays until an admin moves it on.
   if (cv?.status === "form_sent") return { kind: "assets", title: "Complete your CV form", description: "Fill in the CV form, if you have not sent it yet.", action: toAssets };
   // Plan 0076: a player who has sent footage is not asked again; plan 0091 moved the form to the Video Highlights tab. The video has no CV gate (decision 6), so this comes before "with the team", which says nothing is needed.

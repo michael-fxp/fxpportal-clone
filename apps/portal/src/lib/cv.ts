@@ -28,9 +28,12 @@ export const CV_STATUS_TONE: Record<CvStatus, StatusTone> = {
 };
 
 const MOVES: Record<CvActor, Partial<Record<CvStatus, readonly CvStoredStatus[]>>> = {
-  player: { not_started: ["own_check", "form_sent"], own_failed: ["own_check", "form_sent"], form_sent: ["own_check", "for_review"], ready_for_player: ["approved", "revision_requested"], revision_requested: ["for_review"] },
-  admin: { own_check: ["approved", "own_failed"], form_sent: ["for_review"], for_review: ["ready_for_player"], revision_requested: ["ready_for_player"] },
+  // Issue #182: "Upload my own CV" is removed; every player fills in the FXP CV form.
+  player: { not_started: ["form_sent"], own_failed: ["form_sent"], form_sent: ["for_review"], ready_for_player: ["approved", "revision_requested"], revision_requested: ["for_review"] },
+  // Issue #182: admin approves the generated CV once, at the end, for accuracy (for_review -> approved), or requests changes (for_review -> revision_requested).
+  admin: { own_check: ["approved", "own_failed"], form_sent: ["for_review"], for_review: ["approved", "revision_requested", "ready_for_player"], revision_requested: ["ready_for_player"] },
 };
+export const CV_OWN_UPLOAD_REMOVED = "Uploading your own CV is no longer accepted. Fill in the FUTXPERFORM CV form instead.";
 /**
  * Issue #164: moves that belong to one kind of CV. A portal CV (`portal_flow = 1`, answers sent from the portal form) is the player's turn in `form_sent` and `revision_requested`:
  * the player sends it to the team and the admin cannot move it by hand. A legacy CV (GHL form, or no answers row) keeps the admin's manual For Review and PDF resend.
@@ -65,6 +68,7 @@ export const cvDecisionSchema = z.discriminatedUnion("action", [
 export const cvAdminMoveSchema = z.discriminatedUnion("to", [
   z.object({ to: z.literal("approved") }).strict(),
   z.object({ to: z.literal("own_failed"), note }).strict(),
+  z.object({ to: z.literal("revision_requested"), note }).strict(),
   z.object({ to: z.literal("for_review"), reviewUrl: z.string().trim().max(2048).optional() }).strict(),
 ]);
 export const CV_REVIEW_URL_MESSAGE = "Enter the CV review link as a full web address.";
@@ -105,6 +109,11 @@ export const CV_VERSION = /^\d{4}$/;
  * Copy links of approved CVs use this address; `/file` stays for links already sent and now serves only that copy, to the page's viewer.
  */
 export const publicCvPage = (version: number, contactId: string) => `/cv/${String(version).padStart(4, "0")}/${encodeURIComponent(contactId)}`;
+/**
+ * Issue #182: stable hosted CV link for clubs and partners, `/cv/<contact id>`. Always serves the latest approved version, so links already sent stay up to date after regeneration.
+ */
+export const hostedCvPage = (contactId: string) => `/cv/${encodeURIComponent(contactId)}`;
+export const hostedCvFile = (contactId: string) => `/cv/${encodeURIComponent(contactId)}/file`;
 /** The header the partner page's viewer sends with its fetch of `/file?viewer=1`; any other open of `/file` is sent to the page. */
 export const CV_VIEWER_HEADER = "x-fxp-viewer";
 
@@ -139,10 +148,14 @@ export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string 
 
 /** One row of the admin's queue. */
 export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string; portalFlow?: boolean };
+/** One stored version of a player's CV (issue #182), kept for admin history when the CV regenerates. */
+export type CvVersionTrigger = "form_submit" | "video_approved" | "admin_regenerate" | "admin_upload";
+export type CvVersion = { id: string; versionNumber: number; fileName: string; highlightVideoUrl: string | null; trigger: CvVersionTrigger; createdAt: string };
+
 /** The admin's review page. `history` is newest first. */
 /** `firstUpload` marks an entry derived from the record itself (plan 0087): an older record whose first upload has no event, so with no events at all the history shows one "First upload" entry at `created_at`. */
 /** Issue #164: `answers` is the submitted copy (never the live draft), `submissionId` the submission it belongs to, `latestNote` the newest change-request note. */
-export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; firstUpload?: boolean }[]; answers?: CvAnswers | null; submissionId?: string | null; latestNote?: string | null; generatorUrl?: string };
+export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; firstUpload?: boolean }[]; answers?: CvAnswers | null; submissionId?: string | null; latestNote?: string | null; generatorUrl?: string; versions?: CvVersion[] };
 
 /** What became of the email that follows a move. A failed email never undoes the move. */
 export type CvMailResult = "sent" | "failed" | "refused" | "not_configured";

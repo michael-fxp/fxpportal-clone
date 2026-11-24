@@ -10,6 +10,7 @@ import { POST as cronRoute } from "../src/app/api/payment-flow/cron/route";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
 import { receiptFile } from "./onboarding-fixtures";
+import { TERMS_VERSION } from "../src/lib/payment-plan";
 
 /*
  * Plan 0108, phase 3 (AC 14, 15, 16, 17): the scheduled jobs against a local D1 with a recording mailer, no network and a fixed clock. Every job runs twice and the sends are
@@ -23,7 +24,7 @@ const sub = seedSubmissionId;
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const jsonRequest = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 async function proofRequest() {
-  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name);
+  const file = receiptFile(), form = new FormData(); form.set("proof", file, file.name); form.set("terms", TERMS_VERSION);
   const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
   return new Request(`${ORIGIN}/api/player/payment/proof`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
 }
@@ -54,11 +55,11 @@ test("AC14 / AC15 / AC16 / AC17: each job sends once; a second run sends nothing
   try {
     const first = await jobs();
     // 1-day reminders: Awaiting payment, Card requested and Card link sent (link 26 hours and 2 days ago); 3-day: the split (4 days); 24 hours before the end: Card requested.
-    assert.deepEqual(first, { reminders: 5, closerFlags: 1, checkFlags: 2, fundsFlags: 0, cardFlags: 1, expiredInvoiceFlags: 0, secondReminders: 1, overdue: 1, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0 });
+    assert.deepEqual(first, { reminders: 5, closerFlags: 1, checkFlags: 2, fundsFlags: 0, cardFlags: 1, expiredInvoiceFlags: 0, secondReminders: 1, overdue: 1, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0 });
     assert.deepEqual((await events("card_requested", "reminder_sent")).map(event => event.kind), ["1d", "expiry"], "Card requested keeps the reminders");
     const mails = sent.length;
     const second = await jobs();
-    assert.deepEqual(second, { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0 }, "AC17: nothing twice");
+    assert.deepEqual(second, { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0 }, "AC17: nothing twice");
     assert.equal(sent.length, mails, "AC17: no second email");
     // Two runs at the same time claim each key once.
     await database.prepare("DELETE FROM scheduled_sends WHERE key LIKE 'reminder:1d:%'").run();
@@ -120,9 +121,9 @@ test("AC15: reminders stop at a proof upload; an expired offer shows Offer expir
 
     // Expired: screen, upload and card request refused; nothing scheduled for it.
     const screen = await paymentScreen(flow, player("expired"));
-    assert.equal(screen?.expired, true); assert.equal(screen?.canUpload, false); assert.equal(screen?.canRequestCard, false);
+    assert.equal(screen?.expired, true); assert.equal(screen?.canUpload, false);
     assert.equal((await uploadProof(await proofRequest(), flow, player("expired"))).status, 409);
-    assert.equal((await requestCard(jsonRequest("/api/player/payment/card", { reason: "fees", tickTerms: true, tickCardholder: true }), flow, player("expired"))).status, 409);
+    assert.equal((await requestCard(jsonRequest("/api/player/payment/card", { reason: "fees", tickTerms: true, tickCardholder: true }), flow, player("expired"))).status, 410, "issue #180: no card on request");
     assert.equal(await status("expired"), "awaiting_payment", "never rejected automatically");
 
     // A new expiry date: only the closer who sent it (or an admin), today or later.
@@ -150,10 +151,10 @@ test("AC16: the second split payment: upload from the payment screen, own alert,
   const { proxy, database, flow, sent, jobs, events, status, act } = await setupDb(["funds_received_split", "overdue"]);
   try {
     const screen = await paymentScreen(flow, player("funds_received_split"));
-    assert.equal(screen?.canRequestCard, false, "no card button");
+    assert.ok(screen && !("canRequestCard" in screen), "no card button");
     assert.equal(screen?.second?.canUpload, true);
     // First funds on 2026-10-25 (24 days before), default due date 28 days later.
-    assert.match(screen?.second?.dueText ?? "", /due on November 22, 2026/);
+    assert.match(screen?.second?.dueText ?? "", /due on 22\/11\/2026/);
     const upload = await uploadProof(await proofRequest(), flow, player("funds_received_split"));
     assert.equal(upload.status, 200); assert.equal((await upload.json() as { seq: number }).seq, 2);
     assert.equal(await status("funds_received_split"), "funds_received");
@@ -180,7 +181,7 @@ test("AC16: the second split payment: upload from the payment screen, own alert,
     const plan = await database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(sub("overdue")).first<{ overdue_flag_at: string; overdue_cleared_at: string | null }>();
     assert.ok(plan?.overdue_cleared_at);
     assert.equal((await events("overdue", "overdue_cleared")).length, 1);
-    assert.deepEqual(await jobs(), { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0 });
+    assert.deepEqual(await jobs(), { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0 });
 
     // AC18: the evidence export carries the new events with their times.
     const kinds = new Set((await evidenceRows(database, sub("overdue")))!.map(row => row.kind));

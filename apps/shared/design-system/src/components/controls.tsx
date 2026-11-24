@@ -10,9 +10,12 @@ import { useFormReset } from "./form-reset";
 import { Slider } from "./ui/slider";
 
 /** On/off switch on the shadcn/Radix Switch. */
-export function Switch({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean }) {
+/** `status`: when given (even ""), a persistent `role="status"` region beside the switch; only its text changes (for example "Saving…"), so screen readers announce it. */
+export function Switch({ checked, onChange, label, disabled = false, status }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean; status?: string }) {
   const button = useRef<HTMLButtonElement>(null), resetting = useFormReset(button);
-  return <SwitchPrimitive ref={button} checked={checked} onCheckedChange={next => { if (!resetting.current) onChange(next); }} aria-label={label} className="ds-switch" disabled={disabled} />;
+  const control = <SwitchPrimitive ref={button} checked={checked} onCheckedChange={next => { if (!resetting.current) onChange(next); }} aria-label={label} className="ds-switch" disabled={disabled} />;
+  if (status === undefined) return control;
+  return <span className="ds-switch-field"><span role="status" className="ds-switch-field__status">{status}</span>{control}</span>;
 }
 
 /** One choice on attached equal-width buttons (shadcn/Radix ToggleGroup), styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */

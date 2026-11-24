@@ -1,14 +1,12 @@
-import { uploadOwnCv } from "@/server/cv";
-import { cvAnswer, cvFailure, cvFiles, cvUser, readCvUpload } from "@/server/cv-routes";
-import { db } from "@/server/db";
-import { ghlConfig } from "@/server/ghl";
+import { CV_OWN_UPLOAD_REMOVED } from "@/lib/cv";
+import { cvAnswer, cvFailure, cvUser } from "@/server/cv-routes";
 import { requireSameOrigin } from "@/server/security";
 
-/** The player uploads their own CV for the quick check (plan 0075). PDF only. The session is checked before the body is read. */
+/** Issue #182: "Upload my own CV" is removed. Every player fills in the FXP CV form; no player CV files are accepted. */
 export async function POST(request: Request) {
   try {
     requireSameOrigin(request);
-    const user = await cvUser(request, "player");
-    return cvAnswer(await uploadOwnCv(await ghlConfig(), await db(), await cvFiles(), user, await readCvUpload(request)));
-  } catch (error) { return cvFailure(error, "player_cv_upload_failed", "Your CV could not be uploaded. Try again."); }
+    await cvUser(request, "player");
+    return cvAnswer({ error: CV_OWN_UPLOAD_REMOVED }, 410);
+  } catch (error) { return cvFailure(error, "player_cv_upload_failed", "Uploading your own CV is no longer accepted."); }
 }

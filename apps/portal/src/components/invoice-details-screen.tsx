@@ -1,0 +1,58 @@
+"use client";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { ActionStack, Alert, Card, Checkbox, Dropdown, FormActions, FormField, Icon, Input } from "@fxp/design-system";
+import { INVOICE_CONFIRM_TEXT, INVOICE_SCREEN_TITLE, INVOICE_SUBMIT_LABEL } from "@/lib/invoice";
+import type { InvoicePrefill } from "@/lib/invoice";
+import { COUNTRIES } from "@/lib/payment-plan";
+
+type Fields = { legalName: string; street: string; city: string; postcode: string; country: string; email: string };
+
+/**
+ * The compulsory screen after the payment (issue #176): "Generate your Confirmed Payment Invoice". It replaces every page until it is sent: no skip, no close, no other way on.
+ * The name and email come prefilled (decision Q14); the tick is always the player's own. After the save the page reloads into the work steps.
+ */
+export function InvoiceDetailsScreen({ prefill }: { prefill: InvoicePrefill }) {
+  const [fields, setFields] = useState<Fields>({ legalName: prefill.legalName, street: "", city: "", postcode: "", country: prefill.country, email: prefill.email });
+  const [confirm, setConfirm] = useState(false), [errors, setErrors] = useState<Record<string, string>>({}), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const set = (name: keyof Fields) => (value: string) => { setFields(current => ({ ...current, [name]: value })); setErrors(current => ({ ...current, [name]: "" })); };
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    if (!confirm) { setErrors(current => ({ ...current, confirm: "Tick the box to confirm your details." })); setError("Tick the box to confirm your details."); return; }
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/player/invoice-details", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...fields, confirm: true }) });
+      if (response.ok) { location.reload(); return; }
+      const body = await response.json().catch(() => ({})) as { error?: string; fields?: Record<string, string> };
+      setErrors(body.fields ?? {}); setError(body.error || "Your details could not be saved. Try again.");
+    } catch { setError("We could not reach the server. Check your connection and try again."); }
+    finally { setBusy(false); }
+  }
+  const text = (name: keyof Fields, label: string, autoComplete: string, type = "text") => (
+    <FormField label={label} required error={errors[name] || undefined}>
+      <Input name={name} type={type} autoComplete={autoComplete} value={fields[name]} aria-invalid={errors[name] ? true : undefined} onChange={event => set(name)(event.target.value)} />
+    </FormField>
+  );
+  return (
+    <Card className="invoice-details">
+      <form className="fxp-stack" noValidate onSubmit={submit} aria-label={INVOICE_SCREEN_TITLE}>
+        <h2 className="section-title"><Icon name="receipt" size={22} /> {INVOICE_SCREEN_TITLE}</h2>
+        <p className="muted">Your invoice goes to the email below once we confirm your payment. Use the details of the person or company paying. They cannot be changed here after you send them.</p>
+        {text("legalName", "Full legal name", "name")}
+        {text("street", "Street address", "street-address")}
+        {text("city", "City", "address-level2")}
+        {text("postcode", "Postcode", "postal-code")}
+        <FormField label="Country" required error={errors.country || undefined}>
+          <Dropdown name="country" options={COUNTRIES} value={fields.country} onChange={set("country")} placeholder="Choose a country" aria-invalid={errors.country ? true : undefined} />
+        </FormField>
+        {text("email", "Invoice email", "email", "email")}
+        <Checkbox name="confirm" label={INVOICE_CONFIRM_TEXT} checked={confirm} aria-invalid={errors.confirm ? true : undefined}
+          onChange={event => { setConfirm(event.target.checked); setErrors(current => ({ ...current, confirm: "" })); }} />
+        <ActionStack notice={error ? <Alert tone="error" title="Not sent yet">{error}</Alert> : undefined}>
+          <FormActions align="start" submitLabel={busy ? "Sending…" : INVOICE_SUBMIT_LABEL} busy={busy} />
+        </ActionStack>
+      </form>
+    </Card>
+  );
+}

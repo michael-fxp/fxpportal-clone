@@ -64,6 +64,15 @@ test("Timeline: an ordered list in the order given, each row with a decorative d
   assert.equal(markup.split("ds-timeline__time").length - 1, 1, "no empty time");
 });
 
+test("Timeline: a dateTitle becomes the date's hover text, and the date may wrap inside its column (no nowrap)", async () => {
+  const markup = html(createElement(Timeline, { items: [{ id: "a", title: "Note", date: "24/11/2026, 05:58", dateTime: "2026-11-24T05:58:00.000Z", dateTitle: "November 24, 2026 at 5:58 AM" }] }));
+  assert.match(markup, /<time class="ds-timeline__date" dateTime="2026-11-24T05:58:00.000Z" title="November 24, 2026 at 5:58 AM">24\/11\/2026, 05:58<\/time>/);
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("../src/styles/detail.css", import.meta.url), "utf8");
+  const rule = /\.ds-timeline__date\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.ok(rule.includes("min-width:0") && rule.includes("overflow-wrap") && !rule.includes("nowrap"), rule);
+});
+
 test("Timeline without items shows the empty text instead of an empty list", () => {
   assert.equal(html(createElement(Timeline, { items: [] })), '<p class="ds-timeline-empty">No recent activity.</p>');
   assert.equal(html(createElement(Timeline, { items: [], empty: "Nothing yet." })), '<p class="ds-timeline-empty">Nothing yet.</p>');

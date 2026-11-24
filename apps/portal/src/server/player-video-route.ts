@@ -3,6 +3,8 @@ import { getAuth } from "./auth";
 import { db } from "./db";
 import { GhlError, ghlConfig } from "./ghl";
 import { resolveOwnContact } from "./own-contact";
+import { workOpenFor } from "./invoice-details";
+import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnContact } from "./own-contact";
 import { requireSameOrigin } from "./security";
 import { VideoError } from "./videos";
@@ -24,6 +26,8 @@ export async function withOwnVideo(request: Request, run: Run, before?: (actor: 
     const actor: VideoActor = { kind: "player", id: user.id }, database = await db();
     const stop = await before?.(actor, database);
     if (stop) return stop;
+    // Issue #176: footage opens only when the first funds are confirmed and the invoice details are in.
+    if (!(await workOpenFor(database, user.id))) return videoAnswer({ error: WORK_LOCKED_MESSAGE }, 403);
     return await run(await resolveOwnContact(await ghlConfig(), database, user), actor, database);
   } catch (error) {
     if (error instanceof Response) return error;

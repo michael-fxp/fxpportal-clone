@@ -65,12 +65,13 @@
 [data-theme=dark] .wizard-field input:not([type=checkbox]),[data-theme=dark] .wizard-field select,[data-theme=dark] .wizard-field textarea,[data-theme=dark] .wizard-field .ds-money__control,[data-theme=dark] .wizard-field .ds-date-picker{background:var(--surface);color:var(--ink);border-color:var(--line);color-scheme:dark}
 [data-theme=dark] .wizard-field :is(input,select,textarea)[aria-invalid=true]{border-color:var(--error)}
 [data-theme=dark] .wizard-field input:disabled{background:var(--surface-subtle);color:var(--muted)}
-/* Auth panels must follow the theme without turning the unboxed form into a card. */
-[data-theme=dark] .auth-screen{background:#0a0a0a}
-[data-theme=dark] .auth-intro{background:#1f1f1f;border-right:1px solid var(--line)}
-[data-theme=dark] .auth-signin{background:#0a0a0a}
-[data-theme=dark] .auth-card.form-card{background:transparent;border:0;box-shadow:none}
-[data-theme=dark] .auth-feature{background:#131313;border-color:var(--line)}
+/* Auth panels in dark mode: FXP night backdrop and tokens so the liquid-glass auth card matches the player card and keeps WCAG AA contrast. */
+[data-theme=dark] .auth-screen{--fxp-night:#091418;--surface:#0f1e23;--surface-subtle:#14272d;--ink:#f7f4ec;--text-secondary:#d9d4c7;--muted:#b4b0a6;--line:#24383e;--control-line:#69818a;--accent:#c9a050;--action:#c9a050;--pressed:#dcb66b;--focus:#e3c27a;--menu-hover:#1d343b;--auth-input-bg:#0c1a1f;background:var(--fxp-night);color:var(--ink)}
+[data-theme=dark] .auth-intro{background:#0c1a1f;border-right:1px solid var(--line)}
+[data-theme=dark] .auth-signin{background:var(--fxp-night)}
+[data-theme=dark] .auth-card.ds-glass .wizard-field :is(input:not([type=checkbox]),select,textarea):not([aria-invalid=true]){background:var(--auth-input-bg);color:var(--ink);border-color:var(--control-line)}
+[data-theme=dark] .auth-card.ds-glass :is(.auth-password-toggle,.auth-password-copy).btn:is(:hover,:active),[data-theme=dark] .auth-card.ds-glass .btn-clear:is(:hover,:active){background:var(--menu-hover);color:var(--ink)}
+[data-theme=dark] .auth-feature{background:var(--surface);border-color:var(--line)}
 
 /* Table controls share the same surface and text tokens as their rows. */
 [data-theme=dark] .ds-record-table th[aria-sort]{color:var(--text-secondary)}

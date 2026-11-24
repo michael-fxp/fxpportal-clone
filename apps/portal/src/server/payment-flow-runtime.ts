@@ -6,18 +6,24 @@ import type { FlowDeps } from "./payment-flow";
 import { createWelcomePdf } from "./welcome-pdf";
 import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
+import { supportWhatsappUrl } from "@/lib/email-layout";
+import { zohoProvider } from "./zoho-books";
+import { airwallexSource, fakeSource } from "./fx-rates";
+import type { FxSource } from "./fx-rates";
+import { appEnvironment } from "./environment";
 
 /**
  * The Worker's settings for the new payment flow (plan 0108). The mailer is the one every email goes through, so the mail guard applies (outside production only the Resend test inbox).
  * The Welcome Pack comes from the welcome-pdf Worker (service binding WELCOME_PDF). A settings problem can only cost an email, never a save.
  */
 export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<FlowDeps> {
-  const [{ env, ctx }, mailer, context, base, contact, zone] = await Promise.all([
+  const [{ env, ctx }, mailer, context, base, contact, zone, whatsapp] = await Promise.all([
     getCloudflareContext({ async: true }), approvalMailer().catch(() => undefined), mailContext(), appBaseUrl(), envValue("SUPPORT_CONTACT").catch(() => undefined), envValue("BUSINESS_TIME_ZONE").catch(() => undefined),
+    envValue("SUPPORT_WHATSAPP").catch(() => undefined),
   ]);
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
   return {
-    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila",
+    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp), // Issue #177 email footer; issue #180 payment screen "Message us".
     welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name),
     // Issue #152: the Acceptance Letter from the same Worker (POST /letter), as bytes.
     letterPdf: values => createLetterPdf(worker, values),
@@ -26,7 +32,22 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
     ghl: ghlConfig,
     // Plan 0109: the switch as it stands (D1 setting or env); off, no parent account is made.
     flowEnabled: () => flowEnabled(env.DB as D1Database),
+    // Issue #176: Zoho Books for the Confirmed Payment Invoices. Without credentials, or read-only (always on staging), the invoices wait and the job retries.
+    invoices: zohoProvider,
+    // Issue #175: the Airwallex rates, taken again when an expired offer is reopened.
+    fx: await fxSource(),
   };
+}
+
+/**
+ * Issue #175: the Airwallex rates. AIRWALLEX_CLIENT_ID and AIRWALLEX_API_KEY are dotenvx secrets the owner provides (AIRWALLEX_BASE_URL is optional, for the demo API).
+ * Without them every offer stops with a clear error. FX_FAKE_RATES=on gives fixed test rates, outside production only.
+ */
+export async function fxSource(): Promise<FxSource> {
+  const read = (key: string) => envValue(key).catch(() => undefined);
+  const [environment, fake, clientId, apiKey, baseUrl] = await Promise.all([appEnvironment(), read("FX_FAKE_RATES"), read("AIRWALLEX_CLIENT_ID"), read("AIRWALLEX_API_KEY"), read("AIRWALLEX_BASE_URL")]);
+  if (fake === "on" && environment !== "production") return fakeSource();
+  return airwallexSource({ clientId, apiKey, baseUrl });
 }
 
 /** The switch (item 13): the D1 setting or PAYMENT_FLOW_V2=on. */

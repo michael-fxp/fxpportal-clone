@@ -10,6 +10,8 @@ interface CloudflareEnv {
   /** Outside production the portal emails only these addresses (comma separated, exact, case-insensitive), plan 0067. Unset or empty: nothing is sent. Read through envValue. */
   /** Plain-text support contact (an email and a phone number) shown in the Welcome PDF and the approval email, plan 0067. Read through envValue. */
   SUPPORT_CONTACT?: string;
+  /** Issue #177: the WhatsApp support number (E.164, such as +447700900123), linked as https://wa.me/<digits> in the player email footer, the payment screen's "Message us" (#180) and the player's contacts card (#181). Unset: no WhatsApp link. Read through envValue. */
+  SUPPORT_WHATSAPP?: string;
   /** Service binding to the welcome-pdf Worker (apps/welcome-pdf, plan 0067): the portal's only way to make the Welcome PDF. Absent when the Worker is not running locally. */
   WELCOME_PDF?: Fetcher;
   /** Service binding to the cv-info-redact Worker (apps/cv-info-redact, plan 0113): removes contact details from approved CVs and assembles partner copies. Absent = not available (fail closed). */
@@ -23,4 +25,10 @@ interface CloudflareEnv {
   SEARCH_ENGINE_TOKEN?: string;
   /** Shared secret of the nightly contact sync (plan 0083, PR C): the ghl-contact-sync Worker sends it in `x-fxp-cron`. dotenvx-encrypted in .env.staging/.env.production, read through envValue. Unset: the cron route refuses everything. */
   SYNC_CRON_SECRET?: string;
+  /** Issue #175: Airwallex API credentials for the offer exchange rates (dotenvx-encrypted, provided by the owner). Without them no offer can be created. Read through envValue. */
+  AIRWALLEX_CLIENT_ID?: string;
+  AIRWALLEX_API_KEY?: string;
+  AIRWALLEX_BASE_URL?: string;
+  /** "on": fixed test rates instead of Airwallex (local and staging only; ignored in production). */
+  FX_FAKE_RATES?: string;
 }

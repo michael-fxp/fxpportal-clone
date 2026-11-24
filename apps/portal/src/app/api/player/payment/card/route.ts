@@ -1,7 +1,7 @@
 import { requestCard } from "@/server/payment-flow";
 import { flowDeps, sessionUser } from "@/server/payment-flow-runtime";
 
-/** The player's card request (plan 0108, plan 2): reason, both ticks. Awaiting payment only, before the first payment and the offer expiry. */
+/** Closed by issue #180 (no card on request): answers 410 and writes nothing. A funds reviewer issues a card link from the registration instead. */
 export async function POST(request: Request) {
   return requestCard(request, await flowDeps(request.url), await sessionUser(request));
 }

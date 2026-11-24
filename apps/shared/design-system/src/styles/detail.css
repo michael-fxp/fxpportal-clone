@@ -67,7 +67,7 @@
 .ds-timeline__item--info{--dot:#2e6fd6}
 [data-theme=dark] .ds-timeline__item--info{--dot:#6f9fe6}
 .ds-timeline__dot{position:relative;z-index:1;justify-self:center;width:12px;height:12px;border-radius:50%;background:var(--dot);box-shadow:0 0 0 3px var(--surface),0 0 0 5px color-mix(in srgb,var(--dot) 25%,transparent)}
-.ds-timeline__date{color:var(--muted);white-space:nowrap}
+.ds-timeline__date{min-width:0;color:var(--muted);line-height:1.35;overflow-wrap:break-word}
 .ds-timeline__title{min-width:0;color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 .ds-timeline__time{color:var(--muted);font-size:13px;white-space:nowrap}
 .ds-timeline-empty{margin:0;color:var(--muted);font-size:14px}

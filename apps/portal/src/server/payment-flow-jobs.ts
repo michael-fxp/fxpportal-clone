@@ -1,11 +1,12 @@
 import { addDays, euro, longDate, secondDueOn, todayIn } from "@/lib/payment-plan";
-import { deadlinePassed, effectiveDeadlineMs, timedDeadlineText } from "@/lib/letter-fields";
+import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
 import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/payment-flow-mail";
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappTemplate } from "./payment-flow-contact";
-import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, SEND_LEASE_MS, activatePlan, dueOf, hasSecondPayment, loadPlan, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
+import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
+import { processInvoices } from "./invoices";
 
 /**
  * The scheduled jobs of the new payment flow (plan 0108, phase 3; acceptance criteria 14 to 17). `POST /api/payment-flow/cron` runs them, called by the ghl-contact-sync Worker.
@@ -25,12 +26,14 @@ import type { FlowDeps, PlanRow } from "./payment-flow";
  * - Activations a transient failure left unfinished (review round 2, item 1) are retried after 10 minutes; each activation send has its own key, so nothing goes twice.
  *   Round 3, item 2: oldest first and least-tried first; each attempt is counted. After ACTIVATION_MAX_ATTEMPTS failures, or at once on a permanent failure (the email belongs
  *   to a non-player account), the plan is no longer retried: an `activation_failed` event and an in-app notice to the funds reviewers. A stuck plan never blocks the others.
+ * - Issue #176: the Confirmed Payment Invoices (invoices.ts) are issued or retried; without Zoho credentials they wait.
  * - Welcome deliveries left unfinished (round 3, item 3) are retried after 10 minutes; only the steps not yet completed are sent.
  *   Round 4, item 6: as activations: fewest attempts then oldest first, each attempt counted, given up after WELCOME_MAX_ATTEMPTS (`welcome_failed_at`, a `welcome_failed` event,
  *   a notice to the funds reviewers). Round 4, item 2: activation retries run in any new-flow status (a proof upload does not strand an unfinished setup).
  *   Round 4, item 5: a funds reviewer restarts a plan the job gave up on with "Retry setup emails" or "Retry welcome" at /approvals/[id].
+ * - Issue #185: a player's reopen request at least 25 minutes old reopens the offer (`reopenOnRequest`); with this job every 15 minutes the real wait is 25 to 40 minutes.
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number };
+export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number };
 export const ACTIVATION_MAX_ATTEMPTS = 5;
 export const WELCOME_MAX_ATTEMPTS = 5;
 /**
@@ -58,8 +61,8 @@ const both = (a: Guard, b: Guard): Guard => ({ sql: `(${a.sql}) AND (${b.sql})`,
  * `idSql` is the SQL expression of the submission id (a column or `?`).
  */
 const stateSql = (idSql: string) => `(SELECT json_array(fs.version, fs.status, fs.flow_version, fp.payment_option, fp.bt_price_minor, fp.split_first_minor, fp.split_second_minor,
-  fp.split_due_date, fp.split_custom, fp.split_approved_at, fp.split_declined_at, fp.offer_expires_on, fp.activated_at, fp.invite_sent_at, fp.funds_received_at, fp.first_funds_on,
-  fp.paid_in_full_card, fp.payer_name, fp.payer_email, fp.payer_whatsapp,
+  fp.split_due_date, fp.split_custom, fp.next_seq, fp.next_due_minor, fp.split_approved_at, fp.split_declined_at, fp.offer_expires_on, fp.activated_at, fp.invite_sent_at, fp.funds_received_at, fp.first_funds_on,
+  fp.paid_in_full_card, fp.paid_in_full_at, fp.payer_name, fp.payer_email, fp.payer_whatsapp,
   (SELECT json_group_array(json_array(fx.id, fx.seq, fx.uploaded_at, fx.checked_at, fx.rejected_at, fx.voided_at, fx.recorded_at, fx.amount_minor)) FROM (SELECT * FROM plan_payments WHERE submission_id = fs.id ORDER BY id) fx),
   (SELECT json_group_array(json_array(fc.id, fc.action, fc.first_action_at, fc.invoice_url, fc.invoice_cancelled_at, fc.closed_at)) FROM (SELECT * FROM card_requests WHERE submission_id = fs.id ORDER BY id) fc))
   FROM onboarding_submissions fs JOIN payment_plans fp ON fp.submission_id = fs.id WHERE fs.id = ${idSql})`;
@@ -87,9 +90,9 @@ const deadlineKey = (ms: number) => String(Math.floor(ms / 1000));
 /** Round 7, item 2: the second-payment reminders send only while the plan is in Funds received, the second payment is still short, and no second proof waits. Binds: the id. */
 const secondGuard = (id: string): Guard => ({
   sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status = 'funds_received'
-    AND p.payment_option = 'split' AND p.paid_in_full_card = 0
-    AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < p.split_second_minor
-    AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL))`,
+    AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL
+    AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = p.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("p")}
+    AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = p.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL))`,
   binds: [id],
 });
 
@@ -138,8 +141,8 @@ async function remindWhatsapp(deps: FlowDeps, plan: PlanRow, kind: ReminderKind,
  * own key (`<key>:wa`), completed only when the request went; a failed copy leaves the key open and the `whatsapp` job retries the copy alone (the email is never resent).
  */
 async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string, key: string, at: string) {
-  const database = deps.database, separate = payerIsSeparate(plan), deadline = kind.startsWith("second_") ? undefined : timedDeadlineText(plan) ?? undefined;
-  await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline }), `reminder_${kind}`);
+  const database = deps.database, separate = payerIsSeparate(plan), deadline = kind.startsWith("second_") ? undefined : timedDeadlineDate(plan) ?? undefined;
+  await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline, whatsappUrl: deps.whatsappUrl }), `reminder_${kind}`);
   await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(`${key}:wa`, at).run();
   if (await remindWhatsapp(deps, plan, kind, amountMinor, date)) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, `${key}:wa`).run();
   await record(deps, plan.submission_id, "reminder_sent", { kind, recipient: "payer", date });
@@ -201,7 +204,7 @@ async function welcomeFailed(deps: FlowDeps, submissionId: string, at: string, a
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0 };
   // Round 8: loaded fresh for each row, after the row and its state were read (a plan cached by an earlier job could be older than the state its claim checks).
   const planOf = (id: string) => loadPlan(database, id);
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -222,9 +225,11 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       if (nowMs >= deadlineMs) {
         // Item 6: the offer ended. A Card link sent with its invoice still open goes to the admins to cancel; nothing else is sent for an expired offer.
         if (row.status === "card_link_sent") {
-          const open = await database.prepare("SELECT 1 FROM card_requests WHERE submission_id = ? AND closed_at IS NULL AND invoice_url IS NOT NULL AND invoice_cancelled_at IS NULL").bind(row.id).first();
+          // Issue #180: or a staff-issued card link still open and not cancelled.
+          const openSql = "(EXISTS (SELECT 1 FROM card_requests WHERE submission_id = ? AND closed_at IS NULL AND invoice_url IS NOT NULL AND invoice_cancelled_at IS NULL) OR EXISTS (SELECT 1 FROM card_links WHERE submission_id = ? AND closed_at IS NULL AND cancelled_at IS NULL))";
+          const open = await database.prepare(`SELECT 1 WHERE ${openSql}`).bind(row.id, row.id).first();
           if (open && await once(deps, `flag:expired-invoice:${row.id}:${row.offer_deadline_at ? epoch : row.offer_expires_on}`, at, null, () => raiseFlag(deps, plan, "expired_invoice", at), both(sameState(row.id, row.state), {
-            sql: "EXISTS (SELECT 1 FROM card_requests WHERE submission_id = ? AND closed_at IS NULL AND invoice_url IS NOT NULL AND invoice_cancelled_at IS NULL)", binds: [row.id] }))) counts.expiredInvoiceFlags++;
+            sql: openSql, binds: [row.id, row.id] }))) counts.expiredInvoiceFlags++;
         }
         continue;
       }
@@ -234,7 +239,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       // ones; an old date key for the same deadline (a plan from before #152) counts as already sent.
       const lastDay = nowMs >= deadlineMs - DAY;
       const fired = async (prefix: string) => !row.offer_deadline_at && !!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ?").bind(`${prefix}:${row.id}:${row.offer_expires_on}`).first());
-      const expiryText = timedDeadlineText(row) ?? undefined;
+      const expiryText = timedDeadlineDate(row) ?? undefined;
       if (!row.reminder_1d_at && nowMs >= sentAt + DAY && nowMs < sentAt + 3 * DAY
         && await once(deps, `reminder:1d:${row.id}`, at, stamp("reminder_1d_at"), () => remind(deps, plan, "1d", amount, row.offer_expires_on, `reminder:1d:${row.id}`, at), guard)) counts.reminders++;
       if (!row.reminder_3d_at && nowMs >= sentAt + 3 * DAY
@@ -251,8 +256,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   await job("proofs", async () => {
     const { results } = await database.prepare(`SELECT pp.id, ${stateSql("pp.submission_id")} AS state, pp.submission_id, pp.seq, pp.uploaded_at, pp.checked_at, pp.check_flag_at, pp.funds_flag_at, pp.recorded_at FROM plan_payments pp JOIN onboarding_submissions s ON s.id = pp.submission_id
       WHERE s.flow_version = 2 AND pp.uploaded_at IS NOT NULL AND pp.rejected_at IS NULL AND (pp.check_flag_at IS NULL OR pp.funds_flag_at IS NULL)
-      AND ((pp.seq = 1 AND s.status = 'proof_uploaded') OR (pp.seq = 2 AND s.status = 'funds_received'))`)
-      .all<{ id: string; state: string; submission_id: string; seq: 1 | 2; uploaded_at: string; checked_at: string | null; check_flag_at: string | null; funds_flag_at: string | null; recorded_at: string | null }>();
+      AND ((pp.seq = 1 AND s.status = 'proof_uploaded') OR (pp.seq >= 2 AND s.status = 'funds_received'))`)
+      .all<{ id: string; state: string; submission_id: string; seq: number; uploaded_at: string; checked_at: string | null; check_flag_at: string | null; funds_flag_at: string | null; recorded_at: string | null }>();
     for (const row of results) {
       const plan = await planOf(row.submission_id), uploaded = Date.parse(row.uploaded_at);
       if (!plan) continue;
@@ -264,7 +269,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       const stamp = (column: string) => database.prepare(`UPDATE plan_payments SET ${column} = ? WHERE id = ? AND ${column} IS NULL`).bind(at, row.id);
       // Round 8: the proof is still open (not rejected; for the check flag, not checked or recorded) in the status the job read, and nothing changed since the read.
       const proofGuard = (unchecked: boolean): Guard => both(sameState(row.submission_id, row.state), { sql: `EXISTS (SELECT 1 FROM plan_payments pp JOIN onboarding_submissions s ON s.id = pp.submission_id
-        WHERE pp.id = ? AND pp.rejected_at IS NULL AND ((pp.seq = 1 AND s.status = 'proof_uploaded') OR (pp.seq = 2 AND s.status = 'funds_received'))${unchecked ? " AND pp.checked_at IS NULL AND pp.recorded_at IS NULL" : ""})`, binds: [row.id] });
+        WHERE pp.id = ? AND pp.rejected_at IS NULL AND ((pp.seq = 1 AND s.status = 'proof_uploaded') OR (pp.seq >= 2 AND s.status = 'funds_received'))${unchecked ? " AND pp.checked_at IS NULL AND pp.recorded_at IS NULL" : ""})`, binds: [row.id] });
       if (!row.checked_at && !row.recorded_at && !row.check_flag_at && nowMs >= uploaded + DAY
         && await once(deps, `flag:check:${row.id}`, at, stamp("check_flag_at"), () => raiseFlag(deps, plan, "check", at, { seq: row.seq, paymentId: row.id }), proofGuard(true))) counts.checkFlags++;
       if (!row.funds_flag_at && nowMs >= uploaded + 3 * DAY
@@ -288,20 +293,22 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   // The second split payment: reminders 7 days and 2 days before and on the due date, the overdue flag at 4 days.
   await job("second", async () => {
     const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, p.second_reminder_7d_at, p.second_reminder_2d_at, p.second_reminder_due_at, p.overdue_flag_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
-      WHERE s.flow_version = 2 AND s.status = 'funds_received' AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.split_second_minor > 0
-      AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < p.split_second_minor`)
+      WHERE s.flow_version = 2 AND s.status = 'funds_received' AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL AND p.split_second_minor > 0
+      AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = p.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("p")}`)
       .all<{ id: string; state: string; second_reminder_7d_at: string | null; second_reminder_2d_at: string | null; second_reminder_due_at: string | null; overdue_flag_at: string | null }>();
     for (const row of results) {
       const plan = await planOf(row.id);
       if (!plan || !hasSecondPayment(plan)) continue;
-      const due = secondDueOn({ splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on });
+      const due = secondDueOn(dueInput(plan));
       if (!due) continue;
       // A proof waiting to be recorded stops the reminders; a short recording does not (review item 2): the reminders ask for the amount still due.
-      const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = 2").bind(row.id)
+      // Issue #174: the later instalment now payable (2 for a plain split); a Custom plan's next one opens when this one is recorded in full.
+      const seq = plan.next_seq ?? 2;
+      const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ?").bind(row.id, seq)
         .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
       const proofSent = parts.some(part => !part.rejected_at && !part.recorded_at);
       const stamp = (column: string) => database.prepare(`UPDATE payment_plans SET ${column} = ? WHERE submission_id = ? AND ${column} IS NULL`).bind(at, row.id);
-      const amount = plan.split_second_minor! - recordedMinor(parts, 2);
+      const amount = (plan.next_due_minor ?? plan.split_second_minor!) - recordedMinor(parts, seq);
       // One window each, so a late run sends only the reminder that is current; a proof already sent stops them.
       if (!proofSent) {
         const kind: ReminderKind | null = today >= addDays(due, -7) && today < addDays(due, -2) ? "second_7d" : today >= addDays(due, -2) && today < due ? "second_2d" : today >= due && today < addDays(due, 4) ? "second_due" : null;
@@ -311,14 +318,14 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       // Item 10: the overdue flag at 4 days. Stored for the club presentation and Apply features; cleared when the second payment is recorded in full.
       // Review round 2, item 3: the stamp is the claim and re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.
       if (!row.overdue_flag_at && today >= addDays(due, 4)) {
-        const flagged = await database.prepare(`UPDATE payment_plans SET overdue_flag_at = ?, overdue_cleared_at = NULL WHERE submission_id = ? AND overdue_flag_at IS NULL AND paid_in_full_card = 0
+        const flagged = await database.prepare(`UPDATE payment_plans SET overdue_flag_at = ?, overdue_cleared_at = NULL WHERE submission_id = ? AND overdue_flag_at IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL
           AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND status = 'funds_received' AND flow_version = 2)
-          AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = payment_plans.submission_id AND pp.seq = 2 AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < split_second_minor
+          AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = payment_plans.submission_id AND pp.seq = payment_plans.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("payment_plans")}
           AND ${stateSql("payment_plans.submission_id")} = ?`)
           .bind(at, row.id, row.state).run();
         if (flagged.meta.changes === 1 && await once(deps, `flag:overdue:${row.id}:${due}`, at, null, async () => {
           await record(deps, row.id, "overdue_set", { dueOn: due });
-          await raiseFlag(deps, plan, "overdue", at, { seq: 2 });
+          await raiseFlag(deps, plan, "overdue", at, { seq });
         })) counts.overdue++;
       }
     }
@@ -406,11 +413,12 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         const second = kind.startsWith("second_");
         let amount: number, on: string;
         if (second) {
-          const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = 2").bind(id)
+          const seq = plan.next_seq ?? 2;
+          const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ?").bind(id, seq)
             .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
-          amount = (plan.split_second_minor ?? 0) - recordedMinor(parts, 2); on = date ?? "";
+          amount = (plan.next_due_minor ?? plan.split_second_minor ?? 0) - recordedMinor(parts, seq); on = date ?? "";
           // Round 9: a void can move the second due date; a copy for the old date is closed, never sent.
-          if (date && date !== secondDueOn({ splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on })) { await close(); continue; }
+          if (date && date !== secondDueOn(dueInput(plan))) { await close(); continue; }
         } else {
           // Round 9: an unpaid offer that has expired gets no more reminder copies (the expiry rule, criterion 15).
           if (deadlinePassed(plan, deps.zone, nowMs)) { await close(); continue; }
@@ -431,6 +439,25 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       } catch { log("payment_job_whatsapp_failed"); }
     }
   });
+
+  // Issue #185: reopen requests 25 minutes old or more. The key holds the request time (epoch seconds), so a request cleared by a staff change and made again gets its own key.
+  // The claim makes one run take a request; the reopen itself is conditional (`reopened_at IS NULL`), so it never happens twice. A rate failure, or a request no longer
+  // answerable now, releases the key: the next run decides again (a failure never reopens at stale rates).
+  await job("reopens", async () => {
+    const { results } = await database.prepare(`SELECT s.id, p.reopen_requested_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
+      WHERE s.flow_version = 2 AND s.status IN ${UNPAID} AND p.funds_received_at IS NULL AND p.reopen_requested_at IS NOT NULL AND p.reopened_at IS NULL AND p.reopen_requested_at <= ?`)
+      .bind(new Date(nowMs - REOPEN_DELAY_MS).toISOString()).all<{ id: string; reopen_requested_at: string }>();
+    for (const row of results) {
+      const key = `reopen:${row.id}:${deadlineKey(Date.parse(row.reopen_requested_at))}`;
+      if (!(await claim(database, key, at))) continue;
+      const result = await reopenOnRequest(deps, row.id).catch(() => "rates" as const);
+      if (result === "reopened") counts.reopens++;
+      else await database.prepare("DELETE FROM scheduled_sends WHERE key = ? AND sent_at = ?").bind(key, at).run();
+    }
+  });
+
+  // Issue #176: the Confirmed Payment Invoices: new receipts, rows whose details or VAT tick came in, failed tries and abandoned claims. Without Zoho credentials they wait.
+  await job("invoices", async () => { counts.invoices += await processInvoices(deps); });
 
   console.log(JSON.stringify({ event: "payment_jobs_done", ...counts }));
   return counts;

@@ -112,10 +112,10 @@ const SEARCH = `(lower(s.player_email) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.gu
 
 /** Review item 8: the "Payments to check" tab (see PAYMENTS_TO_CHECK). */
 const PAYMENTS_TO_CHECK_SQL = `(s.flow_version = 2 AND (s.status = 'proof_uploaded' OR (s.status = 'funds_received' AND EXISTS (SELECT 1 FROM plan_payments pp
-  WHERE pp.submission_id = s.id AND pp.seq = 2 AND pp.uploaded_at IS NOT NULL AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL))))`;
+  WHERE pp.submission_id = s.id AND pp.seq >= 2 AND pp.uploaded_at IS NOT NULL AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL))))`;
 /** A new-flow row's price (the standard price once a card payment is recorded), recorded total and payment option, as newFlowSummary works them out. */
 const NEW_FLOW_MONEY = `(SELECT CASE WHEN EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = p.submission_id AND pp.recorded_at IS NOT NULL AND pp.rejected_at IS NULL AND pp.method = 'card')
-    THEN p.standard_price_minor ELSE p.bt_price_minor END FROM payment_plans p WHERE p.submission_id = s.id) AS nf_price,
+    THEN p.standard_price_minor WHEN p.paid_in_full_at IS NOT NULL AND p.saving_minor = 0 AND p.standard_price_minor > 0 THEN p.standard_price_minor ELSE p.bt_price_minor END FROM payment_plans p WHERE p.submission_id = s.id) AS nf_price,
   (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.recorded_at IS NOT NULL AND pp.rejected_at IS NULL) AS nf_paid,
   (SELECT p.payment_option FROM payment_plans p WHERE p.submission_id = s.id) AS nf_option`;
 

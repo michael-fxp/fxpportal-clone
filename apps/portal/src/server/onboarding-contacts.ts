@@ -1,8 +1,11 @@
 import { emailOk } from "@/lib/onboarding";
 import { canOnboard } from "@/lib/hubs";
-import { GhlError, getPlayerContact, searchContactsByEmail, searchPlayersByEmail } from "./ghl";
+import { GhlError, getLeadContact, getPlayerContact, searchContactsByEmail, searchContactsByPhone, searchPlayersByEmail } from "./ghl";
+import { LEAD_ID, leadPrefill, phoneQuery } from "@/lib/registration";
 import { playingLevelOf } from "@/lib/intake-fields";
 import { choicesFor } from "./case-studies";
+import { activeKeys } from "@/lib/line-library";
+import { listLines } from "./line-library";
 import { ROUTES } from "@/lib/letter-fields";
 import type { ContactMatchSummary, GhlConfig } from "./ghl";
 import { withinRateLimit } from "./onboarding";
@@ -113,4 +116,42 @@ export async function handleCaseStudyChoices(request: Request, deps: Pick<Contac
   const params = new URL(request.url).searchParams, route = params.get("route") ?? "", pkg = params.get("package") ?? "";
   if (!ROUTES.some(item => item.value === route) || !["one_window", "two_window"].includes(pkg)) return denied(400, "Choose the package and the route.");
   try { return json(await choicesFor(deps.database, route, pkg), 200); } catch { fail("case_studies", 500); return denied(500, failure); }
+}
+
+export const LEAD_RATE_LIMIT = 240;
+/**
+ * Issue #173 (5.1): GET /api/onboarding/contacts/phone?q= answers `{ matches }` (id, email, first and last name, at most five) for a WhatsApp number typed in the lead search.
+ * Names and emails are searched by the search engine (contacts/suggest). The same checks as the other setup lookups; 400 for text that is not a phone number; a GHL failure 502.
+ */
+export async function handleLeadPhoneSearch(request: Request, deps: ContactLookupDeps): Promise<Response> {
+  const now = deps.now ?? Date.now, failure = "The contacts could not be searched. Try again.";
+  const actor = await setupActor(request, deps, failure);
+  if (actor instanceof Response) return actor;
+  const phone = phoneQuery(new URL(request.url).searchParams.get("q") ?? "");
+  if (!phone) return denied(400, "Enter a WhatsApp number of 6 to 15 digits.");
+  try {
+    if (!(await withinRateLimit(deps.database, actor.id, now(), "onboarding-lead", LEAD_RATE_LIMIT))) return json({ error: "Too many searches. Try again later." }, 429, { "retry-after": "3600" });
+  } catch { fail("rate_limit", 500); return denied(500, failure); }
+  try { return json({ matches: await searchContactsByPhone(await deps.ghl(), phone, LOOKUP_MATCHES) }, 200); }
+  catch (error) { fail(error instanceof GhlError ? "ghl_phone" : "phone", 502); return denied(502, failure); }
+}
+
+/**
+ * Issue #173 (5.1): GET /api/onboarding/contacts/lead?id= answers `{ lead }`, the registration prefill of one GHL contact (names, email, WhatsApp, country, nationality, passports,
+ * up to 3 positions, level, date of birth; issue #198: the goal, target regions and struggles) and nothing else about it. Staff only (the setup actor). 404 when GHL has no such contact; a GHL failure 502 (the closer types the fields).
+ */
+export async function handleLeadPrefill(request: Request, deps: ContactLookupDeps): Promise<Response> {
+  const now = deps.now ?? Date.now, failure = "The lead could not be loaded. Type the details.";
+  const actor = await setupActor(request, deps, failure);
+  if (actor instanceof Response) return actor;
+  const id = new URL(request.url).searchParams.get("id") ?? "";
+  if (!LEAD_ID.test(id)) return denied(400, "Choose a lead from the list.");
+  try {
+    if (!(await withinRateLimit(deps.database, actor.id, now(), "onboarding-lead", LEAD_RATE_LIMIT))) return json({ error: "Too many lookups. Try again later." }, 429, { "retry-after": "3600" });
+  } catch { fail("rate_limit", 500); return denied(500, failure); }
+  try {
+    const found = await getLeadContact(await deps.ghl(), id);
+    // Issue #199: a struggle whose Line library row is inactive is not prefilled.
+    return found ? json({ lead: leadPrefill(found.contact, found.fields, activeKeys(await listLines(deps.database))) }, 200) : denied(404, "That lead is no longer in GHL.");
+  } catch (error) { fail(error instanceof GhlError ? "ghl_lead" : "lead", 502); return denied(502, failure); }
 }

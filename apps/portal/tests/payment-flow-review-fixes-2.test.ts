@@ -239,7 +239,9 @@ test("round 2 item 9: in Card link sent only card parts count; a card request is
     assert.equal((await planReview(database, sub("card_link_sent"), { id: "lore", reviewer: true }))?.canFundsReceived, false);
 
     await bank("bank-2", "awaiting_payment", 50000);
+    // Issue #180: the player card API is closed (410), and a funds reviewer cannot issue a card link once a bank part is recorded.
     const refused = await requestCard(jsonRequest("/api/player/payment/card", { reason: "fees", tickTerms: true, tickCardholder: true }), flow, player("awaiting_payment"));
-    assert.equal(refused.status, 409); assert.match((await refused.json() as { error: string }).error, /bank transfer is already recorded/);
+    assert.equal(refused.status, 410);
+    assert.equal((await act("awaiting_payment", { action: "issue_card_link", invoiceUrl: "https://fxp.myshopify.com/invoices/x", reason: "Agreed" })).status, 409);
   } finally { await proxy.dispose(); }
 });

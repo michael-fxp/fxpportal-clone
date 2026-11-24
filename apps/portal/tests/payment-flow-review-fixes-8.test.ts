@@ -75,7 +75,7 @@ const TABLE: Row[] = [
       const payer = (await database.prepare("SELECT payer_email FROM payment_plans WHERE submission_id = ?").bind(id).first<{ payer_email: string }>())!.payer_email;
       const mails = mailsTo(sent, payer);
       assert.equal(mails.length, 1, `one reminder in total: ${sent.map(mail => `${mail.to} ${mail.subject}`).join("; ")}`);
-      assert.match(mails[0].text, /2,630/); assert.doesNotMatch(mails[0].text, /1,250/);
+      assert.match(mails[0].text, /2,500/, "the card price is the full price (issue #174)"); assert.doesNotMatch(mails[0].text, /1,250/);
     },
   },
   {

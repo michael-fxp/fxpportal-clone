@@ -2,10 +2,11 @@ import { APPROVAL_REVIEW_LABEL } from "@/lib/approval-notice";
 import { roleLabels } from "@/lib/hubs";
 import { PROGRAMS } from "@/lib/onboarding";
 import { PAYMENT_LINK_BUTTON, PAYMENT_LINK_HOURS, PAYMENT_LINK_SUBJECT } from "@/lib/payment-link";
-import { INVITE_HOURS, NEW_FLOW_INVITE_HOURS, PLAYER_INVITE_BUTTON, PLAYER_INVITE_SUBJECT, SET_PASSWORD_BUTTON, WELCOME_GUIDE_LABEL } from "@/lib/player-invite-mail";
+import { INVITE_HOURS, NEW_FLOW_INVITE_DAYS, PLAYER_INVITE_BUTTON, PLAYER_INVITE_SUBJECT, SET_PASSWORD_BUTTON, WELCOME_GUIDE_LABEL } from "@/lib/player-invite-mail";
 import { NEW_LINK_LABEL } from "@/lib/login-link";
 import { PAYMENT_CHECK_LABEL } from "@/lib/player-approvals";
 import { LETTER_LIMITS } from "@/lib/letter-fields";
+import { OTHER_MAX } from "@/lib/player-goals";
 import { EMAIL_PREVIEW_CAPTION, shot } from "./types";
 import type { Manual } from "./types";
 
@@ -61,8 +62,12 @@ export const onboardingManual: Manual = {
         "Player's time zone: select the time zone of the player. Confirm it with the player.",
         "The time must be in the future. It must occur one time on that day, not during a clock change.",
         "Strategy call date: the date of your call with the player. It is today by default. It cannot be in the future.",
-        `Player's goal, Target for the first move and What the first move must achieve: type the words of the player.`,
-        `Each of these fields has a limit of ${LETTER_LIMITS.letterGoal} characters.`,
+        "The move: select the move that the player wants to make. Select one.",
+        "What it's for: select 1 or 2 reasons for the move.",
+        "Target regions: tick one or more regions. Open to anywhere clears the other regions.",
+        "Struggles: select up to 2. This field is optional. The player does not see these labels.",
+        `If you select Other, in their words, type the words of the player. The limit is ${OTHER_MAX} characters.`,
+        "These fields fill from GHL when the lead has them. Do a check of each value with the player.",
         "Where the player is now: the portal finds the playing level in the application, from the email of the player.",
         "Do a check of the level with the player, or type a different level.",
         "Then tick I confirmed this level with the player. Level detail is optional and shows in brackets.",
@@ -161,7 +166,8 @@ export const onboardingManual: Manual = {
         `The email can also have the ${WELCOME_GUIDE_LABEL} link.`,
         "The link works one time only.",
         `With the new payment flow, the portal sends no separate activation email. The Acceptance Letter email carries the ${SET_PASSWORD_BUTTON} button.`,
-        `That link is valid for ${hours(NEW_FLOW_INVITE_HOURS)}. A new link from a resend is also valid for ${hours(NEW_FLOW_INVITE_HOURS)}.`,
+        `That link is valid for ${NEW_FLOW_INVITE_DAYS} days, or until the offer deadline when that is later. A new link from a resend is the same. A new offer deadline moves the link to it.`,
+        "After the password is set, the same link opens sign-in.",
       ],
       facts: [
         { label: "Subject", value: PLAYER_INVITE_SUBJECT },

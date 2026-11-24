@@ -39,3 +39,12 @@ test("a wizard's bar: stops it allows are buttons (never the current one), given
   assert.doesNotMatch(html, /progress-step__description/);
   assert.equal(html.match(/aria-current="step"/g)?.length, 1);
 });
+
+test("per-stop href or onSelect make that stop a link or button (the current one included, which then carries aria-current); locked stops are text; vertical at every width", () => {
+  const html = renderToStaticMarkup(createElement(ProgressSteps, { label: "Journey", current: 1, orientation: "vertical", steps: [{ title: "Pay", href: "/pay" }, { title: "CV", onSelect: () => undefined }, { title: "Video", locked: true, onSelect: () => undefined }] }));
+  assert.match(html, /^<ol class="progress-steps progress-steps--vertical" role="list" aria-label="Journey">/);
+  assert.match(html, /<li class="progress-step progress-step--complete"><a class="progress-step__button" href="\/pay"><span class="progress-step__marker"/);
+  assert.match(html, /<li class="progress-step progress-step--current progress-step--after-complete"><button type="button" class="progress-step__button" aria-current="step">/);
+  assert.match(html, /<li class="progress-step progress-step--upcoming progress-step--locked"><span class="progress-step__marker" aria-hidden="true">3<\/span>.*?Video<span class="sr-only">, Locked<\/span>/);
+  assert.equal(html.match(/progress-step__button/g)?.length, 2);
+});

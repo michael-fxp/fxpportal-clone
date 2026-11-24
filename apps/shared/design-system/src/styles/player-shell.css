@@ -1,0 +1,348 @@
+/* Issue #171: the player's own frame. Mobile first (375px), one column; FXP gold #C9A050 on dark #091418.
+   Premium and flat: no gradients. 16px side margins, solid surfaces that step up in tone (page, card, row), 16px card and 12px control corners,
+   hairline separators (decorative; controls, markers and connectors use --control-line, 3:1), spacing from the --space-* scale (theme.css; --card-pad/--card-gap, one step down in compact), semibold (600) type in a tight scale (24/17/15/13), gold only for the current item, the main action and small accents. */
+.ds-player-shell,.ds-player-menu{--fxp-gold:#c9a050;--fxp-night:#091418;--canvas:#091418;--surface:#0f1e23;--surface-subtle:#14272d;--sidebar:#091418;--ink:#f7f4ec;--text-secondary:#d9d4c7;--muted:#b4b0a6;--line:#24383e;--accent:#c9a050;--action:#c9a050;--pressed:#dcb66b;--focus:#e3c27a;--soft:#c9a050;--gold-surface:#2a2616;--gold-text:#e3c27a;--menu-surface:#14272d;--menu-hover:#1d343b;--raised:#122429;--success:#6bdd9c;--error:#ff9ba8;--error-surface:#352022;--control-line:#69818a;--disabled-ink:#8e9a9d;--tabbar-bg:#0c1a1f;--btn-primary-hover:var(--pressed);--btn-disabled-bg:var(--surface-subtle);--btn-disabled-ink:var(--muted);--btn-disabled-line:var(--control-line);--card-pad:var(--space-4);--card-gap:var(--space-3);--card-radius:20px;--inner-radius:calc(var(--card-radius) - var(--space-2));--control-off:var(--control-line);--tabbar-h:64px;--tabbar-inset:var(--space-3);--tabbar-clear:calc(var(--tabbar-h) + var(--tabbar-inset) + env(safe-area-inset-bottom));--island-space:0px;--tab-current-bg:var(--gold-surface);--glass-tint:#0f1e23;--glass-alpha:.78;--glass-solid:#13252b;--glow-gold:#c9a050;--glow-gold-alpha:.16;--glow-teal:#2f7d80;--glow-teal-alpha:.2;--sheen-alpha:.06;--btn-pressed:var(--menu-hover);color-scheme:dark}
+.ds-player-shell{min-width:0;max-width:100vw;overflow-x:clip;min-height:100dvh;background:var(--fxp-night);color:var(--ink);font-size:16px;line-height:1.5;display:flex;flex-direction:column}
+.ds-player-shell__skip{position:absolute;left:-9999px}.ds-player-shell__skip:focus{left:var(--space-3);top:var(--space-3);z-index:30;padding:var(--space-2) var(--space-4);background:var(--fxp-gold);color:var(--fxp-night);border-radius:8px}
+/* Top bar: three cells, the outer two the same width, so the logo sits in the true centre; the bell on the right in a squircle, the left cell empty. */
+.ds-player-shell__top{display:grid;grid-template-columns:minmax(44px,1fr) auto minmax(44px,1fr);align-items:center;gap:var(--space-3);width:100%;max-width:760px;margin:0 auto;padding:var(--space-2) var(--space-4);padding-top:max(var(--space-2),env(safe-area-inset-top))}
+.ds-player-shell__balance{grid-column:1}
+.ds-player-shell__brand a,.ds-player-shell__brand{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
+.ds-player-shell__brand{grid-column:2}
+.ds-player-shell__brand a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-player-shell__logo{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;overflow:hidden;background:#fff}
+.ds-player-shell__brand .brand-logo{width:40px;height:40px;object-fit:contain;overflow:hidden;background:#fff}
+.ds-player-shell__end{grid-column:3;display:flex;justify-content:flex-end;min-width:0}
+.ds-player-shell__actions{display:flex;align-items:center;gap:0;padding:0;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.ds-player-shell__actions :is(button,a){min-width:44px;min-height:44px}
+.ds-player-shell__actions>*>button,.ds-player-shell__actions>button{border:0;background:transparent}
+.ds-player-shell[data-theme] .ds-player-shell__actions :is(.app-icon-button,button,a):hover{background:var(--surface-subtle);color:var(--ink)}
+.ds-player-shell[data-theme] .ds-player-shell__actions :is(.app-icon-button,button,a):is(:active,[aria-expanded=true]){background:var(--btn-pressed);color:var(--ink)}
+.ds-player-shell__actions :is(button,a):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+/* The player card (issue #171, owner review 22 Nov): one card, split by hairlines, with the identity at the top, then the steps and the next step.
+   The identity: the round avatar on the left (64px; 40px compact), beside it the name on one line with an ellipsis, the flags, then the position (mini pitch and label) on its own line.
+   Used by the shell (Home, step screens) and by My profile (identity and facts in the same card), so both match. */
+.ds-player-shell__hero{display:grid;gap:var(--space-4);width:100%;max-width:760px;margin:0 auto;padding:var(--space-1) var(--space-4) 0}
+.ds-player-shell__shield{margin:0 auto}
+.ds-player-card{display:grid;gap:var(--card-gap);min-width:0;padding:var(--card-pad);border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line),0 8px 24px rgba(0,0,0,.28)}
+.ds-player-id{display:flex;align-items:center;gap:var(--space-4);min-width:0}
+.ds-player-id__avatar{display:inline-grid;place-items:center;flex:none;width:64px;height:64px;overflow:hidden;background:var(--surface-subtle);color:var(--gold-text);font-size:22px;font-weight:600}
+.ds-player-id__text{display:grid;gap:var(--space-1);flex:1 1 auto;min-width:0}
+.ds-player-id__name{display:block;max-width:100%;min-width:0;margin:0;color:var(--ink);font-size:22px;line-height:1.25;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-player-id__greeting{color:var(--muted);font-size:14px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-player-id__meta{display:grid;justify-items:start;gap:var(--space-1);min-width:0}
+.ds-player-id__flags{display:flex;flex-wrap:wrap;gap:var(--space-2);min-width:0;margin:0;padding:0;list-style:none;line-height:1}
+.ds-player-id__flags>li{display:flex}
+.ds-player-id__flag.fi{width:20px;height:15px;line-height:15px;border-radius:3px;box-shadow:0 0 0 1px var(--control-line)}
+.ds-player-id__position{display:inline-flex;max-width:100%;align-items:center;gap:var(--space-2);min-width:0;color:var(--muted);font-size:14px;line-height:1.3;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-player-id__label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ds-player-id__code{color:var(--text-secondary)}
+.ds-player-id__full{overflow:hidden;text-overflow:ellipsis}
+.ds-position-pitch{flex:none;width:28px;height:20px;color:var(--control-line)}
+.ds-position-pitch__dot{fill:var(--fxp-gold)}
+.ds-player-card__section{min-width:0}
+.ds-player-card__section+.ds-player-card__section{margin:0 calc(-1 * var(--card-pad));padding:var(--card-gap) var(--card-pad) 0;border-top:1px solid var(--line)}
+/* In the card the next-step row is flat: no edge or shadow of its own, a hover tone only. */
+.ds-player-card .ds-next-card{min-height:56px;padding:var(--space-2);margin:0 calc(-1 * var(--space-2));width:calc(100% + 2 * var(--space-2));border-radius:var(--inner-radius);background:transparent;box-shadow:none}
+.ds-player-card button.ds-next-card:hover{background:var(--surface-subtle)}
+/* The wide next-step card: a flat card, a solid gold icon tile, a hairline edge and a soft shadow for lift. */
+.ds-next-card{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:72px;padding:var(--space-4);border:0;border-radius:var(--card-radius,16px);text-align:left;color:var(--ink);font:inherit;
+  background:var(--surface);box-shadow:inset 0 0 0 1px var(--line),0 8px 24px rgba(0,0,0,.28)}
+button.ds-next-card{cursor:pointer}button.ds-next-card:hover{background:var(--surface-subtle)}
+.ds-next-card:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-next-card__icon{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border-radius:var(--inner-radius,12px);background:var(--fxp-gold);color:var(--fxp-night)}
+.ds-next-card__text{display:grid;min-width:0;flex:1}
+.ds-next-card__eyebrow{font-size:13px;color:var(--text-secondary)}
+.ds-next-card__title{font-size:17px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-next-card__arrow{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;padding:var(--space-1);border-radius:50%;background:var(--surface-subtle);color:var(--gold-text)}
+.ds-player-shell__main{flex:1;display:grid;align-content:start;gap:var(--space-4);width:100%;max-width:760px;margin:0 auto;padding:var(--space-4) var(--space-4) var(--space-6);outline:none}
+/* --island-space: the room the tab island takes at the foot of the screen: its height (--tabbar-h, the island is built to that height), its bottom offset, the safe area and a gap. 0 without the island (one tab is not shown).
+   The one value every bottom edge uses: the page, the pinned PrimaryAction strip and the wizard's action row, so nothing is left under the island at the end of the scroll. */
+.ds-player-shell--tabs{--island-space:calc(var(--tabbar-clear) + var(--space-3))}
+.ds-player-shell__main{padding-bottom:calc(var(--island-space) + var(--space-6))}
+/* Issue #181, #220: the contacts card on every player screen, in the page flow above the page like the stepper (it scrolls with the page, never sticky or fixed).
+   It is a DisclosureCard (the stepper's fold): a compact header row, closed by default, the rows in its panel. The page under it keeps its own spacing. */
+.ds-player-shell__contacts{width:100%;max-width:760px;margin:0 auto;padding:var(--space-4) var(--space-4) 0}
+.ds-contacts-card .ds-progress-disclosure__panel{padding-top:0}
+.ds-contacts-card__list{display:grid;margin:0;padding:0;list-style:none}
+.ds-contacts-card__row{display:flex;align-items:center;gap:var(--space-3);min-width:0;padding:var(--space-3) 0}
+.ds-contacts-card__row+.ds-contacts-card__row{border-top:1px solid var(--line)}
+.ds-contacts-card__row>.ds-avatar{flex:none;width:44px;height:44px}
+.ds-contacts-card__tile{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;background:var(--surface-subtle);color:var(--gold-text)}
+.ds-contacts-card__text{display:grid;flex:1 1 auto;min-width:0}
+.ds-contacts-card__role{color:var(--muted);font-size:13px;line-height:1.3}
+.ds-contacts-card__name{color:var(--ink);font-size:16px;line-height:1.3;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-player-shell .ds-contacts-card .ds-contacts-card__note{color:var(--muted);font-size:13px;line-height:1.3}
+.ds-contacts-card__action{display:inline-flex;align-items:center;gap:var(--space-2);flex:none;min-height:44px;padding:0 var(--space-3);border-radius:var(--inner-radius);background:var(--surface-subtle);box-shadow:inset 0 0 0 1px var(--control-line);color:var(--ink);font-weight:600;text-decoration:none}
+.ds-contacts-card__action>svg{color:var(--success)}
+.ds-contacts-card__action:hover{background:var(--menu-hover)}
+.ds-contacts-card__action:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+/* Type and tap targets: body text at least 16px on a phone, every control at least 44px. Headings semibold, not heavy. */
+.ds-player-shell :is(p,li,dt,dd,label,td,th,.muted,.fxp-button,button):not(.ds-player-id__name,.ds-shield-card__name){font-size:max(1em,16px)}
+.ds-player-shell :is(button,.fxp-button,a.fxp-button,[role=tab],select,input:not([type=checkbox]):not([type=radio])){min-height:44px}
+.ds-player-shell :is(input[type=checkbox],input[type=radio]){min-width:22px;min-height:22px}
+.ds-player-shell :is(.ds-wizard-panel__title,h1,h2):not(.ds-player-id__name,.ds-shield-card__name){font-size:max(1em,22px);line-height:1.25;font-weight:600}
+.ds-player-shell :is(h3,.section-title){font-weight:600}
+/* Cards: flat, one step lighter than the page, 16px corners, a hairline edge; buttons flat with 12px corners. */
+.ds-player-shell[data-theme] :is(.card,.ds-card,.form-card){background:var(--surface);border-color:transparent;border-radius:var(--card-radius);box-shadow:inset 0 0 0 1px var(--line)}
+.ds-player-shell :is(.fxp-button,a.fxp-button,button.fxp-button,.btn){border-radius:var(--inner-radius);box-shadow:none;background-image:none;font-weight:600}
+.ds-player-shell .btn-primary{border-color:var(--fxp-gold)}.ds-player-shell .btn-primary:hover{border-color:var(--pressed)}
+/* Control edges and placeholders (WCAG 2.2 AA, 1.4.11 and 1.4.3): inputs and dropdowns get the 3:1 control line, not the hairline. */
+.ds-player-shell :is(.wizard-field input,.wizard-field textarea,.wizard-field select,.fxp-dropdown__trigger,.fxp-selection__control,.field){border-color:var(--control-line)}
+.ds-player-shell :is(input,textarea)::placeholder{color:var(--muted);opacity:1}
+/* The bare textarea (payment "Tell us more"): the 3:1 resting edge; its focus and invalid rules still apply. */
+.ds-player-shell[data-theme] .textarea-bare>.textarea-bare__box:not(:focus,.is-focus,[aria-invalid=true]){border-color:var(--control-line)}
+/* Currency tabs: inactive labels in --muted (beats the light-root #545d6e rule), the selected pill marked by a 2px inset accent edge (the pill alone is 1.10:1 on the strip). */
+.ds-player-shell[data-theme] .tabs .tab:not([aria-selected=true]){color:var(--muted)}
+.ds-player-shell[data-theme] .tabs .tab[aria-selected=true]{box-shadow:inset 0 0 0 2px var(--accent)}
+/* Current ProgressSteps marker in the shell: a solid accent fill, a dark numeral, no halo. */
+.ds-player-shell .progress-step--current .progress-step__marker{border-color:var(--accent);background:var(--accent);color:var(--fxp-night);box-shadow:none}
+/* Narrow ProgressSteps in the shell: rows on the scale (staff keep 18px and 3px). */
+@media(max-width:760px){.ds-player-shell .progress-steps:not(.progress-steps--compact){gap:var(--space-4)}.ds-player-shell .progress-steps:not(.progress-steps--compact) .progress-step__text{padding-top:var(--space-1)}}
+.ds-player-shell .progress-steps--vertical{gap:var(--space-4)}.ds-player-shell .progress-steps--vertical .progress-step__text{padding-top:var(--space-1)}
+/* No gradients in the player's frame: the shared wizard, artwork and "show more" fade are flat here. */
+.ds-player-shell :is(.ds-wizard-screen,.ds-wizard__side,.ds-wizard,.ds-kanban__head){background-image:none}
+.ds-player-shell .ds-artwork{background:var(--surface-subtle)}
+.ds-player-shell .ds-show-more__content[data-clipped]{-webkit-mask-image:none;mask-image:none}
+/* My profile: the information as label/value rows on a card. */
+.ds-player-shell .player-detail__body{border-radius:var(--card-radius);background:var(--surface);border-color:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.ds-player-shell .player-info{gap:0}
+.ds-player-shell .player-info>div{grid-template-columns:minmax(0,auto) minmax(0,1fr);padding:var(--space-3) 0;border-radius:0;background:transparent;border-bottom:1px solid var(--line)}
+.ds-player-shell .player-info>div:last-child{border-bottom:0}
+.ds-player-shell .player-info dt{color:var(--muted)}
+.ds-player-shell .player-info dd{text-align:right;font-weight:600;margin:0}
+/* The journey steps: a flush ProgressStepsDisclosure in the profile card (no card of its own, not sticky). Closed: the step on screen and the caret. Open: a vertical list,
+   one 44px row per step (numbered circle and full title, nothing cut at 375px or 1280px); done in the success colour with a check, the step on screen gold and bold on a raised row,
+   later steps muted, locked steps in the readable disabled ink. The list's line runs down between the circles: dashed in the 3:1 control line, solid success after a done step. */
+.ds-player-strip{min-width:0}
+/* The journey ring. */
+.ds-ring{position:relative;display:inline-grid;place-items:center;flex:none}
+.ds-ring>svg{position:absolute;inset:0}
+.ds-ring__track{stroke:var(--control-line,var(--line))}.ds-ring__value{stroke:var(--fxp-gold,#c9a050);transition:stroke-dashoffset .4s ease}
+.ds-ring__text{font-size:16px;font-weight:600;color:var(--ink)}
+.ds-ring__inner{position:relative}
+@media (prefers-reduced-motion:reduce){.ds-ring__value{transition:none}}
+/* The tab island: floating, with the card corners (--card-radius), as wide as its tabs (one tab is not stretched) and centred, inset from the screen edges, above the safe area. The current page in gold on a gold-tinted pill inside the island (no marker above it). */
+.ds-player-tabs{position:fixed;left:50%;bottom:calc(var(--tabbar-inset) + env(safe-area-inset-bottom));z-index:7;transform:translateX(-50%);width:max-content;max-width:min(420px,calc(100% - 2 * var(--space-4)));padding:var(--space-1);border-radius:var(--card-radius);background:var(--tabbar-bg);box-shadow:inset 0 0 0 1px var(--control-line),0 12px 32px rgba(0,0,0,.45);box-sizing:border-box;height:var(--tabbar-h)}
+.ds-player-tabs__items{display:flex;gap:var(--space-1);margin:0;padding:0;list-style:none}
+.ds-player-tabs__items>li{flex:1 1 auto;display:flex;min-width:0}
+.ds-player-tabs__tab{display:inline-grid;justify-items:center;align-content:center;gap:var(--space-1);flex:1;min-width:76px;min-height:44px;height:calc(var(--tabbar-h) - 2 * var(--space-1));padding:0 var(--space-2);border-radius:var(--inner-radius);color:var(--muted);font-size:12px;font-weight:500;letter-spacing:.01em;text-decoration:none;white-space:nowrap}
+.ds-player-tabs__tab[aria-current=page]{color:var(--fxp-gold);background:var(--tab-current-bg)}
+.ds-player-tabs__tab:hover:not([aria-current=page]){background:var(--menu-hover);color:var(--ink)}
+.ds-player-tabs__tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+/* The one main action: pinned to the bottom of the screen on a phone, above the tab island; its strip runs behind the island so no content shows between them. The wizard's Continue is a main action too. */
+.ds-primary-action{display:flex;gap:var(--space-3)}
+@media (max-width:640px){
+  .ds-player-shell :is(.ds-primary-action,.ds-wizard-panel__action){position:sticky;bottom:0;z-index:6;margin:0 calc(-1 * var(--space-4));padding:var(--space-3) var(--space-4) max(var(--space-3),env(safe-area-inset-bottom));background:var(--fxp-night);border-top:1px solid var(--line)}
+  .ds-player-shell--tabs :is(.ds-primary-action,.ds-wizard-panel__action){padding-bottom:var(--island-space)}
+  .ds-player-shell :is(.ds-primary-action,.ds-wizard-panel__action)>:is(button,a){flex:1;width:100%;justify-content:center;min-height:52px;border-radius:var(--inner-radius);font-weight:600}
+}
+/* Wider screens: a larger avatar and name. */
+@media (min-width:641px){.ds-player-id__avatar{width:72px;height:72px;font-size:24px}}
+@media (min-width:900px){.ds-player-shell__top{padding-top:var(--space-4)}.ds-player-id__name{font-size:30px}.ds-player-shell__hero{max-width:728px;padding-left:0;padding-right:0}.ds-player-shell{--tabbar-inset:var(--space-4)}}
+/* Copy buttons (issue #171): one per IBAN, account number, amount, reference and Revolut tag. */
+.ds-copy{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:1px solid var(--control-line);border-radius:12px;background:transparent;color:var(--ink);cursor:pointer}
+.ds-copy:hover{background:var(--surface-subtle)}.ds-copy:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-copy[data-copied=done]{color:var(--success);border-color:currentColor}.ds-copy[data-copied=failed]{color:var(--error)}
+.ds-copy-value{display:inline-flex;align-items:center;justify-content:flex-end;gap:var(--space-2);min-width:0}
+.ds-copy-value__text{overflow-wrap:anywhere}
+/* The player's avatar art fills the identity's round avatar. */
+.ds-player-shell .ds-player-shell__journey-avatar{width:100%;height:100%;font-size:inherit;box-shadow:none;border-radius:inherit;corner-shape:inherit}
+/* The account menu: a settings list, one rounded row per item, Sign out last. */
+.ds-player-shell .ds-action-menu{min-width:232px;border-radius:var(--card-radius);padding:var(--space-1);background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.55);display:grid;gap:0}
+.ds-player-shell .ds-action-menu [role=menuitem]{border-radius:var(--inner-radius);min-height:48px;padding:0 var(--space-4);background:transparent;font-weight:500}
+.ds-player-shell .ds-action-menu [role=menuitem]:is(:hover,:focus-visible,[data-highlighted]){background:var(--menu-hover)}
+.ds-player-shell .ds-action-menu [role=menuitem]:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ds-player-shell .ds-action-menu__divider{margin:var(--space-1) 0}
+/* A step screen on a phone: the identity is one row (a 40px avatar, the name, then the flags and the position code side by side on one line, the full name read aloud only)
+   so the step and its main action start above the fold. The next-step row stays on Home; the stepper stays everywhere, as it is the navigation between steps. Nothing wraps or overflows. */
+@media (max-width:640px){
+  .ds-player-shell--compact .ds-player-shell__hero{padding-top:0;gap:var(--space-3)}
+  .ds-player-shell.ds-player-shell--compact{--card-pad:var(--space-3);--card-gap:var(--space-2)}
+  .ds-player-shell--compact .ds-player-id{gap:var(--space-3)}
+  .ds-player-shell--compact .ds-player-id__avatar{width:40px;height:40px;font-size:15px}
+  .ds-player-shell--compact .ds-player-id__text{gap:0}
+  .ds-player-shell--compact .ds-player-id__name{font-size:17px;line-height:1.25}
+  .ds-player-shell--compact .ds-player-id__greeting{font-size:13px}
+  .ds-player-shell--compact .ds-player-id__meta{display:flex;align-items:center;flex-wrap:nowrap;overflow:hidden;gap:var(--space-2)}
+  .ds-player-shell--compact .ds-player-id__flags{flex-wrap:nowrap;flex:none}
+  .ds-player-shell--compact .ds-player-id__flag.fi{width:16px;height:12px;line-height:12px;border-radius:2px}
+  .ds-player-shell--compact .ds-player-id__position{font-size:13px;gap:var(--space-1)}
+  .ds-player-shell--compact .ds-position-pitch{width:20px;height:14px}
+  .ds-player-shell--compact .ds-player-id__full{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .ds-player-shell--compact .ds-player-card__next{display:none}
+}
+/* Review 7501fa07. The upload drop zone and enabled secondary buttons take the 3:1 control line; (0,4,0) beats the dark hairline rule in widgets.css (0,3,0). Drag and error keep their accent and error edges. */
+.ds-player-shell .upload-component .fxp-dropzone:not(.is-dragover,.is-error),.ds-player-shell .upload-zone:not(.is-dragover,.is-error){border-color:var(--control-line)}
+.ds-player-shell .btn-secondary:not(:disabled,[aria-disabled=true]){border-color:var(--control-line)}
+.ds-player-shell .btn-secondary:not(:disabled,[aria-disabled=true]):is(:active,.is-pressed){border-color:var(--muted)}
+/* The dropdown list is portaled to the body, out of the shell: `.ds-player-menu` (Dropdown menuClassName) carries the shell tokens and its own colours, focus outline included. */
+.ds-player-menu.fxp-dropdown__menu{background:var(--menu-surface);color:var(--ink);border-color:var(--control-line);box-shadow:0 18px 44px #00000066}
+.ds-player-menu .fxp-dropdown__option{color:var(--ink)}
+.ds-player-menu .fxp-dropdown__option:is([aria-selected=true],[data-state=checked]){background:var(--gold-surface);color:var(--gold-text)}
+.ds-player-menu .fxp-dropdown__option:is([data-highlighted],.is-highlighted,:hover){background:var(--menu-hover);color:var(--ink)}
+.ds-player-menu .fxp-dropdown__option:is([data-highlighted],.is-highlighted,:focus-visible){outline:2px solid var(--focus);outline-offset:-6px}
+/* Review fixes (#171). Control edges at 3:1: beat `[data-theme=dark] .wizard-field input:not([type=checkbox])` (theme.css, 0,3,1) and the footage slot hairlines; drag and error edges stay. */
+.ds-player-shell .wizard-field input:not([type=checkbox]):not([aria-invalid=true]){border-color:var(--control-line)}
+.ds-player-shell .wizard-field :is(.ds-money__control,.ds-date-picker):not([aria-invalid=true]){border-color:var(--control-line)}
+.ds-player-shell .ds-file-slot:not(.is-dragging,.is-error){border-color:var(--control-line)}
+.ds-player-shell .ds-file-slot .ds-file-slot__url:not([aria-invalid=true]){border-color:var(--control-line)}
+/* The chosen segment gets a 2px gold inset edge, also on hover; the keyboard outline stays. */
+.ds-player-shell .fxp-joined-group.ds-segmented>button[data-state=on],.ds-player-shell .fxp-joined-group.ds-segmented>button[data-state=on]:hover:not(:disabled){box-shadow:inset 0 0 0 2px var(--accent)}
+/* Portaled bell card: the class gives it player tokens; hovers use the menu hover fill in both root themes. */
+.ds-player-menu.fxp-bell__card{background:var(--menu-surface);color:var(--ink);border-color:var(--control-line);box-shadow:0 18px 44px #00000066}
+.ds-player-menu.fxp-bell__card :is(a.fxp-notices__link:hover,.fxp-bell__all:hover,.fxp-bell__mark:hover:not(:disabled)){background:var(--menu-hover)}
+.ds-player-menu.fxp-bell__card .fxp-bell__mark:disabled{color:var(--disabled-ink)}
+.ds-player-menu.fxp-bell__card :is(.fxp-notices,.fxp-notices__text){gap:var(--space-1)}
+/* Disabled text: a readable colour, not opacity (native disabled behaviour stays). */
+.ds-player-shell :is(.field:has(:disabled),.field.is-disabled){opacity:1;color:var(--disabled-ink)}
+.ds-player-shell .textarea-bare>textarea.textarea-bare__box:disabled{opacity:1;color:var(--disabled-ink)}
+.ds-player-shell .wizard-field :is(input,textarea,select):disabled{color:var(--disabled-ink)}
+.ds-player-shell .ds-file-slot .ds-file-slot__url:disabled{color:var(--disabled-ink)}
+.ds-player-shell :is(input,textarea):disabled::placeholder{color:var(--disabled-ink);opacity:1}
+.ds-player-shell .fxp-joined-group>button:disabled{opacity:1}
+.ds-player-shell .fxp-joined-group>button:disabled:not([data-state=on]){color:var(--disabled-ink)}
+.ds-player-shell :is(.ds-footage-row__remove,.ds-file-slot__switch):disabled{opacity:1;color:var(--disabled-ink)}
+.ds-player-menu .fxp-dropdown__option[aria-disabled=true]{opacity:1;color:var(--disabled-ink);background:transparent}
+/* Payment and footage spacing on the 4px scale. */
+.ds-player-shell .upload-component .fxp-dropzone{padding:var(--space-6) var(--space-4)}
+.ds-player-shell .tabs:not(.tabs--underline){padding:var(--space-1)}
+.ds-player-shell .tabs:not(.tabs--underline) .tab{padding:var(--space-2) var(--space-5)}
+@media(max-width:540px){.ds-player-shell .tabs:not(.tabs--underline) .tab{padding:var(--space-2) var(--space-4)}}
+.ds-player-shell .ds-file-slot{gap:var(--space-2);padding:var(--space-3)}
+.ds-player-shell .ds-footage-row{padding:var(--space-4) 0}
+.ds-player-shell :is(.ds-readiness,.ds-prep){padding:var(--space-4)}
+/* Review 8/10 (#171). Portaled layers: PlayerShell's portal theme puts `.ds-player-menu` and data-theme=dark on every dialog, list, popover and tooltip opened in the shell.
+   A dialog takes the player surface; its edges use the 3:1 control line, as the shell's inputs do. (0,3,0) beats `.modal` and `[data-theme=dark] .modal` (0,2,0). */
+.modal.ds-player-menu[data-theme]{--line:var(--control-line);--muted:#b4b0a6;--text-secondary:#d9d4c7;background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line),0 24px 64px #0009}
+.modal.ds-player-menu[data-theme] .modal__close:hover{background:var(--menu-hover);color:var(--ink)}
+.ds-player-menu[data-theme] :is(button,.fxp-button,a.fxp-button,[role=tab],select,input:not([type=checkbox]):not([type=radio])){min-height:44px}
+/* Tone icons in the portaled bell card (light root too): the dark tone pairs. (0,3,0) beats review.css (0,1,0) and its dark rules (0,2,0). */
+.ds-player-menu .fxp-notices__icon.fxp-notices__icon--neutral{--tone-bg:var(--surface-subtle);--tone-fg:var(--text-secondary);--tone-line:var(--muted)}
+.ds-player-menu .fxp-notices__icon.fxp-notices__icon--success{--tone-bg:#17382a;--tone-fg:#91e7b5;--tone-line:#2d6b4d}
+.ds-player-menu .fxp-notices__icon.fxp-notices__icon--warning{--tone-bg:var(--gold-surface);--tone-fg:var(--gold-text);--tone-line:var(--soft)}
+.ds-player-menu .fxp-notices__icon.fxp-notices__icon--danger{--tone-bg:var(--error-surface);--tone-fg:var(--error);--tone-line:var(--error)}
+.ds-player-menu .fxp-notices__icon.fxp-notices__icon--info{--tone-bg:#17294a;--tone-fg:#9dc2f5;--tone-line:#3b6fbf}
+/* Footage over image pixels. The thumbnail's focus ring: a 2px night ring, then a 2px gold ring inside it, drawn above the image. */
+.ds-player-shell .ds-thumb-button{position:relative}
+.ds-player-shell .ds-thumb-button:focus-visible{outline:none}
+.ds-player-shell .ds-thumb-button:focus-visible::after{content:"";position:absolute;inset:0;z-index:2;border-radius:inherit;box-shadow:inset 0 0 0 2px var(--fxp-night),inset 0 0 0 4px var(--focus);pointer-events:none}
+/* The play and length chips sit on the image: opaque night, not a see-through surface. */
+.ds-player-shell :is(.ds-thumb__play,.ds-thumb__length){background:var(--fxp-night);color:var(--ink)}
+/* The upload bar leaves the image: a gold fill on an opaque night track under the preview. */
+.ds-player-shell .ds-file-slot__frame:has(>.ds-file-slot__bar){overflow:visible;margin-bottom:var(--space-3)}
+.ds-player-shell .ds-file-slot__frame:has(>.ds-file-slot__bar)>:not(.ds-file-slot__bar){border-radius:inherit;overflow:hidden}
+.ds-player-shell .ds-file-slot__frame>.ds-file-slot__bar{top:calc(100% + var(--space-1));bottom:auto;height:6px;border-radius:999px;background:var(--fxp-night);box-shadow:0 0 0 1px var(--control-line)}
+.ds-player-shell .ds-file-slot__frame>.ds-file-slot__bar>span{border-radius:inherit;background:var(--fxp-gold)}
+/* Spacing on the scale: the bell badge and the footage gaps (staff keep 5px, 10px and 6px). */
+.ds-player-shell .fxp-bell__count{padding:0 var(--space-1)}
+.ds-player-shell .ds-file-slot__actions{gap:var(--space-1) var(--space-3)}
+.ds-player-shell :is(.ds-thumb--link,.ds-thumb--fallback){gap:var(--space-2)}
+.ds-player-shell .ds-readiness{gap:var(--space-3)}
+.ds-player-shell .ds-readiness__list{gap:var(--space-2)}
+.ds-player-shell :is(.ds-prep__head,.ds-prep__item,.ds-prep__body){gap:var(--space-3)}
+.ds-player-shell .ds-footage-section__add{margin-top:var(--space-4)}
+@media(max-width:640px){.ds-player-shell :is(.ds-footage-row__body,.ds-footage-row__body--slot-only){gap:var(--space-4)}}
+/* Review 8/10, round 2 (#171). Pressed fills: the default ButtonGroup presses to the dark menu hover, not the light-root gold --soft (2.21:1 under --ink). (0,2,0) beats `.ds-button-group` and, later in the cascade, the detail-header band rule. */
+.ds-player-shell .ds-button-group--default,.ds-player-menu .ds-button-group--default{--bg-press:var(--menu-hover)}
+/* Disabled dropdown triggers (CV form, PDF toolbar): the raised fill, label and chevron in the readable disabled ink. (0,4,0) beats `[data-theme=dark] .fxp-dropdown__trigger:disabled` (0,3,0) and the onboarding.css fill. */
+.ds-player-shell[data-theme] .fxp-dropdown>.fxp-dropdown__trigger:disabled,.ds-player-menu[data-theme] .fxp-dropdown>.fxp-dropdown__trigger:disabled{background:var(--surface-subtle);color:var(--disabled-ink);opacity:1}
+.ds-player-shell[data-theme] .fxp-dropdown__trigger:disabled .fxp-dropdown__arrow,.ds-player-menu[data-theme] .fxp-dropdown__trigger:disabled .fxp-dropdown__arrow{color:var(--disabled-ink)}
+/* Disabled fields in a portaled player dialog (CV revision request): full opacity, the disabled ink, the raised fill. */
+.modal.ds-player-menu :is(.field:has(:disabled),.field.is-disabled){opacity:1;color:var(--disabled-ink);background:var(--surface-subtle)}
+.modal.ds-player-menu .textarea-bare>textarea.textarea-bare__box:disabled{opacity:1;color:var(--disabled-ink)}
+.modal.ds-player-menu :is(input,textarea):disabled::placeholder{color:var(--disabled-ink);opacity:1}
+/* The final-video preview (MediaThumbnail): an opaque night play chip and duration chip, as on FootageThumbnail, never a white glyph on image pixels. */
+.ds-player-shell .ds-media__play{inset:auto;top:50%;left:50%;width:34px;height:34px;border-radius:50%;background:var(--fxp-night);color:var(--ink);filter:none;transform:translate(-50%,-50%)}
+.ds-player-shell .ds-media__duration{background:var(--fxp-night);color:var(--ink)}
+/* The CV segmented control: the outer edge and the dividers in the 3:1 control line (the hairline is 1.39:1). */
+.ds-player-shell .fxp-joined-group.ds-segmented{border-color:var(--control-line);box-shadow:none}
+.ds-player-shell .fxp-joined-group.ds-segmented>button+button{border-left-color:var(--control-line)}
+/* Main flow cards: `Card` (.form-card) takes the card padding (staff keep 34px and 24x20px); the wizard body uses the card gap. */
+.ds-player-shell :is(.cv-card__main,.video-step__main,.settings-notifications-card,.settings-guardian-card,.settings-password-card).form-card{padding:var(--card-pad)}
+.ds-player-shell .settings-sign-out-card.form-card{padding:var(--card-pad)}
+.ds-player-shell .ds-wizard-panel__body{gap:var(--card-gap)}
+/* Disabled ButtonGroup items: the disabled ink at full opacity (half-opacity ink is about 4.2:1 on the card). */
+.ds-player-shell .ds-button-group .ds-button-group__item:is(:disabled,[aria-disabled=true]),.ds-player-menu .ds-button-group .ds-button-group__item:is(:disabled,[aria-disabled=true]){opacity:1;color:var(--disabled-ink)}
+/* Focus: every focusable element in the player flow uses the player --focus colour, not the base #64646d (2.91:1). Colour only, so each control keeps its own offset and any outline:none rule stays in force. */
+.ds-player-shell :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible,.ds-player-menu :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline-color:var(--focus)}
+.ds-player-shell :is(.pay-review__change,.pay-review__file):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+/* Notification sound switch: a 3:1 off track on any root theme, a gold on track with a night thumb, full opacity while saving. */
+.ds-player-shell .ds-switch:not([aria-checked=true]){background:var(--control-off)}
+.ds-player-shell .ds-switch[aria-checked=true]{background:var(--action)}.ds-player-shell .ds-switch[aria-checked=true]>span{background:var(--fxp-night)}
+.ds-player-shell .ds-switch:disabled{opacity:1}
+/* Disabled PDF zoom buttons: a readable disabled colour, not opacity. */
+.modal.ds-player-menu .ds-pdf-modal__tool:disabled{opacity:1;color:var(--disabled-ink);background:var(--surface-subtle);border-color:var(--control-line)}
+/* Payment cards: the player card spacing tokens; the breakpoint padding in globals.css stays for other callers. */
+.ds-player-shell .pay-wizard__card{padding:var(--card-pad)}
+.ds-player-shell .pay-wizard__card{gap:var(--card-gap)}
+/* Password show and copy buttons: hover and pressed use the dark menu-hover fill under --ink (11.89:1), not the gold --soft (2.21:1). (0,4,0) beats `.auth-password-toggle.btn:hover` (0,3,0). */
+.ds-player-shell :is(.auth-password-toggle,.auth-password-copy).btn:is(:hover,:active),.ds-player-menu :is(.auth-password-toggle,.auth-password-copy).btn:is(:hover,:active){background:var(--menu-hover);color:var(--ink)}
+/* Flow cards (terms, payment follow-up, onboarding and every other Card): the card tokens in place of 34px, 24x20px and clamp() padding. :not keeps the flat cards flat. */
+.ds-player-shell .form-card:not(.auth-card,.receipt-slip,.cv-card--flat){padding:var(--card-pad)}
+.ds-player-shell :is(.terms-card,.pay-card,form,.onboarding-step__main).form-card{display:grid;gap:var(--card-gap);min-width:0}
+.ds-player-shell :is(.terms-card,.pay-card,form,.onboarding-step__main).form-card>*{margin-block:0}
+/* Payment results: --card-pad in place of clamp(20px,3vw,32px); the price block's 6px gaps on --space-2. */
+.ds-player-shell .ds-result--start{padding:var(--card-pad)}
+.ds-player-shell :is(.ds-price,.ds-price__saving,.ds-price__rows){gap:var(--space-2)}
+.ds-player-shell .ds-price__rows{margin-top:var(--space-2);padding-top:var(--space-3)}
+/* Review 8/10, selection: a fill-only selected row is 1.13:1 against its list, so every player list and option selection also carries a 2px inset accent edge (6.22:1 against the gold fill, 7.01:1 against the next row). */
+.ds-player-menu.phone-picker .phone-country-option[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent)}
+.ds-player-menu .fxp-dropdown__option:is([aria-selected=true],[data-state=checked]){box-shadow:inset 0 0 0 2px var(--accent)}
+.ds-player-menu .fxp-selection__menu>.fxp-selection__option:is(.is-selected,[aria-selected=true]){box-shadow:inset 0 0 0 2px var(--accent)}
+.ds-player-shell .ds-step-list .ds-step-list__step.is-selected{box-shadow:inset 0 0 0 2px var(--accent)}
+/* Review 8/10, focus on a selected item: the 2px ring sits 6px inside, so 2px of fill separates it from the 2px inset selection edge (0-2px edge, 2-4px fill, 4-6px ring); the selection shadow stays. Every item is at least 44px tall with 7px+ padding, so the ring fits. The selection list rows have no ring of their own (their input's ring sits 12px in). */
+.ds-player-menu.phone-picker .phone-country-option:focus-visible{outline:2px solid var(--focus);outline-offset:-6px}
+.ds-player-shell .ds-step-list .ds-step-list__step:focus-visible{outline:2px solid var(--focus);outline-offset:-6px}
+.ds-player-shell[data-theme] .tabs:not(.tabs--underline) .tab:focus-visible{outline:2px solid var(--focus);outline-offset:-6px}
+.ds-player-shell .fxp-joined-group.ds-segmented>button:focus-visible{outline:2px solid var(--focus);outline-offset:-6px}
+/* Review 8/10, spacing: footage review cards on the card tokens. (0,3,0) beats globals.css `.footage-review .review-card` (0,2,0). */
+.ds-player-shell .footage-review .review-card{padding:var(--card-pad)}
+.ds-player-shell .footage-review .review-card__strip{gap:var(--space-3)}
+/* Open issues, card round 3 (#171). */
+/* Sound switch: the 44x24 track (the shell's 44px min-height rule made it a 44x44 circle); a 44px tall hit area from a transparent pseudo-element. (0,4,1) beats the (0,3,1) `:is(...,input:not([type=checkbox]):not([type=radio]))` min-height rule. */
+.ds-player-shell[data-theme] button.ds-switch[role=switch]{min-height:0;height:24px;min-width:44px;width:44px}
+.ds-player-shell[data-theme] button.ds-switch[role=switch]::after{content:"";position:absolute;inset:-10px 0}
+/* Bank details: label above value, the value across the full card width, so IBAN, BIC and account numbers break only at their spaces. overflow-wrap:break-word (not anywhere) breaks a word only when it cannot fit at all. */
+.ds-player-shell .ds-bank__row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-1);padding-block:var(--space-2)}
+.ds-player-shell .ds-bank__row>dd{text-align:left;overflow-wrap:break-word}
+.ds-player-shell .ds-bank__row .ds-copy-value{display:flex;justify-content:space-between;width:100%}
+.ds-player-shell .ds-bank__row .ds-copy-value__text{flex:1;min-width:0;overflow-wrap:break-word;font-variant-numeric:tabular-nums}
+/* Sign-in sessions on a phone: each attempt a stacked block (no header row, no sideways scroll); values wrap. */
+@media(max-width:640px){
+  .ds-player-shell .sign-in-card .ds-table-scroll{overflow-x:visible}
+  .ds-player-shell .sign-in-card .ds-record-table{display:block;white-space:normal}
+  .ds-player-shell .sign-in-card .ds-record-table thead{display:none}
+  .ds-player-shell .sign-in-card .ds-record-table :is(tbody,tr){display:block}
+  .ds-player-shell .sign-in-card .ds-record-table tr{padding:var(--space-3) 0;border-bottom:1px solid var(--line)}
+  .ds-player-shell .sign-in-card .ds-record-table td{display:block;height:auto;padding:0;border:0;overflow-wrap:break-word}
+  .ds-player-shell .sign-in-card .ds-record-table td:first-child{font-weight:600}
+}
+/* Phone picker on a light root: the portaled picker carries data-theme=dark itself, but `[data-theme=dark] .phone-picker` needs a dark ancestor, so onboarding.css's white wins (1.10:1). (0,2,0) beats `.phone-picker` (0,1,0). */
+.ds-player-menu.phone-picker{background:var(--menu-surface);border-color:var(--control-line);color:var(--ink)}
+.ds-player-menu.phone-picker .phone-search::placeholder{color:var(--muted);opacity:1}
+/* Payment plan property list: gaps on the scale; above 560px the cells get --space-2 block padding (panel.css 6px), under it they keep 0. */
+.ds-player-shell .pay-wizard__step .ds-properties{gap:var(--space-1)}
+.ds-player-shell .pay-wizard__step .ds-property{gap:var(--space-1)}
+@media(min-width:561px){.ds-player-shell .pay-wizard__step .ds-property>:is(dt,dd){padding-block:var(--space-2)}}
+/* Its search field, rows and codes on the dark picker too (the light-root fills are #fff, #f7f0df and #fff6df, the code #8e6413). (0,3,0) beats `[data-theme=dark] .phone-*` (0,2,0) and onboarding.css (0,1,0). */
+.ds-player-menu.phone-picker .phone-search{background:var(--surface-subtle);color:var(--ink);border-color:var(--accent)}
+.ds-player-menu.phone-picker .phone-country-option{color:var(--ink)}
+.ds-player-menu.phone-picker .phone-country-option strong{color:var(--gold-text)}
+.ds-player-menu.phone-picker .phone-country-option:is(:hover,:focus-visible){background:var(--menu-hover)}
+.ds-player-menu.phone-picker .phone-country-option.phone-country-option[aria-pressed=true]{background:var(--gold-surface)}
+/* One radius rule in player scope: every card or surface (player card, tab island, sub-step disclosures, CV/video/payment/settings/My profile cards, menus) uses --card-radius (20px); everything inside a card (active tab pill, segmented control, drop zone, file slots, notes, buttons, next-step row and icon tile) uses --inner-radius, the card radius minus the --space-2 inset (12px). */
+.ds-player-shell :is(.ds-progress-disclosure:not(.ds-progress-disclosure--flush),.cv-card:not(.cv-card--flat),.player-next,.ds-result--start,.player-detail__body.form-card){border-radius:var(--card-radius)}
+.ds-player-shell :is(.ds-progress-disclosure__toggle,.cv-card__note,.upload-zone,.upload-component .fxp-dropzone,.ds-file-slot,.ds-file-slot__frame,.ds-file-slot .ds-file-slot__url,.ds-result--start .ds-result__icon){border-radius:var(--inner-radius)}
+.ds-player-shell .ds-button-group{--bg-radius:var(--inner-radius)}
+.ds-player-shell .fxp-joined-group{border-radius:var(--inner-radius)}
+.ds-player-shell .fxp-joined-group>button:first-child{border-radius:calc(var(--inner-radius) - 1px) 0 0 calc(var(--inner-radius) - 1px)}
+.ds-player-shell .fxp-joined-group>button:last-child{border-radius:0 calc(var(--inner-radius) - 1px) calc(var(--inner-radius) - 1px) 0}
+.ds-player-shell .fxp-joined-group>button:only-child{border-radius:calc(var(--inner-radius) - 1px)}
+/* Owner, 23 Nov (#171). Shared squircle (superellipse) shape in player scope: identity avatar, top-bar logo and notification bell.
+   `corner-shape: squircle` on a 50% radius where supported; elsewhere a 30% radius. Outlines, rings and shadows follow the border shape, and anything inside inherits it. */
+.ds-squircle,.ds-player-id__avatar,.ds-player-shell__brand a,.ds-player-shell__logo,.ds-player-shell__brand .brand-logo,.ds-player-shell__actions,.ds-player-shell__actions>*>button,.ds-player-shell__actions>button{border-radius:30%}
+@supports (corner-shape:squircle){.ds-squircle,.ds-player-id__avatar,.ds-player-shell__brand a,.ds-player-shell__logo,.ds-player-shell__brand .brand-logo,.ds-player-shell__actions,.ds-player-shell__actions>*>button,.ds-player-shell__actions>button{border-radius:50%;corner-shape:squircle}}
+.ds-player-id__avatar>*,.ds-player-shell__logo>*{border-radius:inherit;corner-shape:inherit}
+/* The CV and video sub-steps (flush head): a straight, full-width hairline under the row, closed and open, as the player card's inner dividers; no rounded corners. */
+.ds-player-shell .ds-progress-disclosure--head{border-radius:0}

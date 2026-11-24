@@ -54,8 +54,7 @@
 .ds-file-slot__done{color:var(--success)}
 .ds-file-slot .field-error{margin:0}
 
-.ds-readiness{display:grid;gap:10px;padding:16px 18px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:14px;background:var(--surface-subtle)}
-.ds-readiness.is-ready{border-left-color:var(--success)}
+.ds-readiness{display:grid;gap:10px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--surface-subtle)}
 .ds-readiness__title{margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .ds-readiness__list{display:grid;gap:6px;margin:0;padding:0;list-style:none}
 .ds-readiness__item{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--ink)}
@@ -74,8 +73,8 @@
 .ds-thumb__play{position:absolute;top:50%;left:50%;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--surface) 82%,transparent);color:var(--ink);transform:translate(-50%,-50%)}
 .ds-thumb__length{position:absolute;right:6px;bottom:9px;padding:1px 6px;border-radius:6px;background:color-mix(in srgb,var(--surface) 86%,transparent);color:var(--ink);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
 
-/* Before you start: a quiet panel with the accent on its left edge, the same voice as the checklist beside Send. */
-.ds-prep{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:14px;background:var(--surface-subtle)}
+/* Before you start: a quiet panel, the same voice as the checklist beside Send. */
+.ds-prep{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface-subtle)}
 .ds-prep.is-closed{gap:0}
 .ds-prep__head{display:flex;align-items:center;gap:10px}
 .ds-prep__mark{display:grid;place-items:center;color:var(--accent)}

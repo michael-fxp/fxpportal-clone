@@ -1,0 +1,164 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-id="iphone11-frame"
+  data-composition-duration="5"
+  data-composition-variables='[
+    { "id": "time", "type": "string", "role": "content", "label": "Status bar time", "default": "9:41" },
+    { "id": "finish", "type": "enum", "role": "style", "label": "Chassis finish", "default": "graphite", "options": [{ "value": "graphite", "label": "Graphite" }, { "value": "silver", "label": "Silver" }] }
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=435, height=868" />
+    <title>iPhone 11 Device Frame</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+  </head>
+  <body>
+    <template>
+      <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        #root {
+          position: absolute;
+          inset: 0;
+          width: 100% !important;
+          height: 100% !important;
+          background: transparent !important;
+          pointer-events: none;
+          font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        .ip11-wrap {
+          position: relative;
+          width: 100%;
+          height: 100%;
+        }
+        .ip11-svg {
+          display: block;
+          width: 100%;
+          height: 100%;
+          overflow: visible;
+        }
+      </style>
+      <!--
+        Original geometric SVG for an iPhone 11 frame (414x896 logical screen, 828x1792 @2x).
+        Coordinate space: 462 x 924 -> 10px side rails for physical buttons, 442 x 924 body (rx=54),
+        14px bezel on all sides, 414 x 896 screen aperture (x=24..438, y=14..910, rx=40),
+        classic iPhone 11 top notch + iOS status bar + bottom home indicator.
+      -->
+      <div id="root" data-composition-id="iphone11-frame" data-width="434" data-height="868" data-duration="5">
+        <div class="ip11-wrap" id="ip11-wrap">
+          <svg class="ip11-svg" viewBox="0 0 462 924" xmlns="http://www.w3.org/2000/svg" aria-label="iPhone 11 device frame">
+            <defs>
+              <linearGradient id="ip11-body-grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#313c42" />
+                <stop offset="28%" stop-color="#192126" />
+                <stop offset="68%" stop-color="#242e33" />
+                <stop offset="100%" stop-color="#0f1518" />
+              </linearGradient>
+              <linearGradient id="ip11-rim-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="rgba(255,255,255,0.34)" />
+                <stop offset="50%" stop-color="rgba(201,160,80,0.28)" />
+                <stop offset="100%" stop-color="rgba(255,255,255,0.14)" />
+              </linearGradient>
+              <linearGradient id="ip11-btn-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#3c474d" />
+                <stop offset="50%" stop-color="#1e272c" />
+                <stop offset="100%" stop-color="#2c363b" />
+              </linearGradient>
+              <radialGradient id="ip11-lens-grad" cx="38%" cy="35%" r="65%">
+                <stop offset="0%" stop-color="#3a527a" />
+                <stop offset="45%" stop-color="#141e30" />
+                <stop offset="100%" stop-color="#070a10" />
+              </radialGradient>
+              <filter id="ip11-shadow" x="-22%" y="-12%" width="144%" height="128%">
+                <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#000000" flood-opacity="0.62" />
+                <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.4" />
+              </filter>
+              <clipPath id="ip11-screen-clip">
+                <rect x="24" y="14" width="414" height="896" rx="40" />
+              </clipPath>
+            </defs>
+
+            <!-- Physical side buttons (left: mute switch, volume up, volume down; right: side/power button) -->
+            <rect x="6" y="148" width="4.5" height="30" rx="2" fill="url(#ip11-btn-grad)" />
+            <rect x="6" y="206" width="4.5" height="60" rx="2" fill="url(#ip11-btn-grad)" />
+            <rect x="6" y="282" width="4.5" height="60" rx="2" fill="url(#ip11-btn-grad)" />
+            <rect x="451.5" y="226" width="4.5" height="90" rx="2" fill="url(#ip11-btn-grad)" />
+
+            <!-- Outer chassis + bezel ring (even-odd cutout keeps the 414x896 screen aperture transparent) -->
+            <path
+              filter="url(#ip11-shadow)"
+              fill-rule="evenodd"
+              fill="url(#ip11-body-grad)"
+              d="M64 0 H398 A54 54 0 0 1 452 54 V870 A54 54 0 0 1 398 924 H64 A54 54 0 0 1 10 870 V54 A54 54 0 0 1 64 0 Z
+                 M64 14 H398 A40 40 0 0 1 438 54 V870 A40 40 0 0 1 398 910 H64 A40 40 0 0 1 24 870 V54 A40 40 0 0 1 64 14 Z"
+            />
+
+            <!-- Inner matte black glass bezel band -->
+            <path
+              fill-rule="evenodd"
+              fill="#05080a"
+              d="M64 4 H398 A50 50 0 0 1 448 54 V870 A50 50 0 0 1 398 920 H64 A50 50 0 0 1 14 870 V54 A50 50 0 0 1 64 4 Z
+                 M64 14 H398 A40 40 0 0 1 438 54 V870 A40 40 0 0 1 398 910 H64 A40 40 0 0 1 24 870 V54 A40 40 0 0 1 64 14 Z"
+            />
+
+            <!-- Metallic outer edge highlight -->
+            <rect x="10.75" y="0.75" width="440.5" height="922.5" rx="53.25" fill="none" stroke="url(#ip11-rim-grad)" stroke-width="1.5" />
+            <!-- Subtle screen edge hairline -->
+            <rect x="24.5" y="14.5" width="413" height="895" rx="39.5" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+
+            <!-- Solid iOS status-bar backdrop so scrolled portal content passes cleanly behind 9:41 and the notch -->
+            <g clip-path="url(#ip11-screen-clip)">
+              <rect x="24" y="14" width="414" height="44" fill="#091418" />
+              <line x1="24" y1="58" x2="438" y2="58" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+            </g>
+
+            <!-- Classic iPhone 11 notch with curved ear shoulders -->
+            <path
+              fill="#05080a"
+              d="M120 14 H342 C336 14 333 17 332 23 L331 30 C329.5 40 321.5 45 311 45 H151 C140.5 45 132.5 40 131 30 L130 23 C129 17 126 14 120 14 Z"
+            />
+            <!-- Earpiece speaker grille -->
+            <rect x="203" y="25" width="56" height="5" rx="2.5" fill="#181f24" stroke="rgba(255,255,255,0.06)" stroke-width="0.6" />
+            <!-- Front TrueDepth camera lens -->
+            <circle cx="282" cy="27.5" r="5.5" fill="url(#ip11-lens-grad)" stroke="#1b242c" stroke-width="1" />
+            <circle cx="280.4" cy="25.9" r="1.4" fill="rgba(180,215,255,0.45)" />
+
+            <!-- iOS status bar (inside top safe area flanking the notch) -->
+            <text class="ip11-time" data-layout-ignore x="74" y="37" text-anchor="middle" fill="#f7f4ec" font-size="14.5" font-weight="600" letter-spacing="-0.02em">9:41</text>
+
+            <!-- Signal bars, Wi-Fi, Battery -->
+            <g transform="translate(352, 26)" fill="#f7f4ec">
+              <rect x="0" y="7" width="3" height="4" rx="0.8" />
+              <rect x="4.5" y="5" width="3" height="6" rx="0.8" />
+              <rect x="9" y="2.8" width="3" height="8.2" rx="0.8" />
+              <rect x="13.5" y="0.5" width="3" height="10.5" rx="0.8" />
+              <path d="M22.5 4.2a9 9 0 0 1 11.4 0M24.6 6.7a5.8 5.8 0 0 1 7.2 0M26.8 9.2a2.6 2.6 0 0 1 2.8 0" fill="none" stroke="#f7f4ec" stroke-width="1.4" stroke-linecap="round" />
+              <rect x="39" y="1" width="22" height="10" rx="2.6" fill="none" stroke="rgba(247,244,236,0.55)" stroke-width="1.2" />
+              <rect x="41" y="3" width="16.5" height="6" rx="1.2" fill="#f7f4ec" />
+              <rect x="62" y="4" width="1.8" height="4" rx="0.8" fill="rgba(247,244,236,0.55)" />
+            </g>
+
+            <!-- Bottom home indicator -->
+            <rect x="164" y="896" width="134" height="4.8" rx="2.4" fill="rgba(247,244,236,0.48)" />
+          </svg>
+        </div>
+      </div>
+      <script>
+        (function () {
+          var root = document.getElementById("root");
+          var vars = window.__hyperframes && window.__hyperframes.getVariables ? window.__hyperframes.getVariables() : {};
+          var timeText = vars.time != null ? String(vars.time) : "9:41";
+          var timeEl = root.querySelector(".ip11-time");
+          if (timeEl) timeEl.textContent = timeText;
+          var duration = Math.max(0.001, parseFloat(root.dataset.duration || "5"));
+          var tl = gsap.timeline({ paused: true });
+          tl.to({}, { duration: duration });
+          tl.seek(0);
+          window.__timelines = window.__timelines || {};
+          window.__timelines["iphone11-frame"] = tl;
+        })();
+      </script>
+    </template>
+  </body>
+</html>

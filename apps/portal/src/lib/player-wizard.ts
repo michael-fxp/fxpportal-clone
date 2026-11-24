@@ -48,8 +48,8 @@ export type WizardInput = {
   video: VideoStatus | null;
   /** The player's GHL record already has a highlight video link (a video made before the portal): the video step is done, as the board shows it complete. */
   ghlVideo?: boolean;
-  /** A new-flow registration at Proof uploaded or Funds received: the three stored tasks (done or not). Absent or null: the old steps. */
-  tasks?: Pick<PlayerTasksView, "welcome" | "details" | "rules"> | null;
+  /** A new-flow registration at Proof uploaded or Funds received: the two stored tasks (done or not). Absent or null: the old steps. The welcome video is always done (issue #179). */
+  tasks?: Pick<PlayerTasksView, "details" | "rules" | "workOpen"> | null;
 };
 
 export type WizardStep = { id: WizardStepId; title: string; state: StepListState; phase: WizardPhase };
@@ -78,9 +78,11 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
     const tasks = input.tasks, task = (done: string | null): WizardPhase => done ? "done" : "action";
     // UI refresh: Payment stays step 1 (done) after the proof, so the receipt, "You're in" and the second payment upload stay reachable inside the portal.
     const all = [{ id: "onboarding" as const, title: PAYMENT_STEP_TITLE }, ...NEW_FLOW_STEPS];
-    const phases: WizardPhase[] = ["done", task(tasks.welcome), task(tasks.details), task(tasks.rules), cvPhase(input.cv, input.cvPortal), videoPhase(input.video, input.ghlVideo)];
+    // Issue #176: CV information and Footage open only when the first funds are confirmed and the invoice details are in (replacing the unlock at Proof uploaded).
+    const work = tasks.workOpen !== false;
+    const phases: WizardPhase[] = ["done", "done", task(tasks.details), task(tasks.rules), work ? cvPhase(input.cv, input.cvPortal) : "locked", work ? videoPhase(input.video, input.ghlVideo) : "locked"];
     const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
-    return all.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : index === current ? "current" : "pending" }));
+    return all.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : phases[index] === "locked" ? "locked" : index === current ? "current" : "pending" }));
   }
   const first = onboardingPhase(input.onboarding), open = first === "done";
   const phases: WizardPhase[] = [first, open ? cvPhase(input.cv, input.cvPortal) : "locked", open ? videoPhase(input.video, input.ghlVideo) : "locked", "soon", "soon"];
@@ -148,3 +150,6 @@ export function paymentGateSteps(): WizardStep[] {
 export function lockNav(groups: readonly SidebarGroupData[]): SidebarGroupData[] {
   return groups.map(group => ({ ...group, items: group.items.map(item => item.href === "/player/home" ? item : { ...item, disabled: true, hint: "Locked" }) }));
 }
+/** Issue #171: the roles that get the player's own frame in place of the staff shell. A parent has its own read-only page and never reaches this layout. */
+export const PLAYER_SHELL_ROLES: readonly string[] = ["player", "parent"];
+export const usesPlayerShell = (role: string) => PLAYER_SHELL_ROLES.includes(role);

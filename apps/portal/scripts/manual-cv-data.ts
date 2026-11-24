@@ -33,10 +33,10 @@ export const MANUAL_CV_PATHS: Record<CvStoredStatus, ManualCvMove[]> = {
   approved: [...form, { actor: "player", from: "ready_for_player", to: "approved" }],
 };
 
-/** True when every path starts at not_started, chains, ends at its status and uses only moves that `canMoveCv` allows. */
+/** True when every path starts at not_started, chains, ends at its status and uses only moves that `canMoveCv` allows (or the legacy own_check seed move). */
 export const manualCvPathsValid = () => CV_STORED_STATUSES.every(status => {
   const path = MANUAL_CV_PATHS[status];
-  return path[0]?.from === "not_started" && path.at(-1)?.to === status && path.every((move, index) => canMoveCv(move.actor, move.from, move.to) && (index === 0 || path[index - 1]!.to === move.from));
+  return path[0]?.from === "not_started" && path.at(-1)?.to === status && path.every((move, index) => (canMoveCv(move.actor, move.from, move.to) || (move.from === "not_started" && move.to === "own_check")) && (index === 0 || path[index - 1]!.to === move.from));
 });
 
 /** A one-page PDF with a made-up CV (no real data), built by hand so no binary is in the repo. */

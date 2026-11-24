@@ -183,11 +183,11 @@ test("Next Action in player words: payment owed, then the CV (plan 0075), then a
   const cases = [
     [playerNextAction({ status: "approved", payment: "Deposit paid", player }), "Payment outstanding", "Contact the FUTXPERFORM team if you have questions."],
     [playerNextAction({ status: "approved", payment: "Awaiting payment", player: { cvUrl: "", videoUrl: "" } }), "Payment outstanding", "Contact the FUTXPERFORM team if you have questions."],
-    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
-    [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "Add your CV", "Upload your own CV, or create one with us."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" } }), "Add your CV", "Fill in the FUTXPERFORM CV form."],
+    [playerNextAction({ status: null, payment: "No payment record", player: { cvUrl: "", videoUrl: "" } }), "Add your CV", "Fill in the FUTXPERFORM CV form."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" } }), "Highlight video missing", "Send your footage in the Video highlights step."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "" }, videoStarted: true }), "No pending action", "Nothing is needed from you right now."],
-    [playerNextAction({ status: "approved", payment: "Paid in full", player: { cvUrl: "", videoUrl: "" }, videoStarted: true }), "Add your CV", "Upload your own CV, or create one with us."],
+    [playerNextAction({ status: "approved", payment: "Paid in full", player: { cvUrl: "", videoUrl: "" }, videoStarted: true }), "Add your CV", "Fill in the FUTXPERFORM CV form."],
     [playerNextAction({ status: "approved", payment: "Paid in full", player }), "No pending action", "Nothing is needed from you right now."],
   ] as const;
   // Plan 0091: CV items open CV Upload; a missing video opens Video Highlights.

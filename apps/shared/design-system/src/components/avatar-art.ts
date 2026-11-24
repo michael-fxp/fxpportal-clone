@@ -17,3 +17,12 @@ export function avatarArt(seed: string): string {
   }
   return uri;
 }
+
+/** Lorelei artwork by Lisa Wischofsky (CC0 1.0) in its original colours, seeded with the stable account ID. */
+export function playerAvatarArt(seed: string): string | undefined {
+  try {
+    return createAvatar(lorelei, { seed }).toDataUri();
+  } catch {
+    return undefined;
+  }
+}
