@@ -5,7 +5,7 @@ import { OPPORTUNITY_DAYS, matchOpportunities, opportunityCard } from "@/lib/opp
 import type { OpportunityCard } from "@/lib/opportunities";
 import { pickResults, resultCard } from "@/lib/results";
 import type { ResultCard } from "@/lib/results";
-import { OPEN_TO_ANYWHERE, isRegion } from "@/lib/regions";
+import { isRegion } from "@/lib/regions";
 import { savedRegions } from "@/lib/player-goals";
 import { addDays, todayIn } from "@/lib/payment-plan";
 import { cardPosition, eligibleCountries } from "@/lib/player-detail";
@@ -18,7 +18,7 @@ import { readWelcomeVideoUrl } from "./player-tasks";
  * The unpaid Home (issue #179): what a new-flow player who has not paid sees in place of the gated pages. Five blocks: the welcome video, the window countdown, the locked
  * journey, the draft CV preview and the recent opportunities, with FXP players' results in the same block (issue #184). Read only; every part may be empty (no tier: no opportunity; no target country: the "All other leagues" rows).
  * Issue #201: the countdown and results follow the player's ticked target regions when saved (player_goals.regions_json only); older plans keep the target country.
- * Issue #202: the opportunities rank the ticked regions first (same mapping, same read); no regions or "Open to anywhere": newest first.
+ * Issue #202: the opportunities rank the ticked regions first (same mapping, same read); no regions: newest first. Issue #243: the pack's 8 regions.
  */
 export type DraftCv = { name: string; position: string | null; nationality: string | null; level: string | null };
 export type UnpaidHome = { videoUrl: string | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; results: ResultCard[] };
@@ -60,10 +60,10 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
     permittedResults(database).catch(() => []),
     countryRegions(database),
   ]);
-  // Results (#184, #201): the ticked regions; "Open to anywhere" is every region, so FXP's strongest overall. No regions saved (older plans): the target country's region.
-  // No country, or one outside the five regions: FXP's strongest overall.
+  // Results (#184, #201): the ticked regions (issue #243: the pack's 8). No regions saved (older plans): the target country's region.
+  // No country, or one outside the eight regions: FXP's strongest overall.
   const targetRegion = country ? mapping(country) : null;
-  const resultRegions = regions.length ? (regions.includes(OPEN_TO_ANYWHERE.value) ? [] : regions.filter(isRegion)) : targetRegion ? [targetRegion] : [];
+  const resultRegions = regions.length ? regions.filter(isRegion) : targetRegion ? [targetRegion] : [];
   let name = account.name;
   try { const answers = JSON.parse(plan?.answers_json ?? "{}") as { firstName?: string; lastName?: string }; name = applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) || name; } catch { /* the account name */ }
   // The player's own record first; an unpaid player often has none yet, so the closer form's lead profile fills the gaps (#194).

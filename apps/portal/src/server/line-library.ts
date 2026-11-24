@@ -1,4 +1,4 @@
-import { orderedLines, validateLineEdit } from "@/lib/line-library";
+import { letterLines, validateLineEdit } from "@/lib/line-library";
 import type { StruggleLine } from "@/lib/line-library";
 import { gate } from "./journey-admin";
 import type { JourneyDeps } from "./journey-admin";
@@ -22,8 +22,8 @@ export async function listLines(database: D1Database): Promise<StruggleLine[]> {
   const { results } = await database.prepare("SELECT key, label, problem_line, fix_line, fix_group, sort_order, active, updated_at, updated_by FROM struggle_lines ORDER BY sort_order, key").all<LineRecord>();
   return results.map(toLine);
 }
-/** The library lines of a plan's struggles in the letter's fix order (`orderedLines`). For the letter paragraph (#200), read when the letter snapshot is built. */
-export const linesFor = async (database: D1Database, keys: readonly string[]) => orderedLines(await listLines(database), keys);
+/** The rows the letter prints for a plan's struggles: at most 3, in library sort order (`letterLines`, issue #243). Read when the letter snapshot is built. */
+export const linesFor = async (database: D1Database, keys: readonly string[]) => letterLines(await listLines(database), keys);
 
 /** GET /api/line-library: the rows. */
 export async function lineLibraryRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {

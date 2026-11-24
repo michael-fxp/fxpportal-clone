@@ -26,7 +26,7 @@ export const onboardingManual: Manual = {
   id: ID,
   title: "Onboarding",
   summary: "Register a player, send the payment link, review and approve. The manual shows each email of the flow.",
-  lastChecked: "19 Nov 2026",
+  lastChecked: "24 Nov 2026",
   sections: [
     {
       title: "Before you start",
@@ -64,9 +64,9 @@ export const onboardingManual: Manual = {
         "Strategy call date: the date of your call with the player. It is today by default. It cannot be in the future.",
         "The move: select the move that the player wants to make. Select one.",
         "What it's for: select 1 or 2 reasons for the move.",
-        "Target regions: tick one or more regions. Open to anywhere clears the other regions.",
-        "Struggles: select up to 2. This field is optional. The player does not see these labels.",
-        `If you select Other, in their words, type the words of the player. The limit is ${OTHER_MAX} characters.`,
+        "Target regions: tick one or more of the 8 regions.",
+        "Struggles: tick each struggle that the player has. This field is optional. The letter uses at most 3. The player does not see these labels.",
+        `If you select Other, in their words, type the words of the player. The limit is ${OTHER_MAX} characters. Struggles do not have Other now. An older plan keeps it.`,
         "These fields fill from GHL when the lead has them. Do a check of each value with the player.",
         "Where the player is now: the portal finds the playing level in the application, from the email of the player.",
         "Do a check of the level with the player, or type a different level.",

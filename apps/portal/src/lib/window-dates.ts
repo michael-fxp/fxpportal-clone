@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { countryName } from "./payment-plan";
-import { OPEN_TO_ANYWHERE } from "./regions";
 import type { RegionMapping } from "./regions";
 
 /**
@@ -77,13 +76,13 @@ export function windowMessage(input: { today: string; country: string | null; ro
 }
 
 /**
- * Issue #201: the countries the countdown looks at for the player's ticked target regions. "Open to anywhere": every Window Dates country, also one outside the five regions.
- * Else every Window Dates country whose region (the admin mapping) is ticked. Never `ALL`. Sorted by code.
+ * Issue #201: the countries the countdown looks at for the player's ticked target regions: every Window Dates country whose region (the admin mapping) is ticked.
+ * Never `ALL`. Sorted by code. Issue #243: the pack's 8 regions; "Open to anywhere" is gone (a saved one became all 8).
  */
 export function candidateCountries(rows: readonly WindowRow[], regions: readonly string[], mapping: RegionMapping): string[] {
-  const anywhere = regions.includes(OPEN_TO_ANYWHERE.value), wanted = new Set(regions);
+  const wanted = new Set(regions);
   return [...new Set(rows.map(row => row.country).filter(country => country !== ALL_LEAGUES))]
-    .filter(country => { if (anywhere) return true; const region = mapping(country); return region !== null && wanted.has(region); }).sort();
+    .filter(country => { const region = mapping(country); return region !== null && wanted.has(region); }).sort();
 }
 
 /**

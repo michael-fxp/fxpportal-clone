@@ -1,4 +1,4 @@
-import { OTHER, STRUGGLES } from "./struggles";
+import { LETTER_STRUGGLES, OTHER_STRUGGLE } from "./struggles";
 
 /**
  * Issue #199 (Addendum A4): the Line library, the approved problem and fix line of each struggle (table `struggle_lines`, migration 0056). Pure: shared by the admin page, the API,
@@ -40,12 +40,13 @@ export const bySortOrder = (lines: readonly StruggleLine[]) => [...lines].sort((
 
 type Option = { value: string; label: string };
 /**
- * The struggle options of the closer form: the active rows in sort order, then "Other, in their words". A key already picked (a saved plan reopened, or a prefill) stays listed
- * even when its row is now inactive, so it stays selected; an inactive row is never offered otherwise. A key the library does not know is not listed.
+ * The struggle tick boxes of the closer form: the active rows in sort order. A key already picked (a saved plan reopened, or a prefill) stays listed even when its row is now
+ * inactive, so it stays ticked; an inactive row is never offered otherwise. A key the library does not know is not listed. Issue #243: "Other, in their words" is listed only
+ * when an old plan already has it.
  */
 export function struggleOptions(lines: readonly StruggleLine[], picked: readonly string[] = []): Option[] {
   const shown = bySortOrder(lines).filter(line => line.active || picked.includes(line.key)).map(line => ({ value: line.key, label: line.label }));
-  return [...shown, { value: OTHER, label: STRUGGLES.find(item => item.value === OTHER)!.label }];
+  return picked.includes(OTHER_STRUGGLE.value) ? [...shown, { ...OTHER_STRUGGLE }] : shown;
 }
 /** The keys the closer form offers and the GHL prefill may fill: the active rows. */
 export const activeKeys = (lines: readonly StruggleLine[]) => lines.filter(line => line.active).map(line => line.key);
@@ -56,4 +57,11 @@ export const activeKeys = (lines: readonly StruggleLine[]) => lines.filter(line 
  */
 export function orderedLines(lines: readonly StruggleLine[], keys: readonly string[]): StruggleLine[] {
   return bySortOrder(lines).filter(line => keys.includes(line.key)).sort((a, b) => a.fixGroup - b.fixGroup);
+}
+/**
+ * Issue #243 (pack ch. 5 §4, "Show the 3 most relevant rows at most"): the rows the letter prints for the picked struggles, at most 3, in library sort order. The letter opening
+ * (`struggleParagraph`) uses the same rows. Inactive rows are kept (a saved record keeps its struggle); keys the library does not have are left out.
+ */
+export function letterLines(lines: readonly StruggleLine[], keys: readonly string[]): StruggleLine[] {
+  return bySortOrder(lines).filter(line => keys.includes(line.key)).slice(0, LETTER_STRUGGLES);
 }

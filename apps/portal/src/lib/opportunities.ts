@@ -3,7 +3,7 @@ import { LEVEL_TIERS } from "./registration";
 import type { LevelTier } from "./registration";
 import { addDays, countryName } from "./payment-plan";
 import { positionCode, positionName } from "./player-detail";
-import { OPEN_TO_ANYWHERE, isRegion, regionOf } from "./regions";
+import { isRegion, regionOf } from "./regions";
 import type { RegionMapping } from "./regions";
 
 /**
@@ -44,10 +44,9 @@ export function filterOpportunities(rows: readonly Opportunity[], player: Opport
 
 /**
  * Issue #202: rows (newest first) whose country's region is one of the player's ticked regions first, the rest after, each group keeping its order.
- * A country with no region goes in the second group. "Open to anywhere", or no regions: the order is unchanged.
+ * A country with no region goes in the second group. No regions: the order is unchanged. Issue #243: the pack's 8 regions.
  */
 export function rankByRegions(rows: readonly Opportunity[], regions: readonly string[], mapping: RegionMapping = regionOf): Opportunity[] {
-  if (regions.includes(OPEN_TO_ANYWHERE.value)) return [...rows];
   const wanted = new Set(regions.filter(isRegion));
   if (!wanted.size) return [...rows];
   const inRegion = (row: Opportunity) => { const region = mapping(row.country); return region !== null && wanted.has(region); };

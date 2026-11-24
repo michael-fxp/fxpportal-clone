@@ -44,7 +44,7 @@ export async function receiptUploaded(database: D1Database, id: string, files?: 
  * the goal fields (the move, what it is for, the target regions; no struggles).
  */
 export const LETTER_SETUP = {
-  strategyCallOn: "2026-01-05", goalMove: "first_abroad", goalPurposes: "regular_minutes", targetRegions: "nordic_baltic", playingLevel: "Semi pro", playingLevelDetail: "",
+  strategyCallOn: "2026-01-05", goalMove: "first_abroad", goalPurposes: "regular_minutes", targetRegions: "scandinavia", playingLevel: "Semi pro", playingLevelDetail: "",
   pathway: "Two steps, not one.", route: "north_america_to_europe", targetCountry: "SE", routeConfirmed: "yes", caseStudy: "none", euHome: "no",
 } as const;
 

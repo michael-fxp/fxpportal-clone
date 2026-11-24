@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { matchOpportunities, opportunityCard } from "../src/lib/opportunities";
 import type { Opportunity } from "../src/lib/opportunities";
 import { PREPARATION_MESSAGE, SPRING_MESSAGE, regionCountdown, windowMessage } from "../src/lib/window-dates";
-import { regionMapping, regionOf } from "../src/lib/regions";
+import { REGIONS, regionMapping, regionOf } from "../src/lib/regions";
 import type { WindowRow } from "../src/lib/window-dates";
 import { UnpaidHomeView } from "../src/components/unpaid-home";
 import { planProfile } from "../src/server/unpaid-home";
@@ -44,8 +44,9 @@ test("opportunities, issue #202: the ticked regions rank first (before the cut t
     row("no-region", { country: "BR", opportunityOn: "2026-11-21" }), row("se-old", { country: "SE", opportunityOn: "2026-10-01" }), row("de-old", { country: "DE", opportunityOn: "2026-09-30" }),
   ];
   const ids = (regions: string[], mapping?: Parameters<typeof matchOpportunities>[4]) => matchOpportunities(rows, player, TODAY, regions, mapping).map(item => item.id);
-  assert.deepEqual(ids(["nordic_baltic"]), ["se-old", "no-region", "us-1"]);
-  assert.deepEqual(ids(["nordic_baltic", "europe"]), ["se-old", "de-old", "no-region"]);
+  assert.deepEqual(ids(["scandinavia"]), ["se-old", "no-region", "us-1"]);
+  assert.deepEqual(ids(["scandinavia", "central_europe"]), ["se-old", "de-old", "no-region"]);
+  assert.deepEqual(ids(["western_europe"]), ["no-region", "us-1", "us-2"], "Germany is in Central Europe, not Western Europe (#243)");
   // An admin override (#201) moves a country into a ticked region.
   assert.deepEqual(ids(["asia"], regionMapping(new Map([["BR", "asia"]]))), ["no-region", "us-1", "us-2"]);
 });
@@ -56,14 +57,14 @@ test("opportunities, issue #202: the filter still applies before ranking", () =>
     row("us", { country: "US", opportunityOn: "2026-11-20" }), row("se-tier", { levelTier: "Mid pro" }), row("se-eu", { passport: "eu" }), row("se-st", { position: "ST" }),
     row("se-archived", { archived: true }), row("se-61", { opportunityOn: "2026-09-23" }), row("se", { opportunityOn: "2026-10-01" }),
   ];
-  assert.deepEqual(matchOpportunities(rows, player, TODAY, ["nordic_baltic"]).map(item => item.id), ["se", "us"]);
+  assert.deepEqual(matchOpportunities(rows, player, TODAY, ["scandinavia"]).map(item => item.id), ["se", "us"]);
 });
 
-test("opportunities, issue #202: Open to anywhere or no regions keep newest first", () => {
+test("opportunities, issue #202: no regions, or all 8 (a saved Open to anywhere, #243), keep newest first", () => {
   const player = { positions: ["CM"], passport: "EU" as const, tier: "Semi pro" as const };
   const rows = [row("se", { opportunityOn: "2026-10-01" }), row("us-1", { country: "US", opportunityOn: "2026-11-20" }), row("us-2", { country: "US", opportunityOn: "2026-11-19" }),
     row("us-3", { country: "US", opportunityOn: "2026-11-18" })];
-  for (const regions of [["anywhere"], [], ["nordic_baltic", "anywhere"]]) assert.deepEqual(matchOpportunities(rows, player, TODAY, regions).map(item => item.id), ["us-1", "us-2", "us-3"]);
+  for (const regions of [[], REGIONS.map(item => item.value)]) assert.deepEqual(matchOpportunities(rows, player, TODAY, regions).map(item => item.id), ["us-1", "us-2", "us-3"]);
 });
 
 test("countdown message by date: rules 1 to 5 in order, the All other leagues Summer row, about on estimates", () => {
@@ -97,7 +98,7 @@ test("countdown message by date: rules 1 to 5 in order, the All other leagues Su
   assert.equal(windowMessage({ today: "2027-09-10", country: "SE", rows: later }).rule, 1, "rule 1 wins once the next Winter row is in the table");
 });
 
-test("#201 countdown by target regions: soonest across 2 regions (A5), Open to anywhere, regions with no country, no regions saved, an admin override", () => {
+test("#201 countdown by target regions (#243: the 8): soonest across regions (A5), all 8, regions with no country, no regions saved, an admin override", () => {
   const rows: WindowRow[] = [
     { id: "se-su", country: "SE", window: "Summer", opensOn: "2027-04-01", closesOn: "2027-06-30", status: "confirmed" },
     { id: "ee-w", country: "EE", window: "Winter", opensOn: "2027-01-05", closesOn: "2027-02-15", status: "estimate" },
@@ -108,13 +109,14 @@ test("#201 countdown by target regions: soonest across 2 regions (A5), Open to a
   ];
   const code = regionMapping(new Map());
   const at = (regions: string[], mapping = code, targetCountry: string | null = "SE") => regionCountdown({ today: TODAY, rows, regions, mapping, targetCountry });
-  // One region: Estonia's January close is the soonest in Scandinavia and the Baltics.
-  assert.equal(at(["nordic_baltic"]).text, "84 days until the January window closes in Estonia.");
-  // A5: Scandinavia and the Baltics + Europe: the soonest is in the second region; Germany and France tie on the date, Confirmed wins.
-  assert.deepEqual(at(["nordic_baltic", "europe"]), { rule: 1, text: "71 days until the January window closes in Germany.", date: { label: "Closes", on: "2027-02-02", about: false } });
-  // Open to anywhere: every country in the table, also Brazil (outside the five regions).
+  // One region: Estonia's January close is the soonest in Scandinavia (the Baltics stay in Scandinavia).
+  assert.equal(at(["scandinavia"]).text, "84 days until the January window closes in Estonia.");
+  // A5: Scandinavia + Central and Western Europe: the soonest is in another region; Germany and France tie on the date, Confirmed wins.
+  assert.deepEqual(at(["scandinavia", "central_europe", "western_europe"]), { rule: 1, text: "71 days until the January window closes in Germany.", date: { label: "Closes", on: "2027-02-02", about: false } });
+  assert.equal(at(["western_europe"]).text, "71 days until the January window closes in France.");
+  // All 8 (a saved Open to anywhere): every country in a region; Brazil (in no region) is not a candidate.
   assert.equal(regionOf("BR"), null);
-  assert.equal(at(["anywhere"]).text, "48 days until the January window closes in Brazil.");
+  assert.equal(at(REGIONS.map(item => item.value)).text, "71 days until the January window closes in Germany.");
   // Ticked regions with no Window Dates country: the All other leagues rows, as with no country.
   assert.deepEqual(at(["asia"]), windowMessage({ today: TODAY, country: null, rows }));
   // No regions saved (older plans): the target country, as before #201.
@@ -122,7 +124,7 @@ test("#201 countdown by target regions: soonest across 2 regions (A5), Open to a
   assert.equal(at([], code, null).text, PREPARATION_MESSAGE);
   // An admin override wins over the code map: Germany moved to no region, Brazil to North America.
   const edited = regionMapping(new Map([["DE", null], ["BR", "north_america"]]));
-  assert.equal(at(["nordic_baltic", "europe"], edited).text, "71 days until the January window closes in France.");
+  assert.equal(at(["scandinavia", "central_europe", "western_europe"], edited).text, "71 days until the January window closes in France.");
   assert.equal(at(["north_america"], edited).text, "48 days until the January window closes in Brazil.");
 });
 
