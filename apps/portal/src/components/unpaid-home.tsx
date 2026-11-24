@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { BlurredPreview, Button, Card, Item, ItemGroup, LockedTile, LockedTiles, Logo, Modal, PrimaryAction, buttonClass } from "@fxp/design-system";
 import type { IconName } from "@fxp/design-system";
 import { OPPORTUNITIES_LABEL } from "@/lib/opportunities";
+import { RESULTS_LABEL } from "@/lib/results";
 import { playerDate } from "@/lib/dates";
 import type { DraftCv, UnpaidHome } from "@/server/unpaid-home";
 import { WelcomeVideo } from "./welcome-video";
@@ -59,7 +60,7 @@ export function DraftCvPreview({ cv }: { cv: DraftCv }) {
   );
 }
 
-/** The five blocks, in order, and the payment as the main button. Markup only: the page passes the data, the tests render it. */
+/** The five blocks, in order, and the payment as the main button. The last block holds the recent opportunities and FXP players' results (issue #184); it shows when either has entries. Markup only: the page passes the data, the tests render it. */
 export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
   const [prompt, setPrompt] = useState<{ title: string; text: string } | null>(null);
   const countdown = home.countdown;
@@ -79,15 +80,23 @@ export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
         </LockedTiles>
       </Card>
       <Card className="fxp-stack"><h2 className="section-title">Your CV draft</h2><DraftCvPreview cv={home.cv} /></Card>
-      {home.opportunities.length > 0 && (
+      {(home.opportunities.length > 0 || home.results.length > 0) && (
         <Card className="fxp-stack">
-          <h2 className="section-title">{OPPORTUNITIES_LABEL}</h2>
-          <ItemGroup>
-            {home.opportunities.map(card => (
-              <Item key={card.id} variant="outline" icon="opportunities" title={`${card.kind} · ${card.position}`} description={`${card.country} · ${card.level} · ${card.month}`}
-                actions={<Button type="button" variant="secondary" size="small" onClick={() => setPrompt({ title: APPLY_TITLE, text: "Once your payment lands, the team puts you forward for opportunities like this one." })}>Apply</Button>} />
-            ))}
-          </ItemGroup>
+          {home.opportunities.length > 0 && <>
+            <h2 className="section-title">{OPPORTUNITIES_LABEL}</h2>
+            <ItemGroup>
+              {home.opportunities.map(card => (
+                <Item key={card.id} variant="outline" icon="opportunities" title={`${card.kind} · ${card.position}`} description={`${card.country} · ${card.level} · ${card.month}`}
+                  actions={<Button type="button" variant="secondary" size="small" onClick={() => setPrompt({ title: APPLY_TITLE, text: "Once your payment lands, the team puts you forward for opportunities like this one." })}>Apply</Button>} />
+              ))}
+            </ItemGroup>
+          </>}
+          {home.results.length > 0 && <>
+            <h2 className="section-title">{RESULTS_LABEL}</h2>
+            <ItemGroup>
+              {home.results.map(card => <Item key={card.id} variant="outline" icon="trophy" title={`${card.label} · ${card.outcome}`} description={`${card.country} · ${card.level} · ${card.month}`} />)}
+            </ItemGroup>
+          </>}
         </Card>
       )}
       <PrimaryAction><Link className={buttonClass()} href={PAY_HREF}>{PAY_LABEL}</Link></PrimaryAction>

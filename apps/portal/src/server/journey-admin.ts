@@ -1,12 +1,15 @@
 import { opportunitySchema } from "@/lib/opportunities";
 import type { Opportunity, OpportunityKind, PassportRequirement } from "@/lib/opportunities";
+import { resultSchema } from "@/lib/results";
+import type { Result, ResultOutcome } from "@/lib/results";
+import type { LevelTier } from "@/lib/registration";
 import { windowSchema } from "@/lib/window-dates";
 import type { WindowName, WindowRow, WindowStatus } from "@/lib/window-dates";
 import { requireSameOrigin } from "./security";
 
 /**
- * The two admin tables of the unpaid player's journey (issue #179, migration 0048): the Opportunities log (create, edit, archive; never deleted) and Window Dates
- * (create, edit, delete). Admins only, read from the session on every request (LORE's role to confirm). Logs carry an event name only.
+ * The admin tables of the unpaid player's journey (issue #179, migration 0048): the Opportunities log (create, edit, archive; never deleted) and Window Dates
+ * (create, edit, delete); and the Results list (issue #184, migration 0053: create, edit, archive; never deleted). Admins only, read from the session on every request (LORE's role to confirm). Logs carry an event name only.
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -76,6 +79,71 @@ export async function opportunityRoute(request: Request, deps: JourneyDeps, user
     }
     return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Opportunity not found." }, 404);
   } catch { log("opportunity_route_failed"); return json({ error: "The opportunity could not be saved. Try again." }, 500); }
+}
+
+/* ---------- Results (issue #184) ---------- */
+
+type ResultRecord = {
+  id: string; label: string; country: string; level_tier: string; outcome: string; result_month: string;
+  permission_confirmed: number; permission_confirmed_at: string | null; permission_confirmed_by: string | null; archived_at: string | null;
+};
+const toResult = (row: ResultRecord): Result => ({
+  id: row.id, label: row.label, country: row.country, levelTier: row.level_tier as LevelTier, outcome: row.outcome as ResultOutcome, month: row.result_month,
+  permissionConfirmed: row.permission_confirmed === 1, permissionConfirmedAt: row.permission_confirmed_at, permissionConfirmedBy: row.permission_confirmed_by, archived: row.archived_at !== null,
+});
+const RESULT_COLUMNS = "id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at";
+/** Every row, newest month first (the admin page). */
+export async function listResults(database: D1Database): Promise<Result[]> {
+  const { results } = await database.prepare(`SELECT ${RESULT_COLUMNS} FROM results ORDER BY result_month DESC, created_at DESC`).all<ResultRecord>();
+  return results.map(toResult);
+}
+/** The rows an unpaid player may see (permission confirmed, not archived), for the unpaid Home. The pick itself is `pickResults` (pure), which filters again. */
+export async function permittedResults(database: D1Database): Promise<Result[]> {
+  const { results } = await database.prepare(`SELECT ${RESULT_COLUMNS} FROM results WHERE archived_at IS NULL AND permission_confirmed = 1 ORDER BY result_month DESC LIMIT 500`).all<ResultRecord>();
+  return results.map(toResult);
+}
+
+/** GET /api/results (the list) and POST (a new row). A ticked permission records who ticked it and when. */
+export async function resultsRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    if (request.method === "GET") return json({ rows: await listResults(deps.database) });
+    const parsed = resultSchema.safeParse(await request.json().catch(() => undefined));
+    if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
+    const input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString(), id = (deps.newId ?? (() => crypto.randomUUID()))();
+    await deps.database.prepare(`INSERT INTO results(id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, created_at, created_by, updated_at, updated_by)
+      VALUES (?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)`).bind(id, input.label, input.country, input.levelTier, input.outcome, input.month, input.permissionConfirmed ? 1 : 0,
+      input.permissionConfirmed ? at : null, input.permissionConfirmed ? user!.id : null, at, user!.id, at, user!.id).run();
+    return json({ ok: true, id }, 201);
+  } catch { log("results_route_failed"); return json({ error: "The Results list could not be saved. Try again." }, 500); }
+}
+
+/**
+ * PATCH /api/results/[id]: the fields (edit), or `{ archived: boolean }` (archive or restore). There is no delete.
+ * Permission: ticking it records who and when (kept if it was already ticked); unticking clears both.
+ */
+export async function resultRoute(request: Request, deps: JourneyDeps, user: Actor, id: string): Promise<Response> {
+  try {
+    const denial = gate(request, user);
+    if (denial) return denial;
+    if (!ID.test(id)) return json({ error: "Result not found." }, 404);
+    const body = await request.json().catch(() => undefined) as Record<string, unknown> | undefined, at = new Date((deps.now ?? Date.now)()).toISOString();
+    let result: D1Result;
+    if (body && Object.keys(body).length === 1 && typeof body.archived === "boolean") {
+      result = await deps.database.prepare("UPDATE results SET archived_at = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.archived ? at : null, at, user!.id, id).run();
+    } else {
+      const parsed = resultSchema.safeParse(body);
+      if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
+      const input = parsed.data, ticked = input.permissionConfirmed ? 1 : 0;
+      result = await deps.database.prepare(`UPDATE results SET label = ?, country = ?, level_tier = ?, outcome = ?, result_month = ?,
+        permission_confirmed_at = CASE WHEN ? = 0 THEN NULL WHEN permission_confirmed = 1 THEN permission_confirmed_at ELSE ? END,
+        permission_confirmed_by = CASE WHEN ? = 0 THEN NULL WHEN permission_confirmed = 1 THEN permission_confirmed_by ELSE ? END,
+        permission_confirmed = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
+        .bind(input.label, input.country, input.levelTier, input.outcome, input.month, ticked, at, ticked, user!.id, ticked, at, user!.id, id).run();
+    }
+    return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Result not found." }, 404);
+  } catch { log("result_route_failed"); return json({ error: "The result could not be saved. Try again." }, 500); }
 }
 
 /* ---------- Window Dates ---------- */

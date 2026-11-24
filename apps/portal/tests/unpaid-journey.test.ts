@@ -74,7 +74,7 @@ test("no club name and no salary rendered: an opportunity card shows only countr
   assert.deepEqual(card, { id: "o1", country: "Sweden", level: "Semi pro", position: "Central Midfielder", kind: "Signing", month: "November 2026" });
   const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: {
     videoUrl: null, countdown: windowMessage({ today: TODAY, country: null, rows: [] }),
-    cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [card],
+    cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [card], results: [],
   } }));
   for (const forbidden of ["Secret FC", "9,999", "€", /salary/i, /\bclub name\b/i, /your opportunities/i]) assert.ok(typeof forbidden === "string" ? !html.includes(forbidden) : !forbidden.test(html), String(forbidden));
   assert.ok(html.includes("Recent opportunities shared with FXP players."));

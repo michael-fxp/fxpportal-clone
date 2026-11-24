@@ -38,9 +38,10 @@ const GROUPS: GroupSpec[] = [
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
     { label: "Messages", icon: "messages", ...soon },
   ] },
-  // Issue #179: the unpaid journey's two tables, admins only.
+  // Issues #179 and #184: the unpaid journey's tables, admins only.
   { adminOnly: true, items: [
     { label: "Opportunities log", icon: "opportunities", href: "/opportunities", adminOnly: true },
+    { label: "Results", icon: "trophy", href: "/results", adminOnly: true },
     { label: "Window Dates", icon: "calendar", href: "/window-dates", adminOnly: true },
   ] },
   // Issue #174: the Price Book (the programs and prices each closer may offer) sits with Users, for admins.
@@ -84,6 +85,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
   if (path === "/opportunities") return [home, { label: "Opportunities log" }];
+  if (path === "/results") return [home, { label: "Results" }];
   if (path === "/window-dates") return [home, { label: "Window Dates" }];
   if (path === "/manual") return [home, { label: "User Manual" }];
   if (path.startsWith("/manual/")) return [home, { label: "User Manual", href: "/manual" }, { label: title?.trim() || "Manual" }];
