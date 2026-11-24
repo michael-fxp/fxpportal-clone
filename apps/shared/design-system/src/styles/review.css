@@ -24,11 +24,11 @@
 /* A receipt brings its own space below it. */
 .receipt-slip+.ds-divider{margin-top:0}
 .decision-history{display:grid;gap:12px;margin:0;padding:0;list-style:none}
-.decision-item{display:grid;gap:6px;min-width:0;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--tone-line);border-radius:12px}
-/* The line sits in the gap, clear of the tone edge, so the edge keeps square ends. */
+.decision-item{display:grid;gap:6px;min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+/* The line sits in the gap between items (issue #220: no left accent on items). */
 .decision-history--flat{gap:25px}
-.decision-history--flat>.decision-item{position:relative;padding:2px 0 2px 14px;border:0;border-left:3px solid var(--tone-line);border-radius:0}
-.decision-history--flat>.decision-item+.decision-item::before{content:"";position:absolute;top:-13px;right:0;left:-3px;border-top:var(--ds-rule)}
+.decision-history--flat>.decision-item{position:relative;padding:2px 0;border:0;border-radius:0}
+.decision-history--flat>.decision-item+.decision-item::before{content:"";position:absolute;top:-13px;right:0;left:0;border-top:var(--ds-rule)}
 .decision-item>strong{color:var(--ink);font-size:14px}
 .decision-meta{margin:0;color:var(--muted);font-size:12px}
 .decision-reason{margin:0;padding:8px 10px;border-radius:8px;background:var(--surface-subtle);color:var(--text-secondary);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}

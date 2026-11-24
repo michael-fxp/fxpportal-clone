@@ -66,7 +66,8 @@ test("the contacts card shows before and after payment: the frame carries it for
     for (const card of [false, true]) {
       // card=false: the payment step (the gate, no hero); card=true: Home after payment.
       const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", card, contacts: h(PlayerContactsCard, { contacts: playerContactRows(after) }), tabs: h("nav", { className: "tabs-here" }) }, h("p", null, "Page")));
-      assert.match(html, /<\/main><div class="ds-player-shell__contacts"><section class="ds-contacts-card" aria-label="Your contacts">.*Your closer.*Cara Closer.*FXP Support.*We reply within 2 business days.*<\/section><\/div><nav class="tabs-here">/);
+      // Issue #220: above the page in its flow (not sticky), folded like the stepper: a header row, closed by default, the rows in its panel.
+      assert.match(html, /<div class="ds-player-shell__contacts"><section class="ds-progress-disclosure ds-contacts-card" data-state="closed" aria-label="Your contacts"><button type="button" class="ds-progress-disclosure__toggle" aria-expanded="false" aria-controls="([^"]+)">.*Your contacts.*Cara Closer, FXP Support.*<div id="\1" class="ds-progress-disclosure__panel" hidden="">.*Your closer.*Cara Closer.*FXP Support.*We reply within 2 business days.*<\/section><\/div><main id="main"[^>]*><p>Page<\/p><\/main><nav class="tabs-here">/);
       assert.equal((html.match(/class="ds-contacts-card__action"/g) ?? []).length, 2, "a WhatsApp button for each");
     }
   } finally { await proxy.dispose(); }

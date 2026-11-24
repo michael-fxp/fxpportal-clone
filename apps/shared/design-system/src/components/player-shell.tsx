@@ -45,7 +45,7 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
   steps?: ReactNode;
   /** The bottom tab bar (`PlayerTabBar`); only with two tabs or more. With it the shell sets `--island-space` so the page and the pinned actions clear the island. */
   tabs?: ReactNode;
-  /** The contacts card (`PlayerContactsCard`, issue #181): after the page, before the tab island, on every screen. */
+  /** The contacts card (`PlayerContactsCard`, issue #181): on every screen, in the page flow above the page (issue #220: folded by default, scrolls with the page, never sticky). */
   contacts?: ReactNode;
   /** A step screen: keeps the compact one-row identity and hides the next-step row on a phone. */
   compact?: boolean;
@@ -85,8 +85,8 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
           </>
         )}
       </section>}
-      <main id="main" className="ds-player-shell__main" tabIndex={-1}>{children}</main>
       {contacts && <div className="ds-player-shell__contacts">{contacts}</div>}
+      <main id="main" className="ds-player-shell__main" tabIndex={-1}>{children}</main>
       {tabs}
     </div>
     </PortalThemeProvider>

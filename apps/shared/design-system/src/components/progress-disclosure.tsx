@@ -40,14 +40,43 @@ export function ProgressStepsDisclosure({ steps, current, error = false, label =
   /** The panel's content in place of the read-only steps; a function gets `close` to fold the row (e.g. after a step is picked on a phone). */
   children?: ReactNode | ((api: { close: () => void }) => ReactNode);
 }) {
+  const states = given ?? progressStepStates(steps.length, current, error);
+  const at = activeProgressStep(steps.length, current), state = states[at] ?? "upcoming", step = steps[at];
+  if (!step) return null;
+  const summary = (
+    <>
+      <span className="ds-progress-disclosure__title" data-state={state}>{step.title}</span>
+      <span className="ds-progress-disclosure__count"><span aria-hidden="true"> · </span>{at + 1} of {steps.length}<span className="sr-only">, {PROGRESS_STATE_TEXT[state]}</span></span>
+    </>
+  );
+  return (
+    <DisclosureCard label={label} summary={summary} className={className} defaultOpen={defaultOpen} flush={flush}>
+      {children === undefined ? <ProgressSteps steps={steps} current={current} error={error} label={label} states={states} orientation={orientation} /> : children}
+    </DisclosureCard>
+  );
+}
+
+/**
+ * The card that folds into one row, shared by `ProgressStepsDisclosure` and the player contacts card (issue #220): a header button with the `label`
+ * (shown open) or the `summary` (shown closed) and a caret, and a panel under it. Same markup and styles (`ds-progress-disclosure`) wherever it is used.
+ * `defaultOpen` left out follows the screen width (closed on a phone, open wider). The button carries `aria-expanded` and `aria-controls`, and a polite
+ * status says when the panel is shown or hidden. `children` may be a render prop given `close`.
+ */
+export function DisclosureCard({ label, summary, className, defaultOpen, flush, children }: {
+  label: string;
+  /** The closed row's text, such as the active step and its count. */
+  summary: ReactNode;
+  className?: string;
+  defaultOpen?: boolean;
+  flush?: boolean | "head";
+  children: ReactNode | ((api: { close: () => void }) => ReactNode);
+}) {
   const [open, setOpen] = useState<boolean | null>(defaultOpen ?? null);
   const [said, setSaid] = useState("");
   const id = useId();
   useEffect(() => {
     if (open === null) setOpen(!window.matchMedia(COLLAPSE_QUERY).matches);
   }, [open]);
-  const states = given ?? progressStepStates(steps.length, current, error);
-  const at = activeProgressStep(steps.length, current), state = states[at] ?? "upcoming", step = steps[at];
   const expanded = open ?? true;
   function toggle() {
     const next = !expanded;
@@ -59,19 +88,15 @@ export function ProgressStepsDisclosure({ steps, current, error = false, label =
     setOpen(false);
     setSaid(`${label} hidden`);
   }
-  if (!step) return null;
   return (
     <section className={cx("ds-progress-disclosure", flush ? "ds-progress-disclosure--flush" : undefined, flush === "head" ? "ds-progress-disclosure--head" : undefined, className)} data-state={open === null ? "auto" : open ? "open" : "closed"} aria-label={label}>
       <button type="button" className="ds-progress-disclosure__toggle" aria-expanded={expanded} aria-controls={id} onClick={toggle}>
         <span className="ds-progress-disclosure__label">{label}</span>
-        <span className="ds-progress-disclosure__summary">
-          <span className="ds-progress-disclosure__title" data-state={state}>{step.title}</span>
-          <span className="ds-progress-disclosure__count"><span aria-hidden="true"> · </span>{at + 1} of {steps.length}<span className="sr-only">, {PROGRESS_STATE_TEXT[state]}</span></span>
-        </span>
+        <span className="ds-progress-disclosure__summary">{summary}</span>
         <Icon name="chevron" size={18} className="ds-progress-disclosure__caret" />
       </button>
       <div id={id} className="ds-progress-disclosure__panel" hidden={open === false}>
-        {children === undefined ? <ProgressSteps steps={steps} current={current} error={error} label={label} states={states} orientation={orientation} /> : typeof children === "function" ? children({ close }) : children}
+        {typeof children === "function" ? children({ close }) : children}
       </div>
       <span className="sr-only" role="status">{said}</span>
     </section>

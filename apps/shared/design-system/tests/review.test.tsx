@@ -104,13 +104,14 @@ test("Divider is one solid hr, the shared line (UI refresh) (plan 0088)", () => 
   assert.equal(renderToStaticMarkup(createElement(Divider)), '<hr class="ds-divider ds-divider--solid"/>');
 });
 
-test("the flat styles: no box on a flat section or item, one solid line between them, the tone edge kept; the boxed rules are untouched (plan 0088)", () => {
+test("the flat styles: no box on a flat section or item, one solid line between them, no left accent (issue #220); the boxed rules are untouched (plan 0088)", () => {
   const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles/review.css"), "utf8");
   assert.match(css, /\.review-section\{[^}]*border:1px solid var\(--line\);border-radius:14px\}/, "boxed sections keep their box");
-  assert.match(css, /\.decision-item\{[^}]*border:1px solid var\(--line\);border-left:3px solid var\(--tone-line\);border-radius:12px\}/, "boxed items keep their box");
+  assert.match(css, /\.decision-item\{[^}]*border:1px solid var\(--line\);border-radius:12px\}/, "boxed items keep their box");
   assert.match(css, /\.review-sections--flat>\.review-section\{[^}]*border:0;border-radius:0\}/);
   assert.match(css, /\.review-sections--flat>\.review-section\+\.review-section\{border-top:var\(--ds-rule\)\}/);
-  assert.match(css, /\.decision-history--flat>\.decision-item\{[^}]*border:0;border-left:3px solid var\(--tone-line\);border-radius:0\}/);
+  assert.match(css, /\.decision-history--flat>\.decision-item\{[^}]*border:0;border-radius:0\}/);
+  assert.doesNotMatch(css, /border-left/, "no left accent on decision items (issue #220)");
   assert.match(css, /\.decision-history--flat>\.decision-item\+\.decision-item::before\{[^}]*border-top:var\(--ds-rule\)\}/);
   assert.match(css, /\.ds-divider\{[^}]*border-top:var\(--ds-rule\)\}/);
 });

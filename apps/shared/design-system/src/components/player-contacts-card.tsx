@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
+import { DisclosureCard } from "./progress-disclosure";
 import { cx } from "./utils";
 
 /** One person or team the player can message. `href` is the message link (a WhatsApp link, say); without it the row shows no button. */
@@ -25,13 +26,20 @@ export type PlayerContact = {
 
 /**
  * The player's contacts card (issue #181): one row per contact, each with an avatar or icon tile, the name, the role, an optional note and a message button that opens in a new tab.
+ * Issue #220: it folds like the progress stepper (`DisclosureCard`, the `ProgressStepsDisclosure` markup): a compact header row, closed by default
+ * (`defaultOpen` changes that), previewing who is in it; it sits in the page flow and scrolls with the page.
  * Part of the player shell (`PlayerShell` `contacts`), so it shows on every player screen. No rows: nothing is rendered.
  */
-export function PlayerContactsCard({ contacts, title = "Your contacts", className }: { contacts: readonly PlayerContact[]; title?: string; className?: string }) {
+export function PlayerContactsCard({ contacts, title = "Your contacts", defaultOpen = false, className }: { contacts: readonly PlayerContact[]; title?: string; defaultOpen?: boolean; className?: string }) {
   if (!contacts.length) return null;
+  const summary = (
+    <>
+      <span className="ds-progress-disclosure__title">{title}</span>
+      <span className="ds-progress-disclosure__count"><span aria-hidden="true"> · </span>{contacts.map(contact => contact.name).join(", ")}</span>
+    </>
+  );
   return (
-    <section className={cx("ds-contacts-card", className)} aria-label={title}>
-      <h2 className="ds-contacts-card__title">{title}</h2>
+    <DisclosureCard label={title} summary={summary} defaultOpen={defaultOpen} className={cx("ds-contacts-card", className)}>
       <ul className="ds-contacts-card__list" role="list">
         {contacts.map(contact => (
           <li key={contact.key} className="ds-contacts-card__row">
@@ -49,6 +57,6 @@ export function PlayerContactsCard({ contacts, title = "Your contacts", classNam
           </li>
         ))}
       </ul>
-    </section>
+    </DisclosureCard>
   );
 }
