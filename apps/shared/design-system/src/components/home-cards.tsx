@@ -35,7 +35,8 @@ export function StatusCard({ eyebrow, title, meta, stage, total, className }: { 
 
 export function ActionCard({ eyebrow, title, action, className }: { eyebrow: string; title: string; action?: ReactNode; className?: string }) {
   return (
-    <section className={cx("ds-action-card", className)} aria-label={eyebrow}>
+    // A long title (club feedback in its own words, issue #230) is set smaller and in sentence case.
+    <section className={cx("ds-action-card", className)} aria-label={eyebrow} data-long={title.length > 60 ? "true" : undefined}>
       <p className="ds-action-card__eyebrow">{eyebrow}</p>
       <h2 className="ds-action-card__title">{title}</h2>
       {action && <div className="ds-action-card__action">{action}</div>}

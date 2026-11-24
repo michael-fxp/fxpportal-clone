@@ -265,7 +265,7 @@ const clipObject = z.strictObject({
   durationSeconds: z.number().finite().min(0).max(24 * 3600).nullish(),
 });
 /** A clip as a plain link (the form before issue #88) is still read, as a link with no title, so the rule below names what is missing. */
-const clip = z.preprocess(value => (typeof value === "string" ? { url: value } : value), clipObject)
+export const footageClipSchema = z.preprocess(value => (typeof value === "string" ? { url: value } : value), clipObject)
   .transform((value): VideoClip => ({ url: value.url, title: value.title, timestamps: value.timestamps, durationSeconds: footageIdOf(value.url) && value.durationSeconds != null ? Math.floor(value.durationSeconds) : null }));
 
 /**
@@ -281,7 +281,7 @@ export function clipProblem(clip: VideoClip, number: number): string {
 /** Step 1: links or uploaded files (issue #88). Blank rows never reach the server, and a missing list counts as an empty one, so the refusal still names the field. The label and clip note are optional: the admin's review catches a gap. */
 export const submissionSchema = z.strictObject({
   photos: z.array(footage("Each photo link", "photo")).min(PHOTOS_MIN, `Add at least ${PHOTOS_MIN} photos.`).max(PHOTOS_MAX, `Add at most ${PHOTOS_MAX} photos.`).prefault([]),
-  clips: z.array(clip).min(1, "Add at least one clip.").max(CLIPS_MAX, `Add at most ${CLIPS_MAX} clips.`).prefault([]),
+  clips: z.array(footageClipSchema).min(1, "Add at least one clip.").max(CLIPS_MAX, `Add at most ${CLIPS_MAX} clips.`).prefault([]),
   onScreenLabel: z.string().trim().max(LABEL_MAX, `The on-screen label can be at most ${LABEL_MAX} characters.`).prefault(""),
   clipNote: z.string().trim().max(NOTE_MAX, `The clip note can be at most ${NOTE_MAX} characters.`).prefault(""),
 }).superRefine((value, context) => {
@@ -291,7 +291,7 @@ export const submissionSchema = z.strictObject({
 export type VideoSubmission = z.output<typeof submissionSchema>;
 export const decisionSchema = z.discriminatedUnion("decision", [
   z.strictObject({ decision: z.literal("approve") }),
-  z.strictObject({ decision: z.literal("revise"), note: note("what should change"), clips: z.array(clip).max(CLIPS_MAX, `You can have at most ${CLIPS_MAX} clips.`).prefault([]) }).superRefine((value, context) => {
+  z.strictObject({ decision: z.literal("revise"), note: note("what should change"), clips: z.array(footageClipSchema).max(CLIPS_MAX, `You can have at most ${CLIPS_MAX} clips.`).prefault([]) }).superRefine((value, context) => {
     // Clips added with a revision (plan 0096) follow the submit rule.
     const problem = value.clips.map((item, index) => clipProblem(item, index + 1)).find(Boolean);
     if (problem) context.addIssue({ code: "custom", message: problem, path: ["clips"] });

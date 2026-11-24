@@ -8,6 +8,7 @@ import { CLIPS_MAX, CLIP_TITLE_MAX, LABEL_MAX, MAX_REVISIONS, NOTE_MAX, PHOTOS_M
 import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABEL, footageIdOf, maxBytesOf } from "@/lib/video-files";
 import type { FootageKind, FootageUpload } from "@/lib/video-files";
 import { FOOTAGE_DRAFT_KEY, FootageDraftOwner, clearFootageDraft } from "@/lib/footage-draft";
+import { EXTRA_CLIPS_MAX } from "@/lib/market";
 import type { PlayerRevision, PlayerRevisionState, PlayerVideo, PlayerVideoCardData, VideoClip, VideoStatus } from "@/lib/video";
 import { playerDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
@@ -680,3 +681,34 @@ export function PlayerVideoStep({ onChanged }: { onChanged?: () => void }) {
   if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
   return <PlayerVideoStepView card={data} onChanged={async () => { await load(); onChanged?.(); }} />;
 }
+
+/**
+ * Issue #230: "Upload extra clips" from a club feedback card, on the video step (`?step=video&extra=<feedback id>`). The same clip rows, upload route and R2 folder as the footage form;
+ * the clips go to the admin's review on the player record, and the feedback's action is done (it leaves Home's "One thing today").
+ */
+export function ExtraClipsForm({ feedbackId, onChanged }: { feedbackId: string | null; onChanged?: () => void }) {
+  const [rows, setRows] = useState<Row[]>(() => [newRow()]), [showErrors, setShowErrors] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [sent, setSent] = useState(0);
+  const { uploading, failed } = uploadState(rows), ready = listReady(rows, "clip", 1) && !uploading && !failed;
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    setShowErrors(true); setError("");
+    if (!ready) { setError(failed ? UPLOAD_FAILED_NOTICE : uploading ? "Wait for the uploads to finish." : "Add at least one clip, with its title or timestamps."); return; }
+    setBusy(true);
+    try {
+      const response = await fetch(EXTRA_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ feedbackId, clips: clipBody(rows) }) });
+      const body = await response.json().catch(() => ({})) as { error?: string; count?: number };
+      if (!response.ok) setError(body.error ?? EXTRA_FAILED);
+      else { setSent(body.count ?? filled(rows).length); onChanged?.(); }
+    } catch { setError(EXTRA_FAILED); }
+    finally { setBusy(false); }
+  }
+  if (sent) return <section className="footage-form extra-clips" aria-label="Extra clips"><Alert tone="success">{plural(sent, "clip")} sent. The team reviews them and shares them with clubs.</Alert></section>;
+  return (
+    <form className="footage-form extra-clips" aria-label="Extra clips" onSubmit={send} noValidate>
+      <FootageList kind="clip" rows={rows} setRows={setRows} min={1} max={EXTRA_CLIPS_MAX} title="Extra clips" intro="Clubs asked to see more. Add the clips they asked for; the team reviews them first." showErrors={showErrors} disabled={busy} />
+      <div><Button type="submit" loading={busy} disabled={busy}>Send extra clips</Button></div>
+      {error && <Alert tone="error">{error}</Alert>}
+    </form>
+  );
+}
+const EXTRA_PATH = "/api/player/market/extra-clips", EXTRA_FAILED = "Your clips could not be sent. Try again.";

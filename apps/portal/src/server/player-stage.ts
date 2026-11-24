@@ -1,4 +1,5 @@
-import { STAGE_UNPAID_LINE, currentStage, isStage, stageName, stageNoticeTitle } from "@/lib/player-stage";
+import { STAGE_UNPAID_LINE, currentStage, isStage, oldFlowComplete, stageName, stageNoticeTitle } from "@/lib/player-stage";
+import type { WizardStep } from "@/lib/player-wizard";
 import type { PlayerStage, StageNumber } from "@/lib/player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
@@ -17,6 +18,15 @@ export async function readLiveState(database: D1Database, accountId: string): Pr
     LEFT JOIN payment_plan_extras x ON x.submission_id = s.id WHERE s.player_account_id = ? AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`)
     .bind(accountId).first<{ profile_live_at: string | null; club_outreach_started_at: string | null }>();
   return row ? { newFlow: true, liveAt: row.profile_live_at, fullyPaid: !!row.club_outreach_started_at } : { newFlow: false, liveAt: null, fullyPaid: true };
+}
+
+/**
+ * The player's profile is live: a new-flow player (a "welcome" step) once `profile_live_at` is set; an old-flow player once every old step is done (#229 decision 2).
+ * Used by the navigation and, issue #230, by the Market page (not live: back to Home). A failed read is not live.
+ */
+export async function playerIsLive(database: D1Database, accountId: string, steps: readonly WizardStep[] | undefined): Promise<boolean> {
+  if (!steps?.some(step => step.id === "welcome")) return oldFlowComplete(steps);
+  return !!(await readLiveState(database, accountId).catch(() => { log("player_live_read_failed"); return null; }))?.liveAt;
 }
 
 /** The player's current stage: the stored one, else stage 1 from `profile_live_at`. */
@@ -64,6 +74,8 @@ export async function setPlayerStage(deps: { database: D1Database; now?: () => n
       ON CONFLICT(account_id) DO UPDATE SET stage = excluded.stage, set_at = excluded.set_at, set_by = excluded.set_by`).bind(accountId, stage, at, actor.id),
     database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), accountId, "player_stage", stageNoticeTitle(stage as StageNumber), null, "/player/home", at),
+    // Issue #230: the dated history behind the Market timeline.
+    database.prepare("INSERT INTO player_stage_history(id, account_id, stage, set_at, set_by) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), accountId, stage, at, actor.id),
   ];
   if (submission) statements.push(database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), submission.id, at, "player_stage_set", actor.id, JSON.stringify({ from: before.stage, to: stage, name: stageName(stage as StageNumber) })));

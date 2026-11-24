@@ -1,0 +1,36 @@
+/* Issue #230: the live player's Market tab (Premium Directions screen 09): header, stage timeline, market cards and club feedback cards. Player shell colours. */
+.ds-market{display:grid;gap:var(--space-5,24px);width:100%;max-width:560px;margin:0 auto}
+.ds-market-header{display:grid;gap:var(--space-1,4px)}
+.ds-market-header__eyebrow,.ds-market-cards__title,.ds-feedback-card__eyebrow{margin:0;font-size:13px;font-weight:500;letter-spacing:.22em;text-transform:uppercase}
+.ds-market-header__eyebrow,.ds-feedback-card__eyebrow{color:var(--fxp-gold,#c9a050)}
+.ds-market-header .ds-market-header__title,.ds-player-shell .ds-market-header .ds-market-header__title{margin:0;font-size:clamp(30px,9vw,40px);font-weight:800;line-height:1.02;text-transform:uppercase;color:var(--ink)}
+
+.ds-stage-timeline{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.ds-stage-timeline__item{position:relative;display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:var(--space-3);min-height:40px;color:var(--muted)}
+.ds-stage-timeline__item:not(:last-child)::after{content:"";position:absolute;left:9px;top:28px;bottom:-12px;width:2px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
+.ds-stage-timeline__item[data-state=done]:not(:last-child)::after{background:color-mix(in srgb,var(--ink) 40%,transparent)}
+.ds-stage-timeline__dot{position:relative;z-index:1;width:16px;height:16px;margin-left:2px;border-radius:50%;border:2px solid color-mix(in srgb,var(--ink) 24%,transparent);background:var(--canvas,#000)}
+.ds-stage-timeline__item[data-state=done] .ds-stage-timeline__dot{border-color:var(--ink);background:var(--ink)}
+.ds-stage-timeline__item[data-state=current] .ds-stage-timeline__dot{border-color:var(--fxp-gold,#c9a050);background:var(--fxp-gold,#c9a050);box-shadow:0 0 0 4px color-mix(in srgb,var(--fxp-gold,#c9a050) 25%,transparent)}
+.ds-stage-timeline__name{font-size:16px;line-height:1.3}
+.ds-stage-timeline__item[data-state=done] .ds-stage-timeline__name{color:var(--ink)}
+.ds-stage-timeline__item[data-state=current] .ds-stage-timeline__name{font-weight:700;color:var(--fxp-gold,#c9a050)}
+.ds-stage-timeline__date{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+.ds-market-cards{display:grid;gap:var(--space-2)}
+.ds-market-cards .ds-market-cards__title,.ds-player-shell .ds-market-cards .ds-market-cards__title{margin:0;font-size:13px;font-weight:500;line-height:1.4;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)}
+.ds-market-cards__list{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:var(--space-2);margin:0;padding:0;list-style:none}
+.ds-market-cards__empty{margin:0;font-size:14px;color:var(--muted)}
+.ds-market-card{display:grid;gap:2px;padding:var(--space-3);border:1px solid var(--line);background:var(--canvas,#000);min-width:0}
+.ds-market-card__country{font-size:15px;font-weight:800;line-height:1.15;text-transform:uppercase;color:var(--ink);overflow-wrap:break-word;hyphens:auto}
+.ds-market-card__level{font-size:14px;color:var(--muted)}
+
+.ds-feedback-card{display:grid;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--line);background:color-mix(in srgb,var(--ink) 6%,var(--canvas,#000))}
+.ds-feedback-card__head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3)}
+.ds-feedback-card__topic{margin:0;font-size:14px;color:var(--muted)}
+.ds-feedback-card__body{margin:0;font-size:16px;line-height:1.5;color:var(--ink)}
+.ds-feedback-card__action{display:flex}
+.ds-feedback-card__link{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--fxp-gold,#c9a050);font:inherit;font-size:16px;font-weight:700;text-decoration:none;cursor:pointer}
+.ds-feedback-card__link:hover{text-decoration:underline}
+.ds-feedback-card__link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-feedback-card__done{margin:0;font-size:14px;color:var(--muted)}

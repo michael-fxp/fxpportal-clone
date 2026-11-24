@@ -19,7 +19,7 @@ import { videoProgress } from "@/lib/video-progress";
 import { CvCard } from "./cv-card";
 import { useCrumbTitle } from "./crumb-title";
 import { WelcomeVideo } from "./welcome-video";
-import { PlayerVideoStep } from "./player-video-board";
+import { ExtraClipsForm, PlayerVideoStep } from "./player-video-board";
 import { FOCUS_STEP_KEY, SidebarStepsContext, focusHeading, stepsDiffer } from "./player-sidebar-steps";
 
 const stepTitle = wizardStepTitle;
@@ -93,7 +93,7 @@ function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep
   );
 }
 
-function VideoStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep; onChanged: () => void }) {
+function VideoStep({ detail, step, onChanged, extraClips }: { detail?: Detail; step: WizardStep; onChanged: () => void; extraClips?: string | null }) {
   const status = detail?.journey?.video ?? null, waiting = status ? VIDEO_WAITING[status] : undefined;
   return (
     <>
@@ -104,6 +104,8 @@ function VideoStep({ detail, step, onChanged }: { detail?: Detail; step: WizardS
           <ProgressStepsDisclosure className="video-step__progress" flush="head" orientation="vertical" label="Video progress" {...videoProgress(status, step.phase === "done")} />
           <PlayerVideoStep onChanged={onChanged} />
         </Card>
+        {/* Issue #230: opened from a club feedback card's "Upload extra clips". */}
+        {extraClips && <Card className="video-step__extra"><ExtraClipsForm feedbackId={extraClips} onChanged={onChanged} /></Card>}
       </div>
     </>
   );
@@ -184,9 +186,10 @@ const DESCRIPTIONS: Record<WizardStepId, string> = {
  * The player wizard's markup (issue #143), without router hooks so the markup tests render it. `selected` is the step on screen; `onSelect` changes it.
  * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). Continue shows only on a done step with an open step after it (Q6).
  */
-export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, payment }: {
+export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, payment, extraClips }: {
   detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void;
   /** The new flow's step 1 (UI refresh): the payment receipt, "You're in" or the second payment, rendered by the page. */ payment?: ReactNode;
+  /** Issue #230: the club feedback card (`?extra=`) whose "Upload extra clips" opened the video step. */ extraClips?: string | null;
 }) {
   const step = steps.find(item => item.id === selected) ?? steps[0], next = step.phase === "done" ? nextOpenStep(steps, step.id) : undefined;
   // Owner, 18 Nov: no visible eyebrow, title or description on any step; the breadcrumbs name the step (Home / Payment & approval). The heading stays for assistive technology and focus.
@@ -206,7 +209,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else if (step.id === "details") body = <DetailsStep detail={detail} onChanged={onChanged} />;
   else if (step.id === "rules") body = <RulesStep detail={detail} onChanged={onChanged} />;
   else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;
-  else body = <VideoStep detail={detail} step={step} onChanged={onChanged} />;
+  else body = <VideoStep detail={detail} step={step} onChanged={onChanged} extraClips={extraClips} />;
   return (
     // The player's Home (issue #143): the wizard sits inside the portal shell; its step list is at the top of the sidebar (PlayerSidebarSteps), so the main area shows only the step's content.
     <WizardLayout embedded className="player-wizard">
@@ -259,5 +262,5 @@ export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Det
   function select(id: WizardStepId) {
     if (id !== selected) window.history.pushState(null, "", stepSearch(window.location.search, id));
   }
-  return <PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} payment={payment} />;
+  return <PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} payment={payment} extraClips={params.get("extra")} />;
 }

@@ -37,6 +37,7 @@ export function playerContactRows(contacts: OwnContacts | null | undefined, onTa
 
 /** My profile: its own header is the same PlayerIdentity (avatar, name, flags, position), so the shell hides its identity there. */
 const PLAYER_PROFILE = "/player/profile";
+const PLAYER_MARKET = "/player/market";
 
 /** The player's pages (the tab island): every open page in the navigation (Home first), never a locked one. The profile tab is labelled "Me". */
 export function playerMenuPages(groups: readonly SidebarGroupData[]): { label: string; href: string }[] {
@@ -88,7 +89,8 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
   // Issue #227: a new-flow player's plain Home is the readiness screen (score ring, rows, Continue), which replaces the journey card.
   const readinessHome = pathname === PLAYER_HOME && !params.get("step") && !params.get("tab") && !!steps?.some(item => item.id === "welcome");
   const liveHome = live && pathname === PLAYER_HOME && !params.get("step") && !params.get("tab");
-  const hero = pathname !== PLAYER_PROFILE && !payment && selected !== "onboarding" && !readinessHome && !liveHome;
+  // Issue #230: the Market tab has its own header (YOUR MARKET), so no hero there.
+  const hero = pathname !== PLAYER_PROFILE && pathname !== PLAYER_MARKET && !payment && selected !== "onboarding" && !readinessHome && !liveHome;
   // One tab (Home, the rest locked) is no island: the logo goes Home, and the page keeps no room for it.
   const tabs = playerTabs(groups, pathname);
   const nextStep = steps?.find(item => item.state === "current");

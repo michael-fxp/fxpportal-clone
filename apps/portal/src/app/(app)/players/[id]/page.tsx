@@ -11,6 +11,8 @@ import { GhlError, ghlConfig } from "@/server/ghl";
 import { getPlayerDetail } from "@/server/player-detail";
 import { PlayerStageCard } from "@/components/player-stage-card";
 import { adminStage } from "@/server/player-stage";
+import { MarketAdminCard } from "@/components/market-admin-card";
+import { adminMarket } from "@/server/market";
 
 export const dynamic = "force-dynamic";
 
@@ -43,5 +45,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   // Issue #229: the player's status stage (admins set 2 to 5). A player with no portal account has none; a failed read hides the card.
   const contactId = (await params).id;
   const stage = await adminStage(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_stage_read_failed" })); return null; });
-  return <><PlayerDetail detail={detail} now={Date.now()} />{stage && <div className="admin-grid"><PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} /></div>}</>;
+  // Issue #230: the player's Market (markets, club feedback, extra clips), admins only like the page. A failed read hides the section.
+  const market = stage ? await adminMarket(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_market_read_failed" })); return null; }) : null;
+  return <><PlayerDetail detail={detail} now={Date.now()} />{stage && <div className="admin-grid"><PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />{market && <MarketAdminCard contactId={contactId} market={market} />}</div>}</>;
 }

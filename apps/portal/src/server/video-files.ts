@@ -115,8 +115,12 @@ export async function footageKeyFor(database: D1Database, viewer: FootageViewer,
   // A held player's files stay closed to staff until Funds received (review round 5, item 2).
   const row = await database.prepare(`SELECT f.file_key, v.assigned_editor_id FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE f.file_key LIKE ? AND f.url = ? AND ${notHeldSql("v.ghl_contact_id")} LIMIT 1`)
     .bind(`videos/%/${id}`, FOOTAGE_FILE_PATH + id).first<{ file_key: string; assigned_editor_id: string | null }>();
-  if (!row || (viewer.kind === "editor" && row.assigned_editor_id !== viewer.id)) return undefined;
-  return row.file_key;
+  if (row) return viewer.kind === "editor" && row.assigned_editor_id !== viewer.id ? undefined : row.file_key;
+  // Issue #230: a player's extra clips (sent for a club feedback card) open for admins only.
+  if (viewer.kind !== "admin") return undefined;
+  const extra = await database.prepare(`SELECT file_key FROM player_extra_clips WHERE file_key LIKE ? AND url = ? AND ${notHeldSql("contact_id")} LIMIT 1`)
+    .bind(`videos/%/${id}`, FOOTAGE_FILE_PATH + id).first<{ file_key: string }>();
+  return extra?.file_key;
 }
 
 /** The object, inline, with its stored type; a single `Range` is answered with 206 so a video can seek. */

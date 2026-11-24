@@ -9,17 +9,18 @@ import { savedRegions } from "@/lib/player-goals";
 import { addDays, todayIn } from "@/lib/payment-plan";
 import { regionCountdown, windowTile } from "@/lib/window-dates";
 import { STAGE_UNPAID_LINE, firstNameCaps, greeting, oneThingToday, stageMeta, stageShort } from "@/lib/player-stage";
-import type { ClubFeedback, OneThing, StageNumber } from "@/lib/player-stage";
+import type { OneThing, StageNumber } from "@/lib/player-stage";
 import type { WizardStep } from "@/lib/player-wizard";
 import { countryRegions, listWindows, permittedResults, recentOpportunities } from "./journey-admin";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readPlayerStage } from "./player-stage";
+import { feedbackForOneThing } from "./market";
 
 /**
  * The live player's Home (issue #229, Premium Directions screen 08): greeting, status, one thing today, two stat tiles and one FXP network result.
  * Every block fails alone: a failed read hides that block (null) and logs its event name; the page never errors.
- * The opportunities tile uses #179's matching rule (`filterOpportunities`) until #231 replaces it; the club feedback source is empty until #230.
+ * The opportunities tile uses #179's matching rule (`filterOpportunities`) until #231 replaces it. Issue #230: "One thing today" takes the newest open club feedback with an action first.
  */
 export type PaidHome = {
   greeting: string; name: string;
@@ -35,7 +36,7 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 const guard = <T>(event: string, work: () => Promise<T>): Promise<T | null> => work().catch(() => { log(event); return null; });
 
 export async function paidHome(deps: { database: D1Database; zone: string; now?: () => number }, account: { id: string; name: string },
-  profile: { positions: readonly string[]; passports: readonly string[] }, steps: readonly WizardStep[] | undefined, feedback: readonly ClubFeedback[] = []): Promise<PaidHome> {
+  profile: { positions: readonly string[]; passports: readonly string[] }, steps: readonly WizardStep[] | undefined): Promise<PaidHome> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)();
   const plan = await guard("paid_home_plan_failed", () => database.prepare(JOURNEY_PLAN_SQL).bind(account.id).first<JourneyPlan>());
   const zone = plan?.offer_zone || deps.zone, today = todayIn(zone, nowMs);
@@ -45,7 +46,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
   const tier = levelTier(plan?.playing_level);
 
-  const [status, window, opportunities, result] = await Promise.all([
+  const [status, window, opportunities, result, feedback] = await Promise.all([
     guard("paid_home_status_failed", async () => {
       const live = await readLiveState(database, account.id), stage = await readPlayerStage(database, account.id, live.liveAt);
       return { stage, unpaid: live.newFlow && !live.fullyPaid };
@@ -59,6 +60,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
       const first = pickResults(await permittedResults(database), wanted, mapping)[0];
       return first ? resultCard(first) : null;
     }),
+    guard("paid_home_feedback_failed", () => feedbackForOneThing(database, account.id)),
   ]);
 
   let name = account.name;
@@ -67,7 +69,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     greeting: greeting(zone, nowMs), name: firstNameCaps(name),
     status: status && { stage: status.stage.stage, title: stageShort(status.stage.stage), meta: stageMeta(status.stage, zone, nowMs) },
     unpaidLine: status?.unpaid ? STAGE_UNPAID_LINE : null,
-    oneThing: oneThingToday({ feedback, steps }),
+    oneThing: oneThingToday({ feedback: feedback ?? [], steps }),
     window, opportunities, result,
   };
 }
