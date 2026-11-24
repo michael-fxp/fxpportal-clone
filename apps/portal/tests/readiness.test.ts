@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readinessScore } from "../src/lib/readiness";
+import type { WizardInput } from "../src/lib/player-wizard";
+import { claimLive, readinessPlan } from "../src/server/readiness";
+import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
+import type { SeedState } from "../src/server/payment-flow-seed";
+import { openPortalDb } from "./portal-db";
+import { seedTestPriceList } from "./onboarding-fixtures";
+
+/*
+ * Issue #227: the Window ready score per state (each row; approved, not submitted; a split plan; an old-flow player) and "You are live" (once, and only at 100).
+ */
+const DONE = "2026-11-20T10:00:00Z";
+const paid = (over: Partial<NonNullable<WizardInput["tasks"]>> = {}): NonNullable<WizardInput["tasks"]> => ({ details: DONE, rules: DONE, workOpen: true, ...over });
+const input = (over: Partial<WizardInput> = {}): WizardInput => ({ onboarding: "funds_received", cv: null, video: null, tasks: paid(), ...over });
+const states = (value: ReturnType<typeof readinessScore>) => Object.fromEntries(value!.rows.map(row => [row.id, row.state]));
+
+test("each row's points: payment 40, player details 20, CV 20, highlights 20; totals 0, 40, 60, 80 and 100", () => {
+  // Proof uploaded (funds not confirmed), nothing done: 0, the payment with the team, CV and video locked.
+  const none = readinessScore(input({ onboarding: "proof_uploaded", tasks: paid({ details: null, rules: null, workOpen: false }) }))!;
+  assert.equal(none.score, 0);
+  assert.deepEqual(states(none), { payment: "team", details: "todo", cv: "locked", video: "locked" });
+  assert.deepEqual(none.next && { id: none.next.id, step: none.next.step }, { id: "details", step: "details" });
+  // Funds received and invoice details in: 40.
+  const forty = readinessScore(input({ tasks: paid({ details: null, rules: null }) }))!;
+  assert.equal(forty.score, 40);
+  assert.equal(forty.next?.id, "details");
+  // Details confirmed but the rules open: player details not counted yet, Continue opens Rules.
+  const half = readinessScore(input({ tasks: paid({ rules: null }) }))!;
+  assert.equal(half.score, 40);
+  assert.equal(half.next?.step, "rules");
+  // Both tasks: 60, Continue: Your CV.
+  const sixty = readinessScore(input())!;
+  assert.equal(sixty.score, 60);
+  assert.deepEqual(sixty.next && { id: sixty.next.id, title: sixty.next.title, step: sixty.next.step }, { id: "cv", title: "Your CV", step: "cv" });
+  assert.equal(readinessScore(input({ cv: "approved" }))!.score, 80);
+  assert.equal(readinessScore(input({ video: "done" }))!.score, 80);
+  const full = readinessScore(input({ cv: "approved", video: "done" }))!;
+  assert.equal(full.score, 100);
+  assert.equal(full.next, undefined, "no Continue at 100");
+});
+
+test("a row counts when approved, not when submitted: CV and video with the team show as team", () => {
+  for (const cv of ["own_check", "for_review", "revision_requested"] as const) {
+    const value = readinessScore(input({ cv }))!;
+    assert.equal(value.score, 60, cv);
+    assert.equal(states(value).cv, "team", cv);
+  }
+  assert.equal(states(readinessScore(input({ cv: "revision_requested", cvPortal: true })))!.cv, "todo", "a portal CV in For Revision is the player's turn");
+  for (const video of ["uploaded", "admin_review", "editing", "final_review"] as const) {
+    const value = readinessScore(input({ video }))!;
+    assert.equal(value.score, 60, video);
+    assert.equal(states(value).video, "team", video);
+  }
+  assert.equal(readinessScore(input({ ghlVideo: true }))!.score, 80, "a GHL highlight video counts");
+  // Every open row with the team: Continue opens the first of them.
+  const waiting = readinessScore(input({ cv: "for_review", video: "editing" }))!;
+  assert.equal(waiting.next?.id, "cv");
+});
+
+test("a split plan earns the 40 on its first payment; an old-flow player has no score", () => {
+  // The score does not read the payment option: a split at Funds received (first payment) has the same 40 as a full plan.
+  assert.equal(readinessScore(input({ onboarding: "funds_received" }))!.rows[0].state, "done");
+  assert.equal(readinessScore({ onboarding: "approved", cv: "approved", video: "done" }), null, "old flow keeps the wizard");
+  assert.equal(readinessScore({ onboarding: "funds_received", cv: null, video: null, tasks: null }), null);
+});
+
+async function seeded(state: SeedState) {
+  const opened = await openPortalDb(), { database } = opened;
+  await seedTestPriceList(database);
+  const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
+  await run(seedSettingsSql("2026-11-01T00:00:00Z"));
+  await run(seedPlayerSql(state, { passwordHash: "hash", now: "2026-11-18T02:00:00Z", offerExpiresOn: "2026-11-27" }));
+  const live = () => database.prepare("SELECT profile_live_at, live_seen_at FROM payment_plan_extras WHERE submission_id = ?").bind(seedSubmissionId(state)).first<{ profile_live_at: string | null; live_seen_at: string | null }>();
+  return { ...opened, database, live, accountId: `seed-pay-${state}` };
+}
+
+test("You are live: nothing under 100; at 100 the claim is true once (two loads at once open it once) and the first time is kept", async () => {
+  const { proxy, database, live, accountId } = await seeded("funds_received");
+  try {
+    let clock = Date.parse("2026-11-24T09:00:00Z");
+    const deps = { database, now: () => clock };
+    assert.equal(await claimLive(deps, accountId, { score: 80 }), false);
+    assert.equal(await live(), null, "under 100 nothing is stored");
+    const claims = await Promise.all([claimLive(deps, accountId, { score: 100 }), claimLive(deps, accountId, { score: 100 })]);
+    assert.deepEqual(claims.filter(Boolean).length, 1, "one of two concurrent loads claims it");
+    clock += 3_600_000;
+    assert.equal(await claimLive(deps, accountId, { score: 100 }), false, "never again");
+    assert.deepEqual(await live(), { profile_live_at: "2026-11-24T09:00:00.000Z", live_seen_at: "2026-11-24T09:00:00.000Z" });
+  } finally { await proxy.dispose(); }
+});
+
+test("the plan facts: onboard-by date, the window, and a split not fully paid", async () => {
+  const split = await seeded("funds_received_split");
+  try {
+    assert.deepEqual(await readinessPlan(split.database, split.accountId), { onboardBy: "Fri 27 Nov", window: "Winter", fullyPaid: false, firstWeekVideoUrl: null });
+    await split.database.prepare("INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (?, '2026-11-24T00:00:00Z')").bind(seedSubmissionId("funds_received_split")).run();
+    await split.database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('first_week_video_url', 'https://player.vimeo.com/video/2', '2026-11-01', 'lore')").run();
+    assert.deepEqual(await readinessPlan(split.database, split.accountId), { onboardBy: "Fri 27 Nov", window: "Winter", fullyPaid: true, firstWeekVideoUrl: "https://player.vimeo.com/video/2" });
+  } finally { await split.proxy.dispose(); }
+});

@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PlayerWizard } from "@/components/player-wizard";
-import { homeRedirect, playerWizardSteps } from "@/lib/player-wizard";
+import { homeRedirect, playerWizardInput, playerWizardSteps } from "@/lib/player-wizard";
+import { readinessScore, showsReadiness } from "@/lib/readiness";
+import { ReadinessHomeView, YouAreLiveView } from "@/components/readiness-home";
+import { claimLive, readinessPlan } from "@/server/readiness";
 import { ownPlayerPage } from "@/server/own-player-page";
 import { PaymentScreenView } from "@/components/payment-screen";
 import { session } from "@/server/auth";
@@ -15,6 +18,7 @@ export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
  * The player's Home is the step-by-step wizard (issue #143), inside the portal shell: the step list is at the top of the sidebar, and this page shows the selected step's content.
  * The steps come from the D1 statuses of the player's own registration, CV and video (the video link from the D1 contact copy first, GHL only without a copy); the record comes from the session's account, never from the URL (plan 0073).
  * Without a record, step 1 says the profile is being set up and the other steps stay locked.
+ * Issue #227: a new-flow player whose steps are open sees the Window ready score on plain Home instead (`?step=` links still open the steps), and "You are live" once at 100.
  */
 export default async function PlayerHome({ searchParams }: { searchParams: Promise<{ step?: string; tab?: string }> }) {
   // The old Home's Overview, Intake and Activity tabs are on My profile; a valid ?step= wins over an old ?tab=.
@@ -27,5 +31,13 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const current = await session(), screen = current?.user.role === "player" && steps[0]?.id === "onboarding" && detail?.journey?.tasks ? await paymentScreen(await flowDeps(), current.user).catch(() => null) : null;
   // Issue #181: the first Home load after the funds are received opens step 1 by itself, on "You're in" (once: the claim is a conditional write). It stays in step 1 after that.
   if (screen?.status === "funds_received" && current && await claimYoureIn(await flowDeps(), current.user.id).catch(() => false) && query.step !== "onboarding") redirect("/player/home?step=onboarding");
-  return <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={current?.user.name} embedded /> : undefined} />;
+  // Issue #227: a new-flow player with open steps has a Window ready score. Plain Home shows it (a ?step= or old ?tab= still opens the wizard step); at 100 the first Home load
+  // opens "You are live" once (conditional writes), over whatever Home shows.
+  const readiness = current?.user.role === "player" && !failure ? readinessScore(playerWizardInput(detail)) : null;
+  const flow = readiness ? await flowDeps() : null, plan = readiness && current ? await readinessPlan(flow!.database, current.user.id) : null;
+  const live = readiness && current && await claimLive(flow!, current.user.id, readiness).catch(() => { console.error(JSON.stringify({ event: "profile_live_claim_failed" })); return false; });
+  const body = showsReadiness(query, readiness)
+    ? <ReadinessHomeView readiness={readiness} plan={plan} />
+    : <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={current?.user.name} embedded /> : undefined} />;
+  return live ? <>{body}<YouAreLiveView plan={plan} /></> : body;
 }

@@ -95,10 +95,15 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
 }
 
 /** The steps of the signed-in player's own record (the wizard and the sidebar). Without a record, step 1 says the profile is being set up and the other steps stay locked. */
-export function playerWizardSteps(detail?: { journey?: { onboarding: RegistrationStatus | null; video: VideoStatus | null; tasks?: WizardInput["tasks"] } | null; cv?: { status: CvStoredStatus; portalFlow?: boolean } | null; player: { videoUrl?: string | null } }): WizardStep[] {
-  return wizardSteps(detail
+type OwnRecord = { journey?: { onboarding: RegistrationStatus | null; video: VideoStatus | null; tasks?: WizardInput["tasks"] } | null; cv?: { status: CvStoredStatus; portalFlow?: boolean } | null; player: { videoUrl?: string | null } };
+/** The wizard's input from the player's own record (the steps here, the readiness score of issue #227). */
+export function playerWizardInput(detail?: OwnRecord): WizardInput {
+  return detail
     ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, cvPortal: !!detail.cv?.portalFlow, video: detail.journey?.video ?? null, ghlVideo: !!detail.player.videoUrl, tasks: detail.journey?.tasks ?? null }
-    : { onboarding: "pending_review", cv: null, video: null });
+    : { onboarding: "pending_review", cv: null, video: null };
+}
+export function playerWizardSteps(detail?: OwnRecord): WizardStep[] {
+  return wizardSteps(playerWizardInput(detail));
 }
 
 /** The step the wizard opens on: the first that is not done (Q: "On open"). */

@@ -83,7 +83,9 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
   }
   // No hero on My profile (its own header shows the avatar, name and flags) nor on the payment step: the gate (terms, payment wizard, proof sent) and, after it,
   // Home's Payment step (the receipt). There the journey card would only repeat "Payment, 1 of 6" above the payment's own stepper, with every other step locked.
-  const hero = pathname !== PLAYER_PROFILE && !payment && selected !== "onboarding";
+  // Issue #227: a new-flow player's plain Home is the readiness screen (score ring, rows, Continue), which replaces the journey card.
+  const readinessHome = pathname === PLAYER_HOME && !params.get("step") && !params.get("tab") && !!steps?.some(item => item.id === "welcome");
+  const hero = pathname !== PLAYER_PROFILE && !payment && selected !== "onboarding" && !readinessHome;
   // One tab (Home, the rest locked) is no island: the logo goes Home, and the page keeps no room for it.
   const tabs = playerTabs(groups, pathname);
   const nextStep = steps?.find(item => item.state === "current");
