@@ -4,6 +4,7 @@ import { RECEIVABLE_CURRENCIES, invertRate, quoteUnits } from "./fx";
 import type { LockedRates, ReceivableCurrency } from "./fx";
 import { amountOk, dateOk, emailOk, normalizeAmount } from "./onboarding";
 import { emptyLetterAnswers, validateLetterSetup } from "./letter-fields";
+import type { StruggleLine } from "./line-library";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
 import { MAX_INSTALMENTS, parseInstalments } from "./price-book";
 import type { PriceRow } from "./price-book";
@@ -315,7 +316,7 @@ export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving",
  * Issue #174: `book` is the Price Book rows the signed-in account may offer (server/price-book.ts). With a book the price comes only from the chosen active row (the package
  * follows its program) and `btPrice` is ignored; without one (the legacy path, kept for older tests and the seed) the closer's typed price is used.
  */
-export function validateSetup(input: unknown, today: string, nowMs: number, player?: SetupPlayer, book?: readonly PriceRow[]): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
+export function validateSetup(input: unknown, today: string, nowMs: number, player?: SetupPlayer, book?: readonly PriceRow[], lines?: readonly StruggleLine[]): { ok: true; setup: Setup } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const sent = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   // A standard price or saving sent by a browser is dropped, never read: the server works them out from the bank transfer price.
@@ -366,7 +367,7 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   if (!emailOk(s.payerEmail)) errors.payerEmail = minor ? "Enter the parent's email address." : "Enter a valid payer's email address.";
   const phoneProblem = validatePhone(s.payerPhoneCountry, s.payerWhatsappNational, true);
   if (phoneProblem) errors.payerWhatsappNational = phoneProblem;
-  const letter = validateLetterSetup({ ...s, expiresOn: errors.offerExpiresOn ? "" : s.offerExpiresOn }, today, nowMs);
+  const letter = validateLetterSetup({ ...s, expiresOn: errors.offerExpiresOn ? "" : s.offerExpiresOn }, today, nowMs, lines);
   Object.assign(errors, letter.errors);
   let split: Setup["split"] = null, custom = false, schedule: Setup["schedule"] = null, totalMinor = 0;
   // The full price: the custom amount when typed (an override), else the row's (or, without a book, the typed price). Full price and split total are separate amounts.

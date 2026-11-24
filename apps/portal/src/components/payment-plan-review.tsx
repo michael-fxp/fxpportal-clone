@@ -15,7 +15,7 @@ import { recipientLabel } from "@/lib/email-alerts";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
+type Spot = "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 
 /**
@@ -49,6 +49,17 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
       }
       else setMessage({ tone: "error", text: data.error || "The change could not be saved. Try again.", at });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at }); }
+    finally { setBusy(false); }
+  }
+  // Issue #200: an admin clears "Needs Jaden's review" once the opening written for an "Other" struggle is checked.
+  async function clearGoalsReview() {
+    setBusy(true); setMessage(null);
+    try {
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/goals-review`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string };
+      if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "success", text: "Marked as reviewed.", at: "goalsReview" }); }
+      else setMessage({ tone: "error", text: data.error || "The review could not be saved. Try again.", at: "goalsReview" });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "goalsReview" }); }
     finally { setBusy(false); }
   }
   // Plan 0109, Gap 4: Resend login link (player or parent) and Invite parent. The answer is the updated review; the link itself never reaches the page.
@@ -123,13 +134,21 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         {/* Issue #198: the goal, target regions and struggles confirmed on the call. Staff only: the player never sees the struggles. */}
         {review.goals && (
           <Card className="plan-goals">
-            <div className="plan-review__head"><h2>Goal and struggles</h2></div>
+            <div className="plan-review__head"><h2>Goal and struggles</h2>{review.goals.needsReview && <StatusBadge tone="warning">Needs Jaden&apos;s review</StatusBadge>}</div>
             <PropertyList aria-label="Goal and struggles" labelWidth={160}>
               <PropertyRow label="The move">{review.goals.move}</PropertyRow>
               <PropertyRow label="What it's for">{review.goals.purposes.join(" · ")}</PropertyRow>
               <PropertyRow label="Target regions">{review.goals.regions.join(" · ")}</PropertyRow>
               <PropertyRow label="Struggles">{review.goals.struggles.length ? review.goals.struggles.join(" · ") : "None given"}</PropertyRow>
+              {/* Issue #200: the closer's lines for an "Other" struggle and the letter opening as saved (what the letter prints). */}
+              {review.goals.otherLines && <PropertyRow label="Their struggle, in the letter">{`Problem: ${review.goals.otherLines.problemLine}. Fix (group ${review.goals.otherLines.fixGroup}): ${review.goals.otherLines.fixLine}.`}</PropertyRow>}
+              {review.goals.opening && <PropertyRow label="Letter opening">{review.goals.opening}</PropertyRow>}
             </PropertyList>
+            {review.canClearReview && (
+              <ActionStack notice={notice("goalsReview")}>
+                <Button variant="secondary" type="button" disabled={busy} onClick={() => void clearGoalsReview()}>Mark as reviewed</Button>
+              </ActionStack>
+            )}
           </Card>
         )}
         {review.activationFailedAt && (

@@ -51,6 +51,11 @@ export type LetterValues = {
   windows: string;
   /** Goal, current level and why this pathway. `playingLevelDetail` may be empty (then no brackets). */
   goal: string; playingLevel: string; playingLevelDetail: string; pathway: string;
+  /**
+   * Issue #200 (Addendum A3): the letter opening, the goal sentence and the struggle paragraph, as the closer saved it. When set it prints under "Your goal" in place of the
+   * quoted goal line; without it the letter is the same as before (older payloads).
+   */
+  opening?: string;
   /** Per-package fixed copy: "What's included" and the guarantee intro (empty: left out). */
   included: string[]; guaranteeIntro: string;
   /** The program's guarantee, word for word, then the decline line (issue #178). Empty on a #152 payload. */

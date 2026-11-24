@@ -137,7 +137,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     if (busy) return;
     // Check the whole form at once; show every problem, then move to the first one on the page.
     const sent = newFlow ? { ...answers, ...payerContactPatch(setup) } : answers;
-    const checked = validateAll(sent), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now(), { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail.trim().toLowerCase(), phoneCountry: answers.phoneCountry, whatsappNational: answers.whatsappNational }, book) : undefined;
+    const checked = validateAll(sent), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now(), { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail.trim().toLowerCase(), phoneCountry: answers.phoneCountry, whatsappNational: answers.whatsappNational }, book, lines) : undefined;
     if (!checked.ok || (checkedSetup && !checkedSetup.ok)) {
       setErrors({ ...(checked.ok ? {} : checked.errors), ...(checkedSetup && !checkedSetup.ok ? checkedSetup.errors : {}) });
       setFormError("Some answers need attention. Check the highlighted fields.");

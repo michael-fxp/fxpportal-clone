@@ -16,7 +16,9 @@ export const LEGACY_LIMITS = {
   targetLevel: 200, firstMove: 200, fullPrice: 40, splitPrice: 80, splitCaption: 120, amountNow: 40, amountNowNote: 60, secondPayment: 120,
 } as const;
 const OPTIONAL = new Set<string>(["playingLevelDetail", "guaranteeIntro"]);
-const KEYS = new Set<string>([...Object.keys(LETTER_LIMITS), ...Object.keys(LEGACY_LIMITS), "included", "selected", "splitIsQuote", "caseStudy", "guarantee", "plan", "pay", "termsUrl"]);
+/** Issue #200: the optional letter opening (one paragraph). */
+export const OPENING_MAX = 1200;
+const KEYS = new Set<string>([...Object.keys(LETTER_LIMITS), ...Object.keys(LEGACY_LIMITS), "opening", "included", "selected", "splitIsQuote", "caseStudy", "guarantee", "plan", "pay", "termsUrl"]);
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 const MAX_INCLUDED = 12, ITEM_MAX = 200, STORY = { name: 80, text: 300, url: 500 } as const;
 const MAX_GUARANTEE = 4, GUARANTEE_MAX = 300, MAX_LINES = 12, AMOUNT_MAX = 40, WHEN_MAX = 120, TERMS_URL_MAX = 500;
@@ -113,5 +115,6 @@ export function parseLetterValues(input: unknown): LetterValues {
     if (typeof story.sameRoute !== "boolean") throw new ValidationError("caseStudy.sameRoute must be true or false");
     caseStudy = { name: line(story.name, "caseStudy.name", STORY.name), text: line(story.text, "caseStudy.text", STORY.text), url: httpsUrl(line(story.url, "caseStudy.url", STORY.url)), sameRoute: story.sameRoute };
   }
-  return { ...text, included, guarantee, plan, pay, termsUrl: terms, caseStudy };
+  const opening = body.opening === undefined ? "" : line(body.opening, "opening", OPENING_MAX, true);
+  return { ...text, ...(opening ? { opening } : {}), included, guarantee, plan, pay, termsUrl: terms, caseStudy };
 }

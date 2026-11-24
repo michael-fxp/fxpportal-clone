@@ -274,7 +274,8 @@ export async function composeLetter(v: LetterValues) {
   ], { size: 10.5 });
 
   w.heading("Your goal");
-  w.text([{ text: `“${v.goal}”`, font: "italic" }], { size: 10.5 });
+  // Issue #200: the letter opening (goal sentence and struggle paragraph) replaces the quoted goal; an older payload without it keeps the quote.
+  w.text(v.opening ? [{ text: v.opening, font: "regular" }] : [{ text: `“${v.goal}”`, font: "italic" }], { size: 10.5 });
   w.y -= 8;
   labelBox(w, "Where you are now", [{ text: v.playingLevelDetail ? `${v.playingLevel} (${v.playingLevelDetail})` : v.playingLevel, font: "bold" }]);
 

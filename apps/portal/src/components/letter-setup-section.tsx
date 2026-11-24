@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Checkbox, CheckboxGroup, DatePicker, Dropdown, FormField, FormSection, Input, SelectionDropdown, TextareaField } from "@fxp/design-system";
+import { ActionStack, Alert, Button, Checkbox, CheckboxGroup, DatePicker, Dropdown, FormField, FormSection, Input, SelectionDropdown, TextareaField } from "@fxp/design-system";
 import { DEFAULT_PATHWAY, LETTER_LIMITS, NO_CASE_STUDY, ROUTES, zoneOptions } from "@/lib/letter-fields";
 import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { LEVEL_OPTIONS, pathwayText, suggestRoute } from "@/lib/registration";
 import { GOAL_MOVES, GOAL_PURPOSES, MAX_PURPOSES, MAX_STRUGGLES, OPEN_TO_ANYWHERE, OTHER, OTHER_MAX, STRUGGLES, TARGET_REGIONS, joinKeys, keyList, toggleRegion } from "@/lib/player-goals";
-import { struggleOptions } from "@/lib/line-library";
+import { FIX_GROUPS, LINE_MAX, struggleOptions } from "@/lib/line-library";
+import { FIX_GROUP_DEFAULT, OPENING_MAX, letterOpening } from "@/lib/letter-opening";
 import type { StruggleLine } from "@/lib/line-library";
 
 export const LETTER_SECTION = { title: "Acceptance Letter", description: "What the player told you on the strategy call. It goes into their Acceptance Letter." } as const;
@@ -23,7 +24,7 @@ export function LetterSetupSection({ setup, errors, onChange, today, lines }: {
 }) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const [choices, setChoices] = useState<Choice[] | null>(null);
-  const change = useRef(onChange), written = useRef(""), suggested = useRef({ route: "", targetCountry: "" });
+  const change = useRef(onChange), written = useRef(""), writtenOpening = useRef(""), suggested = useRef({ route: "", targetCountry: "" });
   useEffect(() => { change.current = onChange; });
 
   // Route and target country: suggested from the country and the passports while the closer has not changed them (they still hold the last suggestion, or nothing).
@@ -42,6 +43,17 @@ export function LetterSetupSection({ setup, errors, onChange, today, lines }: {
     if ((!setup.pathway || setup.pathway === written.current || Object.values(DEFAULT_PATHWAY).includes(setup.pathway)) && text !== setup.pathway) change.current({ pathway: text });
     written.current = text;
   }, [setup.package, setup.route, setup.targetCountry, setup.pathway]);
+
+  // Issue #200: the letter opening is written from the goal, the struggles and the Line library while it still holds what was written last (or nothing); an edited text is kept.
+  const opening = useMemo(() => letterOpening(
+    { move: setup.goalMove, moveOther: setup.goalMoveOther, purposes: keyList(setup.goalPurposes), purposeOther: setup.goalPurposeOther, struggles: keyList(setup.struggles) }, lines ?? [],
+    { problemLine: setup.struggleProblemLine, fixLine: setup.struggleFixLine, fixGroup: Number(setup.struggleFixGroup || FIX_GROUP_DEFAULT) },
+  ), [setup.goalMove, setup.goalMoveOther, setup.goalPurposes, setup.goalPurposeOther, setup.struggles, setup.struggleProblemLine, setup.struggleFixLine, setup.struggleFixGroup, lines]);
+  useEffect(() => {
+    if ((!setup.letterOpening || setup.letterOpening === writtenOpening.current) && opening !== setup.letterOpening) change.current({ letterOpening: opening });
+    writtenOpening.current = opening;
+  }, [opening, setup.letterOpening]);
+  const openingEdited = !!setup.letterOpening && setup.letterOpening !== opening;
 
   // Rows 17 and 18: the allowed choices for the route and package, with the preselection rule from the server.
   useEffect(() => {
@@ -75,6 +87,15 @@ export function LetterSetupSection({ setup, errors, onChange, today, lines }: {
         </FormField>
       </div>
       <GoalFields setup={setup} errors={errors} onChange={onChange} lines={lines} />
+      <FormField label="Letter opening" required error={err("letterOpening")}
+        help="Written from the goal and the struggles; it opens the letter under Your goal. Read it through and check the grammar of any words typed in the player's words. An edit is kept.">
+        <TextareaField bare name="letterOpening" rows={5} value={setup.letterOpening} maxLength={OPENING_MAX} placeholder="Choose the move and what it's for first" onChange={event => onChange({ letterOpening: event.target.value })} />
+      </FormField>
+      {openingEdited && opening && (
+        <ActionStack notice={<Alert tone="info" title="The fields now give">{opening}</Alert>}>
+          <Button variant="secondary" type="button" onClick={() => onChange({ letterOpening: opening })}>Rewrite from the fields</Button>
+        </ActionStack>
+      )}
       <div className="wizard-grid">
         <FormField label="Route" required error={err("route")} help={suggestion}>
           <Dropdown name="route" options={ROUTES} placeholder="Choose the route" value={setup.route} onChange={value => onChange({ route: value, routeConfirmed: "" })} />
@@ -139,6 +160,20 @@ function GoalFields({ setup, errors, onChange, lines }: { setup: SetupAnswers; e
           </FormField>
         )}
       </div>
+      {/* Issue #200: an "Other" struggle has no library lines, so the closer writes them (lower case, no final full stop) and Jaden reviews the letter opening. */}
+      {struggles.includes(OTHER) && (
+        <div className="wizard-grid">
+          <FormField label="Problem line" required error={err("struggleProblemLine")} help="How the letter names it, for example: you've had no reply from agents">
+            <Input name="struggleProblemLine" value={setup.struggleProblemLine} maxLength={LINE_MAX} onChange={event => onChange({ struggleProblemLine: event.target.value })} />
+          </FormField>
+          <FormField label="Fix line" required error={err("struggleFixLine")} help="What FXP does first, for example: we put your profile in front of the right people">
+            <Input name="struggleFixLine" value={setup.struggleFixLine} maxLength={LINE_MAX} onChange={event => onChange({ struggleFixLine: event.target.value })} />
+          </FormField>
+          <FormField label="Fix group" required error={err("struggleFixGroup")} help="Sets where the fix comes in the order. Jaden reviews this opening.">
+            <Dropdown name="struggleFixGroup" options={FIX_GROUPS} placeholder="Choose a group" value={setup.struggleFixGroup || String(FIX_GROUP_DEFAULT)} onChange={value => onChange({ struggleFixGroup: value })} />
+          </FormField>
+        </div>
+      )}
     </>
   );
 }

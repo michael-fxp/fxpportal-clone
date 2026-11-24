@@ -149,3 +149,20 @@ test("money amounts are drawn in Courier of the same weight; other text stays He
   assert.deepEqual(withMoney({ text: "€2,500.00", font: "bold" }), [{ text: "€2,500.00", font: "monoBold" }]);
   assert.deepEqual(withMoney({ text: "18:00 your time", font: "italic" }), [{ text: "18:00 your time", font: "italic" }]);
 });
+
+/** Issue #200: the Addendum A5 opening, word for word. */
+export const A5_OPENING = "You want to play senior men's football for the first time, so you can get regular men's minutes and build the stats and CV for your next move. You've been training more than playing, and you don't have a video yet that shows what you can do. Both are fixable, and they're where we start: we build your highlight video and FXP CV first, then we target clubs where you'd realistically get minutes.";
+test("issue #200: the optional opening replaces the quoted goal under Your goal; an old payload without it keeps the quote; no struggle label prints", async () => {
+  const response = await quietly(() => call({ ...SAMPLE, opening: A5_OPENING }));
+  assert.equal(response.status, 200);
+  assert.equal((await quietly(() => call({ ...SAMPLE, opening: "x".repeat(1201) }))).status, 400);
+  assert.equal(parseLetterValues({ ...SAMPLE, opening: A5_OPENING }).opening, A5_OPENING);
+  assert.equal(parseLetterValues(SAMPLE).opening, undefined);
+  const text = (await textOf({ ...SAMPLE, opening: A5_OPENING })).replace(/\s+/g, " ");
+  assert.ok(text.includes(A5_OPENING), "the A5 paragraph");
+  assert.ok(!text.includes(SAMPLE.goal), "the quoted goal is replaced");
+  assert.ok(text.includes("1. YOUR GOAL") && /where you are now/i.test(text), "the heading and the level box stay");
+  for (const label of ["No game time", "No CV or video"]) assert.ok(!text.includes(label), label);
+  const old = (await textOf(SAMPLE)).replace(/\s+/g, " ");
+  assert.ok(old.includes(`“${SAMPLE.goal}”`));
+});

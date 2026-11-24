@@ -97,6 +97,8 @@ test("the goals are saved in player_goals and shown to staff; no struggle label,
     form.set("setup", JSON.stringify({
       package: "two_window", windows: "Summer 2027", paymentOption: "full", priceRowId: "pr-test-two", offerExpiresOn: "2026-11-30", country: "GB", payerIsPlayer: "yes", ...LETTER_SETUP,
       goalMove: "back_up", goalPurposes: "get_seen,other", goalPurposeOther: "Make my family proud", targetRegions: "anywhere", struggles: "no_cv_video,other", struggleOther: SECRET,
+      // Issue #200: an "Other" struggle needs the closer's problem and fix lines (approved wording, never the player's words).
+      struggleProblemLine: "agents have not replied to you", struggleFixLine: "we go to clubs directly",
     }));
     const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
     const saved = await quietly(() => handleOnboarding(new Request(`${ORIGIN}/api/onboarding`, { method: "POST", body,
@@ -111,7 +113,10 @@ test("the goals are saved in player_goals and shown to staff; no struggle label,
     assert.deepEqual([plan?.goal_key, plan?.letter_goal], ["back_up", "Get back to a higher level"]);
     // Staff (admins and the owning closer) see the labels.
     const staff = await planReview(database, id, { id: "closer-1", reviewer: false, owner: "closer-1" });
-    assert.deepEqual(staff?.goals, { move: "Get back to a higher level", purposes: ["Get seen by clubs at a higher level", "Other: Make my family proud"], regions: ["Open to anywhere"], struggles: ["No CV or video", `Other: ${SECRET}`] });
+    assert.deepEqual(staff?.goals, { move: "Get back to a higher level", purposes: ["Get seen by clubs at a higher level", "Other: Make my family proud"], regions: ["Open to anywhere"], struggles: ["No CV or video", `Other: ${SECRET}`],
+      // Issue #200: the saved letter opening, the closer's lines and the review flag.
+      opening: "You want to get back to a higher level, so you can get seen by clubs at a higher level and make my family proud. You don't have a video yet that shows what you can do, and agents have not replied to you. Both are fixable, and they're where we start: we build your highlight video and FXP CV first, then we go to clubs directly.",
+      otherLines: { problemLine: "agents have not replied to you", fixLine: "we go to clubs directly", fixGroup: 2 }, needsReview: true });
 
     // The save sends the letter; a second run has nothing left to do.
     assert.ok(["activated", "done"].includes(await quietly(() => activatePlan(flow, id))));

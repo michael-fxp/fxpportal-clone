@@ -5,6 +5,11 @@ import { playerDate } from "./dates";
 import { OFFER_END_TIME, countryCode, tierOk } from "./registration";
 import { emptyGoalAnswers, moveText, validateGoals } from "./player-goals";
 import type { GoalAnswers, PlayerGoals } from "./player-goals";
+import { FIX_GROUP_DEFAULT, OPENING_MAX, letterOpening, midSentence, openingText } from "./letter-opening";
+import type { OtherLines } from "./letter-opening";
+import { LINE_MAX } from "./line-library";
+import type { StruggleLine } from "./line-library";
+import { OTHER } from "./struggles";
 import { phoneCountries } from "@fxp/design-system/phone";
 
 /**
@@ -77,10 +82,15 @@ export const guaranteeLines = (pkg: string): string[] => GUARANTEE[pkg] ? [GUARA
  */
 export type LetterAnswers = GoalAnswers & {
   strategyCallOn: string; playingLevel: string; playingLevelDetail: string; pathway: string;
+  /**
+   * Issue #200: the letter opening (written from the goal and struggle fields until the closer edits it) and, for the "Other, in their words" struggle, the closer's problem
+   * line, fix line and fix group ("1", "2" or "3"; empty means 2).
+   */
+  letterOpening: string; struggleProblemLine: string; struggleFixLine: string; struggleFixGroup: string;
   route: string; targetCountry: string; routeConfirmed: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
 };
 export const emptyLetterAnswers = (): LetterAnswers => ({
-  ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
+  ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
 });
 /** The letter part of the setup as the server stores it. `caseStudy` is resolved later against the library (it needs the database). */
 /**
@@ -89,6 +99,8 @@ export const emptyLetterAnswers = (): LetterAnswers => ({
  */
 export type LetterSetup = {
   goals: PlayerGoals;
+  /** Issue #200: the opening the letter prints, the "Other" struggle's lines (null without it) and whether Jaden must review it (an "Other" struggle). */
+  opening: string; otherLines: OtherLines | null; needsReview: boolean;
   strategyCallOn: string; goal: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; pathway: string; route: string;
   /** ISO alpha-2 (upper case); it drives the window countdown. `targetLevel` is its name, the letter's "Target for your first move". */
   targetCountry: string; targetLevel: string;
@@ -187,12 +199,30 @@ const freeText = (value: string, max: number, label: string): string | undefined
  * The letter fields of a setup (Validation): trimmed, rows 4, 6, 8, 9 and 10 required, row 7 confirmed or typed, row 4 not in the future, the deadline one future instant in the
  * confirmed zone, the route from the list. `expiresOn` is the setup's offer expiry date (the local date in the player's zone). The case study is checked later against the library.
  */
-export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, today: string, nowMs: number): { setup?: LetterSetup; errors: Record<string, string> } {
+/**
+ * Issue #200: `lines` is the Line library (the server reads it; the form passes what it shows). The opening is the closer's text as one paragraph, or, when blank, written again
+ * from the fields; it must fit the letter (1200 characters). An "Other" struggle needs its problem and fix lines (1 to 200 characters, lower case first, no final full stop).
+ */
+export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, today: string, nowMs: number, lines: readonly StruggleLine[] = []): { setup?: LetterSetup; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   if (!dateOk(s.strategyCallOn)) errors.strategyCallOn = "Enter the date of the strategy call.";
   else if (s.strategyCallOn > today) errors.strategyCallOn = "The strategy call date cannot be in the future.";
   const checked = validateGoals(s);
   Object.assign(errors, checked.errors);
+  let otherLines: OtherLines | null = null, opening = "";
+  if (checked.goals?.struggles.includes(OTHER)) {
+    const problemLine = midSentence(s.struggleProblemLine), fixLine = midSentence(s.struggleFixLine), group = s.struggleFixGroup || String(FIX_GROUP_DEFAULT);
+    if (!problemLine) errors.struggleProblemLine = "Write the problem line for the player's struggle.";
+    else if (problemLine.length > LINE_MAX) errors.struggleProblemLine = `Keep this under ${LINE_MAX} characters.`;
+    if (!fixLine) errors.struggleFixLine = "Write the fix line for the player's struggle.";
+    else if (fixLine.length > LINE_MAX) errors.struggleFixLine = `Keep this under ${LINE_MAX} characters.`;
+    if (!["1", "2", "3"].includes(group)) errors.struggleFixGroup = "Choose group 1, 2 or 3.";
+    otherLines = { problemLine, fixLine, fixGroup: Number(group) };
+  }
+  if (checked.goals) {
+    opening = openingText(s.letterOpening) || letterOpening(checked.goals, lines, otherLines);
+    if (opening.length > OPENING_MAX) errors.letterOpening = `Keep the letter opening under ${OPENING_MAX} characters.`;
+  }
   const pathway = freeText(s.pathway, LETTER_LIMITS.pathway, "why this pathway");
   if (pathway) errors.pathway = pathway;
   if (!tierOk(s.playingLevel)) errors.playingLevel = "Choose the player's current level.";
@@ -216,7 +246,7 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   return {
     errors,
     setup: {
-      goals: checked.goals!, strategyCallOn: s.strategyCallOn, goal: checked.goals!.move, letterGoal: moveText(checked.goals!), playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail,
+      goals: checked.goals!, opening, otherLines, needsReview: !!otherLines, strategyCallOn: s.strategyCallOn, goal: checked.goals!.move, letterGoal: moveText(checked.goals!), playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail,
       targetCountry: target, targetLevel: phoneCountries.find(country => country.iso === target.toLowerCase())?.name ?? target, pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
     },
   };
@@ -263,6 +293,8 @@ export type LetterPay = { currency: string; amount: string; bank: BankDetails };
 export type LetterValues = {
   issuedOn: string; reference: string; headlineName: string; strategyCallOn: string; packageLabel: string; windows: string;
   goal: string; playingLevel: string; playingLevelDetail: string; pathway: string;
+  /** Issue #200: the letter opening (welcome-pdf 0.3.0 and later); left out on a plan saved before it, so the letter keeps the quoted goal. */
+  opening?: string;
   included: string[]; guaranteeIntro: string; guarantee: string[];
   plan: LetterPlanShape; pay: LetterPay | null; termsUrl: string;
   heldUntil: string;
@@ -280,6 +312,8 @@ export type LetterPlanRow = {
   split_due_date: string | null; first_funds_on: string | null; offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null;
   strategy_call_on: string | null; letter_goal: string | null; playing_level: string | null; playing_level_detail: string | null; target_level: string | null; first_move: string | null;
   pathway_text: string | null; case_study_choice: string | null; case_study_name: string | null; case_study_text: string | null; case_study_url: string | null; case_study_match: number | null;
+  /** Issue #200: the saved letter opening (`player_goals.letter_opening`); NULL or missing on a plan saved before it. */
+  letter_opening?: string | null;
 };
 /**
  * The letter snapshot (Letter snapshot): saved on the plan before the first delivery attempt. `personalised` holds the Worker's values with the player's deadline wording; a copy
@@ -351,6 +385,8 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
       issuedOn: playerDate(input.issuedOn), reference: plan.reference, headlineName: headlineName(input.firstName), strategyCallOn: playerDate(plan.strategy_call_on!),
       packageLabel: LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, windows: plan.windows,
       goal: plan.letter_goal!, playingLevel: plan.playing_level!, playingLevelDetail: plan.playing_level_detail?.trim() ?? "", pathway: plan.pathway_text!,
+      // Issue #200: the saved opening, never rebuilt from the Line library here, so a library edit after the save does not change this plan's letter.
+      ...(plan.letter_opening?.trim() ? { opening: plan.letter_opening.trim() } : {}),
       included: [...(INCLUDED[plan.package] ?? [])], guaranteeIntro: GUARANTEE_INTRO[plan.package] ?? "", guarantee: guaranteeLines(plan.package),
       // Issue #178, How to pay: the offer currency (EUR: every offer is priced in euros) and the amount due now. The bank details are added at render time.
       plan: shape, pay: { currency: "EUR", amount: shape.lines[0].amount }, termsUrl: new URL(TERMS_PATH, input.baseUrl).href,

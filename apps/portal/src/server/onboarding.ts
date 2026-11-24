@@ -18,6 +18,7 @@ import { takeRates } from "./fx-rates";
 import type { FxSource } from "./fx-rates";
 import type { LockedRates } from "@/lib/fx";
 import { activatePlan, alertReviewers, loadPlan, planStatements } from "./payment-flow";
+import { listLines } from "./line-library";
 import { resolveStory } from "./case-studies";
 import type { FlowDeps } from "./payment-flow";
 
@@ -183,7 +184,10 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     // Issue #174: the price is resolved against the signed-in account's own Price Book list; a row from another list, or any price typed in the browser, is not read.
     let book;
     try { book = await bookFor(deps.database, actor); } catch { fail("price_book", 500); return generic(500, "The application could not be sent. Try again."); }
-    const checkedSetup = validateSetup(parsedSetup, todayIn(deps.zone ?? "Asia/Manila", now()), now(), playerOf(parsed), book);
+    // Issue #200: the Line library writes the letter opening again when the closer's text is blank (the saved text is what the letter prints).
+    let lines;
+    try { lines = await listLines(deps.database); } catch { fail("line_library", 500); return generic(500, "The application could not be sent. Try again."); }
+    const checkedSetup = validateSetup(parsedSetup, todayIn(deps.zone ?? "Asia/Manila", now()), now(), playerOf(parsed), book, lines);
     if (!checkedSetup.ok || !checked.ok) return json({ error: "Check the form and try again.", fields: { ...(checked.ok ? {} : checked.errors), ...(checkedSetup.ok ? {} : checkedSetup.errors) } }, 400);
     setup = checkedSetup.setup;
     // Issue #152, rows 17 and 18: the chosen story must be one of the allowed choices for this route and package, with an https link; it is copied onto the plan.
