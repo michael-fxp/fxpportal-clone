@@ -68,12 +68,12 @@ Print and post (run step 6), headed `### fxp-qa report`.
 ```
 Verify: <what>   Branch: <name>   Date: <date>
 Role: qa-screenshot | qa-video, <pages> pages, <steps> steps
-Steps: numbered, done and seen
-Evidence: what screenshots or video show (uploaded in run step 7)
-Failed or 4xx/5xx requests: method, URL (redacted), status or failure; "none" if none
-Console errors and warnings: type, text; page errors; "none" if none
-Expectations: one line each, PASS or FAIL + evidence (screenshot name or video time)
-Not checked: what was skipped and why
+Steps: numbered, one phrase each
+Evidence: one phrase per screenshot or video section
+Failed requests: one line each, `METHOD URL (redacted) status`; "none" if none
+Console: one line each, `type: short text`; "none" if none
+Expectations: one line each, `PASS|FAIL phrase (screenshot or mm:ss)`
+Not checked: one phrase each, with reason
 ```
 
-Factual: what was seen, not what to change.
+Concise: one short phrase per line item, no full sentences, no repeats across sections. Factual: what was seen, not what to change.
