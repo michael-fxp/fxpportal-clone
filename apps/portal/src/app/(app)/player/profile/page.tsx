@@ -24,6 +24,7 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
       <div className="player-me">
         {view && <PlayerClubCard audience="player" card={view.card} contactHref={view.contactHref} download={view.download} shareUrl={view.shareUrl} avatarSeed={accountId} />}
         <PlayerDetail detail={detail} now={Date.now()} audience="player" avatarSeed={accountId} identity={!view} />
+        {MEMBERSHIP_LINK}
         {SETTINGS_LINK}
       </div>
     );
@@ -37,6 +38,7 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
           <p>If you need anything in the meantime, contact the FUTXPERFORM team using the details in your Welcome guide.</p>
         </Card>
       )}
+      {MEMBERSHIP_LINK}
       {SETTINGS_LINK}
     </div>
   );
@@ -45,3 +47,7 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
 /** Issue #229: Settings (sign out, password, notifications) from Me, now that it is not a tab. */
 const SETTINGS_LINK = <Item variant="outline" icon="settings" title="Settings"
   actions={<a className={buttonClass({ variant: "secondary", size: "small" })} href="/settings">Open</a>} />;
+
+/** Issue #233: the Membership page (member card, documents, the Two Window upgrade) from Me. */
+const MEMBERSHIP_LINK = <Item variant="outline" icon="membership" title="Membership"
+  actions={<a className={buttonClass({ variant: "secondary", size: "small" })} href="/player/membership">Open</a>} />;

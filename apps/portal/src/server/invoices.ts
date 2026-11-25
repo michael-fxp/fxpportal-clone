@@ -3,7 +3,7 @@ import type { InvoiceStatus, VatState } from "@/lib/invoice";
 import { PLAN_STATUS_LABEL, countryName, isPlanStatus, packageLabel, withSign } from "@/lib/payment-plan";
 import { invoiceMail } from "@/lib/payment-flow-mail";
 import { pdfBase64 } from "./acceptance-letter";
-import { loadPlan, nameOf, record, reviewerGate, sendLoggedResult } from "./payment-flow";
+import { loadPlan, nameOf, playerPlan, record, reviewerGate, sendLoggedResult } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { requireSameOrigin } from "./security";
 import { audit } from "./users";
@@ -211,6 +211,34 @@ export async function invoicePdfFile(request: Request, deps: FlowDeps, user: Par
   const object = await deps.files.get(row.pdf_key);
   if (!object) return json({ error: "Not found." }, 404);
   return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${invoiceFileName(row.invoice_number)}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" } });
+}
+
+/* ---------- The player's own invoices (issue #233) ---------- */
+
+/** The issued invoices (a stored PDF) of one plan, oldest payment first. Callers pass the session's own plan, never one from a URL. */
+export type PlayerInvoiceRow = { payment_id: string; seq: number; invoice_number: string | null; issued_at: string | null };
+export async function playerInvoices(database: D1Database, submissionId: string): Promise<PlayerInvoiceRow[]> {
+  const { results } = await database.prepare("SELECT payment_id, seq, invoice_number, issued_at FROM plan_invoices WHERE submission_id = ? AND pdf_key IS NOT NULL ORDER BY seq, created_at, payment_id")
+    .bind(submissionId).all<PlayerInvoiceRow>();
+  return results;
+}
+
+/**
+ * GET /api/player/invoices/<payment id> (issue #233): the signed-in player's own invoice PDF. The plan comes from the session (`playerPlan`), never from the URL; a payment id of another
+ * player's plan, an invoice without a PDF or an unknown id all answer 404, so the route never tells one from another.
+ */
+export async function playerInvoicePdf(deps: Pick<FlowDeps, "database" | "files">, user: { id: string; role: string; status: string } | null | undefined, paymentId: string): Promise<Response> {
+  if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
+  if (user.role !== "player") return json({ error: "Forbidden." }, 403);
+  if (!ID.test(paymentId)) return json({ error: "Not found." }, 404);
+  try {
+    const plan = await playerPlan(deps.database, user.id);
+    const row = plan ? await deps.database.prepare("SELECT pdf_key, invoice_number FROM plan_invoices WHERE payment_id = ? AND submission_id = ? AND pdf_key IS NOT NULL")
+      .bind(paymentId, plan.submission_id).first<{ pdf_key: string; invoice_number: string | null }>() : null;
+    const object = row && deps.files ? await deps.files.get(row.pdf_key) : null;
+    if (!row || !object) return json({ error: "Not found." }, 404);
+    return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${invoiceFileName(row.invoice_number)}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" } });
+  } catch { log("player_invoice_failed"); return json({ error: "Your invoice could not be opened. Try again." }, 500); }
 }
 
 /* ---------- VAT reviewer (decision Q6) ---------- */

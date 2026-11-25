@@ -216,8 +216,8 @@ test("case study choices for the picker: the same rule as the server", async () 
 test("migration 0040 on a populated database keeps every plan and its values; old plans read as legacy (new columns NULL); one package default per package", async () => {
   const opened = await openPortalDb("0039_login_link.sql"), { database } = opened;
   try {
-    // The seed's issue #176 rows (invoice tables from migration 0046) and issue #186 tables (migration 0054) and issue #198 table (migration 0055) and issue #223 table (migration 0060) and issue #225 table (migration 0061) are left out: this database stops at 0039.
-    const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(statement => statement && !/plan_invoices|invoice_details|is_vat_reviewer|payment_plan_extras|due_date_requests|player_goals|plan_pathway|letter_files/.test(statement)).map(statement => database.prepare(statement)));
+    // The seed's issue #176 rows (invoice tables from migration 0046) and issue #186 tables (migration 0054) and issue #198 table (migration 0055) and issue #223 table (migration 0060) and issue #225 table (migration 0061) and issue #233 table (migration 0066) are left out: this database stops at 0039.
+    const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(statement => statement && !/plan_invoices|invoice_details|is_vat_reviewer|payment_plan_extras|due_date_requests|player_goals|plan_pathway|letter_files|membership_upgrade_requests/.test(statement)).map(statement => database.prepare(statement)));
     await run(seedSettingsSql("2026-11-01T00:00:00Z"));
     for (const state of ["awaiting_payment", "funds_received_split"] as const) await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25" }));
     const before = await database.prepare("SELECT submission_id, reference, bt_price_minor, offer_expires_on, letter_sent_at FROM payment_plans ORDER BY submission_id").all();

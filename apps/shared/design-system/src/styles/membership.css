@@ -1,0 +1,27 @@
+/* Portal issue #233: the paid player's Membership page (Premium Directions screen 12): the member card, its facts and the documents. Player shell colours. */
+.ds-member-card{display:grid;gap:var(--space-2);padding:var(--space-5,24px) var(--space-4);border:1px solid var(--fxp-gold,#c9a050);background:var(--canvas,#000)}
+.ds-member-card__eyebrow{margin:0;font-size:13px;font-weight:500;letter-spacing:.22em;text-transform:uppercase;color:var(--fxp-gold,#c9a050)}
+.ds-member-card .ds-member-card__name,.ds-player-shell .ds-member-card .ds-member-card__name{margin:0;font-size:clamp(24px,7.5vw,32px);font-weight:800;line-height:1.05;text-transform:uppercase;color:var(--ink)}
+.ds-member-card__id{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-2);margin:0}
+.ds-member-card__id div{display:grid;gap:2px}
+.ds-member-card__id dt{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.ds-member-card__id dd{margin:0;font-size:16px;font-weight:700;color:var(--ink)}
+.ds-member-card__id div:last-child{align-self:end}
+.ds-member-card__id div:last-child dd{font-size:14px;font-weight:500;color:var(--muted)}
+
+.ds-member-facts{display:grid;gap:0;margin:0}
+.ds-member-facts__row{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-3);padding:var(--space-3) 0;border-top:1px solid var(--line)}
+.ds-member-facts__row dt{font-size:14px;color:var(--muted)}
+.ds-member-facts__row dd{display:grid;justify-items:end;gap:2px;margin:0;font-size:15px;font-weight:700;text-align:right;color:var(--ink)}
+.ds-member-facts__detail{font-size:13px;font-weight:500;color:var(--muted)}
+
+.ds-document-list ul{display:grid;gap:var(--space-2);margin:0;padding:0;list-style:none}
+.ds-document-list__note{margin:var(--space-2) 0 0;font-size:14px;color:var(--muted)}
+.ds-document-link a{display:flex;align-items:center;gap:var(--space-3);min-height:56px;padding:var(--space-3) var(--space-4);border:1px solid var(--line);background:var(--canvas,#000);color:var(--ink);text-decoration:none}
+.ds-document-link a:hover{border-color:var(--fxp-gold,#c9a050)}
+.ds-document-link a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-document-link a > svg:first-child{flex:none;color:var(--fxp-gold,#c9a050)}
+.ds-document-link__text{display:grid;gap:2px;flex:1;min-width:0}
+.ds-document-link__title{font-size:15px;font-weight:700}
+.ds-document-link__line{font-size:13px;color:var(--muted)}
+.ds-document-link__go{flex:none;color:var(--muted)}

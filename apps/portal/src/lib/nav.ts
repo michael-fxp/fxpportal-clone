@@ -98,6 +98,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   // The player's Home names the wizard step on screen (owner, 18 Nov): Home / Payment & approval. Without a step yet, Home alone.
   if (path === "/player/home") return title?.trim() ? [home, { label: title.trim() }] : [{ label: "Home" }];
   if (path === "/player/profile") return [home, { label: "My profile" }];
+  if (path === "/player/membership") return [home, { label: "My profile", href: "/player/profile" }, { label: "Membership" }];
   if (path === "/players") return [home, { label: "Players" }];
   if (path === "/players/import") return [home, { label: "Players", href: "/players" }, { label: "Import from GHL" }];
   if (path.startsWith("/players/")) return [home, { label: "Players", href: "/players" }, { label: title?.trim() || "Player" }];
