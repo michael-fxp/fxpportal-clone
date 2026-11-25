@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Button, DatePicker, Dropdown, EmailLookupField, FormField, FormSection, Input, PhoneField } from "@fxp/design-system";
+import { Button, CountryPicker, DatePicker, Dropdown, EmailLookupField, FormField, FormSection, Input, PhoneField, PositionPicker } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
 import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
@@ -10,6 +10,11 @@ import type { LookupContact } from "@/lib/email-lookup";
 import { suggestQuery, suggestUrl } from "@/lib/contact-suggest";
 import { leadSearchUrl, phoneQuery, prefillPatches } from "@/lib/registration";
 import type { LeadPrefill } from "@/lib/registration";
+import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, positionClash } from "@/lib/field-lists";
+
+/** Issue #277: list values as the form keeps them ("ST, RW"; "IT, US"). */
+const joined = (codes: readonly string[]) => codes.join(", ");
+const codesOf = (value: string) => value.split(",").map(item => item.trim()).filter(Boolean);
 
 export const PLAYER_SECTION = { title: "Player", description: "Search the lead first: the form fills from GHL and the pre-call form. Everything stays editable." } as const;
 
@@ -26,6 +31,17 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
   const [query, setQuery] = useState(""), [typed, setTyped] = useState(false);
   const [matches, setMatches] = useState<LookupContact[]>([]), [searching, setSearching] = useState(false);
   const [lead, setLead] = useState<{ name: string; state: "loading" | "filled" | "failed" } | null>(null);
+  // Issue #277: the lead's GHL answers that are not on the lists, shown under the pickers for the closer to fix with the player.
+  const [unmapped, setUnmapped] = useState<{ positions: string[]; passports: string[] }>({ positions: [], passports: [] });
+
+  // Issue #277: an older value in the form (a saved draft typed as free text) is read through the lists: what maps becomes the picked codes, the rest a warning.
+  useEffect(() => {
+    const positions = normalizePositions(setup.positions), passports = normalizePassports(setup.passports);
+    const cleanPositions = joined(positions.codes.slice(0, MAX_POSITIONS)), cleanPassports = joined(passports.codes.slice(0, MAX_PASSPORTS));
+    if (cleanPositions === setup.positions && cleanPassports === setup.passports) return;
+    setUnmapped(current => ({ positions: [...new Set([...current.positions, ...positions.unknown])], passports: [...new Set([...current.passports, ...passports.unknown])] }));
+    onSetup({ positions: cleanPositions, passports: cleanPassports });
+  }, [setup.positions, setup.passports, onSetup]);
 
   // One search at a time, a second after the last keystroke (scheduleLookup); a pick is not typing, so it does not search again.
   useEffect(() => {
@@ -51,14 +67,16 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
     const patches = prefillPatches(prefill ?? { id: contact.id, firstName: contact.firstName, lastName: contact.lastName, email: contact.email });
     onAnswers(patches.answers);
     onSetup({ ...patches.setup, leadContactId: contact.id });
+    setUnmapped({ positions: prefill?.unmapped?.positions ?? [], passports: prefill?.unmapped?.passports ?? [] });
     setLead({ name, state: prefill ? "filled" : "failed" });
   }
 
-  function clearLead() { setLead(null); setQuery(""); onSetup({ leadContactId: "" }); }
+  function clearLead() { setLead(null); setQuery(""); setUnmapped({ positions: [], passports: [] }); onSetup({ leadContactId: "" }); }
 
   const leadHelp = lead?.state === "loading" ? `Loading ${lead.name}…` : lead?.state === "filled" ? `Filled from ${lead.name}. Check each field with the player.`
     : lead?.state === "failed" ? `Linked to ${lead.name}. Their details could not be loaded: type what is missing.` : "Type a name, email or WhatsApp number.";
-  const text = (name: "nationality" | "passports" | "positions", label: string, placeholder: string, max: number, help?: string) => (
+  const positions = codesOf(setup.positions);
+  const text = (name: "nationality", label: string, placeholder: string, max: number, help?: string) => (
     <FormField label={label} error={err(name)} help={help}>
       <Input name={name} value={setup[name]} maxLength={max} placeholder={placeholder} onChange={event => onSetup({ [name]: event.target.value })} />
     </FormField>
@@ -90,8 +108,12 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
           <DatePicker name="dateOfBirth" value={setup.dateOfBirth} max={today} placeholder="Full date of birth" onChange={value => onSetup({ dateOfBirth: value })} />
         </FormField>
         {text("nationality", "Nationality", "For example American", 80)}
-        {text("passports", "Passports", "For example USA, Italy", 200, "Comma separated. An EU passport opens Europe routes.")}
-        {text("positions", "Positions", "For example Striker, Winger", 200, "Up to 3, comma separated.")}
+        <CountryPicker id="passports" name="passports" label="Passports" options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={codesOf(setup.passports)} error={err("passports")}
+          help="Pick each passport country. An EU passport opens Europe routes." unrecognised={unmapped.passports}
+          onChange={value => onSetup({ passports: joined(value) })} />
+        <PositionPicker id="positions" name="positions" label="Positions" options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions} error={err("positions")}
+          help={`Up to ${MAX_POSITIONS}, from the list.`} warning={positionClash(positions)} unrecognised={unmapped.positions}
+          onChange={value => onSetup({ positions: joined(value) })} />
       </div>
     </FormSection>
   );

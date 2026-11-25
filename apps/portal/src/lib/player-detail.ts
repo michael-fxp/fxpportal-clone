@@ -10,6 +10,8 @@ import type { PaymentLinkState } from "./payment-link";
 import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor } from "./payments";
 import type { ApprovalStatus, RegistrationStatus } from "./player-approvals";
 import { tabLabels } from "./players";
+import { POSITION_NAMES, countryCode, normalizePosition } from "./field-lists";
+
 import type { Player, PlayerDetailFields, PlayerTab } from "./players";
 import type { VideoStatus, VideoSummary } from "./video";
 
@@ -48,19 +50,12 @@ export const detailTab = (value: unknown, audience: DetailAudience = "admin"): D
 /** "1-Window" for a Single-window player, "2-Window" for Double. */
 export const pathwayLabel = (window: Player["window"]) => (window === "Double" ? "2-Window" : "1-Window");
 
-const POSITION_NAMES: Record<string, string> = {
-  GK: "Goalkeeper", RB: "Right Back", CB: "Centre Back", LB: "Left Back", CDM: "Defensive Midfielder", CM: "Central Midfielder", CAM: "Attacking Midfielder",
-  RW: "Right Winger", LW: "Left Winger", ST: "Striker",
-};
 /** Issue #179: the positions an opportunity can name, code and full name, for the Opportunities log. */
 export const POSITION_OPTIONS = Object.entries(POSITION_NAMES).map(([value, name]) => ({ value, label: `${name} (${value})` }));
 /** "Central Midfielder" for "CM"; anything else as it is. */
-export const positionName = (code: string) => POSITION_NAMES[code.toUpperCase()] ?? code;
+export const positionName = (code: string) => POSITION_NAMES[code.toUpperCase() as keyof typeof POSITION_NAMES] ?? code;
 /** The position code of a GHL answer ("CM" or "Central Midfielder"), or null when it is not one of the known positions. */
-export function positionCode(value: string): string | null {
-  const text = value.trim(), upper = text.toUpperCase();
-  return POSITION_NAMES[upper] ? upper : Object.keys(POSITION_NAMES).find(key => POSITION_NAMES[key].toLowerCase() === text.toLowerCase()) ?? null;
-}
+export const positionCode = (value: string): string | null => normalizePosition(value);
 /**
  * The player card's position chip (issue #171): the first position, as a short code with its full name. A known code ("CM") or full name ("Central Midfielder") maps to
  * the code; anything else keeps GHL's text for both. undefined without a position.
@@ -68,12 +63,11 @@ export function positionCode(value: string): string | null {
 export function cardPosition(positions: readonly string[]): { code: string; name: string } | undefined {
   const value = positions.map(item => item.trim()).find(Boolean);
   if (!value) return undefined;
-  const upper = value.toUpperCase();
-  const code = POSITION_NAMES[upper] ? upper : Object.keys(POSITION_NAMES).find(key => POSITION_NAMES[key].toLowerCase() === value.toLowerCase());
+  const code = normalizePosition(value);
   return code ? { code, name: POSITION_NAMES[code] } : { code: value, name: value };
 }
 /** "Striker (ST)" for a known code; anything else as GHL has it. */
-export const positionLabel = (code: string) => (POSITION_NAMES[code.toUpperCase()] ? `${POSITION_NAMES[code.toUpperCase()]} (${code.toUpperCase()})` : code);
+export const positionLabel = (code: string) => { const upper = code.toUpperCase() as keyof typeof POSITION_NAMES; return POSITION_NAMES[upper] ? `${POSITION_NAMES[upper]} (${upper})` : code; };
 
 /** `dmy`: the player's own screens read DD/MM/YYYY (issue #171). */
 const day = (iso: string, zone = "UTC", dmy = false) => new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString(dmy ? "en-GB" : "en-US", dmy ? { day: "2-digit", month: "2-digit", year: "numeric", timeZone: zone } : { month: "short", day: "2-digit", year: "numeric", timeZone: zone });
@@ -95,30 +89,8 @@ export function relativeTime(iso: string, now: number): string {
   return plural(Math.floor(days / 365), "year");
 }
 
-/** GHL passport answers that are not country names in the phone list. */
-const COUNTRY_ALIASES: Record<string, string> = { england: "gb", scotland: "gb", wales: "gb", "northern ireland": "gb", uk: "gb", "great britain": "gb", usa: "us", "united states of america": "us", america: "us", korea: "kr", "south korea": "kr", "ivory coast": "ci", "czech republic": "cz", holland: "nl" };
-/** GHL passport answers given as a nationality ("Canadian"): the common ones, comma separated, by ISO code. */
-const NATIONALITIES: Record<string, string> = Object.fromEntries(Object.entries({
-  us: "american", ca: "canadian", mx: "mexican", br: "brazilian", ar: "argentine,argentinian,argentinean", cl: "chilean", co: "colombian", uy: "uruguayan", pe: "peruvian",
-  ec: "ecuadorian,ecuadorean", py: "paraguayan", ve: "venezuelan", bo: "bolivian", cr: "costa rican", jm: "jamaican", ht: "haitian", tt: "trinidadian", pa: "panamanian", hn: "honduran",
-  sv: "salvadoran,salvadorian", gt: "guatemalan", gb: "british,english,scottish,welsh,northern irish", ie: "irish", fr: "french", de: "german", es: "spanish", pt: "portuguese", it: "italian",
-  nl: "dutch", be: "belgian", ch: "swiss", at: "austrian", se: "swedish", no: "norwegian", dk: "danish", fi: "finnish", is: "icelandic", pl: "polish", cz: "czech", sk: "slovak,slovakian",
-  hu: "hungarian", ro: "romanian", bg: "bulgarian", gr: "greek", hr: "croatian", rs: "serbian", si: "slovenian,slovene", ba: "bosnian", al: "albanian", ua: "ukrainian", ru: "russian",
-  tr: "turkish", il: "israeli", ng: "nigerian", gh: "ghanaian,ghanian", ci: "ivorian", sn: "senegalese", cm: "cameroonian", ke: "kenyan", za: "south african", eg: "egyptian", ma: "moroccan",
-  dz: "algerian", tn: "tunisian", ml: "malian", gn: "guinean", ug: "ugandan", tz: "tanzanian", zw: "zimbabwean", zm: "zambian", et: "ethiopian", cd: "congolese", lr: "liberian",
-  sl: "sierra leonean", gm: "gambian", au: "australian,aussie", nz: "kiwi,new zealander", jp: "japanese", kr: "korean,south korean", cn: "chinese", ph: "filipino,filipina,philippine",
-  th: "thai", vn: "vietnamese", id: "indonesian", my: "malaysian", sg: "singaporean", in: "indian", pk: "pakistani", sa: "saudi", ae: "emirati", ir: "iranian", iq: "iraqi", jo: "jordanian",
-  lb: "lebanese", fj: "fijian", ws: "samoan", to: "tongan",
-}).flatMap(([iso, words]) => words.split(",").map(word => [word, iso])));
-/** ISO code of a country name, nationality ("Canadian") or two-letter code, or "" when unknown. */
-export function countryCode(country: string): string {
-  const name = country.trim().toLowerCase().replace(/\s+(passport|citizen)$/, "").replace(/\s+/g, " ");
-  if (!name) return "";
-  if (COUNTRY_ALIASES[name]) return COUNTRY_ALIASES[name];
-  if (NATIONALITIES[name]) return NATIONALITIES[name];
-  if (/^[a-z]{2}$/.test(name) && phoneCountries.some(item => item.iso === name)) return name;
-  return phoneCountries.find(item => item.name.toLowerCase() === name)?.iso ?? "";
-}
+/** ISO code of a country name, nationality or code (moved to lib/field-lists.ts, issue #277). */
+export { countryCode };
 /** The emoji flag of a country ("🇵🇭" for Philippines or PH), or "" when the country is not known. */
 export function flagEmoji(country: string): string {
   const code = countryCode(country);

@@ -1,12 +1,13 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, Dropdown, FormField, Icon, Input, MediaThumbnail, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CountryPicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_PROMPT, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
 import { CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS } from "@/lib/cv-answers";
 import type { CvAnswers } from "@/lib/cv-answers";
 import { CV_IMPORT_LABEL, applyCvFacts, cvStillNeeded } from "@/lib/cv-import";
 import type { CvFacts, CvImportField } from "@/lib/cv-import";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
+import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionClash } from "@/lib/field-lists";
 import { failureMessage } from "@/lib/http";
 import { MAX_IMAGE_BYTES, PHOTO_ACCEPT, PHOTO_TYPE_LABEL } from "@/lib/video-files";
 
@@ -211,6 +212,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     </div>
   );
   const stillNeeded = imported ? cvStillNeeded(value) : [];
+  const positions = normalizePositions(value.position), passports = normalizePassports(value.personal.passport);
   return (
     <div className="cv-form">
       {intro && <p className="cv-card__text">{intro}</p>}
@@ -232,7 +234,10 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
         {section("Player identity", <>
           <div className="wizard-grid">
             {text("Full name", "name", value.name, next => set("name", next), { required: true, max: 120, autoComplete: "name" })}
-            {text("Position", "position", value.position, next => set("position", next), { required: true, max: 120, placeholder: "For example CB, LB" })}
+            {/* Issue #277: positions from the list (codes, up to 3); an older typed answer that does not map is shown as unrecognised until a pick replaces it. */}
+            <PositionPicker id="cv-position" label="Position" required options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions.codes} unrecognised={positions.unknown}
+              warning={positionClash(positions.codes)} warningTitle="Check your positions" help={`Up to ${MAX_POSITIONS}, from the list.`} error={err("position")} disabled={locked}
+              onChange={codes => set("position", codes.join(", "))} />
           </div>
           {/* One label: the drop zone labels its own file input, so no FormField wrapper (it added a second "Photo" label). */}
           <UploadDropzone id="cv-photo" label="Photo *" accept={PHOTO_ACCEPT} typeLabel={PHOTO_TYPE_LABEL} maxFiles={1} maxBytes={MAX_IMAGE_BYTES} value={[]} onChange={next => { setPhotoError(""); void uploadPhoto(next); }} onReject={setPhotoError} error={err("photoFileId") || photoError} help="A clear photo of you, face visible. JPG, PNG or WebP, up to 10 MB. The team crops it for the CV." disabled={locked || photoBusy} />
@@ -249,7 +254,8 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
             <Input name="personal.dob" type="date" value={value.personal.dob} disabled={locked} onChange={event => setPersonal("dob", event.target.value)} />
           </FormField>
           {text("Place of birth", "personal.pob", value.personal.pob, next => setPersonal("pob", next), { required: true, max: 120 })}
-          {text("Passport or nationality", "personal.passport", value.personal.passport, next => setPersonal("passport", next), { required: true, max: 120 })}
+          <CountryPicker id="cv-passport" label="Passports" required options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={passports.codes} unrecognised={passports.unknown}
+            help="Each country you hold a passport of." error={err("personal.passport")} disabled={locked} onChange={codes => setPersonal("passport", passportsText(codes))} />
           {text("Current club", "personal.currentClub", value.personal.currentClub, next => setPersonal("currentClub", next), { max: 120, help: "Leave blank if you are a free agent." })}
           {text("Height", "personal.height", value.personal.height, next => setPersonal("height", next), { required: true, max: 20, placeholder: "For example 182 cm" })}
           {text("Weight", "personal.weight", value.personal.weight, next => setPersonal("weight", next), { max: 20, placeholder: "For example 76 kg" })}

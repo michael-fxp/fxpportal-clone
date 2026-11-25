@@ -10,7 +10,8 @@ import type { StruggleLine } from "./line-library";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
 import { MAX_INSTALMENTS, parseInstalments } from "./price-book";
 import type { PriceRow } from "./price-book";
-import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, positionList, presetExpiryDate, vatOk } from "./registration";
+import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, presetExpiryDate, vatOk } from "./registration";
+import { passportsText, strictPassports, strictPositions } from "./field-lists";
 
 /**
  * The new onboarding payment flow (issue #145, plan 0108). Pure: no database, no clock (today and the time zone are passed in), no React. Shared by the setup form, the API,
@@ -342,10 +343,11 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   if (s.leadContactId && !LEAD_ID.test(s.leadContactId)) errors.leadContactId = "Search the lead again.";
   if (s.dateOfBirth && (!dateOk(s.dateOfBirth) || s.dateOfBirth >= today)) errors.dateOfBirth = "Enter a real date of birth in the past.";
   if (s.nationality.length > 80) errors.nationality = "Keep this under 80 characters.";
-  if (s.passports.length > 200) errors.passports = "Keep this under 200 characters.";
-  const positions = positionList(s.positions);
-  if (positions.length > 3) errors.positions = "Enter up to 3 positions.";
-  else if (positions.some(item => item.length > 40)) errors.positions = "Keep each position under 40 characters.";
+  // Issue #277: positions and passports come from the fixed lists only (codes); free text is refused. Clashing position families only warn, in the form.
+  const passports = strictPassports(s.passports), positionCodes = strictPositions(s.positions);
+  if (!passports.ok) errors.passports = passports.error;
+  if (!positionCodes.ok) errors.positions = positionCodes.error;
+  const positions: string[] = positionCodes.ok ? positionCodes.codes : [];
   // Issue #173 (5.2): ticked "Player is paying" copies the player's name, email and WhatsApp. Under 18, a parent pays.
   const minor = (ageOn(s.dateOfBirth, today) ?? 99) < 18;
   const playerPays = s.payerIsPlayer === "yes";
@@ -427,7 +429,7 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
       priceRow: row ? { id: row.id, listName: row.listName } : null, override: custom, schedule,
       offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: s.currency as BankCurrency,
       payerKind: playerPays ? "player" : s.payerKind === "parent" ? "parent" : "other", leadContactId: s.leadContactId || null, expiryPreset: s.expiryPreset || "custom",
-      euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, nationality: s.nationality, passports: s.passports, positions },
+      euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, nationality: s.nationality, passports: passports.ok ? passportsText(passports.codes) : "", positions },
       payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") }, letter: letter.setup!,
       planPathway: { ...path.pathway!, oneWindowMinor: prices.oneMinor, twoWindowMinor: prices.twoMinor },
     },

@@ -3,6 +3,7 @@ export * from "./checkbox";
 export * from "./field";
 export * from "./dropdown";
 export * from "./selection-dropdown";
+export * from "./list-picker";
 export * from "./phone-field";
 export * from "./money-input";
 export * from "./date-picker";

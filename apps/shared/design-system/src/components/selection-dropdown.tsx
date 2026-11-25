@@ -21,25 +21,30 @@ export type SelectionDropdownProps = {
   disabledValues?: readonly string[];
   /** Lock the control: it shows the current choice but cannot be opened or changed. */
   disabled?: boolean;
+  /** A search box at the top of the menu that filters the options by label (for long lists such as countries). */
+  searchable?: boolean;
   className?: string;
 };
 
 const toList = (value: string | string[] | undefined) => (Array.isArray(value) ? value : value ? [value] : []);
 
 /** Radio or checkbox dropdown with removable chips, on the shadcn/Radix Popover. `onChange` gets a string (single) or a fresh string array (multiple). */
-export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], disabled = false, className }: SelectionDropdownProps) {
+export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], disabled = false, searchable = false, className }: SelectionDropdownProps) {
   const generated = useId(), id = idProp || "selection-" + generated.replaceAll(":", "");
   const items = normalizeOptions(options), limit = Math.max(1, Number(maxSelections) || 3);
   const shown = placeholder ?? (multiple ? "Select options" : "Select an option");
   const [inner, setInner] = useState(() => toList(defaultValue));
   const known = (list: string[]) => [...new Set(list.map(String))].filter(item => items.some(option => option.value === item)).slice(0, multiple ? limit : 1);
   const selected = known(value !== undefined ? toList(value) : inner);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase(), shownItems = needle ? items.filter(item => item.label.toLowerCase().includes(needle)) : items;
+  const search = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
   const labelOf = (item: string) => items.find(option => option.value === item)?.label ?? item;
 
   /** On opening, focus the chosen option (or the first one that can be picked) and scroll it to the middle of the list. */
   function focusChoice() {
+    if (searchable) { search.current?.focus({ preventScroll: true }); return; }
     const inputs = [...(menu.current?.querySelectorAll<HTMLInputElement>("input[data-selection-option]") ?? [])];
     const target = inputs.find(input => input.checked && !input.disabled) || inputs.find(input => !input.disabled);
     if (!target) return;
@@ -65,7 +70,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
   const atLimit = multiple && selected.length >= limit;
 
   return (
-    <Popover open={open && !disabled} onOpenChange={setOpen}>
+    <Popover open={open && !disabled} onOpenChange={next => { setOpen(next); if (!next) setQuery(""); }}>
       <div className={cx("fxp-selection", disabled && "is-disabled", className)} ref={root}>
         <Label className="fxp-selection__label" id={id + "-label"} htmlFor={id}>{label}{required ? " *" : ""}</Label>
         <PopoverAnchor asChild>
@@ -98,23 +103,30 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
           onCloseAutoFocus={event => keepMovedFocus(event, menu.current)}
           onInteractOutside={event => { if (root.current?.contains(event.target as Node)) event.preventDefault(); }}>
           <div className="fxp-selection__status" aria-live="polite">{multiple ? selected.length + " of " + limit + " selected" + (atLimit ? " · Remove one to choose another." : "") : "Choose one option"}</div>
-          {items.map((item, position) => {
+          {searchable && (
+            <input ref={search} type="search" className="fxp-selection__search" value={query} placeholder="Search" aria-label={"Search " + label} aria-controls={id + "-menu"} autoComplete="off"
+              onChange={event => setQuery(event.target.value)}
+              onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); menu.current?.querySelector<HTMLInputElement>("input[data-selection-option]:not(:disabled)")?.focus(); } }} />
+          )}
+          {searchable && !shownItems.length && <div className="fxp-selection__empty">No match for "{query.trim()}".</div>}
+          {shownItems.map((item, index) => {
+            const position = items.indexOf(item);
+            const heading = item.group && item.group !== shownItems[index - 1]?.group
+              ? <div className="fxp-selection__group" role="presentation" key={"group-" + item.group}>{item.group}</div> : null;
             const checked = selected.includes(item.value);
             const disabled = !!item.disabled || disabledValues.includes(item.value) || (multiple && atLimit && !checked);
             if (multiple) {
-              return (
+              return [heading,
                 <Checkbox key={item.value} compact id={id + "-option-" + position} label={item.label} value={item.value} checked={checked} disabled={disabled}
                   data-selection-option="true" wrapperClassName={cx("fxp-selection__option", checked && "is-selected")}
-                  onChange={event => commit(event.target.checked ? [...selected, item.value] : selected.filter(other => other !== item.value))} />
-              );
+                  onChange={event => commit(event.target.checked ? [...selected, item.value] : selected.filter(other => other !== item.value))} />];
             }
-            return (
+            return [heading,
               <Label key={item.value} className={cx("fxp-selection__option", checked && "is-selected")}>
                 <input type="radio" id={id + "-option-" + position} name={id + "-options"} value={item.value} checked={checked} disabled={disabled} data-selection-option="true"
                   onChange={() => { commit([item.value]); setOpen(false); }} />
                 <span>{item.label}</span>
-              </Label>
-            );
+              </Label>];
           })}
         </PopoverContent>
         {name && selected.map(item => <input key={item} type="hidden" name={name} value={item} />)}

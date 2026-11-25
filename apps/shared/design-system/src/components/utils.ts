@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 
 /** Pure helpers. No hooks, so server components can import them. */
-export type Option = string | { value: string; label: string; disabled?: boolean; /** Shown left of the label (Dropdown only). Decorative: the label names the option. */ icon?: ReactNode };
-export type NormalizedOption = { value: string; label: string; disabled?: boolean; icon?: ReactNode };
+export type Option = string | { value: string; label: string; disabled?: boolean; /** Shown left of the label (Dropdown only). Decorative: the label names the option. */ icon?: ReactNode;
+  /** A heading the option sits under (SelectionDropdown only), for example a position family. Options of one group should be next to each other. */ group?: string };
+export type NormalizedOption = { value: string; label: string; disabled?: boolean; icon?: ReactNode; group?: string };
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 export const normalizeOptions = (options: readonly Option[]): NormalizedOption[] =>

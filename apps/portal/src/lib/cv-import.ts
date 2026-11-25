@@ -9,7 +9,7 @@ import type { CvAnswers, CvClub } from "./cv-answers";
 export const CV_IMPORT_FIELDS = ["dob", "passport", "currentClub", "height", "foot", "clubs"] as const;
 export type CvImportField = typeof CV_IMPORT_FIELDS[number];
 export type CvFacts = { dob?: string; passport?: string; currentClub?: string; height?: string; foot?: "Right" | "Left" | "Both"; clubs?: CvClub[] };
-export const CV_IMPORT_LABEL: Record<CvImportField, string> = { dob: "Date of birth", passport: "Passport or nationality", currentClub: "Current club", height: "Height", foot: "Preferred foot", clubs: "Club history" };
+export const CV_IMPORT_LABEL: Record<CvImportField, string> = { dob: "Date of birth", passport: "Passports", currentClub: "Current club", height: "Height", foot: "Preferred foot", clubs: "Club history" };
 
 /** What the player reads when a PDF cannot be used (owner decision 3: a scan is refused, and the player continues with the empty form). */
 export const CV_IMPORT_MESSAGES = {
@@ -189,7 +189,7 @@ export function applyCvFacts(answers: CvAnswers, facts: CvFacts): { answers: CvA
 /** What the form still needs before Send to team, as short names (the photo, phone and the other fields the CV cannot give). */
 export function cvStillNeeded(answers: CvAnswers): string[] {
   const names: Record<string, string> = {
-    name: "Full name", position: "Position", photoFileId: "Photo", "personal.dob": "Date of birth", "personal.pob": "Place of birth", "personal.passport": "Passport or nationality",
+    name: "Full name", position: "Position", photoFileId: "Photo", "personal.dob": "Date of birth", "personal.pob": "Place of birth", "personal.passport": "Passports",
     "personal.height": "Height", "personal.foot": "Preferred foot", "contact.phone": "Phone", "contact.email": "Email", clubs: "Club history", languages: "Languages",
   };
   const errors = Object.keys(cvSubmitErrors(answers));

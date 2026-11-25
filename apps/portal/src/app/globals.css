@@ -177,7 +177,7 @@
 .video-step{display:grid;gap:16px;min-width:0}.video-step__progress{margin:0}.video-step__main{display:grid;gap:14px;min-width:0;margin:0}.video-step__main .video-player-card{margin-top:0}
 .cv-card__open{justify-self:start}
 @media(max-width:560px){.cv-card{padding:14px}.cv-card__actions .btn{flex:1 1 100%}.cv-card__open{justify-self:stretch}.cv-card .ds-embedded-frame{height:min(70svh,960px);min-height:0}.cv-review--action-first .form-card{padding:14px}}
-/* Players › Import from GHL (plan 0083). */.players-tools{display:flex;justify-content:flex-end;margin-bottom:12px}.import-problems{margin:6px 0 0;padding-left:18px}.import-id{font-size:12px;overflow-wrap:anywhere}.import-person{display:grid;gap:2px;min-width:0}.import-person>*{overflow-wrap:anywhere}.import-badges{display:inline-flex;flex-wrap:wrap;gap:4px}.import-card .ds-upload{max-width:560px}
+/* Players › Import from GHL (plan 0083). */.players-tools{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px}.import-problems{margin:6px 0 0;padding-left:18px}.import-id{font-size:12px;overflow-wrap:anywhere}.import-person{display:grid;gap:2px;min-width:0}.import-person>*{overflow-wrap:anywhere}.import-badges{display:inline-flex;flex-wrap:wrap;gap:4px}.import-card .ds-upload{max-width:560px}
 .manual-summary{display:block;min-width:16em;white-space:normal}
 .manual-title{margin:0 0 .5rem}
 .manual-lede{margin:0;color:var(--muted);max-width:75ch;line-height:1.5}
@@ -276,3 +276,4 @@
 .pay-review__actions{justify-content:flex-start}.pay-review__actions>.btn:last-child{flex:none}
 /* Issue #234: the unpaid Home's market line (the pack's accepted screen). */
 .unpaid-home__market-line{margin:0;font-weight:600}
+/* Players › Field check (issue #277). */.field-check{display:grid;gap:8px;margin-top:12px}

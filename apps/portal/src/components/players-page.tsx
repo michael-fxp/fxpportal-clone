@@ -158,7 +158,7 @@ export function PlayersPage() {
     <div className="admin-grid">
       <Card className="users-table-card">
         {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the link is too. */}
-        <div className="players-tools"><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link></div>
+        <div className="players-tools"><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/players/field-check"><Icon name="warning-circle" size={14} />Field check</Link><Link className={buttonClass({ variant: "secondary", size: "small" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link></div>
         {/* Plan 0083: Players are read from D1, so nothing is listed until the one-time seed has been applied. */}
         {data.seeded === false && <Alert tone="warning" title="Not seeded yet">Players show here after the one-time Lark seed. <Link href="/players/import">Run the seed</Link>.</Alert>}
         {notice && <p className="muted" role="status">{notice}</p>}

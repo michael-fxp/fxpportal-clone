@@ -4,6 +4,7 @@ import type { LevelTier } from "./registration";
 import { addDays, countryName } from "./payment-plan";
 import { positionCode, positionName } from "./player-detail";
 import { isRegion, regionOf } from "./regions";
+import { normalizePositions } from "./field-lists";
 import type { RegionMapping } from "./regions";
 
 /**
@@ -25,7 +26,10 @@ export type Opportunity = {
   id: string; country: string; levelTier: string; position: string; kind: OpportunityKind; opportunityOn: string; passport: PassportRequirement; archived: boolean;
 };
 
-/** The player's side of the match. Every part may be missing: no tier or no position matches nothing; an unknown passport matches only "any" rows. */
+/**
+ * The player's side of the match. Every part may be missing: no tier or no position matches nothing; an unknown passport matches only "any" rows. Issue #277: positions are
+ * read through the shared list (lib/field-lists.ts), so "CB (3/4)", "Centre back" and "CB/LB" match; an answer that does not map matches nothing.
+ */
 export type OpportunityPlayer = { positions: readonly string[]; passport: "EU" | "Non-EU" | "" | null; tier: LevelTier | null };
 
 /**
@@ -34,7 +38,7 @@ export type OpportunityPlayer = { positions: readonly string[]; passport: "EU" |
  */
 export function filterOpportunities(rows: readonly Opportunity[], player: OpportunityPlayer, today: string): Opportunity[] {
   if (!player.tier) return [];
-  const positions = new Set(player.positions.map(positionCode).filter((code): code is string => !!code));
+  const positions = new Set<string>(normalizePositions(player.positions).codes);
   const passport = player.passport === "EU" ? "eu" : player.passport === "Non-EU" ? "non_eu" : null, from = addDays(today, -OPPORTUNITY_DAYS);
   return rows
     .filter(row => !row.archived && row.opportunityOn >= from && row.opportunityOn <= today && positions.has(row.position) && row.levelTier === player.tier
@@ -127,7 +131,7 @@ const playerPassport = (passport: FitPlayer["passport"]) => (passport === "EU" ?
  */
 export function fitsOpportunity(row: LiveOpportunity, player: FitPlayer): boolean {
   if (!player.tier || row.levelTier !== player.tier) return false;
-  const positions = new Set(player.positions.map(positionCode).filter((code): code is string => !!code));
+  const positions = new Set<string>(normalizePositions(player.positions).codes);
   if (!row.positions.some(code => positions.has(code))) return false;
   const passport = playerPassport(player.passport);
   if (row.passport === "eu" ? passport !== "eu" : row.passport === "non_eu" ? passport === null : false) return false;

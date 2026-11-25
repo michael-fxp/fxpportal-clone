@@ -1,6 +1,7 @@
 import { intakeEditSpecs } from "./intake-fields";
 import { customValue, customValues, matchFieldDefs, toList } from "./players";
 import type { FieldKey, GhlContact, GhlField } from "./players";
+import { MAX_PASSPORTS, MAX_POSITIONS, normalizePassports, normalizePositions, passportsText } from "./field-lists";
 
 /**
  * The Edit player modal (Player Detail, admin): which details can be edited, in which tab, their current values, how a change is checked and how it is written.
@@ -14,7 +15,8 @@ export const EDIT_TABS = [
   { value: "intake", label: "Intake" },
 ] as const;
 export type EditTab = typeof EDIT_TABS[number]["value"];
-export type EditKind = "text" | "textarea" | "date" | "link" | "list" | "email" | "phone";
+/** Issue #277: `positions` and `passports` are picked from the fixed lists (lib/field-lists.ts); the value stays comma separated text (codes; country names). */
+export type EditKind = "text" | "textarea" | "date" | "link" | "list" | "email" | "phone" | "positions" | "passports";
 type Standard = "firstName" | "lastName" | "email" | "phone" | "dateOfBirth";
 
 /** One editable detail as the browser gets it. `key` is `std.<name>` for a standard contact field, `cf.<GHL field id>` for a custom one. */
@@ -37,7 +39,7 @@ export function isoDay(value: unknown): string {
 /** A value as one line of text for the form; null for a value that is not text (an object, such as a file), which is not editable here. */
 function shown(kind: EditKind, value: unknown): string | null {
   if (kind === "date") return isoDay(value);
-  if (kind === "list") return toList(value).join(", ");
+  if (kind === "list" || kind === "positions" || kind === "passports") return toList(value).join(", ");
   if (Array.isArray(value)) return toList(value).join(", ");
   if (value !== null && typeof value === "object") return null;
   return String(value ?? "").trim();
@@ -45,6 +47,13 @@ function shown(kind: EditKind, value: unknown): string | null {
 
 const kindOf = (dataType: string | undefined, fallback: EditKind): EditKind =>
   dataType === "LARGE_TEXT" ? "textarea" : dataType === "DATE" ? "date" : MULTI.has(dataType ?? "") ? "list" : fallback;
+
+/** Issue #277: the kinds picked from a fixed list. */
+export const LIST_KINDS: ReadonlySet<EditKind> = new Set<EditKind>(["positions", "passports"]);
+/** Intake fields (lib/intake-fields.ts) that hold positions or passports. */
+const INTAKE_LIST_KINDS: Readonly<Record<string, EditKind>> = { "Primary Position": "positions", "Secondary Position": "positions", "Passports Held": "passports" };
+/** Kinds kept whatever the GHL field type is. */
+const FIXED_KINDS = new Set<EditKind>(["link", "date", "positions", "passports"]);
 
 /** The GHL field a change goes to: the first that holds a value (the one the page shows), else the best match. */
 const targetOf = (contact: GhlContact, defs: readonly GhlField[]) => defs.find(def => {
@@ -54,10 +63,10 @@ const targetOf = (contact: GhlContact, defs: readonly GhlField[]) => defs.find(d
 
 /** The player details the page shows (Player Information, Assets, Opportunities and contact), by FIELD_LABELS key, in modal order. */
 const PROFILE: { key: FieldKey; label: string; tab: EditTab; group: string; kind: EditKind; merge?: boolean; help?: string }[] = [
-  { key: "primaryPosition", label: "Primary Position", tab: "profile", group: "Football", kind: "list", help: "Position codes such as ST or CB. Separate several with commas." },
-  { key: "secondaryPosition", label: "Secondary Position", tab: "profile", group: "Football", kind: "list" },
+  { key: "primaryPosition", label: "Primary Position", tab: "profile", group: "Football", kind: "positions", help: `Up to ${MAX_POSITIONS}, from the list.` },
+  { key: "secondaryPosition", label: "Secondary Position", tab: "profile", group: "Football", kind: "positions", help: `Up to ${MAX_POSITIONS}, from the list.` },
   { key: "currentClub", label: "Current Club", tab: "profile", group: "Football", kind: "text" },
-  { key: "passportCountry", label: "Passport Countries", tab: "profile", group: "Eligibility and markets", kind: "list", help: "Sets the passport region (EU or Non-EU) shown in the header." },
+  { key: "passportCountry", label: "Passport Countries", tab: "profile", group: "Eligibility and markets", kind: "passports", help: "Sets the passport region (EU or Non-EU) shown in the header." },
   { key: "preferredCountries", label: "Target Markets", tab: "profile", group: "Eligibility and markets", kind: "list", merge: true },
   { key: "partnerAccess", label: "Partner Access", tab: "profile", group: "Opportunities", kind: "list" },
   { key: "cvUrl", label: "CV Link", tab: "assets", group: "Player assets", kind: "link", help: "An approved CV in the portal is shown before this link." },
@@ -73,7 +82,7 @@ export function editSpecs(contact: GhlContact, fields: readonly GhlField[]): Edi
   const custom = (found: readonly GhlField[], label: string, tab: EditTab, group: string, fallback: EditKind, merge = false, help?: string) => {
     const known = found.filter(def => byId.has(def.id)), target = merge ? known[0] : targetOf(contact, known);
     if (!target || used.has(target.id)) return;
-    const dataType = byId.get(target.id)?.dataType ?? target.dataType ?? "", kind = fallback === "link" || fallback === "date" ? fallback : kindOf(dataType, fallback);
+    const dataType = byId.get(target.id)?.dataType ?? target.dataType ?? "", kind = FIXED_KINDS.has(fallback) ? fallback : kindOf(dataType, fallback);
     const raw = merge ? customValues(contact, known) : customValue(contact, [target]), value = shown(kind, raw);
     if (value === null) return;
     used.add(target.id);
@@ -90,7 +99,9 @@ export function editSpecs(contact: GhlContact, fields: readonly GhlField[]): Edi
   for (const entry of PROFILE.filter(entry => entry.tab === "assets")) custom(defs[entry.key], entry.label, entry.tab, entry.group, entry.kind, entry.merge, entry.help);
   for (const spec of intakeEditSpecs(fields)) {
     const social = spec.label === "Instagram Handle";
-    custom(spec.defs, spec.label, social ? "contact" : "intake", social ? "Social media" : `${spec.collection} · ${spec.group}`, spec.kind === "link" ? "link" : spec.kind === "date" ? "date" : spec.kind === "list" ? "list" : "text", spec.merge);
+    // Issue #277: the intake's own position and passport fields (when they are other GHL fields than the profile's) are picked from the lists too.
+    const listKind: EditKind | null = INTAKE_LIST_KINDS[spec.label] ?? null;
+    custom(spec.defs, spec.label, social ? "contact" : "intake", social ? "Social media" : `${spec.collection} · ${spec.group}`, listKind ?? (spec.kind === "link" ? "link" : spec.kind === "date" ? "date" : spec.kind === "list" ? "list" : "text"), spec.merge);
   }
   return out;
 }
@@ -101,6 +112,9 @@ export const editForm = (specs: readonly EditSpec[]): EditForm => ({ fields: spe
 /** A value as the server stores it: trimmed, and a list as "a, b" without empty or repeated items. */
 export function normalizeEdit(kind: EditKind, value: string): string {
   const text = value.trim();
+  // Issue #277: list answers read through the lists (codes; country names). A value with an answer that does not map is kept as it is, so an untouched field is unchanged.
+  if (kind === "positions") { const read = normalizePositions(text); return read.unknown.length ? [...new Set(toList(text))].join(", ") : read.codes.join(", "); }
+  if (kind === "passports") { const read = normalizePassports(text); return read.unknown.length ? [...new Set(toList(text))].join(", ") : passportsText(read.codes); }
   if (kind === "list") return [...new Set(toList(text))].join(", ");
   return kind === "textarea" ? text.replace(/\r\n/g, "\n") : text.replace(/\s+/g, " ");
 }
@@ -117,6 +131,16 @@ export function editProblem(field: Pick<EditField, "kind" | "label" | "required"
     if (field.label === "Date of Birth" && (value > today || value < "1900-01-01")) return "Enter a date of birth in the past.";
   }
   if (field.kind === "link") { try { const url = new URL(value); if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(); } catch { return "Enter a full link starting with https://."; } }
+  if (field.kind === "positions") {
+    const read = normalizePositions(value);
+    if (read.unknown.length) return `Pick the positions from the list (not on it: ${read.unknown.join(", ")}).`;
+    if (read.codes.length > MAX_POSITIONS) return `Pick up to ${MAX_POSITIONS} positions.`;
+  }
+  if (field.kind === "passports") {
+    const read = normalizePassports(value);
+    if (read.unknown.length) return `Pick the passports from the country list (not on it: ${read.unknown.join(", ")}).`;
+    if (read.codes.length > MAX_PASSPORTS) return `Pick up to ${MAX_PASSPORTS} passports.`;
+  }
   if (field.kind === "list") { const items = toList(value); if (items.length > EDIT_LIST_MAX) return `${field.label} can have at most ${EDIT_LIST_MAX} entries.`; if (items.some(item => item.length > 100)) return "Each entry can be at most 100 characters."; }
   return "";
 }
@@ -134,7 +158,10 @@ export function checkEdit(specs: readonly EditSpec[], changes: unknown, today?: 
     const spec = byKey.get(key);
     if (!spec) return { ok: false, errors: {}, error: "One of the details cannot be edited here. Reload the page and try again." };
     if (typeof raw !== "string") { errors[key] = `${spec.label} must be text.`; continue; }
-    const value = normalizeEdit(spec.kind, raw), problem = editProblem(spec, value, today);
+    const value = normalizeEdit(spec.kind, raw);
+    // Issue #277: an untouched list field may hold older free text; only a change has to come from the list.
+    if (LIST_KINDS.has(spec.kind) && value === normalizeEdit(spec.kind, spec.value)) continue;
+    const problem = editProblem(spec, value, today);
     if (problem) { errors[key] = problem; continue; }
     if (value !== normalizeEdit(spec.kind, spec.value)) changed.push({ spec, value });
   }
@@ -143,9 +170,20 @@ export function checkEdit(specs: readonly EditSpec[], changes: unknown, today?: 
   return { ok: true, changed };
 }
 
+/**
+ * Issue #277: picked position codes as GHL holds them: a code the field already had keeps GHL's own option text ("CB (3/4)"), so a multiple-option field still matches its
+ * option; a new code is written as the code.
+ */
+export function positionsForGhl(codes: readonly string[], current: string): string[] {
+  const before = toList(current);
+  return codes.map(code => before.find(item => normalizePositions(item).codes[0] === code && !normalizePositions(item).unknown.length) ?? code);
+}
+
 /** A custom value in GHL's input shape: a list for multiple-choice fields, else text. */
-const encoded = (spec: EditSpec, value: string): string | string[] =>
-  "id" in spec.write && MULTI.has(spec.write.dataType) ? toList(value) : value;
+const encoded = (spec: EditSpec, value: string): string | string[] => {
+  const items = spec.kind === "positions" ? positionsForGhl(toList(value), spec.value) : toList(value);
+  return "id" in spec.write && MULTI.has(spec.write.dataType) ? items : spec.kind === "positions" ? items.join(", ") : value;
+};
 
 export type GhlContactUpdate = { firstName?: string; lastName?: string; email?: string; phone?: string; dateOfBirth?: string | null; customFields?: { id: string; field_value: string | string[] }[] };
 

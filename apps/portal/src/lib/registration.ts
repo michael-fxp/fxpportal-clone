@@ -2,6 +2,7 @@ import { phoneCountries } from "@fxp/design-system/phone";
 import { COUNTRY_ZONES } from "./country-zones";
 import { isEuPassportCountry, parsePassportCountries } from "./passport-region";
 import { customValue, customValues, matchLabels, FIELD_LABELS } from "./players";
+import { MAX_PASSPORTS, MAX_POSITIONS, normalizePassports, normalizePositions } from "./field-lists";
 import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
@@ -159,6 +160,11 @@ export type LeadPrefill = {
   nationality: string; passports: string; positions: string; level: string; levelDetail: string; dateOfBirth: string;
   /** Issue #198: the goal, target regions and struggles, each from its own GHL field (form strings; empty when the lead has none). */
   goals: GoalPrefill;
+  /**
+   * Issue #277: `positions` holds the position codes ("ST, RW") and `passports` the ISO codes ("IT, US") the lead's GHL answers map to; the answers that do not map are
+   * listed here, as GHL has them, for the closer to fix with the player (shown as a warning under the picker).
+   */
+  unmapped: { positions: string[]; passports: string[] };
 };
 const LEAD_LABELS = {
   nationality: ["Nationality", "Citizenship"], passports: FIELD_LABELS.passportCountry, primary: FIELD_LABELS.primaryPosition, secondary: FIELD_LABELS.secondaryPosition,
@@ -187,7 +193,9 @@ export function birthDate(value: unknown): string {
  */
 export function leadPrefill(contact: GhlContact & { country?: string }, fields: readonly GhlField[], activeStruggles?: readonly string[]): LeadPrefill {
   const defs = matchLabels(fields, LEAD_LABELS);
-  const positions = [...customValues(contact, defs.primary), ...customValues(contact, defs.secondary), ...customValues(contact, defs.positions)];
+  // Issue #277: known answers become list values; the rest are returned as unmapped, never typed into the form.
+  const mapped = normalizePositions([...customValues(contact, defs.primary), ...customValues(contact, defs.secondary), ...customValues(contact, defs.positions)]);
+  const passports = normalizePassports(customValues(contact, defs.passports));
   const level = text(customValue(contact, defs.level)).slice(0, 200);
   const goals = goalPrefill({ goalMove: customValue(contact, defs.goalMove), goalPurpose: customValue(contact, defs.goalPurpose), targetRegions: customValue(contact, defs.targetRegions),
     struggles: customValue(contact, defs.struggles), legacyGoal: customValue(contact, defs.legacyGoal) }, activeStruggles);
@@ -195,11 +203,12 @@ export function leadPrefill(contact: GhlContact & { country?: string }, fields: 
   return {
     id: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim().toLowerCase(), ...phone,
     country: countryCode(contact.country ?? ""), nationality: text(customValue(contact, defs.nationality)).slice(0, 80),
-    passports: customValues(contact, defs.passports).join(", ").slice(0, 200), positions: [...new Set(positions)].slice(0, 3).join(", "),
+    passports: passports.codes.slice(0, MAX_PASSPORTS).join(", "), positions: mapped.codes.slice(0, MAX_POSITIONS).join(", "),
     level: tier, levelDetail: tier || !level ? "" : level, dateOfBirth: birthDate(contact.dateOfBirth), goals,
+    unmapped: { positions: mapped.unknown, passports: passports.unknown },
   };
 }
-/** Up to three positions, comma separated. */
+/** The entries of a comma separated form value. */
 export const positionList = (value: string) => value.split(",").map(item => item.trim()).filter(Boolean);
 
 /** Where the lead search asks: a WhatsApp number goes to GHL (contacts/phone), anything else to the search engine (`nameUrl`, contacts/suggest). */

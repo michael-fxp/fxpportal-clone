@@ -51,7 +51,9 @@ export function matchFieldDefs(fields: readonly GhlField[]): FieldDefs {
   return matchLabels(fields, FIELD_LABELS) as FieldDefs;
 }
 
-export const POSITIONS = ["GK", "RB", "CB", "LB", "CDM", "CM", "CAM", "RW", "LW", "ST"] as const;
+/** The position codes (issue #277: the list lives in lib/field-lists.ts). */
+import { POSITIONS } from "./field-lists";
+export { POSITIONS };
 
 export function customValue(contact: GhlContact, defs: readonly GhlField[]): unknown {
   for (const def of defs) {

@@ -101,6 +101,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/player/membership") return [home, { label: "My profile", href: "/player/profile" }, { label: "Membership" }];
   if (path === "/players") return [home, { label: "Players" }];
   if (path === "/players/import") return [home, { label: "Players", href: "/players" }, { label: "Import from GHL" }];
+  if (path === "/players/field-check") return [home, { label: "Players", href: "/players" }, { label: "Field check" }];
   if (path.startsWith("/players/")) return [home, { label: "Players", href: "/players" }, { label: title?.trim() || "Player" }];
   if (path === "/closers") return [home, { label: "Closers" }];
   if (path === "/closers/players") return [home, { label: "Closers", href: "/closers" }, { label: "My Players" }];
