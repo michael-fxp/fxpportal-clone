@@ -269,3 +269,5 @@
 .pay-review__actions{flex-wrap:wrap}.pay-review__actions>.btn:last-child{flex:1}
 /* The summary sits below the details at every width (owner, 19 Nov). */
 .pay-review__actions{justify-content:flex-start}.pay-review__actions>.btn:last-child{flex:none}
+/* Issue #234: the unpaid Home's market line (the pack's accepted screen). */
+.unpaid-home__market-line{margin:0;font-weight:600}

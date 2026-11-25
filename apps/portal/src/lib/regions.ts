@@ -33,6 +33,18 @@ const BY_COUNTRY = new Map<string, Region>(Object.entries(MEMBERS).flatMap(([reg
 /** The region a country is in by the code map, or null (a country outside the eight regions, or no country). The admin mapping (#201) starts from this map. */
 export const regionOf = (country: string | null | undefined): Region | null => BY_COUNTRY.get((country ?? "").trim().toUpperCase()) ?? null;
 
+/**
+ * Issue #234: the unpaid Home's market line. The region labels in the given order (unknown keys and repeats dropped), at most `max` named, then "and N more":
+ * "Scandinavia", "Scandinavia and Asia", "Scandinavia, Asia and Oceania", "Scandinavia, Asia, Oceania and 2 more". No known region: null.
+ */
+export function regionListText(regions: readonly string[], max = 3): string | null {
+  const labels = [...new Set(regions)].flatMap(key => REGIONS.find(region => region.value === key)?.label ?? []);
+  if (!labels.length) return null;
+  const named = labels.slice(0, max), rest = labels.length - named.length;
+  if (rest > 0) return `${named.join(", ")} and ${rest} more`;
+  return named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+}
+
 /** A country to region mapping: one region or none per country. */
 export type RegionMapping = (country: string) => Region | null;
 export const isRegion = (value: unknown): value is Region => REGIONS.some(region => region.value === value);

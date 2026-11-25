@@ -39,8 +39,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // the other steps, My profile and Settings are locked until the payment is sent.
   const gate = await playerRedirect(await db(), current.user);
   const deps = gate === "/player/payment" ? await flowDeps() : null, screen = deps ? await paymentScreen(deps, current.user) : null;
-  // Issue #179: before the payment, Home shows what the journey unlocks (five blocks, the payment as the main button); the payment wizard opens at ?step=onboarding.
-  const home = deps && screen ? await unpaidHome(deps, current.user, await ownPlayerProfile()).catch(() => null) : null;
+  // Issue #179: before the payment, Home shows what the journey unlocks (issue #234: the spot held to the offer deadline of this `screen`, the video, four locked tiles, the market line and days to the window; the payment as the main button); the payment wizard opens at ?step=onboarding.
+  const home = deps && screen ? await unpaidHome(deps, current.user, await ownPlayerProfile(), screen).catch(() => null) : null;
   // Issue #176: after the payment, the compulsory invoice details screen, in place of any page, until it is sent (no skip, no close).
   const invoice = gate === INVOICE_DETAILS_GATE ? await invoicePrefill(await db(), current.user.id) : null;
   const locked = !!screen || !!invoice;

@@ -217,6 +217,11 @@ test("the goals are saved in player_goals and shown to staff; no struggle label,
     await database.prepare("INSERT INTO window_dates(id, country, window_name, opens_on, closes_on, status, created_at, updated_at, updated_by) VALUES ('gb', 'GB', 'Winter', '2027-01-01', '2027-02-01', 'confirmed', 'x', 'x', 'test'), ('jp', 'JP', 'Winter', '2027-01-01', '2027-01-15', 'confirmed', 'x', 'x', 'test')").run();
     const home = await unpaidHome({ database, zone: "Asia/Manila", now: () => NOW }, { id: account, name: "Gia" }, { positions: [], passports: [], passportRegion: "" });
     assert.equal(home.countdown.text, "58 days until the January window closes in Japan.");
+    // Issue #234: the market line names the saved regions (all 8: three then "and 5 more"), the days to that window; no offer passed: no spot held, no program.
+    assert.equal(home.marketLine, "Your market: Scandinavia, Central Europe, Eastern Europe and 5 more");
+    assert.deepEqual(home.daysToWindow, { days: 58, label: "Days until the January window closes" });
+    assert.equal(home.spotHeld, null);
+    assert.equal(home.program, null);
     const seen = JSON.stringify({
       screen: await paymentScreen(flow, player), tasks: await playerTasks(database, account), stored, events: events.results, rendered,
       home,

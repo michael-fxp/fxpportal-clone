@@ -6,10 +6,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { matchOpportunities, opportunityCard } from "../src/lib/opportunities";
 import type { Opportunity } from "../src/lib/opportunities";
 import { PREPARATION_MESSAGE, SPRING_MESSAGE, regionCountdown, windowMessage } from "../src/lib/window-dates";
-import { REGIONS, regionMapping, regionOf } from "../src/lib/regions";
+import { REGIONS, regionListText, regionMapping, regionOf } from "../src/lib/regions";
 import type { WindowRow } from "../src/lib/window-dates";
-import { UnpaidHomeView } from "../src/components/unpaid-home";
-import { planProfile } from "../src/server/unpaid-home";
+import { NONE_YET, PAY_LABEL, SECURE_LABEL, UnpaidHomeView, journeyTiles } from "../src/components/unpaid-home";
+import { homeRegions, marketLine, planProfile, spotHeldOf } from "../src/server/unpaid-home";
+import type { UnpaidHome } from "../src/server/unpaid-home";
 import { levelTier } from "../src/lib/registration";
 
 /* Issue #179: the unpaid player's journey. The three tests the issue asks for: the opportunity matching filter, the countdown message by date, no club name or salary rendered. */
@@ -136,11 +137,12 @@ test("no club name and no salary rendered: an opportunity card shows only countr
   const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: {
     videoUrl: null, countdown: windowMessage({ today: TODAY, country: null, rows: [] }),
     cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [card], results: [],
+    spotHeld: null, marketLine: null, daysToWindow: null, program: null,
   } }));
   for (const forbidden of ["Secret FC", "9,999", "€", /salary/i, /\bclub name\b/i, /your opportunities/i]) assert.ok(typeof forbidden === "string" ? !html.includes(forbidden) : !forbidden.test(html), String(forbidden));
   assert.ok(html.includes("Recent opportunities shared with FXP players."));
   assert.ok(html.includes("Signing · Central Midfielder") && html.includes("Sweden · Semi pro · November 2026"));
-  assert.ok(html.includes("Complete your payment"), "the payment is the main button");
+  assert.ok(html.includes(SECURE_LABEL), "the payment is the main button");
   assert.ok(html.includes("Sam Player") && html.includes("Goes live to clubs when your payment lands"));
 });
 
@@ -151,4 +153,78 @@ test("#194 closer profile: profile_json read null-safe (older plans, bad JSON), 
     { nationality: "Irish", passports: ["Ireland", "Canada"], positions: ["CM"], dateOfBirth: "2004-01-02" });
   assert.equal(levelTier("  semi   PRO "), "Semi pro");
   assert.equal(levelTier("Top flight"), null);
+});
+
+/* Issue #234: the accepted screen matches the pack. */
+const NOW_MS = Date.parse("2026-11-23T10:00:00Z");
+const opportunity = (id: string) => opportunityCard(row(id, { opportunityOn: "2026-11-05" }));
+const result = (id: string) => ({ id, label: "Midfielder", outcome: "Signed", country: "Sweden", level: "Semi pro", month: "October 2026" });
+const fullHome = (patch: Partial<UnpaidHome> = {}): UnpaidHome => ({
+  videoUrl: "https://player.example.test/jay", countdown: { rule: 1, text: "69 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } },
+  cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [opportunity("o1"), opportunity("o2")], results: [result("r1")],
+  spotHeld: { deadlineMs: NOW_MS + 2 * 86_400_000, expiresText: "25/11/2026", timed: false, nowMs: NOW_MS }, marketLine: "Your market: Scandinavia and Central Europe",
+  daysToWindow: { days: 69, label: "Days until the January window closes" }, program: "Two Window", ...patch,
+});
+const render = (home: UnpaidHome) => renderToStaticMarkup(createElement(UnpaidHomeView, { home }));
+
+test("#234 block order: spot held, the message from Jay, the 4 tiles, market line and days, then the CV draft and lists below the tiles; Secure my spot is the main button", () => {
+  const html = render(fullHome());
+  const at = (needle: string) => { const index = html.indexOf(needle); assert.ok(index >= 0, needle); return index; };
+  const order = [at("unpaid-home__spot"), at("unpaid-home__video"), at("unpaid-home__tiles"), at("unpaid-home__market"), at("unpaid-home__cv"), at("unpaid-home__lists"), at("ds-primary-action")];
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "blocks in the pack's order");
+  assert.ok(at("Spot held") < at("A message from Jay"));
+  assert.ok(html.includes("Your place is held until the end of 25/11/2026.") && html.includes("Held for") && html.includes("2d 00h 00m 00s"), "the countdown starts from the server clock");
+  assert.ok(html.includes('src="https://player.example.test/jay"'));
+  assert.ok(html.includes("Your market: Scandinavia and Central Europe"));
+  assert.ok(html.includes(">69<") && html.includes("Days until the January window closes") && html.includes("69 days until the January window closes in Sweden."));
+  const button = html.slice(at("ds-primary-action"));
+  assert.ok(button.includes('href="/player/home?step=onboarding"') && button.includes(SECURE_LABEL));
+  assert.ok(!html.includes(PAY_LABEL), "the other payment screens keep their label; the unpaid Home says Secure my spot");
+  // A timed offer names its exact time.
+  assert.ok(render(fullHome({ spotHeld: { deadlineMs: NOW_MS + 60_000, expiresText: "23/11/2026 at 18:00 (Europe/London)", timed: true, nowMs: NOW_MS } })).includes("Your place is held until 23/11/2026 at 18:00 (Europe/London)."));
+});
+
+test("#234 the 4 locked tiles in order, with the counts and the program; 0 shows None yet", () => {
+  assert.deepEqual(journeyTiles(fullHome()).map(tile => [tile.title, tile.line]), [
+    ["Your FXP CV", "Made with the team and sent to clubs."], ["Opportunities matched", "2 matched to your profile"], ["Player results", "1 from FXP players"], ["Your pathway", "Two Window Pathway"],
+  ]);
+  const empty = journeyTiles(fullHome({ opportunities: [], results: [], program: "One Window" }));
+  assert.deepEqual(empty.map(tile => tile.line), ["Made with the team and sent to clubs.", NONE_YET, NONE_YET, "One Window Pathway"]);
+  const html = render(fullHome());
+  assert.equal(html.match(/class="ds-locked-tile"/g)?.length, 4, "exactly 4 tiles, each a button that opens the payment prompt");
+  for (const old of ["Highlight video", "Shortlist", "Check-ins"]) assert.ok(!html.includes(`>${old}<`), old);
+});
+
+test("#234 market line: saved regions in saved order, at most 3 then and N more; else the target country's region; neither: no line", () => {
+  assert.equal(regionListText(["central_europe", "scandinavia"]), "Central Europe and Scandinavia");
+  assert.equal(regionListText(["asia"]), "Asia");
+  assert.equal(regionListText(["asia", "oceania", "uk_ireland"]), "Asia, Oceania and UK and Ireland");
+  assert.equal(regionListText(REGIONS.map(item => item.value)), "Scandinavia, Central Europe, Eastern Europe and 5 more");
+  assert.equal(regionListText(["nowhere", "asia", "asia"]), "Asia", "unknown keys and repeats dropped");
+  assert.equal(regionListText([]), null);
+  assert.deepEqual(homeRegions(["oceania", "asia"], "scandinavia"), ["oceania", "asia"], "saved regions win");
+  assert.deepEqual(homeRegions([], "scandinavia"), ["scandinavia"], "no saved regions: the target country's region");
+  assert.deepEqual(homeRegions([], null), []);
+  assert.equal(marketLine(homeRegions([], regionOf("SE"))), "Your market: Scandinavia");
+  assert.equal(marketLine(homeRegions([], null)), null);
+  assert.ok(!render(fullHome({ marketLine: null })).includes("unpaid-home__market-line"), "no market line without regions");
+  assert.ok(!render(fullHome({ marketLine: null })).includes("Your market"));
+});
+
+test("#234 days to the window: the whole days when the countdown has a date, the countdown text only without one", () => {
+  const html = render(fullHome({ daysToWindow: null, countdown: { rule: 4, text: PREPARATION_MESSAGE, date: null } }));
+  assert.ok(html.includes(PREPARATION_MESSAGE) && !html.includes("ds-stat-tile"));
+});
+
+test("#234 spot held: from the payment screen's offer; none once the offer has expired (the payment step shows Offer expired)", () => {
+  const offer = { deadlineMs: NOW_MS + 1000, expiresText: "23/11/2026", expired: false, timed: false, packageLabel: "One Window" };
+  assert.deepEqual(spotHeldOf(offer, NOW_MS), { deadlineMs: NOW_MS + 1000, expiresText: "23/11/2026", timed: false, nowMs: NOW_MS });
+  assert.equal(spotHeldOf({ ...offer, expired: true }, NOW_MS), null);
+  assert.equal(spotHeldOf(null, NOW_MS), null);
+  const html = render(fullHome({ spotHeld: null }));
+  assert.ok(!html.includes("Spot held") && !html.includes("unpaid-home__spot"));
+  assert.ok(html.indexOf("A message from Jay") >= 0 && html.includes(SECURE_LABEL));
+  // No video URL: the coming soon line under the same title.
+  const soon = render(fullHome({ videoUrl: null }));
+  assert.ok(soon.includes("A message from Jay") && soon.includes("will appear here soon"));
 });
