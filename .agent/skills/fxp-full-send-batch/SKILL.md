@@ -1,11 +1,11 @@
 ---
-name: fxp-full-send
-description: Run one or more big tasks end to end with a Chief of Staff, a Technical Writer, a Senior Developer and up to 2 Full-Stack Developers in separate worktrees. Tasks become GitHub epics and stories, run one epic at a time, get QA'd with a demo video by Antigravity Neon Medium, and are squash-merged to main by the Senior Developer. Use when the user says "fxp-full-send" or hands over several tasks to deliver.
+name: fxp-full-send-batch
+description: Run one or more big tasks end to end with a Chief of Staff, a Technical Writer, a Senior Developer and up to 2 Full-Stack Developers in separate worktrees. Tasks become GitHub epics and stories, run one epic at a time, get QA'd with a demo video by Antigravity Neon Medium, and are squash-merged to main by the Senior Developer. Use when the user says "fxp-full-send-batch" or hands over several tasks to deliver.
 ---
 
-# fxp-full-send
+# fxp-full-send-batch
 
-Run as `/fxp-full-send <task 1> [; task 2 ...]`. You are the **Chief of Staff** (main session). Every other role runs as a fresh delegate that gets only its brief.
+Run as `/fxp-full-send-batch <task 1> [; task 2 ...]`. You are the **Chief of Staff** (main session). Every other role runs as a fresh delegate that gets only its brief.
 
 ## Rules
 
