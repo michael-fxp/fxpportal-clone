@@ -3,6 +3,7 @@ import type { GuardianCardState, GuardianDetails } from "@/lib/guardian";
 import { GhlError } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { resolveOwnContact } from "./own-contact";
+import { consentStatement } from "./privacy-consent";
 import type { OwnAccount } from "./own-contact";
 
 /*
@@ -40,7 +41,7 @@ export async function guardianCardState(database: D1Database, account: OwnAccoun
 }
 
 /** Saves after checking the age on the server. One D1 batch: profile, guardian and an audit row with no names or addresses. Refused or failed means nothing is written. */
-export async function saveGuardian(config: GhlConfig, database: D1Database, account: OwnAccount, input: GuardianDetails): Promise<GuardianDetails> {
+export async function saveGuardian(config: GhlConfig, database: D1Database, account: OwnAccount, input: GuardianDetails, options: { guardianConsent?: boolean } = {}): Promise<GuardianDetails> {
   const own = await resolveOwnContact(config, database, account);
   if (own.status !== "ready") throw new GuardianError(GUARDIAN_MESSAGES.not_ready, 403);
   const access = guardianAccess(own.player.age);
@@ -54,6 +55,8 @@ export async function saveGuardian(config: GhlConfig, database: D1Database, acco
       ON CONFLICT(player_profile_id) DO UPDATE SET name = excluded.name, email = excluded.email, phone = excluded.phone, relationship = excluded.relationship, updated_at = excluded.updated_at`)
       .bind(crypto.randomUUID(), account.id, input.name, input.email, input.phone, input.relationship, now, now),
     database.prepare("INSERT INTO audit_events(id,actor_user_id,action,affected_user_id,metadata_json) VALUES (?,?,'player.guardian_saved',?,'{}')").bind(crypto.randomUUID(), account.id, account.id),
+    // Issue #279: the player (16 or under) ticked that their guardian agreed to the Privacy Policy: a consent row with the version and the time.
+    ...(options.guardianConsent ? [consentStatement(database, { kind: "guardian", at: now, actorId: account.id, accountId: account.id, respondent: "guardian" })] : []),
   ]);
   return input;
 }

@@ -16,6 +16,8 @@ import { canUseNotifications, readNotificationSound } from "@/server/notificatio
 import { isFundsReviewer, readPaymentSettings } from "@/server/payment-flow";
 import { SignOutCard } from "@/components/sign-out-card";
 import { usesPlayerShell } from "@/lib/player-wizard";
+import { PrivacySettingsCard } from "@/components/privacy-settings-card";
+import { openDeletionRequest } from "@/server/privacy";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await refusePasswordInUrl("/settings", searchParams);
@@ -27,6 +29,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const payment = user?.role === "admin" && await isFundsReviewer(await db(), user.id) ? await readPaymentSettings(await db()) : null;
   // Issue #139: the "Play a sound" setting, for accounts with notifications only, read from D1 here.
   const sound = user && canUseNotifications(user) ? await readNotificationSound(await db(), user.id) : null;
+  // Issue #279: the player's "Your data" card (download, deletion request) and whether a deletion request is already open.
+  const privacy = user?.role === "player" ? { requestedAt: (await openDeletionRequest(await db(), user.id))?.requested_at ?? null } : null;
   return (
     <div className="admin-grid">
       <h1 className="sr-only">Settings</h1>
@@ -43,6 +47,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </Card>
       {sound !== null && <NotificationSettingsCard initialSound={sound} />}
       {payment && <PaymentSettingsCard initial={payment} />}
+      {privacy && <PrivacySettingsCard requestedAt={privacy.requestedAt} />}
       <SignInSessions />
       {/* Issue #171: the player frame has no account menu, so its Sign out is here. Staff sign out from their own shell. */}
       {user && usesPlayerShell(user.role) && <SignOutCard />}

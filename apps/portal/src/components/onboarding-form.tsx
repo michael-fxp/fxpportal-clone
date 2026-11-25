@@ -18,6 +18,7 @@ import { countryZone, defaultCurrency, isMinor, payerContactPatch, presetExpiryD
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
+import { PRIVACY_COPY, PRIVACY_PATH } from "@/lib/privacy";
 
 /** Quick-add chips under the amounts. */
 const QUICK_ADD = [100, 500, 1000] as const;
@@ -259,6 +260,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
               description="FUTXPERFORM uses these details only to review the application and contact the player, and shares them only with the FUTXPERFORM team. If the player is under 18, the guardian must be the one who agrees."
               checked={answers.consent} aria-invalid={err("consent") ? true : undefined} onChange={event => update({ consent: event.target.checked })} />
             {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
+            {/* Issue #279: the tick's policy. */}
+            <p className="field-help"><a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
           </div>
           {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Approvals</a></>}</p>}
           <FormActions align="start" submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored} />

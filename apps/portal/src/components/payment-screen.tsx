@@ -6,6 +6,7 @@ import { playerDate } from "@/lib/dates";
 import { PaymentWizard } from "./payment-wizard";
 import { PackageUpgradeCard } from "./package-upgrade";
 import { YoureInView } from "./youre-in";
+import { PRIVACY_COPY, PRIVACY_PATH, PRIVACY_TITLE } from "@/lib/privacy";
 
 /**
  * The player's payment page at /player/payment (plan 0108): "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
@@ -132,6 +133,8 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
             {screen.card.declined && <Alert tone="warning" title="Pay by bank transfer">{screen.card.declined}</Alert>}
           </> : undefined} />
       ))}
+      {/* Issue #279: the Privacy Policy from the payment screen. */}
+      <p className="muted pay-privacy">{PRIVACY_COPY.paymentLine} <a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_TITLE}</a></p>
       {!embedded && <SignOutLink />}
     </div>
   );

@@ -12,6 +12,7 @@ import { createAccountAuth } from "../src/server/account-auth";
 import { GhlError, ghlConfig, resetFieldCache } from "../src/server/ghl";
 import { guardianCardState, readGuardian } from "../src/server/guardian";
 import { hashPassword } from "../src/server/password";
+import { PRIVACY_VERSION } from "../src/lib/privacy";
 import { openPortalDb, carryOverPasswords } from "./portal-db";
 
 /*
@@ -235,4 +236,22 @@ test("the card: a form when eligible; disabled with the reason when over age or 
   assert.doesNotMatch(noDate, /type="submit"/);
   const failed = html({ access: "unavailable", saved: null, prefill: null, error: "GHL is unavailable." });
   assert.match(failed, /GHL is unavailable\./); assert.doesNotMatch(failed, /type="submit"/);
+});
+
+test("issue #279: the card's privacy tick (privacyConsent true) records the guardian's consent with the policy version; another value is refused; without it nothing is recorded", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    resetFieldCache();
+    await withBindings({ ...ENV, DB: database, PORTAL_FILES: files }, async () => {
+      const cookie = await player(database, "p15", bornAged(15));
+      const consents = () => database.prepare("SELECT kind, version, actor_account_id, account_id, respondent, guardian_agreed FROM privacy_consents").all().then(result => result.results);
+      for (const privacyConsent of ["yes", false, 1]) assert.equal((await put(cookie, { ...VALID, privacyConsent })).status, 400, String(privacyConsent));
+      assert.deepEqual(await stored(database), [0, 0, 0], "a refused tick saves nothing");
+      assert.equal((await put(cookie)).status, 200);
+      assert.deepEqual(await consents(), [], "no tick sent, no consent recorded");
+      assert.equal((await put(cookie, { ...VALID, privacyConsent: true })).status, 200);
+      assert.deepEqual(await consents(), [{ kind: "guardian", version: PRIVACY_VERSION, actor_account_id: "p15", account_id: "p15", respondent: "guardian", guardian_agreed: 1 }]);
+      assert.equal((await put(cookie, { ...VALID, privacyConsent: true, contactId: "c-other" })).status, 400, "the schema stays strict");
+    });
+  } finally { await proxy.dispose(); }
 });

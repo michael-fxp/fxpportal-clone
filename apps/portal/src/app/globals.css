@@ -253,6 +253,7 @@
 .pay-trouble__list{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}.pay-trouble__list>li{display:grid;gap:var(--space-1);justify-items:start}
 /* Terms of Service: one clear hierarchy (owner, 19 Nov): the title is the biggest text, then the section headings, then the body. */
 .terms-card>h1{margin:0 0 var(--space-2);font-size:32px;line-height:1.15;letter-spacing:-.02em}.terms-card>.muted{margin:0 0 var(--space-5)}
+.terms-card>.privacy-draft{margin:0 0 var(--space-5)}
 .terms-card>section{margin-bottom:var(--space-5)}.terms-card>section>.section-title{margin:0 0 var(--space-2);font-size:18px;line-height:1.3;letter-spacing:-.01em}.terms-card>section>p{margin:0}
 /* Review and send (UI refresh): one details card and a sticky summary. */
 .pay-review{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5);align-items:start}
@@ -277,3 +278,6 @@
 /* Issue #234: the unpaid Home's market line (the pack's accepted screen). */
 .unpaid-home__market-line{margin:0;font-weight:600}
 /* Players › Field check (issue #277). */.field-check{display:grid;gap:8px;margin-top:12px}
+/* Issue #279: the Privacy Policy link under the sign-in card and at the foot of the payment screen. */
+.auth-legal{margin:var(--space-4) 0 0;text-align:center;font-size:13px}
+.pay-privacy{margin:var(--space-4) 0 0;font-size:13px}

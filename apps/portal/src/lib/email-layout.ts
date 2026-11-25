@@ -1,4 +1,5 @@
 import { tokens } from "@fxp/design-system/tokens";
+import { PRIVACY_PATH, PRIVACY_TITLE } from "./privacy";
 
 /**
  * The one look every portal email shares (plan 0069): the FUTXPERFORM logo on top of a white card on the grey canvas, a gold button, token colours, Inter with system fallbacks.
@@ -59,6 +60,18 @@ export const emailRows = (rows: readonly (readonly [string, string])[]) => block
   + `</table>`,
 );
 
+/**
+ * Issue #279: the Privacy Policy link in every email footer. The portal origin is the logo's (every mail's logo URL is absolute on the portal, `emailLogoUrl`); without a usable
+ * origin the line is left out.
+ */
+export function emailPrivacyUrl(logoUrl: string): string | null {
+  try { const origin = new URL(logoUrl).origin; return origin && origin !== "null" ? new URL(PRIVACY_PATH, origin).href : null; } catch { return null; }
+}
+const privacyFooter = (logoUrl: string, style: string, linkColor: string) => {
+  const href = emailPrivacyUrl(logoUrl);
+  return href ? `<p style="${style}"><a href="${escapeHtml(href)}" target="_blank" style="color:${linkColor};text-decoration:underline">${PRIVACY_TITLE}</a></p>` : "";
+};
+
 /** The full HTML document of a mail: hidden preheader, grey canvas, centred 560 px white card with the logo on top, the blocks, and a muted footer line. */
 export function emailLayout(input: { preheader: string; logoUrl: string; blocks: readonly EmailBlock[] }): string {
   const family = escapeHtml(font);
@@ -75,6 +88,7 @@ export function emailLayout(input: { preheader: string; logoUrl: string; blocks:
     + `</td></tr></table>`
     + `<!--[if mso]></td></tr></table><![endif]-->`
     + `<p style="margin:16px 0 0;font-family:${family};font-size:12px;line-height:1.5;color:${color.muted}">${EMAIL_BRAND}</p>`
+    + privacyFooter(input.logoUrl, `margin:4px 0 0;font-family:${family};font-size:12px;line-height:1.5;color:${color.muted}`, color.muted)
     + `</td></tr></table></body></html>`;
 }
 
@@ -177,6 +191,7 @@ export function brandEmailLayout(input: { preheader: string; logoUrl: string; he
     + `<tr><td align="center" style="padding:28px 24px 0">`
     + (input.whatsappUrl ? `<p style="margin:0 0 10px;${text(14, brand.secondary)}">Questions? <a href="${escapeHtml(input.whatsappUrl)}" target="_blank" style="color:${brand.goldText};font-weight:600;text-decoration:underline">${WHATSAPP_SUPPORT_LABEL}</a></p>` : "")
     + `<p style="margin:0;${text(12, brand.muted, "letter-spacing:1px")}">${EMAIL_COMPANY_LINE}</p>`
+    + privacyFooter(input.logoUrl, `margin:8px 0 0;${text(12, brand.muted)}`, brand.muted)
     + `</td></tr></table>`
     + `<!--[if mso]></td></tr></table><![endif]-->`
     + `</td></tr></table></body></html>`;

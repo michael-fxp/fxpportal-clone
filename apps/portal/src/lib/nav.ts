@@ -50,7 +50,9 @@ const GROUPS: GroupSpec[] = [
     { label: "Line library", icon: "quotes", href: "/line-library", adminOnly: true },
   ] },
   // Issue #174: the Price Book (the programs and prices each closer may offer) sits with Users, for admins.
-  { adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }, { label: "Price Book", icon: "tag", href: "/price-book", adminOnly: true }] },
+  // Issue #279: the players' deletion requests (Privacy requests) sit with Users and the Price Book.
+  { adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }, { label: "Price Book", icon: "tag", href: "/price-book", adminOnly: true },
+    { label: "Privacy requests", icon: "shield", href: "/privacy-requests", adminOnly: true }] },
   // Plans 0099 and 0103: the User Manual is for admins only, in its own pinned group directly above Workspaces. The page layout also refuses everyone else.
   { pinned: true, adminOnly: true, items: [{ label: "User Manual", icon: "book", href: "/manual", adminOnly: true }] },
   { pinned: true, items: [
@@ -93,6 +95,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/results") return [home, { label: "Results" }];
   if (path === "/window-dates") return [home, { label: "Window Dates" }];
   if (path === "/line-library") return [home, { label: "Line library" }];
+  if (path === "/privacy-requests") return [home, { label: "Privacy requests" }];
   if (path === "/manual") return [home, { label: "User Manual" }];
   if (path.startsWith("/manual/")) return [home, { label: "User Manual", href: "/manual" }, { label: title?.trim() || "Manual" }];
   if (path === "/settings") return [home, { label: "Settings" }];

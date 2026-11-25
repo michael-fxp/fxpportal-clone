@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
-import { Alert, Button, Card, Dropdown, FormField, Input, PhoneField } from "@fxp/design-system";
+import { Alert, Button, Card, Checkbox, Dropdown, FormField, Input, PhoneField } from "@fxp/design-system";
 import { phoneCountries } from "@fxp/design-system/phone";
 import { GUARDIAN_MESSAGES, GUARDIAN_RELATIONSHIPS, guardianProblem, guardianSchema, splitPhone } from "@/lib/guardian";
 import type { GuardianCardState } from "@/lib/guardian";
 import { failureMessage } from "@/lib/http";
+import { PRIVACY_COPY, PRIVACY_PATH } from "@/lib/privacy";
 
 const DEFAULT_COUNTRY = "ph";
 
@@ -15,6 +16,8 @@ export function GuardianCard({ state }: { state: GuardianCardState }) {
   const [country, setCountry] = useState(start?.country ?? DEFAULT_COUNTRY), [national, setNational] = useState(start?.national ?? "");
   const [relationship, setRelationship] = useState(state.saved?.relationship ?? "");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [success, setSuccess] = useState(false);
+  // Issue #279: the guardian's agreement to the Privacy Policy, ticked on every save and recorded with it.
+  const [agreed, setAgreed] = useState(false);
   const editable = state.access === "eligible", disabled = !editable || busy;
   const reason = state.access === "over_age" || state.access === "unknown" ? GUARDIAN_MESSAGES[state.access] : "";
   const touch = () => { setError(""); setSuccess(false); };
@@ -25,9 +28,10 @@ export function GuardianCard({ state }: { state: GuardianCardState }) {
     const digits = national.replace(/[\s().-]/g, ""), code = phoneCountries.find(item => item.iso === country)?.code ?? "";
     const input = guardianSchema.safeParse({ name, email, phone: digits ? code + digits : "", relationship });
     if (!input.success) { setError(guardianProblem(input.error)); return; }
+    if (!agreed) { setError(PRIVACY_COPY.guardianTickMissing); return; }
     setBusy(true);
     try {
-      const response = await fetch("/api/player/guardian", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(input.data) });
+      const response = await fetch("/api/player/guardian", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input.data, privacyConsent: true }) });
       if (!response.ok) { setError(await failureMessage(response, "The guardian could not be saved.")); return; }
       setSuccess(true);
     } catch { setError("Unable to connect. Please try again."); }
@@ -44,6 +48,10 @@ export function GuardianCard({ state }: { state: GuardianCardState }) {
         <PhoneField id="guardian-phone" label="Guardian phone" required disabled={disabled} help="Select the country, then enter the number without the country code." country={country} value={national}
           onCountryChange={iso => { setCountry(iso); touch(); }} onChange={next => { setNational(next.national); touch(); }} />
         <FormField label="Relationship" required><Dropdown name="guardianRelationship" options={GUARDIAN_RELATIONSHIPS} placeholder="Select a relationship" disabled={disabled} value={relationship} onChange={value => { setRelationship(value); touch(); }} /></FormField>
+        {editable && <div>
+          <Checkbox name="guardianPrivacyConsent" label={PRIVACY_COPY.guardianTick} disabled={busy} checked={agreed} onChange={event => { setAgreed(event.target.checked); touch(); }} />
+          <p className="field-help"><a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
+        </div>}
         {editable && <div><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>}
         {(error || state.error) && <Alert tone="error">{error || state.error}</Alert>}
         {success && <Alert tone="success" title="Guardian details saved" />}
