@@ -2,15 +2,15 @@
 
 A narrated walkthrough of the whole player onboarding flow as it is on main, in 12 steps:
 
-1. Closer setup: the closer searches the lead (the form fills from it), then sets the Price Book price (Two Window, €2,500.00, Pay in full), the currency, the offer expiry preset, the VAT question, the payer and the Acceptance Letter fields, and saves.
-2. Letter email: one email with the Acceptance Letter and the Set your password button.
-3. Letter PDF: the personal Acceptance Letter on the letterhead, with its money amounts in Courier.
+1. Closer setup: the closer searches the lead (the form fills from it), then sets the Price Book price (Two Window, €2,500.00, Pay in full), the currency, the offer expiry preset, the VAT question, the payer and the Acceptance Letter fields (current level, goal move, what it's for, target regions, struggles, editable Letter opening preview, route, target country, case study), and saves.
+2. Letter email: one email with the Acceptance Letter and the Open your portal button.
+3. Letter PDF: the personal Acceptance Letter on the letterhead, printing the goal sentence and "where we start" paragraph under Your goal and money amounts in Courier.
 4. Set password: the page welcomes the player by first name.
-5. Home: the unpaid Home with its five blocks (welcome video, transfer window, journey, CV draft, contacts), then Complete your payment.
+5. Home: the unpaid Home with the collapsible contacts bar above page content, welcome video, regional transfer window countdown, journey, CV draft and matching regional opportunities/results, then Complete your payment.
 6. Payment: the wizard (plan, bank details with copy buttons, proof, review). Sending needs the "I sent … and agree to the Terms of Service" tick; there is no Terms step.
 7. Proof sent: the compulsory "Generate your Confirmed Payment Invoice" screen, then "Payment sent, we're verifying".
 8. Funds received: the admin checks the proof, records the payment and ticks Funds received.
-9. You're in: the email, then the You're in screen and the contacts card.
+9. You're in: the email, then the You're in screen and unfolding the collapsible contacts card.
 10. CV: the player confirms their details and accepts the rules, then fills in the FXP CV form (no uploads); the CV is generated on the FXP template and the admin opens it and approves it on CV Review.
 11. Video highlights: two photos, the "How to film your clips" guide, a clip with a title, the clip note and the on-screen label; the card shows In review.
 12. What's next: on the admin's journey, Shortlist and Opportunities are the next locked steps.
@@ -22,13 +22,14 @@ It is made with HyperFrames only. `assets/` (raw footage, voiceover) and `out/` 
 Every new recording must meet all of these. Check each one on the snapshots (`npx hyperframes snapshot`) and on the rendered file before it replaces the current video.
 
 - [ ] Every step above is on screen, in order, under its stepper label: Closer setup, Letter email, Letter PDF, Set password, Home, Payment, Proof sent, Funds received, You're in, CV, Video highlights, What's next.
+- [ ] Closer form includes the updated Letter fields (`Current level`, `The move`, `What it's for`, ticked `Target regions`, `Struggles`, and the editable `Letter opening` preview), moving briskly with short holds while voiceover still fits.
+- [ ] The Letter PDF prints the goal sentence and "where we start" paragraph under `Your goal`, plus money amounts in a monospace font (Courier) held long enough to read.
+- [ ] Unpaid Home shows the collapsible `Your contacts` bar above page content, regional transfer window countdown, and regional opportunities/results when matched.
 - [ ] Full payment only: the player is registered with Pay in full at €2,500.00. No caption or voiceover line mentions a split payment. (The Price Book option names both prices, and the Pay in full letter shows the portal's own boxes; that is the portal, not demo text.)
-- [ ] The letter's money amounts are in a monospace font (Courier) and are on screen long enough to read.
 - [ ] Full bank numbers are masked on the payment screen.
 - [ ] The set-password token is never on screen (the email button's link is masked; the address bar is not recorded).
-- [ ] The only email addresses on screen are `@example.test` test addresses.
+- [ ] The only email addresses on screen are `@example.test` test addresses, and local-only mail guard notices are hidden.
 - [ ] Every scroll is smooth (eased); there are no jumps between scroll positions.
-- [ ] The closer form moves briskly: short holds between fields, and its voiceover still fits.
 - [ ] The info card sizes to its content (one line, max 1200px wide) and is centred directly above the stepper; it covers neither device frame nor the captions.
 - [ ] Each step lasts at least its voiceover line; no sentence is cut, and each sentence plays over the action it describes.
 - [ ] The render is 1920×1080 at 30 fps, with AAC sound at about −16 LUFS (`ffmpeg -i out/onboarding-full.mp4 -af ebur128 -f null -`).

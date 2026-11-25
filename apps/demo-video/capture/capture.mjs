@@ -79,6 +79,7 @@ const PAGE_HELPERS = `(() => { if (window.__smooth) return;
     const tick = n => { const k = Math.min(1, (n - t0) / dur); s.scrollTop = y0 + d * ease(k); k < 1 ? requestAnimationFrame(tick) : setTimeout(() => res(d), 60); }; requestAnimationFrame(tick); });
   window.__scroller = el => { for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) { const o = getComputedStyle(a).overflowY; if ((o === 'auto' || o === 'scroll') && a.scrollHeight > a.clientHeight + 2) return a; } return null; };
   const hide = () => { for (const a of document.querySelectorAll('.fxp-alert')) if (/^Not sent \\(test environment\\)/.test((a.textContent || '').trim())) a.style.display = 'none';
+    for (const e of document.querySelectorAll('.email-alerts')) if (!e.querySelector('.fxp-alert--error')) e.style.display = 'none';
     for (const q of document.querySelectorAll('p')) if (/CV_GENERATOR_URL/.test(q.textContent || '')) q.style.display = 'none'; };
   const watch = () => { hide(); new MutationObserver(hide).observe(document.body, { childList: true, subtree: true }); };
   document.readyState === 'loading' ? addEventListener('DOMContentLoaded', watch) : watch(); })();`;
@@ -298,8 +299,15 @@ async function quietLogin(p, email, password) {
   if (status !== 200) throw new Error(`sign in answered ${status}`);
 }
 const sql = q => {
-  const out = execFileSync("node_modules/.bin/wrangler", ["d1", "execute", "portal-db-local", "--local", "--json", "--command", q], { cwd: PORTAL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  return JSON.parse(out.slice(out.indexOf("[")))[0].results;
+  for (let i = 0; ; i++) {
+    try {
+      const out = execFileSync("node_modules/.bin/wrangler", ["d1", "execute", "portal-db-local", "--local", "--json", "--command", q], { cwd: PORTAL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      return JSON.parse(out.slice(out.indexOf("[")))[0].results;
+    } catch (e) {
+      if (i >= 4) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
+    }
+  }
 };
 
 // Emails in an inbox frame (served from MAIL_DIR), opened in the desktop Email tab.
@@ -365,6 +373,17 @@ async function choose(p, name, option, label, typeIt = false) {
   if (typeIt) { await p.keyboard.type(option, { delay: 40 }); await pause(300); }
   await click(p, p.getByRole("option", { name: option, exact: true }).first(), option);
 }
+async function pickMulti(p, fieldLabel, options, label) {
+  const btn = p.locator(".fxp-selection").filter({ has: p.locator(".fxp-selection__label", { hasText: fieldLabel }) }).locator(".fxp-selection__trigger").first();
+  await click(p, btn, label); await pause(300);
+  const menuId = await btn.getAttribute("aria-controls");
+  const menu = p.locator(`[id="${menuId}"]`);
+  for (const opt of options) {
+    const row = menu.locator("label").filter({ hasText: opt }).first();
+    if (!(await row.locator("input[type=checkbox]").isChecked())) await click(p, row, opt);
+  }
+  await p.keyboard.press("Escape"); await pause(250);
+}
 const radio = (p, name, value, label) => click(p, p.locator(`input[name=${name}][value="${value}"]`).locator("xpath=.."), label);
 
 try {
@@ -397,24 +416,33 @@ try {
     await radio(p, "euHome", "no", "VAT question");
     await hover(p, p.getByText("Player is paying").first(), "Payer", 600);
     await hover(p, p.locator("button").filter({ hasText: /\d{4}$/ }).filter({ hasText: /[A-Z][a-z]+ \d{1,2}, \d{4}/ }).first(), "Strategy call date", 500).catch(() => {});
-    await choose(p, "goal", "Play abroad on a paid contract", "Letter fields");
-    await type(p, p.locator("input[name=letterGoal]"), P.letterGoal, "In their words");
-    await choose(p, "playingLevel", "College or academy", "Current level");
+    await choose(p, "playingLevel", "College or academy", "Letter fields");
     await type(p, p.locator("input[name=playingLevelDetail]"), P.levelDetail, "Level detail");
+    await choose(p, "goalMove", P.goalMove, "The move");
+    await pickMulti(p, "What it's for", P.goalPurposes, "What it's for");
+    for (const reg of P.targetRegions) await tick(p, p.locator(`input[name=targetRegions][value="${reg}"]`), `Region: ${reg}`);
+    await pickMulti(p, "Struggles", P.struggles, "Struggles");
+    await wait("letter opening", () => p.waitForFunction(() => (document.querySelector("textarea[name=letterOpening]")?.value || "").length > 40));
+    await hover(p, p.locator("textarea[name=letterOpening]"), "Letter opening", 800);
     await choose(p, "route", "North America to Europe", "Route");
     await choose(p, "targetCountry", "Germany", "Target country", true);
-    const story = p.locator(`[id="${await p.locator("select[name=caseStudy]").getAttribute("id")}-trigger"]`);
+    const storyId = await p.locator("select[name=caseStudy]").getAttribute("id");
+    const story = p.locator(`[id="${storyId}-trigger"]`);
+    await wait("case studies", () => p.waitForFunction(id => !document.getElementById(`${id}-trigger`)?.disabled, storyId));
     if (!/^No case study/.test((await story.innerText()).trim())) await choose(p, "caseStudy", "No case study", "Case study");
     await tick(p, p.locator("input[name=routeConfirmed]"), "Route confirmed");
     await hover(p, p.locator("textarea[name=pathway]"), "Why this pathway", 700);
     await tick(p, p.locator("input[name=consent]"), "Consent");
     await click(p, p.getByRole("button", { name: "Save registration" }), "Save registration");
     await wait("save", async () => {
-      for (let i = 0; i < 40 && !id; i++) {
-        const r = sql(`SELECT s.id FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_email = '${EMAIL}' AND p.invite_link IS NOT NULL AND p.letter_snapshot_json IS NOT NULL`);
-        if (r[0]) id = r[0].id; else await pause(1000);
+      await p.waitForURL(u => /^\/closers\/.+/.test(u.pathname), { timeout: 30000 });
+      await p.waitForLoadState("networkidle");
+      id = new URL(p.url()).pathname.split("/").pop();
+      for (let i = 0; i < 40; i++) {
+        const r = sql(`SELECT s.id FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = '${id}' AND p.invite_link IS NOT NULL AND p.letter_snapshot_json IS NOT NULL`);
+        if (r[0]) break;
+        await pause(1000);
       }
-      await p.waitForURL(u => /^\/closers\/.+/.test(u.pathname), { timeout: 30000 }); await p.waitForLoadState("networkidle");
     });
     if (!id) throw new Error("no submission with invite link and letter snapshot");
     tempo = 1;
@@ -435,8 +463,9 @@ try {
     await showMail("letter", "FUTXPERFORM-Acceptance-Letter.pdf", { url: "mail.example.test/inbox", title: "Inbox · Acceptance Letter" });
     step(3, "Email", `Acceptance Letter PDF on the letterhead · ${plan.reference}`);
     fs.writeFileSync(`${MAIL_DIR}/pdf.html`, FRAME({ subject: "FUTXPERFORM-Acceptance-Letter.pdf", to: EMAIL }, `<img alt="Acceptance Letter" src="letter.png">`, "PDF"));
-    await showPage("pdf.html", "Acceptance Letter PDF", 640, { url: "mail.example.test/FUTXPERFORM-Acceptance-Letter.pdf", title: "Acceptance Letter PDF" });
-    await wheel(mailTab, 300);
+    await showPage("pdf.html", "Acceptance Letter PDF", 340, { url: "mail.example.test/FUTXPERFORM-Acceptance-Letter.pdf", title: "Acceptance Letter PDF" });
+    await pause(1200);
+    await wheel(mailTab, 500);
     marker("hover", "Letter amounts");
     await pause(5200);
   });
@@ -464,10 +493,11 @@ try {
   await run("home", async () => {
     const p = player;
     if (!p.url().includes("/player/home")) await wait("home", async () => { await p.goto(`${B}/player/home`); await settle(p, 1200); });
-    step(5, "Player", "Home before payment: five blocks, then Complete your payment");
+    step(5, "Player", "Unpaid Home: contacts bar, regional window, journey, CV draft and opportunities");
     await pause(900);
-    for (const [h, label] of [["Welcome to FUTXPERFORM", "Welcome block"], ["Transfer window", "Transfer window"], ["Your journey", "Your journey"], ["Your CV draft", "CV draft"], ["Your contacts", "Contacts"]]) {
-      await hover(p, p.getByRole("heading", { name: h, exact: true }).first(), label, label === "CV draft" ? 1700 : 1200);
+    await hover(p, p.locator(".ds-contacts-card .ds-progress-disclosure__toggle").first(), "Contacts", 1100);
+    for (const [h, label] of [["Welcome to FUTXPERFORM", "Welcome block"], ["Transfer window", "Transfer window"], ["Your journey", "Your journey"], ["Your CV draft", "CV draft"], ["Recent opportunities shared with FXP players.", "Recent opportunities"], ["Results from FXP players.", "FXP results"]]) {
+      await hover(p, p.getByRole("heading", { name: h, exact: true }).first(), label, label === "CV draft" ? 1600 : 1100).catch(() => {});
     }
     await toTop(p);
     await click(p, p.getByRole("button", { name: "Complete your payment" }).or(p.getByRole("link", { name: "Complete your payment" })).first(), "Complete your payment");
@@ -523,6 +553,7 @@ try {
     await p.evaluate(DESKTOP_CURSOR).catch(() => {});
     step(8, "Admin", "Check the proof, record €2,500.00, tick Funds received");
     await hover(p, p.getByRole("heading", { name: "Payment plan" }).first(), "Payment plan", 1100);
+    await hover(p, p.getByRole("heading", { name: "Goal and struggles" }).first(), "Goal and struggles", 1000).catch(() => {});
     await click(p, p.getByRole("button", { name: "Proof checked" }), "Proof checked");
     await p.getByText("Proof checked.").first().waitFor(); await pause(900);
     const f = p.locator('form[aria-label="Record payment"]');
@@ -547,9 +578,11 @@ try {
     await hover(p, p.getByText(`You're in, ${FIRST}`).first(), "You're in screen", 1700);
     await hover(p, p.getByRole("heading", { name: "Your next 2 business days" }), "Next 2 business days", 1500);
     await hover(p, p.getByText("Club outreach started").first(), "Club outreach", 1200).catch(() => {});
-    await hover(p, p.getByRole("heading", { name: "Your contacts" }), "Contacts card", 1300);
-    await hover(p, p.getByText("Your closer").first(), "Your closer", 1000);
-    await hover(p, p.getByText("FXP Support").first(), "FXP Support", 1000);
+    await toTop(p);
+    await click(p, p.locator(".ds-contacts-card .ds-progress-disclosure__toggle").first(), "Contacts card");
+    await pause(450);
+    await hover(p, p.locator(".ds-contacts-card__list").getByText("Your closer").first(), "Your closer", 1000);
+    await hover(p, p.locator(".ds-contacts-card__list").getByText("FXP Support", { exact: true }).first(), "FXP Support", 1000);
     await toTop(p);
   });
 

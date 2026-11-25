@@ -17,7 +17,10 @@ export function makePlayer(seed) {
   return {
     seed, first, last, name, email, phone, contactId: `demo-${seed}`,
     password: `Demo-${faker.string.alphanumeric(10)}-2026!`,
-    letterGoal: faker.helpers.arrayElement(["Earn a pro contract in Germany within two seasons", "Start every week for a paid club in Europe", "Sign a first professional contract abroad"]),
+    goalMove: "Sign my first paid contract",
+    goalPurposes: ["Get regular men's minutes", "Get seen by clubs at a higher level"],
+    targetRegions: ["europe", "nordic_baltic"],
+    struggles: ["No CV or video", "Clubs don't reply"],
     levelDetail: faker.helpers.arrayElement(["US college, NCAA Division II", "US college, NAIA", "USL League Two"]),
     birthPlace: faker.helpers.arrayElement(["Austin, USA", "Denver, USA", "Charlotte, USA"]),
     dob: `200${faker.number.int({ min: 3, max: 6 })}-0${faker.number.int({ min: 1, max: 9 })}-1${faker.number.int({ min: 0, max: 9 })}`,
