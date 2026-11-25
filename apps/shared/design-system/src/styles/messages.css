@@ -1,0 +1,54 @@
+/* Portal issue #266: messaging. The thread's bubbles, the composer, read-only announcements and the team's inbox. Mobile first; theme tokens, so it works in both shells. */
+/* ds-allow-hardcode: font sizes, the 8px dot and the badge size follow the package convention (membership.css, opportunities.css use px type sizes); colours are theme tokens with fallbacks. */
+.ds-message-thread{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}
+.ds-message-thread__empty,.ds-inbox__empty{margin:0;padding:var(--space-4);border:1px dashed var(--line);color:var(--muted);font-size:14px;text-align:center}
+.ds-message{display:grid;gap:var(--space-1);max-width:min(85%,560px);justify-self:start}
+.ds-message[data-side=mine]{justify-self:end;text-align:right}
+.ds-message__meta{margin:0;font-size:12px;color:var(--muted)}
+.ds-message__sender{font-weight:600;color:var(--ink)}
+.ds-message__body{margin:0;padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--inner-radius,12px);background:var(--surface,var(--canvas,transparent));color:var(--ink);font-size:15px;line-height:1.45;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}
+.ds-message[data-side=mine] .ds-message__body{border-color:var(--fxp-gold,#c9a050);background:color-mix(in srgb,var(--fxp-gold,#c9a050) 14%,transparent)}
+
+.ds-message-composer{display:grid;gap:var(--space-2)}
+.ds-message-composer textarea{min-height:88px;resize:vertical}
+.ds-message-composer__error{margin:0;font-size:14px;color:var(--danger,#d92d20)}
+.ds-message-composer__actions{display:flex;justify-content:flex-end}
+@media (max-width:640px){.ds-message-composer__actions>button{flex:1;justify-content:center;min-height:48px}}
+
+.ds-announcement{display:grid;gap:var(--space-2);padding:var(--space-4);border:1px solid var(--line);border-radius:var(--inner-radius,12px);background:var(--surface,var(--canvas,transparent))}
+.ds-announcement[data-unread]{border-color:var(--fxp-gold,#c9a050)}
+.ds-announcement__head{display:flex;align-items:center;gap:var(--space-2);color:var(--fxp-gold,#c9a050)}
+.ds-announcement__label{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.ds-announcement__dot,.ds-inbox__dot{flex:none;width:8px;height:8px;border-radius:999px;background:var(--fxp-gold,#c9a050)}
+.ds-announcement__time{margin-left:auto;font-size:12px;color:var(--muted)}
+.ds-announcement__from{margin:0;font-size:13px;color:var(--muted)}
+.ds-announcement__body{margin:0;color:var(--ink);font-size:15px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.ds-inbox{display:grid;gap:0;margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.ds-inbox>li{border-bottom:1px solid var(--line)}
+.ds-inbox__link{display:grid;gap:var(--space-1);min-height:56px;padding:var(--space-3) var(--space-2);color:var(--ink);text-decoration:none}
+.ds-inbox__link:hover,.ds-inbox__link[aria-current=page]{background:var(--menu-hover,color-mix(in srgb,var(--ink) 6%,transparent))}
+.ds-inbox__link:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ds-inbox__top{display:flex;align-items:center;gap:var(--space-2)}
+.ds-inbox__name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-inbox>li[data-unread] .ds-inbox__name{font-weight:700}
+.ds-inbox__time{margin-left:auto;flex:none;font-size:12px;color:var(--muted)}
+.ds-inbox__preview{font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* The tab island's unread count (PlayerTabBar `badge`). */
+.ds-player-tabs__icon{position:relative;display:inline-flex}
+.ds-player-tabs__badge{position:absolute;top:-6px;right:-10px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--fxp-gold,#c9a050);color:#000;font-size:10px;font-weight:700;line-height:16px;text-align:center;box-sizing:border-box}
+
+/* The messaging pages' frame (portal /player/messages, /messages and /messages/<player>): a narrow column, headings, the announcement form. */
+.ds-messages-page{max-width:760px}
+.ds-messages-page__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.ds-messages-page__title{margin:0;font-size:24px;font-weight:700;color:var(--ink)}
+.ds-messages-page__subtitle{margin:0 0 var(--space-2);font-size:17px;font-weight:700;color:var(--ink)}
+.ds-messages-page__hint{margin:0 0 var(--space-3);font-size:14px;color:var(--muted)}
+.ds-messages-page__links{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.ds-messages-page__announcements,.ds-messages-page__section{display:grid;gap:var(--space-3)}
+.ds-messages-page__thread{display:grid;gap:var(--space-3)}
+.ds-messages-announce{display:grid;gap:var(--space-3);padding-bottom:var(--space-4);border-bottom:1px solid var(--line)}
+.ds-messages-announce__actions{display:flex;justify-content:flex-end}
+/* Five tabs (Home, Market, Opportunities, Messages, Me) fit a 360 px phone. */
+.ds-player-tabs__items:has(>li:nth-child(5)) .ds-player-tabs__tab{min-width:56px;padding:0 var(--space-1);font-size:11px}

@@ -63,10 +63,15 @@ export function oldFlowComplete(steps: readonly WizardStep[] | undefined): boole
 export const PLAYER_MARKET = "/player/market";
 export const PLAYER_OPPORTUNITIES = "/player/opportunities";
 export const PLAYER_PROFILE = "/player/profile";
-/** The paid player's pages for the tab island (Home is added first by `playerTabs`): Me before live; Market, Opportunities and Me once live. */
-export function playerNav(live: boolean): SidebarGroupData[] {
+export const PLAYER_MESSAGES = "/player/messages";
+/**
+ * The paid player's pages for the tab island (Home is added first by `playerTabs`): Me before live; Market, Opportunities and Me once live.
+ * Issue #266: with `messages`, Messages comes before Me, its badge the player's unread count (messages and announcements).
+ */
+export function playerNav(live: boolean, messages?: { unread: number }): SidebarGroupData[] {
   const me = { label: "Me", icon: "user" as const, href: PLAYER_PROFILE };
-  return [{ items: live ? [{ label: "Market", icon: "globe" as const, href: PLAYER_MARKET }, { label: "Opportunities", icon: "briefcase" as const, href: PLAYER_OPPORTUNITIES }, me] : [me] }];
+  const inbox = messages ? [{ label: "Messages", icon: "messages" as const, href: PLAYER_MESSAGES, badge: messages.unread > 0 ? messages.unread : undefined }] : [];
+  return [{ items: live ? [{ label: "Market", icon: "globe" as const, href: PLAYER_MARKET }, { label: "Opportunities", icon: "briefcase" as const, href: PLAYER_OPPORTUNITIES }, ...inbox, me] : [...inbox, me] }];
 }
 
 /** The "one thing today" card: a title and one action. */

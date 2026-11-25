@@ -28,9 +28,9 @@ const missing = <span className="player-info__empty">{NOT_RECORDED}</span>;
 const orMissing = (value: ReactNode) => (value === "" || value === null || value === undefined ? missing : value);
 const timeline = (events: readonly ActivityEvent[], now: number, dmy = false): TimelineItem[] => events.map(event => ({ id: event.id, title: event.title, tone: event.tone, date: eventDate(event.at, undefined, dmy), dateTime: event.at, time: relativeTime(event.at, now) }));
 
-/** A disabled header button with a "Coming soon" tooltip (plans 0068 and 0088: Send Message is not built yet). */
-function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
-  return <Tooltip content="Coming soon"><ButtonGroupItem disabled icon={icon}>{label}</ButtonGroupItem></Tooltip>;
+/** A disabled header button with a tooltip saying why (plans 0068 and 0088; issue #266: Message needs the player's portal account). */
+function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "paper-plane"; why?: string }) {
+  return <Tooltip content={why}><ButtonGroupItem disabled icon={icon}>{label}</ButtonGroupItem></Tooltip>;
 }
 
 /**
@@ -41,9 +41,9 @@ function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
  * Plan 0088: the header band is back on top (it was removed on 9 Nov 2026): initials, the name as the h1, one "position • age" line, the flag with the passport region and the pathway, the badge.
  * My profile (`audience="player"`, issue #171 owner review) shows the same `PlayerIdentity` as the player shell: the avatar on the left, the name (the h1), every eligible-country flag
  * and the position with its mini pitch, from the same passport countries and positions; the age, pathway and list badge follow on one muted line, all in one player card.
- * For an admin the band's right edge holds Message (coming soon), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
+ * For an admin the band's right edge holds Message (issue #266: opens the player's thread at `messagesHref`; disabled without a portal account), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #232: false on Me, where the club card above leads with the shield; the age, pathway and list line stays. */ identity?: boolean }) {
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true, messagesHref }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #266: the player's thread for the team; null or missing: no portal account. */ messagesHref?: string | null; /** Issue #232: false on Me, where the club card above leads with the shield; the age, pathway and list line stays. */ identity?: boolean }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
   const [editing, setEditing] = useState(editingAtStart), [notice, setNotice] = useState<Notice>(null), [syncing, setSyncing] = useState(false);
   async function sync() {
@@ -88,7 +88,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         ]}
         actionsEnd={admin}
         actions={admin ? <ButtonGroup label="Player actions" stack>
-          <Soon label="Message" icon="paper-plane" />
+          {messagesHref ? <ButtonGroupItem icon="paper-plane" onClick={() => window.location.assign(messagesHref)}>Message</ButtonGroupItem> : <Soon label="Message" icon="paper-plane" why="The player has no portal account yet" />}
           <ButtonGroupItem icon="edit" disabled={!detail.edit} onClick={() => setEditing(true)}>Edit</ButtonGroupItem>
           <ButtonGroupItem icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</ButtonGroupItem>
         </ButtonGroup> : undefined}
@@ -256,7 +256,7 @@ function ComingSoon({ title }: { title: string }) {
 }
 
 /** The page's client part: keeps the tab in `?tab=` (the browser's back button returns to the previous tab) and names the breadcrumb after the player. A player's own Home sets no title: the crumb stays Home. */
-export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, identity = true }: { detail: Detail; now: number; audience?: DetailAudience; avatarSeed?: string; identity?: boolean }) {
+export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, identity = true, messagesHref }: { detail: Detail; now: number; audience?: DetailAudience; avatarSeed?: string; identity?: boolean; messagesHref?: string | null }) {
   const params = useSearchParams(), tab = detailTab(params.get("tab"), audience), router = useRouter();
   useCrumbTitle(audience === "admin" ? detail.player.name : "");
   function select(next: DetailTab) {
@@ -265,5 +265,5 @@ export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, iden
     query.set("tab", next);
     window.history.pushState(null, "", `?${query}`);
   }
-  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} avatarSeed={avatarSeed} identity={identity} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
+  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} avatarSeed={avatarSeed} identity={identity} messagesHref={messagesHref} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
 }

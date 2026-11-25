@@ -46,8 +46,12 @@ export function playerMenuPages(groups: readonly SidebarGroupData[]): { label: s
 }
 /** The bottom tab bar: Home and every open page with its icon, the page on screen marked current (issue #171). */
 export function playerTabs(groups: readonly SidebarGroupData[], pathname: string): PlayerTab[] {
-  const icons = new Map(groups.flatMap(group => group.items).map(item => [item.href, item.icon]));
-  return playerMenuPages(groups).map(page => ({ ...page, icon: page.href === PLAYER_HOME ? "home" : icons.get(page.href) ?? "dashboard", current: pathname === page.href || pathname.startsWith(`${page.href}/`) }));
+  const items = new Map(groups.flatMap(group => group.items).map(item => [item.href, item]));
+  return playerMenuPages(groups).map(page => {
+    const item = items.get(page.href), badge = typeof item?.badge === "number" && item.badge > 0 ? item.badge : undefined;
+    // Issue #266: an unread count (Messages) rides on the tab; tabs without one stay as they were.
+    return { ...page, icon: page.href === PLAYER_HOME ? "home" : item?.icon ?? "dashboard", current: pathname === page.href || pathname.startsWith(`${page.href}/`), ...(badge ? { badge } : {}) };
+  });
 }
 /**
  * The player's own portal frame (issue #171), in place of the staff `PortalShell`: no sidebar, breadcrumbs, "Go to page" search or role label.

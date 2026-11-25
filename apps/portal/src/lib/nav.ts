@@ -2,10 +2,13 @@ import type { Crumb, SidebarGroupData, SidebarItemData } from "@fxp/design-syste
 import { CLOSER_DASHBOARD_ROLES, ROLES } from "./hubs";
 import type { HubKey, Role } from "./hubs";
 
-type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Not shown to admins, though they see every other item. */ hideForAdmin?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: "pendingApprovals" };
+type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Not shown to admins, though they see every other item. */ hideForAdmin?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: Count };
 type GroupSpec = { pinned?: boolean; adminOnly?: boolean; /** Hidden from admins (closers only). */ hideForAdmin?: boolean; items: NavSpec[] };
 
 const soon = { disabled: true, hint: "Soon" } as const;
+/** Badge counts the layout supplies. The approvals count is the admins' work queue; the unread messages count (issue #266) is the team's, for admins and staff. */
+type Count = "pendingApprovals" | "unreadMessages";
+const TEAM_COUNTS: readonly Count[] = ["unreadMessages"];
 
 /**
  * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
@@ -36,7 +39,8 @@ const GROUPS: GroupSpec[] = [
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", adminOnly: true, ...soon },
     { label: "Partners", icon: "partners", adminOnly: true, ...soon },
-    { label: "Messages", icon: "messages", ...soon },
+    // Issue #266: the team's inbox of player threads and the announcements, for admins and staff (closers do not list it); the badge is the unread thread count.
+    { label: "Messages", icon: "messages", href: "/messages", count: "unreadMessages" },
   ] },
   // Issues #179 and #184: the unpaid journey's tables, admins only. Issue #199: the Line library (the letter's approved struggle lines) sits with them.
   { adminOnly: true, items: [
@@ -63,14 +67,14 @@ function visible(item: NavSpec, user: { role: string; hubs: readonly string[] })
   return user.role === "staff" && !item.adminOnly && (!item.hub || user.hubs.includes(item.hub));
 }
 
-export function buildNav(user: { role: string; hubs: readonly string[] }, counts: Partial<Record<"pendingApprovals", number | null>> = {}): SidebarGroupData[] {
+export function buildNav(user: { role: string; hubs: readonly string[] }, counts: Partial<Record<Count, number | null>> = {}): SidebarGroupData[] {
   const admin = user.role === "admin";
   return GROUPS
     .filter(group => admin ? !group.hideForAdmin : !group.adminOnly)
     .map(({ pinned, items }) => ({
       pinned,
       items: items.filter(item => visible(item, user)).map(item => {
-        const count = admin && item.count ? counts[item.count] : undefined;
+        const count = item.count && (admin || TEAM_COUNTS.includes(item.count)) ? counts[item.count] : undefined;
         return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint, nested: item.nested };
       }),
     }))
@@ -94,6 +98,9 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/settings") return [home, { label: "Settings" }];
   if (path === "/price-book") return [home, { label: "Price Book" }];
   if (path === "/notifications") return [home, { label: "Notifications" }];
+  if (path === "/messages") return [home, { label: "Messages" }];
+  if (path.startsWith("/messages/")) return [home, { label: "Messages", href: "/messages" }, { label: title?.trim() || "Conversation" }];
+  if (path === "/player/messages") return [home, { label: "Messages" }];
   if (path === "/player") return [{ label: "Player Portal" }];
   // The player's Home names the wizard step on screen (owner, 18 Nov): Home / Payment & approval. Without a step yet, Home alone.
   if (path === "/player/home") return title?.trim() ? [home, { label: title.trim() }] : [{ label: "Home" }];

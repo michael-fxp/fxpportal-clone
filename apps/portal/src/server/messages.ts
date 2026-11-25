@@ -1,0 +1,350 @@
+import {
+  ANNOUNCEMENT_NOTICE_TITLE, EMAIL_AFTER_MS, EMAIL_EVERY_MS, MESSAGE_ERRORS, PLAYER_MESSAGES_HREF, TEAM_NAME, audienceLabel, audienceValue, canAnnounce, canUseInbox, isPlayer, messageText,
+  parseAudience, playerNoticeTitle, staffNoticeTitle, staffThreadHref,
+} from "@/lib/messages";
+import type { Audience, Viewer } from "@/lib/messages";
+import { brandButton, brandEmailLayout, brandParagraph, emailLogoUrl } from "@/lib/email-layout";
+import type { Mail } from "@/lib/approval-notice";
+import { requireSameOrigin } from "./security";
+
+/**
+ * Issue #266: messaging (migration 0067). Every read and write checks access here, on the server, from the session's account; never from the body.
+ * - A player has one thread with the FXP team. A player reads only their own thread and the announcements stored for them; another player's thread is never addressable
+ *   by a player (the player routes take no thread id). Staff routes take a player account id: a non-player or unknown account is 404.
+ * - Admins and staff read every thread and reply as "FXP team" (name kept). Closers and parents are refused. Only admins post announcements.
+ * - In-app notices: a staff message notifies the player; a player message notifies the active admins (the bell is for players, admins and highlight editors, #89 and plan 0094);
+ *   every staff member sees the unread count on the Messages item. An announcement notifies each recipient once. Logs carry an event name only.
+ * - Email: a staff message the player has not read after 15 minutes sends one email, at most one an hour per thread (`runMessageEmails`, called by the 15-minute cron).
+ *   No email for player messages or announcements.
+ */
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+export type MessageDeps = { database: D1Database; now?: () => number };
+const nowOf = (deps: MessageDeps) => (deps.now ?? Date.now)();
+
+/* ---------- Reads ---------- */
+
+export type ThreadMessage = { id: string; side: "player" | "staff"; /** The player sees "FXP team" for staff; the team sees the staff member's name. */ sender: string; body: string; createdAt: string };
+export type PlayerAnnouncement = { id: string; body: string; createdAt: string; read: boolean };
+export type PlayerMessages = { messages: ThreadMessage[]; announcements: PlayerAnnouncement[]; unread: number };
+type MessageRow = { id: string; sender_side: "player" | "staff"; sender_name: string | null; body: string; created_at: string };
+const THREAD_LIMIT = 500;
+
+const threadRows = (database: D1Database, accountId: string) =>
+  database.prepare(`SELECT * FROM (SELECT id, sender_side, sender_name, body, created_at, rowid AS r FROM messages WHERE player_account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ${THREAD_LIMIT})
+    ORDER BY created_at ASC, r ASC`).bind(accountId).all<MessageRow>().then(rows => rows.results);
+
+/** The player's own thread and announcements, newest announcement first. Only the session's account is read. */
+export async function playerMessages(database: D1Database, accountId: string): Promise<PlayerMessages> {
+  const [rows, announcements, unread] = await Promise.all([
+    threadRows(database, accountId),
+    database.prepare(`SELECT a.id, a.body, a.created_at, r.read_at FROM announcement_recipients r JOIN announcements a ON a.id = r.announcement_id WHERE r.account_id = ?
+      ORDER BY a.created_at DESC LIMIT 50`).bind(accountId).all<{ id: string; body: string; created_at: string; read_at: string | null }>().then(result => result.results),
+    playerUnread(database, accountId),
+  ]);
+  return {
+    messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? TEAM_NAME : "You", body: row.body, createdAt: row.created_at })),
+    announcements: announcements.map(row => ({ id: row.id, body: row.body, createdAt: row.created_at, read: !!row.read_at })),
+    unread,
+  };
+}
+
+/** The player's unread count: staff messages after the player last read the thread, and announcements not read yet. */
+export async function playerUnread(database: D1Database, accountId: string): Promise<number> {
+  const row = await database.prepare(`SELECT
+    (SELECT COUNT(*) FROM messages m JOIN message_threads t ON t.player_account_id = m.player_account_id
+      WHERE m.player_account_id = ?1 AND m.sender_side = 'staff' AND m.created_at > COALESCE(t.player_read_at, '')) +
+    (SELECT COUNT(*) FROM announcement_recipients WHERE account_id = ?1 AND read_at IS NULL) AS n`).bind(accountId).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+/** The team's unread count: threads whose newest player message came after the team last read them. */
+export async function staffUnread(database: D1Database): Promise<number> {
+  const row = await database.prepare("SELECT COUNT(*) AS n FROM message_threads WHERE last_player_message_at IS NOT NULL AND last_player_message_at > COALESCE(staff_read_at, '')").first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+/** The player behind an account id, for the staff thread: an existing player account, else null (404). */
+export type ThreadPlayer = { accountId: string; name: string; contactId: string | null; active: boolean };
+const CONTACT_SQL = `COALESCE((SELECT contact_id FROM player_account_contacts WHERE account_id = a.id),
+  (SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = a.id AND ghl_contact_id IS NOT NULL ORDER BY submitted_at DESC LIMIT 1))`;
+export async function threadPlayer(database: D1Database, accountId: string): Promise<ThreadPlayer | null> {
+  if (!ID.test(accountId)) return null;
+  const row = await database.prepare(`SELECT a.id, a.name, a.status, ${CONTACT_SQL} AS contact_id FROM account a WHERE a.id = ? AND a.role = 'player'`).bind(accountId)
+    .first<{ id: string; name: string | null; status: string; contact_id: string | null }>();
+  return row ? { accountId: row.id, name: row.name?.trim() || "Player", contactId: row.contact_id, active: row.status === "active" } : null;
+}
+
+export type StaffThread = { player: ThreadPlayer; messages: ThreadMessage[] };
+/** A thread as the team sees it (the staff member's name on each staff message). Null: not a player account. */
+export async function staffThread(database: D1Database, accountId: string): Promise<StaffThread | null> {
+  const player = await threadPlayer(database, accountId);
+  if (!player) return null;
+  const rows = await threadRows(database, accountId);
+  return { player, messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? row.sender_name?.trim() || TEAM_NAME : player.name, body: row.body, createdAt: row.created_at })) };
+}
+
+export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; lastAt: string; unread: boolean };
+/** The team's inbox: unread threads first, then newest first. The preview is the newest message, cut to 120 characters. */
+export async function inbox(database: D1Database): Promise<InboxRow[]> {
+  const { results } = await database.prepare(`SELECT t.player_account_id AS id, a.name, t.last_message_at,
+      (t.last_player_message_at IS NOT NULL AND t.last_player_message_at > COALESCE(t.staff_read_at, '')) AS unread,
+      (SELECT m.body FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS body,
+      (SELECT m.sender_side FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS side
+    FROM message_threads t JOIN account a ON a.id = t.player_account_id ORDER BY unread DESC, t.last_message_at DESC LIMIT 200`)
+    .all<{ id: string; name: string | null; last_message_at: string; unread: number; body: string | null; side: "player" | "staff" | null }>();
+  return results.map(row => {
+    const text = (row.body ?? "").replace(/\s+/g, " ").trim();
+    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread };
+  });
+}
+
+/* ---------- Writes ---------- */
+
+export type SendResult = { ok: true; message: ThreadMessage } | { ok: false; status: 400 | 404; error: string };
+
+const ensureThread = (database: D1Database, accountId: string, at: string) =>
+  database.prepare("INSERT INTO message_threads(player_account_id, created_at, last_message_at) VALUES (?, ?, ?) ON CONFLICT(player_account_id) DO NOTHING").bind(accountId, at, at);
+const notice = (database: D1Database, accountId: string, kind: string, title: string, href: string, at: string) =>
+  database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,NULL,?,?)").bind(crypto.randomUUID(), accountId, kind, title, href, at);
+
+/** The player writes to the FXP team, in their own thread. The message, the thread's times and the admins' notices are one batch; the player has read their own thread. */
+export async function sendPlayerMessage(deps: MessageDeps, player: { id: string; name?: string | null }, body: unknown): Promise<SendResult> {
+  const text = messageText((body as { body?: unknown } | undefined)?.body);
+  if (!text.ok) return { ok: false, status: 400, error: text.error };
+  const database = deps.database, at = iso(nowOf(deps)), id = crypto.randomUUID(), name = player.name?.trim() || "a player";
+  await database.batch([
+    ensureThread(database, player.id, at),
+    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES (?,?,'player',?,?,?,?)").bind(id, player.id, player.id, player.name ?? null, text.text, at),
+    database.prepare("UPDATE message_threads SET last_message_at = ?1, last_player_message_at = ?1, player_read_at = ?1 WHERE player_account_id = ?2").bind(at, player.id),
+    database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
+      SELECT lower(hex(randomblob(16))), id, 'message', ?, NULL, ?, ? FROM account WHERE role = 'admin' AND status = 'active'`).bind(staffNoticeTitle(name), staffThreadHref(player.id), at),
+  ]);
+  return { ok: true, message: { id, side: "player", sender: "You", body: text.text, createdAt: at } };
+}
+
+/** A staff member replies as the FXP team. Refused for an account that is not an active player (404). The team has read the thread; the player gets a notice. */
+export async function sendStaffMessage(deps: MessageDeps, staff: { id: string; name?: string | null }, accountId: string, body: unknown): Promise<SendResult> {
+  const player = await threadPlayer(deps.database, accountId);
+  if (!player || !player.active) return { ok: false, status: 404, error: "This player was not found." };
+  const text = messageText((body as { body?: unknown } | undefined)?.body);
+  if (!text.ok) return { ok: false, status: 400, error: text.error };
+  const database = deps.database, at = iso(nowOf(deps)), id = crypto.randomUUID(), name = staff.name?.trim() || TEAM_NAME;
+  await database.batch([
+    ensureThread(database, accountId, at),
+    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES (?,?,'staff',?,?,?,?)").bind(id, accountId, staff.id, name, text.text, at),
+    database.prepare("UPDATE message_threads SET last_message_at = ?1, last_staff_message_at = ?1, staff_read_at = ?1 WHERE player_account_id = ?2").bind(at, accountId),
+    notice(database, accountId, "message", playerNoticeTitle(), PLAYER_MESSAGES_HREF, at),
+  ]);
+  return { ok: true, message: { id, side: "staff", sender: name, body: text.text, createdAt: at } };
+}
+
+/** The player has read their thread and every announcement; their message notices are read too. */
+export async function markPlayerRead(deps: MessageDeps, accountId: string) {
+  const database = deps.database, at = iso(nowOf(deps));
+  await database.batch([
+    database.prepare("UPDATE message_threads SET player_read_at = ? WHERE player_account_id = ?").bind(at, accountId),
+    database.prepare("UPDATE announcement_recipients SET read_at = ? WHERE account_id = ? AND read_at IS NULL").bind(at, accountId),
+    database.prepare("UPDATE notifications SET read_at = ? WHERE account_id = ? AND kind IN ('message', 'announcement') AND read_at IS NULL").bind(at, accountId),
+  ]);
+}
+
+/** The team has read a player's thread; the reader's own notices for it are read too. */
+export async function markStaffRead(deps: MessageDeps, staff: { id: string }, accountId: string) {
+  const database = deps.database, at = iso(nowOf(deps));
+  await database.batch([
+    database.prepare("UPDATE message_threads SET staff_read_at = ? WHERE player_account_id = ?").bind(at, accountId),
+    database.prepare("UPDATE notifications SET read_at = ? WHERE account_id = ? AND kind = 'message' AND href = ? AND read_at IS NULL").bind(at, staff.id, staffThreadHref(accountId)),
+  ]);
+}
+
+/* ---------- Announcements ---------- */
+
+/** The newest submission's facts per player: live (a new-flow profile live, or an admin-set stage), window 1 of the plan and the stage. */
+const LIVE_SQL = `(EXISTS (SELECT 1 FROM player_stages ps WHERE ps.account_id = a.id) OR (SELECT x.profile_live_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
+  LEFT JOIN payment_plan_extras x ON x.submission_id = s.id WHERE s.player_account_id = a.id AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1) IS NOT NULL)`;
+const WINDOW_SQL = `(SELECT pw.window1 FROM onboarding_submissions s JOIN plan_pathway pw ON pw.submission_id = s.id WHERE s.player_account_id = a.id ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1)`;
+const STAGE_SQL = "COALESCE((SELECT ps.stage FROM player_stages ps WHERE ps.account_id = a.id), 1)";
+/** The recipients of a group, as SQL over `account a`, and its binds. Only active live players. */
+function audienceSql(audience: Audience): { sql: string; binds: unknown[] } {
+  const base = `a.role = 'player' AND a.status = 'active' AND ${LIVE_SQL}`;
+  if (audience.kind === "window") return { sql: `${base} AND ${WINDOW_SQL} = ?`, binds: [audience.window] };
+  if (audience.kind === "stage") return { sql: `${base} AND ${STAGE_SQL} = ?`, binds: [audience.stage] };
+  return { sql: base, binds: [] };
+}
+
+/** The groups an admin can pick, with how many players each reaches now. */
+export type AudienceOptions = { live: number; windows: { value: string; count: number }[]; stages: { stage: number; count: number }[] };
+export async function audienceOptions(database: D1Database): Promise<AudienceOptions> {
+  const { sql } = audienceSql({ kind: "live" });
+  const { results } = await database.prepare(`SELECT ${WINDOW_SQL} AS window1, ${STAGE_SQL} AS stage FROM account a WHERE ${sql}`).all<{ window1: string | null; stage: number }>();
+  const windows = new Map<string, number>(), stages = new Map<number, number>();
+  for (const row of results) {
+    if (row.window1) windows.set(row.window1, (windows.get(row.window1) ?? 0) + 1);
+    stages.set(row.stage, (stages.get(row.stage) ?? 0) + 1);
+  }
+  return {
+    live: results.length,
+    windows: [...windows].sort(([a], [b]) => a.localeCompare(b)).map(([value, count]) => ({ value, count })),
+    stages: [1, 2, 3, 4, 5].map(stage => ({ stage, count: stages.get(stage) ?? 0 })),
+  };
+}
+
+export type AnnounceResult = { ok: true; id: string; recipients: number } | { ok: false; status: 400 | 409; error: string };
+/**
+ * An admin posts an announcement. The group is resolved now: the recipients are stored with the announcement, each gets one in-app notice, and the count is kept,
+ * all in one batch. A group with nobody in it is refused (409) and nothing is stored.
+ */
+export async function postAnnouncement(deps: MessageDeps, admin: { id: string; name?: string | null }, body: unknown): Promise<AnnounceResult> {
+  const input = (body && typeof body === "object" ? body : {}) as { body?: unknown; audience?: unknown };
+  const audience = parseAudience(input.audience);
+  if (!audience) return { ok: false, status: 400, error: MESSAGE_ERRORS.audience };
+  const text = messageText(input.body);
+  if (!text.ok) return { ok: false, status: 400, error: text.error };
+  const database = deps.database, group = audienceSql(audience);
+  const count = (await database.prepare(`SELECT COUNT(*) AS n FROM account a WHERE ${group.sql}`).bind(...group.binds).first<{ n: number }>())?.n ?? 0;
+  if (!count) return { ok: false, status: 409, error: MESSAGE_ERRORS.nobody };
+  const id = crypto.randomUUID(), at = iso(nowOf(deps));
+  await database.batch([
+    database.prepare("INSERT INTO announcements(id, audience, audience_value, body, author_account_id, author_name, recipient_count, created_at) VALUES (?,?,?,?,?,?,0,?)")
+      .bind(id, audience.kind, audienceValue(audience), text.text, admin.id, admin.name?.trim() || null, at),
+    database.prepare(`INSERT INTO announcement_recipients(announcement_id, account_id) SELECT ?, a.id FROM account a WHERE ${group.sql}`).bind(id, ...group.binds),
+    database.prepare("UPDATE announcements SET recipient_count = (SELECT COUNT(*) FROM announcement_recipients WHERE announcement_id = ?1) WHERE id = ?1").bind(id),
+    database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
+      SELECT lower(hex(randomblob(16))), r.account_id, 'announcement', ?, NULL, ?, ? FROM announcement_recipients r WHERE r.announcement_id = ?`).bind(ANNOUNCEMENT_NOTICE_TITLE, PLAYER_MESSAGES_HREF, at, id),
+  ]);
+  const stored = await database.prepare("SELECT recipient_count AS n FROM announcements WHERE id = ?").bind(id).first<{ n: number }>();
+  return { ok: true, id, recipients: stored?.n ?? count };
+}
+
+export type AnnouncementRow = { id: string; body: string; audience: string; author: string; recipients: number; read: number; createdAt: string };
+/** The announcements sent, newest first, with how many recipients have read each. */
+export async function listAnnouncements(database: D1Database): Promise<AnnouncementRow[]> {
+  const { results } = await database.prepare(`SELECT a.id, a.body, a.audience, a.audience_value, a.author_name, a.recipient_count, a.created_at,
+    (SELECT COUNT(*) FROM announcement_recipients r WHERE r.announcement_id = a.id AND r.read_at IS NOT NULL) AS read_count
+    FROM announcements a ORDER BY a.created_at DESC LIMIT 100`).all<{ id: string; body: string; audience: string; audience_value: string | null; author_name: string | null; recipient_count: number; read_count: number; created_at: string }>();
+  return results.map(row => ({ id: row.id, body: row.body, audience: audienceLabel(row.audience, row.audience_value), author: row.author_name || "An admin", recipients: row.recipient_count, read: row.read_count, createdAt: row.created_at }));
+}
+
+/* ---------- The unread email ---------- */
+
+export type MessageMailDeps = MessageDeps & { mailer?: (mail: Mail) => Promise<void>; baseUrl: string; whatsappUrl?: string };
+export const UNREAD_MAIL_SUBJECT = "You have a new message from the FXP team";
+/** The email names no message text: the player signs in to read it. */
+export function unreadMessageMail(input: { to: string; firstName: string; baseUrl: string; whatsappUrl?: string }): Mail {
+  const link = new URL(PLAYER_MESSAGES_HREF, input.baseUrl).href;
+  const lead = "The FXP team sent you a message in the portal. Sign in to read it and reply.";
+  const html = brandEmailLayout({ preheader: UNREAD_MAIL_SUBJECT, logoUrl: emailLogoUrl(link), headline: input.firstName ? `Hi ${input.firstName}` : UNREAD_MAIL_SUBJECT, whatsappUrl: input.whatsappUrl,
+    blocks: [brandParagraph(lead), brandButton(link, "Open messages")] });
+  return { to: input.to, subject: UNREAD_MAIL_SUBJECT, html, text: [lead, `Open messages: ${link}`].join("\n\n") };
+}
+
+/**
+ * The scheduled email (every 15 minutes, with the payment jobs): for each thread whose newest staff message is at least 15 minutes old, not read by the player and not
+ * emailed yet, one email, at most one an hour per thread. The thread is claimed first by a conditional update, so two runs at once send once; a failed send is logged
+ * and not retried (a missed email is preferred to a duplicate). Without a mailer nothing is claimed.
+ */
+export async function runMessageEmails(deps: MessageMailDeps): Promise<{ messageEmails: number }> {
+  if (!deps.mailer) return { messageEmails: 0 };
+  const database = deps.database, nowMs = nowOf(deps), at = iso(nowMs), due = iso(nowMs - EMAIL_AFTER_MS), hourAgo = iso(nowMs - EMAIL_EVERY_MS);
+  const { results } = await database.prepare(`SELECT t.player_account_id AS id, a.email, a.name FROM message_threads t JOIN account a ON a.id = t.player_account_id AND a.role = 'player' AND a.status = 'active'
+    WHERE t.last_staff_message_at IS NOT NULL AND t.last_staff_message_at <= ?1 AND t.last_staff_message_at > COALESCE(t.player_read_at, '')
+      AND t.last_staff_message_at > COALESCE(t.player_emailed_at, '') AND (t.player_emailed_at IS NULL OR t.player_emailed_at <= ?2) LIMIT 100`)
+    .bind(due, hourAgo).all<{ id: string; email: string | null; name: string | null }>();
+  let sent = 0;
+  for (const row of results) {
+    if (!row.email) continue;
+    const claimed = await database.prepare(`UPDATE message_threads SET player_emailed_at = ?1 WHERE player_account_id = ?2 AND last_staff_message_at > COALESCE(player_read_at, '')
+      AND (player_emailed_at IS NULL OR player_emailed_at <= ?3)`).bind(at, row.id, hourAgo).run();
+    if (claimed.meta.changes !== 1) continue;
+    try {
+      await deps.mailer(unreadMessageMail({ to: row.email, firstName: row.name?.trim().split(/\s+/)[0] ?? "", baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }));
+      sent++;
+    } catch { log("message_email_failed"); }
+  }
+  return { messageEmails: sent };
+}
+
+/* ---------- Routes ---------- */
+
+const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const denied = (user: Viewer | null | undefined) => !user || user.status !== "active" ? answer({ error: "Sign in required." }, 401) : answer({ error: "Not allowed." }, 403);
+function sameOrigin(request: Request) { try { requireSameOrigin(request); return true; } catch { return false; } }
+const guarded = async (event: string, error: string, run: () => Promise<Response>) => {
+  try { return await run(); } catch { log(event); return answer({ error }, 500); }
+};
+
+/** GET and POST /api/player/messages: the player's own thread (POST `{ body }` sends). Players only. */
+export async function playerMessagesRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
+  if (request.method !== "GET" && !sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
+  if (!isPlayer(user)) return denied(user);
+  if (request.method === "GET") return guarded("player_messages_failed", "Your messages could not be loaded. Try again.", async () => answer(await playerMessages(deps.database, user!.id)));
+  const body = await request.json().catch(() => undefined);
+  return guarded("player_message_failed", "The message could not be sent. Try again.", async () => {
+    const result = await sendPlayerMessage(deps, user!, body);
+    return result.ok ? answer({ ok: true, message: result.message }) : answer({ error: result.error }, result.status);
+  });
+}
+
+/** POST /api/player/messages/read: the player has read their thread and announcements. */
+export async function playerReadRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
+  if (!sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
+  if (!isPlayer(user)) return denied(user);
+  return guarded("player_messages_read_failed", "Could not mark as read.", async () => { await markPlayerRead(deps, user!.id); return answer({ ok: true }); });
+}
+
+/** GET /api/messages: the team's inbox. Admins and staff. */
+export async function inboxRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
+  if (!canUseInbox(user)) return denied(user);
+  return guarded("messages_inbox_failed", "The inbox could not be loaded. Try again.", async () => answer({ threads: await inbox(deps.database), unread: await staffUnread(deps.database) }));
+}
+
+const NOT_FOUND = () => answer({ error: "This player was not found." }, 404);
+/**
+ * A player addressing a thread by id (their own or another's) is refused like every staff API (403, the plan 0067 guard in player-access.test.ts): players have only their own
+ * thread, at /api/player/messages, which takes no id. The page /messages/<id> is not found for a player.
+ */
+const threadDenied = (user: Viewer | null | undefined) => denied(user);
+
+/** GET and POST /api/messages/<player account id>: a thread for the team (POST `{ body }` replies). Admins and staff; an unknown or non-player account is 404. */
+export async function staffThreadRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined, accountId: string): Promise<Response> {
+  if (request.method !== "GET" && !sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
+  if (!canUseInbox(user)) return threadDenied(user);
+  if (request.method === "GET") return guarded("messages_thread_failed", "The thread could not be loaded. Try again.", async () => {
+    const thread = await staffThread(deps.database, accountId);
+    return thread ? answer(thread) : NOT_FOUND();
+  });
+  const body = await request.json().catch(() => undefined);
+  return guarded("messages_reply_failed", "The message could not be sent. Try again.", async () => {
+    const result = await sendStaffMessage(deps, user!, accountId, body);
+    return result.ok ? answer({ ok: true, message: result.message }) : answer({ error: result.error }, result.status);
+  });
+}
+
+/** POST /api/messages/<player account id>/read: the team has read the thread. */
+export async function staffReadRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined, accountId: string): Promise<Response> {
+  if (!sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
+  if (!canUseInbox(user)) return threadDenied(user);
+  return guarded("messages_staff_read_failed", "Could not mark as read.", async () => {
+    if (!(await threadPlayer(deps.database, accountId))) return NOT_FOUND();
+    await markStaffRead(deps, user!, accountId);
+    return answer({ ok: true });
+  });
+}
+
+/** GET and POST /api/messages/announcements: the list (admins and staff read) and a new announcement (admins only, `{ body, audience }`). */
+export async function announcementsRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
+  if (request.method !== "GET" && !sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
+  if (request.method === "GET") {
+    if (!canUseInbox(user)) return denied(user);
+    return guarded("announcements_failed", "Announcements could not be loaded. Try again.", async () => answer({ announcements: await listAnnouncements(deps.database) }));
+  }
+  if (!canAnnounce(user)) return denied(user);
+  const body = await request.json().catch(() => undefined);
+  return guarded("announcement_failed", "The announcement could not be sent. Try again.", async () => {
+    const result = await postAnnouncement(deps, user!, body);
+    return result.ok ? answer({ ok: true, id: result.id, recipients: result.recipients }) : answer({ error: result.error }, result.status);
+  });
+}

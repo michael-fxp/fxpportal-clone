@@ -15,6 +15,7 @@ import { MarketAdminCard } from "@/components/market-admin-card";
 import { adminMarket } from "@/server/market";
 import { OpportunityRequestsAdminCard } from "@/components/opportunity-requests-admin-card";
 import { adminPlayerRequests } from "@/server/opportunity-requests";
+import { staffThreadHref } from "@/lib/messages";
 
 export const dynamic = "force-dynamic";
 
@@ -51,5 +52,6 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const market = stage ? await adminMarket(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_market_read_failed" })); return null; }) : null;
   // Issue #231: the player's opportunity requests and the request pause. A failed read hides the section.
   const requests = stage ? await adminPlayerRequests(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_requests_read_failed" })); return null; }) : null;
-  return <><PlayerDetail detail={detail} now={Date.now()} />{stage && <div className="admin-grid"><PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}</div>}</>;
+  // Issue #266: Message opens the player's thread (a player with no portal account has none).
+  return <><PlayerDetail detail={detail} now={Date.now()} messagesHref={stage ? staffThreadHref(stage.accountId) : null} />{stage && <div className="admin-grid"><PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}</div>}</>;
 }

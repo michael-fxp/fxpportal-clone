@@ -13,7 +13,7 @@ import { PortalThemeProvider } from "./ui/portal-theme";
 const PLAYER_PORTAL = { className: "ds-player-menu", theme: "dark" } as const;
 
 export type { PlayerStripStep } from "./player-stepper";
-export type PlayerTab = { label: string; href: string; icon: IconName; current?: boolean };
+export type PlayerTab = { label: string; href: string; icon: IconName; current?: boolean; /** Portal issue #266: an unread count on the tab's icon, shown above zero (99+ above 99). */ badge?: number };
 
 /**
  * The player's own frame (issue #171): mobile first at 375px, one column, no sidebar, breadcrumbs or search. FXP gold #C9A050 on dark #091418.
@@ -118,7 +118,9 @@ export function PlayerTabBar({ tabs, link, label = "Pages" }: { tabs: readonly P
     <nav className="ds-player-tabs" aria-label={label}>
       <ul className="ds-player-tabs__items" role="list">
         {tabs.map(tab => {
-          const content = <><Icon name={tab.icon} size={24} weight={tab.current ? "fill" : "regular"} /><span>{tab.label}</span></>;
+          const icon = <Icon name={tab.icon} size={24} weight={tab.current ? "fill" : "regular"} />;
+          const badge = tab.badge && tab.badge > 0 ? (tab.badge > 99 ? "99+" : String(tab.badge)) : null;
+          const content = <>{badge ? <span className="ds-player-tabs__icon">{icon}<span className="ds-player-tabs__badge" aria-hidden="true">{badge}</span></span> : icon}<span>{tab.label}{badge && <span className="sr-only">, {badge} unread</span>}</span></>;
           const props = { className: "ds-player-tabs__tab", "aria-current": tab.current ? "page" as const : undefined };
           return <li key={tab.href}>{link ? link(tab, content, props) : <a href={tab.href} {...props}>{content}</a>}</li>;
         })}

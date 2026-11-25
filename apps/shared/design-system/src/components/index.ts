@@ -87,6 +87,7 @@ export * from "./progress-ring";
 export * from "./readiness";
 export * from "./home-cards";
 export * from "./member-card";
+export * from "./messages";
 export * from "./market";
 export * from "./opportunities";
 export { CompletionScreen } from "./completion-screen";
