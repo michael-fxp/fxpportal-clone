@@ -43,7 +43,7 @@ function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
  * and the position with its mini pitch, from the same passport countries and positions; the age, pathway and list badge follow on one muted line, all in one player card.
  * For an admin the band's right edge holds Message (coming soon), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean }) {
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #232: false on Me, where the club card above leads with the shield; the age, pathway and list line stays. */ identity?: boolean }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
   const [editing, setEditing] = useState(editingAtStart), [notice, setNotice] = useState<Notice>(null), [syncing, setSyncing] = useState(false);
   async function sync() {
@@ -65,8 +65,8 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
     <div className={admin ? "player-detail" : "player-detail ds-glass-backdrop"}>
       {!admin ? (
         <header className="player-detail__identity">
-          <PlayerShieldCard className="ds-player-shell__shield" as="h1" name={player.name} country={primaryCountry?.name} flag={primaryCountry?.code} position={cardPosition(player.positions)}
-            avatar={avatarSeed ? <Avatar name={player.name} seed={avatarSeed} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} />
+          {identity && <PlayerShieldCard className="ds-player-shell__shield" as="h1" name={player.name} country={primaryCountry?.name} flag={primaryCountry?.code} position={cardPosition(player.positions)}
+            avatar={avatarSeed ? <Avatar name={player.name} seed={avatarSeed} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} />}
           <p className="player-detail__facts">
             {[player.age === null ? "" : `Age ${player.age}`, `${pathwayLabel(player.window)} Pathway`].filter(Boolean).join(" · ")}
             {badge && <span className="player-detail__badge"><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>}
@@ -256,7 +256,7 @@ function ComingSoon({ title }: { title: string }) {
 }
 
 /** The page's client part: keeps the tab in `?tab=` (the browser's back button returns to the previous tab) and names the breadcrumb after the player. A player's own Home sets no title: the crumb stays Home. */
-export function PlayerDetail({ detail, now, audience = "admin", avatarSeed }: { detail: Detail; now: number; audience?: DetailAudience; avatarSeed?: string }) {
+export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, identity = true }: { detail: Detail; now: number; audience?: DetailAudience; avatarSeed?: string; identity?: boolean }) {
   const params = useSearchParams(), tab = detailTab(params.get("tab"), audience), router = useRouter();
   useCrumbTitle(audience === "admin" ? detail.player.name : "");
   function select(next: DetailTab) {
@@ -265,5 +265,5 @@ export function PlayerDetail({ detail, now, audience = "admin", avatarSeed }: { 
     query.set("tab", next);
     window.history.pushState(null, "", `?${query}`);
   }
-  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} avatarSeed={avatarSeed} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
+  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} avatarSeed={avatarSeed} identity={identity} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
 }

@@ -1,0 +1,31 @@
+/* Issue #232: "How clubs see you" (Portal Pack screen 11): the club card, its tiles, the highlight block and the share note. Token colours only, so it follows the player shell and the public page. */
+.ds-club-card{display:grid;gap:var(--space-3);min-width:0;padding:var(--card-pad,var(--space-4));border-radius:var(--card-radius,20px);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.ds-club-card__eyebrow{margin:0;font-size:13px;font-weight:500;letter-spacing:.22em;text-transform:uppercase;color:var(--fxp-gold,var(--accent))}
+.ds-club-card__hero{display:grid;justify-items:center;gap:var(--space-3);min-width:0}
+.ds-club-card__facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2) var(--space-3);width:100%;margin:0}
+.ds-club-card__facts>div{display:grid;gap:2px;min-width:0}
+.ds-club-card__facts dt{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.ds-club-card__facts dd{margin:0;font-size:16px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.ds-club-card__empty{font-weight:400;color:var(--muted)}
+.ds-club-card__tiles{display:grid;grid-template-columns:1fr;gap:var(--space-2);margin:0;padding:0;list-style:none}
+.ds-club-tile{display:grid;gap:var(--space-1,4px);min-width:0;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--inner-radius,12px);background:var(--canvas)}
+.ds-club-tile__label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;letter-spacing:.18em;text-transform:uppercase;color:var(--fxp-gold,var(--accent))}
+.ds-club-tile__title{font-size:16px;font-weight:700;line-height:1.3;color:var(--ink);overflow-wrap:anywhere}
+.ds-club-tile__detail{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;line-height:1.4;color:var(--muted)}
+.ds-club-highlight{display:grid;gap:var(--space-2);min-width:0}
+.ds-club-highlight__title{display:inline-flex;align-items:center;gap:var(--space-2);margin:0;font-size:16px;font-weight:700;color:var(--ink)}
+.ds-club-highlight__video{display:block;width:100%;max-height:60vh;border-radius:var(--inner-radius,12px);background:#000}
+.ds-club-highlight__link{display:inline-flex;align-items:center;gap:6px;color:var(--gold-text,var(--accent));font-weight:600}
+.ds-club-highlight__empty{margin:0;font-size:14px;color:var(--muted)}
+.ds-club-card__actions{display:grid;gap:var(--space-2)}
+.ds-club-card__actions>*{min-width:0}
+.ds-club-card__actions :is(a,button){width:100%}
+.ds-club-card__reason{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.ds-share-link{display:grid;gap:4px}
+.ds-share-link__note{min-height:1.4em;margin:0;font-size:13px;color:var(--muted)}
+.ds-share-link__url{overflow-wrap:anywhere;color:var(--ink)}
+@media (min-width:720px){
+  .ds-club-card__hero{grid-template-columns:auto minmax(0,1fr);align-items:center;justify-items:start}
+  .ds-club-card__tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ds-club-card__actions{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+}

@@ -89,6 +89,8 @@ export * from "./opportunities";
 export { CompletionScreen } from "./completion-screen";
 export * from "./player-identity";
 export * from "./player-shield-card";
+export { ClubCard, ClubHighlight, ShareLinkButton } from "./club-card";
+export type { ClubCardFact, ClubCardTile } from "./club-card";
 export * from "./player-shell";
 export * from "./player-contacts-card";
 export { PlayerStepStrip } from "./player-stepper";

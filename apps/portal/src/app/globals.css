@@ -51,6 +51,11 @@
 /* My profile (#171): standalone shield centred over the ambient glow, then one muted facts block under it. */
 .player-detail__identity{display:grid;justify-items:center;gap:var(--card-gap);min-width:0}
 .player-detail__facts{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--space-2);margin:0;color:var(--muted);font-size:14px}
+/* Issue #232: the club card's passport flags, and the Me tab's stack (club card, then the profile tabs, then Settings). */
+.club-card__flags{display:inline-flex;flex-wrap:wrap;gap:6px}
+.club-card__flag{width:22px;height:16px;border-radius:2px;background-size:cover}
+.player-me{display:grid;gap:var(--space-4);min-width:0}
+.club-share-page{display:grid;gap:var(--space-4);width:100%;max-width:720px;margin:0 auto}
 .ds-detail-header__part:has(+.player-detail__badge){margin-right:-13px}
 .player-detail__panel{min-width:0}
 /* The pay page (plan 0088): one card; the receipt opens it with no space of its own above. */
