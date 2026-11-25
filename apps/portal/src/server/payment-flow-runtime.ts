@@ -33,7 +33,7 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
     // Plan 0109: the switch as it stands (D1 setting or env); off, no parent account is made.
     flowEnabled: () => flowEnabled(env.DB as D1Database),
     // Issue #176: Zoho Books for the Confirmed Payment Invoices. Without credentials, or read-only (always on staging), the invoices wait and the job retries.
-    invoices: zohoProvider,
+    invoices: () => zohoProvider(),
     // Issue #175: the Airwallex rates, taken again when an expired offer is reopened.
     fx: await fxSource(),
     // Issue #225: the Acceptance Letter's sender and BCC (plain settings, not secrets). Without LETTER_MAIL_FROM the mailer's RESEND_MAIL_FROM sends it; without LETTER_MAIL_BCC there is no BCC.

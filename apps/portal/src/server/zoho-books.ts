@@ -5,7 +5,7 @@ import { envValue } from "./runtime-env";
 /**
  * Zoho Books (issue #176): the invoice of each confirmed receipt. A self-client OAuth refresh token is exchanged for an access token (cached until shortly before it expires);
  * every call names the organization. The settings are Worker secrets or the encrypted env file (runtime-env.ts), as GHL's are; nothing here is ever logged but an event name and
- * an HTTP status. Staging is read-only whatever the setting says (as GHL), so no test can write to the owner's books.
+ * an HTTP status. Staging is read-only whatever the setting says (as GHL), so no test can write to the owner's books. Nothing runs unless ZOHO_BOOKS_ENABLED is `true` (issue #217).
  *
  * `InvoiceProvider` is what the invoice job (invoices.ts) uses; tests pass a fake one, or a fake `fetchImpl` to this client.
  */
@@ -37,7 +37,7 @@ export type InvoiceProvider = {
   /** Without a VAT tax set up, a VAT invoice cannot be issued. */
   canIssueVat: boolean;
 };
-export type ProviderAnswer = InvoiceProvider | "unconfigured" | "read_only";
+export type ProviderAnswer = InvoiceProvider | "disabled" | "unconfigured" | "read_only";
 
 export class ZohoError extends Error { constructor(readonly code: string) { super(code); } }
 const log = (event: string, extra: Record<string, unknown> = {}) => console.error(JSON.stringify({ event, ...extra }));
@@ -46,21 +46,35 @@ const log = (event: string, extra: Record<string, unknown> = {}) => console.erro
 export const zohoBaseOk = (value: string, kind: "api" | "accounts") => /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/.*)?$/.test(value)
   || (kind === "api" ? /^https:\/\/(www\.)?zohoapis\.[a-z.]{2,10}\/books\/v3$/ : /^https:\/\/accounts\.zoho\.[a-z.]{2,10}$/).test(value);
 
-/** The Zoho settings, or why there are none (missing credentials: the invoices wait and the job retries, decision Q5). Never throws. */
-export async function zohoConfig(): Promise<ZohoConfig | "unconfigured"> {
+/**
+ * Issue #217: the ZOHO_BOOKS_ENABLED switch. On only for the value `true` (any case, spaces trimmed); unset, empty or anything else is off. Off is the default: no invoice row,
+ * no Zoho call, no retry (invoices.ts). A change needs a redeploy, as GHL_READ_ONLY does.
+ */
+export const zohoBooksEnabled = (value: string | undefined) => value?.trim().toLowerCase() === "true";
+
+type SettingReader = (name: string) => Promise<string | undefined>;
+
+/**
+ * The Zoho settings, or why there are none. `"disabled"` (issue #217) is checked first: the switch is off, or cannot be read. `"unconfigured"`: the switch is on but a credential
+ * or a base is missing or wrong; that is logged as `zoho_enabled_unconfigured` and the invoices wait without a try. Never throws. `read` and `environment` are for tests.
+ */
+export async function zohoConfig(read: SettingReader = envValue, environment: () => Promise<string> = appEnvironment): Promise<ZohoConfig | "disabled" | "unconfigured"> {
+  try {
+    if (!zohoBooksEnabled(await read("ZOHO_BOOKS_ENABLED"))) return "disabled";
+  } catch { log("zoho_flag_failed"); return "disabled"; }
   try {
     const names = ["ZOHO_BOOKS_CLIENT_ID", "ZOHO_BOOKS_CLIENT_SECRET", "ZOHO_BOOKS_REFRESH_TOKEN", "ZOHO_BOOKS_ORGANIZATION_ID", "ZOHO_BOOKS_API_BASE", "ZOHO_ACCOUNTS_BASE", "ZOHO_BOOKS_ITEM_ID", "ZOHO_BOOKS_VAT_TAX_ID", "ZOHO_BOOKS_READ_ONLY"] as const;
-    const [clientId, clientSecret, refreshToken, organizationId, apiBase, accountsBase, itemId, vatTaxId, readOnly] = await Promise.all(names.map(name => envValue(name)));
+    const [clientId, clientSecret, refreshToken, organizationId, apiBase, accountsBase, itemId, vatTaxId, readOnly] = await Promise.all(names.map(name => read(name)));
     const api = (apiBase || "https://www.zohoapis.com/books/v3").replace(/\/+$/, ""), accounts = (accountsBase || "https://accounts.zoho.com").replace(/\/+$/, "");
-    if (!clientId || !clientSecret || !refreshToken || !organizationId || !zohoBaseOk(api, "api") || !zohoBaseOk(accounts, "accounts")) return "unconfigured";
-    return { clientId, clientSecret, refreshToken, organizationId, apiBase: api, accountsBase: accounts, itemId, vatTaxId, readOnly: isReadOnly(readOnly) || (await appEnvironment()) === "staging" };
+    if (!clientId || !clientSecret || !refreshToken || !organizationId || !zohoBaseOk(api, "api") || !zohoBaseOk(accounts, "accounts")) { log("zoho_enabled_unconfigured"); return "unconfigured"; }
+    return { clientId, clientSecret, refreshToken, organizationId, apiBase: api, accountsBase: accounts, itemId, vatTaxId, readOnly: isReadOnly(readOnly) || (await environment()) === "staging" };
   } catch { log("zoho_config_failed"); return "unconfigured"; }
 }
 
 /** The provider for the Worker: the client, or why there is none. */
-export async function zohoProvider(): Promise<ProviderAnswer> {
-  const config = await zohoConfig();
-  if (config === "unconfigured") return "unconfigured";
+export async function zohoProvider(read?: SettingReader, environment?: () => Promise<string>): Promise<ProviderAnswer> {
+  const config = await zohoConfig(read, environment);
+  if (config === "disabled" || config === "unconfigured") return config;
   return config.readOnly ? "read_only" : zohoClient(config);
 }
 

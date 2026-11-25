@@ -19,6 +19,8 @@ import type { InvoiceProvider } from "./zoho-books";
  * A row is claimed (status `issuing`, a random claim) before any call; every write checks the claim, so two runs never issue the same row. A claim older than the lease is taken
  * over. A failure marks it `failed`; the scheduled job retries it up to INVOICE_MAX_ATTEMPTS, then the funds reviewers are told once. Without Zoho credentials the rows stay
  * `ready` and the job retries later (decision Q5); this never blocks the player's unlock. Logs carry an event name only.
+ * Issue #217: all of this runs only with ZOHO_BOOKS_ENABLED=true. Off (the default), no row is made and nothing is called.
+ * The rows come from `plan_payments`, so turning it on picks up the receipts confirmed while it was off (receipts before migration 0046 stay out, `no_invoice`).
  */
 export const INVOICE_MAX_ATTEMPTS = 5;
 const LEASE_MS = 10 * 60_000;
@@ -58,13 +60,16 @@ export async function syncInvoices(database: D1Database, at: string, submissionI
 export async function processInvoices(deps: FlowDeps, submissionId?: string): Promise<number> {
   try {
     const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), lease = iso(nowMs - LEASE_MS);
+    // Issue #217: with ZOHO_BOOKS_ENABLED off, nothing at all: no invoice row, no Zoho call, no retry, no report. The invoice details are still collected (invoice-details.ts).
+    const provider = deps.invoices ? await deps.invoices().catch(() => "unconfigured" as const) : "unconfigured";
+    if (provider === "disabled") return 0;
     await syncInvoices(database, at, submissionId);
     const { results } = await database.prepare(`SELECT payment_id FROM plan_invoices WHERE ${CLAIMABLE}${submissionId ? " AND submission_id = ?" : ""} ORDER BY attempts, created_at, payment_id LIMIT 20`)
       .bind(INVOICE_MAX_ATTEMPTS, lease, ...(submissionId ? [submissionId] : [])).all<{ payment_id: string }>();
     let issued = 0;
     if (results.length) {
-      const provider = deps.invoices ? await deps.invoices().catch(() => "unconfigured" as const) : "unconfigured";
-      if (provider === "unconfigured" || provider === "read_only") log(provider === "read_only" ? "zoho_read_only" : "zoho_unconfigured");
+      // Switch on but no usable credentials: the rows wait unclaimed (no try is used up) and each run logs it; they are issued once the settings are there.
+      if (provider === "unconfigured" || provider === "read_only") log(provider === "read_only" ? "zoho_read_only" : "zoho_enabled_unconfigured");
       else for (const row of results) if (await issueInvoice(deps, provider, row.payment_id, nowMs)) issued++;
     }
     await reportGivenUp(deps, at);

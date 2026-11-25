@@ -96,7 +96,7 @@ export type FlowDeps = {
   ghl?: () => Promise<GhlConfig>;
   /** Plan 0109: the payment_flow_v2 switch as it stands now (D1 setting or env). Off: no parent account is made. Without it the D1 setting is read. */
   flowEnabled?: () => Promise<boolean>;
-  /** Issue #176: the Zoho Books client, or why there is none. Without it the invoices wait ("unconfigured") and the scheduled job retries them. */
+  /** Issue #176: the Zoho Books client, or why there is none. Without it the invoices wait ("unconfigured") and the scheduled job retries them. "disabled" (issue #217): no invoice at all. */
   invoices?: () => Promise<ProviderAnswer>;
   /** Issue #175: the exchange rates (Airwallex in the Worker), taken again when an expired offer is reopened. Without it (tests only) the admin's fx: settings are locked, as in issue #180. */
   fx?: FxSource;

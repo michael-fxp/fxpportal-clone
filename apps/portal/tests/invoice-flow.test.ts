@@ -12,7 +12,7 @@ import { invoicePrefill, submitInvoiceDetails, workOpenFor } from "../src/server
 import { completePlayerTask, playerTasks } from "../src/server/player-tasks";
 import { ownContactId } from "../src/server/own-contact";
 import { chooseCvForm } from "../src/server/cv";
-import { clearZohoTokens, zohoBaseOk, zohoClient } from "../src/server/zoho-books";
+import { clearZohoTokens, zohoBaseOk, zohoBooksEnabled, zohoClient, zohoProvider } from "../src/server/zoho-books";
 import type { InvoiceContact, InvoiceLine, InvoiceProvider } from "../src/server/zoho-books";
 import { INVOICE_CONFIRM_TEXT, INVOICE_SCREEN_TITLE, WORK_LOCKED_MESSAGE, vatState } from "../src/lib/invoice";
 import { INVOICE_SUBJECT } from "../src/lib/payment-flow-mail";
@@ -314,4 +314,90 @@ test("the Zoho Books client: one token refresh, the organization on every call, 
   assert.equal(zohoBaseOk("https://evil.example/books/v3", "api"), false);
   assert.equal(zohoBaseOk("https://accounts.zoho.com", "accounts"), true);
   assert.equal(zohoBaseOk("http://accounts.zoho.com", "accounts"), false);
+});
+
+/** Issue #217: a fake setting reader (no env file is read) that records the names asked for, and a fetch that fails the test if anything calls the network. */
+const settings = (values: Record<string, string>) => {
+  const asked: string[] = [];
+  return { asked, read: async (name: string) => { asked.push(name); return values[name]; } };
+};
+const CREDENTIALS = { ZOHO_BOOKS_CLIENT_ID: "id", ZOHO_BOOKS_CLIENT_SECRET: "secret", ZOHO_BOOKS_REFRESH_TOKEN: "refresh", ZOHO_BOOKS_ORGANIZATION_ID: "org", ZOHO_BOOKS_API_BASE: "https://www.zohoapis.eu/books/v3", ZOHO_ACCOUNTS_BASE: "https://accounts.zoho.eu" };
+async function noNetwork<T>(work: () => Promise<T>): Promise<{ value: T; calls: number; logged: string[] }> {
+  const realFetch = globalThis.fetch, error = console.error, log = console.log, logged: string[] = [];
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; throw new Error("no network in this test"); }) as typeof fetch;
+  console.error = (line: unknown) => { logged.push(String(line)); }; console.log = () => undefined;
+  try { return { value: await work(), calls, logged }; } finally { globalThis.fetch = realFetch; console.error = error; console.log = log; }
+}
+const events = (logged: string[]) => logged.flatMap(line => { try { return [(JSON.parse(line) as { event?: string }).event]; } catch { return []; } });
+
+test("ZOHO_BOOKS_ENABLED: on only for true; unset, empty or anything else is off", () => {
+  for (const value of ["true", "TRUE", " True "]) assert.equal(zohoBooksEnabled(value), true, value);
+  for (const value of [undefined, "", " ", "false", "0", "1", "yes", "on", "truee"]) assert.equal(zohoBooksEnabled(value), false, String(value));
+});
+
+test("the provider: disabled before any credential is read; on without credentials logs zoho_enabled_unconfigured; on with them the client; staging stays read-only", async () => {
+  for (const values of [{}, { ZOHO_BOOKS_ENABLED: "" }, { ZOHO_BOOKS_ENABLED: "false" }, { ...CREDENTIALS, ZOHO_BOOKS_ENABLED: "off" }]) {
+    const reader = settings(values);
+    const { value, calls, logged } = await noNetwork(() => zohoProvider(reader.read, async () => "production"));
+    assert.equal(value, "disabled");
+    assert.deepEqual(reader.asked, ["ZOHO_BOOKS_ENABLED"], "no credential is read with the switch off");
+    assert.equal(calls, 0); assert.deepEqual(events(logged), [], "off is the normal state: nothing logged");
+  }
+  const unreadable = await noNetwork(() => zohoProvider(async () => { throw new Error("no key"); }, async () => "production"));
+  assert.equal(unreadable.value, "disabled", "a switch that cannot be read is off");
+
+  const bare = await noNetwork(() => zohoProvider(settings({ ZOHO_BOOKS_ENABLED: "true" }).read, async () => "production"));
+  assert.equal(bare.value, "unconfigured"); assert.equal(bare.calls, 0);
+  assert.deepEqual(events(bare.logged), ["zoho_enabled_unconfigured"], "on without credentials fails loudly");
+  const badBase = await noNetwork(() => zohoProvider(settings({ ...CREDENTIALS, ZOHO_BOOKS_API_BASE: "https://evil.example/books/v3", ZOHO_BOOKS_ENABLED: "true" }).read, async () => "production"));
+  assert.equal(badBase.value, "unconfigured"); assert.deepEqual(events(badBase.logged), ["zoho_enabled_unconfigured"]);
+
+  const on = await noNetwork(() => zohoProvider(settings({ ...CREDENTIALS, ZOHO_BOOKS_ENABLED: "true" }).read, async () => "production"));
+  assert.equal(typeof on.value, "object", "the client, as before (issue #176)"); assert.equal(on.calls, 0, "making the client calls nothing");
+  const staging = await noNetwork(() => zohoProvider(settings({ ...CREDENTIALS, ZOHO_BOOKS_ENABLED: "true" }).read, async () => "staging"));
+  assert.equal(staging.value, "read_only", "staging is read-only even with the switch on");
+  const readOnly = await noNetwork(() => zohoProvider(settings({ ...CREDENTIALS, ZOHO_BOOKS_ENABLED: "true", ZOHO_BOOKS_READ_ONLY: "true" }).read, async () => "production"));
+  assert.equal(readOnly.value, "read_only");
+});
+
+test("switch off: confirming a payment makes no invoice row, calls nothing and retries nothing; the invoice details are still collected and the work opens", async () => {
+  const { proxy, database, flow, details, invoices } = await setup(["proof_uploaded"], { zoho: null });
+  try {
+    const me = player("proof_uploaded"), off = settings({ ...CREDENTIALS, ZOHO_BOOKS_ENABLED: "false" });
+    const offFlow: FlowDeps = { ...flow, invoices: () => zohoProvider(off.read, async () => "production") };
+    const offAct = (body: unknown) => quietly(() => planAction(jsonRequest(`/api/approvals/${sub("proof_uploaded")}/plan`, body), offFlow, LORE, sub("proof_uploaded")));
+    const run = await noNetwork(async () => {
+      assert.equal(await playerRedirect(database, me), "/player/invoice-details", "the gate still asks for the details");
+      assert.equal((await details("proof_uploaded", DETAILS, offFlow)).status, 200);
+      assert.equal((await offAct({ action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-17" })).status, 200);
+      assert.equal((await offAct({ action: "funds_received" })).status, 200);
+      for (let i = 0; i < 3; i++) assert.equal(await processInvoices(offFlow), 0, "the scheduled job does nothing");
+    });
+    assert.equal(run.calls, 0, "no Zoho call");
+    assert.ok(!events(run.logged).some(event => event?.startsWith("zoho_") || event === "invoice_job_failed"), "no Zoho or invoice job error");
+    assert.deepEqual(await invoices("proof_uploaded"), [], "no invoice record");
+    assert.ok(await database.prepare("SELECT 1 FROM invoice_details WHERE submission_id = ?").bind(sub("proof_uploaded")).first(), "details stored");
+    assert.equal(await playerRedirect(database, me), null); assert.equal(await workOpenFor(database, me.id), true);
+    assert.ok(off.asked.every(name => name === "ZOHO_BOOKS_ENABLED"), "no credential read");
+
+    // Switched on later (today's behaviour): the receipt is picked up and issued once.
+    const later = fakeZoho();
+    assert.equal(await quietly(() => processInvoices({ ...flow, invoices: async () => later.provider })), 1);
+    assert.deepEqual((await invoices("proof_uploaded")).map(row => row.status), ["issued"]);
+  } finally { await proxy.dispose(); }
+});
+
+test("switch on without credentials: the invoice waits, unclaimed, with zoho_enabled_unconfigured logged each run; no Zoho call and no try used up", async () => {
+  const { proxy, flow, act, details, invoices } = await setup(["proof_uploaded"], { zoho: null });
+  try {
+    const bare: FlowDeps = { ...flow, invoices: () => zohoProvider(settings({ ZOHO_BOOKS_ENABLED: "true" }).read, async () => "production") };
+    assert.equal((await details("proof_uploaded", DETAILS, bare)).status, 200);
+    assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-17" })).status, 200);
+    assert.equal((await act("proof_uploaded", { action: "funds_received" })).status, 200);
+    const run = await noNetwork(async () => { for (let i = 0; i < 3; i++) assert.equal(await processInvoices(bare), 0); });
+    assert.equal(run.calls, 0);
+    assert.ok(events(run.logged).filter(event => event === "zoho_enabled_unconfigured").length >= 3, "a clear error on every run");
+    assert.deepEqual((await invoices("proof_uploaded")).map(row => [row.status, row.attempts]), [["ready", 0]], "no retry loop: nothing is claimed or tried");
+  } finally { await proxy.dispose(); }
 });

@@ -43,7 +43,8 @@ Settings are committed as dotenvx ciphertext in `.env.production` and `.env.stag
 | `CV_PHOTO_SIGNING_KEY` | Random 32-byte secret that signs the 5-minute photo URLs the CV Generator fetches (issue #164) |
 | `SEARCH_ENGINE_TOKEN` | Must match the search engine's token |
 | `SYNC_CRON_SECRET` | Must match the contact-sync Worker's secret |
-| `ZOHO_BOOKS_CLIENT_ID`, `ZOHO_BOOKS_CLIENT_SECRET`, `ZOHO_BOOKS_REFRESH_TOKEN`, `ZOHO_BOOKS_ORGANIZATION_ID` | Zoho Books self-client OAuth (issue #176): the Confirmed Payment Invoices. Without them the invoices wait and the payment job retries |
+| `ZOHO_BOOKS_ENABLED` | Zoho Books switch (issue #217). Off unless `true`; unset or empty is off. Off: confirmed payments make no invoice record, no Zoho call and no retry (the invoice details are still collected). On without the four credentials: `zoho_enabled_unconfigured` is logged and the invoices wait. Staging stays read-only either way. Needs a redeploy |
+| `ZOHO_BOOKS_CLIENT_ID`, `ZOHO_BOOKS_CLIENT_SECRET`, `ZOHO_BOOKS_REFRESH_TOKEN`, `ZOHO_BOOKS_ORGANIZATION_ID` | Zoho Books self-client OAuth (issue #176): the Confirmed Payment Invoices. Used only with `ZOHO_BOOKS_ENABLED=true`; without them the invoices wait |
 | `ZOHO_BOOKS_API_BASE`, `ZOHO_ACCOUNTS_BASE` | The data centre's Books API and accounts addresses (https Zoho addresses only) |
 | `ZOHO_BOOKS_ITEM_ID`, `ZOHO_BOOKS_VAT_TAX_ID`, `ZOHO_BOOKS_READ_ONLY` | Optional program item, the inclusive VAT tax for a VAT tick, and read-only (always on in staging) |
 
