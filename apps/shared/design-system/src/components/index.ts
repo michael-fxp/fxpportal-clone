@@ -14,6 +14,7 @@ export * from "./embedded-frame";
 export * from "./choice-group";
 export * from "./button-group";
 export * from "./action-group";
+export * from "./start-choice";
 export * from "./channel-logo";
 export * from "./payment-channel-field";
 export * from "./wizard";

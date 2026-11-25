@@ -53,3 +53,17 @@
 @media (forced-colors:active){.ds-button-group{border-color:ButtonText}.ds-button-group>*+*::before{background:ButtonText}}
 /* In the dark detail-header band the default group takes the band's colors. */
 .ds-detail-header__actions .ds-button-group--default{--bg-bg:transparent;--bg-line:var(--hero-line);--bg-ink:var(--hero-ink);--bg-hover:var(--hero-hover);--bg-press:var(--hero-hover);--bg-divider:var(--hero-line)}
+/* StartChoice (issue #235): ways to start a task as large buttons; theme tokens set every color (light and dark). */
+.ds-start-choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.ds-start-choice__option{display:flex;align-items:flex-start;gap:12px;min-width:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+.ds-start-choice__option:hover:not(:disabled){background:var(--surface-subtle,var(--soft));border-color:var(--gold-text)}
+.ds-start-choice__option:active:not(:disabled){background:var(--gold-surface)}
+.ds-start-choice__option:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-start-choice__option:disabled{opacity:.6;cursor:not-allowed}
+.ds-start-choice__icon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:var(--gold-surface);color:var(--gold-text)}
+.ds-start-choice__text{display:grid;gap:4px;min-width:0}
+.ds-start-choice__title{font-size:15px;font-weight:600;line-height:20px}
+.ds-start-choice__description{color:var(--text-secondary,var(--muted));font-size:13px;line-height:18px}
+@media (max-width:760px){.ds-start-choice{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.ds-start-choice__option{transition:none}}
+@media (forced-colors:active){.ds-start-choice__option{border-color:ButtonText}}

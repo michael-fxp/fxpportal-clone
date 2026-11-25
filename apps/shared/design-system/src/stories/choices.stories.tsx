@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { ChoiceGroup, Dropdown, PaymentChannelField, RangeSlider, RadioGroup, SegmentedControl, SelectionDropdown, Switch, TagInput } from "@fxp/design-system";
+import { ChoiceGroup, Dropdown, PaymentChannelField, RangeSlider, RadioGroup, SegmentedControl, SelectionDropdown, StartChoice, Switch, TagInput } from "@fxp/design-system";
 
 const channels = [
   { value: "zoho", label: "Zoho", icon: "zoho", url: "https://www.zoho.com/" },
@@ -144,5 +144,28 @@ export const Tags: Story = {
     const canvas = within(canvasElement);
     await userEvent.type(canvas.getByRole("combobox", { name: /Skills/ }), "Pace{Enter}");
     await expect(canvas.getByText("Pace")).toBeInTheDocument();
+  },
+};
+
+function StartChoiceDemo() {
+  const [chosen, setChosen] = useState("");
+  return (
+    <div className="story-stack">
+      <StartChoice label="How to start your CV" onChoose={setChosen} options={[
+        { value: "upload", title: "Upload my CV", description: "We read the facts from your PDF and you fill the gaps.", icon: "upload" },
+        { value: "blank", title: "Start blank", description: "Fill in the form yourself.", icon: "edit" },
+      ]} />
+      <p role="status">{chosen ? `Chosen: ${chosen}` : "Nothing chosen yet"}</p>
+    </div>
+  );
+}
+
+export const StartChoiceStory: Story = {
+  name: "Start choice",
+  render: () => <StartChoiceDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /Start blank/ }));
+    await expect(canvas.getByRole("status")).toHaveTextContent("Chosen: blank");
   },
 };

@@ -76,7 +76,8 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
       {formOpen && step !== "start" && (
         <div className="cv-choice">
-          <CvAnswersForm onSubmitted={onChanged} intro="Fill in your details on the FUTXPERFORM CV form. We generate your FXP-branded CV from your answers and review it for accuracy." />
+          {/* Issue #235: a new CV starts with "Upload my CV" or "Start blank"; the upload only prefills this form. */}
+          <CvAnswersForm onSubmitted={onChanged} startChoice={status === "not_started" || status === "own_failed"} intro="Fill in your details on the FUTXPERFORM CV form. We generate your FXP-branded CV from your answers and review it for accuracy." />
           {error && <Alert tone="error">{error}</Alert>}
         </div>
       )}

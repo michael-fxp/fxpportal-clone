@@ -6,6 +6,8 @@ import { CvReviewDetail } from "@/components/cv-review-detail";
 import { session } from "@/server/auth";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { readCvReview, readStaffCv } from "@/server/cv";
+import { staffUploadedCvs } from "@/server/cv-import";
+import { cvFiles } from "@/server/cv-routes";
 import { getRedactedCv, readPartnerSection } from "@/server/cv-redact";
 import type { RedactEnv } from "@/server/cv-redact";
 import type { PartnerSection } from "@/lib/cv-redact";
@@ -44,5 +46,7 @@ export default async function CvReviewPlayer({ params }: { params: Promise<{ id:
       partner = read?.section ?? null;
     } catch { console.error(JSON.stringify({ event: "cv_partner_section_failed" })); }
   }
-  return <CvReviewDetail review={review} now={Date.now()} partner={partner} generatorUrl={generator.startsWith("https://") ? generator : ""} generatorEnv={await appEnvironment()} />;
+  // Issue #235: the CV the player uploaded to prefill the form, staff only; a failed list only hides the link.
+  const uploaded = await staffUploadedCvs(await db(), await cvFiles(), id).catch(() => { console.error(JSON.stringify({ event: "cv_upload_list_failed" })); return []; });
+  return <CvReviewDetail review={review} now={Date.now()} partner={partner} uploadedCv={uploaded[0] ? { fileName: uploaded[0].fileName, uploadedAt: uploaded[0].uploadedAt } : null} generatorUrl={generator.startsWith("https://") ? generator : ""} generatorEnv={await appEnvironment()} />;
 }

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewFile, cvReviewUrl, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { PartnerSection } from "@/lib/cv-redact";
@@ -58,7 +58,7 @@ const VERSION_TRIGGER_LABEL: Record<CvVersionTrigger, string> = {
   admin_upload: "Uploaded by admin",
 };
 
-export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = "production", partner = null }: { review: CvReview; now: number; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; generatorEnv?: GeneratorEnv; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
+export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = "production", partner = null, uploadedCv = null }: { review: CvReview; now: number; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string } | null; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; generatorEnv?: GeneratorEnv; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
   const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review, portal = Boolean(review.portalFlow);
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
@@ -225,6 +225,13 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
         </dl>
       </Card>
       <CvAnswersPanel answers={review.answers} latestNote={review.latestNote} generated={review.source === "generated" && !portal} />
+      {uploadedCv && (
+        <Card>
+          <h2 className="section-title">CV the player uploaded</h2>
+          <p className="cv-card__text">Staff only. The player uploaded {uploadedCv.fileName} on {eventDate(uploadedCv.uploadedAt)} to fill in the CV form. It is never shared with partners: their CV is the one made on the FUTXPERFORM template.</p>
+          <div className="cv-card__actions"><a className={buttonClass({ variant: "secondary" })} href={`/api/cv-review/${id}/upload`} target="_blank" rel="noopener noreferrer"><Icon name="file-pdf" size={16} /> Open uploaded CV</a></div>
+        </Card>
+      )}
       {review.versions && review.versions.length > 0 && (
         <Card>
           <h2 className="section-title">CV versions</h2>
