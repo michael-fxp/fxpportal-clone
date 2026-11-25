@@ -17,6 +17,8 @@ import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
 import { instalmentTitle, offerToday, playerPlan, secondPayment } from "./payment-flow";
 import { secondPaymentOverdue } from "@/lib/payment-plan";
+import { ONBOARDING_HREF, ONBOARDING_LOCK_MESSAGE, ONBOARDING_OVERDUE, STAFF_ONBOARDING_LOCK_LINE } from "@/lib/onboard-by";
+import { onboardState } from "./onboard-by";
 
 /**
  * Issue #231: live opportunity requests (migration 0065). A live player requests an open opportunity that fits them, once; an admin sets Sent to club, Not a fit or Closed on the
@@ -52,8 +54,8 @@ export async function readPause(database: D1Database, accountId: string): Promis
 
 /* ---------- Issue #264: the request lock ---------- */
 
-/** Why requests are locked. Issue #276 (onboarding lock) adds its reason here; `requestLock` is the one place that decides. */
-export type LockReason = "payment_overdue";
+/** Why requests are locked; `requestLock` is the one place that decides. Issue #276 adds the onboarding lock as the second reason. */
+export type LockReason = "payment_overdue" | "onboarding_overdue";
 export type RequestLock = { locked: false } | { locked: true; reason: LockReason; message: string; title: string; href: string };
 const UNLOCKED: RequestLock = { locked: false };
 
@@ -62,12 +64,20 @@ const UNLOCKED: RequestLock = { locked: false };
  * (`secondPaymentOverdue`, #186: from the day after its due date until it is recorded in full). Recording it in full lifts the lock with no staff action. Old-flow players and plans
  * with nothing left to pay are never locked. The first time an instalment locks, `opportunity_requests_locked` is logged in `plan_events` (once per instalment, conditional insert).
  */
+/**
+ * Issue #276 (owner decision 25 Nov 2026): the second reason. A paid player (Funds received) not complete (profile not live) after the onboard-by date (`offer_expires_on`, calendar
+ * days in the offer's zone). Computed, so it lifts as soon as onboarding is complete. The overdue payment comes first: it is the one the player must clear to keep the plan.
+ * Its `plan_events` rows (start and lift) and the staff alert come from the cron (`runOnboardByJobs`).
+ */
 export async function requestLock(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string): Promise<RequestLock> {
   const database = deps.database, plan = await playerPlan(database, accountId);
   if (!plan) return UNLOCKED;
   const second = await secondPayment(database, plan);
-  const nowMs = (deps.now ?? Date.now)(), today = offerToday(plan, deps.zone ?? "Asia/Manila", nowMs);
-  if (!second || !secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today)) return UNLOCKED;
+  const nowMs = (deps.now ?? Date.now)(), zone = deps.zone ?? "Asia/Manila", today = offerToday(plan, zone, nowMs);
+  if (!second || !secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today)) {
+    const onboarding = await onboardState(database, accountId, zone, nowMs);
+    return onboarding?.overdue ? { locked: true, reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF } : UNLOCKED;
+  }
   const title = instalmentTitle(second);
   await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'opportunity_requests_locked',NULL,?
     WHERE NOT EXISTS (SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'opportunity_requests_locked' AND json_extract(detail_json, '$.seq') = ?)`)
@@ -254,7 +264,10 @@ export async function requestQueue(database: D1Database): Promise<RequestQueue> 
 }
 
 /** A player's requests and pause on their record (/players/<contact id>). Null without a portal account. */
-export type AdminPlayerRequests = { requests: AdminRequest[]; pause: RequestPause; mismatches: number; /** Issue #264: "Requests locked: payment overdue", else null. */ locked: string | null };
+export type AdminPlayerRequests = {
+  requests: AdminRequest[]; pause: RequestPause; mismatches: number;
+  /** Issue #264: "Requests locked: payment overdue"; issue #276: "Requests locked: onboarding overdue"; else null. */ locked: string | null; /** Issue #276: why, else null. */ lockReason: LockReason | null;
+};
 export async function adminPlayerRequests(database: D1Database, contactId: string, lockDeps: { zone?: string; now?: () => number } = {}): Promise<AdminPlayerRequests | null> {
   const accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
@@ -262,7 +275,7 @@ export async function adminPlayerRequests(database: D1Database, contactId: strin
     database.prepare(`${ADMIN_REQUEST_SQL} WHERE r.account_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(accountId).all<AdminRequestDb>(),
     readPause(database, accountId), mismatchesSinceUnpause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
   ]);
-  return { requests: rows.results.map(adminRequest), pause, mismatches, locked: lock.locked ? STAFF_LOCK_LINE : null };
+  return { requests: rows.results.map(adminRequest), pause, mismatches, locked: lock.locked ? lock.reason === "onboarding_overdue" ? STAFF_ONBOARDING_LOCK_LINE : STAFF_LOCK_LINE : null, lockReason: lock.locked ? lock.reason : null };
 }
 
 /* ---------- Routes ---------- */
@@ -275,7 +288,12 @@ export async function playerRequestRoute(request: Request, deps: { database: D1D
   live: () => Promise<boolean>, context: () => Promise<FitContext>): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
-  if (user.role !== "player" || !(await live())) return answer({ error: "Not allowed." }, 403);
+  if (user.role !== "player") return answer({ error: "Not allowed." }, 403);
+  if (!(await live())) {
+    // Issue #276: a player who is not live because onboarding is overdue (or a payment is) is told why (409, the lock's line); any other player who is not live stays refused.
+    const lock = await requestLock(deps, user.id).catch(() => UNLOCKED);
+    return lock.locked ? answer({ error: lock.message }, 409) : answer({ error: "Not allowed." }, 403);
+  }
   const body = await request.json().catch(() => undefined);
   try {
     const result = await requestOpportunity(deps, user.id, await context(), body);

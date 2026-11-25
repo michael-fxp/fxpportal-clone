@@ -60,6 +60,7 @@ import type { ProviderAnswer } from "./zoho-books";
 import { invoiceVoidPending, invoiceViews, processInvoices } from "./invoices";
 import type { InvoiceDetailsView, InvoiceView, VatView } from "./invoices";
 import { vatState } from "@/lib/invoice";
+import { onboardStateForSubmission } from "./onboard-by";
 
 /**
  * The new onboarding payment flow on the server (issue #145, plan 0108, plan 1). The setup rows (saved by onboarding.ts), the activation (Acceptance Letter, account, set-password link),
@@ -1216,6 +1217,8 @@ export type PlanReview = {
    * latest "Need a different date?" request; `canActDueDate`: a funds reviewer can approve or decline it (open).
    */
   secondOverdue: boolean; clubOutreachStartedAt: string | null; dueDateRequest: DueDateRequestView | null; canActDueDate: boolean;
+  /** Issue #276: a paid player not live after the onboard-by date (`offer_expires_on`): requests are locked until onboarding is complete. */
+  onboardingOverdue: boolean;
   /** Review round 4, items 5 and 6: the retry jobs gave up (null otherwise); a funds reviewer can retry. */
   activationFailedAt: string | null; welcomeFailedAt: string | null; welcomeSentAt: string | null;
   /** Issue #225: the letter number (null before the first letter) and whether the letter PDF is stored (staff open it at /api/approvals/[id]/letter). */
@@ -1274,6 +1277,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     readPaymentSettings(database),
   ]);
   const dueDateRequest = dueRequestView(await latestDueRequest(database, id)), today = offerToday(plan, clock.zone ?? "UTC", clock.nowMs ?? Date.now());
+  const onboarding = await onboardStateForSubmission(database, id, clock.zone ?? "UTC", clock.nowMs ?? Date.now()).catch(() => { log("onboard_state_failed"); return null; });
   const login = await loginView(database, plan, viewer.admin ?? viewer.reviewer, events);
   const goals = await loadGoalsView(database, id), pathway = await loadPathwayView(database, id);
   const logged = events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; });
@@ -1321,7 +1325,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null, seq: second.seq, title: instalmentTitle(second) } : null,
     canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
     secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, today), clubOutreachStartedAt: plan.club_outreach_started_at,
-    dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
+    onboardingOverdue: !!onboarding?.overdue, dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at, welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
     ...assets, login, goals, pathway, canClearReview: (!!viewer.admin || viewer.reviewer) && !!goals?.needsReview, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
   };

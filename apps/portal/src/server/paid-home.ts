@@ -12,6 +12,7 @@ import type { OneThing, StageNumber } from "@/lib/player-stage";
 import type { WizardStep } from "@/lib/player-wizard";
 import { countryRegions, listWindows, permittedResults } from "./journey-admin";
 import { newFitCountFor, requestLock } from "./opportunity-requests";
+import { ONBOARDING_ACTION } from "@/lib/onboard-by";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readPlayerStage } from "./player-stage";
@@ -72,7 +73,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     status: status && { stage: status.stage.stage, title: stageShort(status.stage.stage), meta: stageMeta(status.stage, zone, nowMs) },
     unpaidLine: status?.unpaid ? STAGE_UNPAID_LINE : null,
     // Issue #264: while an overdue payment locks requests, paying it is the one thing today.
-    oneThing: lock?.locked ? { title: lock.message, action: { label: "Pay now", href: lock.href } } : oneThingToday({ feedback: feedback ?? [], steps }),
+    oneThing: lock?.locked ? { title: lock.message, action: { label: lock.reason === "onboarding_overdue" ? ONBOARDING_ACTION : "Pay now", href: lock.href } } : oneThingToday({ feedback: feedback ?? [], steps }),
     window, opportunities, result,
   };
 }

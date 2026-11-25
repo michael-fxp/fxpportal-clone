@@ -7,6 +7,8 @@ import type { WhatsappTemplate } from "./payment-flow-contact";
 import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { processInvoices } from "./invoices";
+import { onboardStateOf } from "./onboard-by";
+import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardReminderBody, onboardReminderKind, onboardReminderMail, onboardReminderTitle } from "@/lib/onboard-by";
 
 /**
  * The scheduled jobs of the new payment flow (plan 0108, phase 3; acceptance criteria 14 to 17). `POST /api/payment-flow/cron` runs them, called by the ghl-contact-sync Worker.
@@ -460,5 +462,62 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   await job("invoices", async () => { counts.invoices += await processInvoices(deps); });
 
   console.log(JSON.stringify({ event: "payment_jobs_done", ...counts }));
+  return counts;
+}
+
+/* ---------- Issue #276: the onboard-by countdown, reminders and the onboarding lock ---------- */
+
+export type OnboardJobCounts = { onboardReminders: number; onboardLocks: number; onboardLifts: number };
+type OnboardRow = { id: string; status: string; player_account_id: string; player_email: string; answers_json: string; offer_expires_on: string | null; offer_zone: string | null; profile_live_at: string | null };
+/** A lock is open while its submission has more `onboarding_lock_started` rows than `onboarding_lock_lifted` rows. `?` binds the submission id twice. */
+const LOCK_OPEN_SQL = `(SELECT COUNT(*) FROM plan_events WHERE submission_id = ? AND kind = 'onboarding_lock_started') > (SELECT COUNT(*) FROM plan_events WHERE submission_id = ? AND kind = 'onboarding_lock_lifted')`;
+
+/**
+ * Issue #276 (owner decision 25 Nov 2026: soft lock plus a staff alert), run by the same 15-minute cron as `runPaymentJobs`. For each player's newest new-flow registration:
+ * - Reminders 7 days and 2 days before and on the onboard-by date (`offer_expires_on`, calendar days in the offer's zone), only for a paid player (Funds received) whose profile is not
+ *   live yet (the Window ready score has not reached 100). One window each (`onboardReminderKind`). The in-app notice has a fixed id (`INSERT OR IGNORE`); only the run whose insert
+ *   added it sends the email, so each reminder goes once.
+ * - The day after the date, still not live: one `onboarding_lock_started` event and one in-app alert to the funds reviewers (else the Player Approvers), each with a fixed id.
+ * - Once the lock no longer holds (live, a new date or no longer paid): one `onboarding_lock_lifted` event. The lock itself is computed (`requestLock`), so it lifts at once; the event
+ *   follows within 15 minutes. Nothing about the payment or the plan changes.
+ */
+export async function runOnboardByJobs(deps: FlowDeps): Promise<OnboardJobCounts> {
+  const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString();
+  const counts: OnboardJobCounts = { onboardReminders: 0, onboardLocks: 0, onboardLifts: 0 };
+  const { results } = await database.prepare(`SELECT s.id, s.status, s.player_account_id, s.player_email, s.answers_json, p.offer_expires_on, p.offer_zone, x.profile_live_at
+    FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN payment_plan_extras x ON x.submission_id = s.id
+    WHERE s.flow_version = 2 AND s.player_account_id IS NOT NULL
+    AND s.id = (SELECT n.id FROM onboarding_submissions n WHERE n.player_account_id = s.player_account_id AND n.flow_version = 2 ORDER BY n.submitted_at DESC, n.rowid DESC LIMIT 1)
+    AND ((s.status = 'funds_received' AND x.profile_live_at IS NULL) OR ${LOCK_OPEN_SQL.replaceAll("?", "s.id")})`).all<OnboardRow>();
+  for (const row of results) {
+    try {
+      const state = onboardStateOf(row, deps.zone, nowMs), onboardBy = state.onboardBy ?? "";
+      const kind = state.paid && !state.complete ? onboardReminderKind(state.days) : null;
+      if (kind && state.days !== null) {
+        const added = await database.prepare("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+          .bind(`onboard-reminder:${kind}:${row.id}:${onboardBy}`, row.player_account_id, "onboard_reminder", onboardReminderTitle(state.days), onboardReminderBody(onboardBy), ONBOARDING_HREF, at).run();
+        if (added.meta.changes === 1) {
+          counts.onboardReminders++;
+          await sendLogged(deps, row.id, "player", onboardReminderMail({ to: row.player_email, playerName: nameOf(row), days: state.days, onboardBy, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), `onboard_reminder_${kind}`);
+          await record(deps, row.id, "onboard_reminder_sent", { kind, onboardBy, days: state.days });
+        }
+      }
+      if (state.overdue) {
+        const started = await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'onboarding_lock_started',NULL,? WHERE NOT (${LOCK_OPEN_SQL})`)
+          .bind(crypto.randomUUID(), row.id, at, JSON.stringify({ reason: "onboarding_overdue", onboardBy }), row.id, row.id).run();
+        if (started.meta.changes === 1) {
+          counts.onboardLocks++;
+          const audience = await reviewers(database), title = onboardLockAlertTitle(nameOf(row) || "A player");
+          if (audience.length) await database.batch(audience.map(admin => database.prepare("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+            .bind(`onboard-lock:${row.id}:${onboardBy}:${admin.id}`, admin.id, "onboarding_overdue", title, STAFF_ONBOARDING_BODY, `/approvals/${row.id}`, at)));
+          else log("onboard_lock_no_recipient");
+        }
+      } else {
+        const lifted = await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'onboarding_lock_lifted',NULL,? WHERE ${LOCK_OPEN_SQL}`)
+          .bind(crypto.randomUUID(), row.id, at, JSON.stringify({ reason: state.complete ? "onboarding_complete" : !state.paid ? "not_paid" : "date_changed", onboardBy }), row.id, row.id).run();
+        if (lifted.meta.changes === 1) counts.onboardLifts++;
+      }
+    } catch { log("onboard_job_failed"); }
+  }
   return counts;
 }

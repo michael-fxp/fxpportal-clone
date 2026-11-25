@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Checkbox, MarketHeader, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
-import { MISMATCH_NOTICE, pausedLine } from "@/lib/opportunities";
+import { LOCK_ACTION, MISMATCH_NOTICE, pausedLine } from "@/lib/opportunities";
 import type { LiveOpportunityCard } from "@/lib/opportunities";
 import { failureMessage } from "@/lib/http";
 import type { PlayerOpportunities } from "@/server/opportunity-requests";
@@ -53,8 +53,8 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits" }: { data: P
     <div className="ds-opportunities">
       <MarketHeader eyebrow="Live opportunities" title="Clubs looking now" />
       <PillTabs label="Opportunities" idPrefix="opportunities" tabs={TABS} value={tab} onChange={value => { setTab(value); setOpenId(null); }} />
-      {/* Issue #264: an overdue payment locks requests; the line says why and links to the payment page. */}
-      {data.lock.locked && tab !== "requested" && <Alert tone="error" title={data.lock.title}>{data.lock.message} <a className="link" href={data.lock.href}>Go to payment</a></Alert>}
+      {/* Issue #264: an overdue payment locks requests; issue #276: so does overdue onboarding. The line says why and links to the payment page or to Home's score. */}
+      {data.lock.locked && tab !== "requested" && <Alert tone="error" title={data.lock.title}>{data.lock.message} <a className="link" href={data.lock.href}>{LOCK_ACTION[data.lock.reason]}</a></Alert>}
       {data.pause.paused && tab !== "requested" && <Alert tone="warning">{pausedLine(data.pause.reason)}</Alert>}
       <div id="opportunities-panel" role="tabpanel" aria-labelledby={`opportunities-tab-${tab}`}>
         {tab === "requested"

@@ -5,6 +5,7 @@ import { homeRedirect, playerWizardInput, playerWizardSteps } from "@/lib/player
 import { readinessScore, showsReadiness } from "@/lib/readiness";
 import { ReadinessHomeView, YouAreLiveView } from "@/components/readiness-home";
 import { claimLive, readinessPlan } from "@/server/readiness";
+import { onboardCountdown, onboardState } from "@/server/onboard-by";
 import { ownPlayerPage, ownPlayerProfile } from "@/server/own-player-page";
 import { PaymentScreenView } from "@/components/payment-screen";
 import { session } from "@/server/auth";
@@ -40,6 +41,8 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   // opens "You are live" once (conditional writes), over whatever Home shows.
   const readiness = current?.user.role === "player" && !failure ? readinessScore(playerWizardInput(detail)) : null;
   const flow = readiness ? await flowDeps() : null, plan = readiness && current ? await readinessPlan(flow!.database, current.user.id) : null;
+  // Issue #276: the paid player's countdown to the onboard-by date. A failed read shows no countdown.
+  const countdown = readiness && current ? onboardCountdown(await onboardState(flow!.database, current.user.id, flow!.zone, Date.now()).catch(() => { console.error(JSON.stringify({ event: "onboard_state_failed" })); return null; })) : null;
   const live = readiness && current && await claimLive(flow!, current.user.id, readiness).catch(() => { console.error(JSON.stringify({ event: "profile_live_claim_failed" })); return false; });
   // Issue #229: the live Home on plain Home once the profile is live. A failed read keeps the Home it was (the readiness score or the wizard).
   const plain = !query.step && !query.tab && current?.user.role === "player" && !failure;
@@ -48,7 +51,7 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
     : oldFlowComplete(steps) : false;
   const paid = liveNow && current ? await paidHome(flow ?? await flowDeps(), current.user, await ownPlayerProfile(), steps).catch(() => { console.error(JSON.stringify({ event: "paid_home_failed" })); return null; }) : null;
   const body = paid ? <PaidHomeView home={paid} /> : showsReadiness(query, readiness)
-    ? <ReadinessHomeView readiness={readiness} plan={plan} />
+    ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} />
     : <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={current?.user.name} embedded /> : undefined} />;
   return live ? <>{body}<YouAreLiveView plan={plan} /></> : body;
 }
