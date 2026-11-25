@@ -9,7 +9,7 @@ import type { AppEnvironment } from "@/lib/version";
 import {
   BANK_CURRENCIES, DEFAULT_REVOLUT_TAG, PAYMENT_ONLY, PLAN_STATUSES, REVOLUT_TAG_SETTING, TERMS_PATH, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
   fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, longDate, methodLabel, moneyMinor, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
-  publicCode, quoteMinor, rateOk, revolutTagOk, scheduleText, secondDueOn, todayIn, secondDueText, toEurMinor, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays,
+  publicCode, quoteMinor, rateOk, fixedQuotesOf, receivedEurMinor, revolutTagOk, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, packageUpgradedMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
@@ -35,6 +35,7 @@ import { canUseCloserDashboard } from "@/lib/hubs";
 import type { GhlConfig } from "./ghl";
 import type { LockedRates } from "@/lib/fx";
 import { takeRates } from "./fx-rates";
+import { lockWithFixedPrices } from "./fixed-prices";
 import type { FxSource } from "./fx-rates";
 import { linkFlowContact, requestWhatsapp, whatsappReadiness } from "./payment-flow-contact";
 import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
@@ -559,6 +560,8 @@ const firstNameOf = (plan: Pick<PlanRow, "answers_json">) => { try { return (JSO
 export async function letterSnapshot(deps: FlowDeps, plan: PlanRow, nowMs: number): Promise<LetterSnapshot> {
   const database = deps.database, id = plan.submission_id, sent = await playerLetterDone(database, id);
   if (plan.letter_snapshot_json && sent) return JSON.parse(plan.letter_snapshot_json) as LetterSnapshot;
+  // Issue #257: until the letter is sent, the lock takes the fixed prices in force now (the Airwallex rates taken with the offer stay); it freezes with the snapshot.
+  if (!sent) plan = await refreshFixedLock(database, plan);
   const issuedOn = plan.letter_issued_on ?? todayIn(deps.zone, plan.letter_sent_at ? Date.parse(plan.letter_sent_at) : nowMs);
   // Issue #225: the title block, player table and sections 7 and 8 (a letter number for a personalised plan; a legacy plan keeps the plain letter).
   const letter = personalised(plan) ? await letterSources(deps, plan, issuedOn, nowMs) : undefined;
@@ -568,6 +571,18 @@ export async function letterSnapshot(deps: FlowDeps, plan: PlanRow, nowMs: numbe
     AND NOT EXISTS (SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL)`).bind(issuedOn, JSON.stringify(snapshot), id, letterKey(id)).run();
   const stored = await database.prepare("SELECT letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_snapshot_json: string | null }>();
   return stored?.letter_snapshot_json ? JSON.parse(stored.letter_snapshot_json) as LetterSnapshot : snapshot;
+}
+/** Issue #257: the plan with its lock re-read against the fixed-price settings now, saved only while the letter is not sent. A legacy plan with no lock is left as it is. */
+async function refreshFixedLock(database: D1Database, plan: PlanRow): Promise<PlanRow> {
+  if (!plan.fx_rates_json) return plan;
+  let lock: LockedRates;
+  try { lock = JSON.parse(plan.fx_rates_json) as LockedRates; } catch { return plan; }
+  if (!lock || typeof lock !== "object" || !lock.perEur) return plan;
+  const next = JSON.stringify(await lockWithFixedPrices(database, lock, plan));
+  if (next === plan.fx_rates_json) return plan;
+  await database.prepare(`UPDATE payment_plans SET fx_rates_json = ? WHERE submission_id = ? AND fx_rates_json = ? AND NOT EXISTS (SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL)`)
+    .bind(next, plan.submission_id, plan.fx_rates_json, letterKey(plan.submission_id)).run();
+  return (await loadPlan(database, plan.submission_id)) ?? plan;
 }
 /**
  * Issue #225: the letter number (assigned once, in the issue year), the closer's name, and the offer currency with the locked rates: the payment screen's rule (`offerCurrencyOf`:
@@ -583,7 +598,7 @@ async function letterSources(deps: FlowDeps, plan: PlanRow, issuedOn: string, no
   const ms = takenAt ? Date.parse(takenAt) : NaN;
   return {
     letterRef, closerName: closer?.name ?? null, answersJson: plan.answers_json, profileJson: plan.profile_json, email: plan.player_email, country: plan.country,
-    currency, perEur, ratesOn: Number.isFinite(ms) ? todayIn(deps.zone, ms) : null,
+    currency, perEur, ratesOn: Number.isFinite(ms) ? todayIn(deps.zone, ms) : null, fixed: fixedQuotesOf(plan),
   };
 }
 /** Issue #224: the letter's section 2 rows (the Line library rows of the struggles), the target regions and the passports, read now and frozen in the snapshot. */
@@ -855,7 +870,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     if (fixed.meta.changes === 1) await record(deps, plan.submission_id, "payment_screen_shown", legacy ? { fxCurrency: currency ?? "EUR" } : { fxCurrency: offerCurrencyOf(plan.settlement_currency, settings.banks, lockedRatesOf(plan)), locked: true }, user.id);
     plan = (await loadPlan(database, plan.submission_id))!;
   }
-  const rates = lockedRatesOf(plan);
+  const rates = lockedRatesOf(plan), fixed = fixedQuotesOf(plan);
   const payments = await database.prepare("SELECT seq, amount_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments WHERE submission_id = ? ORDER BY created_at DESC")
     .bind(plan.submission_id).all<PaymentPart>();
   // Review round 5, item 1: a proof waiting (not recorded) differs from a recorded part. Only a waiting proof stops another upload.
@@ -890,14 +905,14 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     expiredOn: plan.offer_deadline_at && plan.offer_zone ? playerDate(iso(Date.parse(plan.offer_deadline_at) - 60_000), plan.offer_zone) : playerDate(plan.offer_expires_on),
     packageLabel: packageLabel(plan.package), windows: plan.windows,
     price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor), priceLine: priceLine(letterPlan(plan)),
-    split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: amounts }), reference: plan.reference,
+    split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: amounts, fixed }), reference: plan.reference,
     // Review round 4, item 4: a short first payment in Proof uploaded takes another proof (the rest) once no proof waits; the bank block shows the remaining balance.
     canUpload: (status === "awaiting_payment" && !expired && !firstPending) || (status === "proof_uploaded" && firstShort(payments.results, due)),
     // Issue #178: on a 2-payment split the first proof may be sent against the full-price quote ("I paid in full"); issue #180: quoted in every currency the player can pay in.
     // Issue #174: the full price is the Price Book's (`fullPriceMinor`); a Custom schedule has no pay-in-full choice (as its letter has no pay-in-full line).
     payInFull: split && !schedule && status === "awaiting_payment" && !expired && !firstPending ? {
       amount: euro(fullPriceMinor(plan)),
-      amounts: Object.fromEntries(payableCurrencies(settings.banks, rates).map(currency => [currency, moneyMinor(quoteMinor(fullPriceMinor(plan), currency, rates)!, currency)])),
+      amounts: Object.fromEntries(payableCurrencies(settings.banks, rates).map(currency => [currency, moneyMinor(quoteMinor(fullPriceMinor(plan), currency, rates, fixed)!, currency)])),
     } : null,
     amountStillDue: received > 0 && received < due ? euro(due - received) : null,
     sent: { amount: euro(due), onText: firstOpen?.uploaded_at ? playerDate(firstOpen.uploaded_at.slice(0, 10)) : null },
@@ -914,7 +929,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     help: { revolutTag: settings.revolutTag, whatsappUrl: deps.whatsappUrl ?? null },
     second: second ? {
       amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate),
-      banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)] }),
+      banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)], fixed }),
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
       stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null, title: instalmentTitle(second),
       overdue: secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today),
@@ -946,7 +961,7 @@ async function upgradeView(database: D1Database, plan: PlanRow, input: { expired
   const facts = await upgradeFacts(database, plan, input);
   if (upgradeBlock(facts)) return null;
   const one = facts.oneWindowMinor!, two = facts.twoWindowMinor!, next = upgradeAmounts(facts, plan.price_row_id);
-  const currency = offerCurrencyOf(plan.settlement_currency, input.banks, input.rates), local = currency === "EUR" ? null : quoteMinor(next.btMinor, currency, input.rates);
+  const currency = offerCurrencyOf(plan.settlement_currency, input.banks, input.rates), local = currency === "EUR" ? null : quoteMinor(next.btMinor, currency, input.rates, fixedQuotesOf(plan));
   const window2 = laterWindow(plan.pw_window1 ?? "", plan.pw_window2_months ?? 0);
   return {
     amount: bookEuro(upgradeMinor(one, two)), after: bookEuro(comebackMinor(one)), total: euro(next.btMinor), totalLocal: local === null || local === undefined ? null : moneyMinor(local, currency),
@@ -1070,7 +1085,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     if (typeof sentCurrency === "string" && sentCurrency && !payable.includes(sentCurrency)) return json({ error: "Choose a currency from your payment screen.", fields: { currency: "Choose a currency from your payment screen." } }, 400);
     // Issue #178: "I paid in full" declares the full price (first proof, nothing recorded yet). Issue #174: the Price Book's full price (`fullPriceMinor`), not the split total.
     const dueNow = second ? Math.max(second.amountMinor - second.recordedMinor, 0) : payInFull ? fullPriceMinor(plan) : Math.max(dueOf(plan, 1) - firstRecorded, 0);
-    const declaredMinor = quoteMinor(dueNow, currency, rates) ?? dueNow, declared = currency === "EUR" || rates[currency as BankCurrency] ? currency : "EUR";
+    const declaredMinor = quoteMinor(dueNow, currency, rates, fixedQuotesOf(plan)) ?? dueNow, declared = currency === "EUR" || rates[currency as BankCurrency] ? currency : "EUR";
     const checked = await checkReceiptFile(file);
     if (!checked.ok) return json({ error: checked.message, fields: { proof: checked.message } }, checked.status);
     if (!deps.files) { log("payment_proof_files_unconfigured"); return json({ error: "Proofs cannot be uploaded right now. Try again later." }, 503); }
@@ -1182,7 +1197,8 @@ export type PlanReview = {
    * Issue #180: the rates locked on the offer (units per 1 EUR) and when; the quote of the amount due now per currency, for each payment (the Record payment form compares the
    * amount typed with it); the card links staff issued (newest first) and whether one can be issued now, at `cardLinkPrice` (the full price + 5%).
    */
-  lockedRates: { currency: string; rate: string }[]; ratesLockedAt: string | null;
+  /** Issue #257: `fixed` marks a currency locked at a fixed price (its rate is the one the fixed full price implies). */
+  lockedRates: { currency: string; rate: string; fixed?: boolean }[]; ratesLockedAt: string | null;
   /** Issue #175: where the locked rates came from ("airwallex", "test" or "settings"); null on an offer without a lock. */
   ratesSource: string | null;
   quotes: { seq: 1 | 2; currency: string; amountMinor: number; text: string }[];
@@ -1266,8 +1282,8 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   const recordedFirst = payments.filter(row => row.seq === 1 && !row.rejected_at && row.recorded_at && (plan.status !== "card_link_sent" || row.method === "card")), cardPaid = recordedFirst.some(row => row.method === "card" && !!row.shopify_order);
   const received = recordedFirst.reduce((sum, row) => sum + (row.amount_minor ?? 0), 0);
   // Issue #180: the quote of what is still due now, in each currency the player can pay in, at the locked rate (the staff form flags a transfer below it).
-  const rates = lockedRatesOf(plan), payable = payableCurrencies(settings.banks, rates), lockedJson = (() => { try { return plan.fx_rates_json ? JSON.parse(plan.fx_rates_json) as { takenAt?: string; source?: string } : null; } catch { return null; } })();
-  const quotesFor = (seq: 1 | 2, eurMinor: number) => (payable.length ? payable : ["EUR" as const]).map(currency => { const amountMinor = quoteMinor(eurMinor, currency, rates) ?? eurMinor; return { seq, currency, amountMinor, text: moneyMinor(amountMinor, currency) }; });
+  const rates = lockedRatesOf(plan), fixed = fixedQuotesOf(plan), payable = payableCurrencies(settings.banks, rates), lockedJson = (() => { try { return plan.fx_rates_json ? JSON.parse(plan.fx_rates_json) as { takenAt?: string; source?: string } : null; } catch { return null; } })();
+  const quotesFor = (seq: 1 | 2, eurMinor: number) => (payable.length ? payable : ["EUR" as const]).map(currency => { const amountMinor = quoteMinor(eurMinor, currency, rates, fixed) ?? eurMinor; return { seq, currency, amountMinor, text: moneyMinor(amountMinor, currency) }; });
   const secondLeft = second ? Math.max(second.amountMinor - second.recordedMinor, 0) : 0;
   const quotes = [...quotesFor(1, Math.max(due - received, 0)), ...(second ? quotesFor(2, secondLeft) : [])];
   const nothingPaid = !payments.some(row => !row.rejected_at), openLink = links.find(link => !link.closed_at);
@@ -1297,7 +1313,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     events: logged, emailAlerts: emailAlerts(logged, { player: plan.player_email, payer: plan.payer_email, parent: guardianOf(plan.answers_json)?.email }),
     reviewer: viewer.reviewer,
     card: card ? cardView(card) : null, paidInFullCard: plan.paid_in_full_card === 1, paidInFull: !!plan.paid_in_full_at,
-    lockedRates: Object.entries(rates).map(([currency, rate]) => ({ currency, rate: rate! })), ratesLockedAt: lockedJson?.takenAt ?? plan.fx_fixed_at, ratesSource: typeof lockedJson?.source === "string" ? lockedJson.source : null, quotes,
+    lockedRates: Object.entries(rates).map(([currency, rate]) => ({ currency, rate: rate!, ...(fixed[currency] && Object.keys(fixed[currency]!).length ? { fixed: true } : {}) })), ratesLockedAt: lockedJson?.takenAt ?? plan.fx_fixed_at, ratesSource: typeof lockedJson?.source === "string" ? lockedJson.source : null, quotes,
     cardLinks: links.map(link => ({ id: link.id, open: !link.closed_at, invoiceUrl: link.invoice_url, price: euro(link.price_minor), reason: link.reason, issuedBy: link.issuer, issuedAt: link.issued_at, cancelledAt: link.cancelled_at, closedAt: link.closed_at })),
     // Full payment only, while Awaiting payment with nothing paid or waiting, no open card link and no open card request (issue #180).
     canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), cardLinkPrice: euro(cardLinkPriceMinor(fullPriceMinor(plan))),
@@ -1553,10 +1569,11 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
       const currency = body.currency ?? "EUR", rates = lockedRatesOf(plan), rate = currency === "EUR" || body.receivedAmount !== undefined ? undefined : rates[currency];
       if (currency !== "EUR" && body.receivedAmount === undefined && !rate)
         return json({ error: `There is no locked ${currency} rate on this offer. Record the payment in EUR, in a currency listed in the form, or with the amount received in ${currency}.`, fields: { currency: "Choose a listed currency." } }, 409);
-      const eurAmount = rate ? toEurMinor(body.amount, rate) : body.amount;
+      // Issue #257: exactly a fixed amount locked on the offer counts as its EUR price; anything else converts at the locked (or implied) rate.
+      const fixed = fixedQuotesOf(plan), eurAmount = rate ? receivedEurMinor(body.amount, currency, rate, fixed) : body.amount;
       const receivedMinor = currency === "EUR" ? body.amount : body.receivedAmount ?? body.amount;
       if (eurAmount <= 0) return json({ error: "Enter the amount received.", fields: { amount: "Enter the amount received." } }, 400);
-      const quote = body.receivedAmount === undefined ? quoteMinor(Math.max(due - before, 0), currency, rates) : undefined, shortBy = quote === undefined ? 0 : Math.max(quote - receivedMinor, 0);
+      const quote = body.receivedAmount === undefined ? quoteMinor(Math.max(due - before, 0), currency, rates, fixed) : undefined, shortBy = quote === undefined ? 0 : Math.max(quote - receivedMinor, 0);
       const paidRate = rate ? invertRate(rate) : null;
       const paymentId = pending?.id ?? crypto.randomUUID(), total = before + eurAmount, covered = total >= due, eventId = crypto.randomUUID();
       const shopify = seq === 1 ? body.shopifyOrder || null : null;
@@ -2121,7 +2138,8 @@ async function changeExpiry(deps: FlowDeps, plan: PlanRow, nowMs: number, change
     if (deadlinePassed(plan, deps.zone, nowMs) && (!player || plan.settlement_currency !== "EUR")) {
       const taken = await takeRates(deps.fx);
       if (!taken.ok) return { ok: false, reason: "rates", error: taken.error };
-      locked = JSON.stringify(taken.locked);
+      // Issue #257: a reopened offer takes the fixed-price settings in force now, with the fresh rates.
+      locked = JSON.stringify(await lockWithFixedPrices(deps.database, taken.locked, plan));
     }
   } else if (!player || plan.settlement_currency !== "EUR") locked = await readPaymentSettings(deps.database).then(settings => lockRates(settings.rates, at), () => null);
   const eventId = crypto.randomUUID();

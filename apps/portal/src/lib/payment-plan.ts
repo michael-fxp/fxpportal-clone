@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { phoneCountries, validatePhone } from "@fxp/design-system/phone";
 import { RECEIVABLE_CURRENCIES, invertRate, quoteUnits } from "./fx";
-import type { LockedRates, ReceivableCurrency } from "./fx";
+import type { FixedQuotes, LockedRates, ReceivableCurrency } from "./fx";
 import { amountOk, dateOk, emailOk, normalizeAmount } from "./onboarding";
 import { emptyLetterAnswers, validateLetterSetup } from "./letter-fields";
 import { MISSING_PRICE_ERROR, emptyPathwayAnswers, listPrices, validatePathway, windowsText } from "./pathway";
@@ -223,11 +223,34 @@ export function lockedRatesOf(plan: { fx_rates_json?: string | null; fx_currency
   }
   return plan.fx_currency && plan.fx_rate && rateOk(plan.fx_rate) && (BANK_CURRENCIES as readonly string[]).includes(plan.fx_currency) ? { [plan.fx_currency]: plan.fx_rate } as Partial<Record<BankCurrency, string>> : {};
 }
-/** A euro amount in a currency at the locked rate, in that currency's minor units: EUR as is, any other rounded up to the nearest 5 whole units (issue #175). Undefined without a locked rate. */
-export function quoteMinor(eurMinor: number, currency: string, perEur: Partial<Record<string, string>>): number | undefined {
+/** Issue #257: the fixed amounts locked on an offer (`fx_rates_json.fixed`), by currency then EUR cents. Empty for a live-rate offer or an older one. */
+export function fixedQuotesOf(plan: { fx_rates_json?: string | null }): Partial<Record<string, FixedQuotes>> {
+  if (!plan.fx_rates_json) return {};
+  try {
+    const fixed = (JSON.parse(plan.fx_rates_json) as Partial<LockedRates>).fixed;
+    if (!fixed || typeof fixed !== "object") return {};
+    return Object.fromEntries(Object.entries(fixed).filter(([currency]) => currency !== "EUR" && (BANK_CURRENCIES as readonly string[]).includes(currency)).map(([currency, quotes]) => [currency,
+      Object.fromEntries(Object.entries(quotes ?? {}).filter(([eur, local]) => /^[1-9]\d{0,11}$/.test(eur) && Number.isSafeInteger(local) && local > 0))]));
+  } catch { return {}; }
+}
+/**
+ * A euro amount in a currency at the locked rate, in that currency's minor units: EUR as is, any other rounded up to the nearest 5 whole units (issue #175). Undefined without a locked rate.
+ * Issue #257: an amount with a fixed price locked for the currency (`fixed`, from `fixedQuotesOf`) is that fixed amount, as the admin set it.
+ */
+export function quoteMinor(eurMinor: number, currency: string, perEur: Partial<Record<string, string>>, fixed?: Partial<Record<string, FixedQuotes>>): number | undefined {
   if (currency === "EUR") return eurMinor;
+  const set = fixed?.[currency]?.[String(eurMinor)];
+  if (typeof set === "number" && set > 0) return set;
   const rate = perEur[currency];
   return rate ? quoteUnits(eurMinor, rate) * 100 : undefined;
+}
+/**
+ * Issue #257: the EUR value of an amount received in a currency. Exactly a fixed amount locked on the offer: its EUR price (so a fixed-price payment reconciles to the euro). Anything
+ * else: `toEurMinor` at the locked rate (for a fixed currency, the rate implied by the fixed full price).
+ */
+export function receivedEurMinor(localMinor: number, currency: string, perEur: string, fixed?: Partial<Record<string, FixedQuotes>>): number {
+  const match = Object.entries(fixed?.[currency] ?? {}).find(([, local]) => local === localMinor);
+  return match ? Number(match[0]) : toEurMinor(localMinor, perEur);
 }
 /** An amount in minor units with its currency's sign and two decimals. */
 export const moneyMinor = (minor: number, currency: string) => currency === "EUR" ? euro(minor) : withSign(minor / 100, currency);
@@ -245,11 +268,11 @@ export const offerCurrencyOf = (settlement: string, stored: Partial<Record<BankC
   const payable = payableCurrencies(stored, perEur);
   return (payable as string[]).includes(settlement) ? settlement as BankCurrency : "EUR";
 };
-export function bankBlocks(stored: Partial<Record<BankCurrency, BankDetails>>, input: { settlement: string; rates: Partial<Record<string, string>>; amountsMinor: number[] }): BankBlock[] {
+export function bankBlocks(stored: Partial<Record<BankCurrency, BankDetails>>, input: { settlement: string; rates: Partial<Record<string, string>>; amountsMinor: number[]; fixed?: Partial<Record<string, FixedQuotes>> }): BankBlock[] {
   const primary = offerCurrencyOf(input.settlement, stored, input.rates);
   return payableCurrencies(stored, input.rates).map(currency => ({
     currency, details: stored[currency]!, primary: currency === primary,
-    amounts: input.amountsMinor.map(minor => moneyMinor(quoteMinor(minor, currency, input.rates)!, currency)),
+    amounts: input.amountsMinor.map(minor => moneyMinor(quoteMinor(minor, currency, input.rates, input.fixed)!, currency)),
   }));
 }
 /** The currency whose rate is fixed when the instructions first show: the player's local currency when FXP has details and a rate for it, else none (EUR). */

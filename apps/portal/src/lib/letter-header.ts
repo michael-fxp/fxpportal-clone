@@ -1,4 +1,5 @@
 import { countryName, euro, quoteMinor } from "./payment-plan";
+import type { FixedQuotes } from "./fx";
 import { playerDate } from "./dates";
 import { positionName } from "./player-detail";
 import { isEuPassportCountry, parsePassportCountries } from "./passport-region";
@@ -80,12 +81,15 @@ export type PlanMinors = { kind: LetterPlanShape["kind"]; lines: { minor: number
  * the locked quote of that payment (`quoteMinor`, rounded up to 5 units like the screen), so the letter and the screen agree. `rateOn` is the day the rates were taken
  * (DD/MM/YYYY); EUR has no "You pay" line. `payBy` is the offer deadline's day (YYYY-MM-DD): the first payment is due by then.
  */
-export function paymentSection(input: { pathway: string; plan: PlanMinors; currency: string; perEur: Partial<Record<string, string>>; rateOn: string; payBy: string }): { payment: LetterPayment; amount: string } | null {
+export function paymentSection(input: { pathway: string; plan: PlanMinors; currency: string; perEur: Partial<Record<string, string>>; rateOn: string; payBy: string; fixed?: Partial<Record<string, FixedQuotes>> }): { payment: LetterPayment; amount: string } | null {
   const { plan, currency } = input;
-  const quotes = plan.lines.map(line => quoteMinor(line.minor, currency, input.perEur));
+  // Issue #257: a fixed-price currency quotes the admin's fixed amounts (`fixed`); the others the live rate.
+  const quotes = plan.lines.map(line => quoteMinor(line.minor, currency, input.perEur, input.fixed));
   if (quotes.some(quote => quote === undefined)) return null;
   const amounts = quotes.map(quote => codeMoney(quote!, currency)), by = playerDate(input.payBy);
-  const total = plan.lines.reduce((sum, line) => sum + line.minor, 0), foreign = currency !== "EUR";
+  // Issue #257: with every amount at a fixed price, the letter leaves out the "You pay ... converted from EUR at the live rate" line (it would not be true); the plan line keeps the amounts.
+  const fixedPrice = plan.lines.every(line => typeof input.fixed?.[currency]?.[String(line.minor)] === "number");
+  const total = plan.lines.reduce((sum, line) => sum + line.minor, 0), foreign = currency !== "EUR" && !fixedPrice;
   const planLine = plan.kind === "full" ? `Paid in full by ${by}`
     : plan.kind === "split" ? `Split, ${amounts[0]} by ${by} then ${amounts[1]} ${plan.lines[1].when || "later"}.`
       : `Payment plan, ${amounts.map((amount, index) => `${amount} ${plan.lines[index].when}`.trim()).join(", ").replace(/, ([^,]*)$/, " and $1")}.`;

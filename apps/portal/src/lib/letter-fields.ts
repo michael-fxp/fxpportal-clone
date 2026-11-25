@@ -385,6 +385,8 @@ export type SnapshotSources = { lines?: readonly Pick<StruggleLine, "problemLine
 export type LetterSources = {
   letterRef: string; closerName: string | null; answersJson: string; profileJson: string | null; email: string; country: string;
   currency: string; perEur: Partial<Record<string, string>>; ratesOn: string | null;
+  /** Issue #257: the fixed amounts locked on the offer (by currency, then EUR cents); absent or empty for live-rate pricing. */
+  fixed?: Partial<Record<string, Record<string, number>>>;
 };
 /** Issue #225: the plan's payments in EUR cents with the letter's "when" words. */
 export function planMinors(plan: Parameters<typeof letterPlan>[0], shape: LetterPlanShape = letterPlan(plan)): PlanMinors {
@@ -399,7 +401,7 @@ function packSections(plan: LetterPlanRow, input: { issuedOn: string; baseUrl: s
   const minors = planMinors(plan, shape), pathway = LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, rateOn = playerDate(source.ratesOn ?? input.issuedOn);
   const eur = paymentSection({ pathway, plan: minors, currency: "EUR", perEur: {}, rateOn, payBy: deadlineDay })!;
   // The offer currency, or EUR when its rate is missing (the payment screen would show EUR too).
-  const local = source.currency !== "EUR" ? paymentSection({ pathway, plan: minors, currency: source.currency, perEur: source.perEur, rateOn, payBy: deadlineDay }) : null;
+  const local = source.currency !== "EUR" ? paymentSection({ pathway, plan: minors, currency: source.currency, perEur: source.perEur, fixed: source.fixed, rateOn, payBy: deadlineDay }) : null;
   const chosen = local ?? eur, parentName = parentNameOf(source.answersJson);
   return {
     header: letterHeader(source.letterRef, fullNameOf(source.answersJson), source.closerName),

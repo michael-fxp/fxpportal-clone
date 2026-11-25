@@ -15,6 +15,7 @@ import { payerContactPatch } from "@/lib/registration";
 import type { Setup, SetupPlayer } from "@/lib/payment-plan";
 import { bookFor } from "./price-book";
 import { takeRates } from "./fx-rates";
+import { lockWithFixedPrices } from "./fixed-prices";
 import type { FxSource } from "./fx-rates";
 import type { LockedRates } from "@/lib/fx";
 import { activatePlan, alertReviewers, loadPlan, planStatements } from "./payment-flow";
@@ -223,6 +224,11 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     const taken = await takeRates(deps.fx);
     if (!taken.ok) return json({ error: taken.error }, 503);
     fxRates = taken.locked;
+    // Issue #257: each currency switched to fixed price uses the Price Book row's fixed amounts (a custom amount or Custom schedule keeps the live rate). The letter send refreshes it.
+    try {
+      fxRates = await lockWithFixedPrices(deps.database, fxRates, { price_row_id: setup.priceRow?.id ?? null, price_override: setup.override ? 1 : 0, bt_price_minor: setup.price.btMinor, standard_price_minor: setup.price.standardMinor, saving_minor: setup.price.savingMinor,
+        split_first_minor: setup.split?.firstMinor ?? null, split_second_minor: setup.split?.secondMinor ?? null });
+    } catch { fail("fixed_prices", 500); return generic(500, "The application could not be sent. Try again."); }
   }
 
   const id = (deps.newId ?? (() => crypto.randomUUID()))(), reference = submissionReference(id);
