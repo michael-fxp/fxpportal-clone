@@ -7,6 +7,8 @@ import type { AppEnvironment } from "@/lib/version";
 import { prefillCvAnswers, readCvAnswers } from "@/lib/cv-answers";
 import type { Mailer } from "./approval-notice";
 import { newCvKey, storeCvFile } from "./cv-files";
+import { cvAdminNotices, cvEventKey, cvMoved, cvPlayerNotice } from "./cv-notices";
+import type { CvNoticeKind } from "./cv-notices";
 import { listCvVersions, recordAdminUploadVersion } from "./cv-versions";
 import { appEnvironment } from "./environment";
 import { getPlayer } from "./ghl";
@@ -171,7 +173,9 @@ export async function decideCv(config: GhlConfig, database: D1Database, account:
   const { own, from, row } = await playerStart(config, database, account, to);
   // Issue #164: the decision is on the PDF the player was shown; a replaced PDF since then is a 409, here and again inside the batch.
   if (!row?.file_key || await cvPdfRef(row.file_key) !== input.data.pdfRef) throw new CvError(STALE, 409);
-  const moved = await applyMove(database, { contactId: own.contactId, actorId: account.id, from, to, at, note: input.data.action === "revise" ? input.data.note : null, fields: to === "approved" ? { approved_at: at } : {}, guard: { sql: "file_key = ?", values: [row.file_key] } });
+  // Issue #269: a change request tells the admins in-app, in the move's batch and only if the move happened.
+  const notices = to === "revision_requested" ? await cvAdminNotices(database, { kind: "cv_change_request", eventKey: cvEventKey(own.contactId, from, to, at), contactId: own.contactId, player: row.player_name, at, when: cvMoved(own.contactId, to, at) }) : [];
+  const moved = await applyMove(database, { contactId: own.contactId, actorId: account.id, from, to, at, note: input.data.action === "revise" ? input.data.note : null, fields: to === "approved" ? { approved_at: at } : {}, guard: { sql: "file_key = ?", values: [row.file_key] }, after: () => notices });
   if (!moved) throw new CvError(STALE, 409);
   if (to === "approved") await approved(database, own.contactId, afterApprove);
   return { status: to };
@@ -241,6 +245,9 @@ async function emailPlayer(database: D1Database, deps: CvMailDeps, contactId: st
   }
 }
 
+/** Issue #269: the player's notice for an admin's move without a file. The manual For Review move (legacy GHL form) has none. */
+const ADMIN_MOVE_NOTICE: Partial<Record<CvStoredStatus, CvNoticeKind>> = { own_failed: "cv_failed", approved: "cv_approved", revision_requested: "cv_changes_requested" };
+
 async function adminRow(database: D1Database, contactId: string) {
   const row = await readStaffCv(database, contactId);
   if (!row) throw new CvError("CV not found.", 404);
@@ -264,7 +271,10 @@ export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<Cv
   const note = input.data.to === "own_failed" || input.data.to === "revision_requested" ? input.data.note : null;
   // Issue #164: the manual For Review move is for a GHL form submission only. Issue #182: admin approves or requests changes on portal CVs directly.
   const guard = input.data.to === "for_review" ? LEGACY_GUARD(contactId) : undefined;
-  const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note, fields, guard });
+  // Issue #269: the player hears of a failed check, an approval or a change request in-app too, in the move's batch and only if the move happened.
+  const kind = ADMIN_MOVE_NOTICE[input.data.to];
+  const notice = kind ? [await cvPlayerNotice(database, { kind, eventKey: cvEventKey(contactId, row.status, input.data.to, at), accountId: row.player_account_id, at, when: cvMoved(contactId, input.data.to, at) })] : [];
+  const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note, fields, guard, after: () => notice });
   if (!moved) throw new CvError(STALE, 409);
   if (input.data.to === "approved") await approved(database, contactId, afterApprove);
   if (input.data.to !== "own_failed") return { status: input.data.to };
@@ -285,10 +295,13 @@ export async function uploadCvAsAdmin(database: D1Database, files: R2Bucket | un
     if (!submissionId || submissionId !== current) throw new CvError(NEW_ANSWERS, 409);
     guard = { sql: "EXISTS (SELECT 1 FROM player_cv_answers WHERE contact_id = ? AND submission_id = ? AND portal_flow = 1)", values: [contactId, submissionId] };
   }
+  // Issue #269: the player hears in-app that the CV (or the revised CV) is ready, in the move's batch and only if the move happened.
+  const at = new Date().toISOString(), kind: CvNoticeKind = row.status === "revision_requested" ? "cv_revised" : "cv_ready";
+  const notice = await cvPlayerNotice(database, { kind, eventKey: cvEventKey(contactId, row.status, "ready_for_player", at), accountId: row.player_account_id, at, when: cvMoved(contactId, "ready_for_player", at) });
   let storedFields: { file_key: string; file_name: string } | null = null;
   await storeThenMove(database, files, contactId, file, fields => {
     storedFields = fields;
-    return applyMove(database, { contactId, actorId, from: row.status, to: "ready_for_player", fields, guard });
+    return applyMove(database, { contactId, actorId, from: row.status, to: "ready_for_player", at, fields, guard, after: () => [notice] });
   });
   if (storedFields) await recordAdminUploadVersion(database, contactId, (storedFields as { file_key: string; file_name: string }).file_key, (storedFields as { file_key: string; file_name: string }).file_name, actorId).catch(() => undefined);
   return { status: "ready_for_player", mail: await emailPlayer(database, await mail(), contactId, cvReadyMail) };

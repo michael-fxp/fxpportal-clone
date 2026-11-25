@@ -5,6 +5,7 @@ import { fxpCvFileName } from "@/lib/cv-template";
 import { newCvKey } from "./cv-files";
 import { renderFxpCvPdf } from "./cv-pdf";
 import type { CvPdfPhoto } from "./cv-pdf";
+import { cvPlayerNotice, writeCvNotices } from "./cv-notices";
 
 /**
  * Issue #182: FXP-branded CV generation, regeneration on highlight video approval, and version history.
@@ -99,6 +100,7 @@ export async function generateAndStoreFxpCv(
  * Issue #182: when an admin approves a highlight video (passes final check), its link fills the CV's highlight-video slot
  * and the CV regenerates automatically. Replaces `player_cvs.file_key` everywhere while keeping earlier versions in `player_cv_versions`.
  * Returns the new version when regenerated, or null when the player has no submitted CV answers yet.
+ * Issue #269: the player is told in-app, once per approved video (the notice's key is the video), best effort after the new version is stored.
  */
 export async function regenerateCvForApprovedVideo(
   database: D1Database,
@@ -112,13 +114,13 @@ export async function regenerateCvForApprovedVideo(
   if (!video?.ghl_contact_id || !video.final_url) return null;
 
   const [cv, answersRow] = await Promise.all([
-    database.prepare("SELECT contact_id FROM player_cvs WHERE contact_id = ?").bind(video.ghl_contact_id).first<{ contact_id: string }>(),
+    database.prepare("SELECT contact_id, player_account_id FROM player_cvs WHERE contact_id = ?").bind(video.ghl_contact_id).first<{ contact_id: string; player_account_id: string }>(),
     database.prepare("SELECT submitted_answers FROM player_cv_answers WHERE contact_id = ?").bind(video.ghl_contact_id).first<{ submitted_answers: string | null }>(),
   ]);
   if (!cv || !answersRow?.submitted_answers) return null;
 
   const answers = readCvAnswers(answersRow.submitted_answers);
-  return generateAndStoreFxpCv(database, files, {
+  const stored = await generateAndStoreFxpCv(database, files, {
     contactId: video.ghl_contact_id,
     answers,
     actorId,
@@ -126,6 +128,8 @@ export async function regenerateCvForApprovedVideo(
     highlightVideoUrl: video.final_url,
     at,
   });
+  if (stored) await writeCvNotices(database, [await cvPlayerNotice(database, { kind: "cv_regenerated", eventKey: `video|${videoId}`, accountId: cv.player_account_id, at })]);
+  return stored;
 }
 
 /** Records an admin-uploaded PDF in `player_cv_versions` so earlier versions remain available to admin. */
